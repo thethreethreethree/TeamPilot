@@ -44,6 +44,9 @@ function openAndPick(files: File[]) {
   fireEvent.change(screen.getByTestId("bulk-import-input"), { target: { files } });
 }
 
+// The consent box (ConsentCheck); the other is "Not rubric calls".
+const consentBox = () => screen.getAllByRole("checkbox").find((b) => !b.closest("label")?.textContent?.includes("Not rubric calls"))!;
+
 afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
@@ -61,7 +64,7 @@ describe("BulkRecordingImport", () => {
 
     const go = screen.getByRole("button", { name: "Import 2 recordings" }) as HTMLButtonElement;
     expect(go.disabled).toBe(true); // consent first
-    fireEvent.click(screen.getByRole("checkbox"));
+    fireEvent.click(consentBox());
     fireEvent.click(go);
     await waitFor(() => expect(screen.getAllByRole("link", { name: "Saved · open call" }).length).toBe(2));
 
@@ -70,6 +73,7 @@ describe("BulkRecordingImport", () => {
     expect(typeof creates[0]?.body?.startedAt).toBe("string");
     expect(creates[1]?.body?.startedAt).toBeUndefined();
     expect(creates.every((c) => c.body?.context === "phone")).toBe(true);
+    expect(creates.every((c) => c.body?.rubric === undefined)).toBe(true); // scored as usual unless marked
     const saves = calls.filter((c) => c.url.endsWith("/upload-recording"));
     expect(saves.every((c) => c.body?.persistOnly === true)).toBe(true);
     expect(calls.filter((c) => c.url.endsWith("/consent")).length).toBe(2);
@@ -81,10 +85,21 @@ describe("BulkRecordingImport", () => {
     expect(firstEnd).toBeLessThan(secondCreate);
   });
 
+  it("marked as not rubric calls, every call is created that way; unmarked, none is (supervisor 2026-12-20)", async () => {
+    const calls = stub();
+    openAndPick([file("Intro one.m4a", "audio/mp4", 3), file("Intro two.m4a", "audio/mp4", 4)]);
+    fireEvent.click(screen.getByLabelText(/Not rubric calls/));
+    fireEvent.click(consentBox());
+    fireEvent.click(screen.getByRole("button", { name: "Import 2 recordings" }));
+    await waitFor(() => expect(screen.getAllByRole("link", { name: "Saved · open call" }).length).toBe(2));
+    const creates = calls.filter((c) => c.url === "/api/coach/sales-session");
+    expect(creates.map((c) => c.body?.rubric)).toEqual([false, false]);
+  });
+
   it("says why a file failed, links its call, and does not make a second call for it", async () => {
     const calls = stub({ failSignFor: "big.wav" });
     openAndPick([file("big.wav", "audio/wav", 1), file("ok.mp3", "audio/mpeg", 1)]);
-    fireEvent.click(screen.getByRole("checkbox"));
+    fireEvent.click(consentBox());
     fireEvent.click(screen.getByRole("button", { name: "Import 2 recordings" }));
     expect((await screen.findByRole("alert")).textContent).toContain("Recording too large (max 100MB).");
     await waitFor(() => expect(screen.getByRole("link", { name: "Saved · open call" })).toBeTruthy());

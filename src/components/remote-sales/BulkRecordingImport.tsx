@@ -50,6 +50,9 @@ export function BulkRecordingImport() {
   const [rows, setRows] = useState<Row[]>([]);
   const [skipped, setSkipped] = useState<string[]>([]);
   const [consentOk, setConsentOk] = useState(false);
+  // Imported calls the rubric doesn't cover (intro calls, check-ins): coached on what was said, never scored, no
+  // points. The live start card had the switch; an import could not say it at all (supervisor 2026-12-20).
+  const [noRubric, setNoRubric] = useState(false);
   const [running, setRunning] = useState(false);
   const runningRef = useRef(false);
   const fileRef = useRef<HTMLInputElement>(null);
@@ -98,7 +101,7 @@ export function BulkRecordingImport() {
       const created = await fetch("/api/coach/sales-session", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ context, clientLabel: row.title.trim() || "Imported call", startedAt: row.startedAt ?? undefined }),
+        body: JSON.stringify({ context, clientLabel: row.title.trim() || "Imported call", startedAt: row.startedAt ?? undefined, ...(noRubric ? { rubric: false } : {}) }),
       });
       if (!created.ok) throw new Error(await failText(created, "Couldn't create the call."));
       const { session } = (await created.json()) as { session: { id: string } };
@@ -165,7 +168,7 @@ export function BulkRecordingImport() {
         <p className="text-xs text-secondary">
           Bring in calls recorded before EloState, up to {MAX_IMPORT_FILES} files at a time. Each file becomes one call,
           dated when the file was saved if that is within the last 90 days, otherwise today. Each is transcribed and
-          scored within a few hours, or open it and read it straight away.
+          {noRubric ? " coached on what was said" : " scored"} within a few hours, or open it and read it straight away.
         </p>
         <div className="flex flex-wrap items-center gap-3">
           <label className="flex items-center gap-2 text-xs text-secondary">
@@ -244,6 +247,13 @@ export function BulkRecordingImport() {
                 </li>
               ))}
             </ul>
+            <label className="flex items-start gap-2 text-xs text-secondary">
+              <input type="checkbox" checked={noRubric} onChange={(e) => setNoRubric(e.target.checked)} disabled={running} className="mt-0.5" />
+              <span>
+                Not rubric calls (intro calls, check-ins). They won&apos;t be scored against the rubric and earn no points;
+                each gets coaching on what was actually said.
+              </span>
+            </label>
             <ConsentCheck checked={consentOk} onChange={setConsentOk} past />
             <p className="text-[11px] text-muted">This applies to each call in the list.</p>
             <div className="flex flex-wrap items-center gap-3">
