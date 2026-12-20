@@ -183,16 +183,22 @@ export async function POST(req: NextRequest) {
 
   // The calls: the most recent sales calls the manager can open (their own client: tree, hidden and private rules apply).
   const since = new Date(Date.now() - body.days * DAY).toISOString();
-  const { data: calls, error: cErr } = await db
-    .from("coaching_sessions")
-    .select("id")
-    .in("context", [...REMOTE_CONTEXTS])
-    .neq("status", "active")
-    .not("session_kind", "in", `(${NON_SALES_KINDS.join(",")})`)
-    .gte("started_at", since)
-    .order("started_at", { ascending: false })
-    .order("id")
-    .limit(400);
+  const callsQuery = () =>
+    db
+      .from("coaching_sessions")
+      .select("id")
+      .in("context", [...REMOTE_CONTEXTS])
+      .neq("status", "active")
+      .not("session_kind", "in", `(${NON_SALES_KINDS.join(",")})`)
+      .gte("started_at", since)
+      .order("started_at", { ascending: false })
+      .order("id");
+  // Without a tracker only the newest SCAN_CAP calls are ever read, so 400 is plenty. With one, every call in the
+  // window is a candidate (review 2026-12-20): a tracker that fired only on older calls was reported as "no call has
+  // the tracker" when the newest 400 were all quiet.
+  const { data: calls, error: cErr } = body.trackerId
+    ? await fetchAllPagedResult<{ id: string }>((f, t) => callsQuery().range(f, t), { label: "theme calls", maxRows: 20_000 })
+    : await callsQuery().limit(400);
   if (cErr) return fail("calls", cErr.message);
   let ids = ((calls ?? []) as Array<{ id: string }>).map((c) => String(c.id));
   // F14.2: only the calls where the chosen tracker fired.

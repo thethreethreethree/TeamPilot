@@ -30,13 +30,16 @@ const caller = {
     const f: Record<string, unknown> = {};
     const b: Record<string, unknown> = {};
     let sel = "";
-    for (const m of ["in", "neq", "not", "gte", "order", "limit", "range"]) b[m] = () => b;
+    let win: [number, number] = [0, 1000];
+    for (const m of ["in", "neq", "not", "gte", "order"]) b[m] = () => b;
+    b.limit = (n: number) => ((win = [0, Math.min(n, 1000)]), b);
+    b.range = (a: number, z: number) => ((win = [a, Math.min(z + 1, a + 1000)]), b);
     b.select = (cols: string) => ((sel = cols), b);
     b.eq = (k: string, v: unknown) => ((f[k] = v), b);
     b.maybeSingle = async () => ({ data: table === "theme_analyses" ? st.analysis : table === "theme_analysis_results" ? st.result : null, error: null });
     b.then = (res: (v: unknown) => unknown) => {
       if (table === "theme_analyses") return res({ count: st.monthCount, data: [], error: null });
-      if (table === "coaching_sessions") return res({ data: (st.analysis ? st.openable : st.calls).map((id) => ({ id, client_label: "Acme" })), error: null });
+      if (table === "coaching_sessions") return res({ data: (st.analysis ? st.openable : st.calls).slice(...win).map((id) => ({ id, client_label: "Acme" })), error: null });
       if (table === "remote_prospect_calls") return res(st.pcalls);
       if (table === "remote_prospects_current") return res({ data: st.prospects, error: null });
       if (table === "tracker_hits") return res({ data: st.hits, error: null });
@@ -104,6 +107,16 @@ describe("POST /api/coach/remote/themes", () => {
     const res = await POST(req({ question: "Why?", days: 30, trackerId: "a1b2c3d4-0000-4000-8000-000000000001" }));
     expect(res.status).toBe(202);
     expect(st.inserts[0]!.row).toMatchObject({ call_ids: ["s2"] });
+  });
+  it("a tracker filter reads every call in the window, not just the newest 400 (review 2026-12-20)", async () => {
+    mock(themeSpotterCoach).mockResolvedValue({ suppressed: false, text: JSON.stringify({ themes: [] }) });
+    st.calls = Array.from({ length: 1200 }, (_, i) => `c${i}`);
+    st.hits = [{ id: 1, session_id: "c1100", transcript_version: 1 }];
+    st.versions = { c1100: 1 };
+    st.lines = { c1100: [{ seq: 1, text: "the price is too high for us" }] };
+    const res = await POST(req({ question: "Why?", days: 90, trackerId: "a1b2c3d4-0000-4000-8000-000000000001" }));
+    expect(res.status).toBe(202);
+    expect(st.inserts[0]!.row).toMatchObject({ call_ids: ["c1100"] });
   });
   it("an unreadable answer is recorded as unusable, never as no themes", async () => {
     mock(themeSpotterCoach).mockResolvedValue({ suppressed: false, text: "not json" });
