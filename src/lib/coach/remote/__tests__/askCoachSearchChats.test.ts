@@ -9,7 +9,7 @@ vi.mock("server-only", () => ({}));
 vi.mock("@/lib/claude", () => ({ askCoachTurn: vi.fn(), followThroughCoach: vi.fn() }));
 vi.mock("@/lib/data/salesCoach", () => ({ getSession: vi.fn() }));
 vi.mock("@/lib/coach/pitchScore/readPitchScore", () => ({ readPitchScore: vi.fn(async () => null) }));
-const st = vi.hoisted(() => ({ hidden: new Set<string>(), failTable: "" as string, calls: [] as Array<{ table: string; ops: Array<[string, unknown[]]> }> }));
+const st = vi.hoisted(() => ({ hidden: new Set<string>(), failTable: "" as string, calls: [] as Array<{ table: string; ops: Array<[string, unknown[]]> }>, allTurns: false }));
 vi.mock("@/lib/coach/remote/hidePhrases", () => ({ hiddenFrom: vi.fn(async (_a: unknown, ids: string[]) => new Set(ids.filter((i) => st.hidden.has(i)))) }));
 const CHATS = [
   { id: "t1", title: "Budget questions", session_ids: ["s1"], created_at: "2026-12-01T00:00:00Z", owner_id: "me" },
@@ -26,6 +26,7 @@ vi.mock("@/lib/supabase/admin", () => ({
       b.then = (res: (v: unknown) => unknown) => {
         if (st.failTable === table) return res({ data: null, error: { message: "boom" } });
         const has = (m: string) => ops.find((o) => o[0] === m)?.[1];
+        if (table === "ask_coach_turns" && st.allTurns) return res({ data: ((has("in")?.[1] as string[]) ?? []).map((chat_id) => ({ chat_id })), error: null });
         if (table === "ask_coach_turns") return res({ data: [{ chat_id: "a1" }, { chat_id: "x1" }, { chat_id: "a1" }], error: null });
         let rows = CHATS.filter((c) => c.owner_id === (ops.find((o) => o[0] === "eq" && o[1][0] === "owner_id")?.[1][1]));
         const ids = has("in")?.[1] as string[] | undefined;
@@ -55,6 +56,7 @@ beforeEach(() => {
   st.hidden = new Set();
   st.failTable = "";
   st.calls = [];
+  st.allTurns = false;
 });
 
 describe("listRecentChats search (C-AI-32)", () => {
@@ -85,5 +87,19 @@ describe("listRecentChats search (C-AI-32)", () => {
     expect(inOp?.[1][1]).toEqual(expect.arrayContaining(["t1", "a1"]));
     expect(inOp?.[1][1]).not.toContain("x1");
   });
+  it("many matching chats ask for only the newest 30 by id, never the whole list in one request (review 2026-12-20)", async () => {
+    const extra = Array.from({ length: 400 }, (_, n) => ({ id: `m${String(n).padStart(3, "0")}`, title: "Talk", session_ids: [], created_at: `2026-11-${String(1 + (n % 28)).padStart(2, "0")}T00:00:00Z`, owner_id: "me" }));
+    CHATS.push(...extra);
+    st.allTurns = true;
+    try {
+      const r = (await listRecentChats(db, "co1", "me", "talk")) as { available: true; chats: Array<{ id: string }> };
+      expect(r.available).toBe(true);
+      const byTurn = st.calls.filter((c) => c.table === "ask_coach_chats").find((c) => c.ops.some((o) => o[0] === "in" && o[1][0] === "id"))!;
+      const ids = byTurn.ops.find((o) => o[0] === "in" && o[1][0] === "id")![1][1] as string[];
+      expect(ids).toHaveLength(30);
+      expect(ids.slice(0, 3)).toEqual(["t1", "a1", "m000"]); // the asker's chats in the order read, newest first
+    } finally {
+      CHATS.splice(3);
+    }
+  });
 });
-

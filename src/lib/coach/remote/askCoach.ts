@@ -386,7 +386,11 @@ async function searchChats(admin: ReturnType<typeof createAdminClient>, companyI
   }
   let byTurn: ChatRow[] = [];
   if (turnChatIds.size) {
-    const r = await admin.from("ask_coach_chats").select("id, title, session_ids, created_at").eq("company_id", companyId).eq("owner_id", userId).in("id", [...turnChatIds].slice(0, 1000)).order("created_at", { ascending: false }).order("id").limit(RECENT_CHATS);
+    // myIds is newest first, so the newest RECENT_CHATS matching chats are known without another read (review
+    // 2026-12-20): sending up to 1000 ids in one request is past the ~390-id URL limit measured on production, and a
+    // person with many matching chats saw the search fail as unavailable.
+    const newest = myIds.filter((id) => turnChatIds.has(id)).slice(0, RECENT_CHATS);
+    const r = await admin.from("ask_coach_chats").select("id, title, session_ids, created_at").eq("company_id", companyId).eq("owner_id", userId).in("id", newest).order("created_at", { ascending: false }).order("id").limit(RECENT_CHATS);
     if (r.error) return null;
     byTurn = (r.data ?? []) as ChatRow[];
   }
