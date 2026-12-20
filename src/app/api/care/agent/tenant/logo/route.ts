@@ -200,22 +200,24 @@ export async function DELETE(req: NextRequest) {
     );
   }
   const admin = createAdminClient();
-  // Remove whatever extension is currently stored. We try the
-  // common set; missing objects are silently ignored by Supabase
-  // (no error).
-  const exts = ["png", "jpg", "jpeg", "svg", "webp", "ico"];
-  await admin.storage
-    .from("widget-logos")
-    .remove(exts.map((e) => `${auth.companyId}/widget-logo.${e}`));
+  // Review 2026-12-21: clear the column FIRST. Removing the files first meant a failed clear left the widget
+  // pointing at a file already gone, so customers saw a broken image.
   const { error: clearErr } = await admin
     .from("care_tenant_config")
     .update({ widget_logo_url: null })
     .eq("company_id", auth.companyId);
-  // Review 2026-12-14: unchecked, a failed clear answered ok while the widget kept pointing at the file just removed,
-  // so customers saw a broken image.
   if (clearErr) {
     console.error(`[care tenant logo] clear failed company=${auth.companyId}: ${clearErr.message}`);
     return NextResponse.json({ error: "Couldn't remove the logo. Try again." }, { status: 500 });
+  }
+  // Remove whatever extension is currently stored. Missing objects are ignored by Supabase; a failed removal
+  // only leaves an unreferenced file in the public bucket, so it is logged rather than refused.
+  const exts = ["png", "jpg", "jpeg", "svg", "webp", "ico"];
+  const { error: removeErr } = await admin.storage
+    .from("widget-logos")
+    .remove(exts.map((e) => `${auth.companyId}/widget-logo.${e}`));
+  if (removeErr) {
+    console.error(`[care tenant logo] file removal failed company=${auth.companyId}: ${removeErr.message}`);
   }
   return NextResponse.json({ ok: true });
 }

@@ -102,4 +102,11 @@ describe("tags and shortcuts", () => {
     expect((await tagPOST(req({ name: "vip", color: "red" }))).status).toBe(500);
     expect((await shortcutPOST(req({ shortcut: "hi", title: "Hello", body: "Hello there" }))).status).toBe(500);
   });
+
+  it("a shortcut name already in use is a 409 that says so", async () => {
+    vi.mocked(createCannedResponse).mockResolvedValue("duplicate" as never);
+    const res = await shortcutPOST(req({ shortcut: "hi", title: "Hello", body: "Hello there" }));
+    expect(res.status).toBe(409);
+    expect((await res.json()).error).toMatch(/already in use/);
+  });
 });

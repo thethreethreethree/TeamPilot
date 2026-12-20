@@ -42,9 +42,15 @@ export async function POST(req: NextRequest) {
     companyId: auth.companyId,
     createdBy: auth.agentId,
   });
+  if (created === "duplicate") {
+    return NextResponse.json(
+      { error: "That shortcut is already in use. Pick another." },
+      { status: 409 }
+    );
+  }
   if (!created) {
     return NextResponse.json(
-      { error: "Couldn't create shortcut (duplicate shortcut?)." },
+      { error: "Couldn't create the shortcut. Please try again." },
       { status: 500 }
     );
   }

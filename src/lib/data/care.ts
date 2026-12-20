@@ -1419,7 +1419,7 @@ export async function createCannedResponse(args: {
   body: string;
   companyId: string;
   createdBy: string;
-}): Promise<CannedResponse | null> {
+}): Promise<CannedResponse | "duplicate" | null> {
   const sb = await createServerClient();
   const { data, error } = await sb
     .from("support_canned_responses")
@@ -1432,6 +1432,8 @@ export async function createCannedResponse(args: {
     })
     .select("*")
     .single();
+  // unique (company_id, shortcut) — migration 0035. Told apart so the agent learns the name is taken.
+  if (error?.code === "23505") return "duplicate";
   if (error || !data) return null;
   return mapCanned(data);
 }

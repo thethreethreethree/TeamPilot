@@ -1,7 +1,7 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { NextRequest } from "next/server";
 
-const st = vi.hoisted(() => ({ auth: { ok: true, isAdmin: true, companyId: "co1" } as Record<string, unknown>, uploads: [] as string[] }));
+const st = vi.hoisted(() => ({ auth: { ok: true, isAdmin: true, companyId: "co1" } as Record<string, unknown>, uploads: [] as string[], order: [] as string[], clearError: null as null | { message: string } }));
 vi.mock("@/lib/api/rateLimit", () => ({ rateLimit: () => null }));
 vi.mock("@/lib/api/careAgentAuth", () => ({ requireCareAgent: async () => st.auth }));
 vi.mock("@/lib/supabase/admin", () => ({
@@ -10,13 +10,17 @@ vi.mock("@/lib/supabase/admin", () => ({
       from: () => ({
         upload: async (path: string) => { st.uploads.push(path); return { error: null }; },
         getPublicUrl: (path: string) => ({ data: { publicUrl: `https://s/${path}` } }),
+        remove: async () => { st.order.push("remove"); return { error: null }; },
       }),
     },
-    from: () => ({ upsert: async () => ({ error: null }) }),
+    from: () => ({
+      upsert: async () => ({ error: null }),
+      update: () => ({ eq: async () => { st.order.push("clear"); return { error: st.clearError }; } }),
+    }),
   }),
 }));
 
-import { POST } from "../route";
+import { POST, DELETE } from "../route";
 import { bytesMatchImageType } from "@/lib/storage/imageBytes";
 
 const PNG = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0]);
@@ -26,7 +30,20 @@ function req(bytes: Uint8Array, type: string, name = "logo") {
   return new NextRequest("http://x/api/care/agent/tenant/logo", { method: "POST", body: fd });
 }
 
-beforeEach(() => { st.auth = { ok: true, isAdmin: true, companyId: "co1" }; st.uploads = []; });
+beforeEach(() => { st.auth = { ok: true, isAdmin: true, companyId: "co1" }; st.uploads = []; st.order = []; st.clearError = null; });
+
+describe("DELETE tenant logo", () => {
+  const del = () => DELETE(new NextRequest("http://x/api/care/agent/tenant/logo", { method: "DELETE" }));
+  it("clears the saved address before removing the files", async () => {
+    expect((await del()).status).toBe(200);
+    expect(st.order).toEqual(["clear", "remove"]);
+  });
+  it("a failed clear removes nothing, so the widget never points at a missing file", async () => {
+    st.clearError = { message: "boom" };
+    expect((await del()).status).toBe(500);
+    expect(st.order).toEqual(["clear"]);
+  });
+});
 
 describe("POST tenant logo", () => {
   it("stores a real PNG under the company's own path", async () => {
