@@ -53,6 +53,8 @@ export function AskCalls({ title, calls, starters = [], onDemand = false, dealId
   const [err, setErr] = useState<string | null>(null);
   const [agents, setAgents] = useState<Array<{ id: string; name: string; instruction: string; reference?: { name: string } | null }>>([]);
   const [ranAgent, setRanAgent] = useState<string | null>(null);
+  // A failed agent list is said, not shown as "no agents" (2026-12-20).
+  const [agentsFailed, setAgentsFailed] = useState(false);
   // Phase 22b (F13.11): what the last question asked — its calls and the coach's own words — so it can be saved.
   const [lastAsk, setLastAsk] = useState<{ question: string; sessionIds: string[]; text: string; citations: Citation[] } | null>(null);
   useEffect(() => {
@@ -60,8 +62,12 @@ export function AskCalls({ title, calls, starters = [], onDemand = false, dealId
     let live = true;
     fetch("/api/coach/remote/on-demand-agents", { cache: "no-store" })
       .then(async (r) => (r.ok ? ((await r.json()) as { agents?: Array<{ id: string; name: string; instruction: string; reference?: { name: string } | null }> }) : null))
-      .then((j) => { if (live && Array.isArray(j?.agents)) setAgents(j.agents); })
-      .catch(() => {});
+      .then((j) => {
+        if (!live) return;
+        if (Array.isArray(j?.agents)) setAgents(j.agents);
+        else setAgentsFailed(true);
+      })
+      .catch(() => live && setAgentsFailed(true));
     return () => { live = false; };
   }, [onDemand]);
   const [win, setWin] = useState<number>(0);
@@ -185,6 +191,7 @@ export function AskCalls({ title, calls, starters = [], onDemand = false, dealId
           ))}
         </div>
       )}
+      {agentsFailed && <p role="status" className="mt-1 text-[11px] text-muted">Couldn&apos;t load your team&apos;s agents. Refresh to try again.</p>}
       {err && <p role="alert" className="mt-1 text-amber-700 dark:text-amber-300">{err}</p>}
       {answer && ranAgent && <p className="mt-1 text-[11px] text-muted">{ranAgent} · not saved</p>}
       {answer?.recordLeftOut && <p className="mt-1 text-[11px] text-muted">From the calls only: this {dealId ? "deal" : "account"}&apos;s record isn&apos;t open to you.</p>}

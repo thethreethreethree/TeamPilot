@@ -43,7 +43,7 @@ describe("AskCalls", () => {
     expect(await screen.findByText(/Risks raised · not saved/)).toBeTruthy();
     expect(posts).toEqual([{ url: "/api/coach/remote/on-demand-agents", body: { run: "a1", sessionIds: ["s0", "s1", "s2"] } }]);
   });
-  it("without onDemand, no agents are fetched; a failed list shows none and the box still works", async () => {
+  it("without onDemand, no agents are fetched; a failed list says so and the box still works", async () => {
     const urls: string[] = [];
     vi.stubGlobal("fetch", vi.fn(async (u: string) => (urls.push(String(u)), new Response("{}", { status: 500 }))));
     render(<AskCalls title="Ask" calls={calls.slice(0, 1)} />);
@@ -52,6 +52,7 @@ describe("AskCalls", () => {
     render(<AskCalls title="Ask" calls={calls.slice(0, 1)} onDemand />);
     await waitFor(() => expect(urls).toEqual(["/api/coach/remote/on-demand-agents"]));
     expect(screen.queryByRole("group", { name: "On-demand agents" })).toBeNull();
+    expect(await screen.findByText("Couldn't load your team's agents. Refresh to try again.")).toBeTruthy();
     expect(screen.getByRole("button", { name: "Ask" })).toBeTruthy();
   });
   it("past 10 calls, deep asks up to 50 of them in one question (E18); off by default", async () => {

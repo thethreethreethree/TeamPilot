@@ -16,7 +16,7 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 const OD = "22222222-2222-4222-8222-222222222222";
-const stub = (agents: unknown[], posts: Array<Record<string, unknown>>) =>
+const stub = (agents: unknown[], posts: Array<Record<string, unknown>>, onDemandFails = false) =>
   vi.stubGlobal("fetch", vi.fn(async (url: string, init?: RequestInit) => {
     if (init?.method === "POST") {
       posts.push(JSON.parse(String(init.body)));
@@ -25,6 +25,7 @@ const stub = (agents: unknown[], posts: Array<Record<string, unknown>>) =>
     const u = String(url);
     if (u.includes("/deal-stages")) return new Response(JSON.stringify({ stages: [] }));
     if (u.includes("/api/team")) return new Response(JSON.stringify({ members: [] }));
+    if (u.includes("/on-demand-agents") && onDemandFails) return new Response("{}", { status: 500 });
     if (u.includes("/on-demand-agents")) return new Response(JSON.stringify({ agents: [{ id: OD, name: "Risks raised", instruction: "List every risk the customer raised.", reference: null }] }));
     if (u.includes("/agents")) return new Response(JSON.stringify({ agents, runs: [] }));
     if (u.includes("/trackers")) return new Response(JSON.stringify({ trackers: [] }));
@@ -49,5 +50,13 @@ describe("Engage → Agents, on-demand action", () => {
     render(<RemoteEngage />);
     fireEvent.click(await screen.findByRole("tab", { name: "Agents" }));
     expect(await screen.findByText(/run an on-demand agent and keep its answer as a deal note/)).toBeTruthy();
+  });
+  it("a failed on-demand list is said in the editor, not hidden as if there were none", async () => {
+    stub([], [], true);
+    render(<RemoteEngage />);
+    fireEvent.click(await screen.findByRole("tab", { name: "Agents" }));
+    fireEvent.click(await screen.findByRole("button", { name: /New agent/ }));
+    expect(await screen.findByText(/Couldn't load your on-demand agents, so running one isn't offered/)).toBeTruthy();
+    expect(screen.queryByLabelText("On-demand agent to run")).toBeNull();
   });
 });

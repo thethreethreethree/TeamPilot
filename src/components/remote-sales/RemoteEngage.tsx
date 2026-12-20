@@ -935,15 +935,18 @@ function useTrackers() {
  * with the caller (0436) is visible to them but left out here — an agent works for the company, a share is personal.
  */
 /** 0506: the company's open deal stages by name (deal-stages); null when they couldn't be read, [] when none are set up. */
-/** 0507 (C-AI-24): the company's live on-demand agents, for an agent's "run an on-demand agent" action. */
+/**
+ * 0507 (C-AI-24): the company's live on-demand agents, for an agent's "run an on-demand agent" action. null when they
+ * couldn't be read, so the form says so (as the tracker and flow pickers do) instead of hiding the action.
+ */
 function useOnDemandList() {
-  const [list, setList] = useState<Array<{ id: string; name: string }>>([]);
+  const [list, setList] = useState<Array<{ id: string; name: string }> | null>([]);
   useEffect(() => {
     let live = true;
     fetch("/api/coach/remote/on-demand-agents", { cache: "no-store" })
       .then(async (r) => (r.ok ? ((await r.json()) as { agents?: Array<{ id: string; name: string }> }) : null))
-      .then((j) => { if (live && Array.isArray(j?.agents)) setList(j.agents.map((a) => ({ id: a.id, name: a.name }))); })
-      .catch(() => {});
+      .then((j) => { if (live) setList(Array.isArray(j?.agents) ? j.agents.map((a) => ({ id: a.id, name: a.name })) : null); })
+      .catch(() => live && setList(null));
     return () => { live = false; };
   }, []);
   return list;
@@ -1431,13 +1434,14 @@ function AgentEditor({ start, onSaved, onCancel }: { start?: AgentTemplate | nul
         <label className="flex items-center gap-1"><input type="checkbox" checked={playbook} onChange={(e) => setPlaybook(e.currentTarget.checked)} /> Read the playbook from the deal&apos;s calls (the AI&apos;s evidence for each element; the rep validates it)</label>
         <label className="flex items-center gap-1"><input type="checkbox" checked={fillFields} onChange={(e) => setFillFields(e.currentTarget.checked)} /> Fill the AI fields from the deal&apos;s calls (each answer cites its lines; never over a value the team set)</label>
         <label className="flex items-center gap-1"><input type="checkbox" checked={needsApproval} onChange={(e) => setNeedsApproval(e.currentTarget.checked)} /> Ask me to approve each run before it acts (it says what it would do, and does it only when you approve)</label>
-        {(onDemandList.length > 0 || onDemandId) && (
+        {onDemandList === null && !onDemandId && <p role="status" className="text-[11px] text-muted">Couldn&apos;t load your on-demand agents, so running one isn&apos;t offered. Refresh to try again.</p>}
+        {((onDemandList?.length ?? 0) > 0 || onDemandId) && (
           <label className="flex flex-wrap items-center gap-1">
             Run the on-demand agent
             <select value={onDemandId} onChange={(e) => setOnDemandId(e.currentTarget.value)} aria-label="On-demand agent to run" className={field}>
               <option value="">none</option>
-              {onDemandId && !onDemandList.some((o) => o.id === onDemandId) && <option value={onDemandId}>the chosen agent</option>}
-              {onDemandList.map((o) => <option key={o.id} value={o.id}>{o.name}</option>)}
+              {onDemandId && !(onDemandList ?? []).some((o) => o.id === onDemandId) && <option value={onDemandId}>{onDemandList === null ? "the chosen agent (names couldn't load)" : "the chosen agent"}</option>}
+              {(onDemandList ?? []).map((o) => <option key={o.id} value={o.id}>{o.name}</option>)}
             </select>
             over the deal&apos;s newest calls and keep its answer as a note on the deal
           </label>
