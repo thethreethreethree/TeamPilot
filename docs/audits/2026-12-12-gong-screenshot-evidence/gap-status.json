@@ -3792,6 +3792,8 @@
    "src/components/remote-sales/CompanyExport.tsx",
    "src/app/api/coach/remote/export/calls/route.ts",
    "src/lib/coach/remote/companyExport.ts",
+   "src/app/api/coach/remote/export/records/route.ts",
+   "src/lib/coach/remote/companyRecords.ts",
    "src/app/api/v1",
    "src/app/api/export/[entity]/route.ts"
   ],

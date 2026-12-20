@@ -111,7 +111,7 @@ export function recordingsCsv(calls: ExportedCall[], expiresAt: string): string 
 }
 
 /** README.txt: what the ZIP holds and what it leaves out, in counts. Pure. */
-export function exportReadme(args: { company: string | null; at: string; calls: ExportedCall[]; expiresAt: string }): string {
+export function exportReadme(args: { company: string | null; at: string; calls: ExportedCall[]; expiresAt: string; records?: string[] }): string {
   const n = args.calls.length;
   const withText = args.calls.filter((c) => c.transcript !== null).length;
   const linked = args.calls.filter((c) => "url" in c.recording).length;
@@ -124,6 +124,7 @@ export function exportReadme(args: { company: string | null; at: string; calls: 
     `calls.csv        ${n} call${n === 1 ? "" : "s"}, newest first: when, channel, rep, client, outcome and linked deal id.`,
     `transcripts/     ${withText} transcript${withText === 1 ? "" : "s"}, one text file per call.`,
     `recordings.csv   ${linked} recording link${linked === 1 ? "" : "s"}. Each link downloads the audio file until ${args.expiresAt}. After that, export again.`,
+    ...(args.records ?? []),
     "",
     "Left out:",
     "- Calls hidden from you, by a hidden phrase or a private mark, are not in this export.",
