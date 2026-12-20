@@ -1,12 +1,12 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 
 /**
- * A call started without the scoring rubric (0565, founder 2026-12-20): the company's saved methodology is left out of
- * the review prompt, product knowledge stays, and the prompt says to coach only from what was said.
+ * A call started without the scoring rubric (0565, founder 2026-12-20): the prompt says to coach only from what was
+ * said. The company's playbook and product knowledge stay: the playbook is reference, not the rubric.
  */
 vi.mock("@/lib/claude", () => ({ debriefCoachV5: vi.fn() }));
 vi.mock("@/lib/coach/v5/corpusForPrompt", () => ({
-  corpusForPrompt: vi.fn(async (_s: string, _c: string, kind?: string) => ({ content: kind === "product" ? "PRODUCT" : "RUBRIC-METHOD" })),
+  corpusForPrompt: vi.fn(async (_s: string, _c: string, kind?: string) => ({ content: kind === "product" ? "PRODUCT" : "PLAYBOOK" })),
 }));
 vi.mock("@/lib/coach/v5/salesReviewPrompt", () => ({
   buildSalesReviewSystemPrompt: (corpus?: string, _mode?: unknown, product?: string | null) => `SYS[${corpus ?? "-"}][${product ?? "-"}]`,
@@ -31,13 +31,13 @@ const promptOf = () => (asMock(debriefCoachV5).mock.calls[0]![0] as { systemProm
 describe("generateSalesReview — rubric or not", () => {
   it("an ordinary call uses the company's methodology and no no-rubric note", async () => {
     await generateSalesReview({ companyId: "co1", segments } as never);
-    expect(promptOf()).toContain("SYS[RUBRIC-METHOD][PRODUCT]");
+    expect(promptOf()).toContain("SYS[PLAYBOOK][PRODUCT]");
     expect(promptOf()).not.toContain("NOT JUDGED AGAINST A SCORING RUBRIC");
   });
-  it("a no-rubric call leaves the methodology out, keeps the product, and coaches from what was said", async () => {
+  it("a no-rubric call keeps the playbook and product and is told to coach from what was said", async () => {
     const out = await generateSalesReview({ companyId: "co1", segments, rubric: false } as never);
     expect(out.hasSignal).toBe(true);
-    expect(promptOf()).toContain("SYS[-][PRODUCT]");
+    expect(promptOf()).toContain("SYS[PLAYBOOK][PRODUCT]");
     expect(promptOf()).toContain(NO_RUBRIC_NOTE);
   });
 });

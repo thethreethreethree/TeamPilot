@@ -70,8 +70,9 @@ export async function generateSalesReview(args: {
   /** Standard shortens each field's prose (spec p12); Expert/undefined keeps
    *  today's length. Presentation only — the tone law and honesty are unchanged. */
   mode?: import("@/lib/experience/mode").ExperienceMode;
-  /** False: the rep started this call as one the scoring rubric does not apply to (0565). The company's saved
-   *  methodology is left out and the review coaches only from what was said. */
+  /** False: the rep started this call as one the scoring rubric does not apply to (0565). The review is told not to
+   *  grade it against pitch stages and to coach only from what was said. The company's playbook stays: it is
+   *  reference, never a checklist, and it may describe exactly this kind of call. */
   rubric?: boolean;
 }): Promise<SalesReview> {
   try {
@@ -129,7 +130,7 @@ export async function generateSalesReview(args: {
     // Attempt 1 — the full prompt (the company's saved corpus + product methodology, if any).
     const noRubric = args.rubric === false;
     const first = await runOnce(
-      buildSalesReviewSystemPrompt(noRubric ? undefined : corpus?.content, args.mode, product?.content) +
+      buildSalesReviewSystemPrompt(corpus?.content, args.mode, product?.content) +
         (noRubric ? NO_RUBRIC_NOTE : "") +
         CONVERSATION_IS_DATA
     );
