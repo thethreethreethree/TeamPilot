@@ -43,6 +43,8 @@ const CreateSchema = z.object({
    * of whether to believe it is a rule with a reason and belongs in one tested place.
    */
   startedAt: z.string().trim().max(40).optional(),
+  /** False: a call the scoring rubric does not apply to, such as an intro (0565). Coached from what was said. */
+  rubric: z.boolean().optional(),
 });
 
 export async function POST(req: NextRequest) {
@@ -76,6 +78,7 @@ export async function POST(req: NextRequest) {
     // Null when the claim is not believable — a phone's clock can be anything, and the fallback is
     // the column default, which is exactly the behaviour that existed before this field.
     startedAt: sessionStartedAt(body.startedAt, new Date()),
+    rubricScored: body.rubric === false ? false : undefined,
   });
   if (!session) {
     return NextResponse.json(

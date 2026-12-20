@@ -12,7 +12,7 @@ import {
   setSessionStatus,
 } from "@/lib/data/salesCoach";
 import { generateSessionArtifacts } from "@/lib/coach/v5/generateSessionArtifacts";
-import { scoreSession } from "@/lib/coach/pitchScore/scoreSession";
+import { scoreSession, NOT_SCORED_BY_DESIGN } from "@/lib/coach/pitchScore/scoreSession";
 import { ATTRIBUTION_SOURCES } from "@/lib/coach/v5/speakerAttribution";
 import { isRemoteContext } from "@/lib/coach/sessionContext";
 
@@ -230,7 +230,7 @@ export async function POST(
   try {
     const scored = await scoreSession({ sessionId: id, companyId, db: supabase, skipIfScored: true });
     pitchScored = scored.ok;
-    if (!scored.ok && scored.reason !== "not_a_sales_call") {
+    if (!scored.ok && !NOT_SCORED_BY_DESIGN.has(scored.reason)) {
       // A huddle reaching here is ordinary and not worth a log line. Anything else is a pitch that
       // SHOULD have scored and did not, which is the silence this whole build exists to end.
       console.error(`[finalize] session=${id} was not scored: ${scored.reason} — ${scored.humanMessage}`);

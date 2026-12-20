@@ -8,7 +8,7 @@ import { rateLimit } from "@/lib/api/rateLimit";
 import { getSession, getSessionTranscript } from "@/lib/data/salesCoach";
 import { answerableSpeaker } from "@/lib/coach/v5/transcriptRecovery";
 import { generateSessionArtifacts } from "@/lib/coach/v5/generateSessionArtifacts";
-import { scoreSession } from "@/lib/coach/pitchScore/scoreSession";
+import { scoreSession, NOT_SCORED_BY_DESIGN } from "@/lib/coach/pitchScore/scoreSession";
 import { transcriptVoices } from "@/lib/coach/v5/transcriptVoices";
 import { readJsonObject } from "@/lib/api/readJsonObject";
 
@@ -207,7 +207,7 @@ export async function POST(req: NextRequest, context: { params: Promise<{ id: st
         // agent turns, so it could not be scored; now it can. The owner's own client (line ~123 refused anyone
         // else), skipIfScored, and scoreSession's verdict — it never throws and records a remote call's refusal.
         const scored = await scoreSession({ sessionId: id, companyId, db, skipIfScored: true });
-        if (!scored.ok && scored.reason !== "not_a_sales_call") {
+        if (!scored.ok && !NOT_SCORED_BY_DESIGN.has(scored.reason)) {
           // eslint-disable-next-line no-console
           console.error(`[attribute-unlabelled] session=${id} was not scored: ${scored.reason} — ${scored.humanMessage}`);
         }

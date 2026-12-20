@@ -89,6 +89,9 @@ export type ScoreRefusal =
   | "not_found"
   /** A huddle or a meeting. Never scored low — refused, because a score claims how someone SOLD. */
   | "not_a_sales_call"
+  /** A sales call the rep started as one the rubric does not apply to, such as an intro (0565). Coached from what
+   *  was said instead. Never scored, never a failure. */
+  | "not_rubric_call"
   /** Nothing the rep said. Will not change on a retry. */
   | "no_agent_turns"
   /** D5: the rep said fewer than the floor's words. Will not change on a retry. */
@@ -157,16 +160,22 @@ export type ScoreRefusal =
 export const PERMANENT_REFUSALS: ReadonlySet<ScoreRefusal> = new Set([
   "not_found",
   "not_a_sales_call",
+  "not_rubric_call",
   "no_agent_turns",
   "too_little_rep_speech",
   "suppressed",
 ]);
+
+/** Refusals that are the product working as designed (a huddle, a call started without the rubric): a caller that
+ *  scores in the background does not log these as a pitch that should have scored. One list for every caller. */
+export const NOT_SCORED_BY_DESIGN: ReadonlySet<ScoreRefusal> = new Set(["not_a_sales_call", "not_rubric_call"]);
 
 /** What a human should read for each refusal. One string per reason — a generic message here would
  *  collapse "this was a team huddle" and "our scorer broke" into the same sentence. */
 export const REFUSAL_MESSAGE: Record<ScoreRefusal, string> = {
   not_found: "Session not found or not accessible.",
   not_a_sales_call: "Only sales calls are scored against the pitch rubric.",
+  not_rubric_call: "This call was started as one the rubric does not apply to, so it is coached on what was said instead of scored.",
   no_agent_turns: "This recording has no rep speech to grade.",
   too_little_rep_speech: "Too short to score: the rep needs to say at least 100 words for a fair grade. No points for this one.",
   suppressed: "AI guidance is off for this account, so pitches are not scored yet.",
@@ -265,6 +274,8 @@ async function scoreSessionOrThrow(args: {
       `Only sales calls are scored against the pitch rubric (this is a ${session.sessionKind}).`
     );
   }
+  // The rep started this call as one the rubric does not describe (an intro, for example): no score, no points.
+  if (session.rubricScored === false) return refuse("not_rubric_call");
 
   if (skipIfScored) {
     // Existence only, with the service role pinned to the company (review 2026-11-28): through the caller's client a

@@ -57,6 +57,20 @@ function setEngines(opts: {
 
 beforeEach(() => vi.clearAllMocks());
 
+describe("generateAfterPitchSummary — a call started without the rubric (0565)", () => {
+  it("coaches from what was said: the review runs told so, and no rubric scores are produced", async () => {
+    asMock(getSessionTranscriptAdmin).mockResolvedValue([seg("agent", 0), seg("customer", 1)]);
+    setEngines({});
+    const out = await generateAfterPitchSummary({ companyId: "co1", sessionId: "sess1", rubric: false } as Parameters<typeof generateAfterPitchSummary>[0]);
+    expect(out.hasSignal).toBe(true);
+    expect(out.narrative.strengths).toHaveLength(1);
+    expect(out.scores).toEqual([]);
+    expect(out.processBreakdown).toEqual([]);
+    expect(generateSalesScores).not.toHaveBeenCalled();
+    expect(asMock(generateSalesReview).mock.calls[0]![0]).toMatchObject({ rubric: false });
+  });
+});
+
 describe("generateAfterPitchSummary — the assembler seam", () => {
   it("ZERO segments → EMPTY, WITHOUT calling any engine (the one true short-circuit)", async () => {
     asMock(getSessionTranscriptAdmin).mockResolvedValue([]);

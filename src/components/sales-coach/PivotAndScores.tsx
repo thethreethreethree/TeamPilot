@@ -49,7 +49,7 @@ export type {
 } from "@/lib/coach/v5/summaryTypes";
 
 type ScoresResult =
-  | { state: "ok"; scores: ScoreCategory[]; hasSignal: boolean }
+  | { state: "ok"; scores: ScoreCategory[]; hasSignal: boolean; rubricOff?: boolean }
   | { state: "forbidden" } // §A18 — caller is not the owner
   | { state: "error" };
 
@@ -74,6 +74,7 @@ function fetchScores(sessionId: string): Promise<ScoresResult> {
         state: "ok",
         scores: Array.isArray(d.scores) ? d.scores : [],
         hasSignal: !!d.hasSignal,
+        rubricOff: d.rubricOff === true,
       };
     } catch {
       return { state: "error" };
@@ -363,6 +364,13 @@ function ScoresSection({ sessionId }: { sessionId: string }) {
     );
   }
   if (result.state === "forbidden" || result.state === "error") return null;
+  if (result.rubricOff) {
+    return (
+      <p className="text-[11px] text-tertiary">
+        No rubric scores: this call was started as one the rubric doesn&apos;t cover.
+      </p>
+    );
+  }
   if (!result.hasSignal || result.scores.length === 0) {
     return (
       <p className="text-[11px] text-tertiary">

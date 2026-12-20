@@ -155,6 +155,8 @@ async function unscoredSessionIds(
         // here keeps them out of the COUNT, so "142 unscored" never includes 60 team huddles that
         // were never going to be scored.
         .eq("session_kind", "sales")
+        // A call started without the rubric (0565) is coached, never scored, so it is not in the backlog either.
+        .eq("rubric_scored", true)
         .in("status", ["ended", "reviewed"]);
       // No context = in person, the same coalesce pitch_scores_by_channel (0301) uses.
       const scoped =

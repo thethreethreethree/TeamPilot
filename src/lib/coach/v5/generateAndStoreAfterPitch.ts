@@ -32,6 +32,8 @@ export async function generateAndStoreAfterPitch(args: {
   mode?: ExperienceMode;
   /** The session's kind. The after-pitch read and its points are for sales calls only (salesOnly.ts). */
   sessionKind: string;
+  /** False: the call was started without the scoring rubric (0565). */
+  rubricScored?: boolean;
 }): Promise<{ generated: boolean; summary: AfterPitchSummary } | { generated: false; summary: null; notASalesCall: true }> {
   if (!isSalesCall(args.sessionKind)) return { generated: false, summary: null, notASalesCall: true };
   const summary = await generateAfterPitchSummary({
@@ -40,6 +42,7 @@ export async function generateAndStoreAfterPitch(args: {
     context: args.context,
     outcome: args.outcome,
     mode: args.mode,
+    rubric: args.rubricScored,
   });
   if (!summary.hasSignal) return { generated: false, summary };
 

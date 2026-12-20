@@ -49,6 +49,7 @@ type DrainResponse = {
 export const REFUSAL_LABEL: Record<ScoreRefusal, string> = {
   not_found: "could not be read",
   not_a_sales_call: "were not sales calls",
+  not_rubric_call: "were started without the rubric, so they are coached instead of scored",
   no_agent_turns: "have no rep speech to grade",
   too_little_rep_speech: "are too short to score (under 100 rep words)",
   suppressed: "were skipped — AI guidance is off",

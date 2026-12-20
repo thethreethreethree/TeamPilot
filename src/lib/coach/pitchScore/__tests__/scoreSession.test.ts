@@ -36,7 +36,7 @@ import { generatePitchScore } from "../generatePitchScore";
 import { storePitchScore } from "../storePitchScore";
 import { runDetection } from "@/lib/coach/patterns/runDetection";
 import { notifyCallScored } from "@/lib/coach/gamification/notify";
-import { scoreSession, PERMANENT_REFUSALS, REFUSAL_MESSAGE } from "../scoreSession";
+import { scoreSession, PERMANENT_REFUSALS, REFUSAL_MESSAGE, NOT_SCORED_BY_DESIGN } from "../scoreSession";
 import { LlmError, classifyStatus } from "@/lib/llm/errors";
 
 const asMock = (fn: unknown) => fn as ReturnType<typeof vi.fn>;
@@ -65,6 +65,23 @@ beforeEach(() => {
   vi.clearAllMocks();
   asMock(getSession).mockResolvedValue(sellingSession);
   asMock(getSessionTranscript).mockResolvedValue([{ speaker: "agent", text: "hello" }]);
+});
+
+describe("a call started without the rubric (0565)", () => {
+  it("is refused as not_rubric_call, permanent and by design, and never reaches the scorer", async () => {
+    asMock(getSession).mockResolvedValue({ ...sellingSession, rubricScored: false });
+    const out = await scoreSession(llmArgs);
+    expect(out).toMatchObject({ ok: false, reason: "not_rubric_call" });
+    expect(generatePitchScore).not.toHaveBeenCalled();
+    expect(PERMANENT_REFUSALS.has("not_rubric_call")).toBe(true);
+    expect(NOT_SCORED_BY_DESIGN.has("not_rubric_call")).toBe(true);
+  });
+  it("an ordinary call still reaches the scorer", async () => {
+    asMock(getSession).mockResolvedValue({ ...sellingSession, rubricScored: true });
+    asMock(generatePitchScore).mockRejectedValue(new Error("boom"));
+    await scoreSession(llmArgs);
+    expect(generatePitchScore).toHaveBeenCalled();
+  });
 });
 
 describe("scoreSession returns an outcome instead of throwing", () => {

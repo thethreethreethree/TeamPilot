@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { Video, DoorOpen, Mic, Phone } from "lucide-react";
+import { Video, DoorOpen, Mic, Phone, ListChecks, MessageSquareText } from "lucide-react";
 import {
   DeckCard,
   DeckGhostButton,
@@ -32,6 +32,9 @@ export function StartSessionPanel({ module = "sales_coach" }: { module?: "sales_
   const [approach, setApproach] = useState("");
   const [offer, setOffer] = useState("");
   const [showCapture, setShowCapture] = useState(false);
+  // Founder 2026-12-20: a call the scoring rubric does not describe (a first intro, for example) is coached on what
+  // was said instead of scored. Off by default, so an ordinary call is scored exactly as before.
+  const [noRubric, setNoRubric] = useState(false);
   const [starting, setStarting] = useState(false);
   const startingRef = useRef(false);
   const [error, setError] = useState<string | null>(null);
@@ -70,6 +73,7 @@ export function StartSessionPanel({ module = "sales_coach" }: { module?: "sales_
           territory: territory.trim() || undefined,
           approach: approach.trim() || undefined,
           offer: offer.trim() || undefined,
+          ...(noRubric ? { rubric: false } : {}),
         }),
       });
       if (!res.ok) {
@@ -91,9 +95,31 @@ export function StartSessionPanel({ module = "sales_coach" }: { module?: "sales_
 
   return (
     <DeckCard className="p-4">
-      <h2 className="text-sm font-semibold text-primary mb-3">
-        Start a coaching session
-      </h2>
+      <div className="mb-3 flex items-start justify-between gap-3">
+        <h2 className="text-sm font-semibold text-primary pt-1.5">
+          Start a coaching session
+        </h2>
+        <button
+          type="button"
+          aria-pressed={noRubric}
+          onClick={() => setNoRubric((v) => !v)}
+          title="For a call the scoring rubric doesn't cover, like a first intro call"
+          className={`inline-flex shrink-0 items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-semibold transition-colors ${
+            noRubric
+              ? "border-ember-400/50 bg-ember-400/10 text-brand"
+              : "border-default text-secondary hover:text-primary hover:border-strong"
+          }`}
+        >
+          {noRubric ? <MessageSquareText className="w-3.5 h-3.5" aria-hidden /> : <ListChecks className="w-3.5 h-3.5" aria-hidden />}
+          {noRubric ? "Coaching without rubric" : "Not a rubric call?"}
+        </button>
+      </div>
+      {noRubric && (
+        <p role="status" className="mb-3 rounded-lg border border-ember-400/30 bg-ember-400/[0.06] px-3 py-2 text-[11px] text-secondary">
+          This call won&apos;t be scored against the rubric and earns no points. You&apos;ll get coaching on what you
+          actually said: what you did well and what to work on. Tap the button again to score it as usual.
+        </p>
+      )}
       {/* Voice-enrollment prompt — non-blocking (rep can still start). Links to Settings.
           The copy no longer promises sharper attribution: the enrolled pitch is NOT seeded into the live
           cluster (un-wired 2026-09-09 — a fixed seed >~25 Hz from the rep's live pitch inverts attribution,

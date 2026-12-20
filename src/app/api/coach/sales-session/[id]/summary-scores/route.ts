@@ -71,6 +71,9 @@ export async function POST(
     );
   }
 
+  // A call started without the scoring rubric (0565) gets no rubric scores: no paid scoring call, and the panel says why.
+  if (session.rubricScored === false) return NextResponse.json({ scores: [], hasSignal: false, rubricOff: true });
+
   // §A21 consistency: if the rep already generated an After Pitch Summary, reuse
   // ITS scores so the same call never shows two different numbers across
   // surfaces (the graded categories are LLM, so a fresh run would drift). Safe

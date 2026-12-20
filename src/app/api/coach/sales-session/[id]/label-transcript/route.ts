@@ -11,7 +11,7 @@ import {
   replaceSessionTranscript,
 } from "@/lib/data/salesCoach";
 import { generateSessionArtifacts } from "@/lib/coach/v5/generateSessionArtifacts";
-import { scoreSession } from "@/lib/coach/pitchScore/scoreSession";
+import { scoreSession, NOT_SCORED_BY_DESIGN } from "@/lib/coach/pitchScore/scoreSession";
 import { spokenAtFor } from "@/lib/coach/v5/segmentTiming";
 
 /**
@@ -211,7 +211,7 @@ export async function POST(
           // remote call's refusal reason itself, so a call that cannot be scored shows why instead of "Scoring".
           // Independent of the generation above (scoring reads the transcript, not the artifacts).
           const scored = await scoreSession({ sessionId: id, companyId, db: supabase, skipIfScored: true });
-          if (!scored.ok && scored.reason !== "not_a_sales_call") {
+          if (!scored.ok && !NOT_SCORED_BY_DESIGN.has(scored.reason)) {
             console.error(`[label-transcript] session=${id} was not scored: ${scored.reason} — ${scored.humanMessage}`);
           }
         });

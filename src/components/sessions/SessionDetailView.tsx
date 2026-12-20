@@ -94,6 +94,8 @@ type Session = {
   // did not name it. Needed so the Pitch Score panel does not offer to grade a team huddle
   // against a door-to-door rubric and then 409 the person who pressed the button.
   sessionKind?: string;
+  /** False when the call was started without the scoring rubric (0565). Absent from an older API → scored. */
+  rubricScored?: boolean;
   clientLabel: string | null;
   status: "active" | "ended" | "reviewed";
   startedAt: string;
@@ -674,7 +676,7 @@ export function SessionDetailView({ module }: { module: SessionModule }) {
         {!coachingView && session && isRemoteContext(session.context) && session.status !== "active" && <CallCategoryPicker sessionId={id} />}
         {/* Coaching mode edits PDF (2026-12-20): "Lets move this [the Pitch Score] to the very top". */}
         {coachingView && !loading && session && (
-          <PitchScorePanel collapseUnscored sessionId={id} scorable={isSalesCall(session.sessionKind)} channel={session.context} />
+          <PitchScorePanel collapseUnscored sessionId={id} scorable={isSalesCall(session.sessionKind)} rubricOff={session.rubricScored === false} channel={session.context} />
         )}
         {!coachingView && session && isRemoteContext(session.context) && session.status !== "active" && <ConsentStatus sessionId={id} />}
         {/* RSS Phase 2: player, talk-time lanes and the stat strip for a finished phone/video call. In Coaching it sits
@@ -776,6 +778,7 @@ export function SessionDetailView({ module }: { module: SessionModule }) {
             collapseUnscored={false}
             sessionId={id}
             scorable={isSalesCall(session.sessionKind)}
+            rubricOff={session.rubricScored === false}
             channel={session.context}
           />
         )}

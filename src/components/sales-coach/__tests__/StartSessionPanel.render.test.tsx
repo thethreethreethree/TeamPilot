@@ -42,3 +42,50 @@ describe("StartSessionPanel (Remote Sales)", () => {
     expect(screen.queryByRole("button", { name: /^Start session$/ })).toBeNull();
   });
 });
+
+/** Founder 2026-12-20: a call the rubric does not cover (an intro) is coached on what was said, not scored. */
+describe("StartSessionPanel — the rubric switch", () => {
+  let fetchMock: ReturnType<typeof vi.fn>;
+  beforeEach(() => {
+    fetchMock = vi.fn(async (url: string) =>
+      url === "/api/coach/sales-session"
+        ? new Response(JSON.stringify({ session: { id: "s1" } }), { status: 200 })
+        : new Response("{}", { status: 200 }),
+    );
+    vi.stubGlobal("fetch", fetchMock);
+  });
+  afterEach(() => {
+    cleanup();
+    vi.unstubAllGlobals();
+  });
+
+  const startBody = () => {
+    const call = fetchMock.mock.calls.find((c) => c[0] === "/api/coach/sales-session");
+    return JSON.parse(String((call![1] as RequestInit).body)) as Record<string, unknown>;
+  };
+  const nameAndStart = () => {
+    fireEvent.change(screen.getByPlaceholderText(/Client \/ campaign/i), { target: { value: "Acme intro" } });
+    fireEvent.click(screen.getByRole("button", { name: /Start Coaching/ }));
+  };
+
+  it("an ordinary call is started as before, with no rubric field", async () => {
+    render(<StartSessionPanel module="remote_sales" />);
+    const toggle = screen.getByRole("button", { name: /Not a rubric call/ });
+    expect(toggle.getAttribute("aria-pressed")).toBe("false");
+    nameAndStart();
+    await vi.waitFor(() => expect(fetchMock.mock.calls.some((c) => c[0] === "/api/coach/sales-session")).toBe(true));
+    expect(startBody()).not.toHaveProperty("rubric");
+  });
+
+  it("pressed, it says what changes and starts the call without the rubric", async () => {
+    render(<StartSessionPanel module="remote_sales" />);
+    fireEvent.click(screen.getByRole("button", { name: /Not a rubric call/ }));
+    const toggle = screen.getByRole("button", { name: /Coaching without rubric/ });
+    expect(toggle.getAttribute("aria-pressed")).toBe("true");
+    expect(screen.getByRole("status").textContent).toMatch(/won.t be scored against the rubric.*what you did well and what to work on/s);
+    nameAndStart();
+    await vi.waitFor(() => expect(fetchMock.mock.calls.some((c) => c[0] === "/api/coach/sales-session")).toBe(true));
+    expect(startBody()).toMatchObject({ rubric: false, clientLabel: "Acme intro" });
+  });
+});
+

@@ -48,9 +48,12 @@ export function PitchScorePanel({
   onSeek,
   channel,
   collapseUnscored = false,
+  rubricOff = false,
 }: {
   sessionId: string;
   scorable?: boolean;
+  /** The rep started this call without the scoring rubric (0565): say so instead of offering a score. */
+  rubricOff?: boolean;
   collapseUnscored?: boolean;
   /** The session's channel. A phone/video score carries the D6 caveat (RSS Phase 3): no remote rubric yet. */
   channel?: SalesContext;
@@ -84,8 +87,9 @@ export function PitchScorePanel({
   }, [sessionId]);
 
   useEffect(() => {
-    void load();
-  }, [load]);
+    // A call started without the rubric has no score to read.
+    if (!rubricOff) void load();
+  }, [load, rubricOff]);
 
   const score = async () => {
     setState({ kind: "scoring" });
@@ -113,6 +117,20 @@ export function PitchScorePanel({
     }
   };
 
+  if (scorable && rubricOff) {
+    return (
+      <section className="rounded-2xl border border-default bg-base p-4 sm:p-5">
+        <h2 className="flex items-center gap-2 text-sm font-semibold text-primary mb-1.5">
+          <Gauge className="w-4 h-4 text-brand" aria-hidden />
+          Pitch Score
+        </h2>
+        <p className="text-xs text-secondary">
+          Not scored. This call was started as one the rubric doesn&apos;t cover, like a first intro, so it earns no
+          points. The coaching for it is based on what was said: what went well and what to work on.
+        </p>
+      </section>
+    );
+  }
   if (!scorable) return null;
 
   const body = (

@@ -54,6 +54,14 @@ const EMPTY_REVIEW: SalesReview = {
 // is excluded, matching the talk-ratio capture-gap honesty (§3.4).
 const MIN_AGENT_SEGMENTS = 1;
 
+/** Added to the review prompt for a call started without the rubric (0565). */
+export const NO_RUBRIC_NOTE = `
+
+THIS CALL IS NOT JUDGED AGAINST A SCORING RUBRIC. The rep marked it as a call the company's pitch rubric does not
+describe, such as a first intro call. Do not grade it against pitch stages or a checklist, and do not mark the rep
+down for steps an intro call does not need. Coach only from what the rep actually said and how the other person
+responded: what the rep did well, and what to work on next time, each tied to a moment in the conversation.`;
+
 export async function generateSalesReview(args: {
   companyId: string;
   sessionTitle?: string;
@@ -62,6 +70,9 @@ export async function generateSalesReview(args: {
   /** Standard shortens each field's prose (spec p12); Expert/undefined keeps
    *  today's length. Presentation only — the tone law and honesty are unchanged. */
   mode?: import("@/lib/experience/mode").ExperienceMode;
+  /** False: the rep started this call as one the scoring rubric does not apply to (0565). The company's saved
+   *  methodology is left out and the review coaches only from what was said. */
+  rubric?: boolean;
 }): Promise<SalesReview> {
   try {
     const agentSegments = args.segments.filter((s) => s.speaker === "agent");
@@ -116,8 +127,11 @@ export async function generateSalesReview(args: {
     };
 
     // Attempt 1 — the full prompt (the company's saved corpus + product methodology, if any).
+    const noRubric = args.rubric === false;
     const first = await runOnce(
-      buildSalesReviewSystemPrompt(corpus?.content, args.mode, product?.content) + CONVERSATION_IS_DATA
+      buildSalesReviewSystemPrompt(noRubric ? undefined : corpus?.content, args.mode, product?.content) +
+        (noRubric ? NO_RUBRIC_NOTE : "") +
+        CONVERSATION_IS_DATA
     );
     if (first) return first;
 
@@ -129,7 +143,9 @@ export async function generateSalesReview(args: {
     // with the LEAN built-in prompt (no corpus/product) so the answer isn't starved — the TRANSCRIPT (the actual
     // call) is unchanged, so a real read still comes through. When there's no corpus/product to drop, the lean
     // prompt equals the full one, so this is simply a fresh attempt (the reasoning model is non-deterministic).
-    const retry = await runOnce(buildSalesReviewSystemPrompt(undefined, args.mode, undefined) + CONVERSATION_IS_DATA);
+    const retry = await runOnce(
+      buildSalesReviewSystemPrompt(undefined, args.mode, undefined) + (noRubric ? NO_RUBRIC_NOTE : "") + CONVERSATION_IS_DATA
+    );
     if (retry) return retry;
 
     return EMPTY_REVIEW;

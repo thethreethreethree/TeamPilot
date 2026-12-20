@@ -109,6 +109,9 @@ export type SalesSession = {
   // happens). Drives strategy selection (resolveCoachingMode → selectStrategy). Defaults 'sales' for pre-0237
   // rows and any legacy value, so the sales path is unchanged.
   sessionKind: string;
+  /** False when the call was started as one the scoring rubric does not apply to (0565): no pitch score, no points,
+   *  and a review from what was said. True for every older call. */
+  rubricScored: boolean;
   clientLabel: string | null;
   status: SalesSessionStatus;
   audioAssetUrl: string | null;
@@ -186,6 +189,8 @@ function mapSession(row: Record<string, unknown>): SalesSession {
     context: row.context as SalesContext,
     // A34 migration-coupling: session_kind may be absent on a pre-0237 row → default 'sales'.
     sessionKind: (row.session_kind as string | null) ?? "sales",
+    // Absent on a row read before 0565 → the rubric applies, as it always did.
+    rubricScored: row.rubric_scored !== false,
     clientLabel: (row.client_label as string | null) ?? null,
     status: row.status as SalesSessionStatus,
     audioAssetUrl: (row.audio_asset_url as string | null) ?? null,
@@ -237,6 +242,8 @@ export async function createSession(args: {
   clientLabel?: string | null;
   // Coaching kind (migration 0237): 'sales' (default) | 'meeting' | 'huddle'.
   sessionKind?: string;
+  /** False: coach this call without the scoring rubric (0565). Omitted or true leaves the column default. */
+  rubricScored?: boolean;
   // Phase 2 capture, all optional (only the title is required).
   territory?: string | null;
   approach?: string | null;
@@ -263,6 +270,8 @@ export async function createSession(args: {
     // OMITTED when absent rather than sent as null: the column's default is `now()`, and an
     // explicit null would overwrite that default with nothing.
     ...(args.startedAt ? { started_at: args.startedAt } : {}),
+    // Written only when false, so an ordinary call's insert is unchanged.
+    ...(args.rubricScored === false ? { rubric_scored: false } : {}),
   };
   // A34 migration-coupling: only WRITE session_kind for a non-default (meeting/huddle) session. The sales path
   // omits it entirely → byte-identical to pre-0237 and cannot fail if the column isn't applied yet. A meeting

@@ -166,6 +166,7 @@ export async function POST(
     outcome: session.outcome,
     mode,
     sessionKind: session.sessionKind,
+    rubricScored: session.rubricScored,
   }).catch(() => null);
   if (result === null) {
     return NextResponse.json({ error: "Couldn't build the feedback for this call just now. Try again in a minute.", failure: "generation_failed" }, { status: 500 });

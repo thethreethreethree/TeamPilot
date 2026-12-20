@@ -131,6 +131,9 @@ export async function generateAfterPitchSummary(args: {
   /** The rep's experience dial. Standard shortens the narrative read (spec p12).
    *  Undefined → today's (Expert-length) behaviour. */
   mode?: import("@/lib/experience/mode").ExperienceMode;
+  /** False: a call started without the scoring rubric (0565). The review coaches from what was said, and the
+   *  rubric scores and the stage breakdown are not produced (so no points are banked from them). */
+  rubric?: boolean;
 }): Promise<AfterPitchSummary> {
   try {
     const segments = await getSessionTranscriptAdmin(args.sessionId);
@@ -159,6 +162,7 @@ export async function generateAfterPitchSummary(args: {
 
     if (segments.length === 0) return EMPTY;
 
+    const noRubric = args.rubric === false;
     // The engines are independent — run them concurrently.
     const [narrative, momentsRes, scoresRes, cueLoop, processBreakdown] = await Promise.all([
       generateSalesReview({
@@ -166,6 +170,7 @@ export async function generateAfterPitchSummary(args: {
         context: args.context,
         segments,
         mode: args.mode,
+        rubric: args.rubric,
       }),
       generateSalesMoments({
         companyId: args.companyId,
@@ -173,22 +178,26 @@ export async function generateAfterPitchSummary(args: {
         outcome: args.outcome,
         segments,
       }),
-      generateSalesScores({
-        companyId: args.companyId,
-        context: args.context,
-        segments,
-      }),
+      noRubric
+        ? Promise.resolve({ categories: [] } as unknown as Awaited<ReturnType<typeof generateSalesScores>>)
+        : generateSalesScores({
+            companyId: args.companyId,
+            context: args.context,
+            segments,
+          }),
       buildCueLoop({
         companyId: args.companyId,
         sessionId: args.sessionId,
         segments,
       }),
       // Process breakdown (partner meeting 9/2) — per-phase read (intro/discovery/consultation/close).
-      generateProcessBreakdown({
-        companyId: args.companyId,
-        context: args.context,
-        segments,
-      }),
+      noRubric
+        ? Promise.resolve([] as ProcessPhase[])
+        : generateProcessBreakdown({
+            companyId: args.companyId,
+            context: args.context,
+            segments,
+          }),
     ]);
 
     const moments = momentsRes.moments;

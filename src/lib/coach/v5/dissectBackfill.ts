@@ -79,7 +79,7 @@ export async function runDissectBackfill(args: {
   // Sessions with content, most recent first.
   let sq = admin
     .from("coaching_sessions")
-    .select("id, agent_id, company_id, client_label, context, status, outcome, session_kind")
+    .select("id, agent_id, company_id, client_label, context, status, outcome, session_kind, rubric_scored")
     .in("status", ["ended", "reviewed"])
     // Sales calls only (2026-10-09, salesOnly.ts): meetings were selected and re-tried every 14 days.
     .eq("session_kind", "sales")
@@ -253,6 +253,7 @@ export async function runDissectBackfill(args: {
           context: s.context as SalesContext,
           outcome: (s.outcome as string | null) ?? null,
           sessionKind: (s.session_kind as string | null) ?? "sales",
+          rubricScored: s.rubric_scored !== false,
         }).catch(() => {
           /* best-effort — the 5 artifacts already landed */
         });

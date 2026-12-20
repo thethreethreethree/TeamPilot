@@ -243,3 +243,19 @@ describe("learning resources on a door score", () => {
     expect(screen.queryByText("Phone intro drill")).toBeNull();
   });
 });
+
+/** A call started without the rubric (0565): the panel says it is not scored and reads no score at all. */
+describe("PitchScorePanel — a call started without the rubric", () => {
+  afterEach(() => {
+    cleanup();
+    vi.unstubAllGlobals();
+  });
+  it("says why there is no score, offers no Score button, and fetches nothing", () => {
+    const fetchMock = vi.fn();
+    vi.stubGlobal("fetch", fetchMock);
+    render(<PitchScorePanel sessionId="s1" rubricOff />);
+    expect(screen.getByText(/Not scored\. This call was started as one the rubric doesn.t cover/)).toBeTruthy();
+    expect(screen.queryByRole("button", { name: /score/i })).toBeNull();
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+});

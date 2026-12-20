@@ -34,6 +34,15 @@ beforeEach(() => {
 });
 
 describe("POST /summary-scores", () => {
+  it("a call started without the rubric (0565) gets no rubric scores and no paid scoring", async () => {
+    m(getSession).mockResolvedValue({ id: "s1", agentId: "u1", sessionKind: "sales_call", context: null, rubricScored: false });
+    m(getLatestAfterPitchSummaryAdmin).mockResolvedValue(null);
+    const res = await call();
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ scores: [], hasSignal: false, rubricOff: true });
+    expect(m(generateSalesScores)).not.toHaveBeenCalled();
+  });
+
   it("reuses the After Pitch's scores and runs no fresh scoring", async () => {
     m(getLatestAfterPitchSummaryAdmin).mockResolvedValue({ scores: [{ key: "kept", score: 4 }] });
     const res = await call();

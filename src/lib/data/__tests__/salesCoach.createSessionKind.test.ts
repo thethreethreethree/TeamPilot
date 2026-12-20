@@ -48,3 +48,25 @@ describe("createSession session_kind write-safety (A34)", () => {
     expect(insertPayload(calls)!.session_kind).toBe("huddle");
   });
 });
+
+describe("createSession rubric_scored (0565)", () => {
+  let calls: Call[];
+  beforeEach(() => {
+    calls = [];
+    vi.mocked(createAdminClient).mockReturnValue(
+      makeSupabaseClient({ coaching_sessions: { data: { id: "s1", rubric_scored: false }, error: null } }, calls) as never
+    );
+  });
+
+  it("an ordinary call does not write the column (the default, true, applies)", async () => {
+    await createSession({ companyId: "co1", agentId: "a1", context: "video", clientLabel: "Call" });
+    expect("rubric_scored" in insertPayload(calls)!).toBe(false);
+  });
+
+  it("a call started without the rubric writes false and reads back as rubricScored false", async () => {
+    const s = await createSession({ companyId: "co1", agentId: "a1", context: "video", clientLabel: "Intro", rubricScored: false });
+    expect(insertPayload(calls)!.rubric_scored).toBe(false);
+    expect(s?.rubricScored).toBe(false);
+  });
+});
+
