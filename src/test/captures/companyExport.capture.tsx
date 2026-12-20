@@ -17,7 +17,7 @@ describe("capture", () => {
     vi.stubGlobal("fetch", vi.fn(() => Promise.resolve({ ok: true, status: 200, json: () => Promise.resolve({ calls: [c("a"), c("b"), c("c")], next: null, skippedHidden: 2 }) })));
     const { container } = render(<div className="p-4"><CompanyExport /></div>);
     fireEvent.click(screen.getByRole("button", { name: /Export the company's calls/ }));
-    fireEvent.click(screen.getByRole("button", { name: "Export all calls" }));
+    fireEvent.click(screen.getByRole("button", { name: "Export calls and records" }));
     await screen.findByText(/Downloaded 3 calls/);
     capture("company-export", container, { width: 900, height: 320 });
   });
