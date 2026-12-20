@@ -27,7 +27,7 @@ const admin = {
   from: (table: string) => {
     const q: Record<string, unknown> = {};
     for (const m of ["select", "eq", "neq", "in", "is", "limit", "contains", "order"]) q[m] = () => q;
-    q.maybeSingle = async () => (table === "remote_prospects_current" && st.dealErr ? { data: null, error: { message: "boom" } } : { data: table === "remote_prospects_current" ? st.deal : table === "agent_runs" ? st.run : table === "agents" ? st.agentRow : null, error: null });
+    q.maybeSingle = async () => (table === "remote_prospects_current" && st.dealErr ? { data: null, error: { message: "boom" } } : { data: table === "remote_prospects_current" ? st.deal : table === "agent_runs" ? st.run : table === "agents" ? st.agentRow : table === "profiles" ? { full_name: "Dana Rep", status: "active" } : null, error: null });
     q.then = (r: (v: unknown) => unknown) => r({ data: [], error: null });
     q.insert = (row: Record<string, unknown>) => {
       if (table === "agent_fires" && st.claimTaken) return Object.assign(Promise.resolve({ error: { code: "23505", message: "dupe" } }), { select: () => ({}) });
@@ -79,6 +79,22 @@ describe("agents that wait for approval (0508)", () => {
     expect(recorded[0]!.skipped).toBeNull();
     expect(st.inserts.map((i) => i.table)).not.toEqual(["agent_runs"]); // the to-do action wrote something before the run record
     expect(rows("manager_notifications")).toEqual([]);
+  });
+  it("a tracker run's approval is recorded without the call and tracker, which stay on the waiting run (0381's index; review 2026-12-20)", async () => {
+    st.run = { ...st.run!, session_id: "s1", tracker_id: "t1" };
+    await approveRun(admin, "co1", 7);
+    expect(rows("agent_runs")).toEqual([expect.objectContaining({ approves_run: 7, session_id: null, tracker_id: null })]);
+  });
+  it("a turned-off agent doesn't act on an approval; the approval stays for Run it now (review 2026-12-20)", async () => {
+    st.agentRow = { ...agent, enabled: false };
+    const r = await approveRun(admin, "co1", 7);
+    expect(r).toMatchObject({ ok: false, skipped: expect.stringMatching(/turned off/) });
+    expect(st.inserts).toEqual([]);
+  });
+  it("a to-do due in 0 days is due today, not undated (review 2026-12-20)", async () => {
+    await runAgent(admin, { ...agent, needs_approval: false, actions: [{ kind: "todo", title: "Call today", due_days: 0 }] }, "d1", false);
+    const todo = st.inserts.find((i) => i.table === "tasks")!;
+    expect(String(todo.row.due_date)).toMatch(/^\d{4}-\d{2}-\d{2}/);
   });
   it("refused: a run that isn't waiting, a test run, or a retired agent runs nothing", async () => {
     st.run = { ...st.run!, skipped: null };

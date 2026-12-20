@@ -16,7 +16,6 @@
   "src/app/api/coach/remote/[id]/share-colleague/route.ts": 1,
   "src/app/api/coach/remote/[id]/trim/route.ts": 1,
   "src/app/api/coach/remote/accounts/[aid]/brief/route.ts": 2,
-  "src/app/api/coach/remote/agents/route.ts": 1,
   "src/app/api/coach/remote/assignments/route.ts": 2,
   "src/app/api/coach/remote/audit/route.ts": 1,
   "src/app/api/coach/remote/brief-templates/route.ts": 2,

@@ -623,10 +623,12 @@ export function wouldDo(act: Action): string {
 export async function runAgent(admin: SupabaseClient, a: AgentRow, prospectId: string, test: boolean, on?: { sessionId?: string; trackerId?: string; fireKey?: string; claim?: () => Promise<boolean>; approves?: number }): Promise<{ ok: boolean; skipped: string | null; results: ActionResult[]; acted?: boolean }> {
   let claimed = false;
   let recorded = false;
+  // An approved run's row points at the waiting run (approves_run), which already holds the call and tracker: repeating
+  // them clashed with 0381's once-per-call index, so the approved run acted but was never recorded (review 2026-12-20).
   // approves_run marks an approval used — only once this run WON its claim (approveRun's claim, review 2026-12-14): a run
   // that stopped at a read never acted, so its approval stays usable ("Run it now"), and a second run can't act twice.
   const record = async (ok: boolean, skipped: string | null, results: ActionResult[]) => {
-    const { error } = await admin.from("agent_runs").insert({ agent_id: a.id, company_id: a.company_id, prospect_id: prospectId, test, ok, skipped, results, session_id: on?.sessionId ?? null, tracker_id: on?.trackerId ?? null, ...(on?.fireKey && claimed ? { fire_key: on.fireKey } : {}), ...(on?.approves && claimed ? { approves_run: on.approves } : {}) });
+    const { error } = await admin.from("agent_runs").insert({ agent_id: a.id, company_id: a.company_id, prospect_id: prospectId, test, ok, skipped, results, session_id: on?.approves ? null : (on?.sessionId ?? null), tracker_id: on?.approves ? null : (on?.trackerId ?? null), ...(on?.fireKey && claimed ? { fire_key: on.fireKey } : {}), ...(on?.approves && claimed ? { approves_run: on.approves } : {}) });
     if (error) console.error(`[agents] run not recorded agent=${a.id}: ${error.message}`);
     recorded = !error;
     return { ok, skipped, results, acted: claimed };
@@ -650,7 +652,7 @@ export async function runAgent(admin: SupabaseClient, a: AgentRow, prospectId: s
         if (!(await on.claim())) return { ok: false, skipped: "Already done by another run.", results: [], acted: false };
       } catch (err) {
         console.error(`[agents] claim failed agent=${a.id}: ${err instanceof Error ? err.message : String(err)}`);
-        return record(false, "Couldn't claim this run; it will try again.", []);
+        return record(false, "Couldn't claim this run, so it didn't act.", []);
       }
       claimed = true;
     }
@@ -664,7 +666,7 @@ export async function runAgent(admin: SupabaseClient, a: AgentRow, prospectId: s
       won = await on.claim();
     } catch (err) {
       console.error(`[agents] claim failed agent=${a.id}: ${err instanceof Error ? err.message : String(err)}`);
-      return record(false, "Couldn't claim this run; it will try again.", []);
+      return record(false, "Couldn't claim this run, so it didn't act.", []);
     }
     if (!won) return { ok: true, skipped: "Already done by another run.", results: [], acted: false };
     claimed = true;
@@ -794,7 +796,8 @@ async function doAction(admin: SupabaseClient, a: AgentRow, deal: { id: string; 
     // Due N days from the COMPANY's today, not the UTC date (2026-12-15): the nightly run lands in a US evening, where
     // the UTC date is already tomorrow, so "due in 1 day" read as two. A failed read logs and keeps the UTC day.
     let due: string | null = null;
-    if (act.due_days) {
+    // 0 is "due today" (review 2026-12-20): a falsy check gave it no due date at all.
+    if (typeof act.due_days === "number") {
       const { data: co, error: tzErr } = await admin.from("companies").select("timezone").eq("id", a.company_id).maybeSingle();
       if (tzErr) console.error(`[engage-agent] timezone read failed company=${a.company_id}: ${tzErr.message}`);
       const today = localDay(Date.now(), (co as { timezone?: string | null } | null)?.timezone || "UTC");
@@ -883,9 +886,12 @@ export async function approveRun(admin: SupabaseClient, companyId: string, runId
   const { data: run, error } = await admin.from("agent_runs").select("id, agent_id, prospect_id, session_id, tracker_id, skipped, test").eq("company_id", companyId).eq("id", runId).maybeSingle();
   if (error) return "failed";
   if (!run || run.test || run.skipped !== WAITING || !run.prospect_id) return "not_found";
-  const { data: a, error: aErr } = await admin.from("agents").select("id, company_id, owner_id, name, trigger, actions, needs_approval").eq("company_id", companyId).eq("id", run.agent_id).is("retired_at", null).maybeSingle();
+  const { data: a, error: aErr } = await admin.from("agents").select("id, company_id, owner_id, name, trigger, actions, needs_approval, enabled").eq("company_id", companyId).eq("id", run.agent_id).is("retired_at", null).maybeSingle();
   if (aErr) return "failed";
   if (!a) return "not_found";
+  // A turned-off agent doesn't act, approved or not (review 2026-12-20): a manager switches one off to stop it. The
+  // approval is kept, so turning it back on and using Run it now carries it out.
+  if (a.enabled === false) return { ok: false, skipped: "This agent is turned off, so the approved run didn't act. Turn it back on, then use Run it now.", results: [] };
   // The approval is claimed in agent_fires (0383's claim table) after the deal is read and before any action, so a
   // double click or a second tab runs it once; the loser acts on nothing (review 2026-12-14).
   let lost = false;

@@ -35,6 +35,16 @@ const stub = (data: Record<string, unknown>, posts: Array<Record<string, unknown
   }));
 
 describe("Engage → Agents, approval", () => {
+  it("an old waiting run still shows with Approve after six newer runs (review 2026-12-20)", async () => {
+    const done = (id: number) => ({ ...run(id), skipped: null, results: [{ kind: "todo", ok: true, detail: `Ran ${id}.` }] });
+    stub({ agents: [AGENT], runs: [done(20), done(19), done(18), done(17), done(16), done(15), run(3)], decisions: [], viewerId: "me" }, []);
+    render(<RemoteEngage />);
+    fireEvent.click(await screen.findByRole("tab", { name: "Agents" }));
+    expect(await screen.findByText(/Waiting for approval on Acme/)).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Approve" })).toBeTruthy();
+    expect(screen.queryByText("Ran 15.")).toBeNull(); // the five newest others, then no more
+    expect(screen.getByText(/Ran 16\./)).toBeTruthy();
+  });
   it("the owner approves a waiting run; what it would do is shown first", async () => {
     const posts: Array<Record<string, unknown>> = [];
     stub({ agents: [AGENT], runs: [run(7)], decisions: [], viewerId: "me" }, posts);

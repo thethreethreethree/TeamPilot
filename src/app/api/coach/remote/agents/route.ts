@@ -7,7 +7,8 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { rateLimit } from "@/lib/api/rateLimit";
 import { resolveApiAuth } from "@/lib/api/resolveApiAuth";
 import { readBody } from "@/lib/api/validate";
-import { approveRun, canUseFlow, runAgent, type Action, type Trigger } from "@/lib/coach/remote/engage/agents";
+import { approveRun, canUseFlow, runAgent, WAITING, type Action, type Trigger } from "@/lib/coach/remote/engage/agents";
+import { fetchAllPagedInResult, fetchAllPagedResult } from "@/lib/supabase/paginate";
 
 export const maxDuration = 90;
 
@@ -35,26 +36,40 @@ export async function GET(req: NextRequest) {
   const ctx = await resolveApiAuth(req);
   if (!ctx) return NextResponse.json({ error: "Not authenticated." }, { status: 401 });
   const db = callerScopedDb(req) ?? (await createClient());
-  const [agents, runs] = await Promise.all([
+  const RUN_COLS = "id, agent_id, prospect_id, test, ok, skipped, results, created_at, approves_run";
+  type Run = { id: number; agent_id: string; skipped: string | null; approves_run: number | null };
+  const [agents, runs, waitingAll] = await Promise.all([
     db.from("agents").select("id, name, owner_id, trigger, actions, enabled, created_at, trigger_stage_label_now, needs_approval").is("retired_at", null).order("created_at", { ascending: false }).limit(100),
-    db.from("agent_runs").select("id, agent_id, prospect_id, test, ok, skipped, results, created_at, approves_run").order("id", { ascending: false }).limit(100),
+    db.from("agent_runs").select(RUN_COLS).order("id", { ascending: false }).limit(100),
+    // Every waiting run, not only those among the newest 100 (review 2026-12-20): a busy agent pushed older waiting runs
+    // off the list, where nobody could approve or decline them.
+    fetchAllPagedResult<Run>((from, to) => db.from("agent_runs").select(RUN_COLS).eq("skipped", WAITING).eq("test", false).order("id", { ascending: false }).range(from, to), { label: "waiting runs", maxRows: 20_000 }),
   ]);
-  if (agents.error || runs.error) {
-    console.error(`[agents] read failed company=${ctx.companyId}: ${(agents.error ?? runs.error)?.message}`);
+  if (agents.error || runs.error || waitingAll.error) {
+    console.error(`[agents] read failed company=${ctx.companyId}: ${(agents.error ?? runs.error ?? waitingAll.error)?.message}`);
     return NextResponse.json({ error: "Couldn't load agents." }, { status: 500 });
   }
-  // 0508: the decisions on the waiting runs listed — a failed read is said, never shown as "still waiting".
-  const waitingIds = ((runs.data ?? []) as Array<{ id: number; skipped: string | null }>).filter((r) => r.skipped === "Waiting for approval").map((r) => r.id);
-  let decisions: Array<{ run_id: number; decision: string; actor_id: string; created_at: string }> = [];
-  if (waitingIds.length) {
-    const d = await db.from("agent_run_decisions").select("run_id, decision, actor_id, created_at").in("run_id", waitingIds).order("id").limit(200);
-    if (d.error) {
-      console.error(`[agents] decisions read failed company=${ctx.companyId}: ${d.error.message}`);
-      return NextResponse.json({ error: "Couldn't load agents." }, { status: 500 });
-    }
-    decisions = (d.data ?? []) as typeof decisions;
+  // 0508: the decisions on the waiting runs, and the runs that carried out an approval — a failed read is said, never
+  // shown as "still waiting" or "it didn't run yet".
+  const waitingIds = (waitingAll.data ?? []).map((r) => String(r.id));
+  const [d, approving] = await Promise.all([
+    fetchAllPagedInResult<{ id: number; run_id: number; decision: string; actor_id: string; created_at: string }>(waitingIds, (chunk, from, to) => db.from("agent_run_decisions").select("id, run_id, decision, actor_id, created_at").in("run_id", chunk).order("id").range(from, to), { label: "run decisions" }),
+    fetchAllPagedInResult<Run>(waitingIds, (chunk, from, to) => db.from("agent_runs").select(RUN_COLS).in("approves_run", chunk).order("id").range(from, to), { label: "approving runs" }),
+  ]);
+  if (d.error || approving.error) {
+    console.error(`[agents] decisions read failed company=${ctx.companyId}: ${(d.error ?? approving.error)?.message}`);
+    return NextResponse.json({ error: "Couldn't load agents." }, { status: 500 });
   }
-  return NextResponse.json({ agents: agents.data ?? [], runs: runs.data ?? [], decisions, viewerId: ctx.userId });
+  const decisions = (d.data ?? []).map(({ run_id, decision, actor_id, created_at }) => ({ run_id, decision, actor_id, created_at }));
+  // Kept beside the newest 100: each waiting run still open (undecided, or approved with no run carrying it out) and the
+  // runs that carried out an approval, so the list can say what each approval did.
+  const decided = new Map(decisions.map((x) => [x.run_id, x.decision]));
+  const carried = new Set((approving.data ?? []).map((r) => Number(r.approves_run)));
+  const open = (waitingAll.data ?? []).filter((r) => !decided.has(r.id) || (decided.get(r.id) === "approve" && !carried.has(r.id)));
+  const seen = new Set(((runs.data ?? []) as Run[]).map((r) => r.id));
+  const extra = [...open, ...(approving.data ?? [])].filter((r) => !seen.has(r.id) && (seen.add(r.id), true));
+  const allRuns = [...((runs.data ?? []) as Run[]), ...extra].sort((a, b) => b.id - a.id);
+  return NextResponse.json({ agents: agents.data ?? [], runs: allRuns, decisions, viewerId: ctx.userId });
 }
 
 export async function POST(req: NextRequest) {

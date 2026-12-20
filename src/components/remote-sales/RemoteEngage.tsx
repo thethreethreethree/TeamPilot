@@ -888,6 +888,21 @@ type RunRow = { id: number; agent_id: string; prospect_id: string | null; test: 
 /** 0508 (C-AI-26): the owner's decision on a waiting run. */
 type Decision = { run_id: number; decision: "approve" | "decline"; actor_id: string; created_at: string };
 const WAITING = "Waiting for approval";
+/**
+ * One agent's runs on the list (review 2026-12-20): every waiting run still open (undecided, or approved with no run
+ * carrying it out) so its owner can act on it, then the newest five others. Newest first.
+ */
+function agentRunsShown<R extends { id: number; skipped: string | null; test: boolean; approves_run?: number | null }>(runs: R[], decisions: Array<{ run_id: number; decision: string }>): R[] {
+  const carried = new Set(runs.map((r) => r.approves_run).filter((x): x is number => typeof x === "number"));
+  const open = (r: R) => {
+    if (r.skipped !== WAITING || r.test) return false;
+    const d = decisions.find((x) => x.run_id === r.id);
+    return !d || (d.decision === "approve" && !carried.has(r.id));
+  };
+  const pending = runs.filter(open);
+  const rest = runs.filter((r) => !open(r)).slice(0, 5);
+  return [...pending, ...rest].sort((a, b) => b.id - a.id);
+}
 const ACTION_WORD = (a: AgentAction) => (a.kind === "brief" ? "write the deal brief" : a.kind === "playbook" ? "read the playbook from the deal's calls" : a.kind === "fields" ? "fill the AI fields from the deal's calls" : a.kind === "notify" ? (a.to === "rep" ? "notify the deal's rep" : "notify me") : a.kind === "todo" ? `add the to-do “${a.title}”${a.due_days ? ` due in ${countOf(a.due_days, "day")}` : ""}` : a.kind === "add_to_flow" ? `add the deal's ${a.role ? `${ROLE_WORD[a.role]} ` : ""}contacts to a flow` : a.kind === "set_category" ? `put the deal in “${CATEGORY_WORD[a.category]}” (${REASON_WORD[a.reason].toLowerCase()})` : a.kind === "on_demand" ? "run an on-demand agent and keep its answer as a deal note" : "send an agent.ran webhook");
 
 /**
@@ -1097,7 +1112,7 @@ function Agents() {
                 {whenWords(a.trigger.when, memberName)}
               </p>
               <ul className="mt-1 space-y-0.5">
-                {data.runs.filter((r) => r.agent_id === a.id).slice(0, 5).map((r) => {
+                {agentRunsShown(data.runs.filter((r) => r.agent_id === a.id), data.decisions ?? []).map((r) => {
                   // 0508: a waiting run shows what it would do and, to its owner, Approve / Decline; once decided, the decision.
                   const waiting = r.skipped === WAITING && !r.test;
                   const decided = waiting ? data.decisions?.find((d) => d.run_id === r.id) : undefined;

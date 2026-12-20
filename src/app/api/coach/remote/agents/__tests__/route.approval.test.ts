@@ -5,7 +5,7 @@ import { describe, it, expect, vi, beforeEach } from "vitest";
  * repeated decision runs nothing; decline runs nothing; approve runs approveRun once. POST { name, …, needs_approval }
  * saves it; GET returns the decisions on the waiting runs and the viewer, and a failed decisions read is a 500.
  */
-const st = vi.hoisted(() => ({ decisionErr: null as { code?: string; message: string } | null, decisionsErr: false, inserts: [] as Array<{ table: string; row: Record<string, unknown> }>, approve: vi.fn(), prior: null as { decision: string; actor_id: string } | null, ran: [] as Array<{ id: number }>, approveResult: "ok" as "ok" | "failed", deal: { id: "d" } as { id: string } | null, dealErr: false }));
+const st = vi.hoisted(() => ({ decisionErr: null as { code?: string; message: string } | null, decisionsErr: false, inserts: [] as Array<{ table: string; row: Record<string, unknown> }>, approve: vi.fn(), prior: null as { decision: string; actor_id: string } | null, ran: [] as Array<{ id: number }>, approveResult: "ok" as "ok" | "failed", deal: { id: "d" } as { id: string } | null, dealErr: false, waiting: [] as Array<Record<string, unknown>>, approving: [] as Array<Record<string, unknown>> }));
 vi.mock("server-only", () => ({}));
 vi.mock("@/lib/api/rateLimit", () => ({ rateLimit: () => null }));
 vi.mock("@/lib/api/resolveApiAuth", () => ({ resolveApiAuth: vi.fn(async () => ({ userId: "mgr", companyId: "co1" })) }));
@@ -14,7 +14,16 @@ vi.mock("@/lib/supabase/admin", () => ({ createAdminClient: vi.fn(() => ({ from:
 vi.mock("@/lib/coach/remote/engage/agents", async (orig) => ({ ...(await orig<typeof import("@/lib/coach/remote/engage/agents")>()), runAgent: vi.fn(), approveRun: (...a: unknown[]) => (st.approve(...a), Promise.resolve(st.approveResult === "failed" ? "failed" : { ok: true, skipped: null, results: [{ kind: "todo", ok: true, detail: "Added the to-do." }] })) }));
 const q = (table: string) => {
   const b: Record<string, unknown> = {};
-  for (const m of ["select", "eq", "is", "order", "limit", "in"]) b[m] = () => b;
+  let mode = "";
+  for (const m of ["select", "is", "order", "limit"]) b[m] = () => b;
+  b.eq = (c: string) => ((mode = c === "skipped" ? "waiting" : mode), b);
+  b.in = (c: string) => ((mode = c === "approves_run" ? "approving" : mode), b);
+  // The paged reads (review 2026-12-20): every waiting run, the decisions on them, the runs that carried one out.
+  b.range = async (from: number) =>
+    from > 0 ? { data: [], error: null }
+    : table === "agent_run_decisions" ? { data: st.decisionsErr ? null : [{ id: 1, run_id: 7, decision: "approve", actor_id: "mgr", created_at: "x" }], error: st.decisionsErr ? { message: "boom" } : null }
+    : table === "agent_runs" ? { data: mode === "waiting" ? st.waiting : mode === "approving" ? st.approving : [], error: null }
+    : { data: [], error: null };
   b.then = (r: (v: unknown) => unknown) => r(table === "agent_run_decisions" ? { data: st.decisionsErr ? null : [{ run_id: 7, decision: "approve", actor_id: "mgr", created_at: "x" }], error: st.decisionsErr ? { message: "boom" } : null }
     : table === "agent_runs" ? { data: [{ id: 7, skipped: "Waiting for approval" }, { id: 8, skipped: null }], error: null } : { data: [], error: null });
   b.maybeSingle = async () =>
@@ -42,6 +51,8 @@ beforeEach(() => {
   st.approveResult = "ok";
   st.deal = { id: "d" };
   st.dealErr = false;
+  st.waiting = [{ id: 7, agent_id: "ag1", skipped: "Waiting for approval", test: false }];
+  st.approving = [];
 });
 
 describe("agents route: approval (0508)", () => {
@@ -98,6 +109,15 @@ describe("agents route: approval (0508)", () => {
     expect(j.viewerId).toBe("mgr");
     st.decisionsErr = true;
     expect((await GET(new NextRequest("http://x/api"))).status).toBe(500);
+  });
+  it("GET keeps every open waiting run, beyond the newest 100, and the run that carried out an approval (review 2026-12-20)", async () => {
+    st.waiting = [
+      { id: 7, agent_id: "ag1", skipped: "Waiting for approval", test: false }, // approved, carried out by run 12
+      { id: 3, agent_id: "ag1", skipped: "Waiting for approval", test: false }, // old and undecided
+    ];
+    st.approving = [{ id: 12, agent_id: "ag1", skipped: null, test: false, approves_run: 7 }];
+    const j = await (await GET(new NextRequest("http://x/api"))).json();
+    expect(j.runs.map((r: { id: number }) => r.id)).toEqual([12, 8, 7, 3]);
   });
 });
 
