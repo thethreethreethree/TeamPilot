@@ -1,4 +1,5 @@
 import "server-only";
+import { rubricScoresOf } from "@/lib/coach/kpi/compute";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { fetchAllPaged, IN_CHUNK } from "@/lib/supabase/paginate";
 import type { ScoreCategory } from "./summaryTypes";
@@ -288,10 +289,9 @@ export async function getAgentEloGames(agentId: string): Promise<EloGame[]> {
   for (const row of aps ?? []) {
     const sid = row.session_id as string;
     if (scoresBySession.has(sid)) continue;
-    const payload = (row.payload ?? {}) as { scores?: unknown };
     scoresBySession.set(
       sid,
-      Array.isArray(payload.scores) ? (payload.scores as ScoreCategory[]) : []
+      rubricScoresOf(row.payload) as ScoreCategory[]
     );
   }
 

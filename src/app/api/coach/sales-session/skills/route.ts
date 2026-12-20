@@ -1,3 +1,4 @@
+import { rubricScoresOf } from "@/lib/coach/kpi/compute";
 import { treeAllowsRepChecked } from "@/lib/api/treeAccess";
 import { isUuid } from "@/lib/api/isUuid";
 import { NextRequest, NextResponse } from "next/server";
@@ -116,8 +117,8 @@ export async function GET(req: NextRequest) {
 
   // Per-session score cards from each stored summary payload.
   const perSession: ScoreCategory[][] = recent.map((r) => {
-    const p = r.payload as { scores?: unknown } | null;
-    return Array.isArray(p?.scores) ? (p!.scores as ScoreCategory[]) : [];
+    // A call started without the rubric (0565) adds no scores to the trend (rubricScoresOf).
+    return rubricScoresOf(r.payload) as ScoreCategory[];
   });
 
   // Per-session agent words-per-minute (null where a session has no timing).

@@ -68,8 +68,10 @@ describe("generateAfterPitchSummary — a call started without the rubric (0565)
     const out = await generateAfterPitchSummary({ companyId: "co1", sessionId: "sess1", rubric: false } as Parameters<typeof generateAfterPitchSummary>[0]);
     expect(out.hasSignal).toBe(true);
     expect(out.narrative.strengths).toHaveLength(1);
-    // Talk/listen and questions are measured from what was said, never graded on the rubric, and neither counts for points.
+    // Talk/listen and questions are measured from what was said and shown to the rep. They ARE points dimensions:
+    // bankSessionPoints refuses the call, and `rubric: false` keeps them out of quality, Elo and calibration.
     expect(out.scores.map((c) => c.key)).toEqual(["talk_ratio", "question_rate"]);
+    expect(out.rubric).toBe(false);
     expect(out.processBreakdown).toEqual([]);
     expect(generateSalesScores).not.toHaveBeenCalled();
     expect(asMock(generateSalesReview).mock.calls[0]![0]).toMatchObject({ rubric: false });

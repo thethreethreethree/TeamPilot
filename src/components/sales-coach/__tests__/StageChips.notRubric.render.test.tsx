@@ -35,15 +35,40 @@ describe("StageChips — a call coached without the rubric", () => {
     await flush();
     expect(fetchMock).toHaveBeenCalledTimes(1);
   });
-  it("before its coaching is stored it says ready and to open it, never 'Coached' or 'now'", async () => {
-    vi.stubGlobal("fetch", vi.fn(async () => ({ ok: true, json: async () => ({ ...wire, coached: false }) })));
-    render(<StageChips sessionId="s1" />);
+  it("before its coaching is stored it says it is being prepared, keeps checking, and turns to Coached when it lands (supervisor 2026-12-20)", async () => {
+    vi.useFakeTimers();
+    let coached = false;
+    const fetchMock = vi.fn(async () => ({ ok: true, json: async () => ({ ...wire, coached }) }));
+    vi.stubGlobal("fetch", fetchMock);
+    const onChange = vi.fn();
+    render(<StageChips sessionId="s1" onChange={onChange} />);
     await flush();
     const text = screen.getByRole("status").textContent ?? "";
-    expect(text).toContain("Ready, not scored");
-    expect(text).toContain("Open it for coaching");
+    expect(text).toContain("Coaching on what was said is being prepared");
     expect(text).not.toContain("Coached");
     expect(document.body.textContent).not.toContain("now");
+    coached = true;
+    await act(async () => { vi.advanceTimersByTime(20_000); });
+    await flush();
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(screen.getByRole("status").textContent).toContain("Coached, not scored");
+    expect(onChange).toHaveBeenCalledTimes(1);
+    // Coached is final: no more checking.
+    await act(async () => { vi.advanceTimersByTime(60_000); });
+    await flush();
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+  it("stops checking after ten minutes if the coaching never lands", async () => {
+    vi.useFakeTimers();
+    const fetchMock = vi.fn(async () => ({ ok: true, json: async () => ({ ...wire, coached: false }) }));
+    vi.stubGlobal("fetch", fetchMock);
+    render(<StageChips sessionId="s1" />);
+    await flush();
+    for (let i = 0; i < 40; i += 1) {
+      await act(async () => { vi.advanceTimersByTime(20_000); });
+      await flush();
+    }
+    expect(fetchMock).toHaveBeenCalledTimes(31);
   });
   it("Macro Mode hides it as a finished call", async () => {
     vi.stubGlobal("fetch", vi.fn(async () => ({ ok: true, json: async () => wire })));

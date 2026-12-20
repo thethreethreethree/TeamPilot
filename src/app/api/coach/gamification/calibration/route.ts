@@ -1,3 +1,4 @@
+import { rubricScoresOf } from "@/lib/coach/kpi/compute";
 import { NextRequest, NextResponse } from "next/server";
 import { hiddenFrom, hiddenInCompanyFrom } from "@/lib/coach/remote/hidePhrases";
 import { createAdminClient } from "@/lib/supabase/admin";
@@ -27,7 +28,7 @@ import { treeAllowsRepChecked, treeFilterRepsChecked } from "@/lib/api/treeAcces
 
 /** Pull the model's judged 0-10 dimension scores out of an after_pitch payload. */
 function modelScores(payload: unknown): DimScores {
-  const scores = (payload as { scores?: ScoreCategory[] } | null)?.scores ?? [];
+  const scores = rubricScoresOf(payload) as ScoreCategory[];
   const out: DimScores = {};
   for (const c of scores) {
     if ((JUDGED_DIMENSIONS as readonly string[]).includes(c.key) && typeof c.score === "number") {

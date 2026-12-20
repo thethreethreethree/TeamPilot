@@ -409,9 +409,20 @@ export function isSlippingVsBaseline(
  * false). ONE parser shared by /me and /team so the two can't drift on how a score is validated or how a
  * caveat is read — the risk that motivated extracting it.
  */
+/**
+ * The scores of an after-pitch payload that may be counted: none for a call started without the rubric (0565).
+ * Its talk/listen and question numbers stay on the rep's review, but an intro call where the rep talks most would
+ * pull down the quality alert, Elo and calibration (supervisor 2026-12-20). Every reader of payload.scores for a
+ * metric goes through here.
+ */
+export function rubricScoresOf(payload: unknown): unknown[] {
+  const p = (payload ?? {}) as { scores?: unknown; rubric?: unknown };
+  if (p.rubric === false) return [];
+  return Array.isArray(p.scores) ? p.scores : [];
+}
+
 export function layer3InputFromPayload(sessionId: string, payload: unknown): Layer3ScoreInput {
-  const p = (payload ?? {}) as { scores?: unknown };
-  const scoresRaw = Array.isArray(p.scores) ? p.scores : [];
+  const scoresRaw = rubricScoresOf(payload);
   return {
     sessionId,
     scores: scoresRaw
@@ -533,8 +544,7 @@ export function recommendationInputFromPayload(
   startedAt: string,
   payload: unknown
 ): RecommendationInput {
-  const p = (payload ?? {}) as { scores?: unknown };
-  const scoresRaw = Array.isArray(p.scores) ? p.scores : [];
+  const scoresRaw = rubricScoresOf(payload);
   const scores: Record<string, number> = {};
   let focusKey: string | null = null;
   for (const s of scoresRaw) {

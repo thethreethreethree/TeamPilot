@@ -24,6 +24,7 @@ import {
   isSlippingSeries,
   overallQualityForSession,
   layer3InputFromPayload,
+  rubricScoresOf,
   objectionInputFromPayload,
   objectionsPerSession,
   objectionResolutionRate,
@@ -825,5 +826,19 @@ describe("objections per session (Layer 2)", () => {
   it("objectionResolutionRate gates below MIN_SESSIONS even with objections present", () => {
     const rows = Array.from({ length: MIN_SESSIONS - 1 }, (_, i) => O(String(i), 2, 1));
     expect(objectionResolutionRate(rows).value).toBeNull();
+  });
+});
+
+describe("rubricScoresOf — a call started without the rubric is never counted (supervisor 2026-12-20)", () => {
+  const scores = [{ key: "talk_ratio", score: 2, caveat: false, flagged: true }, { key: "question_rate", score: 3, caveat: false }];
+  it("counts an ordinary call's scores and none of a no-rubric call's", () => {
+    expect(rubricScoresOf({ scores })).toHaveLength(2);
+    expect(rubricScoresOf({ scores, rubric: false })).toEqual([]);
+    expect(rubricScoresOf(null)).toEqual([]);
+  });
+  it("feeds the quality and uptake inputs, so an intro call moves neither", () => {
+    expect(layer3InputFromPayload("s1", { scores }).scores).toHaveLength(2);
+    expect(layer3InputFromPayload("s1", { scores, rubric: false }).scores).toEqual([]);
+    expect(recommendationInputFromPayload("s1", "2026-12-20T00:00:00Z", { scores, rubric: false })).toMatchObject({ scores: {}, focusKey: null });
   });
 });

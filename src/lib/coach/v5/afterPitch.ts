@@ -66,6 +66,9 @@ export type AfterPitchSummary = {
   /** Per-phase process breakdown (intro/discovery/consultation/close) — partner meeting 9/2. Empty on summaries
    *  generated before this field existed, or when there wasn't enough to read the process. */
   processBreakdown: ProcessPhase[];
+  /** False: a call started without the scoring rubric (0565). Its scores are the two numbers measured from what
+   *  was said, shown to the rep but never counted in quality, Elo or calibration (rubricScoresOf). */
+  rubric?: false;
 };
 
 const EMPTY: AfterPitchSummary = {
@@ -238,7 +241,7 @@ export async function generateAfterPitchSummary(args: {
     // flagged red number can no longer appear on the same screen.
     const focus: NextDoorFocus = deriveFocus(scores, narrative.growthAreas[0]);
 
-    return { hasSignal: true, narrative, moments, scores, cueLoop, focus, objections: momentsRes.objections, processBreakdown };
+    return { hasSignal: true, narrative, moments, scores, cueLoop, focus, objections: momentsRes.objections, processBreakdown, ...(noRubric ? { rubric: false as const } : {}) };
   } catch (e) {
     // A failure is not a thin call (2026-12-15). Returning EMPTY here told the rep there was nothing to read on a
     // call that had a transcript — the "no after-pitch feedback" complaint's other cause. Logged and rethrown: the

@@ -26,6 +26,9 @@ type Wire =
     };
 
 const END_STATES = new Set(["scored", "failed", "not_scored", "live"]);
+/** A no-rubric call is finished but its coaching may still be being written: checked every 20 s up to this many
+ *  times (10 minutes), so the chip turns to "Coached" and a listening page reloads when it lands. */
+const COACHING_CHECKS = 30;
 
 /** `hideWhenReady` (Macro Mode): shown only while the call is still processing or has failed — an explanation for empty
  *  tabs, never a fixture on a finished call. */
@@ -42,6 +45,7 @@ export function StageChips({ sessionId, hideWhenReady = false, onChange }: { ses
     let live = true;
     let prev: string | null = null;
     let timer: ReturnType<typeof setTimeout> | null = null;
+    let coachingChecks = 0;
     const tick = async () => {
       try {
         const r = await fetch(`/api/coach/sales-session/${encodeURIComponent(sessionId)}/stage`);
@@ -49,11 +53,18 @@ export function StageChips({ sessionId, hideWhenReady = false, onChange }: { ses
         if (!r.ok) return; // a failed read shows nothing rather than a wrong stage
         const w = (await r.json()) as Wire;
         if (w.remote) {
-          if (prev !== null && prev !== w.state) onChangeRef.current?.(w.state);
-          prev = w.state;
+          // A no-rubric call's coaching landing is a change too (supervisor 2026-12-20), so the page reloads for it.
+          const key = w.notRubric ? `${w.state}:${w.coached ? "coached" : "pending"}` : w.state;
+          if (prev !== null && prev !== key) onChangeRef.current?.(w.state);
+          prev = key;
         }
         setWire(w);
-        if (w.remote && !END_STATES.has(w.state)) timer = setTimeout(() => void tick(), 10_000);
+        if (w.remote && w.notRubric && !w.coached && w.state === "not_scored") {
+          if (coachingChecks < COACHING_CHECKS) {
+            coachingChecks += 1;
+            timer = setTimeout(() => void tick(), 20_000);
+          }
+        } else if (w.remote && !END_STATES.has(w.state)) timer = setTimeout(() => void tick(), 10_000);
         else if (w.remote && w.state === "live" && listening) timer = setTimeout(() => void tick(), 15_000);
       } catch {
         /* network blip: the next visit shows the stage */
@@ -74,7 +85,7 @@ export function StageChips({ sessionId, hideWhenReady = false, onChange }: { ses
       <p role="status" className="inline-flex items-center gap-1.5 rounded-full border border-default px-3 py-1 text-[11px] font-semibold text-secondary">
         {wire.coached
           ? "✓ Coached, not scored: this call was started as one the rubric doesn’t cover"
-          : "✓ Ready, not scored: this call was started as one the rubric doesn’t cover. Open it for coaching on what was said."}
+          : "✓ Not scored: this call was started as one the rubric doesn’t cover. Coaching on what was said is being prepared."}
       </p>
     );
   }
