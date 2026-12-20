@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { accuracyBand, accuracyOverQuarter, latest, metrics, periodOf, periodRange, rollUp, shiftPeriod, type Submission, movement } from "../forecast";
+import { accuracyBand, accuracyOverQuarter, latest, metrics, periodOf, periodRange, rollUp, shiftPeriod, standingAtEnd, type Submission, movement } from "../forecast";
 
 /** The forecast board (0376; Gong M22): quarters, computed columns, the latest submission, roll-up, accuracy. */
 describe("quarters", () => {
@@ -74,5 +74,18 @@ describe("ties (review 2026-11-27)", () => {
     const b = { ...a, amount: 200 };
     expect(latest([a, b], "u", "2026-Q4", "commit")!.amount).toBe(200);
     expect(movement([a, b], "u", "2026-Q4", "commit")!.change).toBe(100);
+  });
+});
+
+describe("standingAtEnd — the number as it stood when the quarter ended", () => {
+  const s = (amount: number, createdAt: string): Submission => ({ userId: "u", period: "2026-Q4", category: "commit", amount, createdAt });
+  it("a Commit submitted for a finished quarter afterwards is not the one that stood", () => {
+    const subs = [s(200, "2026-12-10T00:00:00Z"), s(120, "2027-01-03T09:00:00Z")];
+    expect(latest(subs, "u", "2026-Q4", "commit")?.amount).toBe(120);
+    expect(standingAtEnd(subs, "u", "2026-Q4", "commit")?.amount).toBe(200);
+  });
+  it("the last day counts in every time zone: up to 12 hours past UTC midnight, not after", () => {
+    expect(standingAtEnd([s(150, "2027-01-01T11:59:00Z")], "u", "2026-Q4", "commit")?.amount).toBe(150);
+    expect(standingAtEnd([s(150, "2027-01-01T12:01:00Z")], "u", "2026-Q4", "commit")).toBeNull();
   });
 });

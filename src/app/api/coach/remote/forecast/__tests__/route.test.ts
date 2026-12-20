@@ -14,6 +14,7 @@ const st = vi.hoisted(() => ({
   isAdmin: false,
   due: 1 as number | null,
   updates: [] as Array<{ table: string; row: Record<string, unknown>; eqs: Array<[string, unknown]> }>,
+  reads: [] as string[],
 }));
 vi.mock("server-only", () => ({}));
 vi.mock("@/lib/api/rateLimit", () => ({ rateLimit: () => null }));
@@ -36,6 +37,7 @@ vi.mock("@/lib/coach/remote/prospects", () => ({ listProspects: vi.fn(async (_db
 vi.mock("@/lib/api/callerScopedDb", () => ({
   callerScopedDb: () => ({
     from: (table: string) => {
+      st.reads.push(table);
       const q: Record<string, unknown> = {};
       let win: [number, number] = [0, 1e9];
       for (const m of ["select", "in", "order", "limit"]) q[m] = () => q;
@@ -71,6 +73,7 @@ beforeEach(() => {
   st.isAdmin = false;
   st.due = 1;
   st.updates = [];
+  st.reads = [];
 });
 
 describe("forecast", () => {
@@ -124,6 +127,9 @@ describe("forecast", () => {
     st.targets = [{ user_id: "a", period: "2026-Q4", amount: 100 }, { user_id: "a", period: "2026-Q4", amount: 250 }];
     const j = await (await GET(new NextRequest("http://x/api?period=2026-Q4"))).json();
     expect(j.targets).toEqual([{ userId: "a", period: "2026-Q4", amount: 250 }]);
+    // Each deal's category comes with the pipeline (review 2026-12-20): no company-wide event read, no categories here.
+    expect(st.reads).not.toContain("remote_prospect_events");
+    expect(j.categories).toBeUndefined();
   });
   it("reads every target page: the latest one past the first 1,000 rows still wins (review 2026-11-27)", async () => {
     st.targets = [...Array.from({ length: 1000 }, () => ({ user_id: "a", period: "2026-Q4", amount: 1 })), { user_id: "a", period: "2026-Q4", amount: 999 }];

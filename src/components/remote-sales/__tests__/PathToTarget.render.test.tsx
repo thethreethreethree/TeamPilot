@@ -23,6 +23,12 @@ describe("PathToTarget", () => {
     expect(links[1]?.getAttribute("href")).toBe("/dashboard/remote-sales/pipeline?p=a");
     expect(screen.getByText(/At risk$/)).toBeTruthy();
   });
+  it("names the category as the company does (0462)", () => {
+    const ds = deals.map((d) => (d.id === "b" ? { ...d, forecastCategory: "commit", forecastLabel: "must" } : d));
+    render(<PathToTarget deals={ds} categories={{ b: "commit" }} categoryList={[{ id: "must", name: "Must win", maps_to: "commit" }]} period="2026-Q4" today="2026-11-15" judge={() => "ok"} who={[{ label: "You", target: 1500, userId: "me" }]} />);
+    expect(document.body.textContent).toContain("Must win");
+    expect(document.body.textContent).not.toContain(" · Commit · ");
+  });
   it("says how short all the deals leave it", () => {
     render(<PathToTarget deals={deals} categories={{}} period="2026-Q4" today="2026-11-15" judge={() => "ok"} who={[{ label: "Team", target: 5000 }]} />);
     expect(screen.getByText(/All 2 priced deals closing this quarter would leave \$3,100 short/)).toBeTruthy();

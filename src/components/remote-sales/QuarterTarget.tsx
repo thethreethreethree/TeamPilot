@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { coverage, metrics, periodOf, scopeTarget, type FDeal, type TargetRow } from "@/lib/coach/remote/revenue/forecast";
+import { coverage, dealCategories, metrics, periodOf, scopeTarget, type FDeal, type TargetRow } from "@/lib/coach/remote/revenue/forecast";
 
 /**
  * The quarter at a glance on the deal board (Gong deal-board tiles; gap C-DEAL-75): closed won against the target, the
@@ -10,7 +10,7 @@ import { coverage, metrics, periodOf, scopeTarget, type FDeal, type TargetRow } 
  */
 const money = (n: number) => new Intl.NumberFormat(undefined, { style: "currency", currency: "USD", maximumFractionDigits: 0 }).format(n);
 
-type Forecast = { viewerId: string; categories?: Record<string, string>; targets: TargetRow[] };
+type Forecast = { viewerId: string; targets: TargetRow[] };
 
 export function QuarterTarget({ deals, whose, today, onOpenForecast, people }: { deals: FDeal[]; whose: string; today: string; onOpenForecast: () => void; /** The team view's rows (teamRows); the reps behind the deals when not given. */ people?: string[] }) {
   const period = periodOf(today);
@@ -38,7 +38,7 @@ export function QuarterTarget({ deals, whose, today, onOpenForecast, people }: {
   // leaving the viewer out made the two boards disagree when no team target is set).
   const target = person ? scopeTarget(data.targets, data.viewerId, period, [person], false) : scopeTarget(data.targets, data.viewerId, period, [...new Set([...(people ?? deals.map((d) => d.repId)), data.viewerId])], true);
   const won = metrics(deals, period, person).closedWon;
-  const cover = coverage(deals, data.categories ?? {}, period, target, today, person);
+  const cover = coverage(deals, dealCategories(deals), period, target, today, person);
   const quarter = period.replace("-", " ");
   return (
     <section aria-label="This quarter" className="flex flex-wrap items-center gap-x-4 gap-y-1 rounded-xl border border-default bg-surface px-3 py-2 text-xs">

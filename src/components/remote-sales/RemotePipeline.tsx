@@ -177,7 +177,9 @@ export function RemotePipeline() {
   }, [viewParam, simple]);
   const [people, setPeople] = useState<Array<{ id: string; name: string }>>([]);
   const [peopleFailed, setPeopleFailed] = useState(false);
-  const [data, setData] = useState<{ prospects: Prospect[]; coOwned?: Prospect[]; totals: Totals; totalsByShare?: boolean; viewerId: string } | null>(null);
+  const [data, setData] = useState<{ prospects: Prospect[]; coOwned?: Prospect[]; totals: Totals; totalsByShare?: boolean; viewerId: string; today?: string } | null>(null);
+  // The company's calendar day (prospects API), for the quarter, pace and close dates; the browser's until it loads.
+  const companyToday = (data?.today && /^\d{4}-\d{2}-\d{2}$/.test(data.today) ? data.today : null) ?? today();
   const [failed, setFailed] = useState(false);
   // C-DASH-17: ?new=1&org=Acme (from an account with no open deal) opens the new-deal form with the company filled in.
   const startOrg = params.get("new") === "1" ? (params.get("org") ?? "").slice(0, 120) : null;
@@ -358,7 +360,7 @@ export function RemotePipeline() {
                 the Ask box, then the deal you opened, then the board. */}
             {tiles}
             {/* C-DEAL-75: the quarter's closed won against the target, and coverage — the Forecast view's own numbers. */}
-            <QuarterTarget key={`q-${whose}`} deals={whose === "team" ? data.prospects : [...data.prospects, ...(data.coOwned ?? [])]} people={whose === "team" ? teamRows(data.prospects, people, data.viewerId) : undefined} whose={whose} today={today()} onOpenForecast={() => setView("forecast")} />
+            <QuarterTarget key={`q-${whose}`} deals={whose === "team" ? data.prospects : [...data.prospects, ...(data.coOwned ?? [])]} people={whose === "team" ? teamRows(data.prospects, people, data.viewerId) : undefined} whose={whose} today={companyToday} onOpenForecast={() => setView("forecast")} />
             {data.prospects.length > 0 && <AskPipeline key={whose} scope={whose} onOpen={goTo} />}
             {boardSelected && (
               <section ref={panelRef} aria-label="Deal" className="scroll-mt-4 rounded-xl border border-brand bg-surface p-1">
@@ -368,7 +370,7 @@ export function RemotePipeline() {
               </section>
             )}
             {stagesFailed && <p role="alert" className="text-xs text-amber-700 dark:text-amber-300">Couldn&apos;t load your company&apos;s stage list; stages are grouped by name.</p>}
-            <DealBoard key={whose} whose={whose} deals={data.prospects} stages={stages} categories={dealCats.categories} canEditStages={isManager} onStagesSaved={() => void loadStages()} onOpen={openFromBoard} repName={whose !== "mine" ? nameOf : null} today={today()} status={tab} statusNonce={tileNonce} onStatusChange={(st) => { setBoardStatus(st); if (st) setTab(st); }} />
+            <DealBoard key={whose} whose={whose} deals={data.prospects} stages={stages} categories={dealCats.categories} canEditStages={isManager} onStagesSaved={() => void loadStages()} onOpen={openFromBoard} repName={whose !== "mine" ? nameOf : null} today={companyToday} status={tab} statusNonce={tileNonce} onStatusChange={(st) => { setBoardStatus(st); if (st) setTab(st); }} />
             {/* 0395: deals you co-own, read only — on the Board now that the List is folded into it. */}
             {whose === "mine" && (data.coOwned?.length ?? 0) > 0 && (
               <section aria-label="Deals you co-own" className="rounded-xl border border-dashed border-default p-2">
@@ -404,9 +406,10 @@ export function RemotePipeline() {
               // every teammate holding a share of one (finding 2: a co-owner with no deal of their own had no row).
               people={whose === "mine" ? [] : whose === "team" ? teamRows(data.prospects, people, data.viewerId) : [whose]}
               teamView={whose === "team"}
+              categoryList={dealCats.categories}
               isManager={isManager}
               nameOf={nameOf}
-              today={today()}
+              today={companyToday}
             />
           )}
           <ForecastView prospects={data?.prospects ?? null} failed={failed} onOpen={goTo} />

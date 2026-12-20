@@ -19,6 +19,10 @@ describe("quarterCalls", () => {
       { period: "2026-Q1", commit: 200, won: 100, side: "high" },
     ]);
   });
+  it("a Commit submitted after the quarter ended is not read: the one standing at its end is", () => {
+    const subs = [sub("2026-Q3", 200, "2026-09-01T00:00:00Z"), sub("2026-Q3", 100, "2026-10-03T00:00:00Z")];
+    expect(quarterCalls(subs, [won(IN["2026-Q3"], 100)], "u1", Q)).toEqual([{ period: "2026-Q3", commit: 200, won: 100, side: "high" }]);
+  });
   it("a Commit with nothing closed is high; no Commit is no reading", () => {
     expect(quarterCalls([sub("2026-Q3", 10)], [], "u1", Q)).toEqual([{ period: "2026-Q3", commit: 10, won: 0, side: "high" }]);
     expect(quarterCalls([], [won(IN["2026-Q3"], 100)], "u1", Q)).toEqual([]);

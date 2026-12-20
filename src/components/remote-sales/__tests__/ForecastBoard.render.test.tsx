@@ -88,12 +88,11 @@ describe("ForecastBoard", () => {
     vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify({
       period: "2026-Q4", viewerId: "me", submissions: [],
       targets: [{ userId: "me", period: "2026-Q4", amount: 2000 }, { userId: "r2", period: "2026-Q4", amount: 1000 }],
-      categories: { om: "omitted" },
     }))));
     const ds = [
       ...deals,
       { id: "m1", repId: "me", status: "open" as const, amount: 2500, closeDate: "2026-12-20" },
-      { id: "om", repId: "r2", status: "open" as const, amount: 9000, closeDate: "2026-12-20" },
+      { id: "om", repId: "r2", status: "open" as const, amount: 9000, closeDate: "2026-12-20", forecastCategory: "omitted" },
     ];
     render(<ForecastBoard deals={ds} people={["me", "r2"]} isManager nameOf={(id) => (id === "r2" ? "Sam" : null)} today="2026-11-27" />);
     // Me: 2,500 open ÷ (2,000 − 1,000 won) = 2.5×. Sam: 400 ÷ 1,000 = 0.4× (the Omitted 9,000 isn't counted).
@@ -170,10 +169,10 @@ describe("ForecastBoard", () => {
 
 describe("ForecastBoard roll-up by region and product line (0463, C-FCST-05)", () => {
   it("switches from people to regions, with a Not set row and an All row; product line says when none is set", async () => {
-    vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify({ period: "2026-Q4", viewerId: "me", submissions: [], targets: [], categories: { d2: "commit" } }))));
+    vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify({ period: "2026-Q4", viewerId: "me", submissions: [], targets: [] }))));
     const rd = [
       { id: "d1", repId: "me", status: "won" as const, amount: 1000, closedAt: "2026-11-02T10:00:00Z", region: "EMEA" },
-      { id: "d2", repId: "r2", status: "open" as const, amount: 400, closeDate: "2026-12-10", region: "emea" },
+      { id: "d2", repId: "r2", status: "open" as const, amount: 400, closeDate: "2026-12-10", region: "emea", forecastCategory: "commit" },
       { id: "d3", repId: "r2", status: "open" as const, amount: 250, closeDate: "2026-12-10" },
     ];
     render(<ForecastBoard deals={rd} people={["me", "r2"]} isManager nameOf={() => "Sam"} today="2026-11-27" />);

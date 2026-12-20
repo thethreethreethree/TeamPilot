@@ -10,7 +10,18 @@ export type Category = "commit" | "best_case";
 /** Forecast due day names (0391), indexed 0 Sunday … 6 Saturday as companies.forecast_due_weekday. */
 export const WEEKDAYS = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"] as const;
 export type Submission = { userId: string; period: string; category: Category; amount: number; createdAt: string; deals?: Array<{ id: string; amount: number | null }>; /** 0559: how many open deals stood behind it when more than the 500 kept; null on older rows. */ dealsTotal?: number | null; /** 0434 (F22.3): the quarter's three months, in order; null = not split. */ months?: number[] | null };
-export type FDeal = { id?: string; name?: string | null; repId: string; status: "open" | "won" | "lost"; amount: number | null; closeDate?: string | null; closedAt?: string | null; /** Company-local close day (prospects API); falls back to closedAt's UTC day. */ closedOn?: string | null; split?: Share[] | null; region?: string | null; productLine?: string | null; dealType?: import("./dealType").DealType | null; createdAt?: string | null; /** Company-local day it was opened (prospects API); falls back to createdAt's UTC day. */ createdOn?: string | null };
+export type FDeal = { id?: string; name?: string | null; repId: string; status: "open" | "won" | "lost"; amount: number | null; closeDate?: string | null; closedAt?: string | null; /** Company-local close day (prospects API); falls back to closedAt's UTC day. */ closedOn?: string | null; split?: Share[] | null; region?: string | null; productLine?: string | null; dealType?: import("./dealType").DealType | null; createdAt?: string | null; /** Company-local day it was opened (prospects API); falls back to createdAt's UTC day. */ createdOn?: string | null; /** The deal's latest forecast category, the prospects API's latestCategories verdict; null = never set. */ forecastCategory?: string | null; /** 0462: the company entry picked with it (shownCategory names it). */ forecastLabel?: string | null };
+
+/**
+ * Each deal's forecast category, keyed by deal id, as the forecast's columns read it (review 2026-12-20): the verdict the
+ * pipeline already carries on every deal it loaded (prospects API, latestCategories), co-owned deals included — so a
+ * manager's one-rep view reads the same categories as the rep's own, and nothing re-reads the company's whole history.
+ */
+export function dealCategories(deals: FDeal[]): Record<string, string> {
+  const out: Record<string, string> = {};
+  for (const d of deals) if (d.id && d.forecastCategory) out[d.id] = d.forecastCategory;
+  return out;
+}
 
 /** The quarter a date falls in, 'YYYY-Qn' (UTC calendar quarters). */
 export function periodOf(isoDate: string): string {
@@ -89,6 +100,16 @@ export function latest(subs: Submission[], userId: string, period: string, categ
   let best: Submission | null = null;
   for (const s of subs) if (s.userId === userId && s.period === period && s.category === category && (!best || s.createdAt >= best.createdAt)) best = s; // ties: the later row wins, as in movement()
   return best;
+}
+
+/**
+ * A person's number as it STOOD when the quarter ended (review 2026-12-20): their latest submission made by the end of
+ * its last day — read late enough (12 hours past UTC midnight) that the quarter has ended in every time zone. A number
+ * submitted for a finished quarter afterwards is not what was forecast, so accuracy and the commit pattern never read it.
+ */
+export function standingAtEnd(subs: Submission[], userId: string, period: string, category: Category): Submission | null {
+  const cutoff = new Date(Date.parse(`${periodRange(period).end}T23:59:59.999Z`) + 12 * 3_600_000).toISOString();
+  return latest(subs.filter((s) => s.createdAt <= cutoff), userId, period, category);
 }
 
 /**

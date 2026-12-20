@@ -111,7 +111,10 @@ export async function GET(req: NextRequest) {
   // Revenue phase 10b: your own pipeline's totals are your share of what you own and co-own (a team view's are whole).
   // A one-rep view the caller may see is that rep's share the same way.
   const own = person ? shareTotals([...rows.map((r) => ({ ...r, repId: person })), ...coOwned], person) : null;
-  return NextResponse.json({ prospects: rows, coOwned, totals: own ? own.totals : pipelineTotals(rows), totalsByShare: own?.split === true, repId: repId ?? "team", viewerId: ctx.userId });
+  return NextResponse.json({ prospects: rows, coOwned, totals: own ? own.totals : pipelineTotals(rows), totalsByShare: own?.split === true, repId: repId ?? "team", viewerId: ctx.userId,
+    // The company's today (review 2026-12-20): the quarter in view, pace and "close date passed" are read against the same
+    // calendar as closedOn, not the browser's — a manager abroad saw next quarter's empty board on the company's Dec 31.
+    today: dayIn(zone, new Date()) });
 }
 
 export async function POST(req: NextRequest) {

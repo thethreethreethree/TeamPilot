@@ -1,5 +1,6 @@
 "use client";
 
+import { DEFAULT_CATEGORY_LIST, shownCategory, type CategoryDef, type DealCategory } from "@/lib/coach/remote/revenue/dealCategory";
 import Link from "next/link";
 import type { RiskLevel } from "@/lib/coach/remote/dealRisk";
 import { keyDeals, type FDeal } from "@/lib/coach/remote/revenue/forecast";
@@ -11,10 +12,9 @@ import { keyDeals, type FDeal } from "@/lib/coach/remote/revenue/forecast";
  * quarter.
  */
 const money = (n: number) => new Intl.NumberFormat(undefined, { style: "currency", currency: "USD", maximumFractionDigits: 0 }).format(n);
-const CATEGORY_WORD: Record<string, string> = { commit: "Commit", best_case: "Best case", pipeline: "Pipeline" };
 const RISK_WORD: Partial<Record<RiskLevel, string>> = { at_risk: "At risk", watch: "Watch" };
 
-export function KeyDeals({ deals, categories, period, today, judge, nameOf }: { deals: FDeal[]; categories: Record<string, string>; period: string; today: string; judge: (d: FDeal) => RiskLevel; nameOf: (id: string) => string | null }) {
+export function KeyDeals({ deals, categories, categoryList = DEFAULT_CATEGORY_LIST, period, today, judge, nameOf }: { deals: FDeal[]; categories: Record<string, string>; /** The company's own category names (0462), as the deal board shows them. */ categoryList?: CategoryDef[]; period: string; today: string; judge: (d: FDeal) => RiskLevel; nameOf: (id: string) => string | null }) {
   const k = keyDeals(deals, categories, period);
   if (k.deals.length === 0) return null;
   const atRisk = k.deals.filter((x) => judge(x.deal) === "at_risk").length;
@@ -40,7 +40,7 @@ export function KeyDeals({ deals, categories, period, today, judge, nameOf }: { 
               )}{" "}
               <span className="tabular-nums text-primary">{money(amount)}</span>
               <span className="text-muted">
-                {" "}· {nameOf(deal.repId) ?? "Unnamed teammate"} · {category ? CATEGORY_WORD[category] ?? category : "No category"} · closes {String(deal.closeDate).slice(0, 10)}
+                {" "}· {nameOf(deal.repId) ?? "Unnamed teammate"} · {category ? shownCategory(categoryList, { category: category as DealCategory, label: deal.forecastLabel })?.name ?? category : "No category"} · closes {String(deal.closeDate).slice(0, 10)}
               </span>
               {overdue && <span className="text-amber-700 dark:text-amber-300"> · close date passed</span>}
               {risk && <span className={risk === "At risk" ? " text-amber-700 dark:text-amber-300" : " text-muted"}> · {risk}</span>}

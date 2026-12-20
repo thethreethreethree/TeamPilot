@@ -110,7 +110,7 @@
   "src/lib/coach/remote/revenue/churnRisk.ts": 1,
   "src/lib/coach/remote/revenue/dealActivityRead.ts": 1,
   "src/lib/coach/remote/revenue/dealCalls.ts": 1,
-  "src/lib/coach/remote/revenue/dealRecord.ts": 1,
+  "src/lib/coach/remote/revenue/dealRecord.ts": 2,
   "src/lib/coach/remote/revenue/dealSplits.ts": 1,
   "src/lib/coach/remote/revenue/forecastReminders.ts": 1,
   "src/lib/coach/remote/revenue/recommendedContacts.ts": 3,

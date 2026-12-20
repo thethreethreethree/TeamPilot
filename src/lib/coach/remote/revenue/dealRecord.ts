@@ -1,6 +1,6 @@
 import { loadDealPlaybook } from "./playbookSet";
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { fieldChanges, valueWord, type HistoryEvent } from "./fieldHistory";
+import { FIELD_KINDS, fieldChanges, valueWord, type HistoryEvent } from "./fieldHistory";
 import { AccountReadError, accountDetail, type TimelineItem } from "./accounts";
 import { replayNotes, type Element, type NoteEvent } from "./playbook";
 import { replayFields, valueWord as fieldValueWord, type AiField, type FieldEvent } from "./aiFields";
@@ -31,6 +31,9 @@ export type RecordInput = {
   todos: Array<{ title: string; status: string | null; due_date: string | null }>;
   notes: Array<{ element: string; note: string; validated: boolean }>;
   fields?: Array<{ name: string; value: string; validated: boolean }>;
+  /** More were logged than the latest RECORD_LIMITS read (review 2026-12-20): the record says it is cut. */
+  activitiesCut?: boolean;
+  todosCut?: boolean;
 };
 
 const day = (iso: string) => iso.slice(0, 10);
@@ -50,14 +53,17 @@ export function dealRecordText(r: RecordInput): string {
   const n = r.now;
   const stage = n.status === "won" ? "Won" : n.status === "lost" ? "Lost" : n.stage_label ? `${n.stage_label} (open)` : "Open";
   out.push(`Now: stage ${stage}; amount ${n.amount == null ? "not set" : money(n.amount)}; close date ${n.close_date ?? "not set"}; next call ${n.next_call_date ?? "not booked"}.`);
-  const changes = fieldChanges(r.events, new Map(), { money, date: (d) => d.slice(0, 10) });
-  out.push("", "Changes (newest first):");
+  // Every change is worked out from the whole history, so the oldest one shown still says what it changed FROM; then the
+  // latest RECORD_LIMITS.changes are given, and the heading says when there were more (review 2026-12-20).
+  const all = fieldChanges(r.events, new Map(), { money, date: (d) => d.slice(0, 10) });
+  const changes = all.slice(0, RECORD_LIMITS.changes);
+  out.push("", all.length > changes.length ? `Changes (newest first; the latest ${changes.length} of ${all.length}):` : "Changes (newest first):");
   if (!changes.length) out.push("- none recorded");
   for (const c of changes) out.push(`- ${day(c.at)}: ${c.field} ${c.from ? `changed from ${c.from} to ${c.to}` : `set to ${c.to}`}`);
-  out.push("", "Emails, messages and meetings logged by other tools (only that they happened; their words are not stored):");
+  out.push("", `Emails, messages and meetings logged by other tools (only that they happened; their words are not stored)${r.activitiesCut ? `; the latest ${r.activities.length}, older ones not listed` : ""}:`);
   if (!r.activities.length) out.push("- none logged");
   for (const a of r.activities) out.push(`- ${day(a.occurred_at)}: ${ACT[a.kind] ?? a.kind} (logged by ${a.source})`);
-  out.push("", "To-dos:");
+  out.push("", r.todosCut ? `To-dos (the latest ${RECORD_LIMITS.todos}; older ones not listed):` : "To-dos:");
   if (!r.todos.length) out.push("- none");
   for (const t of r.todos) out.push(`- ${clip(t.title, 200)} (${t.status ?? "To Do"}${t.due_date ? `, due ${t.due_date}` : ""})`);
   out.push("", "Playbook notes written by the team (a teammate's note, not the customer's words):");
@@ -79,9 +85,14 @@ export async function loadDealRecord(db: Db, pid: string): Promise<{ text: strin
     if (now.error) return "failed";
     if (!now.data) return "hidden";
     const [ev, acts, links, pb, fs] = await Promise.all([
-      db.from("remote_prospect_events_now").select("kind, value, actor_id, created_at").eq("prospect_id", pid).order("id", { ascending: false }).limit(RECORD_LIMITS.changes),
-      db.from("deal_activities").select("kind, occurred_at, source").eq("prospect_id", pid).order("occurred_at", { ascending: false }).order("id", { ascending: false }).limit(RECORD_LIMITS.activities),
-      db.from("remote_prospect_tasks").select("task_id").eq("prospect_id", pid).order("id", { ascending: false }).limit(RECORD_LIMITS.todos),
+      // The deal's whole change history (review 2026-12-20: the newest 60 events of every kind lost a change's "from").
+      fetchAllPagedResult<HistoryEvent & { id: number }>(
+        (f, t) => db.from("remote_prospect_events_now").select("id, kind, value, actor_id, created_at").eq("prospect_id", pid).in("kind", FIELD_KINDS).order("id", { ascending: false }).range(f, t),
+        { label: "deal record changes", maxRows: 20_000 },
+      ),
+      // One more than shown, to know there were more.
+      db.from("deal_activities").select("kind, occurred_at, source").eq("prospect_id", pid).order("occurred_at", { ascending: false }).order("id", { ascending: false }).limit(RECORD_LIMITS.activities + 1),
+      db.from("remote_prospect_tasks").select("task_id").eq("prospect_id", pid).order("id", { ascending: false }).limit(RECORD_LIMITS.todos + 1),
       // 0511: the deal's type's playbook, else the company default (playbookSet.loadDealPlaybook — §2.2).
       loadDealPlaybook(db, pid).then((data) => ({ data, error: null as { code?: string } | null }), (e: unknown) => ({ data: null, error: { code: String((e as { code?: string }).code ?? ""), message: e instanceof Error ? e.message : String(e) } })),
       db.from("deal_ai_fields_current").select("fields").maybeSingle(),
@@ -90,7 +101,9 @@ export async function loadDealRecord(db: Db, pid: string): Promise<{ text: strin
     // No playbook chosen (or the table not there yet) is "no notes"; any other failure is a failure.
     if (pb.error && !["PGRST205", "42P01"].includes(String(pb.error.code))) return "failed";
     if (fs.error && !["PGRST205", "42P01"].includes(String(fs.error.code))) return "failed";
-    const taskIds = ((links.data ?? []) as Array<{ task_id: string }>).map((l) => l.task_id);
+    const linkRows = (links.data ?? []) as Array<{ task_id: string }>;
+    const taskIds = linkRows.slice(0, RECORD_LIMITS.todos).map((l) => l.task_id);
+    const actRows = (acts.data ?? []) as RecordInput["activities"];
     const tasks = taskIds.length ? await db.from("tasks").select("title, status, due_date").in("id", taskIds).is("deleted_at", null) : { data: [], error: null };
     if (tasks.error) return "failed";
     let notes: RecordInput["notes"] = [];
@@ -125,8 +138,10 @@ export async function loadDealRecord(db: Db, pid: string): Promise<{ text: strin
     const text = dealRecordText({
       now: now.data as DealNow,
       events: (ev.data ?? []) as HistoryEvent[],
-      activities: (acts.data ?? []) as RecordInput["activities"],
+      activities: actRows.slice(0, RECORD_LIMITS.activities),
+      activitiesCut: actRows.length > RECORD_LIMITS.activities,
       todos: (tasks.data ?? []) as RecordInput["todos"],
+      todosCut: linkRows.length > RECORD_LIMITS.todos,
       notes,
       fields,
     });

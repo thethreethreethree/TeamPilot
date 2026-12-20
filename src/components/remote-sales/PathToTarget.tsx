@@ -1,5 +1,6 @@
 "use client";
 
+import { DEFAULT_CATEGORY_LIST, shownCategory, type CategoryDef, type DealCategory } from "@/lib/coach/remote/revenue/dealCategory";
 import Link from "next/link";
 import type { RiskLevel } from "@/lib/coach/remote/dealRisk";
 import { pathToTarget, type FDeal } from "@/lib/coach/remote/revenue/forecast";
@@ -11,10 +12,9 @@ import { pathToTarget, type FDeal } from "@/lib/coach/remote/revenue/forecast";
  * deals, it never changes a forecast (§3.3). Nothing shows when no target is set or it is already reached.
  */
 const money = (n: number) => new Intl.NumberFormat(undefined, { style: "currency", currency: "USD", maximumFractionDigits: 0 }).format(n);
-const CATEGORY_WORD: Record<string, string> = { commit: "Commit", best_case: "Best case", pipeline: "Pipeline" };
 const RISK_WORD: Partial<Record<RiskLevel, string>> = { at_risk: "At risk", watch: "Watch" };
 
-export function PathToTarget({ deals, categories, period, today, judge, who }: { deals: FDeal[]; categories: Record<string, string>; period: string; today: string; judge: (d: FDeal) => RiskLevel; who: Array<{ label: string; target: number | null; userId?: string }> }) {
+export function PathToTarget({ deals, categories, categoryList = DEFAULT_CATEGORY_LIST, period, today, judge, who }: { deals: FDeal[]; categories: Record<string, string>; /** The company's own category names (0462), as the deal board shows them. */ categoryList?: CategoryDef[]; period: string; today: string; judge: (d: FDeal) => RiskLevel; who: Array<{ label: string; target: number | null; userId?: string }> }) {
   const paths = who.map((w) => ({ ...w, path: pathToTarget(deals, categories, period, w.target, today, w.userId) })).filter((w) => w.path);
   if (!paths.length) return null;
   return (
@@ -45,7 +45,7 @@ export function PathToTarget({ deals, categories, period, today, judge, who }: {
                       <span>{deal.name ?? "Unnamed deal"}</span>
                     )}{" "}
                     <span className="tabular-nums text-primary">{money(amount)}</span>
-                    <span className="text-muted"> · {category ? CATEGORY_WORD[category] ?? category : "No category"} · closes {String(deal.closeDate).slice(0, 10)}</span>
+                    <span className="text-muted"> · {category ? shownCategory(categoryList, { category: category as DealCategory, label: deal.forecastLabel })?.name ?? category : "No category"} · closes {String(deal.closeDate).slice(0, 10)}</span>
                     {risk && <span className={risk === "At risk" ? " text-amber-700 dark:text-amber-300" : " text-muted"}> · {risk}</span>}
                   </li>
                 );

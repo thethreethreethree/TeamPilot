@@ -1,10 +1,10 @@
-import { latest, metrics, shiftPeriod, type FDeal, type Submission } from "./forecast";
+import { metrics, shiftPeriod, standingAtEnd, type FDeal, type Submission } from "./forecast";
 
 /**
  * A Commit that keeps landing on the same side (Gong gap C-FCST-28, sandbagging / hero-commit detection). THE RULE,
  * stated so it can be checked:
- *   · for each of the QUARTERS finished quarters before the one in view, a person's Commit is the last one they submitted
- *     for it (as the board's Last quarter column reads it) and the result is what they closed won in it (their share);
+ *   · for each of the QUARTERS finished quarters before the one in view, a person's Commit is the one standing when it
+ *     ended (standingAtEnd, as the board's Last quarter column reads it) and the result is what they closed won in it (their share);
  *   · that quarter ran LOW (closed well above the Commit: Commit under 85% of it — sandbagging) or HIGH (Commit over 115%
  *     of it, including a Commit with nothing closed — a hero commit); 85–115% is on target, the board's own green band;
  *   · a pattern is MIN_QUARTERS or more such quarters on the same side and none on the other. One quarter is noise, and
@@ -21,7 +21,7 @@ export function quarterCalls(subs: Submission[], deals: FDeal[], userId: string,
   const out: QuarterCall[] = [];
   for (let k = 1; k <= QUARTERS; k++) {
     const q = shiftPeriod(period, -k);
-    const c = latest(subs, userId, q, "commit");
+    const c = standingAtEnd(subs, userId, q, "commit");
     if (!c) continue;
     const won = metrics(deals, q, userId).closedWon;
     if (!(c.amount > 0) && !(won > 0)) continue; // nothing called and nothing closed: no reading

@@ -89,6 +89,25 @@ describe("loadDealRecord", () => {
     const r2 = await loadDealRecord(fakeDb({ ...base(), deal_playbooks_current: { data: null, error: { code: "42P01", message: "relation does not exist" } } }) as never, "p1");
     expect(r2).not.toBe("failed");
   });
+  it("the whole change history is read: the latest 60 changes are given, said as such, and the oldest still says its from (review 2026-12-20)", async () => {
+    const ev = Array.from({ length: 70 }, (_, i) => ({ id: 70 - i, kind: "amount", value: { amount: (70 - i) * 1000 }, actor_id: null, created_at: `2026-${String(1 + Math.floor((69 - i) / 28)).padStart(2, "0")}-${String(1 + ((69 - i) % 28)).padStart(2, "0")}T00:00:00Z` }));
+    const r = await loadDealRecord(fakeDb({ ...base(), remote_prospect_events_now: { data: ev, error: null } }) as never, "p1");
+    const text = (r as { text: string }).text;
+    expect(text).toContain("Changes (newest first; the latest 60 of 70):");
+    expect(text.match(/: Amount /g)?.length).toBe(60);
+    expect(text).toContain("Amount changed from 10,000 to 11,000");
+    expect(text).not.toContain("Amount set to 11,000");
+  });
+  it("more activity or to-dos than shown says the list is cut; exactly the limit does not", async () => {
+    const act = (n: number) => Array.from({ length: n }, () => ({ kind: "meeting_held", occurred_at: "2026-12-01T00:00:00Z", source: "HubSpot" }));
+    const links = (n: number) => Array.from({ length: n }, (_, i) => ({ task_id: `t${i}` }));
+    const cut = (await loadDealRecord(fakeDb({ ...base(), deal_activities: { data: act(61), error: null }, remote_prospect_tasks: { data: links(51), error: null } }) as never, "p1")) as { text: string };
+    expect(cut.text).toContain("; the latest 60, older ones not listed:");
+    expect(cut.text.match(/Meeting held/g)?.length).toBe(60);
+    expect(cut.text).toContain("To-dos (the latest 50; older ones not listed):");
+    const whole = (await loadDealRecord(fakeDb({ ...base(), deal_activities: { data: act(60), error: null }, remote_prospect_tasks: { data: links(50), error: null } }) as never, "p1")) as { text: string };
+    expect(whole.text).not.toContain("older ones not listed");
+  });
   it("the whole note history is read, past the first 1,000 rows (the newest note wins)", async () => {
     const old = Array.from({ length: 1000 }, () => ({ element: 0, action: "write", note: "old note", ai: null, actor_id: "u1", created_at: "2026-11-01T00:00:00Z" }));
     const rows = [...old, { element: 0, action: "write", note: "newest note", ai: null, actor_id: "u1", created_at: "2026-12-05T00:00:00Z" }];

@@ -10,14 +10,14 @@ import { listProspects } from "@/lib/coach/remote/prospects";
 import { periodRange, shiftPeriod, splitMatches } from "@/lib/coach/remote/revenue/forecast";
 import { coOwnedDealIds, shareOf, splitsFor } from "@/lib/coach/remote/revenue/dealSplits";
 import { createAdminClient } from "@/lib/supabase/admin";
-import { latestCategories } from "@/lib/coach/remote/revenue/dealCategory";
 import { isMissingColumnError } from "@/lib/coach/v5/migrationGuard";
 
 /**
  * /api/coach/remote/forecast — the forecast board (revenue Phase 6, 0376; Gong M22).
  *   GET ?period=YYYY-Qn → { period, submissions, targets } for that quarter and the one before (accuracy), every row
  *        the caller may see (0376's RLS: their own, a manager's over the tree). The computed columns come from the
- *        pipeline the page already loaded (forecast.ts), so they match it exactly.
+ *        pipeline the page already loaded (forecast.ts), so they match it exactly — each deal's forecast category too
+ *        (review 2026-12-20: it was re-read here from the whole company's history, for the viewer not the rep in view).
  *   POST { kind: "submit", period, category, amount } → the caller's number; the open deals behind it (the
  *        caller's own, expected to close in that quarter) are read here from their pipeline and stored with it, so each
  *        submission is the snapshot accuracy is measured from.
@@ -52,17 +52,10 @@ export async function GET(req: NextRequest) {
     fetchAllPagedResult<{ id: number; user_id: string; period: string; category: string; amount: number; deals: Array<{ id: string; amount: number | null }> | null; deals_total?: number | null; months?: Array<number | string> | null; created_at: string }>((f, t) => db.from("forecast_submissions").select("id, user_id, period, category, amount, deals, deals_total, months, created_at").in("period", periods).order("id").range(f, t), { label: "forecast submissions" }),
     fetchAllPagedResult<{ id: number; user_id: string; period: string; amount: number; for_team: boolean | null; created_at: string }>((f, t) => db.from("forecast_targets").select("id, user_id, period, amount, for_team, created_at").in("period", periods).order("id").range(f, t), { label: "forecast targets" }),
   ]);
-  // Revenue Phase 13b (0412): each visible deal's latest forecast category (the caller's own client: their deals).
-  const catEvents = await fetchAllPagedResult<{ id: number; prospect_id: string; value: unknown; created_at: string }>((f, t) => db.from("remote_prospect_events").select("id, prospect_id, value, created_at").eq("kind", "forecast_category").order("id").range(f, t), { label: "deal categories" });
-  if (subs.error || targets.error || catEvents.error) {
-    console.error(`[forecast] read failed company=${ctx.companyId}: ${(subs.error ?? targets.error ?? catEvents.error)?.message}`);
+  if (subs.error || targets.error) {
+    console.error(`[forecast] read failed company=${ctx.companyId}: ${(subs.error ?? targets.error)?.message}`);
     return NextResponse.json({ error: "Couldn't load the forecast." }, { status: 500 });
   }
-  // Deals the caller co-owns (0394) but whose rep's tree they aren't over: RLS hides their events, yet the board counts
-  // the caller's share of them, so their categories are read with the service role — only for those deal ids, pinned to
-  // the caller's company.
-  const coCats = await coOwnedCategories(ctx.companyId, ctx.userId, new Set((catEvents.data ?? []).map((e) => e.prospect_id)));
-  if (coCats === null) return NextResponse.json({ error: "Couldn't load the forecast." }, { status: 500 });
   // 0391: the company's due weekday (Monday when unset or unreadable — the board says it either way).
   const { data: co, error: coErr } = await db.from("companies").select("forecast_due_weekday").eq("id", ctx.companyId).maybeSingle();
   if (coErr) console.error(`[forecast] due day read failed company=${ctx.companyId}: ${coErr.message}`);
@@ -84,31 +77,7 @@ export async function GET(req: NextRequest) {
       months: Array.isArray(x.months) ? x.months.map(Number) : null,
     })),
     targets: [...t.values()],
-    categories: Object.fromEntries([...latestCategories([...(catEvents.data ?? []), ...coCats]).entries()].map(([id, c]) => [id, c.category])),
   });
-}
-
-type CatEvent = { id: number; prospect_id: string; value: unknown; created_at: string };
-/** The forecast-category events of the caller's co-owned deals not already visible to them; null when unreadable. */
-async function coOwnedCategories(companyId: string, userId: string, seen: Set<string>): Promise<CatEvent[] | null> {
-  const admin = createAdminClient();
-  const ids = await coOwnedDealIds(admin, userId);
-  if (ids === null) {
-    console.error(`[forecast] co-owned deals read failed company=${companyId}`);
-    return null;
-  }
-  const todo = ids.filter((id) => !seen.has(id));
-  const out: CatEvent[] = [];
-  for (let i = 0; i < todo.length; i += 150) {
-    const chunk = todo.slice(i, i + 150);
-    const r = await fetchAllPagedResult<CatEvent>((f, t) => admin.from("remote_prospect_events").select("id, prospect_id, value, created_at").eq("company_id", companyId).eq("kind", "forecast_category").in("prospect_id", chunk).order("id").range(f, t), { label: "co-owned deal categories" });
-    if (r.error) {
-      console.error(`[forecast] co-owned categories read failed company=${companyId}: ${r.error.message}`);
-      return null;
-    }
-    out.push(...(r.data ?? []));
-  }
-  return out;
 }
 
 export async function POST(req: NextRequest) {

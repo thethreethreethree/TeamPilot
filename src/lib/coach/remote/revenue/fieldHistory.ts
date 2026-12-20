@@ -15,6 +15,8 @@ const FIELD: Record<string, string> = {
   stage: "Stage", amount: "Amount", close_date: "Close date", next_call: "Next call", source: "Source", account: "Account", name: "Name", organization: "Organization",
   forecast_category: "Forecast category", region: "Region", product_line: "Product line", deal_type: "Deal type", contract: "Contract",
 };
+/** The event kinds a field change is read from (fieldChanges); a reader that wants only changes asks for these. */
+export const FIELD_KINDS = Object.keys(FIELD);
 
 export function valueWord(kind: string, v: Record<string, unknown> | null, fmt: Fmt): string {
   const x = v ?? {};

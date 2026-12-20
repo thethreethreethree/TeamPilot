@@ -8,7 +8,6 @@ import { join } from "node:path";
  * stages and count a rename as a move. Raw reads are allowed only where no stage is read (named below, with why).
  */
 const RAW_OK: Record<string, string> = {
-  "src/app/api/coach/remote/forecast/route.ts": "forecast_category events only",
   "src/app/api/coach/remote/usage/route.ts": "who acted when; no values read",
   "src/app/api/coach/remote/prospects/[pid]/route.ts": "the raw read is the latest forecast_category; its history read uses _now",
   "src/lib/coach/remote/prospects.ts": "forecast_category, region, product_line, deal_type and contract events only (C-DEAL-10, C-FCST-05, C-DEAL-13, C-DEAL-26)",

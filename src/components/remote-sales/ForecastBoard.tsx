@@ -10,7 +10,8 @@ import { QuarterReview } from "./QuarterReview";
 import { commitPattern, patternWords, quarterCalls } from "@/lib/coach/remote/revenue/commitPattern";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Loader2 } from "lucide-react";
-import { accuracyBand, accuracyOverQuarter, attainment, heatBand, HEAT_BANDS, categoryTotal, coverage, latest, warnedDeals, metrics, monthsOf, movement, pace, periodOf, pipelineCreated, rollUp, scopeTarget, shiftPeriod, splitFromDeals, splitMatches, type FDeal, type Submission, WEEKDAYS } from "@/lib/coach/remote/revenue/forecast";
+import type { CategoryDef } from "@/lib/coach/remote/revenue/dealCategory";
+import { accuracyBand, accuracyOverQuarter, attainment, heatBand, HEAT_BANDS, categoryTotal, coverage, latest, warnedDeals, metrics, monthsOf, movement, pace, periodOf, pipelineCreated, rollUp, scopeTarget, shiftPeriod, splitFromDeals, standingAtEnd, dealCategories, splitMatches, type FDeal, type Submission, WEEKDAYS } from "@/lib/coach/remote/revenue/forecast";
 import { toCsv } from "@/lib/export/toCsv";
 import { GROUP_WORD, NOT_SET, groupRollUp, type GroupKind } from "@/lib/coach/remote/revenue/dealGroups";
 import { dealRisk, viewerTimeZone } from "@/lib/coach/remote/dealRisk";
@@ -34,9 +35,9 @@ const money = (n: number) => new Intl.NumberFormat(undefined, { style: "currency
 const BAND = { green: "bg-brand/20 text-primary", pink: "bg-amber-500/15 text-amber-700 dark:text-amber-300", red: "border border-amber-500/40 text-amber-700 dark:text-amber-300" } as const;
 const BAND_WORD = { green: "on target", pink: "close", red: "off" } as const;
 
-type Data = { period: string; viewerId: string; categories?: Record<string, string>; submissions: Submission[]; targets: Array<{ userId: string; period: string; amount: number; team?: boolean }>; dueWeekday?: number | null; canSetDue?: boolean };
+type Data = { period: string; viewerId: string; submissions: Submission[]; targets: Array<{ userId: string; period: string; amount: number; team?: boolean }>; dueWeekday?: number | null; canSetDue?: boolean };
 
-export function ForecastBoard({ deals, people, isManager, nameOf, today, teamView = true }: { deals: FDeal[]; people: string[]; isManager: boolean; nameOf: (id: string) => string | null; today: string; teamView?: boolean }) {
+export function ForecastBoard({ deals, people, isManager, nameOf, today, teamView = true, categoryList }: { deals: FDeal[]; people: string[]; isManager: boolean; nameOf: (id: string) => string | null; today: string; teamView?: boolean; /** The company's own category names (0462). */ categoryList?: CategoryDef[] }) {
   // C-FCST-19: the same warning verdict as the deal board (dealRisk at the company's limits), consumed here (§2.2).
   const risk0 = useRiskLimits();
   const [period, setPeriod] = useState(periodOf(today));
@@ -76,6 +77,8 @@ export function ForecastBoard({ deals, people, isManager, nameOf, today, teamVie
     void load();
   }, [load]);
 
+  // Each deal's category is the one the pipeline loaded with it (review 2026-12-20): one source for every column below.
+  const categories = useMemo(() => dealCategories(deals), [deals]);
   const rows = useMemo(() => {
     const ids = new Set(people);
     // Your own row belongs on your board and on the whole team's, never on one picked rep's (review 2026-12-15): it
@@ -234,7 +237,7 @@ export function ForecastBoard({ deals, people, isManager, nameOf, today, teamVie
         ))}
       </div>
       {by !== "person" ? (
-        <GroupTable kind={by} rows={groupRollUp(deals, data.categories ?? {}, period, by, rows.length === 1 ? rows[0] : undefined)} share={rows.length === 1} />
+        <GroupTable kind={by} rows={groupRollUp(deals, categories, period, by, rows.length === 1 ? rows[0] : undefined)} share={rows.length === 1} />
       ) : (<>
       <div className="overflow-x-auto">
         <table className="w-full min-w-[40rem] text-left text-xs">
@@ -246,14 +249,14 @@ export function ForecastBoard({ deals, people, isManager, nameOf, today, teamVie
               <th className="px-2 py-1.5 text-right font-medium">Commit</th>
               <th className="px-2 py-1.5 text-right font-medium">Best case</th>
               <th className="px-2 py-1.5 text-right font-medium">Target</th>
-              <th className="px-2 py-1.5 text-right font-medium" title={`${prev}: last Commit ÷ closed won`}>Last quarter</th>
+              <th className="px-2 py-1.5 text-right font-medium" title={`${prev}: the Commit standing at its end ÷ closed won`}>Last quarter</th>
             </tr>
           </thead>
           <tbody>
             {rows.map((u) => {
               const m = metrics(deals, period, u);
               const t = target(u);
-              const lastCommit = latest(data.submissions, u, prev, "commit");
+              const lastCommit = standingAtEnd(data.submissions, u, prev, "commit");
               const prevWon = metrics(deals, prev, u).closedWon;
               const acc = lastCommit ? accuracyBand(lastCommit.amount, prevWon) : null;
               // Week by week (each submission is a snapshot): how the Commit standing compared with what closed.
@@ -279,7 +282,7 @@ export function ForecastBoard({ deals, people, isManager, nameOf, today, teamVie
                     {money(m.openClosing)}
                     {m.openUnpriced ? <span className="block text-[10px] text-muted">{m.openUnpriced} unpriced</span> : null}
                     {(() => {
-                      const c = coverage(deals, data.categories ?? {}, period, t, today, u);
+                      const c = coverage(deals, categories, period, t, today, u);
                       return c ? <span className="block text-[10px] text-muted" title={coverTitle(c)}>{coverWords(c)}</span> : null;
                     })()}
                     {warnLine(warnedDeals(deals, period, judge, u))}
@@ -289,7 +292,7 @@ export function ForecastBoard({ deals, people, isManager, nameOf, today, teamVie
                     {cell(u, "commit")}
                     {(() => {
                       // 0412 (F22.6): what the deals marked Commit add up to, beside the number submitted.
-                      const ct = categoryTotal(deals, data.categories ?? {}, period, u, "commit");
+                      const ct = categoryTotal(deals, categories, period, u, "commit");
                       return ct.count ? <span className="block text-[10px] text-muted" title="Open deals closing this quarter marked Commit">{ct.count} marked: {money(ct.amount)}</span> : null;
                     })()}
                   </td>
@@ -316,7 +319,7 @@ export function ForecastBoard({ deals, people, isManager, nameOf, today, teamVie
                 <td className="px-2 py-1.5 text-right tabular-nums text-secondary">
                   {money(mAll.openClosing)}
                   {(() => {
-                    const c = coverage(deals, data.categories ?? {}, period, teamCoverTarget, today);
+                    const c = coverage(deals, categories, period, teamCoverTarget, today);
                     return c ? <span className="block text-[10px] font-normal text-muted" title={coverTitle(c)}>{coverWords(c)}</span> : null;
                   })()}
                   {warnLine(warnedDeals(deals, period, judge), " font-normal")}
@@ -348,22 +351,23 @@ export function ForecastBoard({ deals, people, isManager, nameOf, today, teamVie
         {outsideWon > 0 && <p className="mt-1 text-[10px] text-muted">{money(outsideWon)} of Closed won here is credited by deal splits to people not on this board.</p>}
       </div>
       {/* C-FCST-23: the board's own numbers, raised as alerts when they cross a plain line. */}
-      <ForecastAlerts alerts={forecastAlerts({ deals, categories: data.categories ?? {}, period, today, people: rows, targetOf: target })} who={(u) => (u === data.viewerId ? "You" : nameOf(u) ?? "A rep")} />
+      <ForecastAlerts alerts={forecastAlerts({ deals, categories: categories, period, today, people: rows, targetOf: target })} who={(u) => (u === data.viewerId ? "You" : nameOf(u) ?? "A rep")} />
       {/* C-FCST-18: which deals closing this quarter would cover what is left to the target — yours, and the team's. */}
       <PathToTarget
         deals={deals}
-        categories={data.categories ?? {}}
+        categories={categories}
+        categoryList={categoryList}
         period={period}
         today={today}
         judge={judge}
         who={[...(rows.includes(data.viewerId) ? [{ label: "You", target: target(data.viewerId), userId: data.viewerId }] : []), ...(team ? [{ label: teamView ? "Team" : "Everyone shown", target: teamCoverTarget }] : [])]}
       />
       {/* C-FCST-22: the quarter's largest open deals, the forecast call's review list. */}
-      <KeyDeals deals={deals} categories={data.categories ?? {}} period={period} today={today} judge={judge} nameOf={nameOf} />
+      <KeyDeals deals={deals} categories={categories} categoryList={categoryList} period={period} today={today} judge={judge} nameOf={nameOf} />
       {/* C-FCST-21: what the deals suggest, from the team's own closed-deal odds — for you, and the team when it's shown. */}
       <SuggestedForecast
         deals={deals}
-        categories={data.categories ?? {}}
+        categories={categories}
         period={period}
         judge={judge}
         who={[...(rows.includes(data.viewerId) ? [{ label: "You", userId: data.viewerId }] : []), ...(rows.length > 1 ? [{ label: teamView ? "Team" : "Everyone shown" }] : [])]}
@@ -371,7 +375,7 @@ export function ForecastBoard({ deals, people, isManager, nameOf, today, teamVie
       {/* C-FCST-12: Low (Commit only), High (plus Best case) and a typed what-if, for you and the team — nothing stored. */}
       <ForecastScenarios
         deals={deals}
-        categories={data.categories ?? {}}
+        categories={categories}
         period={period}
         who={[...(rows.includes(data.viewerId) ? [{ label: "You", userId: data.viewerId, target: target(data.viewerId) }] : []), ...(team ? [{ label: teamView ? "Team" : "Everyone shown", target: teamCoverTarget }] : [])]}
       />
@@ -396,7 +400,7 @@ export function ForecastBoard({ deals, people, isManager, nameOf, today, teamVie
                   "% of target": t ? Math.round((m.closedWon / t) * 100) : "",
                   "Pace gap": pc && pc.dayOf < pc.days ? Math.round(pc.gap) : "",
                   Coverage: (() => {
-                    const c = coverage(deals, data.categories ?? {}, period, t, today, u);
+                    const c = coverage(deals, categories, period, t, today, u);
                     return !c ? "" : c.reached ? "reached" : Math.round(c.ratio! * 100) / 100;
                   })(),
                 };

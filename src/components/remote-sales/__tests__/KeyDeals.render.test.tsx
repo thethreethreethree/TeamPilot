@@ -26,6 +26,15 @@ describe("KeyDeals", () => {
     expect(items[1]!.textContent).toContain("At risk");
   });
 
+  it("names the category as the company does, the entry picked or the one the base maps to (0462)", () => {
+    const own = [{ id: "must", name: "Must win", maps_to: "commit" as const }, { id: "upside", name: "Upside", maps_to: "pipeline" as const }, { id: "pipeline", name: "Pipe", maps_to: "pipeline" as const }];
+    const ds: FDeal[] = [{ ...deals[0]!, forecastCategory: "commit", forecastLabel: "must" }, { ...deals[1]!, forecastCategory: "pipeline", forecastLabel: "upside" }];
+    render(<KeyDeals deals={ds} categories={{ d1: "commit", d2: "pipeline" }} categoryList={own} period="2026-Q4" today="2026-12-13" judge={() => "ok"} nameOf={(id) => names[id] ?? null} />);
+    const items = within(screen.getByRole("region", { name: "Key deals" })).getAllByRole("listitem");
+    expect(items[0]!.textContent).toContain("Ana · Must win · closes");
+    expect(items[1]!.textContent).toContain("Bo · Upside · closes");
+  });
+
   it("shows nothing when no priced deal closes in the quarter", () => {
     render(<KeyDeals deals={deals} categories={{}} period="2027-Q1" today="2026-12-13" judge={() => "ok"} nameOf={() => null} />);
     expect(screen.queryByRole("region", { name: "Key deals" })).toBeNull();

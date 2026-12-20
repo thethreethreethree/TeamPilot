@@ -203,6 +203,17 @@ describe("reading the pipeline", () => {
     co.ids = [];
     co.rows = [];
   });
+  it("says the company's today, in its timezone, for the quarter and close dates (review 2026-12-20)", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date("2027-01-01T02:00:00Z"));
+    try {
+      st.list = [];
+      const j = await (await get()).json();
+      expect(j.today).toBe("2026-12-31");
+    } finally {
+      vi.useRealTimers();
+    }
+  });
   it("each closed deal carries the day it closed in the company's timezone (review 2026-12-14)", async () => {
     st.list = [{ id: "d1", repId: "rep-1", status: "won", amount: 700, closedAt: "2027-04-01T01:00:00Z" }, { id: "d2", repId: "rep-1", status: "open", amount: 1, closedAt: null }];
     const j = await (await get()).json();
