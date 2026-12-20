@@ -88,7 +88,7 @@ export function EngageTemplates({ isManager }: { isManager: boolean }) {
   };
 
   if (templates === null) return <p className="flex items-center gap-2 text-xs text-muted"><Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden /> Loading templates…</p>;
-  if (templates === "failed") return <p className="text-xs text-secondary">Couldn&apos;t load the templates. <button type="button" onClick={() => void reload()} className="underline">Try again</button></p>;
+  if (templates === "failed") return <p role="status" className="text-xs text-secondary">Couldn&apos;t load the templates. <button type="button" onClick={() => void reload()} className="underline">Try again</button></p>;
   const canEdit = (t: Template) => t.mine || (t.isCompany && isManager);
 
   return (

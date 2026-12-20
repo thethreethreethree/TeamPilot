@@ -153,7 +153,7 @@ export function TrainingManager() {
   if (notReady) return <p className="text-xs text-muted">{notReady}</p>;
   if (loadFailed)
     return (
-      <p className="rounded-2xl border border-default bg-surface p-4 text-xs text-muted">
+      <p role="status" className="rounded-2xl border border-default bg-surface p-4 text-xs text-muted">
         Couldn&apos;t load training.{" "}
         <button type="button" onClick={() => void load()} className="underline">Try again</button>
       </p>

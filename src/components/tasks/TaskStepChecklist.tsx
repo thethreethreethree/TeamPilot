@@ -207,7 +207,7 @@ export function TaskStepChecklist({
     // Honest error — a read failed, so we don't render an empty checklist as if the steps were deleted.
     return (
       <div className="glass-card p-5 space-y-2 text-xs">
-        <p className="text-primary">Couldn’t load the steps right now (a connection issue, not deleted steps).</p>
+        <p role="status" className="text-primary">Couldn’t load the steps right now (a connection issue, not deleted steps).</p>
         <button onClick={() => void refresh()} className="text-brand">
           Try again
         </button>

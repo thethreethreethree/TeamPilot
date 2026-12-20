@@ -32,7 +32,7 @@ export function StageChecklist({ dealId, currentStage, version = "" }: { dealId:
     };
   }, [dealId, version]);
 
-  if (failed) return <p className="text-xs text-amber-700 dark:text-amber-300">Couldn&apos;t load the stage checklist.</p>;
+  if (failed) return <p role="status" className="text-xs text-amber-700 dark:text-amber-300">Couldn&apos;t load the stage checklist.</p>;
   if (!stages || !stages.length) return null;
   const here = (currentStage ?? "").trim().toLowerCase();
   return (

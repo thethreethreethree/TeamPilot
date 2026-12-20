@@ -60,7 +60,7 @@ export function BriefTemplatesManager() {
     };
   }, [editing, trackers.length, trackersFailed]);
 
-  if (failed && !templates) return <p className="rounded-2xl border border-default bg-surface p-4 text-xs text-muted">Couldn&apos;t load brief templates.</p>;
+  if (failed && !templates) return <p role="status" className="rounded-2xl border border-default bg-surface p-4 text-xs text-muted">Couldn&apos;t load brief templates.</p>;
   if (!templates || !canManage) return null;
   const send = async (method: string, body: unknown, ok: string) => {
     setBusy(true);

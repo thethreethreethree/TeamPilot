@@ -104,7 +104,7 @@ export function RemoteContact({ id }: { id: string }) {
 
   if (state === "loading") return <p className="flex items-center gap-2 text-xs text-muted"><Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden /> Loading…</p>;
   if (state === "missing") return <p className="text-xs text-secondary">This contact doesn&apos;t exist or isn&apos;t one you can open. <Link href="/dashboard/remote-sales/accounts" className="text-primary underline-offset-2 hover:underline">Back to accounts</Link></p>;
-  if (state === "failed" || !d) return <p className="text-xs text-secondary">Couldn&apos;t load this contact. Refresh to try again.</p>;
+  if (state === "failed" || !d) return <p role="status" className="text-xs text-secondary">Couldn&apos;t load this contact. Refresh to try again.</p>;
 
   const c = d.contact;
   // The calls come from their own list (review 2026-12-20), so many recent edits can't push them out of Calls, the brief
@@ -164,7 +164,7 @@ export function RemoteContact({ id }: { id: string }) {
               {dnc?.optedOut === true ? (
                 <span className="rounded-full border border-amber-500/40 px-2 py-0.5 font-semibold text-amber-700 dark:text-amber-300">Do not contact</span>
               ) : dnc?.optedOut === null ? (
-                <span className="text-muted">Couldn&apos;t check whether {c.name} asked not to be contacted.</span>
+                <span role="status" className="text-muted">Couldn&apos;t check whether {c.name} asked not to be contacted.</span>
               ) : (
                 <span className="text-muted">Can be contacted</span>
               )}

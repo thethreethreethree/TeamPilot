@@ -32,7 +32,7 @@ export function ActivityByTier({ scope }: { scope: "mine" | "team" }) {
       live = false;
     };
   }, [scope]);
-  if (failed) return <p className="text-[11px] text-muted">Couldn&apos;t read activity by account tier.</p>;
+  if (failed) return <p role="status" className="text-[11px] text-muted">Couldn&apos;t read activity by account tier.</p>;
   if (!d || d.tiers.every((t) => t.accounts === 0)) return null;
   const top = Math.max(1, ...d.tiers.flatMap((t) => BARS.map((b) => perAccount(t[b.key], t.accounts))));
   return (

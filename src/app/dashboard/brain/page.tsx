@@ -177,7 +177,7 @@ export default function BrainPage() {
                 so a null state here can ONLY be a load failure — never a genuinely
                 missing brain. Say that honestly and offer a retry, rather than
                 "No brain available" (which reads as "it doesn't exist"). */}
-            <p className="text-sm text-primary mb-2">Couldn&apos;t load the brain.</p>
+            <p role="status" className="text-sm text-primary mb-2">Couldn&apos;t load the brain.</p>
             <p className="text-xs text-muted mb-3">
               This is a load error, not a missing brain — your company&apos;s brain
               is safe. Try again.

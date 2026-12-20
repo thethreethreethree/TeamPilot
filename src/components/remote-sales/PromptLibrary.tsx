@@ -46,7 +46,7 @@ export function PromptLibrary({ scope, onPick }: { scope: PromptScope; onPick: (
             <div>
               <p className="text-[10px] font-semibold uppercase tracking-wider text-muted">Your company</p>
               {company === "failed" ? (
-                <p className="mt-1 px-1.5 text-xs text-amber-700 dark:text-amber-300">Couldn&apos;t load your company&apos;s prompts. Close and open the library to try again.</p>
+                <p role="status" className="mt-1 px-1.5 text-xs text-amber-700 dark:text-amber-300">Couldn&apos;t load your company&apos;s prompts. Close and open the library to try again.</p>
               ) : (
                 <ul className="mt-1 space-y-0.5">
                   {company.map((p) => (

@@ -74,7 +74,7 @@ export function TopicSections({ sessionId, onSeek }: { sessionId: string; onSeek
   };
 
   if (state === "loading") return null;
-  if (state === "failed") return <p className="text-xs text-muted">Couldn&apos;t load this call&apos;s topic sections.</p>;
+  if (state === "failed") return <p role="status" className="text-xs text-muted">Couldn&apos;t load this call&apos;s topic sections.</p>;
   if (!state.hasTranscript) return null;
   const s = state.sections;
   return (

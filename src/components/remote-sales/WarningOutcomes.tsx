@@ -26,7 +26,7 @@ export function WarningOutcomes() {
       live = false;
     };
   }, []);
-  if (failed) return <p className="text-xs text-secondary">Couldn&apos;t load how the warnings turned out.</p>;
+  if (failed) return <p role="status" className="text-xs text-secondary">Couldn&apos;t load how the warnings turned out.</p>;
   if (!res) return null;
   return (
     <section aria-label="How each warning turned out" className="space-y-2 rounded-xl border border-default bg-surface p-3 text-xs">

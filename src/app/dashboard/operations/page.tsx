@@ -683,7 +683,7 @@ function EmptyState({ mode, hasFilter }: { mode: FetchTasksMode; hasFilter: bool
   // the error first, regardless of any active filter.
   if (mode === "live-error") {
     return (
-      <p className="text-center text-xs text-muted py-10">
+      <p role="status" className="text-center text-xs text-muted py-10">
         Couldn&apos;t load tasks — this is a load error, not an empty list. Your
         tasks are safe; refresh to try again.
       </p>

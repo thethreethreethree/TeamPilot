@@ -218,7 +218,7 @@ export function CourseManager() {
   };
 
   if (notReady) return <p className="rounded-2xl border border-default bg-surface p-4 text-xs text-muted">{notReady}</p>;
-  if (loadFailed && !courses) return <p className="rounded-2xl border border-default bg-surface p-4 text-xs text-muted">Couldn&apos;t load courses. Refresh to try again.</p>;
+  if (loadFailed && !courses) return <p role="status" className="rounded-2xl border border-default bg-surface p-4 text-xs text-muted">Couldn&apos;t load courses. Refresh to try again.</p>;
   if (!courses) return null;
   const live = courses.filter((c) => !c.retired);
   const move = (i: number, d: -1 | 1) => {

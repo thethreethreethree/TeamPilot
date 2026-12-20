@@ -96,7 +96,7 @@ export default function CareCoachAssessmentPage() {
         ) : state === "degraded" ? (
           <div className="rounded-xl border border-amber-400/30 bg-amber-400/5 p-4 flex items-center gap-3">
             <TriangleAlert className="w-4 h-4 text-amber-700 dark:text-amber-300 shrink-0" aria-hidden />
-            <p className="text-xs text-amber-700 dark:text-amber-300">
+            <p role="status" className="text-xs text-amber-700 dark:text-amber-300">
               Couldn&apos;t load the assessment right now — this is an error, not an empty team. Try again shortly.
             </p>
           </div>

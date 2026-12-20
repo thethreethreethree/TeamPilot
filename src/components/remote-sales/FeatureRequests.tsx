@@ -40,7 +40,7 @@ export function FeatureRequests() {
       live = false;
     };
   }, [days, tick]);
-  if (failed) return <p className="text-xs text-secondary">Couldn&apos;t load feature requests.</p>;
+  if (failed) return <p role="status" className="text-xs text-secondary">Couldn&apos;t load feature requests.</p>;
   if (!d || !d.available) return null;
   const groups = d.groups ?? [];
   return (

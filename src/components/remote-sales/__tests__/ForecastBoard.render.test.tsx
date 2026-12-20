@@ -40,6 +40,19 @@ describe("ForecastBoard", () => {
     render(<ForecastBoard deals={deals} people={[]} isManager={false} nameOf={() => null} today="2026-11-27" />);
     expect(await screen.findByText(/Couldn.t load the forecast/)).toBeTruthy();
   });
+  it("a failed read is announced and Try again reads again (2026-12-21)", async () => {
+    let n = 0;
+    vi.stubGlobal("fetch", vi.fn(async (u: string) => {
+      if (!String(u).startsWith("/api/coach/remote/forecast?")) return new Response(JSON.stringify({}));
+      return ++n === 1 ? new Response("{}", { status: 500 }) : new Response(JSON.stringify({ period: "2026-Q4", viewerId: "me", submissions: [], targets: [] }));
+    }));
+    render(<ForecastBoard deals={deals} people={["me"]} isManager={false} nameOf={() => null} today="2026-11-27" />);
+    const alert = await screen.findByRole("alert");
+    expect(alert.textContent).toContain("Couldn't load the forecast.");
+    fireEvent.click(within(alert).getByRole("button", { name: "Try again" }));
+    expect((await screen.findAllByText("You")).length).toBeGreaterThan(0);
+    expect(n).toBe(2);
+  });
   it("opening a rep's submitted number shows the deals behind it and how it moved, with nothing to edit (F22.3, F22.6)", async () => {
     vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify({
       period: "2026-Q4", viewerId: "me",

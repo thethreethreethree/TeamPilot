@@ -262,7 +262,7 @@ export default function CareHomePage() {
           )}
           {!loading && growthError && !growth && (
             <div className="glass-card p-4 border border-amber-400/30 bg-amber-400/5">
-              <p className="text-xs text-amber-300">
+              <p role="status" className="text-xs text-amber-300">
                 Couldn&apos;t load your learning snapshot right now — this is an error, not an
                 empty week. Try again shortly.
               </p>

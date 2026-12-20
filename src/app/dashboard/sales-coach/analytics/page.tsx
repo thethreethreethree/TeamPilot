@@ -268,7 +268,7 @@ export default function SalesCoachAnalyticsPage() {
                 removed there even for a manager (they still have it in Expert). */}
             {!isStandard && teamDegraded && (
               <section className="rounded-xl border border-amber-400/30 bg-amber-400/5 p-4">
-                <p className="text-xs text-amber-300">
+                <p role="status" className="text-xs text-amber-300">
                   Couldn&apos;t load team analytics right now — this is an
                   error, not an empty team. Try again shortly.
                 </p>
@@ -353,7 +353,7 @@ export default function SalesCoachAnalyticsPage() {
 
             {ownError ? (
               <section className="rounded-xl border border-amber-400/30 bg-amber-400/5 p-4">
-                <p className="text-xs text-amber-300">
+                <p role="status" className="text-xs text-amber-300">
                   Couldn&apos;t load your analytics right now — this is an error,
                   not zero activity. Try again shortly.
                 </p>
@@ -540,7 +540,7 @@ function SkillScores({
   if (error && skills === null) {
     return (
       <section className="rounded-2xl border border-amber-400/30 bg-amber-400/5 p-5 text-center">
-        <p className="text-xs text-amber-300">
+        <p role="status" className="text-xs text-amber-300">
           Couldn&apos;t read your recent calls right now — this is an error, not
           an empty history. Try again shortly.
         </p>

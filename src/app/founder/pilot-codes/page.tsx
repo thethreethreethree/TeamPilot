@@ -59,7 +59,7 @@ export default async function FounderPilotCodesPage() {
             Founder · Pilot codes
           </div>
           <div className="glass-card p-6">
-            <p className="text-sm text-primary mb-1">Couldn&apos;t load pilot codes</p>
+            <p role="status" className="text-sm text-primary mb-1">Couldn&apos;t load pilot codes</p>
             <p className="text-xs text-muted">
               A temporary error reading the code table — not a sign of zero redemptions. Refresh to retry.
             </p>

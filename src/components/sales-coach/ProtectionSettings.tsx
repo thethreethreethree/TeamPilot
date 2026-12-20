@@ -180,7 +180,7 @@ export function ProtectionSettings() {
           and coaching stay. Recordings anyone saved are never removed.
         </p>
         {retFailed && !ret ? (
-          <p className="mt-3 text-xs text-muted">
+          <p role="status" className="mt-3 text-xs text-muted">
             Couldn&apos;t load the retention setting.{" "}
             <button type="button" onClick={() => void loadRetention()} className="underline">Try again</button>
           </p>

@@ -660,7 +660,7 @@ export default function SalesCoachSessionsPage() {
             principle="When the data can't load, say so — don't render silence as absence."
           >
             <div className="rounded-xl border border-amber-400/30 bg-amber-400/5 p-4">
-              <p className="text-xs text-amber-700 dark:text-amber-300">
+              <p role="status" className="text-xs text-amber-700 dark:text-amber-300">
                 Couldn&apos;t load your sessions right now — this is an error, not
                 an empty history. Try again shortly.
               </p>

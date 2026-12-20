@@ -38,7 +38,7 @@ export function CallCategoryPicker({ sessionId }: { sessionId: string }) {
     };
   }, [sessionId]);
 
-  if (failed) return <p className="text-xs text-muted">Couldn&apos;t load this call&apos;s category.</p>;
+  if (failed) return <p role="status" className="text-xs text-muted">Couldn&apos;t load this call&apos;s category.</p>;
   if (!list) return null;
   if (list.length === 0 && !current) return null;
   const pick = async (categoryId: string | null) => {

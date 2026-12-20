@@ -34,7 +34,7 @@ export function CallCategoriesPanel() {
   useEffect(() => {
     void load();
   }, [load]);
-  if (failed && !list) return <p className="rounded-2xl border border-default bg-surface p-4 text-xs text-muted">Couldn&apos;t load call categories.</p>;
+  if (failed && !list) return <p role="status" className="rounded-2xl border border-default bg-surface p-4 text-xs text-muted">Couldn&apos;t load call categories.</p>;
   if (!list || !canManage) return null;
   const send = async (method: string, body: unknown, ok: string) => {
     setBusy(true);

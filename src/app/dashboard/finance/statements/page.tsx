@@ -185,7 +185,7 @@ export default function StatementsPage() {
         )}
         {!loading && loadError && (
           <div className="glass-card p-6 text-sm text-muted flex flex-col items-start gap-3">
-            <span>Couldn&apos;t load statements. This is a load error, not an empty ledger.</span>
+            <span role="status">Couldn&apos;t load statements. This is a load error, not an empty ledger.</span>
             <button
               onClick={() => setReloadKey((k) => k + 1)}
               className="rounded-md border border-default px-3 py-1.5 text-xs text-primary hover:bg-base/60"

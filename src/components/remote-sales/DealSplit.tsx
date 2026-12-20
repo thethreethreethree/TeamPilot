@@ -47,7 +47,7 @@ export function DealSplit({ repId, split, busy, post, readOnly = false }: { repI
     if (await post({ action: "split", shares })) setEditing(false);
   };
 
-  if (split === undefined) return <p className="text-[11px] text-muted">Couldn&apos;t read this deal&apos;s split.</p>;
+  if (split === undefined) return <p role="status" className="text-[11px] text-muted">Couldn&apos;t read this deal&apos;s split.</p>;
   return (
     <div className="text-xs" aria-label="Deal split">
       <p className="mb-1 text-[11px] font-semibold uppercase tracking-wider text-muted">Split</p>

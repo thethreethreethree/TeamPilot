@@ -57,7 +57,7 @@ export function MyProgress({ module = "sales_coach" }: { module?: "sales_coach" 
     };
   }, [module]);
 
-  if (failed) return <p className="rounded-xl border border-default bg-surface p-4 text-xs text-muted">Couldn&apos;t load your progress. Refresh to try again.</p>;
+  if (failed) return <p role="status" className="rounded-xl border border-default bg-surface p-4 text-xs text-muted">Couldn&apos;t load your progress. Refresh to try again.</p>;
   if (!data || data.sessions === 0) return null; // no points yet → the board's own empty-state copy covers it
 
   const recent = [...data.rows].reverse().slice(0, 6);

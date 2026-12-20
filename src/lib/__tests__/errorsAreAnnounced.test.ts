@@ -19,6 +19,9 @@ const ERR = /^(error|err|[a-z]\w*Error|[a-z]\w*Err|failed|[a-z]\w*Failed|[a-z]\w
 /** A notice ("Saved", "Sent", or a msg that may carry either outcome) is announced politely with role="status". */
 const NOTICE = /^(notice|msg|message|saved|sent|success|done|[a-z]\w*Notice|[a-z]\w*Msg|[a-z]\w*Saved|[a-z]\w*Sent)$/;
 
+/** A line that tells the reader something failed: "Couldn't load…", "Couldn&apos;t read…". */
+const FAILURE_SENTENCE = /^Couldn(?:'|&apos;|\u2019)t\b/;
+
 function files(dir: string, out: string[] = []): string[] {
   for (const name of readdirSync(dir)) {
     if (name === "node_modules" || name === "__tests__" || name.startsWith(".")) continue;
@@ -70,10 +73,18 @@ export function silentErrors(source: string, file = "x.tsx"): number[] {
         if (!announces(el.attributes) && !insideLive(n)) lines.push(sf.getLineAndCharacterOfPosition(el.getStart()).line + 1);
       }
     }
+    // A failure sentence however it is reached (2026-12-21): `if (failed) return <p>Couldn't load…</p>` escaped both
+    // checks above, and about seventy load failures were plain text. The line is named by what it says, not by syntax.
+    if (ts.isJsxElement(n) && ["p", "div", "span"].includes(n.openingElement.tagName.getText())) {
+      const first = n.children.find((c) => !(ts.isJsxText(c) && c.containsOnlyTriviaWhiteSpaces));
+      if (first && ts.isJsxText(first) && FAILURE_SENTENCE.test(first.text.trim())) {
+        if (!announces(n.openingElement.attributes) && !insideLive(n)) lines.push(sf.getLineAndCharacterOfPosition(n.openingElement.getStart()).line + 1);
+      }
+    }
     ts.forEachChild(n, visit);
   };
   visit(sf);
-  return lines;
+  return [...new Set(lines)];
 }
 
 describe("an error that appears is announced", () => {
@@ -91,6 +102,10 @@ describe("an error that appears is announced", () => {
     expect(silentErrors(`const a = <div>{failed ? <p>Couldn't load</p> : <List />}</div>;`)).toEqual([1]);
     expect(silentErrors(`const a = <div>{loadError ? (<p role="alert">x</p>) : null}</div>;`)).toEqual([]);
     expect(silentErrors(`const a = <div>{loading ? <p>Loading</p> : null}</div>;`)).toEqual([]);
+    expect(silentErrors(`function A() { if (failed) return <p className="x">Couldn&apos;t load the forecast.</p>; return null; }`)).toEqual([1]);
+    expect(silentErrors(`function A() { if (failed) return <p role="status">Couldn&apos;t load.</p>; return null; }`)).toEqual([]);
+    expect(silentErrors(`const a = <div role="alert"><span>Couldn't read it</span></div>;`)).toEqual([]);
+    expect(silentErrors(`const a = <p>Could not be clearer</p>;`)).toEqual([]);
   });
 
   it("no screen shows an error a screen reader never hears", () => {

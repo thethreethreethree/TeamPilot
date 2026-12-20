@@ -43,7 +43,7 @@ export function CallPipelineLink({ sessionId, onLinked }: { sessionId: string; o
     void load();
   }, [load]);
 
-  if (failed) return <p className="rounded-lg border border-default px-3 py-2 text-xs text-muted">Couldn&apos;t check which prospect this call belongs to.</p>;
+  if (failed) return <p role="status" className="rounded-lg border border-default px-3 py-2 text-xs text-muted">Couldn&apos;t check which prospect this call belongs to.</p>;
   if (!res || !res.remote || res.live) return null;
   if (res.prospect) {
     return (

@@ -152,7 +152,7 @@ export function TeamCallStats({ team }: { team?: string } = {}) {
           <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden /> Loading…
         </p>
       ) : state === "failed" || !data ? (
-        <p className="mt-3 text-xs text-muted">Couldn&apos;t load team call stats. Refresh to try again.</p>
+        <p role="status" className="mt-3 text-xs text-muted">Couldn&apos;t load team call stats. Refresh to try again.</p>
       ) : data.reps.length === 0 ? (
         <p className="mt-3 text-xs text-secondary">No measured phone or video calls in the last {data.days} days.</p>
       ) : (

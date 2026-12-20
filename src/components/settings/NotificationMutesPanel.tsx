@@ -61,7 +61,7 @@ export function NotificationMutesPanel() {
       {state === "loading" ? (
         <p className="mt-3 text-xs text-muted">Loading…</p>
       ) : state === "failed" ? (
-        <p className="mt-3 text-xs text-muted">Couldn&apos;t load your notification settings. Refresh to try again.</p>
+        <p role="status" className="mt-3 text-xs text-muted">Couldn&apos;t load your notification settings. Refresh to try again.</p>
       ) : (
         <ul className="mt-3 space-y-2">
           {MUTABLE_NOTIFICATION_TYPES.map((t) => {

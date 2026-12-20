@@ -181,7 +181,7 @@ export function MeetingPrepUp({ onStart }: { onStart?: (prepId: string) => void 
   if (initError) {
     return (
       <div className="flex-1 flex items-center justify-center p-6 bg-base">
-        <p className="text-sm text-red-600 dark:text-red-300 text-center">
+        <p role="status" className="text-sm text-red-600 dark:text-red-300 text-center">
           Couldn&apos;t start a prep. Check your connection and reload.
         </p>
       </div>

@@ -111,7 +111,7 @@ export default function TeamCheckPage() {
 
         {!loading && error && (
           <div className="glass-card p-4 border border-red-500/30 bg-red-500/5">
-            <p className="text-sm text-primary mb-1">Couldn&apos;t load digest.</p>
+            <p role="status" className="text-sm text-primary mb-1">Couldn&apos;t load digest.</p>
             <p className="text-xs text-secondary">{error}</p>
           </div>
         )}

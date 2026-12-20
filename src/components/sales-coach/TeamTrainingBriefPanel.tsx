@@ -103,7 +103,7 @@ export function TeamTrainingBriefPanel() {
         patterns to work on, a drill you can run, and one focus per rep.
       </p>
       {!brief && cachedUnread && (
-        <p className="text-[11px] text-amber-700 dark:text-amber-300 mb-3">
+        <p role="status" className="text-[11px] text-amber-700 dark:text-amber-300 mb-3">
           Couldn&apos;t load the brief prepared overnight. Refresh to try again — Build makes a new one.
         </p>
       )}

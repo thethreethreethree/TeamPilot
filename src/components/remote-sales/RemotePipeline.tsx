@@ -1277,7 +1277,7 @@ function StagePractice({ prospectId }: { prospectId: string }) {
     };
   }, [prospectId]);
 
-  if (failed) return <p className="text-xs text-muted">Couldn&apos;t load practice for this stage.</p>;
+  if (failed) return <p role="status" className="text-xs text-muted">Couldn&apos;t load practice for this stage.</p>;
   if (!res || res.scenarios.length === 0) return null;
 
   const start = async (s: StageScenario) => {
@@ -1785,7 +1785,7 @@ function StageConversion({ prospects }: { prospects: Prospect[] }) {
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps -- key carries ids plus each deal's stage and status
   }, [key]);
-  if (failed) return <p className="text-xs text-secondary">Couldn&apos;t count how deals move between stages.</p>;
+  if (failed) return <p role="status" className="text-xs text-secondary">Couldn&apos;t count how deals move between stages.</p>;
   if (!rows || rows.length === 0) return null;
   return (
     <section aria-label="Stage conversion" className="rounded-xl border border-default bg-surface p-3">
@@ -1820,7 +1820,7 @@ function StageConversion({ prospects }: { prospects: Prospect[] }) {
 
 function ForecastView({ prospects, failed, onOpen }: { prospects: Prospect[] | null; failed: boolean; onOpen: (id: string) => void }) {
   const { limits, words: RISK_WORDS, failed: limitsFailed } = useRiskLimits();
-  if (failed) return <p className="rounded-xl border border-default bg-surface p-6 text-center text-xs text-muted">Couldn&apos;t load the pipeline. Refresh to try again.</p>;
+  if (failed) return <p role="status" className="rounded-xl border border-default bg-surface p-6 text-center text-xs text-muted">Couldn&apos;t load the pipeline. Refresh to try again.</p>;
   if (!prospects)
     return (
       <p className="flex items-center justify-center gap-2 p-6 text-xs text-muted">

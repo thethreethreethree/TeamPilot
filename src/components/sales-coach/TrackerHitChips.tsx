@@ -37,7 +37,7 @@ export function TrackerHitChips({ sessionId, onSeek }: { sessionId: string; onSe
     };
   }, [sessionId]);
 
-  if (failed && !hits) return <p className="text-xs text-muted">Couldn&apos;t load keyword tracker hits for this call.</p>;
+  if (failed && !hits) return <p role="status" className="text-xs text-muted">Couldn&apos;t load keyword tracker hits for this call.</p>;
   if (!hits || hits.length === 0) return null;
   return (
     <section className="rounded-2xl border border-default bg-base p-4" aria-label="Keyword trackers">

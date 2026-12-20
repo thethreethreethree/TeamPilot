@@ -299,7 +299,7 @@ function YesterdaysMetrics({ yesterday, metrics, next }: { yesterday: DayRes["ye
           <Target className="h-3.5 w-3.5" aria-hidden /> Next Meeting&apos;s Focus
         </p>
         {next === "failed" ? (
-          <p className="mt-1 text-xs text-muted">Couldn&apos;t read your next meeting right now.</p>
+          <p role="status" className="mt-1 text-xs text-muted">Couldn&apos;t read your next meeting right now.</p>
         ) : !next ? (
           <p className="mt-1 text-xs text-secondary">
             No call booked yet. <Link href="/dashboard/remote-sales/pipeline" className="underline">Book one in your pipeline</Link>.
@@ -327,7 +327,7 @@ function YesterdaysMetrics({ yesterday, metrics, next }: { yesterday: DayRes["ye
 
       <div className="mt-4">
         {metrics === null ? (
-          <p className="text-xs text-muted">Couldn&apos;t read yesterday&apos;s scores right now.</p>
+          <p role="status" className="text-xs text-muted">Couldn&apos;t read yesterday&apos;s scores right now.</p>
         ) : metrics && metrics.scored === 0 ? (
           <p className="text-xs text-secondary">No scored calls yesterday — these fill in from your scored calls.</p>
         ) : null}

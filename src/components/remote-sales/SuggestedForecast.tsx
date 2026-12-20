@@ -25,7 +25,7 @@ export function SuggestedForecast({ deals, categories, period, judge, who }: { d
       live = false;
     };
   }, []);
-  if (failed) return <p className="text-[11px] text-muted">Couldn&apos;t read how your closed deals ended, so there&apos;s no suggested forecast.</p>;
+  if (failed) return <p role="status" className="text-[11px] text-muted">Couldn&apos;t read how your closed deals ended, so there&apos;s no suggested forecast.</p>;
   if (!table || !who.length) return null;
   return (
     <section aria-label="Suggested forecast" className="space-y-1 rounded-lg border border-default bg-base/40 p-2 text-xs">

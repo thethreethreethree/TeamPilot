@@ -180,7 +180,7 @@ function Highlights({ sessionId, b, briefing, onPrepare, onChanged }: { sessionI
         {summary === undefined ? (
           <p className="text-xs text-muted">Loading…</p>
         ) : summary === "failed" ? (
-          <p className="text-xs text-muted">Couldn&apos;t load the call brief. Refresh to try again.</p>
+          <p role="status" className="text-xs text-muted">Couldn&apos;t load the call brief. Refresh to try again.</p>
         ) : summary ? (
           <p className="text-sm leading-relaxed text-primary">{summary}</p>
         ) : (
@@ -388,7 +388,7 @@ function Coaching({ sessionId, isOwner, onSeek }: { sessionId: string; isOwner: 
       {score === undefined ? (
         <p className="text-xs text-muted">Loading…</p>
       ) : score === "failed" ? (
-        <p className="text-xs text-muted">Couldn&apos;t load the score. Refresh to try again.</p>
+        <p role="status" className="text-xs text-muted">Couldn&apos;t load the score. Refresh to try again.</p>
       ) : score === null && rubricOff ? (
         <p role="status" className="text-xs text-secondary">
           Not scored. This call was started as one the rubric doesn&apos;t cover, like a first intro, so it earns no points. The coaching below is based on what was said.
@@ -419,7 +419,7 @@ function Coaching({ sessionId, isOwner, onSeek }: { sessionId: string; isOwner: 
       {review === undefined ? (
         <p className="text-xs text-muted">Loading…</p>
       ) : review === "failed" ? (
-        <p className="text-xs text-muted">Couldn&apos;t load your coaching. Refresh to try again.</p>
+        <p role="status" className="text-xs text-muted">Couldn&apos;t load your coaching. Refresh to try again.</p>
       ) : !review && !isOwner ? (
         <p className="rounded-lg border border-dashed border-default p-3 text-xs text-secondary">The rep hasn&apos;t prepared their coaching for this call yet.</p>
       ) : !review ? (

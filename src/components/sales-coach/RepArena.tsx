@@ -219,7 +219,7 @@ export function RepArena() {
   if (failed) {
     return (
       <div className="ra-wrap ra-empty">
-        <p className="ra-empty__h">Couldn&apos;t load your points</p>
+        <p role="status" className="ra-empty__h">Couldn&apos;t load your points</p>
         <p className="ra-empty__p">Refresh to try again.</p>
         <ArenaStyles />
       </div>

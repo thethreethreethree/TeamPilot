@@ -230,7 +230,7 @@ export default function TaskDetailPage() {
       <div className="min-h-screen bg-base">
         <TopBar title="Task" subtitle="Couldn’t load" />
         <div className="p-4 md:p-6 max-w-3xl mx-auto space-y-4">
-          <p className="text-sm text-primary">
+          <p role="status" className="text-sm text-primary">
             Couldn’t load this task right now — that’s a connection issue on our side, not a deleted task.
           </p>
           <button

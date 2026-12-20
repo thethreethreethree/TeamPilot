@@ -55,7 +55,7 @@ export function CustomBriefs({ sessionId, onSeek }: { sessionId: string; onSeek?
     };
   }, [picked, sessionId]);
 
-  if (failed) return <p className="rounded-2xl border border-default bg-surface p-4 text-xs text-muted">Couldn&apos;t load brief templates.</p>;
+  if (failed) return <p role="status" className="rounded-2xl border border-default bg-surface p-4 text-xs text-muted">Couldn&apos;t load brief templates.</p>;
   if (!templates || templates.length === 0) return null;
   const run = async () => {
     const asked = picked;

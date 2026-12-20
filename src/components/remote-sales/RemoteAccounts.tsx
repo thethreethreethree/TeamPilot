@@ -225,7 +225,7 @@ export function RemoteAccounts() {
       {state === "loading" && !rows ? (
         <p className="flex items-center gap-2 text-xs text-muted"><Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden /> Loading…</p>
       ) : state === "failed" ? (
-        <p className="text-xs text-secondary">Couldn&apos;t load accounts. Refresh to try again.</p>
+        <p role="status" className="text-xs text-secondary">Couldn&apos;t load accounts. Refresh to try again.</p>
       ) : rows && rows.length > 0 && applyAccountFilters(rows, f).length === 0 ? (
         // With health unread, a health filter keeps nothing: that is "couldn't tell", not "none match" (review 2026-12-15).
         onboardingFailed && (f.onboarding || f.stalled) ? (

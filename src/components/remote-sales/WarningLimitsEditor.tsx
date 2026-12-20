@@ -31,7 +31,7 @@ export function WarningLimitsEditor({ onSaved }: { onSaved: () => void }) {
       })
       .catch(() => setFailed(true));
   }, []);
-  if (failed) return <p className="text-xs text-secondary">Couldn&apos;t load the warning limits.</p>;
+  if (failed) return <p role="status" className="text-xs text-secondary">Couldn&apos;t load the warning limits.</p>;
   if (!vals) return <p className="text-xs text-muted">Loading…</p>;
   const parsed = Object.fromEntries(FIELDS.map((f) => [f.key, Number(vals[f.key])])) as RiskLimits;
   const bad = FIELDS.filter((f) => {
