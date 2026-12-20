@@ -4526,6 +4526,28 @@ async function run() {
     })
   );
 
+  // ── CLAIM — the integrity check covers every posted document, not bills only (0582) ──
+  results.push(
+    await claim(c, "Integrity check (0582): a sent invoice whose ledger entry is missing fails the posted-documents check instead of passing it", async () => {
+    const id = (n) => `fa000000-0000-4000-8000-0000000c82${n}`;
+    const [C, U, CUS, INV] = ["01","02","03","04"].map(id);
+    await c.query(`set local session_replication_role = replica`);
+    await c.query(`insert into companies (id, name) values ('${C}','Claim integrity')`);
+    await c.query(`insert into auth.users (id) values ('${U}')`);
+    await c.query(`insert into profiles (id, company_id, role, status) values ('${U}','${C}','Member','active')`);
+    await c.query(`insert into fin_roles (company_id, user_id, role) values ('${C}','${U}','controller')`);
+    await c.query(`insert into fin_customers (id, company_id, name) values ('${CUS}','${C}','Client')`);
+    // A sent invoice whose ledger entry is missing.
+    await c.query(`insert into fin_invoices (id, company_id, customer_id, invoice_number, invoice_date, status) values ('${INV}','${C}','${CUS}','INV-1','2026-06-01','sent')`);
+    await c.query(`set local session_replication_role = origin`);
+    await c.query(`set local role authenticated`);
+    await c.query(`select set_config('request.jwt.claim.sub', $1, true), set_config('request.jwt.claims', $2, true)`, [U, JSON.stringify({ sub: U, role: "authenticated", aal: "aal2" })]);
+    const r = (await c.query(`select passed, detail from fin_integrity_check() where check_name = 'Posted documents have their ledger entries'`)).rows[0];
+    must(r && r.passed === false && /1 invoices/.test(r.detail), `a sent invoice with no ledger entry passed the integrity check: ${JSON.stringify(r)}`);
+    await c.query(`reset role`);
+    })
+  );
+
   await c.end();
 
   for (const r of results) {
