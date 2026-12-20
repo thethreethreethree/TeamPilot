@@ -26,6 +26,10 @@ type Data = {
   deals: Array<{ id: string; name: string | null; status: string; stage: string | null; amount: number | null; closeDate: string | null; role: string }>;
   dealNames: Record<string, string>;
   timeline: Item[];
+  /** Every call read, apart from the timeline's 300 cut (review 2026-12-20); older replies lack it. */
+  calls?: Array<Extract<Item, { kind: "call" }>>;
+  /** Timeline items before the 300 cut. */
+  timelineTotal?: number;
   /** 0465 (C-ENG-23): flag = the contact's own toggle; optedOut = the verdict (flag or a flow's opt-out), null = unchecked. */
   doNotContact?: { flag: { on: boolean; at: string } | null; optedOut: boolean | null };
 };
@@ -103,8 +107,11 @@ export function RemoteContact({ id }: { id: string }) {
   if (state === "failed" || !d) return <p className="text-xs text-secondary">Couldn&apos;t load this contact. Refresh to try again.</p>;
 
   const c = d.contact;
-  const shown = d.timeline.filter((i) => kind === "all" || i.kind === kind);
-  const calls = d.timeline.filter((i): i is Extract<Item, { kind: "call" }> => i.kind === "call").map((i) => ({ sessionId: i.sessionId, label: `${day(i.at)}${i.label ? ` · ${i.label}` : ""}` }));
+  // The calls come from their own list (review 2026-12-20), so many recent edits can't push them out of Calls, the brief
+  // or Ask the way they could out of the 300-item timeline.
+  const callItems = d.calls ?? d.timeline.filter((i): i is Extract<Item, { kind: "call" }> => i.kind === "call");
+  const shown = kind === "call" ? callItems : d.timeline.filter((i) => kind === "all" || i.kind === kind);
+  const calls = callItems.map((i) => ({ sessionId: i.sessionId, label: `${day(i.at)}${i.label ? ` · ${i.label}` : ""}` }));
   const fieldRow = (f: Field, current: string | null) => (
     <div key={f} className="flex flex-wrap items-center gap-2 text-xs">
       <span className="w-14 text-muted">{FIELD_WORD[f]}</span>
@@ -177,7 +184,7 @@ export function RemoteContact({ id }: { id: string }) {
         <section aria-label="Timeline" className="rounded-xl border border-default bg-surface p-4">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <h3 className="text-sm font-semibold text-primary">Timeline</h3>
-            {d.timeline.length > 0 && (
+            {(d.timeline.length > 0 || callItems.length > 0) && (
               <div className="flex flex-wrap items-center gap-1 text-[11px]" role="group" aria-label="Show">
                 {([["all", "All"], ["call", "Calls"], ["deal", "Deals"], ["change", "Details"]] as const).map(([k, w]) => (
                   <button key={k} type="button" aria-pressed={kind === k} onClick={() => setKind(k)} className={`rounded-full border px-2 py-0.5 ${kind === k ? "border-brand text-primary" : "border-default text-secondary hover:text-primary"}`}>{w}</button>
@@ -185,7 +192,10 @@ export function RemoteContact({ id }: { id: string }) {
               </div>
             )}
           </div>
-          {d.timeline.length === 0 ? (
+          {(d.timelineTotal ?? 0) > d.timeline.length && kind !== "call" && (
+            <p role="status" className="mt-1 text-[11px] text-muted">Showing the newest {d.timeline.length} of {d.timelineTotal}. Calls lists every call.</p>
+          )}
+          {d.timeline.length === 0 && callItems.length === 0 ? (
             <p className="mt-2 text-xs text-secondary">Nothing yet. Add {c.name} to a deal or a call and it will show here.</p>
           ) : (
             <ol className="mt-2 space-y-2">

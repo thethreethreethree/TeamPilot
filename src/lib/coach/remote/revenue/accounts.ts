@@ -454,32 +454,52 @@ export async function contactDetail(db: SupabaseClient, contactId: string) {
   const { data: c, error } = await db.from("contacts_current").select("id, name, title, account_id, email, phone, created_at").eq("id", contactId).maybeSingle();
   if (error) throw new AccountReadError(`contact: ${error.message}`);
   if (!c) return null;
-  const [acc, dealLinks, callLinks, changes] = await Promise.all([
+  const [acc, dealLinks, callLinks, changes, dncLatest] = await Promise.all([
     c.account_id ? db.from("accounts_current").select("id, name").eq("id", c.account_id).maybeSingle() : Promise.resolve({ data: null, error: null }),
     // Every row (not only the current one per deal): joining, a role change and leaving are each a moment on the timeline.
     db.from("deal_contacts").select("prospect_id, role, created_at").eq("contact_id", contactId).order("id", { ascending: false }).limit(300),
     // Newest links first (review 2026-12-14): unordered, a contact on many calls showed an arbitrary subset.
     db.from("call_contacts_current").select("session_id").eq("contact_id", contactId).eq("linked", true).order("created_at", { ascending: false }).order("session_id", { ascending: false }).limit(500),
     db.from("contact_events").select("kind, value, created_at").eq("contact_id", contactId).in("kind", ["name", "title", "account", "email", "phone", "do_not_contact"]).order("id", { ascending: false }).limit(200),
+    // The toggle's own latest event, read alone (review 2026-12-20): inside the 200 newest changes it went missing once
+    // 200 other detail edits came after it, and the page offered "Mark do not contact" for a contact already marked.
+    db.from("contact_events").select("value, created_at").eq("contact_id", contactId).eq("kind", "do_not_contact").order("id", { ascending: false }).limit(1),
   ]);
-  if (acc.error || dealLinks.error || callLinks.error || changes.error) throw new AccountReadError(`contact detail: ${(acc.error ?? dealLinks.error ?? callLinks.error ?? changes.error)?.message}`);
+  if (acc.error || dealLinks.error || callLinks.error || changes.error || dncLatest.error) throw new AccountReadError(`contact detail: ${(acc.error ?? dealLinks.error ?? callLinks.error ?? changes.error ?? dncLatest.error)?.message}`);
   const links = (dealLinks.data ?? []) as Array<{ prospect_id: string; role: string; created_at: string }>;
-  // The current role per deal is the newest row (rows are newest first); "removed" means they're no longer on it.
-  const current = new Map<string, string>();
-  for (const l of links) if (!current.has(l.prospect_id)) current.set(l.prospect_id, l.role);
+  // The current role per deal (review 2026-12-20): from deal_contacts_current, every deal, not from the 300 newest raw
+  // rows, where a contact with many role changes lost their longest-standing deals from the list (and Dial then put a
+  // call on the one open deal left showing). The raw rows stay for the timeline's moments.
+  let currentRows: Array<{ prospect_id: string; role: string }>;
+  try {
+    currentRows = await fetchAllPaged<{ prospect_id: string; role: string }>(
+      (from, to) => db.from("deal_contacts_current").select("prospect_id, role").eq("contact_id", contactId).order("prospect_id").range(from, to),
+      { label: "contact deals", maxRows: 20_000 },
+    );
+  } catch (e) {
+    throw new AccountReadError(`contact deals: ${e instanceof Error ? e.message : String(e)}`);
+  }
+  const current = new Map<string, string>(currentRows.map((r) => [String(r.prospect_id), r.role]));
+  for (const l of links) if (!current.has(String(l.prospect_id))) current.set(String(l.prospect_id), l.role);
   // Every deal they were ever on is read (the timeline names a deal they left); the list shows the ones they're on now.
   const everDeals = [...current.keys()];
   const sessionIds = ((callLinks.data ?? []) as Array<{ session_id: string }>).map((x) => x.session_id);
-  const [ds, ss] = await Promise.all([
-    everDeals.length
-      ? db.from("remote_prospects_current").select("id, name, status, stage_label, amount, close_date").in("id", everDeals.slice(0, 200))
-      : Promise.resolve({ data: [], error: null }),
-    sessionIds.length
-      ? db.from("coaching_sessions").select("id, client_label, context, started_at").in("id", sessionIds.slice(0, 300)).order("started_at", { ascending: false })
-      : Promise.resolve({ data: [], error: null }),
-  ]);
-  if (ds.error || ss.error) throw new AccountReadError(`contact deals/calls: ${(ds.error ?? ss.error)?.message}`);
-  const visible = ((ds.data ?? []) as Array<{ id: string; name: string | null; status: string; stage_label: string | null; amount: number | string | null; close_date: string | null }>)
+  type DealRead = { id: string; name: string | null; status: string; stage_label: string | null; amount: number | string | null; close_date: string | null };
+  let dealRows: DealRead[];
+  try {
+    dealRows = await fetchAllPagedIn<DealRead>(
+      everDeals,
+      (chunk, from, to) => db.from("remote_prospects_current").select("id, name, status, stage_label, amount, close_date").in("id", chunk).order("id").range(from, to),
+      { label: "contact deal rows" },
+    );
+  } catch (e) {
+    throw new AccountReadError(`contact deals: ${e instanceof Error ? e.message : String(e)}`);
+  }
+  const ss = sessionIds.length
+    ? await db.from("coaching_sessions").select("id, client_label, context, started_at").in("id", sessionIds.slice(0, 300)).order("started_at", { ascending: false })
+    : { data: [], error: null };
+  if (ss.error) throw new AccountReadError(`contact calls: ${ss.error.message}`);
+  const visible = dealRows
     .map((d) => ({ id: String(d.id), name: d.name, status: d.status, stage: d.stage_label, amount: d.amount === null ? null : Number(d.amount), closeDate: d.close_date, role: current.get(String(d.id)) ?? "other" }));
   const deals = visible.filter((d) => d.role !== "removed").sort((a, b) => (a.name ?? "").localeCompare(b.name ?? ""));
   // A deal the caller can't see (another rep's) is left off the timeline too, not shown as an unnamed deal.
@@ -489,16 +509,22 @@ export async function contactDetail(db: SupabaseClient, contactId: string) {
     ...links.filter((l) => seenDeals.has(String(l.prospect_id))).map((l) => ({ kind: "deal" as const, at: l.created_at, dealId: String(l.prospect_id), role: l.role })),
     ...((changes.data ?? []) as Array<{ kind: ContactChange; created_at: string }>).map((e) => ({ kind: "change" as const, at: e.created_at, what: e.kind })),
   ].sort((a, b) => b.at.localeCompare(a.at));
+  const callItems = timeline.filter((i) => i.kind === "call");
   return {
     contact: { ...toContact(c as { id: string; name: string | null; title: string | null; account_id: string | null; email: string | null; phone: string | null }), createdAt: c.created_at as string },
     account: acc.data ? { id: String((acc.data as { id: string }).id), name: ((acc.data as { name: string | null }).name) ?? "(no name)" } : null,
     deals,
     dealNames: Object.fromEntries(visible.map((d) => [d.id, d.name ?? "Unnamed deal"])),
     timeline: timeline.slice(0, 300),
-    // 0465: the contact's own do-not-contact flag, the latest event (newest first); null = never set. The page shows the
-    // verdict from optOut.ts beside it; this is only what the toggle stands at.
+    // Every call read (up to 300), apart from the timeline's 300 cut (review 2026-12-20): a contact with many recent edits
+    // and deal moves had their calls pushed out of the timeline, which hid the brief and Ask built from them.
+    calls: callItems,
+    // How many timeline items there were before the 300 cut, so the page can say it shows the newest.
+    timelineTotal: timeline.length,
+    // 0465: the contact's own do-not-contact flag, its latest event; null = never set. The page shows the verdict from
+    // optOut.ts beside it; this is only what the toggle stands at.
     doNotContactFlag: (() => {
-      const f = ((changes.data ?? []) as Array<{ kind: string; value: { on?: unknown } | null; created_at: string }>).find((e) => e.kind === "do_not_contact");
+      const f = ((dncLatest.data ?? []) as Array<{ value: { on?: unknown } | null; created_at: string }>)[0];
       return f ? { on: f.value?.on === true, at: f.created_at } : null;
     })(),
   };

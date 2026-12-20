@@ -35,6 +35,22 @@ const DATA = {
 };
 
 describe("RemoteContact", () => {
+  it("calls cut from the 300-item timeline still show under Calls, and the page says the timeline is the newest (review 2026-12-20)", async () => {
+    vi.stubGlobal("fetch", vi.fn(async (u: string) => {
+      if (String(u).startsWith("/api/coach/remote/notes")) return new Response(JSON.stringify({ notes: [] }));
+      return new Response(JSON.stringify({
+        ...DATA,
+        timeline: [{ kind: "change", at: "2026-12-01T00:00:00Z", what: "title" }],
+        calls: [{ kind: "call", at: "2026-06-06T10:00:00Z", sessionId: "s-old", label: "Dana", channel: "phone" }],
+        timelineTotal: 501,
+        doNotContact: { flag: null, optedOut: false },
+      }));
+    }));
+    render(<RemoteContact id="k1" />);
+    expect(await screen.findByText(/Showing the newest 1 of 501/)).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Calls" }));
+    expect(screen.getByRole("link", { name: /Phone call · Dana/ }).getAttribute("href")).toBe("/dashboard/remote-sales/calls/s-old");
+  });
   it("a save that can't reach the server says so; a failed refresh after a saved change keeps the page (review 2026-12-20)", async () => {
     let mode: "drop" | "saveThenFail" = "drop";
     let gets = 0;

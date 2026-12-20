@@ -104,7 +104,7 @@
   "src/lib/coach/remote/marketRead.ts": 1,
   "src/lib/coach/remote/prospects.ts": 8,
   "src/lib/coach/remote/revenue/accountHealthList.ts": 1,
-  "src/lib/coach/remote/revenue/accounts.ts": 8,
+  "src/lib/coach/remote/revenue/accounts.ts": 7,
   "src/lib/coach/remote/revenue/askAccounts.ts": 1,
   "src/lib/coach/remote/revenue/briefAccess.ts": 1,
   "src/lib/coach/remote/revenue/churnReasons.ts": 1,
