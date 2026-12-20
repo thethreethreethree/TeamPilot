@@ -17,9 +17,12 @@ const st = vi.hoisted(() => ({
 
 vi.mock("@/lib/api/rateLimit", () => ({ rateLimit: () => null }));
 // 0486 (C-AI-59): the new-deal agents run after the reply — run inline here and recorded.
-const fired = vi.hoisted(() => ({ created: [] as unknown[] }));
+const fired = vi.hoisted(() => ({ created: [] as unknown[], linked: [] as unknown[] }));
 vi.mock("next/server", async (orig) => ({ ...(await orig<typeof import("next/server")>()), after: (fn: () => unknown) => void fn() }));
-vi.mock("@/lib/coach/remote/engage/agents", () => ({ runAgentsForDealCreated: vi.fn(async (_a: unknown, e: unknown) => void fired.created.push(e)) }));
+vi.mock("@/lib/coach/remote/engage/agents", () => ({
+  runAgentsForDealCreated: vi.fn(async (_a: unknown, e: unknown) => void fired.created.push(e)),
+  runAgentsForCallLinked: vi.fn(async (_a: unknown, e: unknown) => void fired.linked.push(e)),
+}));
 const co = vi.hoisted(() => ({ ids: [] as string[], rows: [] as Array<Record<string, unknown>> }));
 vi.mock("@/lib/api/resolveApiAuth", () => ({ resolveApiAuth: vi.fn(async () => ({ userId: "rep-1", companyId: "co1" })) }));
 vi.mock("@/lib/supabase/server", () => ({ createClient: vi.fn() }));
@@ -74,6 +77,15 @@ describe("adding a prospect", () => {
     const res = await post({ name: "Pat", organization: "Acme", amount: 120, stageLabel: "Demo", nextCallDate: "2026-11-30", sessionId: CALL });
     expect(await res.json()).toEqual({ id: "p-new", linked: true });
     expect(st.rpc).toEqual([{ fn: "rss_create_prospect", args: { p_name: "Pat", p_organization: "Acme", p_amount: 120, p_stage_label: "Demo", p_next_call: "2026-11-30", p_session: CALL, p_source: null } }]);
+  });
+
+  it("a deal made from a call runs that call's call-added agents too; without a call, none (review 2026-12-20)", async () => {
+    fired.linked = [];
+    await post({ name: "Pat", sessionId: CALL });
+    expect(fired.linked).toEqual([{ companyId: "co1", prospectId: "p-new", sessionId: CALL }]);
+    fired.linked = [];
+    await post({ name: "Pat" });
+    expect(fired.linked).toEqual([]);
   });
 
   it("a company named on the deal becomes its account (0370): found or made by the company key, then an 'account' event", async () => {

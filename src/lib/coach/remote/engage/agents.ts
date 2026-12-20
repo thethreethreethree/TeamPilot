@@ -61,7 +61,7 @@ export type Action = { kind: "brief" } | { kind: "notify"; to: "rep" | "owner" }
  * this (a deal with no amount doesn't meet it — an unknown amount isn't "at least"). reps: the deal's rep is one of them.
  * Returns the first condition not met, in words, for a test run to show.
  */
-export function unmetCondition(when: When | undefined, deal: { amount: number | null; rep_id: string; stage_label?: string | null }): string | null {
+export function unmetCondition(when: When | undefined, deal: { amount: number | null; rep_id: string; stage_label?: string | null; stage_met?: boolean | null }): string | null {
   if (!when) return null;
   // Each condition given, with why the deal misses it (null when met), in a fixed order.
   const checks: Array<string | null> = [];
@@ -76,7 +76,9 @@ export function unmetCondition(when: When | undefined, deal: { amount: number | 
   // 0506 (C-DEAL-57): stages — the deal's stage now, by name, ignoring case and surrounding spaces. No stage doesn't meet it.
   if (when.stages?.length) {
     const norm = (x: string | null | undefined) => (x ?? "").trim().toLowerCase();
-    const met = when.stages.some((s) => norm(s) === norm(deal.stage_label) && norm(s) !== "");
+    // stage_met (review 2026-12-20): the same STAGE by rss_stage_key, as the trigger matches since 0450, so renaming a stage
+    // doesn't quietly switch the condition off. Without it (a failed read), the names are compared as before.
+    const met = typeof deal.stage_met === "boolean" ? deal.stage_met && !!deal.stage_label : when.stages.some((s) => norm(s) === norm(deal.stage_label) && norm(s) !== "");
     checks.push(met ? null : deal.stage_label ? `the deal is at ${deal.stage_label}, not ${when.stages.join(" or ")}` : `the deal has no stage (needs ${when.stages.join(" or ")})`);
   }
   if (checks.length === 0) return null;
@@ -620,6 +622,30 @@ export function wouldDo(act: Action): string {
   return act.kind === "brief" ? "Would write the deal brief." : act.kind === "notify" ? `Would notify the ${act.to === "rep" ? "deal's rep" : "agent's owner"}.` : act.kind === "todo" ? `Would add the to-do “${act.title}”.` : act.kind === "playbook" ? "Would read the playbook from the deal's calls." : act.kind === "fields" ? "Would fill the AI fields from the deal's calls." : act.kind === "add_to_flow" ? `Would add the deal's ${act.role ? `${ROLE_WORD[act.role]} ` : ""}contacts to the flow.` : act.kind === "set_category" ? `Would put the deal in ${CATEGORY_WORD[act.category]} (${REASON_WORD[act.reason].toLowerCase()}).` : act.kind === "on_demand" ? "Would run the on-demand agent over the deal's calls and keep its answer as a note." : "Would send an agent.ran webhook.";
 }
 
+/**
+ * Whether the deal's stage now is one of the stages an agent's condition names, by stage identity (rss_stage_key, 0446):
+ * the condition's names as written when the agent was saved (agents are never edited, 0379), the deal's as now. Null
+ * when a read fails, so the caller compares names as before (review 2026-12-20).
+ */
+async function stageConditionMet(admin: SupabaseClient, a: AgentRow, stages: string[], dealStage: string): Promise<boolean | null> {
+  try {
+    const { data: row, error } = await admin.from("agents").select("created_at").eq("company_id", a.company_id).eq("id", a.id).maybeSingle();
+    if (error || !row?.created_at) return null;
+    const key = async (label: string, at: string) => {
+      const { data, error: kErr } = await admin.rpc("rss_stage_key", { p_company: a.company_id, p_label: label, p_at: at });
+      if (kErr) throw new Error(kErr.message);
+      return typeof data === "string" ? data : null;
+    };
+    const dealKey = await key(dealStage, new Date().toISOString());
+    if (!dealKey) return null;
+    for (const s of stages) if ((await key(s, String(row.created_at))) === dealKey) return true;
+    return false;
+  } catch (err) {
+    console.error(`[agents] stage condition read failed agent=${a.id}: ${err instanceof Error ? err.message : String(err)}`);
+    return null;
+  }
+}
+
 export async function runAgent(admin: SupabaseClient, a: AgentRow, prospectId: string, test: boolean, on?: { sessionId?: string; trackerId?: string; fireKey?: string; claim?: () => Promise<boolean>; approves?: number }): Promise<{ ok: boolean; skipped: string | null; results: ActionResult[]; acted?: boolean }> {
   let claimed = false;
   let recorded = false;
@@ -641,7 +667,8 @@ export async function runAgent(admin: SupabaseClient, a: AgentRow, prospectId: s
   if (canSee !== true) return record(false, "The agent's owner can't see this deal, so it didn't act.", []);
   // 0469: the agent's conditions, BEFORE any claim — an unmet condition uses up no once-only fire. A real run that
   // doesn't meet them records nothing (a nightly trigger would otherwise log the same "not met" every night); a test says why.
-  const unmet = unmetCondition(a.trigger.when, { amount: deal.amount === null || deal.amount === undefined ? null : Number(deal.amount), rep_id: String(deal.rep_id), stage_label: deal.stage_label ?? null });
+  const stageMet = a.trigger.when?.stages?.length && deal.stage_label ? await stageConditionMet(admin, a, a.trigger.when.stages, deal.stage_label) : null;
+  const unmet = unmetCondition(a.trigger.when, { amount: deal.amount === null || deal.amount === undefined ? null : Number(deal.amount), rep_id: String(deal.rep_id), stage_label: deal.stage_label ?? null, stage_met: stageMet });
   // An approved run whose deal no longer meets the conditions is recorded (the owner asked for it), never silent.
   if (unmet) {
     if (test) return record(true, `Conditions not met: ${unmet}.`, []);
