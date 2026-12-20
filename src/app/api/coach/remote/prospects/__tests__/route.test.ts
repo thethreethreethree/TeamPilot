@@ -13,6 +13,8 @@ const st = vi.hoisted(() => ({
   adminRpc: [] as Array<{ fn: string; args: Record<string, unknown> }>,
   inserts: [] as Array<{ table: string; row: Record<string, unknown> }>,
   insertError: null as { message: string } | null,
+  view: {} as Record<string, boolean>,
+  viewErr: null as { message: string } | null,
 }));
 
 vi.mock("@/lib/api/rateLimit", () => ({ rateLimit: () => null }));
@@ -28,7 +30,11 @@ vi.mock("@/lib/api/resolveApiAuth", () => ({ resolveApiAuth: vi.fn(async () => (
 vi.mock("@/lib/supabase/server", () => ({ createClient: vi.fn() }));
 vi.mock("@/lib/api/callerScopedDb", () => ({
   callerScopedDb: () => ({
-    rpc: async (fn: string, args: Record<string, unknown>) => (st.rpc.push({ fn, args }), st.rpcResult),
+    rpc: async (fn: string, args: Record<string, unknown>) => {
+      st.rpc.push({ fn, args });
+      if (fn === "rss_can_view_rep") return st.viewErr ? { data: null, error: st.viewErr } : { data: st.view[String(args.rep)] === true, error: null };
+      return st.rpcResult;
+    },
     from: (table: string) => ({
       insert: async (row: Record<string, unknown>) => (st.inserts.push({ table, row }), { error: st.insertError }),
       // the split read (0394): none; the company's timezone (review 2026-12-14): Pacific
@@ -70,6 +76,8 @@ beforeEach(() => {
   st.adminRpc = [];
   st.inserts = [];
   st.insertError = null;
+  st.view = {};
+  st.viewErr = null;
 });
 
 describe("adding a prospect", () => {
@@ -158,6 +166,40 @@ describe("reading the pipeline", () => {
     const j = await (await get()).json();
     expect(j.coOwned).toEqual([expect.objectContaining({ id: "c9", sentiment: null })]);
     expect(j.coOwned[0].signals).toBeUndefined();
+    co.ids = [];
+    co.rows = [];
+  });
+  it("a manager's one-rep view carries that rep's co-owned deals and their share totals (pipeline review 2026-12-20)", async () => {
+    const R2 = "22222222-2222-4222-8222-222222222222";
+    st.view = { [R2]: true, peer: true };
+    st.list = [{ id: "d1", repId: R2, status: "won", amount: 400, closedAt: null }];
+    co.ids = ["c1", "c2"];
+    co.rows = [
+      { id: "c1", repId: "peer", name: "Seen Co", organization: "Seen", stageLabel: "Demo", status: "open", amount: 100, signals: { pricingMentioned: true }, sentiment: { trend: "up" } },
+      { id: "c2", repId: "outside", name: "Hidden Co", organization: "Hidden", stageLabel: "Proposal", status: "open", amount: 50 },
+    ];
+    const j = await (await get(`?repId=${R2}`)).json();
+    expect(st.adminRpc).toContainEqual({ fn: "rss_co_owned_deals", args: { p_user: R2 } });
+    expect(j.coOwned.map((c: { id: string }) => c.id)).toEqual(["c1", "c2"]);
+    expect(j.coOwned[0]).toMatchObject({ name: "Seen Co", sentiment: null });
+    expect(j.coOwned[0].signals).toBeUndefined();
+    // A deal whose rep the manager can't view keeps its numbers, not its name.
+    expect(j.coOwned[1]).toMatchObject({ name: null, organization: null, stageLabel: null, amount: 50 });
+    expect(j.totals).toEqual({ open: { count: 0, amount: 0 }, won: { count: 1, amount: 400 }, lost: { count: 0, amount: 0 } });
+    co.ids = [];
+    co.rows = [];
+    st.list = [];
+  });
+  it("a rep the caller may not view gets no co-owned deals; a failed check is a 500", async () => {
+    const R3 = "33333333-3333-4333-8333-333333333333";
+    co.ids = ["c1"];
+    co.rows = [{ id: "c1", repId: "peer", name: "X", status: "open", amount: 1 }];
+    const j = await (await get(`?repId=${R3}`)).json();
+    expect(j.coOwned).toEqual([]);
+    expect(j.totals).toEqual({ whole: true });
+    expect(st.adminRpc.some((x) => x.fn === "rss_co_owned_deals")).toBe(false);
+    st.viewErr = { message: "boom" };
+    expect((await get(`?repId=${R3}`)).status).toBe(500);
     co.ids = [];
     co.rows = [];
   });

@@ -26,6 +26,7 @@ import { fieldChanges, type HistoryEvent } from "@/lib/coach/remote/revenue/fiel
 import { DealSplit } from "./DealSplit";
 import { DealMove, DealMoves } from "./DealMove";
 import { ForecastBoard } from "./ForecastBoard";
+import { teamRows } from "@/lib/coach/remote/revenue/dealSplits";
 import { SubjectNotes } from "./SubjectNotes";
 import { kindOf, type Stage } from "@/lib/coach/remote/revenue/dealBoard";
 import { useRemoteMacroMode } from "@/lib/hooks/useRemoteMacroMode";
@@ -275,7 +276,7 @@ export function RemotePipeline() {
         >
           <p className="text-[11px] uppercase tracking-wider text-muted">{label}</p>
           <p className="mt-0.5 text-lg font-semibold tabular-nums text-primary">{data ? money(data.totals[k].amount) : "—"}</p>
-          <p className="text-[11px] text-secondary">{data ? `${data.totals[k].count} ${data.totals[k].count === 1 ? "prospect" : "prospects"}${data.totalsByShare ? " · your share" : ""}` : ""}</p>
+          <p className="text-[11px] text-secondary">{data ? `${data.totals[k].count} ${data.totals[k].count === 1 ? "prospect" : "prospects"}${data.totalsByShare ? (whose === "mine" ? " · your share" : " · their share") : ""}` : ""}</p>
         </button>
       ))}
     </div>
@@ -357,7 +358,7 @@ export function RemotePipeline() {
                 the Ask box, then the deal you opened, then the board. */}
             {tiles}
             {/* C-DEAL-75: the quarter's closed won against the target, and coverage — the Forecast view's own numbers. */}
-            <QuarterTarget key={`q-${whose}`} deals={whose === "mine" ? [...data.prospects, ...(data.coOwned ?? [])] : data.prospects} whose={whose} today={today()} onOpenForecast={() => setView("forecast")} />
+            <QuarterTarget key={`q-${whose}`} deals={whose === "team" ? data.prospects : [...data.prospects, ...(data.coOwned ?? [])]} people={whose === "team" ? teamRows(data.prospects, people, data.viewerId) : undefined} whose={whose} today={today()} onOpenForecast={() => setView("forecast")} />
             {data.prospects.length > 0 && <AskPipeline key={whose} scope={whose} onOpen={goTo} />}
             {boardSelected && (
               <section ref={panelRef} aria-label="Deal" className="scroll-mt-4 rounded-xl border border-brand bg-surface p-1">
@@ -395,11 +396,13 @@ export function RemotePipeline() {
           {data && (
             <ForecastBoard
               key={whose}
-              // 0395: your own board also counts your share of deals you co-own; a team view's rows are its reps (a share
-              // credited to someone outside the view is said under the board).
-              deals={whose === "mine" ? [...data.prospects, ...(data.coOwned ?? [])] : data.prospects}
-              // One picked rep is that rep's row even with no deals yet; the team view lists the reps behind its deals.
-              people={whose === "mine" ? [] : whose === "team" ? [...new Set(data.prospects.map((p) => p.repId))] : [whose]}
+              // 0395: your own board, and one rep's (pipeline review 2026-12-20), also count that person's share of the deals
+              // they co-own; a team view's rows are its reps and its co-owners (a share credited to someone outside the
+              // view is said under the board).
+              deals={whose === "team" ? data.prospects : [...data.prospects, ...(data.coOwned ?? [])]}
+              // One picked rep is that rep's row even with no deals yet; the team view lists the reps behind its deals and
+              // every teammate holding a share of one (finding 2: a co-owner with no deal of their own had no row).
+              people={whose === "mine" ? [] : whose === "team" ? teamRows(data.prospects, people, data.viewerId) : [whose]}
               teamView={whose === "team"}
               isManager={isManager}
               nameOf={nameOf}

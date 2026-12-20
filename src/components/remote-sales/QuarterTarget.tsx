@@ -12,7 +12,7 @@ const money = (n: number) => new Intl.NumberFormat(undefined, { style: "currency
 
 type Forecast = { viewerId: string; categories?: Record<string, string>; targets: TargetRow[] };
 
-export function QuarterTarget({ deals, whose, today, onOpenForecast }: { deals: FDeal[]; whose: string; today: string; onOpenForecast: () => void }) {
+export function QuarterTarget({ deals, whose, today, onOpenForecast, people }: { deals: FDeal[]; whose: string; today: string; onOpenForecast: () => void; /** The team view's rows (teamRows); the reps behind the deals when not given. */ people?: string[] }) {
   const period = periodOf(today);
   const [data, setData] = useState<Forecast | null>(null);
   const [failed, setFailed] = useState(false);
@@ -36,7 +36,7 @@ export function QuarterTarget({ deals, whose, today, onOpenForecast }: { deals: 
   const person = whose === "mine" ? data.viewerId : team ? undefined : whose;
   // The team's people as the Forecast board counts them: everyone with a deal shown, and the viewer (review 2026-12-13:
   // leaving the viewer out made the two boards disagree when no team target is set).
-  const target = person ? scopeTarget(data.targets, data.viewerId, period, [person], false) : scopeTarget(data.targets, data.viewerId, period, [...new Set([...deals.map((d) => d.repId), data.viewerId])], true);
+  const target = person ? scopeTarget(data.targets, data.viewerId, period, [person], false) : scopeTarget(data.targets, data.viewerId, period, [...new Set([...(people ?? deals.map((d) => d.repId)), data.viewerId])], true);
   const won = metrics(deals, period, person).closedWon;
   const cover = coverage(deals, data.categories ?? {}, period, target, today, person);
   const quarter = period.replace("-", " ");

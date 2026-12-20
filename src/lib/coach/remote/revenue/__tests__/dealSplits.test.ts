@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { owners, readShares, shareOf, shareTotals } from "../dealSplits";
+import { owners, readShares, shareOf, shareTotals, teamRows } from "../dealSplits";
 import { metrics } from "../forecast";
 
 /** Deal splits (0394; F20.12). Pinned: a person's share of a deal; no split = the rep's whole deal; the forecast counts shares and everyone's total is unchanged. */
@@ -39,5 +39,17 @@ describe("deal splits", () => {
     expect(r.totals).toEqual({ open: { count: 2, amount: 700 }, won: { count: 1, amount: 250 }, lost: { count: 0, amount: 0 } });
     expect(r.split).toBe(true);
     expect(shareTotals([{ repId: "me", status: "open", amount: 10 }], "me").split).toBe(false);
+  });
+});
+
+describe("the team view's rows (pipeline review 2026-12-20, finding 2)", () => {
+  it("every rep behind a deal, plus teammates and the viewer holding a share; a share outside the team stays off", () => {
+    const deals = [
+      { repId: "r1", split: [{ userId: "r1", pct: 60 }, { userId: "co", pct: 30 }, { userId: "stranger", pct: 10 }] },
+      { repId: "r2", split: [{ userId: "r2", pct: 50 }, { userId: "me", pct: 50 }] },
+      { repId: "gone", split: null }, // a removed rep's deal still has a row
+    ];
+    expect(teamRows(deals, [{ id: "r1" }, { id: "r2" }, { id: "co" }], "me").sort()).toEqual(["co", "gone", "me", "r1", "r2"]);
+    expect(teamRows(deals, [], "nobody").sort()).toEqual(["gone", "r1", "r2"]);
   });
 });

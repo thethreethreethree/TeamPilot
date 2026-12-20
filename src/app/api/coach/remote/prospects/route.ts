@@ -53,10 +53,23 @@ export async function GET(req: NextRequest) {
   // 0395 (founder picker "Co-owners see deals they co-own"): on your own pipeline, the deals you co-own but aren't the
   // rep on — read with the service role after the co-owner check, pinned to your company — for your forecast board.
   // Kept apart from the list: they're not your deals to work.
+  // Pipeline review 2026-12-20 (finding 1): a manager's one-rep view now carries that rep's co-owned deals too, so their
+  // closed won and forecast match what the rep sees. Only when the database's own verdict lets the caller view the rep
+  // (rss_can_view_rep, consumed, never re-derived); a co-owned deal whose rep the caller can't view keeps its numbers but
+  // not its name.
   let coOwned: typeof rows = [];
-  if (repId === ctx.userId) {
+  let person: string | null = repId === ctx.userId ? ctx.userId : null;
+  if (repId && repId !== ctx.userId) {
+    const { data: may, error: mayErr } = await db.rpc("rss_can_view_rep", { viewer: ctx.userId, rep: repId });
+    if (mayErr) {
+      console.error(`[prospects] rep view check failed rep=${repId}: ${mayErr.message}`);
+      return NextResponse.json({ error: "Couldn't load the pipeline." }, { status: 500 });
+    }
+    if (may === true) person = repId;
+  }
+  if (person) {
     const admin = createAdminClient();
-    const ids = await coOwnedDealIds(admin, ctx.userId);
+    const ids = await coOwnedDealIds(admin, person);
     if (ids === null) return NextResponse.json({ error: "Couldn't load the pipeline." }, { status: 500 });
     const mine = new Set(rows.map((r) => r.id));
     const others = ids.filter((id) => !mine.has(id));
@@ -70,6 +83,15 @@ export async function GET(req: NextRequest) {
         r.split = extraSplits.get(r.id) ?? null;
         r.signals = undefined;
         r.sentiment = null;
+      }
+      if (person !== ctx.userId) {
+        const viewable = new Map<string, boolean>();
+        for (const rid of [...new Set(extra.map((r) => r.repId))]) {
+          const { data: v, error: vErr } = await db.rpc("rss_can_view_rep", { viewer: ctx.userId, rep: rid });
+          if (vErr) return NextResponse.json({ error: "Couldn't load the pipeline." }, { status: 500 });
+          viewable.set(rid, v === true);
+        }
+        for (const r of extra) if (!viewable.get(r.repId)) Object.assign(r, { name: null, organization: null, stageLabel: null });
       }
       coOwned = extra;
     }
@@ -87,7 +109,8 @@ export async function GET(req: NextRequest) {
     r.createdOn = r.createdAt ? dayIn(zone, new Date(r.createdAt)) : null;
   }
   // Revenue phase 10b: your own pipeline's totals are your share of what you own and co-own (a team view's are whole).
-  const own = repId === ctx.userId ? shareTotals([...rows.map((r) => ({ ...r, repId: ctx.userId })), ...coOwned], ctx.userId) : null;
+  // A one-rep view the caller may see is that rep's share the same way.
+  const own = person ? shareTotals([...rows.map((r) => ({ ...r, repId: person })), ...coOwned], person) : null;
   return NextResponse.json({ prospects: rows, coOwned, totals: own ? own.totals : pipelineTotals(rows), totalsByShare: own?.split === true, repId: repId ?? "team", viewerId: ctx.userId });
 }
 

@@ -23,6 +23,16 @@ export function owners(deals: Array<{ repId: string; split?: Share[] | null }>):
   return [...out];
 }
 
+/**
+ * The team view's rows (pipeline review 2026-12-20, finding 2): every rep behind a deal shown, plus each teammate (or the
+ * viewer) holding a share of one. A share credited to someone outside the team stays off the rows; the board says so.
+ */
+export function teamRows(deals: Array<{ repId: string; split?: Share[] | null }>, team: Array<{ id: string }>, viewerId: string): string[] {
+  const reps = new Set(deals.map((d) => d.repId));
+  const known = new Set([...team.map((p) => p.id), viewerId]);
+  return owners(deals).filter((id) => reps.has(id) || known.has(id));
+}
+
 /** The shares as stored ([{user_id, pct}]) → Share[]; a split of the rep alone at 100 reads as no split. Pure. */
 export function readShares(raw: unknown, repId: string): Share[] | null {
   if (!Array.isArray(raw)) return null;
