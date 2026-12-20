@@ -1,3 +1,4 @@
+import { fetchAllPagedResult } from "@/lib/supabase/paginate";
 import { NextRequest, NextResponse } from "next/server";
 import { callerScopedDb } from "@/lib/api/callerScopedDb";
 import { createClient } from "@/lib/supabase/server";
@@ -60,15 +61,24 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ id: 
 
   // The rep's own last 30 days, latest transcript version per session, this session excluded.
   let averages: Avg | null = null;
-  const { data: past, error } = await db
-    .from("session_interaction_stats")
-    .select("session_id, transcript_version, talk_ratio_time, longest_rep_monologue_ms, longest_customer_story_ms, interactivity, patience_ms, rep_questions_per_hour, rep_wpm")
-    .eq("rep_id", timing.repId)
-    .neq("session_id", id)
-    .gte("computed_at", new Date(Date.now() - 30 * DAY).toISOString())
-    .order("transcript_version", { ascending: false })
-    .limit(500);
-  if (error && !MISSING.has(String(error.code))) console.error(`[remote/stats] averages read failed: ${error.message}`);
+  // Every row, paged (review 2026-12-20): an unordered-by-session 500 averaged a busy rep's month from an arbitrary
+  // subset. Ordered by session then newest version, so the first row seen per session is its latest (0277: one row per
+  // session and version).
+  const since30 = new Date(Date.now() - 30 * DAY).toISOString();
+  const { data: past, error } = await fetchAllPagedResult<Record<string, unknown>>(
+    (from, to) =>
+      db
+        .from("session_interaction_stats")
+        .select("session_id, transcript_version, talk_ratio_time, longest_rep_monologue_ms, longest_customer_story_ms, interactivity, patience_ms, rep_questions_per_hour, rep_wpm")
+        .eq("rep_id", timing.repId)
+        .neq("session_id", id)
+        .gte("computed_at", since30)
+        .order("session_id")
+        .order("transcript_version", { ascending: false })
+        .range(from, to),
+    { label: "rep stats averages", maxRows: 20_000 },
+  );
+  if (error && !MISSING.has(String((error as { code?: string }).code))) console.error(`[remote/stats] averages read failed: ${error.message}`);
   if (!error && past) {
     const latest = new Map<string, Record<string, unknown>>();
     for (const r of past as Array<Record<string, unknown>>) if (!latest.has(String(r.session_id))) latest.set(String(r.session_id), r);

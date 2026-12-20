@@ -29,8 +29,11 @@ vi.mock("@/lib/supabase/server", () => ({
   createClient: async () => ({
     from: () => {
       const b: Record<string, unknown> = {};
-      for (const m of ["select", "eq", "neq", "gte", "order", "limit"]) b[m] = () => b;
-      b.then = (res: (v: unknown) => unknown) => res({ data: past.rows, error: null });
+      let lim = Infinity;
+      for (const m of ["select", "eq", "neq", "gte", "order"]) b[m] = () => b;
+      b.limit = (n: number) => ((lim = n), b);
+      b.range = async (a: number, z: number) => ({ data: past.rows.slice(a, z + 1), error: null });
+      b.then = (res: (v: unknown) => unknown) => res({ data: past.rows.slice(0, lim), error: null });
       return b;
     },
   }),
@@ -62,6 +65,12 @@ describe("GET /api/coach/remote/:id/stats", () => {
     expect(await (await call()).json()).toEqual({ remote: false });
   });
 
+  it("a busy rep's month is averaged over every call, not 500 rows (review 2026-12-20)", async () => {
+    mock(loadSessionTiming).mockResolvedValue({ sessionId: "s1", companyId: "co1", repId: "rep1", transcriptVersion: 1, estimated: false, untimed: 0, segments: [{ speaker: "rep", startMs: 0, endMs: 3000, text: "Hi there" }] });
+    past.rows = Array.from({ length: 1200 }, (_, i) => ({ session_id: `p${String(i).padStart(4, "0")}`, transcript_version: 1, talk_ratio_time: 0.5, longest_rep_monologue_ms: 1000, longest_customer_story_ms: 1000, interactivity: 4, patience_ms: 600, rep_questions_per_hour: 20 }));
+    const j = await (await call()).json();
+    expect(j.averages).toMatchObject({ sessions: 1200 });
+  });
   it("numbers, lanes, the estimated flag, a signed audio URL and the rep's own averages (latest version, this session excluded)", async () => {
     mock(loadSessionTiming).mockResolvedValue({
       sessionId: "s1", companyId: "co1", repId: "rep1", transcriptVersion: 1, estimated: true, untimed: 0,
