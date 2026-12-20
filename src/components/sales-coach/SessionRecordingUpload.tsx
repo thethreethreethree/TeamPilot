@@ -6,14 +6,9 @@ import { LoadingButton } from "@/components/sales-coach/ui/LoadingButton";
 import { LearningHint } from "@/components/learning/LearningHint";
 import { createClient } from "@/lib/supabase/client";
 import { ConsentCheck, confirmRecordingConsent } from "@/components/remote-sales/RecordingConsent";
+import { RECORDING_ACCEPT } from "@/lib/coach/remote/bulkImport";
 import { errorText } from "@/lib/http/errorText";
 
-// Voice-memo + recording formats a phone actually produces — Apple Voice Memos (.m4a/.caf),
-// Android recorders (.m4a/.amr/.3gp/.ogg/.wav), plus the universal ones. Listed explicitly (on
-// top of the audio/* + video/* wildcards) because some mobile file pickers filter by extension
-// when a memo arrives with an empty or unusual MIME type.
-const RECORDING_ACCEPT =
-  "audio/*,video/*,.m4a,.m4b,.mp3,.wav,.aac,.amr,.3gp,.3gpp,.ogg,.oga,.caf,.mp4,.webm,.aiff,.flac";
 
 /**
  * SessionRecordingUpload — Live Sales Coach S1a.
@@ -346,8 +341,8 @@ export function SessionRecordingUpload({
       {hasSavedRecording && (
         <div className="mt-3 pt-3 border-t border-default/60">
           <p className="text-[11px] text-muted mb-2">
-            This call was recorded, but the transcript didn&apos;t save. You can
-            rebuild it straight from the saved recording — no need to find the file.
+            This call&apos;s recording is saved, without a transcript yet. You can
+            build it straight from the saved recording — no need to find the file.
           </p>
           <LoadingButton
             pending={phase === "uploading"}

@@ -3,6 +3,7 @@
 import { RemoteCallsList } from "@/components/remote-sales/RemoteCallsList";
 import { useRemoteMacroMode } from "@/lib/hooks/useRemoteMacroMode";
 import { MyWorkOnLoader } from "@/components/remote-sales/MyWorkOn";
+import { BulkRecordingImport } from "@/components/remote-sales/BulkRecordingImport";
 
 /**
  * Remote Sales → Recordings (founder edits 2026-11-30 E5 and 2026-12-01 M1): the list of calls has its own tab, in Macro
@@ -13,6 +14,9 @@ import { MyWorkOnLoader } from "@/components/remote-sales/MyWorkOn";
  * Coaching mode edits PDF (2026-12-20): in Coaching, Recordings is Action's list — the counts and upcoming calls kept,
  * folded under one closed row — with "What I need to work on" at the bottom. One list in one place in both modes, so the
  * mode arriving never remounts it (one read of the calls).
+ *
+ * C-CI-98: "Import past recordings" (folded) brings in calls recorded elsewhere, one call per file. Not in Macro Mode,
+ * which shows the list and nothing else.
  */
 export default function RemoteSalesRecordingsPage() {
   const { enabled: macro } = useRemoteMacroMode();
@@ -20,6 +24,7 @@ export default function RemoteSalesRecordingsPage() {
   return (
     <div className="space-y-6">
       <RemoteCallsList heading="Recordings" tiles={coaching} upcoming={coaching} foldExtras />
+      {coaching && <BulkRecordingImport />}
       {coaching && <MyWorkOnLoader />}
     </div>
   );

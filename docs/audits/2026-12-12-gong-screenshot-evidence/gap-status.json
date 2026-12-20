@@ -1149,12 +1149,14 @@
  {
   "id": "C-CI-98",
   "name": "Historical call recording import",
-  "status": "PARTIAL",
+  "status": "BUILT",
   "importance": "MEDIUM",
   "evidence_code": [
-   "src/app/api/v1/calls/route.ts"
+   "src/app/api/v1/calls/route.ts",
+   "src/components/remote-sales/BulkRecordingImport.tsx",
+   "src/lib/coach/remote/bulkImport.ts"
   ],
-  "missing": "No bulk/historical import; one upload per call in the UI, or the API one call at a time.",
+  "missing": "",
   "note": "API upload untried with a real key (OPEN.md)."
  },
  {

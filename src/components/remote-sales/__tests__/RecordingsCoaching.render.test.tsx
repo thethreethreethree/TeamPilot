@@ -55,6 +55,9 @@ describe("Recordings in Coaching", () => {
     expect(screen.getByRole("region", { name: "Remote calls at a glance" })).toBeTruthy();
     expect(screen.getByText("upcoming calls here")).toBeTruthy();
     expect(f.mock.calls.filter((c) => String(c[0]).includes("/sales-session/list")).length).toBe(1);
+    // C-CI-98: importing past recordings is there, folded closed.
+    expect(screen.getByRole("button", { name: "Import past recordings" }).getAttribute("aria-expanded")).toBe("false");
+    expect(screen.queryByRole("region", { name: "Import past recordings" })).toBeNull();
   });
 
   it("says so when what to work on can't be read", async () => {
@@ -71,6 +74,7 @@ describe("Recordings in Coaching", () => {
     expect(await screen.findByText("Acme")).toBeTruthy();
     expect(screen.queryByRole("button", { name: "Counts and upcoming calls" })).toBeNull();
     expect(screen.queryByRole("region", { name: "What I need to work on" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Import past recordings" })).toBeNull();
     expect(f.mock.calls.some((c) => String(c[0]).includes("breakdown"))).toBe(false);
   });
 });
