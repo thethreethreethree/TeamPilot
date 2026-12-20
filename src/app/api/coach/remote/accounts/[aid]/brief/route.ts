@@ -87,22 +87,10 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ aid:
     return NextResponse.json({ error: "Couldn't read this account." }, { status: 500 });
   }
   if (!acc) return NextResponse.json({ error: "Account not found." }, { status: 404 });
-  const { data, error } = await db.from("account_briefs").select("basis, brief, created_at").eq("account_id", aid).order("id", { ascending: false }).limit(1).maybeSingle();
-  if (error) {
-    if (MISSING.has(String(error.code))) return NextResponse.json({ available: false });
-    console.error(`[account-brief] read failed account=${aid}: ${error.message}`);
-    return NextResponse.json({ error: "Couldn't read this account's brief." }, { status: 500 });
-  }
-  if (!data) return NextResponse.json({ available: true, brief: null });
-  // A brief quotes the calls it read: none may be hidden from this reader now, and they must be able to open every one
-  // (briefAccess.ts — the one verdict, shared with Pulse). Otherwise they get none and may write one from the calls they can hear.
-  let visible: boolean;
-  try {
-    visible = (await briefVerdicts(db, createAdminClient(), ctx.userId, [basisSessions(String(data.basis))]))[0] === true;
-  } catch {
-    return NextResponse.json({ error: "Couldn't read this account's brief." }, { status: 500 });
-  }
-  if (!visible) return NextResponse.json({ available: true, brief: null });
+  // The calls in the chosen frame first (Accounts review 2026-12-21): the brief written from exactly these calls is
+  // the one for this frame, as currentDealBrief does for a deal. Before, the newest brief of any frame was shown under
+  // every frame, flagged stale against calls it never covered, and an older brief this reader could open was hidden
+  // behind a newer one they couldn't.
   let ac: Awaited<ReturnType<typeof accountCalls>>;
   try {
     ac = await accountCalls(db, aid, frame.since);
@@ -111,7 +99,32 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ aid:
     return NextResponse.json({ error: "Couldn't read this account's calls." }, { status: 500 });
   }
   if (!ac || ac.calls === "failed") return NextResponse.json({ error: "Couldn't read this account's calls." }, { status: 500 });
-  return NextResponse.json({ available: true, brief: data.brief as AccountBriefBody, createdAt: data.created_at, stale: accountBasisKey(ac.calls) !== data.basis });
+  const basis = accountBasisKey(ac.calls);
+  // A stored brief this reader may see: none of the calls it quotes hidden from them, and every one theirs to open
+  // (briefAccess.ts, the one verdict shared with Pulse).
+  const readable = async (exact: boolean): Promise<{ basis: string; brief: unknown; created_at: string } | null | "missing" | "failed"> => {
+    let q = db.from("account_briefs").select("basis, brief, created_at").eq("account_id", aid);
+    if (exact) q = q.eq("basis", basis);
+    const { data, error } = await q.order("id", { ascending: false }).limit(1).maybeSingle();
+    if (error) {
+      if (MISSING.has(String(error.code))) return "missing";
+      console.error(`[account-brief] read failed account=${aid}: ${error.message}`);
+      return "failed";
+    }
+    if (!data) return null;
+    try {
+      const ok = (await briefVerdicts(db, createAdminClient(), ctx.userId, [basisSessions(String(data.basis))]))[0] === true;
+      return ok ? (data as { basis: string; brief: unknown; created_at: string }) : null;
+    } catch {
+      return "failed";
+    }
+  };
+  let found = await readable(true);
+  if (found === null) found = await readable(false);
+  if (found === "missing") return NextResponse.json({ available: false });
+  if (found === "failed") return NextResponse.json({ error: "Couldn't read this account's brief." }, { status: 500 });
+  if (!found) return NextResponse.json({ available: true, brief: null });
+  return NextResponse.json({ available: true, brief: found.brief as AccountBriefBody, createdAt: found.created_at, stale: found.basis !== basis });
 }
 
 export async function POST(req: NextRequest, { params }: { params: Promise<{ aid: string }> }) {

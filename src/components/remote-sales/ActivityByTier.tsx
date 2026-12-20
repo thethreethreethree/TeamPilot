@@ -20,6 +20,8 @@ export function ActivityByTier({ scope }: { scope: "mine" | "team" }) {
   useEffect(() => {
     let live = true;
     setFailed(false);
+    // The other scope's numbers go while this one loads (Accounts review 2026-12-21): Mine's tiers showed under Team.
+    setD(null);
     fetch(`/api/coach/remote/accounts/activity-by-tier?scope=${scope}`, { cache: "no-store" })
       .then(async (r) => {
         if (!r.ok) throw new Error(String(r.status));

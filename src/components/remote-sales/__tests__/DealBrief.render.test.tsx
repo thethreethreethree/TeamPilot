@@ -152,4 +152,28 @@ describe("the brief's time frame (C-AI-05)", () => {
     await waitFor(() => expect(urls).toContain("GET /api/coach/remote/prospects/d1/brief/steps?window=30&briefId=8"));
     await waitFor(() => expect(urls).toContain("POST /api/coach/remote/prospects/d1/brief/steps?window=30"));
   });
+  it("a brief written for one frame doesn't replace the frame picked while it was writing (Accounts review 2026-12-21)", async () => {
+    let releaseWrite: (() => void) | null = null;
+    const body = (standing: string) => JSON.stringify({ available: true, brief: { ...BRIEF, standing, next: [] }, briefId: 8, steps: {}, callDates: {} });
+    vi.stubGlobal("fetch", vi.fn(async (u: string, init?: RequestInit) => {
+      const url = String(u);
+      if (init?.method === "POST") {
+        await new Promise<void>((r) => (releaseWrite = r)); // the write is slow
+        return new Response(body("Written for newest calls."));
+      }
+      if (url.includes("window=90")) return new Response(body("Ninety-day brief."));
+      // Stale, so Write is offered.
+      return new Response(JSON.stringify({ ...JSON.parse(body("Newest-calls brief.")), stale: true }));
+    }));
+    render(<DealBrief dealId="d1" addTodo={vi.fn(async () => null)} />);
+    await screen.findByText("Newest-calls brief.");
+    fireEvent.click(screen.getByRole("button", { name: /Write a fresh brief/ }));
+    await waitFor(() => expect(releaseWrite).not.toBeNull());
+    fireEvent.change(screen.getByLabelText("Calls the brief reads"), { target: { value: "90" } });
+    await screen.findByText("Ninety-day brief.");
+    releaseWrite!();
+    await new Promise((r) => setTimeout(r, 20));
+    expect(screen.getByText("Ninety-day brief.")).toBeTruthy();
+    expect(screen.queryByText("Written for newest calls.")).toBeNull();
+  });
 });

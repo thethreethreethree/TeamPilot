@@ -13,7 +13,8 @@ export { FAILURE_LABEL, type SessionFailureCode } from "./state";
  * Log's own surfaces, unchanged.
  *
  * Best-effort, never throws: the caller is already handling the failure; this only makes it visible. One row
- * per (session, reason): a retry that fails the same way again (the drain re-runs) does not stack duplicates.
+ * per (session, reason): a retry that fails the same way again (the drain re-runs) does not stack duplicates, unless
+ * the call was coached since that row, when the repeat is a new failure and gets its own time.
  * Before 0275 is applied the table does not exist; that is logged, nothing else.
  */
 export async function recordSessionFailure(args: {
@@ -42,14 +43,34 @@ export async function recordSessionFailure(args: {
 
     const { data: existing, error: existErr } = await admin
       .from("session_failures")
-      .select("id")
+      .select("id, created_at")
       .eq("session_id", args.sessionId)
       .eq("company_id", args.companyId)
       .eq("reason_code", args.reason)
+      .order("created_at", { ascending: false })
       .limit(1);
     // A failed read would record the same reason twice; logged instead (review 2026-12-14).
     if (existErr) throw new Error(`existing reason read failed: ${existErr.message}`);
-    if ((existing?.length ?? 0) > 0) return;
+    const last = existing?.[0] as { created_at?: string } | undefined;
+    if (last) {
+      // The same reason again is a new failure when the call was coached after the last one (supervisor 2026-12-21):
+      // a call's coaching clears only a failure recorded before it, so a retry that failed the same way after coaching
+      // must carry a newer time, or the call reads "Coached" while its latest attempt failed. Readers use each call's
+      // latest row only, so the extra row adds no count. A failed read records it: a duplicate is harmless, a hidden
+      // failure is not.
+      const { data: ev, error: evErr } = await admin
+        .from("events")
+        .select("created_at")
+        .eq("company_id", args.companyId)
+        .eq("kind", "coach.dissect_generated")
+        .eq("subject", `sales_session:${args.sessionId}`)
+        .order("created_at", { ascending: false })
+        .limit(1);
+      if (evErr) console.error(`[session-failures] coaching read failed session=${args.sessionId}: ${evErr.message}`);
+      const coachedAt = (ev?.[0] as { created_at?: string } | undefined)?.created_at;
+      const coachedSince = !!evErr || (!!coachedAt && !!last.created_at && coachedAt > last.created_at);
+      if (!coachedSince) return;
+    }
 
     const { error } = await admin.from("session_failures").insert({
       session_id: args.sessionId,

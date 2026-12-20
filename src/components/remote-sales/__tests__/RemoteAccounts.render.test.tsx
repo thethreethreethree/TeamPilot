@@ -224,6 +224,18 @@ describe("RemoteAccounts — review 2026-12-15", () => {
     expect(await screen.findByText(/so the health filters can.t be applied/)).toBeTruthy();
     expect(screen.queryByText("No account matches these filters.")).toBeNull();
   });
+  it("with health unread, a health filter that would keep rows still says it can't be applied (Accounts review 2026-12-21)", async () => {
+    vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify({ accounts: [row("1", "Acme"), row("2", "Globex")], capped: false, healthFailed: true }))));
+    render(<RemoteAccounts />);
+    await screen.findByText("Acme");
+    // "Not assessed" matched every account when nothing could be assessed.
+    fireEvent.change(screen.getByLabelText("Health"), { target: { value: "none" } });
+    expect(await screen.findByText(/so the health filters can.t be applied/)).toBeTruthy();
+    expect(screen.queryByText("Acme")).toBeNull();
+    fireEvent.change(screen.getByLabelText("Health"), { target: { value: "" } });
+    fireEvent.click(screen.getByLabelText("Ready for a deal"));
+    expect(await screen.findByText(/so the health filters can.t be applied/)).toBeTruthy();
+  });
 
   it("Ask covers the searched accounts, not every account", async () => {
     const asks: Array<Record<string, unknown>> = [];

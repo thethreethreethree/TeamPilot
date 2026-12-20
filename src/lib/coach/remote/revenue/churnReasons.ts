@@ -2,11 +2,12 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { fetchAllPagedResult } from "@/lib/supabase/paginate";
 import { basisSessions, SIGNAL_KINDS, type Signal, type SignalKind } from "./accountBrief";
 import { briefVerdicts } from "./briefAccess";
+import { churnedRenewal } from "./churned";
 
 /**
  * Why customers churned (Gong gap C-CS-11, churn root-cause analysis). THE RULE, stated so it can be checked:
- *   · a churned customer is an account with a LOST renewal deal (0476 type); it churned when that deal closed (the
- *     newest such close, when there are several);
+ *   · a churned customer is one the accounts list calls churned (churned.ts, the one rule): no open deal, and its most
+ *     recently added renewal deal (0476 type) was lost; it churned when that renewal closed;
  *   · its reasons are the RISK signals in the last account brief written on or before it churned — signals the brief
  *     already cites from calls (C-ACCT-06). Nothing new is asked of the AI, and no reason is guessed;
  *   · each kind counts once per account; a churned customer with no such brief, or one this reader may not see (the
@@ -16,17 +17,22 @@ import { briefVerdicts } from "./briefAccess";
 export const MIN_WITH_BRIEF = 5;
 export const RISK_KINDS: SignalKind[] = SIGNAL_KINDS.filter((k) => k !== "expansion");
 
-type Deal = { accountId?: string | null; status: string; dealType?: string | null; closedAt?: string | null };
+type Deal = { id: string; createdAt: string; accountId?: string | null; status: string; dealType?: string | null; closedAt?: string | null };
 export type ChurnReasons = { churned: number; withBrief: number; noBrief: number; kinds: Array<{ kind: SignalKind; accounts: number }>; showShares: boolean };
 
 /** Churned accounts and when each churned (null = the close time isn't known: any brief counts). Pure. */
 export function churnedAccounts(deals: Deal[]): Map<string, string | null> {
-  const out = new Map<string, string | null>();
+  const byAccount = new Map<string, Deal[]>();
   for (const d of deals) {
-    if (d.status !== "lost" || d.dealType !== "renewal" || !d.accountId) continue;
-    const had = out.get(d.accountId);
-    const at = d.closedAt ?? null;
-    if (!out.has(d.accountId) || (at !== null && (had === null || had === undefined || at > had))) out.set(d.accountId, at);
+    if (!d.accountId) continue;
+    const list = byAccount.get(d.accountId) ?? [];
+    list.push(d);
+    byAccount.set(d.accountId, list);
+  }
+  const out = new Map<string, string | null>();
+  for (const [accountId, list] of byAccount) {
+    const lost = churnedRenewal(list.map((d) => ({ ...d, renewal: d.dealType === "renewal" })));
+    if (lost) out.set(accountId, lost.closedAt ?? null);
   }
   return out;
 }

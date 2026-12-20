@@ -219,26 +219,26 @@ export function RemoteAccounts() {
         const kept = applyAccountFilters(rows, f);
         // A search narrows `rows` on the server, so it counts as narrowing too (review 2026-12-15): without it the
         // question covered every account while the screen showed the searched few.
-        return kept.length > 0 ? <AskAccounts scope={scope} ids={kept.length < rows.length || q.trim() ? kept.map((a) => a.id) : undefined} /> : null;
+        // While a reload runs the rows on screen are the old search's (Accounts review 2026-12-21): Ask waits for the new ones.
+        return kept.length > 0 ? <AskAccounts scope={scope} ids={kept.length < rows.length || q.trim() ? kept.map((a) => a.id) : undefined} waiting={state === "loading"} /> : null;
       })()}
 
       {state === "loading" && !rows ? (
         <p className="flex items-center gap-2 text-xs text-muted"><Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden /> Loading…</p>
       ) : state === "failed" ? (
         <p role="status" className="text-xs text-secondary">Couldn&apos;t load accounts. Refresh to try again.</p>
+      ) : rows && rows.length > 0 && onboardingFailed && (f.onboarding || f.stalled) ? (
+        // A filter on something that couldn't be read is "couldn't tell", whether or not rows survive it (Accounts review
+        // 2026-12-21): with health unread, "Not assessed" kept every account and "Ready for a deal" kept At-risk ones.
+        <p role="alert" className="rounded-xl border border-default bg-surface p-4 text-xs text-amber-700 dark:text-amber-300">
+          Couldn&apos;t read onboarding just now, so the onboarding filters can&apos;t be applied. Refresh to try again.
+        </p>
+      ) : rows && rows.length > 0 && healthFailed && (f.health || f.expansion || f.churn || f.target) ? (
+        <p role="alert" className="rounded-xl border border-default bg-surface p-4 text-xs text-amber-700 dark:text-amber-300">
+          Couldn&apos;t read account health just now, so the health filters can&apos;t be applied. Refresh to try again.
+        </p>
       ) : rows && rows.length > 0 && applyAccountFilters(rows, f).length === 0 ? (
-        // With health unread, a health filter keeps nothing: that is "couldn't tell", not "none match" (review 2026-12-15).
-        onboardingFailed && (f.onboarding || f.stalled) ? (
-          <p role="alert" className="rounded-xl border border-default bg-surface p-4 text-xs text-amber-700 dark:text-amber-300">
-            Couldn&apos;t read onboarding just now, so the onboarding filters can&apos;t be applied. Refresh to try again.
-          </p>
-        ) : healthFailed && (f.health || f.expansion || f.churn) ? (
-          <p role="alert" className="rounded-xl border border-default bg-surface p-4 text-xs text-amber-700 dark:text-amber-300">
-            Couldn&apos;t read account health just now, so the health filters can&apos;t be applied. Refresh to try again.
-          </p>
-        ) : (
-          <div className="rounded-xl border border-default bg-surface p-4 text-xs text-secondary">No account matches these filters.</div>
-        )
+        <div className="rounded-xl border border-default bg-surface p-4 text-xs text-secondary">No account matches these filters.</div>
       ) : rows && rows.length === 0 ? (
         <div className="rounded-xl border border-default bg-surface p-4 text-xs text-secondary">
           {q.trim() ? `No account matches “${q.trim()}”.` : (
@@ -350,7 +350,8 @@ export function RemoteAccounts() {
                       </span>
                     )}
                     {/* C-ENG-29: the reasons this account is ready for a deal. */}
-                    {isTarget(a) && (
+                    {/* Not while health is unread: an At-risk account would read as ready (Accounts review 2026-12-21). */}
+                    {!healthFailed && isTarget(a) && (
                       <span title={targetReasons(a).join(" · ")} className="ml-1 rounded-full bg-brand/20 px-1.5 py-0.5 text-[10px] font-semibold text-primary">Ready for a deal</span>
                     )}
                     {/* C-CS-08: onboarding progress for a won customer (onboarding.ts). */}

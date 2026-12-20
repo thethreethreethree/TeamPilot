@@ -35,6 +35,8 @@ const AccountFilters = z.object({
   onboarding: z.boolean().optional(),
   stalled: z.boolean().optional(),
 }).strict();
+/** The most saved tabs a person keeps; the list reads this many. */
+const MAX_VIEWS = 50;
 const Body = z.union([
   z.object({ name: z.string().trim().min(1).max(40), filters: AccountFilters }),
   z.object({ name: z.string().trim().min(1).max(40), removed: z.literal(true) }),
@@ -46,7 +48,7 @@ export async function GET(req: NextRequest) {
   const ctx = await resolveApiAuth(req);
   if (!ctx) return NextResponse.json({ error: "Not authenticated." }, { status: 401 });
   const db = callerScopedDb(req) ?? (await createClient());
-  const { data, error } = await db.from("account_list_views_current").select("name, filters").order("name").limit(50);
+  const { data, error } = await db.from("account_list_views_current").select("name, filters").order("name").limit(MAX_VIEWS);
   if (error) {
     console.error(`[account-views] read failed user=${ctx.userId}: ${error.message}`);
     return NextResponse.json({ error: "Couldn't load your saved tabs." }, { status: 500 });
@@ -62,6 +64,22 @@ export async function POST(req: NextRequest) {
   const body = await readBody(req, Body);
   if (body instanceof NextResponse) return body;
   const db = callerScopedDb(req) ?? (await createClient());
+  // At most MAX_VIEWS tabs (Accounts review 2026-12-21): the list shows that many, so a tab saved past it was stored,
+  // answered "saved", never appeared and couldn't be removed. A new name past the ceiling is refused with the reason; a
+  // save over an existing name, or a removal, always goes through.
+  if (!("removed" in body)) {
+    const [same, all] = await Promise.all([
+      db.from("account_list_views_current").select("name").eq("name", body.name).limit(1),
+      db.from("account_list_views_current").select("name", { count: "exact", head: true }),
+    ]);
+    if (same.error || all.error) {
+      console.error(`[account-views] count failed user=${ctx.userId}: ${(same.error ?? all.error)?.message}`);
+      return NextResponse.json({ error: "Couldn't save that tab." }, { status: 500 });
+    }
+    if ((same.data ?? []).length === 0 && (all.count ?? 0) >= MAX_VIEWS) {
+      return NextResponse.json({ error: `You have ${MAX_VIEWS} saved tabs, the most there can be. Remove one to save another.` }, { status: 422 });
+    }
+  }
   const row = "removed" in body
     ? { company_id: ctx.companyId, user_id: ctx.userId, name: body.name, filters: {}, removed: true }
     : { company_id: ctx.companyId, user_id: ctx.userId, name: body.name, filters: body.filters, removed: false };

@@ -48,6 +48,21 @@ describe("StageChips when the server is busy", () => {
     expect(f).toHaveBeenCalledTimes(2);
     expect(screen.getByRole("status").textContent).toContain("No speech heard");
   });
+  it("a dropped connection is asked again (supervisor 2026-12-21)", async () => {
+    vi.useFakeTimers();
+    let n = 0;
+    const f = vi.fn(async () => {
+      if (++n === 1) throw new TypeError("Failed to fetch");
+      return ready;
+    });
+    vi.stubGlobal("fetch", f);
+    render(<StageChips sessionId="s1" />);
+    await flush();
+    await act(async () => { vi.advanceTimersByTime(26_000); });
+    await flush();
+    expect(f).toHaveBeenCalledTimes(2);
+    expect(screen.getByRole("status").textContent).toContain("No speech heard");
+  });
   it("a refusal is not asked again", async () => {
     vi.useFakeTimers();
     const f = vi.fn(async () => ({ ok: false, status: 403, headers: new Headers(), json: async () => ({}) }));

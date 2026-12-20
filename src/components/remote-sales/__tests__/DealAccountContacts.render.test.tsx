@@ -96,4 +96,26 @@ describe("buying committee strip", () => {
       attendance={{ a: att(3, 3, new Date().toISOString()), b: att(0, 3, null) }} />);
     expect(screen.getByText(/Single-threaded/)).toBeTruthy();
   });
+  it("a new contact whose add to the deal fails is offered as a pick, never made twice (Accounts review 2026-12-21)", async () => {
+    const post = vi.fn(async () => false); // the add to the deal is refused
+    const made: unknown[] = [];
+    vi.stubGlobal("fetch", vi.fn(async (url: string, init?: RequestInit) => {
+      if (String(url).startsWith("/api/coach/remote/contacts") && init?.method === "POST") {
+        made.push(JSON.parse(String(init.body)));
+        return new Response(JSON.stringify({ id: "c7" }));
+      }
+      return new Response(JSON.stringify({ contacts: [], flows: [] }));
+    }));
+    render(<DealAccountContacts dealId="d1" account={{ id: "a1", name: "Acme" }} contacts={[C]} busy={false} post={post} reload={vi.fn()} />);
+    fireEvent.click(screen.getByRole("button", { name: /Add a contact/ }));
+    fireEvent.change(screen.getByLabelText("Contact name"), { target: { value: "Sam" } });
+    fireEvent.click(screen.getByRole("button", { name: /New contact .Sam./ }));
+    await waitFor(() => expect(post).toHaveBeenCalledWith({ action: "contact", contactId: "c7", role: "other" }));
+    // The form is still open, the name is cleared so New contact is gone, and Sam is a pick that retries the add.
+    expect(screen.queryByRole("button", { name: /New contact/ })).toBeNull();
+    expect(screen.getByText(/Sam is saved as a contact/)).toBeTruthy();
+    fireEvent.click(within(screen.getByLabelText("Existing contacts")).getByRole("button", { name: /Sam/ }));
+    await waitFor(() => expect(post).toHaveBeenCalledTimes(2));
+    expect(made).toHaveLength(1);
+  });
 });

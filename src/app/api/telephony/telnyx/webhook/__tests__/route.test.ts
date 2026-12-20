@@ -140,8 +140,9 @@ describe("Telnyx webhook", () => {
     expect(st.updates[0]!.patch).toEqual({ audio_asset_url: "assets/co1/2026/12/file.mp3", audio_duration_seconds: 100, audio_started_at: "2026-12-18T10:00:00Z", ended_at: "2026-12-18T10:01:40Z" });
     expect(st.updates[0]!.filters).toContainEqual(["is", "audio_asset_url", null]);
     expect(st.statuses).toEqual([{ sessionId: CALL, status: "ended", actorId: "rep1" }]);
-    expect(st.after).toHaveLength(1);
-    await st.after[0]!();
+    // Two jobs after the reply: the login removal (before any exit that could skip it) and the transcript.
+    expect(st.after).toHaveLength(2);
+    for (const fn of st.after.splice(0)) await fn();
     expect(st.recovered).toEqual([expect.objectContaining({ sessionId: CALL, companyId: "co1", actorId: "rep1" })]);
     // The call is over, so its browser login is removed.
     expect(st.cleaned).toEqual([CALL]);
@@ -150,7 +151,7 @@ describe("Telnyx webhook", () => {
     st.cleanFail = true;
     const err = vi.spyOn(console, "error").mockImplementation(() => {});
     expect((await post(event())).status).toBe(200);
-    await st.after[0]!();
+    for (const fn of st.after.splice(0)) await fn();
     expect(st.cleaned).toEqual([]);
     expect(st.recovered).toHaveLength(1);
     expect(err).toHaveBeenCalledWith(expect.stringMatching(/removing the login/));
@@ -197,6 +198,12 @@ describe("Telnyx webhook", () => {
     expect(st.updates).toEqual([]);
     st.readError = { message: "timeout" };
     expect((await post(event())).status).toBe(500);
+  });
+  it("a recording Telnyx saved removes the call's login even when our copy fails (supervisor 2026-12-21)", async () => {
+    fetchMock.mockResolvedValueOnce(new Response("gone", { status: 403 }));
+    expect((await post(event())).status).toBe(502);
+    for (const fn of st.after.splice(0)) await fn();
+    expect(st.cleaned).toEqual([CALL]);
   });
   it("the rep answers: connects them to the customer, the new leg carrying our call id only", async () => {
     const answered = JSON.stringify({ data: { event_type: "call.answered", payload: { call_control_id: "v3:rep", client_state: encodeClientState(CALL, "+15550002222") } } });

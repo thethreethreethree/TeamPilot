@@ -25,7 +25,9 @@ type Item =
   | { kind: "deal"; at: string; dealId: string; what: string; value: Record<string, unknown> }
   | { kind: "task"; at: string; dealId: string; taskId: string; title: string; done: boolean }
   | { kind: "activity"; at: string; dealId: string; what: string; source: string };
-type Data = { account: { id: string; name: string }; deals: Deal[]; dealsCapped?: boolean; contacts: Contact[]; timeline: Item[]; /** Every call read, apart from the timeline's 300 cut. */ calls?: Item[]; timelineTotal?: number };
+type Data = { account: { id: string; name: string }; deals: Deal[]; dealsCapped?: boolean; contacts: Contact[]; timeline: Item[]; /** Every call read, apart from the timeline's 300 cut. */ calls?: Item[]; timelineTotal?: number; /** More call links than the page reads. */ callsCapped?: boolean };
+/** The newest call links the account page reads (accounts.ts ACCOUNT_CALL_LINKS). */
+const CALL_LINKS_SHOWN = 1000;
 
 const RANK_WORD: Record<string, string> = { c_level: "C-level", vp: "VP", director: "Director", manager: "Manager", individual: "Individual" };
 const day = (s: string | null) => (s ? new Date(s.length === 10 ? `${s}T12:00:00Z` : s).toLocaleDateString(undefined, { dateStyle: "medium" }) : "—");
@@ -191,7 +193,8 @@ export function RemoteAccount({ id }: { id: string }) {
           ) : (
             <ol className="mt-2 space-y-2">
               {shownTimeline.length === 0 && <li className="text-xs text-secondary">Nothing matches{onlyDeal ? " on this deal" : ""}{person ? " with this person" : ""}{fromDay || toDay ? " in these dates" : ""}.</li>}
-              {cut && <li className="text-[11px] text-muted">Showing this account&apos;s newest {d.timeline.length} of {d.timelineTotal} items{fromDay || toDay ? ", so older dates may be missing here" : ""}. Pick Calls to see every call, or search calls above to reach further back.</li>}
+              {cut && <li className="text-[11px] text-muted">Showing this account&apos;s newest {d.timeline.length} of {d.timelineTotal} items{fromDay || toDay ? ", so older dates may be missing here" : ""}. {d.callsCapped ? `Calls shows the newest ${CALL_LINKS_SHOWN}; search calls above to reach further back.` : "Pick Calls to see every call, or search calls above to reach further back."}</li>}
+              {callsOnly && d.callsCapped && <li className="text-[11px] text-muted">The newest {CALL_LINKS_SHOWN} calls on this account&apos;s deals. Search calls above to reach older ones.</li>}
               {person && shownTimeline.length > 0 && <li className="text-[11px] text-muted">Calls this person was on. Emails, deal changes and to-dos are not tied to one person, so they are hidden.</li>}
               {shownTimeline.map((i, n) => (
                 <li key={`${i.kind}-${n}`} className="flex gap-2 text-xs">

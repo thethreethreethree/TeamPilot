@@ -82,7 +82,12 @@ export function StageChips({ sessionId, hideWhenReady = false, onChange }: { ses
         } else if (w.remote && !END_STATES.has(w.state)) timer = setTimeout(() => void tick(), 10_000);
         else if (w.remote && w.state === "live" && listening) timer = setTimeout(() => void tick(), 15_000);
       } catch {
-        /* network blip: the next visit shows the stage */
+        // A dropped connection is asked again like a server error (supervisor 2026-12-21): a call page waiting for a
+        // dialed call's recording stopped checking for good after one Wi-Fi drop. Same five-try budget.
+        if (live && busyRetries < BUSY_RETRIES) {
+          busyRetries += 1;
+          timer = setTimeout(() => void tick(), (15 + Math.random() * 10) * 1000);
+        }
       }
     };
     void tick();

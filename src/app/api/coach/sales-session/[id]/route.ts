@@ -161,10 +161,13 @@ export async function PATCH(
     // A phone call the dialer ends: its one-call browser login is removed now. The recording webhook removes it too,
     // but a call that ends without a recording never gets that webhook, and its login stayed usable until it expired
     // (supervisor 2026-12-21). A failure is logged; the login still expires on its own.
-    if (body.status === "ended" && existing.context === "phone") {
+    // Only a call that could have a dialer login: a phone call with no recording yet, in a company the dialer is on for.
+    // An imported or uploaded recording ends with this PATCH after its audio is saved, and never had a login, so it
+    // asks Telnyx nothing (supervisor 2026-12-21).
+    if (body.status === "ended" && existing.context === "phone" && !existing.audioAssetUrl) {
       after(async () => {
         const cfg = telnyxConfig();
-        if (!cfg.ok) return;
+        if (!cfg.ok || !cfg.config.companyIds.includes(existing.companyId)) return;
         try {
           await telnyxApi(cfg.config.apiKey).deleteCallCredentials(id);
         } catch (e) {

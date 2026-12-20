@@ -49,6 +49,8 @@ describe("RemoteCallPanel stats states", () => {
     render(<RemoteCallPanel sessionId="s1" simple />);
     expect((await screen.findByRole("alert")).textContent).toContain("Sign in again");
     expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
+    // The advice is a link that comes back to this page after signing in.
+    expect(screen.getByRole("link", { name: "Sign in again" }).getAttribute("href")).toBe(`/login?next=${encodeURIComponent(window.location.pathname + window.location.search)}`);
     cleanup();
     serve(() => ({ ok: false, status: 404 }));
     render(<RemoteCallPanel sessionId="s1" simple />);

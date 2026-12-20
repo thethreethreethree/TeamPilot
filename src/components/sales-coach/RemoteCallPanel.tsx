@@ -404,9 +404,22 @@ export function RemoteCallPanel({
     if (statsFailed === 401 || statsFailed === 403 || statsFailed === 404) {
       return (
         <section role="alert" className="rounded-2xl border border-default bg-base p-4 text-xs text-secondary">
-          {statsFailed === 401
-            ? "You're signed out. Sign in again to load this call's recording and stats."
-            : "This call's recording and stats aren't available to you."}
+          {statsFailed === 401 ? (
+            <>
+              You&apos;re signed out.{" "}
+              {/* A link back to this call after signing in (supervisor 2026-12-21): the advice alone left a rep on a phone
+                  to work out how. A full page load, so the new session is read fresh. */}
+              <a
+                href={`/login?next=${encodeURIComponent(typeof window === "undefined" ? "/dashboard" : window.location.pathname + window.location.search)}`}
+                className="text-brand underline underline-offset-2"
+              >
+                Sign in again
+              </a>{" "}
+              to load this call&apos;s recording and stats.
+            </>
+          ) : (
+            "This call's recording and stats aren't available to you."
+          )}
         </section>
       );
     }

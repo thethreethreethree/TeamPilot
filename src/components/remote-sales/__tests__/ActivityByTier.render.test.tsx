@@ -35,4 +35,22 @@ describe("ActivityByTier", () => {
     render(<ActivityByTier scope="mine" />);
     expect(await screen.findByText(/Couldn.t read activity by account tier/)).toBeTruthy();
   });
+  it("a new scope clears the old scope's tiers while it loads (Accounts review 2026-12-21)", async () => {
+    let release: (() => void) | null = null;
+    const tiers = (calls: number) => ({ days: 90, tiers: [{ tier: 1, accounts: 2, quiet: 0, calls, emails: 0, meetings: 0 }, { tier: 2, accounts: 0, quiet: 0, calls: 0, emails: 0, meetings: 0 }, { tier: 3, accounts: 0, quiet: 0, calls: 0, emails: 0, meetings: 0 }] });
+    vi.stubGlobal("fetch", vi.fn(async (u: string) => {
+      if (String(u).includes("scope=team")) {
+        await new Promise<void>((r) => (release = r));
+        return new Response(JSON.stringify(tiers(8)));
+      }
+      return new Response(JSON.stringify(tiers(4)));
+    }));
+    const { rerender } = render(<ActivityByTier scope="mine" />);
+    expect(await screen.findByText("2 per account")).toBeTruthy();
+    rerender(<ActivityByTier scope="team" />);
+    await new Promise((r) => setTimeout(r, 10));
+    expect(screen.queryByText("2 per account")).toBeNull();
+    release!();
+    expect(await screen.findByText("4 per account")).toBeTruthy();
+  });
 });

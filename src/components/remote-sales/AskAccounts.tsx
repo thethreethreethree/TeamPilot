@@ -17,7 +17,8 @@ type Turn = { question: string; answer: string; citations: Citation[]; accounts:
 export const ACCOUNT_STARTERS = ["Which accounts are going quiet?", "Where is the biggest open money, and what's next on it?", "Which accounts have only one contact?"];
 
 /** `ids` (C-AI-35): when filters are on, the accounts they leave on screen — the question is about those only. */
-export function AskAccounts({ scope, ids }: { scope: "mine" | "team"; ids?: string[] }) {
+/** `waiting`: the list behind `ids` is reloading (a new search), so asking now would cover the accounts from before it. */
+export function AskAccounts({ scope, ids, waiting = false }: { scope: "mine" | "team"; ids?: string[]; waiting?: boolean }) {
   const idsKey = ids ? ids.join(",") : "";
   const router = useRouter();
   const [q, setQ] = useState("");
@@ -36,7 +37,7 @@ export function AskAccounts({ scope, ids }: { scope: "mine" | "team"; ids?: stri
 
   const ask = async (question: string) => {
     const text = question.trim();
-    if (text.length < 3 || busy) return;
+    if (text.length < 3 || busy || waiting) return;
     setQ(text);
     setBusy(true);
     setNote(null);
@@ -101,7 +102,7 @@ export function AskAccounts({ scope, ids }: { scope: "mine" | "team"; ids?: stri
           aria-label="Question about these accounts"
           className="min-w-0 flex-1 rounded-lg border border-default bg-surface px-2 py-1.5 text-xs text-primary"
         />
-        <button type="submit" disabled={busy || q.trim().length < 3} className="inline-flex items-center gap-1.5 rounded-lg bg-brand px-3 py-1.5 text-xs font-semibold text-black disabled:opacity-50">
+        <button type="submit" disabled={busy || waiting || q.trim().length < 3} className="inline-flex items-center gap-1.5 rounded-lg bg-brand px-3 py-1.5 text-xs font-semibold text-black disabled:opacity-50">
           {busy ? <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden /> : null} Ask
         </button>
         {thread.length > 0 && !busy && (
@@ -113,7 +114,7 @@ export function AskAccounts({ scope, ids }: { scope: "mine" | "team"; ids?: stri
       {thread.length === 0 && !busy && !note && (
         <div className="mt-2 flex flex-wrap gap-1.5">
           {ACCOUNT_STARTERS.map((s) => (
-            <button key={s} type="button" onClick={() => void ask(s)} className="rounded-full border border-default px-2.5 py-1 text-[11px] text-secondary hover:border-brand/60">
+            <button key={s} type="button" disabled={waiting} onClick={() => void ask(s)} className="rounded-full border border-default px-2.5 py-1 text-[11px] text-secondary hover:border-brand/60 disabled:opacity-50">
               {s}
             </button>
           ))}

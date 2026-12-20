@@ -18,6 +18,8 @@ const st = vi.hoisted(() => ({
   inserts: [] as unknown[],
   hidden: new Set<string>(),
   openable: null as string[] | null,
+  /** Stored briefs, newest first, when a test needs more than one (each read honors a basis filter). */
+  briefs: null as Array<{ basis: string; brief: unknown; created_at: string }> | null,
 }));
 vi.mock("server-only", () => ({}));
 vi.mock("@/lib/api/rateLimit", () => ({ rateLimit: () => null }));
@@ -31,10 +33,12 @@ vi.mock("@/lib/care/toolPrompts", () => ({ CONVERSATION_IS_DATA: "" }));
 const q = (table: string) => {
   const b: Record<string, unknown> = {};
   let inIds: string[] = [];
-  for (const m of ["select", "eq", "order", "limit"]) b[m] = () => b;
+  let basis: string | null = null;
+  for (const m of ["select", "order", "limit"]) b[m] = () => b;
+  b.eq = (c: string, v: unknown) => ((c === "basis" ? (basis = String(v)) : null), b);
   b.in = (_c: string, ids: string[]) => ((inIds = ids), b);
   b.range = async (from: number) => ({ data: from !== 0 ? [] : table === "remote_prospect_calls" ? st.links : table === "remote_prospects_current" ? [{ id: "d1" }] : [], error: null });
-  b.maybeSingle = async () => ({ data: table === "accounts" || table === "accounts_current" ? st.account : table === "account_briefs" ? (st.latest ?? st.stored) : null, error: null });
+  b.maybeSingle = async () => ({ data: table === "accounts" || table === "accounts_current" ? st.account : table === "account_briefs" ? (st.briefs ? (st.briefs.find((x) => basis === null || x.basis === basis) ?? null) : (st.latest ?? st.stored)) : null, error: null });
   b.then = (res: (v: unknown) => unknown) =>
     res(
       table === "remote_prospects_current"
@@ -69,6 +73,7 @@ beforeEach(() => {
   st.inserts = [];
   st.hidden = new Set();
   st.openable = null;
+  st.briefs = null;
 });
 
 describe("the account brief", () => {
@@ -140,5 +145,21 @@ describe("the account brief", () => {
     const r = await POST(new NextRequest("http://x/api?window=30", { method: "POST" }), P);
     expect(r.status).toBe(409);
     expect((await r.json()).error).toMatch(/in this time frame/);
+  });
+  it("each time frame finds the brief written from its own calls, not the newest of any frame (Accounts review 2026-12-21)", async () => {
+    const body = (standing: string) => ({ standing, happened: [], risks: [], next: [] });
+    // Newest first: a brief from another frame's calls, then one written from exactly the calls in this frame.
+    st.briefs = [
+      { basis: "s9:1,#health-v2", brief: body("Other frame."), created_at: "2026-11-25" },
+      { basis: "s1:2,#health-v2", brief: body("This frame."), created_at: "2026-11-21" },
+    ];
+    let j = await (await GET(new NextRequest("http://x/api?window=30"), P)).json();
+    expect(j.brief.standing).toBe("This frame.");
+    expect(j.stale).toBe(false);
+    // With none written from this frame's calls, the newest is shown and marked stale.
+    st.briefs = [{ basis: "s9:1,#health-v2", brief: body("Other frame."), created_at: "2026-11-25" }];
+    j = await (await GET(new NextRequest("http://x/api?window=30"), P)).json();
+    expect(j.brief.standing).toBe("Other frame.");
+    expect(j.stale).toBe(true);
   });
 });

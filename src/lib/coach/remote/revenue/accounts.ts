@@ -1,4 +1,5 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
+import { churnedRenewal } from "./churned";
 import { wonAtOf } from "./onboarding";
 import { isTaskClosed } from "@/lib/tasks/statusLabels";
 import { lastContactAt } from "../dealRisk";
@@ -46,17 +47,19 @@ export type AccountSegments = { wonAmount: number; renewalDueOn: string | null; 
 export function accountSegments(deals: Array<{ id: string; status: string; amount: number | null; close_date: string | null; created_at: string }>, typeOf: Map<string, string>): AccountSegments {
   const renewals = deals.filter((d) => typeOf.get(d.id) === "renewal");
   const due = renewals.filter((d) => d.status === "open" && d.close_date).map((d) => d.close_date!.slice(0, 10)).sort()[0] ?? null;
-  const newestRenewal = [...renewals].sort((x, y) => y.created_at.localeCompare(x.created_at) || y.id.localeCompare(x.id))[0];
   return {
     wonAmount: deals.filter((d) => d.status === "won").reduce((s, d) => s + Number(d.amount ?? 0), 0),
     renewalDueOn: due,
-    churned: !deals.some((d) => d.status === "open") && newestRenewal?.status === "lost",
+    // The one churn rule (churned.ts), shared with Why customers churned.
+    churned: churnedRenewal(deals.map((d) => ({ id: d.id, status: d.status, createdAt: d.created_at, renewal: typeOf.get(d.id) === "renewal" }))) !== null,
   };
 }
 
 export type ContactRow = { id: string; name: string; title: string | null; rank: Rank; accountId: string | null; email?: string | null; phone?: string | null };
 
 const CAP = 1000;
+/** The newest call links an account page reads. */
+const ACCOUNT_CALL_LINKS = 1000;
 
 type ProspectLite = { id: string; rep_id: string; account_id: string | null; status: string; amount: number | null; last_call_at: string | null; last_reply_at?: string | null; name: string | null; stage_label: string | null; close_date: string | null; created_at: string };
 
@@ -277,16 +280,19 @@ export async function accountDetail(db: SupabaseClient, accountId: string) {
   const dealIds = deals.map((d) => d.id);
   const contacts = await contactsOfAccount(db, accountId);
   const timeline: TimelineItem[] = [];
+  // The call links read stop at ACCOUNT_CALL_LINKS (Accounts review 2026-12-21): said to the page, which promised "every call".
+  let callsCapped = false;
   if (dealIds.length) {
     const [calls, evs, links, acts] = await Promise.all([
       // Newest links first (review 2026-12-14): ascending kept the OLDEST 1000, so a busy account lost its latest calls.
-      db.from("remote_prospect_calls").select("prospect_id, session_id").in("prospect_id", dealIds).order("id", { ascending: false }).limit(1000),
+      db.from("remote_prospect_calls").select("prospect_id, session_id").in("prospect_id", dealIds).order("id", { ascending: false }).limit(ACCOUNT_CALL_LINKS + 1),
       db.from("remote_prospect_events_now").select("prospect_id, kind, value, created_at").in("prospect_id", dealIds).in("kind", ["stage", "amount", "close_date", "next_call"]).order("id", { ascending: false }).limit(500),
       db.from("remote_prospect_tasks").select("prospect_id, task_id").in("prospect_id", dealIds).order("id", { ascending: false }).limit(1000),
       db.from("deal_activities").select("prospect_id, kind, occurred_at, source").in("prospect_id", dealIds).order("occurred_at", { ascending: false }).limit(300),
     ]);
     if (calls.error || evs.error || links.error || acts.error) throw new AccountReadError(`timeline: ${(calls.error ?? evs.error ?? links.error ?? acts.error)?.message}`);
-    const callRows = (calls.data ?? []) as Array<{ prospect_id: string; session_id: string }>;
+    callsCapped = (calls.data ?? []).length > ACCOUNT_CALL_LINKS;
+    const callRows = ((calls.data ?? []) as Array<{ prospect_id: string; session_id: string }>).slice(0, ACCOUNT_CALL_LINKS);
     const dealOfCall = new Map(callRows.map((c) => [c.session_id, c.prospect_id]));
     const sessionIds = callRows.map((c) => c.session_id);
     const taskRows = (links.data ?? []) as Array<{ prospect_id: string; task_id: string }>;
@@ -343,6 +349,7 @@ export async function accountDetail(db: SupabaseClient, accountId: string) {
     // Every call read (the newest 1000 links), apart from the timeline's 300 cut (review 2026-12-20, as the contact page):
     // an account whose other tools logged 300 emails since its last call had no calls left for Ask or the person filter.
     calls: timeline.filter((i) => i.kind === "call"),
+    callsCapped,
     // How many items there were before the cut, so the page can say it shows the newest.
     timelineTotal: timeline.length,
   };

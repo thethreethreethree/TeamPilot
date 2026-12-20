@@ -244,6 +244,9 @@ export function AddContact({
   const [found, setFound] = useState<Array<{ id: string; name: string; title: string | null }>>([]);
   const [foundFailed, setFoundFailed] = useState(false);
   const [saving, setSaving] = useState(false);
+  /** A contact made here. Kept as a pick (Accounts review 2026-12-21): if adding it to the deal then failed, the form
+   *  stayed open with the name typed, and pressing New contact again made a second one. */
+  const [made, setMade] = useState<{ id: string; name: string; title: string | null } | null>(null);
 
   useEffect(() => {
     let live = true;
@@ -295,6 +298,10 @@ export function AddContact({
       });
       const j = (await r.json().catch(() => ({}))) as { id?: string; error?: string };
       if (!r.ok || !j.id) throw new Error(j.error ?? "Couldn't add the contact.");
+      // It exists now: never offer to make it again. Shown as a pick, so a failed add below is retried by picking it.
+      setMade({ id: j.id, name: q.trim(), title: title.trim() || null });
+      setQ("");
+      setTitle("");
       if (onCreated) await onCreated(j.id);
       else await onPicked(j.id, role);
     } catch (e) {
@@ -316,9 +323,14 @@ export function AddContact({
         <button type="button" onClick={onCancel} className="px-2 text-xs text-muted hover:text-primary">Cancel</button>
       </div>
       {foundFailed && <p role="alert" className="text-[11px] text-amber-700 dark:text-amber-300">Couldn&apos;t load existing contacts. You can still add a new one.</p>}
-      {found.length > 0 && (
+      {made && (
+        <p role="status" className="text-[11px] text-secondary">
+          {made.name} is saved as a contact. If adding it didn&apos;t go through, pick it below to try again.
+        </p>
+      )}
+      {(found.length > 0 || made) && (
         <ul className="flex flex-wrap gap-1.5" aria-label="Existing contacts">
-          {found.map((c) => (
+          {[...(made ? [made] : []), ...found.filter((c) => c.id !== made?.id)].map((c) => (
             <li key={c.id}>
               <button type="button" disabled={saving} onClick={() => void pick(c.id)} className="rounded-full border border-default px-2 py-0.5 text-[11px] text-primary hover:border-brand">
                 {c.name}{c.title ? ` · ${c.title}` : ""} — {pickLabel}

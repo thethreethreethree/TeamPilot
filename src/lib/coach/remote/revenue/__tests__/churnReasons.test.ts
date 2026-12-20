@@ -9,16 +9,26 @@ const risk = (kind: string) => ({ kind, direction: "risk", text: "x", cites: [] 
 const good = (kind: string) => ({ kind, direction: "positive", text: "x", cites: [] }) as never;
 
 describe("churnedAccounts", () => {
-  it("accounts with a lost renewal, at its newest close; other deals don't count", () => {
+  const d = (id: string, accountId: string | null, status: string, dealType: string, createdAt: string, closedAt: string | null = null) => ({ id, accountId, status, dealType, createdAt, closedAt });
+  it("an account whose newest renewal was lost and with no open deal, at that renewal's close; other deals don't count", () => {
     const m = churnedAccounts([
-      { accountId: "a", status: "lost", dealType: "renewal", closedAt: "2026-10-01T00:00:00Z" },
-      { accountId: "a", status: "lost", dealType: "renewal", closedAt: "2026-11-01T00:00:00Z" },
-      { accountId: "b", status: "lost", dealType: "upsell", closedAt: "2026-10-01T00:00:00Z" },
-      { accountId: "c", status: "won", dealType: "renewal", closedAt: "2026-10-01T00:00:00Z" },
-      { accountId: null, status: "lost", dealType: "renewal" },
-      { accountId: "d", status: "lost", dealType: "renewal", closedAt: null },
+      d("a1", "a", "lost", "renewal", "2026-09-01T00:00:00Z", "2026-10-01T00:00:00Z"),
+      d("a2", "a", "lost", "renewal", "2026-10-01T00:00:00Z", "2026-11-01T00:00:00Z"),
+      d("b1", "b", "lost", "upsell", "2026-09-01T00:00:00Z", "2026-10-01T00:00:00Z"),
+      d("c1", "c", "won", "renewal", "2026-09-01T00:00:00Z", "2026-10-01T00:00:00Z"),
+      d("x1", null, "lost", "renewal", "2026-09-01T00:00:00Z"),
+      d("d1", "d", "lost", "renewal", "2026-09-01T00:00:00Z", null),
     ]);
     expect([...m]).toEqual([["a", "2026-11-01T00:00:00Z"], ["d", null]]);
+  });
+  it("the same rule as the accounts list: a lost renewal followed by a won one, or an open deal, is not churned (Accounts review 2026-12-21)", () => {
+    const m = churnedAccounts([
+      d("e1", "e", "lost", "renewal", "2025-09-01T00:00:00Z", "2025-10-01T00:00:00Z"),
+      d("e2", "e", "won", "renewal", "2026-09-01T00:00:00Z", "2026-10-01T00:00:00Z"),
+      d("f1", "f", "lost", "renewal", "2026-09-01T00:00:00Z", "2026-10-01T00:00:00Z"),
+      d("f2", "f", "open", "new_business", "2026-11-01T00:00:00Z"),
+    ]);
+    expect([...m]).toEqual([]);
   });
 });
 
@@ -43,7 +53,10 @@ describe("churnReasonsFor", () => {
       return q;
     },
   }) as never;
-  const deals = [{ accountId: "a", status: "lost", dealType: "renewal", closedAt: "2026-11-01T00:00:00Z" }, { accountId: "b", status: "lost", dealType: "renewal", closedAt: "2026-11-01T00:00:00Z" }];
+  const deals = [
+    { id: "da", createdAt: "2026-09-01T00:00:00Z", accountId: "a", status: "lost", dealType: "renewal", closedAt: "2026-11-01T00:00:00Z" },
+    { id: "db", createdAt: "2026-09-01T00:00:00Z", accountId: "b", status: "lost", dealType: "renewal", closedAt: "2026-11-01T00:00:00Z" },
+  ];
   it("uses the last brief on or before the churn, and only one the reader may see", async () => {
     st.hidden = new Set(["s9"]);
     const r = await churnReasonsFor(db([

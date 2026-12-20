@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
+import { useLatestOnly } from "@/lib/hooks/useLatestOnly";
 import { BRIEF_WINDOWS, BRIEF_WINDOW_WORD, type BriefWindow } from "@/lib/coach/remote/revenue/briefWindow";
 import Link from "next/link";
 import { ListPlus, Loader2, RefreshCw, Sparkles } from "lucide-react";
@@ -196,27 +197,36 @@ function BriefPanel({ url: baseUrl, addTodo, stepsUrl: baseStepsUrl, words, extr
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<string | null>(null);
 
+  // Only the newest read or write lands (Accounts review 2026-12-21): picking 30 days then 90 quickly could let the
+  // 30-day reply arrive last and show that brief under 90 days.
+  const beginRead = useLatestOnly();
   const load = useCallback(async () => {
+    const isLatest = beginRead();
     setFailed(false);
     try {
       const r = await fetch(url, { cache: "no-store" });
+      if (!isLatest()) return;
       if (!r.ok) throw new Error(String(r.status));
-      setData(await r.json());
+      const j = await r.json();
+      if (isLatest()) setData(j);
     } catch {
-      setFailed(true);
+      if (isLatest()) setFailed(true);
     }
-  }, [url]);
+  }, [url, beginRead]);
   useEffect(() => {
     void load();
   }, [load]);
 
   const write = async () => {
+    const isLatest = beginRead();
     setBusy(true);
     setMsg(null);
     try {
       const r = await fetch(url, { method: "POST" });
       const j = (await r.json().catch(() => ({}))) as { error?: string; brief?: DealBriefBody; briefId?: number; steps?: Steps; callDates?: Record<string, string>; createdAt?: string };
       if (!r.ok || !j.brief) throw new Error(j.error ?? "Couldn't write the brief.");
+      // Written for the frame picked when Write was pressed: a different frame picked since keeps its own brief.
+      if (!isLatest()) return;
       setData({ available: true, brief: j.brief, briefId: j.briefId, steps: j.steps ?? null, callDates: j.callDates, createdAt: j.createdAt, stale: false });
     } catch (e) {
       setMsg(errorText(e, "Couldn't write the brief."));
@@ -277,7 +287,7 @@ function BriefPanel({ url: baseUrl, addTodo, stepsUrl: baseStepsUrl, words, extr
     }
   };
 
-  if (failed) return <p className="text-xs text-muted">{words.failed}</p>;
+  if (failed) return <p role="status" className="text-xs text-muted">{words.failed}</p>;
   if (!data) return <p className="text-xs text-muted">Loading the brief…</p>;
   if (!data.available) return null;
   const b = data.brief;

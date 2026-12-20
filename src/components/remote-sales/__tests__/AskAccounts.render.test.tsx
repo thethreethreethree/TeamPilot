@@ -71,4 +71,14 @@ describe("AskAccounts — the accounts in view change while an answer is on its 
     await act(async () => { release(new Response(JSON.stringify({ answer: "Answer about my accounts.", citations: [], accounts: 2 }))); });
     expect(screen.queryByText("Answer about my accounts.")).toBeNull();
   });
+  it("while the list behind it reloads, nothing is asked and the typed question stays (Accounts review 2026-12-21)", async () => {
+    const f = vi.fn(async () => new Response(JSON.stringify({ answer: "x", citations: [], accounts: 1 })));
+    vi.stubGlobal("fetch", f);
+    render(<AskAccounts scope="team" ids={["a1"]} waiting />);
+    fireEvent.change(screen.getByLabelText("Question about these accounts"), { target: { value: "Who went quiet?" } });
+    expect((screen.getByRole("button", { name: "Ask" }) as HTMLButtonElement).disabled).toBe(true);
+    fireEvent.click(screen.getByRole("button", { name: ACCOUNT_STARTERS[0] }));
+    expect(f).not.toHaveBeenCalled();
+    expect((screen.getByLabelText("Question about these accounts") as HTMLInputElement).value).toBe("Who went quiet?");
+  });
 });

@@ -9,11 +9,11 @@ const st = vi.hoisted(() => ({
   deleted: [] as string[],
   deleteFails: false,
   cfgOk: true,
-  session: { id: "s1", agentId: "rep", status: "active", context: "phone" } as Record<string, unknown>,
+  session: { id: "s1", agentId: "rep", companyId: "co1", status: "active", context: "phone", audioAssetUrl: null } as Record<string, unknown>,
 }));
 vi.mock("next/server", async (orig) => ({ ...(await orig<typeof import("next/server")>()), after: (fn: () => unknown) => st.after.push(fn) }));
 vi.mock("@/lib/telephony/telnyx", () => ({
-  telnyxConfig: () => (st.cfgOk ? { ok: true, config: { apiKey: "k" } } : { ok: false }),
+  telnyxConfig: () => (st.cfgOk ? { ok: true, config: { apiKey: "k", companyIds: ["co1"] } } : { ok: false }),
   telnyxApi: () => ({
     deleteCallCredentials: async (id: string) => {
       if (st.deleteFails) throw new Error("telnyx down");
@@ -42,7 +42,7 @@ beforeEach(() => {
   st.deleted = [];
   st.deleteFails = false;
   st.cfgOk = true;
-  st.session = { id: "s1", agentId: "rep", status: "active", context: "phone" };
+  st.session = { id: "s1", agentId: "rep", companyId: "co1", status: "active", context: "phone", audioAssetUrl: null };
 });
 
 describe("PATCH ended on a phone call", () => {
@@ -67,6 +67,14 @@ describe("PATCH ended on a phone call", () => {
     await runAfter();
     expect(err.mock.calls.some((c) => String(c[0]).includes("removing the login for call s1"))).toBe(true);
     err.mockRestore();
+  });
+  it("an imported recording, or a company without the dialer, asks Telnyx nothing (supervisor 2026-12-21)", async () => {
+    st.session = { ...st.session, audioAssetUrl: "assets/co1/rec.mp3" };
+    await end();
+    st.session = { ...st.session, audioAssetUrl: null, companyId: "co2" };
+    await end();
+    await runAfter();
+    expect(st.deleted).toEqual([]);
   });
   it("without Telnyx set up nothing is attempted", async () => {
     st.cfgOk = false;

@@ -6,14 +6,14 @@ import { AccountReadError, accountDetail } from "../accounts";
  * timeline at the time it happened, with its deal, kind and tool, in order with calls; only this account's deals are
  * asked for; a failed read of them throws — never a timeline quietly missing them.
  */
-const fake = (opts: { actsFail?: boolean; acts?: unknown[]; tasks?: unknown[]; links?: unknown[]; people?: unknown[] } = {}) => {
+const fake = (opts: { actsFail?: boolean; acts?: unknown[]; tasks?: unknown[]; links?: unknown[]; people?: unknown[]; calls?: unknown[] } = {}) => {
   const ins: Array<[string, string, unknown]> = [];
   const orders: Array<[string, string, unknown]> = [];
   const data: Record<string, unknown> = {
     accounts_current: { id: "a1", name: "Acme", created_at: "2026-11-01T00:00:00Z" },
     remote_prospects_current: [{ id: "d1", rep_id: "r1" }, { id: "d2", rep_id: "r1" }],
     contacts_current: [],
-    remote_prospect_calls: [{ prospect_id: "d1", session_id: "s1" }],
+    remote_prospect_calls: opts.calls ?? [{ prospect_id: "d1", session_id: "s1" }],
     remote_prospect_events: [],
     remote_prospect_tasks: opts.links ?? [],
     tasks: opts.tasks ?? [],
@@ -42,6 +42,11 @@ describe("account timeline · activities", () => {
     await accountDetail(db, "a1");
     expect(orders).toContainEqual(["remote_prospect_calls", "id", { ascending: false }]);
     expect(orders).toContainEqual(["remote_prospect_tasks", "id", { ascending: false }]);
+  });
+  it("says when there are more call links than it reads (Accounts review 2026-12-21)", async () => {
+    expect((await accountDetail(fake().db, "a1"))!.callsCapped).toBe(false);
+    const many = Array.from({ length: 1001 }, (_, i) => ({ prospect_id: "d1", session_id: `s${i}` }));
+    expect((await accountDetail(fake({ calls: many }).db, "a1"))!.callsCapped).toBe(true);
   });
   it("puts each logged activity on the timeline by when it happened, with its deal and tool", async () => {
     const { db, ins } = fake();
