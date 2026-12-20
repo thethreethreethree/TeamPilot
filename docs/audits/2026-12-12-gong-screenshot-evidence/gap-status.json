@@ -3786,13 +3786,16 @@
  {
   "id": "C-SEC-26",
   "name": "Data export on termination incl. recorded calls",
-  "status": "PARTIAL",
+  "status": "BUILT",
   "importance": "MEDIUM",
   "evidence_code": [
+   "src/components/remote-sales/CompanyExport.tsx",
+   "src/app/api/coach/remote/export/calls/route.ts",
+   "src/lib/coach/remote/companyExport.ts",
    "src/app/api/v1",
    "src/app/api/export/[entity]/route.ts"
   ],
-  "missing": "Data is pullable through the API and entity CSV/JSON export, but no one-click company export including recordings' audio on termination.",
+  "missing": "",
   "note": ""
  },
  {

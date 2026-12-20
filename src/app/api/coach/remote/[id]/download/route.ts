@@ -8,7 +8,7 @@ import { treeAllowsRepChecked } from "@/lib/api/treeAccess";
 import { recordAudit } from "@/lib/audit/recordAudit";
 import { getSession, getSessionTranscript } from "@/lib/data/salesCoach";
 import { assetUrlToStoragePath, signAssetUrl } from "@/lib/storage/assets";
-import { audioBaseIso } from "@/lib/coach/v5/segmentTiming";
+import { transcriptFileText } from "@/lib/coach/remote/companyExport";
 import { activeTrims, type TrimRow } from "@/lib/coach/remote/trim";
 import { clipFilename, ffmpegArgs, overlapsTrim, parseClipRange } from "@/lib/coach/remote/clipDownload";
 import { cutClip } from "@/lib/audio/cutClip";
@@ -31,11 +31,6 @@ export const maxDuration = 60;
  * same promise, narrowed to the part being handed out (clipDownload.ts).
  */
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-
-const mmss = (ms: number) => {
-  const s = Math.max(0, Math.round(ms / 1000));
-  return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
-};
 
 export async function GET(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   const limited = rateLimit(req, { id: "remote-download", windowMs: 60_000, max: 30 });
@@ -64,16 +59,8 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ id: 
     // The current version, trims already removed (the view), read as the caller.
     const lines = await getSessionTranscript(id, db);
     if (lines.length === 0) return NextResponse.json({ error: "This call has no transcript yet." }, { status: 404 });
-    const base = Date.parse(audioBaseIso(session.startedAt, session.audioStartedAt) ?? session.startedAt);
-    const who = (s: string) => (s === "agent" ? "Rep" : s === "customer" ? "Customer" : "Unclear");
-    const text = lines
-      .map((l) => {
-        const at = l.spokenAt && Number.isFinite(base) ? `[${mmss(Date.parse(l.spokenAt) - base)}] ` : "";
-        return `${at}${who(l.speaker)}: ${l.text}`;
-      })
-      .join("\n");
     await recordAudit(createAdminClient(), { companyId: mgr.companyId, actorId: mgr.userId, action: "session.download", objectType: "coaching_session", objectId: id, meta: { kind } });
-    return new NextResponse(`${session.clientLabel ?? "Call"} — ${day}\n\n${text}\n`, {
+    return new NextResponse(transcriptFileText({ clientLabel: session.clientLabel, startedAt: session.startedAt, audioStartedAt: session.audioStartedAt, lines }), {
       headers: {
         "Content-Type": "text/plain; charset=utf-8",
         "Content-Disposition": `attachment; filename="${name}-${day}-transcript.txt"`,

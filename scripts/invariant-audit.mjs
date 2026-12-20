@@ -70,6 +70,7 @@ const CSV_EXPORT_ALLOWLIST = new Map([
   ["src/app/dashboard/finance/cards/page.tsx", "CSV file INPUT (card statement import), not an export."],
   // A screen that only DOWNLOADS a file the server built writes no cells itself (review 2026-12-15).
   ["src/app/dashboard/remote-sales/search/page.tsx", "Downloads the CSV the search export route builds (callSearchCsv → toCsv → csvSafe); the page writes no cells, it only names the fallback file."],
+  ["src/components/remote-sales/CompanyExport.tsx", "Zips the company export (C-SEC-26): calls.csv and recordings.csv are built by callsCsv and recordingsCsv in src/lib/coach/remote/companyExport.ts, both through toCsv → csvSafe; the panel writes no cells, it only names the files."],
   ["src/app/dashboard/schedule/import/page.tsx", "CSV file INPUT (re-import an exported schedule: reads a .csv into the grid), not an export. The schedule CSV EXPORT is produced by gridToCsv→toCsv→csvSafe elsewhere."],
 ]);
 
@@ -2415,6 +2416,7 @@ const SERVICE_ROLE_TENANT_ALLOWLIST = new Map([
   ["src/app/api/coach/sales-session/recording-purge-cron/route.ts::library_items::session_id", "the retention cron is cross-company by design (CRON_SECRET, no caller); it reads library items only by the session ids of its own purge candidates, to EXEMPT them (F33.2) — nothing is returned to anyone."],
   ["src/app/api/coach/sales-session/recording-purge-cron/route.ts::library_item_removals::item_id", "same cron: removals only by the item ids just read, to tell an active library item from a removed one."],
   ["src/app/api/coach/remote/erasure/export/route.ts::coaching_transcript_segments_current::session_id", "the session ids are only ones rss_erasure_matches returned for the admin's company (p_company: ctx.companyId) — any other id refuses the request before this read; the view has no company column."],
+  ["src/app/api/coach/remote/export/calls/route.ts::coaching_transcript_segments_current::session_id", "the company export (C-SEC-26): the session ids come from the coaching_sessions read just above it, pinned to the admin's company (.eq(\"company_id\", companyId)); the view has no company column."],
   ["src/app/api/coach/remote/settings/vocabulary/reapply/route.ts::coaching_transcript_segments_current::session_id", "the session ids come from the coaching_sessions read just above it, pinned to the admin's company (.eq(\"company_id\", ctx.companyId)); the view has no company column."],
   // ── the caller's OWN row, not a tenant read ────────────────────────────────────────────────────────
   ...[
