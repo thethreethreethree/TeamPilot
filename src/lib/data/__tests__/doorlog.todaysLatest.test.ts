@@ -27,3 +27,17 @@ describe("getTodaysMetrics — the latest-knock read", () => {
     await expect(getTodaysMetrics("rep1", "day", db({ data: null, error: null }))).resolves.toBeTruthy();
   });
 });
+
+describe("getTodaysMetrics — a wrong phone clock", () => {
+  it("ignores a knock dated after any real today", async () => {
+    const lte: Array<[string, string]> = [];
+    const q: Record<string, unknown> = {};
+    for (const m of ["select", "eq", "neq", "gte", "in", "is", "not", "order", "limit", "range"]) q[m] = () => q;
+    q.lte = (k: string, v: string) => { lte.push([k, v]); return q; };
+    q.maybeSingle = async () => ({ data: null, error: null });
+    q.then = (res: (v: unknown) => unknown) => res({ data: [], error: null, count: 0 });
+    await getTodaysMetrics("rep1", "day", { from: () => q } as never);
+    const cap = new Date(Date.now() + 14 * 3_600_000).toISOString().slice(0, 10);
+    expect(lte).toContainEqual(["local_date", cap]);
+  });
+});

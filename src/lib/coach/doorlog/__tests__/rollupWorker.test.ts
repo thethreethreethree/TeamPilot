@@ -25,6 +25,10 @@ function chainFor(table: string) {
     return chain;
   };
   chain.eq = () => chain;
+  chain.lte = (col: string, val: string) => {
+    if (table === "door_knocks" && col === "local_date") (chain as { __cap?: string }).__cap = val;
+    return chain;
+  };
   chain.order = () => chain;
   chain.limit = () => chain;
   chain.gte = (col: string, val: string) => {
@@ -32,7 +36,11 @@ function chainFor(table: string) {
     return chain;
   };
   chain.maybeSingle = async () => {
-    if (table === "door_knocks") return { data: maxLocalDate ? { local_date: maxLocalDate } : null };
+    if (table === "door_knocks") {
+      const cap = (chain as { __cap?: string }).__cap;
+      const hit = maxLocalDate && (!cap || maxLocalDate <= cap);
+      return { data: hit ? { local_date: maxLocalDate } : null };
+    }
     return { data: null }; // rep_pattern_summaries: no previous summary
   };
   // Awaiting the chain resolves the pitch list or the head:true count.
@@ -65,6 +73,14 @@ describe("rollupRep — F5 local_date windowing", () => {
     expect(gteCalls.some((c) => c.col === "door_knocks.local_date")).toBe(true);
     // ...and NONE is on recorded_at (the UTC-drift bug).
     expect(gteCalls.some((c) => c.col === "recorded_at")).toBe(false);
+  });
+
+  it("a knock dated after any real today never anchors the periods", async () => {
+    maxLocalDate = "2099-01-01";
+    gteCalls.length = 0;
+    await rollupRep({ companyId: "co1", repId: "rep1", todayIso: "2026-08-19" });
+    const dayStarts = gteCalls.filter((c) => c.col === "door_knocks.local_date").map((c) => c.val);
+    expect(dayStarts.every((d) => !d.startsWith("2099"))).toBe(true);
   });
 
   it("anchors 'today' to the rep's MAX(local_date), not the cron's UTC today", async () => {

@@ -7,6 +7,7 @@ import type { KnockOutcome } from "@/lib/coach/doorlog/outcomes";
 import type { PatternRollupResult } from "@/lib/coach/doorlog/analysisSchema";
 import { periodStartLocal, averageScores, type MetricsPeriod } from "@/lib/coach/doorlog/period";
 import { PITCH_LEASE_MS } from "@/lib/coach/doorlog/retryBackoff";
+import { latestPossibleDay } from "@/lib/datetime/isoDay";
 
 /**
  * Door Log / Report Card data layer (Macro Mode). Per AMD-006 L1 — every CRUD function lives here so
@@ -159,7 +160,7 @@ export async function createPitch(args: {
   /** The caller's RLS client. Omit for the cookie session (web). A Bearer caller
    *  MUST pass `callerScopedDb(req)` or this runs anonymous — see the note above. */
   db?: SupabaseClient;
-}): Promise<{ id: string } | null> {
+}): Promise<{ id: string; stored?: StoredPitch } | null> {
   const sb = args.db ?? (await createClient());
   const { data: auth } = await sb.auth.getUser();
   if (!auth?.user) return null;
@@ -180,15 +181,30 @@ export async function createPitch(args: {
   // The unique index on knock_id makes this idempotent (F1): a retry that hits the existing pitch is a
   // SUCCESS — return the existing id, never lose the pitch.
   if (error) {
+    // The STORED row, not this request's values (review 2026-12-20): a retry handed the worker a fresh row with
+    // attempts 0 and this request's audio, so the lease reset the attempt count and could transcribe other audio.
     const { data: existing } = await sb
       .from("pitches")
-      .select("id")
+      .select("id, audio_path, status, attempts, created_at")
       .eq("knock_id", args.knockId)
       .maybeSingle();
-    if (existing) return { id: existing.id as string };
+    if (existing) {
+      return {
+        id: existing.id as string,
+        stored: {
+          audio_path: (existing.audio_path as string | null) ?? null,
+          status: existing.status as string,
+          attempts: (existing.attempts as number | null) ?? 0,
+          created_at: (existing.created_at as string | null) ?? undefined,
+        },
+      };
+    }
   }
   return null;
 }
+
+/** A pitch row as already stored, returned when a retry hits the existing pitch. */
+export type StoredPitch = { audio_path: string | null; status: string; attempts: number; created_at?: string };
 
 /** The rep's KPI strip for a local day (RLS-scoped; a manager may pass a rep's id via the view's RLS). */
 export async function getKpiForDay(localDate: string, repId: string, db?: SupabaseClient) {
@@ -289,6 +305,8 @@ export async function getTodaysMetrics(
     .from("door_knocks")
     .select("local_date")
     .eq("rep_id", repId)
+    // A device-sent day after any real today (a wrong phone clock) never becomes the rep's today.
+    .lte("local_date", latestPossibleDay())
     .order("local_date", { ascending: false })
     .limit(1)
     .maybeSingle();
@@ -432,6 +450,8 @@ export async function claimPitchForProcessing(
     .from("pitches")
     .update({ run_after: new Date(Date.now() + leaseMs).toISOString(), attempts: nextAttempts })
     .eq("id", pitchId)
+    // Only on the count this caller read: a stale snapshot can never reset the attempt count (review 2026-12-20).
+    .eq("attempts", currentAttempts)
     .lte("run_after", new Date().toISOString())
     .in("status", ["uploading", "recorded", "transcribing", "analyzing"])
     .select("attempts");

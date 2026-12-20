@@ -1,7 +1,7 @@
 import { describe, it, expect } from "vitest";
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join, relative } from "node:path";
-import { IsoDaySchema, isRealDay } from "../isoDay";
+import { DeviceDaySchema, IsoDaySchema, isRealDay, latestPossibleDay } from "../isoDay";
 
 describe("IsoDaySchema / isRealDay", () => {
   it("accepts a real day, leap days included", () => {
@@ -48,5 +48,21 @@ describe("no route checks a day by its pattern alone", () => {
       .filter((f) => readFileSync(f, "utf8").includes(bare))
       .map((f) => relative(process.cwd(), f));
     expect(offenders).toEqual([]);
+  });
+});
+
+describe("a device-sent today", () => {
+  it("the latest possible day is the UTC clock plus fourteen hours", () => {
+    expect(latestPossibleDay(new Date("2026-12-20T09:59:00Z"))).toBe("2026-12-20");
+    expect(latestPossibleDay(new Date("2026-12-20T10:00:00Z"))).toBe("2026-12-21");
+  });
+  it("accepts today and the past, refuses a day after any real today", () => {
+    const cap = latestPossibleDay();
+    expect(DeviceDaySchema.safeParse(cap).success).toBe(true);
+    expect(DeviceDaySchema.safeParse("2026-01-01").success).toBe(true);
+    const after = new Date(Date.parse(`${cap}T00:00:00Z`) + 86_400_000).toISOString().slice(0, 10);
+    const r = DeviceDaySchema.safeParse(after);
+    expect(r.success).toBe(false);
+    expect(r.error?.issues[0]?.message).toMatch(/in the future/);
   });
 });

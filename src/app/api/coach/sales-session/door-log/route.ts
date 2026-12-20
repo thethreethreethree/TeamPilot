@@ -10,8 +10,7 @@ import { createSignedUploadTarget } from "@/lib/storage/assets";
 import { createKnock, createPitch, getKpiForDay, getAllTimeKpi, undoKnock } from "@/lib/data/doorlog";
 import { processPitch } from "@/lib/coach/doorlog/worker";
 import { pitchRecordingPath } from "@/lib/coach/doorlog/pitchAudioChunks";
-import { IsoDaySchema } from "@/lib/datetime/isoDay";
-import { isRealDay } from "@/lib/datetime/isoDay";
+import { DeviceDaySchema, isRealDay } from "@/lib/datetime/isoDay";
 
 /**
  * POST /api/coach/sales-session/door-log — the Door Log's write endpoint (Macro Mode).
@@ -30,7 +29,7 @@ import { isRealDay } from "@/lib/datetime/isoDay";
 const KnockBody = z.object({
   kind: z.literal("knock"),
   outcome: z.enum(["no_answer", "sold", "go_back", "non_decision_maker", "not_interested"]),
-  localDate: IsoDaySchema,
+  localDate: DeviceDaySchema,
   clientKnockId: z.string().max(100).optional(),
 });
 // mimeType: the recorded blob's actual type, so the stored file gets the RIGHT extension. iOS now records mp4 (not
@@ -48,7 +47,7 @@ export function extForMime(mime?: string): string {
 const PitchBody = z.object({
   kind: z.literal("pitch"),
   outcome: z.enum(["sold", "go_back", "non_decision_maker", "not_interested"]),
-  localDate: IsoDaySchema,
+  localDate: DeviceDaySchema,
   clientKnockId: z.string().max(100).optional(),
   name: z.string().min(1).max(200),
   durationMs: z.number().int().nonnegative().max(3_600_000).nullable().optional(),
@@ -191,19 +190,25 @@ export async function POST(req: NextRequest) {
   if (!pitch) return NextResponse.json({ error: "Could not create the pitch." }, { status: 500 });
 
   const repId = auth.user.id;
+  const stored = pitch.stored;
+  // A retry hit the existing pitch: the worker gets the STORED row (its audio, status and attempt count), and a
+  // pitch already finished or failed is not kicked again.
+  const processable = !stored || ["uploading", "recorded", "transcribing", "analyzing"].includes(stored.status);
   // Fire-and-forget: the rep is already back on IDLE; the cron is the durable backstop if this is dropped.
-  after(() =>
-    processPitch({
-      id: pitch.id,
-      company_id: companyId,
-      rep_id: repId,
-      audio_path: pitchAudioPath,
-      status: "uploading",
-      attempts: 0,
-      // Just created. Lets an AI outage defer this first attempt instead of spending it (worker.ts).
-      created_at: new Date().toISOString(),
-    })
-  );
+  if (processable) {
+    after(() =>
+      processPitch({
+        id: pitch.id,
+        company_id: companyId,
+        rep_id: repId,
+        audio_path: stored ? stored.audio_path : pitchAudioPath,
+        status: (stored ? stored.status : "uploading") as Parameters<typeof processPitch>[0]["status"],
+        attempts: stored ? stored.attempts : 0,
+        // Just created. Lets an AI outage defer this first attempt instead of spending it (worker.ts).
+        created_at: stored ? stored.created_at : new Date().toISOString(),
+      })
+    );
+  }
 
   return NextResponse.json({ ok: true, knockId: knock.id, pitchId: pitch.id });
 }

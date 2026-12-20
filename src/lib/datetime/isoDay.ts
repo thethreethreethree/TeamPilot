@@ -15,3 +15,18 @@ export const IsoDaySchema = z
 
 /** The same check for a value read by hand (a query parameter). */
 export const isRealDay = (s: unknown): s is string => typeof s === "string" && isRealDate(s);
+
+/**
+ * The latest calendar day any place on Earth is in right now: the UTC clock plus fourteen hours (UTC+14 is the
+ * furthest-ahead zone). A device-sent day after this cannot be a real "today", so it is refused on write and ignored
+ * on read (review 2026-12-20: one wrong-clock knock dated next year became the rep's "today" for a year).
+ */
+export function latestPossibleDay(now: Date = new Date()): string {
+  return new Date(now.getTime() + 14 * 3_600_000).toISOString().slice(0, 10);
+}
+
+/** A device-sent "today": a real day that is not after {@link latestPossibleDay}. */
+export const DeviceDaySchema = IsoDaySchema.refine(
+  (d) => d <= latestPossibleDay(),
+  "That date is in the future. Check the date on your phone.",
+);

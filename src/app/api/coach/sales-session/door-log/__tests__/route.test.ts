@@ -66,6 +66,30 @@ describe("POST /door-log — F1 offline-idempotency", () => {
     expect(processPitch).toHaveBeenCalledTimes(1);
   });
 
+  it("a retry that hits the stored pitch hands the worker the STORED row, not a fresh one", async () => {
+    (createKnock as unknown as ReturnType<typeof vi.fn>).mockResolvedValue({ id: "k1", deduped: true });
+    (createPitch as unknown as ReturnType<typeof vi.fn>).mockResolvedValue({
+      id: "p1",
+      stored: { audio_path: "co1/first.webm", status: "transcribing", attempts: 2, created_at: "2026-12-19T10:00:00Z" },
+    });
+    const res = await POST(req(PITCH));
+    expect(res.status).toBe(200);
+    expect(processPitch).toHaveBeenCalledWith(
+      expect.objectContaining({ id: "p1", audio_path: "co1/first.webm", status: "transcribing", attempts: 2, created_at: "2026-12-19T10:00:00Z" })
+    );
+  });
+
+  it("a retry that hits a pitch already finished does not kick the worker again", async () => {
+    (createKnock as unknown as ReturnType<typeof vi.fn>).mockResolvedValue({ id: "k1", deduped: true });
+    (createPitch as unknown as ReturnType<typeof vi.fn>).mockResolvedValue({
+      id: "p1",
+      stored: { audio_path: "co1/first.webm", status: "complete", attempts: 1 },
+    });
+    const res = await POST(req(PITCH));
+    expect(res.status).toBe(200);
+    expect(processPitch).not.toHaveBeenCalled();
+  });
+
   it("a fresh knock creates the pitch normally", async () => {
     (createKnock as unknown as ReturnType<typeof vi.fn>).mockResolvedValue({ id: "k1" });
     const res = await POST(req(PITCH));

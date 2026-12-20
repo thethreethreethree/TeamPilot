@@ -3,6 +3,7 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { fetchAllPagedIn } from "@/lib/supabase/paginate";
 import { generateRepPatternRollup, ROLLUP_PROMPT_VERSION, type PitchSignal } from "./rollup";
 import { upsertRepPatternSummary } from "@/lib/data/doorlog";
+import { latestPossibleDay } from "@/lib/datetime/isoDay";
 
 /**
  * Rollup worker (Macro Mode — the Report Card's macro layer). After a rep's pitches are analyzed, refresh
@@ -136,6 +137,8 @@ export async function rollupRep(args: { companyId: string; repId: string; todayI
     .from("door_knocks")
     .select("local_date")
     .eq("rep_id", args.repId)
+    // A device-sent day after any real today (a wrong phone clock) never anchors the rep's periods.
+    .lte("local_date", latestPossibleDay())
     .order("local_date", { ascending: false })
     .limit(1)
     .maybeSingle();
