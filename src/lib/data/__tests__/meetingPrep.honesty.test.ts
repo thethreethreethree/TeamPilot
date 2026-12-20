@@ -10,7 +10,8 @@ const state = vi.hoisted(() => ({ result: { data: null as unknown, error: null a
 // A chainable query builder whose terminal call (.select(...) after update, or .maybeSingle()) resolves to state.result.
 function makeClient() {
   const chain: Record<string, unknown> = {};
-  for (const m of ["from", "update", "insert", "order"]) chain[m] = () => chain;
+  for (const m of ["from", "update", "insert"]) chain[m] = () => chain;
+  chain.order = () => ({ ...chain, then: (r: (v: unknown) => void) => r(state.result) }); // a list read ends in .order()
   for (const m of ["eq", "is"]) chain[m] = (c: string, v: unknown) => (state.filters.push(`${m}:${c}=${String(v)}`), chain);
   chain.select = () => ({ ...chain, then: (r: (v: unknown) => void) => r(state.result) }); // update().select() awaits here
   chain.maybeSingle = async () => state.result;
@@ -20,7 +21,7 @@ function makeClient() {
 vi.mock("@/lib/supabase/server", () => ({ createClient: async () => makeClient() }));
 vi.mock("@/lib/supabase/admin", () => ({ createAdminClient: () => makeClient() }));
 
-import { markMeetingPrepStarted, getMeetingPrep } from "../meetingPrep";
+import { markMeetingPrepStarted, getMeetingPrep, getPrepDocContext } from "../meetingPrep";
 
 beforeEach(() => {
   state.result = { data: null, error: null };
@@ -55,5 +56,17 @@ describe("getMeetingPrep — error is not a false 404 (audit: error-as-no-data)"
   it("returns null for a real no-row (genuine not-found / not-owner)", async () => {
     state.result = { data: null, error: null };
     expect(await getMeetingPrep("missing")).toBeNull();
+  });
+});
+
+describe("getPrepDocContext — strict for the cached review (review 2026-12-21)", () => {
+  it("strict: a failed read throws, never an empty context stored for good", async () => {
+    state.result = { data: null, error: { message: "timeout" } };
+    await expect(getPrepDocContext("p1", 4000, { strict: true })).rejects.toThrow(/getPrepDocContext failed/);
+  });
+  it("not strict (the live cues): a failed read degrades to empty", async () => {
+    state.result = { data: null, error: { message: "timeout" } };
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    expect(await getPrepDocContext("p1")).toBe("");
   });
 });

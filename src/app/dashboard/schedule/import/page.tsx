@@ -211,7 +211,8 @@ export default function ScheduleImportPage() {
       });
       if (res.status === 201) setDone(await res.json());
       else if (res.status === 403) setError("Only a manager can import a schedule.");
-      else setError("Couldn't import. Nothing was changed.");
+      // The server's reason (two staff with one name, an update not applied), as the VA import already does.
+      else setError((await res.json().catch(() => null))?.error ?? "Couldn't import. Nothing was changed.");
     } catch { setError("Couldn't reach the server."); }
     finally { setBusy(null); committingRef.current = false; }
   };

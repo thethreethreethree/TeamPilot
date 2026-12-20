@@ -242,7 +242,7 @@ export async function setMeetingPrepTopicsCovered(args: { prepId: string; topics
  * document's note + extracted/OCR'd text, capped so it can't bloat the per-cue prompt. Returns "" when the prep
  * has no documents.
  */
-export async function getPrepDocContext(prepId: string, maxChars = 4000): Promise<string> {
+export async function getPrepDocContext(prepId: string, maxChars = 4000, opts: { strict?: boolean } = {}): Promise<string> {
   const admin = createAdminClient();
   const { data, error } = await admin
     .from("meeting_prep_documents")
@@ -250,6 +250,9 @@ export async function getPrepDocContext(prepId: string, maxChars = 4000): Promis
     .eq("prep_id", prepId)
     .order("created_at", { ascending: true });
   if (error) {
+    // Strict (the cached meeting review): a failed read must not store a review without the documents for good
+    // (review 2026-12-21). The live cue path degrades instead.
+    if (opts.strict) throw new Error(`getPrepDocContext failed: ${error.message}`);
     console.error(`[getPrepDocContext] read failed prep=${prepId}: ${error.message}`); // degrade, but not silently
     return "";
   }

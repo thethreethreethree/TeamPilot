@@ -29,12 +29,21 @@ export interface ImportPlan {
   newStaff: string[];
   shifts: PlannedShift[];
   assignments: { shiftKey: string; staffName: string }[];
+  /** Names the import assigns shifts to that match MORE than one roster row (case and edge spaces ignored). The
+   *  database matches by name and the later row silently won, so every shift went to one of the two people
+   *  (review 2026-12-21). The commit refuses while any are listed. Optional: absent reads as none. */
+  ambiguousStaff?: string[];
 }
 
 const shiftKey = (date: string, start: string, end: string) => `${date}|${start}|${end}`;
 
 export function planImport(preview: ImportPreview, existingStaffNames: string[]): ImportPlan {
   const existing = new Set(existingStaffNames.map((n) => n.trim().toLowerCase()));
+  const rosterCount = new Map<string, number>();
+  for (const n of existingStaffNames) {
+    const k = n.trim().toLowerCase();
+    rosterCount.set(k, (rosterCount.get(k) ?? 0) + 1);
+  }
   const newStaff: string[] = [];
   const seenNew = new Set<string>();
   for (const name of preview.staff) {
@@ -53,7 +62,13 @@ export function planImport(preview: ImportPreview, existingStaffNames: string[])
     assignments.push({ shiftKey: key, staffName: e.employeeName });
   }
 
-  return { newStaff, shifts: [...shiftByKey.values()], assignments };
+  const ambiguous = new Map<string, string>();
+  for (const a of assignments) {
+    const k = a.staffName.trim().toLowerCase();
+    if ((rosterCount.get(k) ?? 0) > 1 && !ambiguous.has(k)) ambiguous.set(k, a.staffName.trim());
+  }
+
+  return { newStaff, shifts: [...shiftByKey.values()], assignments, ambiguousStaff: [...ambiguous.values()] };
 }
 
 /**

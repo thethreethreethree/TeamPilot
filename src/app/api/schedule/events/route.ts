@@ -191,7 +191,8 @@ export async function GET(req: NextRequest) {
     return NextResponse.json({ error: "Couldn't load the schedule." }, { status: 500 });
   }
 
-  const events = rows.map(rowToEvent);
-  const state = deriveState(events);
-  return NextResponse.json({ events, state });
+  // Only the derived schedule (review 2026-12-21): the raw log went to the browser on every grid load and grows with
+  // every edit and re-import, and no page reads it.
+  const state = deriveState(rows.map(rowToEvent));
+  return NextResponse.json({ state });
 }

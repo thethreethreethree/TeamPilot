@@ -12,15 +12,20 @@ const state = vi.hoisted(() => ({
   storagePath: "co/s1/recording.webm" as string | null,
   cacheErr: null as { message: string } | null,
   prepThrows: false,
+  prep: null as null | { id: string; goal: string; topics: unknown[] },
+  docThrows: false,
   cachedAt: new Date().toISOString() as string,
   inserts: [] as Array<Record<string, unknown>>,
 }));
 vi.mock("@/lib/data/meetingPrep", () => ({
   getMeetingPrepBySession: vi.fn(async () => {
     if (state.prepThrows) throw new Error("meeting prep read failed: timeout");
-    return null;
+    return state.prep;
   }),
-  getPrepDocContext: vi.fn(async () => ""),
+  getPrepDocContext: vi.fn(async (_id: string, _max?: number, opts?: { strict?: boolean }) => {
+    if (state.docThrows && opts?.strict) throw new Error("getPrepDocContext failed: timeout");
+    return "";
+  }),
 }));
 
 vi.mock("@/lib/api/rateLimit", () => ({ rateLimit: () => null }));
@@ -70,6 +75,8 @@ beforeEach(() => {
   state.storagePath = "co/s1/recording.webm";
   state.cacheErr = null;
   state.prepThrows = false;
+  state.prep = null;
+  state.docThrows = false;
   state.cachedAt = new Date().toISOString();
   state.inserts = [];
   setAuth(OWNER);
@@ -179,6 +186,13 @@ describe("POST meeting-session dissect", () => {
 
   it("503 when the prep read FAILS — before any paid work, so no agenda-less review is cached", async () => {
     state.prepThrows = true;
+    expect((await POST(req(), ctx)).status).toBe(503);
+    expect(transcribeWithDiarization).not.toHaveBeenCalled();
+    expect(generateAndStoreMeetingDissect).not.toHaveBeenCalled();
+  });
+  it("503 when the prep DOCUMENTS read fails, before any paid work (review 2026-12-21)", async () => {
+    state.prep = { id: "p1", goal: "Decide the launch date", topics: [] };
+    state.docThrows = true;
     expect((await POST(req(), ctx)).status).toBe(503);
     expect(transcribeWithDiarization).not.toHaveBeenCalled();
     expect(generateAndStoreMeetingDissect).not.toHaveBeenCalled();

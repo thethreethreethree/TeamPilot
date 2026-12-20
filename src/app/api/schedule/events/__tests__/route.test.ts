@@ -71,5 +71,17 @@ describe("GET /api/schedule/events — manager-only, honest 403 (Finding F4)", (
   it("401 when unauthenticated", async () => {
     asMock(getCurrentAuthContext).mockResolvedValue(null);
     expect((await GET({} as unknown as Parameters<typeof GET>[0])).status).toBe(401);
+  });  it("a manager gets the derived schedule only, never the raw event log (review 2026-12-21)", async () => {
+    asMock(getCurrentAuthContext).mockResolvedValue(manager);
+    const row = { id: "e1", company_id: "c1", type: "SHIFT_DEFINED", actor_id: null, payload: { shiftId: "S1", date: "2099-01-05", start: "09:00", end: "17:00", requiredHeadcount: 1 }, occurred_at: "2026-12-21T00:00:00Z", seq: 1 };
+    const chain: Record<string, unknown> = {};
+    for (const m of ["select", "eq", "order"]) chain[m] = () => chain;
+    chain.range = async (from: number) => ({ data: from === 0 ? [row] : [], error: null });
+    asMock(createClient).mockResolvedValue({ from: () => chain });
+    const res = await GET({} as unknown as Parameters<typeof GET>[0]);
+    expect(res.status).toBe(200);
+    const j = await res.json();
+    expect(j.events).toBeUndefined();
+    expect(Object.keys(j.state.shifts)).toEqual(["S1"]);
   });
 });

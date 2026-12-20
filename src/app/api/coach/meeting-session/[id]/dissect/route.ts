@@ -117,7 +117,7 @@ export async function POST(req: NextRequest, context: { params: Promise<{ id: st
   try {
     const prep = await getMeetingPrepBySession(id, { strict: true });
     if (prep) {
-      const docContext = await getPrepDocContext(prep.id);
+      const docContext = await getPrepDocContext(prep.id, undefined, { strict: true });
       agenda = { goal: prep.goal, topics: prep.topics, docContext };
     }
   } catch (e) {

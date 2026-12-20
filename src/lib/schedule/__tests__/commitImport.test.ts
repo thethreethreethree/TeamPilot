@@ -37,6 +37,15 @@ function sb(events: unknown[], rpc: RpcFn, throwOnRead = false) {
 }
 
 describe("commitImport — replace-the-week + fail-loud", () => {
+  it("refuses an import that names a person two roster rows share, before reading or writing anything (review 2026-12-21)", async () => {
+    let called = false;
+    const client = sb([], async () => { called = true; return { data: {}, error: null }; }, true);
+    const out = await commitImport(client, "c1", { ...PLAN, ambiguousStaff: ["Maria Garcia"] });
+    expect(out).toMatchObject({ ok: false, code: "AMBIGUOUS_STAFF" });
+    expect(out.ok === false && "message" in out ? out.message : "").toContain('"Maria Garcia"');
+    expect(called).toBe(false);
+  });
+
   it("supersedes an existing shift in the imported span and passes its id to the RPC", async () => {
     let seen: Record<string, unknown> | null = null;
     const client = sb(

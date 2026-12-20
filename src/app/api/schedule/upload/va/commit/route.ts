@@ -68,6 +68,7 @@ export async function POST(req: NextRequest) {
   // Replace-the-week + atomic (shared helper — same semantic as the CSV route, no drift).
   const outcome = await commitImport(sb, ctx.companyId, plan);
   if (!outcome.ok) {
+    if (outcome.code === "AMBIGUOUS_STAFF") return NextResponse.json({ error: outcome.message }, { status: 422 });
     if (outcome.code === "MIGRATION_REQUIRED") {
       return NextResponse.json(
         { error: "Replace-the-week re-import needs a database update that isn't applied yet. Nothing was changed." },

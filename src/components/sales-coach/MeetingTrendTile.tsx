@@ -33,7 +33,9 @@ const DIR: Record<Trend["direction"], { label: string; cls: string; dot: string 
 
 export function MeetingTrendTile() {
   const [trend, setTrend] = useState<Trend | null>(null);
-  const [status, setStatus] = useState<"loading" | "ready" | "hidden">("loading");
+  // "failed": the trend couldn't load, said so; before, any failure hid the tile and read as "nothing to show"
+  // (review 2026-12-21). "hidden" stays for a caller the route refuses (401/403), who has no trend to see.
+  const [status, setStatus] = useState<"loading" | "ready" | "hidden" | "failed">("loading");
 
   useEffect(() => {
     let cancelled = false;
@@ -41,7 +43,7 @@ export function MeetingTrendTile() {
       try {
         const res = await fetch("/api/coach/meeting-session/trend");
         if (!res.ok) {
-          if (!cancelled) setStatus("hidden");
+          if (!cancelled) setStatus(res.status === 401 || res.status === 403 ? "hidden" : "failed");
           return;
         }
         const data = (await res.json()) as { trend: Trend };
@@ -50,7 +52,7 @@ export function MeetingTrendTile() {
           setStatus("ready");
         }
       } catch {
-        if (!cancelled) setStatus("hidden");
+        if (!cancelled) setStatus("failed");
       }
     })();
     return () => {
@@ -59,6 +61,13 @@ export function MeetingTrendTile() {
   }, []);
 
   if (status === "hidden") return null;
+  if (status === "failed") {
+    return (
+      <p role="status" className="rounded-xl border border-default bg-surface p-4 text-xs text-muted">
+        Couldn&apos;t load your meeting trend right now. It will show next time you open this page.
+      </p>
+    );
+  }
   if (status === "loading") {
     return <div className="rounded-xl border border-default bg-surface p-4 text-xs text-muted">Loading meeting trend…</div>;
   }

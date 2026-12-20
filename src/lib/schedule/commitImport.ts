@@ -8,7 +8,8 @@ type SbClient = Awaited<ReturnType<typeof createClient>>;
 
 export type CommitImportResult =
   | { ok: true; staffCreated: number; shiftsCreated: number; assignmentsCreated: number; shiftsSuperseded: number }
-  | { ok: false; code: "READ_FAILED" | "MIGRATION_REQUIRED" | "FAILED" };
+  | { ok: false; code: "READ_FAILED" | "MIGRATION_REQUIRED" | "FAILED" }
+  | { ok: false; code: "AMBIGUOUS_STAFF"; message: string };
 
 const num = (o: unknown, k: string): number => {
   const v = (o as Record<string, unknown> | null)?.[k];
@@ -49,6 +50,16 @@ export async function commitImport(
   companyId: string,
   plan: ImportPlan,
 ): Promise<CommitImportResult> {
+  // Two roster rows share a name the import uses: refuse before anything is written (review 2026-12-21).
+  const ambiguous = plan.ambiguousStaff ?? [];
+  if (ambiguous.length > 0) {
+    return {
+      ok: false,
+      code: "AMBIGUOUS_STAFF",
+      message: `More than one person on the roster is called ${ambiguous.map((n) => `"${n}"`).join(", ")}, so the import can't tell whose shifts these are. Rename one of them on the roster, then import again. Nothing was changed.`,
+    };
+  }
+
   // Current shifts (to bound the replace-the-week span) — derived from the log, the single source of truth.
   let existingShifts: { id: string; date: string }[];
   try {

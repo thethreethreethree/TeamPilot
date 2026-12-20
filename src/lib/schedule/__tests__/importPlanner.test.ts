@@ -37,6 +37,13 @@ describe("planImport", () => {
     expect(plan.assignments).toHaveLength(3);
   });
 
+  it("lists a name with shifts that matches two roster rows, and only that one (review 2026-12-21)", () => {
+    expect(planImport(preview, ["Alice ", "alice", "Abril"]).ambiguousStaff).toEqual(["ALICE"]);
+    expect(planImport(preview, ["alice", "abril"]).ambiguousStaff).toEqual([]);
+    // Two of a name nobody is given a shift is fine.
+    expect(planImport({ ...preview, entries: preview.entries.filter((x) => x.employeeName === "ABRIL") }, ["alice", "Alice"]).ambiguousStaff).toEqual([]);
+  });
+
   it("newStaff excludes people already in the roster (case-insensitive)", () => {
     const plan = planImport(preview, ["alice"]);
     expect(plan.newStaff).toEqual(["ABRIL"]); // ALICE already exists

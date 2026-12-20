@@ -70,6 +70,15 @@ describe("POST /api/schedule/upload/commit (atomic)", () => {
     expect(rpcArgs?.p_new_staff).toEqual(["ABRIL"]); // ALICE existed
   });
 
+  it("two roster rows named Alice: 422 saying so, nothing written (review 2026-12-21)", async () => {
+    asMock(getCurrentAuthContext).mockResolvedValue({ userId: "u1", companyId: "c1", role: "admin", isAdmin: true });
+    asMock(createClient).mockResolvedValue(fakeSb([{ name: "Alice" }, { name: "alice " }]));
+    const res = await POST(req({ csv: CSV, headerDates: DATES, codeMap: MAP }));
+    expect(res.status).toBe(422);
+    expect((await res.json()).error).toMatch(/More than one person on the roster is called "ALICE"/);
+    expect(rpcArgs).toBeNull();
+  });
+
   it("REFUSES to commit when a code is unmapped (400, RPC never called)", async () => {
     asMock(getCurrentAuthContext).mockResolvedValue({ userId: "u1", companyId: "c1", role: "admin", isAdmin: true });
     asMock(createClient).mockResolvedValue(fakeSb([]));
