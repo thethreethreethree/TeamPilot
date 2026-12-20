@@ -93,7 +93,28 @@ export const ROLE_WORD: Record<ContactRole, string> = { decision_maker: "decisio
 export function canUseFlow(flow: { company_id: string; owner_id: string; is_company: boolean; retired_at: string | null } | null, a: { company_id: string; owner_id: string }): boolean {
   return !!flow && flow.company_id === a.company_id && flow.retired_at === null && (flow.is_company || flow.owner_id === a.owner_id);
 }
-export type StageEvent = { companyId: string; prospectId: string; status: string; label: string | null };
+export type StageEvent = { companyId: string; prospectId: string; status: string; label: string | null; fireKey?: string };
+
+/**
+ * Once-only claim for an event trigger (agent_fires, 0383): true when this run took the key, false when another run of the
+ * same change already did (23505). Any other failure throws, and runAgent records it rather than acting unclaimed.
+ */
+function fireClaim(admin: SupabaseClient, agentId: string, companyId: string, fireKey: string) {
+  return async () => {
+    const { error } = await admin.from("agent_fires").insert({ agent_id: agentId, fire_key: fireKey, company_id: companyId });
+    if (!error) return true;
+    if (error.code !== "23505") throw new Error(`claim failed: ${error.message}`);
+    return false;
+  };
+}
+
+/**
+ * The fire key of a stage or field change (review 2026-12-20): the change from one recorded state to the next. Two saves
+ * of the same change racing (a double click, two tabs, a retry) both read the same state before, so they share the key
+ * and only one runs the agents; reaching the same stage again later starts from a different state, so it fires again.
+ */
+export const changeFireKey = (prospectId: string, what: string, from: string | number | null, to: string) =>
+  `change:${prospectId}:${what}:${from ?? "none"}:${to}`.slice(0, 200);
 
 /** Whether a stage change fires the trigger: every part the trigger names must match (stage names ignore case). Pure. */
 export function triggerMatches(t: Trigger, e: { status: string; label: string | null }, refs?: { trigger: string | null; event: string | null }): boolean {
@@ -174,7 +195,7 @@ export async function runAgentsForStage(admin: SupabaseClient, e: StageEvent): P
   }
   for (const a of rows) {
     if (!triggerMatches(a.trigger, e, { trigger: a.trigger_stage_ref ?? null, event: eventRef })) continue;
-    await runAgent(admin, a, e.prospectId, false);
+    await runAgent(admin, a, e.prospectId, false, e.fireKey ? { fireKey: e.fireKey, claim: fireClaim(admin, a.id, e.companyId, e.fireKey) } : undefined);
   }
 }
 
@@ -465,7 +486,7 @@ export function fieldTriggerMatches(t: Trigger, c: FieldChange): boolean {
   return c.field !== "custom" || (typeof t.field_id === "string" && t.field_id === c.fieldId);
 }
 
-export async function runAgentsForFieldChanged(admin: SupabaseClient, e: { companyId: string; prospectId: string } & FieldChange): Promise<void> {
+export async function runAgentsForFieldChanged(admin: SupabaseClient, e: { companyId: string; prospectId: string; fireKey?: string } & FieldChange): Promise<void> {
   try {
     const { data: agents, error } = await enabledAgents(admin, e.companyId, "id, company_id, owner_id, name, trigger, actions, needs_approval");
     if (error) {
@@ -474,7 +495,7 @@ export async function runAgentsForFieldChanged(admin: SupabaseClient, e: { compa
     }
     for (const a of (agents ?? []) as AgentRow[]) {
       if (!fieldTriggerMatches(a.trigger, e)) continue;
-      await runAgent(admin, a, e.prospectId, false);
+      await runAgent(admin, a, e.prospectId, false, e.fireKey ? { fireKey: e.fireKey, claim: fireClaim(admin, a.id, e.companyId, e.fireKey) } : undefined);
     }
   } catch (err) {
     console.error(`[agents] field-changed trigger failed deal=${e.prospectId}: ${err instanceof Error ? err.message : String(err)}`);
@@ -827,7 +848,11 @@ async function addToFlow(admin: SupabaseClient, a: AgentRow, deal: { id: string;
   const { data: flow, error: fErr } = await admin.from("engage_flows").select("id, name, company_id, owner_id, is_company, retired_at").eq("company_id", a.company_id).eq("id", act.flow_id).maybeSingle();
   if (fErr) return fail("Couldn't read the flow; nobody was added.");
   if (!canUseFlow(flow as Parameters<typeof canUseFlow>[0], a)) return fail("The flow is retired or isn't one the agent's owner can use; nobody was added.");
-  const { data: links, error: lErr } = await admin.from("deal_contacts_current").select("contact_id, role").eq("company_id", a.company_id).eq("prospect_id", deal.id).neq("role", "removed").limit(50);
+  // Every person on the deal, paged (review 2026-12-20): a .limit(50) with no order enrolled an arbitrary 50 and said ok.
+  const { data: links, error: lErr } = await fetchAllPagedResult<{ contact_id: string; role: string }>(
+    (f, t) => admin.from("deal_contacts_current").select("contact_id, role").eq("company_id", a.company_id).eq("prospect_id", deal.id).neq("role", "removed").order("contact_id").range(f, t),
+    { label: "add-to-flow deal contacts", maxRows: 5_000 },
+  );
   if (lErr) return fail("Couldn't read the deal's contacts; nobody was added.");
   const ids = [...new Set(((links ?? []) as Array<{ contact_id: string; role: string }>).filter((l) => !act.role || l.role === act.role).map((l) => String(l.contact_id)))];
   const who = act.role ? `${ROLE_WORD[act.role]} ` : "";

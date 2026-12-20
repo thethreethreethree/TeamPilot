@@ -8,6 +8,8 @@ import { describe, it, expect, vi, beforeEach } from "vitest";
 const st = vi.hoisted(() => ({
   before: { amount: 5000, close_date: "2026-12-31" } as Record<string, unknown> | null,
   beforeErr: false,
+  prevId: 41 as number | null,
+  prevErr: false,
   afters: [] as Array<() => unknown>,
 }));
 const agents = vi.hoisted(() => ({ contact: vi.fn(async () => {}), field: vi.fn(async () => {}) }));
@@ -25,6 +27,7 @@ vi.mock("@/lib/api/callerScopedDb", () => ({
       q.select = (c: string) => ((cols = c), q);
       for (const m of ["eq", "in", "is", "neq", "order", "limit"]) q[m] = () => q;
       q.maybeSingle = async () => {
+        if (table === "remote_prospect_events_now") return st.prevErr ? { data: null, error: { message: "boom" } } : { data: st.prevId === null ? null : { id: st.prevId }, error: null };
         if (table !== "remote_prospects_current") return { data: null, error: null };
         if (cols.startsWith("id, rep_id")) return { data: { id: "d1", rep_id: "rep-1", company_id: "co1" }, error: null };
         return st.beforeErr ? { data: null, error: { message: "boom" } } : { data: st.before, error: null };
@@ -44,6 +47,8 @@ const runAfters = async () => { for (const f of st.afters.splice(0)) await f(); 
 beforeEach(() => {
   st.before = { amount: 5000, close_date: "2026-12-31" };
   st.beforeErr = false;
+  st.prevId = 41;
+  st.prevErr = false;
   st.afters = [];
   agents.contact.mockClear();
   agents.field.mockClear();
@@ -62,7 +67,7 @@ describe("deal writes run agent triggers", () => {
   it("a changed amount runs the field agents; the same amount (numeric text) doesn't", async () => {
     await post({ action: "set", kind: "amount", value: 6000 });
     await runAfters();
-    expect(agents.field).toHaveBeenCalledWith(expect.anything(), { companyId: "co1", prospectId: PID, field: "amount" });
+    expect(agents.field).toHaveBeenCalledWith(expect.anything(), { companyId: "co1", prospectId: PID, field: "amount", fireKey: `change:${PID}:amount:41:6000` });
     agents.field.mockClear();
     st.before = { amount: "6000" };
     await post({ action: "set", kind: "amount", value: 6000 });
@@ -72,7 +77,7 @@ describe("deal writes run agent triggers", () => {
   it("a changed close date runs them; the same date doesn't; a failed before-read runs nothing", async () => {
     await post({ action: "set", kind: "close_date", value: "2027-01-15" });
     await runAfters();
-    expect(agents.field).toHaveBeenCalledWith(expect.anything(), { companyId: "co1", prospectId: PID, field: "close_date" });
+    expect(agents.field).toHaveBeenCalledWith(expect.anything(), { companyId: "co1", prospectId: PID, field: "close_date", fireKey: `change:${PID}:close_date:41:2027-01-15` });
     agents.field.mockClear();
     await post({ action: "set", kind: "close_date", value: "2026-12-31" });
     await runAfters();
@@ -81,6 +86,17 @@ describe("deal writes run agent triggers", () => {
     await post({ action: "set", kind: "close_date", value: "2027-02-01" });
     await runAfters();
     expect(agents.field).not.toHaveBeenCalled();
+  });
+  it("the change's fire key starts from the field's last event, so a double save shares it; a failed read leaves it off", async () => {
+    st.prevId = null;
+    await post({ action: "set", kind: "amount", value: 7000 });
+    await runAfters();
+    expect(agents.field).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ fireKey: `change:${PID}:amount:none:7000` }));
+    agents.field.mockClear();
+    st.prevErr = true;
+    await post({ action: "set", kind: "amount", value: 7000 });
+    await runAfters();
+    expect(agents.field).toHaveBeenCalledWith(expect.anything(), { companyId: "co1", prospectId: PID, field: "amount", fireKey: undefined });
   });
   it("other fields run no field agents", async () => {
     await post({ action: "set", kind: "source", value: "Referral" });

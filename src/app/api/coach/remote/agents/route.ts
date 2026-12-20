@@ -134,6 +134,11 @@ export async function POST(req: NextRequest) {
   // A failed read is not a missing row (review 2026-12-14): it answered Not found.
   if (aErr) throw new Error(`[coach/remote/agents] read failed: ${aErr.message}`);
   if (!a) return NextResponse.json({ error: "Agent not found." }, { status: 404 });
+  // The deal is read through the caller's client too (review 2026-12-20): the test run answers with the deal's stage and
+  // amount, so a manager may test only on a deal they can open themselves, not any deal the agent's owner can.
+  const { data: deal, error: dErr } = await db.from("remote_prospects_current").select("id").eq("id", body.prospectId).maybeSingle();
+  if (dErr) return NextResponse.json({ error: "Couldn't read that deal." }, { status: 500 });
+  if (!deal) return NextResponse.json({ error: "Deal not found." }, { status: 404 });
   const r = await runAgent(createAdminClient(), { ...(a as { id: string; company_id: string; owner_id: string; name: string }), trigger: a.trigger as Trigger, actions: a.actions as Action[] }, body.prospectId, true);
   return NextResponse.json(r);
 }

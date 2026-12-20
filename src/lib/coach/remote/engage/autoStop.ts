@@ -19,7 +19,12 @@ export const replyAnswersEnrolment = (replyAt: string, startedAt: string): boole
 
 export async function stopFlowsOnReply(admin: SupabaseClient, a: { companyId: string; dealId: string; contactId: string; replyAt: string; actorId: string; source: string }): Promise<number | null> {
   try {
-    const { data: ens, error } = await admin.from("engage_enrolments").select("id, flow_id, created_at").eq("company_id", a.companyId).eq("prospect_id", a.dealId).eq("contact_id", a.contactId).order("id").limit(100);
+    // Every enrolment of this person on this deal, paged (review 2026-12-20): a .limit(100) oldest-first left the newest
+    // flows running past 100, with no log line.
+    const { data: ens, error } = await fetchAllPagedResult<{ id: string; flow_id: string; created_at: string }>(
+      (f, t) => admin.from("engage_enrolments").select("id, flow_id, created_at").eq("company_id", a.companyId).eq("prospect_id", a.dealId).eq("contact_id", a.contactId).order("id").range(f, t),
+      { label: "auto-stop enrolments", maxRows: 5_000 },
+    );
     if (error) throw new Error(`enrolments: ${error.message}`);
     let stopped = 0;
     for (const en of (ens ?? []) as Array<{ id: string; flow_id: string; created_at: string }>) {

@@ -3282,6 +3282,7 @@ const RAW_STORAGE_WRITERS = new Map([
 // Fixed in two commits (0349ef69 and this one). The rule: the LAST .order() of a statement that calls .range(from, to)
 // is "id", or the read is listed here with the key that is unique for it.
 const PAGING_UNIQUE_ALLOWLIST = new Map([
+  ["src/lib/coach/remote/engage/agents.ts::deal_contacts_current::contact_id", "filtered to one prospect_id; the view is distinct on (prospect_id, contact_id) (0370): one row per contact (add-to-flow paged, review 2026-12-20)."],
   ["src/app/api/finance/ar/collections/route.ts::fin_ar_aging::days_overdue,invoice_id", "the view is one row per invoice (0143, i.id as invoice_id): invoice_id is unique (collections paged, review 2026-12-14)."],
   ["src/app/api/coach/remote/engage/flows/route.ts::engage_flow_shares_current::flow_id", "filtered to one user_id; the view is distinct on (flow_id, user_id) (0436): one row per flow (flow picker paged, review 2026-12-14)."],
   ["src/app/api/coach/remote/engage/flows/route.ts::engage_flow_shares_current::flow_id,user_id", "the view is distinct on (flow_id, user_id) (0436): one row per pair (flow picker paged, review 2026-12-14)."],

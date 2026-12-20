@@ -10,7 +10,7 @@ import { loadDealCalls } from "@/lib/coach/remote/revenue/dealCalls";
 import { hiddenFrom } from "@/lib/coach/remote/hidePhrases";
 import { allowed, REVIEW_CALLS, REVIEW_LINES } from "@/lib/coach/remote/revenue/playbook";
 import { coerceValue, replayFields, sameValue, withoutHiddenAnswers, type AiField } from "@/lib/coach/remote/revenue/aiFields";
-import { runAgentsForFieldChanged } from "@/lib/coach/remote/engage/agents";
+import { runAgentsForFieldChanged, changeFireKey } from "@/lib/coach/remote/engage/agents";
 import { fillAiFields, readFieldEvents } from "@/lib/coach/remote/revenue/aiFieldsRun";
 
 export const maxDuration = 90;
@@ -114,7 +114,11 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ pid
     // 0550 (C-AI-19): a person's value that really changed the field runs the agents watching it, after the reply. Only a
     // person's write or clear: the AI's fill never fires it, so an agent that fills fields can't wake itself.
     if ((body.action === "write" || body.action === "clear") && !sameValue(v.value, value)) {
-      after(() => runAgentsForFieldChanged(createAdminClient(), { companyId: String(r.deal!.company_id), prospectId: pid, field: "custom", fieldId: f.id }));
+      // The field's earlier events count is the "from" of the fire key: a double save of the same change shares it and runs
+      // the agents once; a later change has more events before it (review 2026-12-20).
+      const prior = r.events.filter((e) => e.fieldId === f.id).length;
+      const fireKey = changeFireKey(pid, `field:${f.id}`, prior, JSON.stringify(value ?? null));
+      after(() => runAgentsForFieldChanged(createAdminClient(), { companyId: String(r.deal!.company_id), prospectId: pid, field: "custom", fieldId: f.id, fireKey }));
     }
     return NextResponse.json({ ok: true });
   }

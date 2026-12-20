@@ -5,7 +5,7 @@ import { describe, it, expect, vi, beforeEach } from "vitest";
  * repeated decision runs nothing; decline runs nothing; approve runs approveRun once. POST { name, …, needs_approval }
  * saves it; GET returns the decisions on the waiting runs and the viewer, and a failed decisions read is a 500.
  */
-const st = vi.hoisted(() => ({ decisionErr: null as { code?: string; message: string } | null, decisionsErr: false, inserts: [] as Array<{ table: string; row: Record<string, unknown> }>, approve: vi.fn(), prior: null as { decision: string; actor_id: string } | null, ran: [] as Array<{ id: number }>, approveResult: "ok" as "ok" | "failed" }));
+const st = vi.hoisted(() => ({ decisionErr: null as { code?: string; message: string } | null, decisionsErr: false, inserts: [] as Array<{ table: string; row: Record<string, unknown> }>, approve: vi.fn(), prior: null as { decision: string; actor_id: string } | null, ran: [] as Array<{ id: number }>, approveResult: "ok" as "ok" | "failed", deal: { id: "d" } as { id: string } | null, dealErr: false }));
 vi.mock("server-only", () => ({}));
 vi.mock("@/lib/api/rateLimit", () => ({ rateLimit: () => null }));
 vi.mock("@/lib/api/resolveApiAuth", () => ({ resolveApiAuth: vi.fn(async () => ({ userId: "mgr", companyId: "co1" })) }));
@@ -17,7 +17,10 @@ const q = (table: string) => {
   for (const m of ["select", "eq", "is", "order", "limit", "in"]) b[m] = () => b;
   b.then = (r: (v: unknown) => unknown) => r(table === "agent_run_decisions" ? { data: st.decisionsErr ? null : [{ run_id: 7, decision: "approve", actor_id: "mgr", created_at: "x" }], error: st.decisionsErr ? { message: "boom" } : null }
     : table === "agent_runs" ? { data: [{ id: 7, skipped: "Waiting for approval" }, { id: 8, skipped: null }], error: null } : { data: [], error: null });
-  b.maybeSingle = async () => ({ data: st.prior, error: null });
+  b.maybeSingle = async () =>
+    table === "agents" ? { data: { id: "ag1", company_id: "co1", owner_id: "mgr", name: "A", trigger: { kind: "deal_stage", status: "won" }, actions: [] }, error: null }
+    : table === "remote_prospects_current" ? { data: st.dealErr ? null : st.deal, error: st.dealErr ? { message: "boom" } : null }
+    : { data: st.prior, error: null };
   b.insert = (row: Record<string, unknown>) => {
     st.inserts.push({ table, row });
     if (table === "agent_run_decisions") return Promise.resolve({ error: st.decisionErr });
@@ -37,6 +40,8 @@ beforeEach(() => {
   st.prior = null;
   st.ran = [];
   st.approveResult = "ok";
+  st.deal = { id: "d" };
+  st.dealErr = false;
 });
 
 describe("agents route: approval (0508)", () => {
@@ -93,5 +98,21 @@ describe("agents route: approval (0508)", () => {
     expect(j.viewerId).toBe("mgr");
     st.decisionsErr = true;
     expect((await GET(new NextRequest("http://x/api"))).status).toBe(500);
+  });
+});
+
+describe("agents route: a test run", () => {
+  const AG = "11111111-1111-4111-8111-111111111111", DEAL = "22222222-2222-4222-8222-222222222222";
+  it("runs only on a deal the caller can open: hidden from them is 404, a failed read is 500", async () => {
+    const { runAgent } = await import("@/lib/coach/remote/engage/agents");
+    vi.mocked(runAgent).mockClear();
+    vi.mocked(runAgent).mockResolvedValue({ ok: true, skipped: null, results: [] });
+    expect((await post({ test: AG, prospectId: DEAL })).status).toBe(200);
+    expect(runAgent).toHaveBeenCalledTimes(1);
+    st.deal = null;
+    expect((await post({ test: AG, prospectId: DEAL })).status).toBe(404);
+    st.dealErr = true;
+    expect((await post({ test: AG, prospectId: DEAL })).status).toBe(500);
+    expect(runAgent).toHaveBeenCalledTimes(1);
   });
 });

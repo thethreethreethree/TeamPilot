@@ -18,7 +18,7 @@ import { fetchAllPagedIn, fetchAllPagedResult } from "@/lib/supabase/paginate";
 import { recommendedContacts, type Suggested } from "@/lib/coach/remote/revenue/recommendedContacts";
 import { splitsFor } from "@/lib/coach/remote/revenue/dealSplits";
 import { hiddenFrom } from "@/lib/coach/remote/hidePhrases";
-import { runAgentsForStage, runAgentsForCallLinked, runAgentsForContactAdded, runAgentsForFieldChanged, fieldChanged, stageChanged } from "@/lib/coach/remote/engage/agents";
+import { runAgentsForStage, runAgentsForCallLinked, runAgentsForContactAdded, runAgentsForFieldChanged, fieldChanged, stageChanged, changeFireKey } from "@/lib/coach/remote/engage/agents";
 import { CATEGORY_REASONS, DEAL_CATEGORIES, LABEL_ID, categoryValue, parseCategoryList } from "@/lib/coach/remote/revenue/dealCategory";
 import { IsoDaySchema } from "@/lib/datetime/isoDay";
 
@@ -308,6 +308,13 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ pid
     // 0469 (C-AI-19): the amount or close date before this save, so "the field changed" fires only on a real change.
     const watchedField = body.kind === "amount" || body.kind === "close_date" ? body.kind : null;
     const fieldBefore = watchedField ? await db.from("remote_prospects_current").select(watchedField).eq("id", pid).maybeSingle() : null;
+    // The latest event of this kind before the save: the "from" of the change's fire key, so a double save of the same
+    // change runs the agents once (review 2026-12-20). A failed read leaves the key off, as before.
+    const watchKind = body.kind === "stage" ? "stage" : watchedField;
+    const prevEvent = watchKind
+      ? await db.from("remote_prospect_events_now").select("id").eq("prospect_id", pid).eq("kind", watchKind).order("id", { ascending: false }).limit(1).maybeSingle()
+      : null;
+    const prevId = prevEvent && !prevEvent.error ? ((prevEvent.data as { id?: number } | null)?.id ?? null) : undefined;
     const { error } = await db.from("remote_prospect_events").insert({ prospect_id: pid, company_id: p.company_id, kind: body.kind, value, actor_id: ctx.userId });
     if (error) {
       // 0482 (C-DEAL-77): the database refused the move — the stage's checklist isn't met. Its verdict is consumed, never
@@ -319,12 +326,19 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ pid
     // Engage plan E5 (0379): a stage change runs the company's agents whose trigger it fires, after the reply.
     if (body.kind === "stage" && before && !before.error) {
       const v = value as { status?: string; label?: string };
-      if (stageChanged(before.data as { status: string; stage_label: string | null } | null, { status: String(v.status ?? "open"), label: v.label ?? null })) after(() => runAgentsForStage(createAdminClient(), { companyId: String(p.company_id), prospectId: pid, status: String(v.status ?? "open"), label: v.label ?? null }));
+      if (stageChanged(before.data as { status: string; stage_label: string | null } | null, { status: String(v.status ?? "open"), label: v.label ?? null })) {
+        const status = String(v.status ?? "open");
+        const fireKey = prevId === undefined ? undefined : changeFireKey(pid, "stage", prevId, `${status}:${v.label ?? ""}`);
+        after(() => runAgentsForStage(createAdminClient(), { companyId: String(p.company_id), prospectId: pid, status, label: v.label ?? null, fireKey }));
+      }
     }
     if (watchedField && fieldBefore && !fieldBefore.error) {
       const was = (fieldBefore.data as Record<string, unknown> | null)?.[watchedField] ?? null;
       const now = watchedField === "amount" ? (value as { amount: number }).amount : (value as { date?: string }).date ?? null;
-      if (fieldChanged(watchedField, was, now)) after(() => runAgentsForFieldChanged(createAdminClient(), { companyId: String(p.company_id), prospectId: pid, field: watchedField }));
+      if (fieldChanged(watchedField, was, now)) {
+        const fireKey = prevId === undefined ? undefined : changeFireKey(pid, watchedField, prevId, String(now ?? ""));
+        after(() => runAgentsForFieldChanged(createAdminClient(), { companyId: String(p.company_id), prospectId: pid, field: watchedField, fireKey }));
+      }
     }
     return NextResponse.json({ ok: true });
   }

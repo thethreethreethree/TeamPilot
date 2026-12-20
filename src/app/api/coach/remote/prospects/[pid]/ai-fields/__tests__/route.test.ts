@@ -42,7 +42,7 @@ vi.mock("@/lib/api/callerScopedDb", () => ({
     rpc: async () => ({ data: false, error: null }),
   }),
 }));
-vi.mock("@/lib/coach/remote/engage/agents", () => ({ runAgentsForFieldChanged: vi.fn(async () => {}) }));
+vi.mock("@/lib/coach/remote/engage/agents", async (orig) => ({ changeFireKey: (await orig<typeof import("@/lib/coach/remote/engage/agents")>()).changeFireKey, runAgentsForFieldChanged: vi.fn(async () => {}) }));
 // after() runs its callback straight away here, so the agents it starts are observable.
 vi.mock("next/server", async (orig) => ({ ...(await orig<typeof import("next/server")>()), after: (fn: () => unknown) => void fn() }));
 import { runAgentsForFieldChanged } from "@/lib/coach/remote/engage/agents";
@@ -124,7 +124,7 @@ describe("0550 (C-AI-19): a person's change runs the agents watching the field",
   it("a new value runs them for that field, once", async () => {
     expect((await post({ action: "write", fieldId: "size", value: "Large" })).status).toBe(200);
     expect(runAgentsForFieldChanged).toHaveBeenCalledTimes(1);
-    expect(vi.mocked(runAgentsForFieldChanged).mock.calls[0]![1]).toEqual({ companyId: "co1", prospectId: PID, field: "custom", fieldId: "size" });
+    expect(vi.mocked(runAgentsForFieldChanged).mock.calls[0]![1]).toEqual({ companyId: "co1", prospectId: PID, field: "custom", fieldId: "size", fireKey: expect.stringMatching(new RegExp(`^change:${PID}:field:size:\\d+:`)) });
   });
   it("saving the same value again runs nothing", async () => {
     st.events = [ev("size", "choice", "write", { choice: "Large" })];
