@@ -4,6 +4,7 @@ import { askCoachTurn } from "@/lib/claude";
 import { CONVERSATION_IS_DATA } from "@/lib/care/toolPrompts";
 import { historyBlock, type Turn } from "../askPipeline";
 import { AccountReadError, listAccounts, type AccountRow } from "./accounts";
+import { fetchAllPagedResult } from "@/lib/supabase/paginate";
 
 /**
  * Gong gap C-AI-34 (founder picker 2026-12-12, Ask and Assistant batch): the Assistant on the Account board. One
@@ -100,13 +101,20 @@ export async function askAccounts(args: { db: SupabaseClient; companyId: string;
   const accounts = all.slice(0, ACCOUNTS_CAP);
   // Their open deals, through the caller's client (a deal they can't see isn't listed). A failed read stops before the
   // paid AI call.
-  const { data, error } = await db
-    .from("remote_prospects_current")
-    .select("account_id, name, stage_label, amount, close_date")
-    .in("account_id", accounts.map((a) => a.id))
-    .eq("status", "open")
-    .order("close_date", { ascending: true, nullsFirst: false })
-    .limit(1000);
+  // Every open deal of these accounts, paged (review 2026-12-20): one read stopped at 1,000, so an account with many
+  // deals pushed another's out and the "more open deals not listed" line counted from the cut. Soonest close first.
+  const { data, error } = await fetchAllPagedResult<OpenDeal>(
+    (from, to) =>
+      db
+        .from("remote_prospects_current")
+        .select("account_id, name, stage_label, amount, close_date, id")
+        .in("account_id", accounts.map((a) => a.id))
+        .eq("status", "open")
+        .order("close_date", { ascending: true, nullsFirst: false })
+        .order("id")
+        .range(from, to),
+    { label: "ask accounts deals", maxRows: 50_000 },
+  );
   if (error) return { ok: false, status: 500, error: "Couldn't read the accounts' deals — try again." };
   const deals = new Map<string, OpenDeal[]>();
   for (const d of (data ?? []) as OpenDeal[]) deals.set(d.account_id, [...(deals.get(d.account_id) ?? []), d]);

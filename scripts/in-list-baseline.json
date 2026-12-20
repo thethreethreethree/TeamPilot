@@ -106,7 +106,6 @@
   "src/lib/coach/remote/revenue/askAccounts.ts": 1,
   "src/lib/coach/remote/revenue/briefAccess.ts": 1,
   "src/lib/coach/remote/revenue/churnReasons.ts": 1,
-  "src/lib/coach/remote/revenue/churnRisk.ts": 1,
   "src/lib/coach/remote/revenue/dealActivityRead.ts": 1,
   "src/lib/coach/remote/revenue/dealCalls.ts": 1,
   "src/lib/coach/remote/revenue/dealRecord.ts": 2,

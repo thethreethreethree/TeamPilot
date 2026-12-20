@@ -28,10 +28,16 @@ function fakeAdmin(o: { briefs: unknown[]; deals: unknown[]; people?: unknown[];
   const admin = {
     from: (table: string) => {
       const q: Record<string, unknown> = {};
-      for (const m of ["select", "order", "limit"]) q[m] = () => q;
-      for (const m of ["eq", "in"]) q[m] = (k: string, v: unknown) => (filters.push([table, k, v]), q);
-      const data = table === "account_briefs" ? o.briefs : table === "remote_prospects_current" ? o.deals : table === "profiles" ? o.people ?? [] : [];
-      q.then = (res: (v: unknown) => unknown) => res(o.failOn === table ? { data: null, error: { message: "boom" } } : { data, error: null });
+      let lim = Infinity;
+      for (const m of ["select", "order"]) q[m] = () => q;
+      q.limit = (n: number) => ((lim = n), q);
+      let ids: unknown[] | null = null;
+      q.eq = (k: string, v: unknown) => (filters.push([table, k, v]), q);
+      q.in = (k: string, v: unknown[]) => (filters.push([table, k, v]), k === "id" ? (ids = v) : null, q);
+      const all = table === "account_briefs" ? o.briefs : table === "remote_prospects_current" ? o.deals : table === "profiles" ? o.people ?? [] : [];
+      const rows = () => (ids ? (all as Array<{ id?: unknown }>).filter((r) => ids!.includes(r.id)) : all);
+      q.then = (res: (v: unknown) => unknown) => res(o.failOn === table ? { data: null, error: { message: "boom" } } : { data: (rows() as unknown[]).slice(0, lim), error: null });
+      q.range = async (f: number, t: number) => (o.failOn === table ? { data: null, error: { message: "boom" } } : { data: (rows() as unknown[]).slice(f, t + 1), error: null });
       q.insert = async (row: Record<string, unknown>) => (inserts.push(row), { error: o.insertError ?? null });
       return q;
     },
@@ -51,6 +57,13 @@ describe("alertChurnRisk", () => {
     expect(f.inserts.map((i) => i.recipient_id)).toEqual(["r1", "r2"]);
     expect(f.inserts[0]).toEqual({ company_id: "co1", recipient_id: "r1", agent_id: "r1", type: "account_churn_risk", payload: { account_id: "acc1", brief_at: "2026-12-13T10:00:00Z" } });
     expect(f.filters.filter(([, k]) => k === "company_id").map(([t]) => t)).toEqual(["account_briefs", "remote_prospects_current", "profiles"]);
+  });
+  it("a won deal and its rep past the first 500 deals still count (review 2026-12-20)", async () => {
+    const deals = Array.from({ length: 700 }, (_, k) => ({ rep_id: `r${k}`, status: k === 650 ? "won" : "lost" }));
+    const people = deals.map((d) => ({ id: d.rep_id, status: "active" }));
+    const f = fakeAdmin({ briefs: [{ id: 2, brief: AT_RISK, created_at: "t2" }], deals, people });
+    expect(await alertChurnRisk(f.admin, A)).toBe(700);
+    expect(f.inserts.some((i) => i.recipient_id === "r650")).toBe(true);
   });
   it("no alert: already At risk before, not a customer, or not At risk now", async () => {
     const deals = [{ rep_id: "r1", status: "won" }];

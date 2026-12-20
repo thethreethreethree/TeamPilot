@@ -1,4 +1,5 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
+import { fetchAllPagedInResult, fetchAllPagedResult } from "@/lib/supabase/paginate";
 import { accountHealth, type AccountBriefBody, type HealthVerdict } from "./accountBrief";
 
 /**
@@ -29,13 +30,22 @@ export async function alertChurnRisk(admin: SupabaseClient, a: { companyId: stri
     const next = accountHealth(newest.brief)?.verdict ?? null;
     const prev = before ? accountHealth(before.brief)?.verdict ?? null : null;
     if (next !== "at_risk" || prev === "at_risk") return 0;
-    const { data: deals, error: dErr } = await admin.from("remote_prospects_current").select("id, rep_id, status").eq("company_id", a.companyId).eq("account_id", a.accountId).order("id").limit(500);
+    // Every deal on the account, paged (review 2026-12-20): 500 by id missed a won deal past them (no alert for a
+    // customer) and the reps on the later deals.
+    const { data: deals, error: dErr } = await fetchAllPagedResult<{ id: string; rep_id: string; status: string }>(
+      (from, to) => admin.from("remote_prospects_current").select("id, rep_id, status").eq("company_id", a.companyId).eq("account_id", a.accountId).order("id").range(from, to),
+      { label: "churn deals", maxRows: 50_000 },
+    );
     if (dErr) throw new Error(`deals: ${dErr.message}`);
     const ds = (deals ?? []) as Array<{ rep_id: string; status: string }>;
     if (!shouldAlertChurn(prev, next, ds.some((d) => d.status === "won"))) return 0;
     const reps = [...new Set(ds.map((d) => String(d.rep_id)))].filter((r) => r !== a.actorId);
     if (!reps.length) return 0;
-    const { data: people, error: pErr } = await admin.from("profiles").select("id, status").eq("company_id", a.companyId).in("id", reps);
+    const { data: people, error: pErr } = await fetchAllPagedInResult<{ id: string; status: string | null }>(
+      reps,
+      (chunk, from, to) => admin.from("profiles").select("id, status").eq("company_id", a.companyId).in("id", chunk).order("id").range(from, to),
+      { label: "churn reps" },
+    );
     if (pErr) throw new Error(`people: ${pErr.message}`);
     const active = ((people ?? []) as Array<{ id: string; status: string | null }>).filter((p) => p.status !== "removed").map((p) => String(p.id));
     let told = 0;

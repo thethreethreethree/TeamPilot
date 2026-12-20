@@ -23,8 +23,11 @@ const acc = (id: string, over: Partial<AccountRow> = {}): AccountRow => ({
 });
 function db(deals: { data?: unknown[]; error?: unknown }) {
   const q: Record<string, unknown> = {};
-  for (const m of ["select", "in", "eq", "order", "limit"]) q[m] = () => q;
-  q.then = (r: (v: unknown) => unknown) => r({ data: deals.data ?? [], error: deals.error ?? null });
+  let lim = Infinity;
+  for (const m of ["select", "in", "eq", "order"]) q[m] = () => q;
+  q.limit = (n: number) => ((lim = n), q);
+  q.then = (r: (v: unknown) => unknown) => r({ data: (deals.data ?? []).slice(0, lim), error: deals.error ?? null });
+  q.range = async (f: number, t: number) => (deals.error ? { data: null, error: deals.error } : { data: (deals.data ?? []).slice(f, t + 1), error: null });
   return { from: vi.fn(() => q) } as never;
 }
 beforeEach(() => vi.clearAllMocks());
@@ -91,5 +94,17 @@ describe("askAccounts", () => {
     mock(listAccounts).mockResolvedValue({ accounts: [acc("a1")], capped: false });
     expect(await askAccounts({ db: db({}), companyId: "co", me: "u1", scope: "team", question: "Which?", only: ["zz"] })).toMatchObject({ ok: false, status: 400 });
     expect(askCoachTurn).not.toHaveBeenCalled();
+  });
+  it("reads every open deal of the asked accounts, past 1,000 (review 2026-12-20)", async () => {
+    mock(listAccounts).mockResolvedValue({ accounts: [acc("a1", { openDeals: 1200 }), acc("a2")], capped: false });
+    mock(askCoachTurn).mockResolvedValue({ text: "Fine.", suppressed: false });
+    const deals = [
+      ...Array.from({ length: 1200 }, (_, i) => ({ account_id: "a1", name: `Big ${i}`, stage_label: "Demo", amount: "1", close_date: "2026-12-21" })),
+      { account_id: "a2", name: "Small one", stage_label: "Demo", amount: "9", close_date: "2027-01-05" },
+    ];
+    await askAccounts({ db: db({ data: deals }), companyId: "co", me: "u1", scope: "team", question: "Which?" });
+    const msg = String(mock(askCoachTurn).mock.calls.at(-1)![0].userMessage);
+    expect(msg).toContain("Small one");
+    expect(msg).toContain("(1195 more open deals not listed)");
   });
 });
