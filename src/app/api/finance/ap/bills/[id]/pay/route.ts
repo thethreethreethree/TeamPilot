@@ -6,6 +6,7 @@ import { supabaseEnabled } from "@/lib/supabase/config";
 import { readBody } from "@/lib/api/validate";
 import { finDbError } from "@/lib/finance/dbErrorResponse";
 import { IsoDaySchema } from "@/lib/datetime/isoDay";
+import { PositiveMoney } from "@/lib/finance/money";
 
 /**
  * POST /api/finance/ap/bills/[id]/pay — pay (all or part of) an approved bill via fin_pay_bill,
@@ -14,7 +15,7 @@ import { IsoDaySchema } from "@/lib/datetime/isoDay";
  */
 const BodySchema = z
   .object({
-    amount: z.number().positive(),
+    amount: PositiveMoney,
     paymentDate: IsoDaySchema,
     cashCode: z.string().max(20).optional(),
   })

@@ -88,4 +88,12 @@ describe("pay and receipt amounts", () => {
     }
     expect(rpc).not.toHaveBeenCalled();
   });
+
+  it("refuse an amount the ledger would round (a fifth decimal), before the ledger (2026-12-21)", async () => {
+    // 99.99995 was stored as 100.0000 after the overpayment check passed it as 99.99995: the bill was left unpaid
+    // with nothing outstanding.
+    expect((await pay(req({ ...payBody, amount: 99.99995 }), ctx())).status).toBe(400);
+    expect((await receipt(req({ ...rcptBody, amount: 10.00001 }), ctx())).status).toBe(400);
+    expect(rpc).not.toHaveBeenCalled();
+  });
 });

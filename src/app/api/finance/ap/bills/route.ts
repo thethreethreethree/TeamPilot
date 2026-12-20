@@ -7,6 +7,7 @@ import { getCurrentCompanyId } from "@/lib/supabase/auth-helpers";
 import { readBody } from "@/lib/api/validate";
 import { abandonEmptyDraft } from "@/lib/finance/abandonDraft";
 import { IsoDaySchema } from "@/lib/datetime/isoDay";
+import { NonNegativeMoney, PositiveMoney } from "@/lib/finance/money";
 
 /**
  * GET  /api/finance/ap/bills — list bills (RLS: finance view).
@@ -44,8 +45,8 @@ const CreateSchema = z
         z.object({
           accountId: z.string().uuid(),
           description: z.string().max(300).optional(),
-          amount: z.number().positive(),
-          taxAmount: z.number().nonnegative().optional(),
+          amount: PositiveMoney,
+          taxAmount: NonNegativeMoney.optional(),
           costCenterId: z.string().uuid().optional(),
           projectId: z.string().uuid().optional(),
           // 0179: which PROBLEM was this money spent on? The ledger cannot infer it, so a human says so —

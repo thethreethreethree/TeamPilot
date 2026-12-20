@@ -7,6 +7,7 @@ import { getCurrentCompanyId } from "@/lib/supabase/auth-helpers";
 import { readBody } from "@/lib/api/validate";
 import { abandonEmptyDraft } from "@/lib/finance/abandonDraft";
 import { IsoDaySchema } from "@/lib/datetime/isoDay";
+import { NonNegativeMoney } from "@/lib/finance/money";
 
 /** GET/POST /api/finance/ap/pos — list / create a DRAFT purchase order + lines (RLS-gated). */
 export async function GET() {
@@ -38,8 +39,8 @@ const CreateSchema = z
         z.object({
           accountId: z.string().uuid(),
           description: z.string().max(300).optional(),
-          amount: z.number().nonnegative(),
-          taxAmount: z.number().nonnegative().optional(),
+          amount: NonNegativeMoney,
+          taxAmount: NonNegativeMoney.optional(),
         })
       )
       .min(1)

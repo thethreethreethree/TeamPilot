@@ -6,6 +6,7 @@ import { getCurrentCompanyId } from "@/lib/supabase/auth-helpers";
 import { readBody } from "@/lib/api/validate";
 import { finDbError } from "@/lib/finance/dbErrorResponse";
 import { IsoDaySchema } from "@/lib/datetime/isoDay";
+import { NonNegativeMoney } from "@/lib/finance/money";
 
 /**
  * Expense policy configuration (migration 0162).
@@ -52,7 +53,7 @@ const CreateSchema = z
     category: z.string().min(1).max(60).optional(),
     effectiveFrom: IsoDaySchema.optional(),
     isDisallowed: z.boolean().optional(),
-    maxAmount: z.number().nonnegative().finite().optional(),
+    maxAmount: NonNegativeMoney.optional(),
     requiresReceiptAbove: z.number().nonnegative().finite().optional(),
     note: z.string().max(300).optional(),
   })

@@ -6,6 +6,7 @@ import { getCurrentCompanyId } from "@/lib/supabase/auth-helpers";
 import { readBody } from "@/lib/api/validate";
 import { finDbError } from "@/lib/finance/dbErrorResponse";
 import { IsoDaySchema } from "@/lib/datetime/isoDay";
+import { NonNegativeMoney } from "@/lib/finance/money";
 
 /**
  * Mileage + per-diem rate configuration (migration 0161).
@@ -69,7 +70,7 @@ const MileageSchema = z
   .object({
     kind: z.literal("mileage"),
     effectiveFrom: IsoDaySchema,
-    ratePerUnit: z.number().nonnegative().finite(),
+    ratePerUnit: NonNegativeMoney,
     unit: z.enum(["km", "mi"]).optional(),
     currency: z.string().length(3).optional(),
     note: z.string().max(300).optional(),
@@ -80,7 +81,7 @@ const PerDiemSchema = z
   .object({
     kind: z.literal("per_diem"),
     effectiveFrom: IsoDaySchema,
-    dailyRate: z.number().nonnegative().finite(),
+    dailyRate: NonNegativeMoney,
     jurisdiction: z.string().min(1).max(40).optional(),
     currency: z.string().length(3).optional(),
     note: z.string().max(300).optional(),

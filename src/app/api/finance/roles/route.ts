@@ -5,6 +5,7 @@ import { supabaseEnabled } from "@/lib/supabase/config";
 import { getCurrentCompanyId } from "@/lib/supabase/auth-helpers";
 import { readBody } from "@/lib/api/validate";
 import { finDbError } from "@/lib/finance/dbErrorResponse";
+import { NonNegativeMoney } from "@/lib/finance/money";
 
 /**
  * Finance roles + APPROVAL LIMITS (migration 0157).
@@ -54,7 +55,7 @@ const UpsertSchema = z
     role: z.enum(["viewer", "accountant", "approver", "controller", "cfo"]),
     // Explicit null = unlimited. Omitted = leave whatever is there alone. These are different intents and
     // the API keeps them distinct rather than collapsing both into "no value".
-    approvalLimit: z.number().nonnegative().finite().nullable().optional(),
+    approvalLimit: NonNegativeMoney.nullable().optional(),
   })
   .strict();
 

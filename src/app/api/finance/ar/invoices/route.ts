@@ -7,6 +7,7 @@ import { getCurrentCompanyId } from "@/lib/supabase/auth-helpers";
 import { readBody } from "@/lib/api/validate";
 import { abandonEmptyDraft } from "@/lib/finance/abandonDraft";
 import { IsoDaySchema } from "@/lib/datetime/isoDay";
+import { NonNegativeMoney, PositiveMoney } from "@/lib/finance/money";
 
 /** GET/POST /api/finance/ar/invoices — list / create a DRAFT invoice + lines (RLS: view / enter). */
 export async function GET() {
@@ -38,8 +39,8 @@ const CreateSchema = z
         z.object({
           revenueAccountId: z.string().uuid(),
           description: z.string().max(300).optional(),
-          amount: z.number().positive(),
-          taxAmount: z.number().nonnegative().optional(),
+          amount: PositiveMoney,
+          taxAmount: NonNegativeMoney.optional(),
           costCenterId: z.string().uuid().optional(),
           projectId: z.string().uuid().optional(),
           taxCodeId: z.string().uuid().optional(),

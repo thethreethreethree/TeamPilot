@@ -4,6 +4,7 @@ import { createClient } from "@/lib/supabase/server";
 import { supabaseEnabled } from "@/lib/supabase/config";
 import { readBody } from "@/lib/api/validate";
 import { finDbError } from "@/lib/finance/dbErrorResponse";
+import { NonNegativeMoney } from "@/lib/finance/money";
 
 /**
  * Inventory & COGS (0180) — weighted average, perpetual (founder-confirmed).
@@ -76,7 +77,7 @@ const ActionSchema = z.discriminatedUnion("action", [
     action: z.literal("receive"),
     itemId: z.string().uuid(),
     qty: z.number().positive(),
-    unitCost: z.number().min(0),
+    unitCost: NonNegativeMoney,
     periodId: z.string().uuid(),
   }).strict(),
   z.object({

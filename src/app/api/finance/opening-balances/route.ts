@@ -5,6 +5,7 @@ import { supabaseEnabled } from "@/lib/supabase/config";
 import { readBody } from "@/lib/api/validate";
 import { finDbError } from "@/lib/finance/dbErrorResponse";
 import { IsoDaySchema } from "@/lib/datetime/isoDay";
+import { NonNegativeMoney } from "@/lib/finance/money";
 
 /**
  * Opening balances (0169) — carrying the old books in.
@@ -56,8 +57,8 @@ export async function GET() {
 
 const Line = z.object({
   accountId: z.string().uuid(),
-  debit: z.number().min(0).default(0),
-  credit: z.number().min(0).default(0),
+  debit: NonNegativeMoney.default(0),
+  credit: NonNegativeMoney.default(0),
 });
 
 const ActionSchema = z.discriminatedUnion("action", [

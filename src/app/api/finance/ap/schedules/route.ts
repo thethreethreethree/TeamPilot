@@ -5,6 +5,7 @@ import { supabaseEnabled } from "@/lib/supabase/config";
 import { readBody } from "@/lib/api/validate";
 import { finDbError } from "@/lib/finance/dbErrorResponse";
 import { IsoDaySchema } from "@/lib/datetime/isoDay";
+import { PositiveMoney } from "@/lib/finance/money";
 
 /**
  * Payment scheduling (migration 0158).
@@ -51,7 +52,7 @@ const ActionSchema = z.discriminatedUnion("action", [
       action: z.literal("schedule"),
       billId: z.string().uuid(),
       scheduledDate: IsoDaySchema,
-      amount: z.number().positive().finite(),
+      amount: PositiveMoney,
       cashCode: z.string().max(20).optional(),
       note: z.string().max(300).optional(),
     })

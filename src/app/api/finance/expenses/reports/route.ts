@@ -5,6 +5,7 @@ import { supabaseEnabled } from "@/lib/supabase/config";
 import { getCurrentCompanyId } from "@/lib/supabase/auth-helpers";
 import { readBody } from "@/lib/api/validate";
 import { IsoDaySchema } from "@/lib/datetime/isoDay";
+import { NonNegativeMoney, PositiveMoney } from "@/lib/finance/money";
 
 /**
  * GET  /api/finance/expenses/reports — list reports the caller may see (own, or all if finance).
@@ -37,8 +38,8 @@ const CreateSchema = z
           accountId: z.string().uuid(),
           description: z.string().max(300).optional(),
           category: z.string().max(80).optional(),
-          amount: z.number().positive(),
-          taxAmount: z.number().nonnegative().optional(),
+          amount: PositiveMoney,
+          taxAmount: NonNegativeMoney.optional(),
           expenseDate: IsoDaySchema.optional(),
           receiptUrl: z.string().url().max(1000).optional(),
           costCenterId: z.string().uuid().optional(),

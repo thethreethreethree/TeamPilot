@@ -6,6 +6,7 @@ import { getCurrentCompanyId } from "@/lib/supabase/auth-helpers";
 import { readBody } from "@/lib/api/validate";
 import { abandonEmptyDraft } from "@/lib/finance/abandonDraft";
 import { IsoDaySchema } from "@/lib/datetime/isoDay";
+import { NonNegativeMoney, PositiveMoney } from "@/lib/finance/money";
 
 /**
  * GET/POST /api/finance/ar/credit-notes — list / create a DRAFT credit note + lines (RLS: view / enter).
@@ -40,8 +41,8 @@ const CreateSchema = z
       .array(
         z.object({
           description: z.string().max(300).optional(),
-          amount: z.number().positive(),
-          taxAmount: z.number().nonnegative().optional(),
+          amount: PositiveMoney,
+          taxAmount: NonNegativeMoney.optional(),
         })
       )
       .min(1)

@@ -4,6 +4,7 @@ import { createClient } from "@/lib/supabase/server";
 import { supabaseEnabled } from "@/lib/supabase/config";
 import { getCurrentCompanyId } from "@/lib/supabase/auth-helpers";
 import { readBody } from "@/lib/api/validate";
+import { Money } from "@/lib/finance/money";
 
 /**
  * GET   /api/finance/budgets/[id] — this budget's lines with actual + variance (fin_budget_variance).
@@ -36,7 +37,7 @@ const LineSchema = z
     accountId: z.string().uuid(),
     costCenterId: z.string().uuid().optional(),
     periodIndex: z.number().int().min(0).max(12),
-    amount: z.number(),
+    amount: Money,
   })
   .strict();
 
