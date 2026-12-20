@@ -10,6 +10,8 @@ const state = vi.hoisted(() => ({
   insertError: null as { code?: string } | null,
   readError: null as { message: string } | null,
   inserted: [] as Array<Record<string, unknown>>,
+  session: { rubric_scored: true } as unknown,
+  sessionEqs: [] as Array<[string, unknown]>,
 }));
 
 vi.mock("@/lib/supabase/admin", () => ({
@@ -22,6 +24,13 @@ vi.mock("@/lib/supabase/admin", () => ({
         chain.order = () => chain;
         chain.limit = () => chain;
         chain.maybeSingle = async () => (state.readError ? { data: null, error: state.readError } : { data: state.afterPitch, error: null });
+        return chain;
+      }
+      if (table === "coaching_sessions") {
+        const chain: Record<string, unknown> = {};
+        chain.select = () => chain;
+        chain.eq = (k: string, v: unknown) => (state.sessionEqs.push([k, v]), chain);
+        chain.maybeSingle = async () => ({ data: state.session, error: null });
         return chain;
       }
       if (table === "agent_point_ledger") {
@@ -50,6 +59,8 @@ beforeEach(() => {
   state.afterPitch = null;
   state.insertError = null;
   state.inserted = [];
+  state.session = { rubric_scored: true };
+  state.sessionEqs = [];
 });
 
 describe("bankSessionPoints", () => {
@@ -109,5 +120,15 @@ describe("bankSessionPoints", () => {
     await expect(bankSessionPoints("s7")).rejects.toThrow(/review read failed/);
     expect(state.inserted).toHaveLength(0);
     state.readError = null;
+  });
+  it("a call started without the rubric (0565) banks nothing, even with talk/listen and question numbers (supervisor 2026-12-20)", async () => {
+    state.afterPitch = scored([["talk_ratio", 6], ["question_rate", 7]]);
+    state.session = { rubric_scored: false };
+    expect(await bankSessionPoints("s1")).toEqual({ banked: false, reason: "not_rubric_call" });
+    expect(state.inserted).toEqual([]);
+    expect(state.sessionEqs).toContainEqual(["company_id", "co1"]);
+    // The same review on a scored call banks.
+    state.session = { rubric_scored: true };
+    expect((await bankSessionPoints("s1")).banked).toBe(true);
   });
 });

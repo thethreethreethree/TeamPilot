@@ -236,9 +236,9 @@ export async function GET(req: NextRequest) {
   // library. Names are best-effort, but a failed read is logged rather than shown as nameless with nothing said.
   const personIds = [...new Set([...repIds, ...items.map((i) => String(i.added_by))])];
   const [{ data: sessions, error: sessErr }, { data: snippets, error: snipErr }, { data: people, error: pplErr }] = await Promise.all([
-    fetchAllPagedInResult<{ id: string; client_label: string | null; context: string; started_at: string; audio_asset_url: string | null }>(
+    fetchAllPagedInResult<{ id: string; client_label: string | null; context: string; started_at: string; audio_asset_url: string | null; rubric_scored: boolean | null }>(
       sessionIds,
-      (chunk, f, t) => admin.from("coaching_sessions").select("id, client_label, context, started_at, audio_asset_url").eq("company_id", ctx.companyId).in("id", chunk).order("id").range(f, t),
+      (chunk, f, t) => admin.from("coaching_sessions").select("id, client_label, context, started_at, audio_asset_url, rubric_scored").eq("company_id", ctx.companyId).in("id", chunk).order("id").range(f, t),
       { label: "library calls" },
     ),
     fetchAllPagedInResult<{ id: string; start_ms: number; end_ms: number; title: string }>(
@@ -258,7 +258,7 @@ export async function GET(req: NextRequest) {
     console.error(`[library] call or clip read failed: ${(sessErr ?? snipErr)?.message}`);
     return NextResponse.json({ error: "Couldn't load the library." }, { status: 500 });
   }
-  const sessionById = new Map(((sessions ?? []) as Array<{ id: string; client_label: string | null; context: string; started_at: string; audio_asset_url: string | null }>).map((s) => [String(s.id), s]));
+  const sessionById = new Map(((sessions ?? []) as Array<{ id: string; client_label: string | null; context: string; started_at: string; audio_asset_url: string | null; rubric_scored: boolean | null }>).map((s) => [String(s.id), s]));
   const snippetById = new Map(((snippets ?? []) as Array<{ id: string; start_ms: number; end_ms: number; title: string }>).map((s) => [String(s.id), s]));
   const nameById = new Map(((people ?? []) as Array<{ id: string; full_name: string | null }>).map((p) => [String(p.id), p.full_name]));
   const folderById = new Map(folders.map((f) => [f.id, f]));
@@ -338,6 +338,9 @@ export async function GET(req: NextRequest) {
       note: i.note,
       clip: snip ? { startMs: snip.start_ms, endMs: snip.end_ms, title: snip.title } : null,
       approved: inCompanyFolder ? shareable : null,
+      // Started as a call the rubric does not cover (0565): no score, so it can never be approved as a team example,
+      // and the page says so instead of "waiting on approval" (supervisor 2026-12-20).
+      notRubric: s?.rubric_scored === false,
       pitchId: consent.get(String(i.session_id))?.pitchId ?? null,
       canOpenCall: viewerIsRep || viewerCanViewRep,
       mine: viewerIsRep,
@@ -689,5 +692,8 @@ export async function POST(req: NextRequest) {
   // A call started as one the rubric does not cover (0565) has no pitch score, and peer consent is held on the score,
   // so it cannot be approved as a team example: the panel says so instead of promising peers will hear it.
   const notRubric = session.rubricScored === false;
-  return NextResponse.json({ item: { id: item.id, folderId, snippetId }, needsApproval, pitchId, notRubric, restored, alreadySaved: reusedId !== null });
+  // Into the company library, whoever saves it (the rep's own save never "needs approval", so the panel said only
+  // "Saved" while peers would never hear it: supervisor 2026-12-20).
+  const teamCantHear = scope === "company" && notRubric;
+  return NextResponse.json({ item: { id: item.id, folderId, snippetId }, needsApproval, pitchId, notRubric, teamCantHear, restored, alreadySaved: reusedId !== null });
 }

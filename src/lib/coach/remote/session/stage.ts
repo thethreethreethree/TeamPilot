@@ -24,10 +24,13 @@ export type StageFacts = {
   /** False when the rep started the call as one the rubric does not cover (0565). It is never scored, so its
    *  review being saved is its finished state. Absent reads as a scored call. */
   rubricScored?: boolean;
+  /** A no-rubric call's coaching (its Dissect) is stored. Read pinned to the company rather than through the
+   *  after-pitch row, which a manager cannot read and which most remote calls never get (supervisor 2026-12-20). */
+  coached?: boolean;
 };
 
 /** `notRubric`: finished as a call coached on what was said, deliberately without a rubric score. */
-export type Stage = { state: SessionState; failure: SessionFailureCode | null; notRubric?: true };
+export type Stage = { state: SessionState; failure: SessionFailureCode | null; notRubric?: true; coached?: boolean };
 
 export function remoteStage(f: StageFacts): Stage {
   if (f.status === 'active') return { state: 'live', failure: null };
@@ -37,7 +40,11 @@ export function remoteStage(f: StageFacts): Stage {
     return { state: notScored ? 'not_scored' : 'failed', failure: f.failure };
   }
   if (f.segmentCount === 0) return { state: f.hasAudio ? 'transcribing' : 'uploading', failure: null };
+  // A no-rubric call is finished once it is transcribed: nothing scores it, and its coaching is made when the call
+  // is opened. Waiting for an after-pitch row left it on "Analyzing" for good (supervisor 2026-12-20).
+  if (f.rubricScored === false) {
+    return { state: 'not_scored', failure: null, notRubric: true, coached: f.hasAnalysis || f.coached === true };
+  }
   if (!f.hasAnalysis) return { state: 'analyzing', failure: null };
-  if (f.rubricScored === false) return { state: 'not_scored', failure: null, notRubric: true };
   return { state: 'scoring', failure: null };
 }

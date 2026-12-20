@@ -179,9 +179,9 @@ export async function generateAfterPitchSummary(args: {
         segments,
         rubric: args.rubric,
       }),
-      // No rubric: only the two numbers measured from what was said (talk/listen, questions). Neither is a points
-      // dimension (POINTS_DIMENSIONS), so nothing is banked, but the rep still sees them and the one-sided-capture
-      // recovery, which keys on the talk ratio's caveat, still works (supervisor 2026-12-20).
+      // No rubric: only the two numbers measured from what was said (talk/listen, questions), so the rep still sees
+      // them and the one-sided-capture recovery, which keys on the talk ratio's caveat, still works. Both ARE points
+      // dimensions: bankSessionPoints refuses a no-rubric call, so they never earn points (supervisor 2026-12-20).
       noRubric
         ? Promise.resolve({
             hasSignal: true,

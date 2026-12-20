@@ -18,7 +18,7 @@ import { RUBRIC_VERSION, STRONG_SESSION_THRESHOLD } from "./rubric";
  */
 export type BankResult =
   | { banked: true; points: number; band: string; strong: boolean }
-  | { banked: false; reason: "no_after_pitch" | "not_scoreable" | "already_banked" };
+  | { banked: false; reason: "no_after_pitch" | "not_scoreable" | "already_banked" | "not_rubric_call" };
 
 export async function bankSessionPoints(sessionId: string): Promise<BankResult> {
   const admin = createAdminClient();
@@ -34,6 +34,17 @@ export async function bankSessionPoints(sessionId: string): Promise<BankResult> 
   // A failed read is not "no review" (review 2026-12-14): thrown, so the caller logs a failure, not a quiet no-bank.
   if (apErr) throw new Error(`[bankPoints] review read failed session=${sessionId}: ${apErr.message}`);
   if (!ap) return { banked: false, reason: "no_after_pitch" };
+
+  // A call started as one the rubric does not cover (0565) earns no points, whatever its review holds (supervisor
+  // 2026-12-20: its talk/listen and question numbers are points dimensions). One verdict here, for every caller.
+  const { data: sess, error: sErr } = await admin
+    .from("coaching_sessions")
+    .select("rubric_scored")
+    .eq("company_id", ap.company_id as string)
+    .eq("id", sessionId)
+    .maybeSingle();
+  if (sErr) throw new Error(`[bankPoints] session read failed session=${sessionId}: ${sErr.message}`);
+  if ((sess as { rubric_scored?: boolean } | null)?.rubric_scored === false) return { banked: false, reason: "not_rubric_call" };
 
   const scores = ((ap.payload as { scores?: ScoreCategory[] } | null)?.scores ?? []) as ScoreCategory[];
   const computed = computeSessionPoints(scores);

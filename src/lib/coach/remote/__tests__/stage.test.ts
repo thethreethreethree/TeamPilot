@@ -20,8 +20,13 @@ describe('remoteStage (RSS Phase 1, F6.6)', () => {
     expect(remoteStage({ ...base, scored: true, failure: 'AI_UNAVAILABLE' })).toEqual({ state: 'scored', failure: null });
   });
   it('a call started without the rubric (0565) finishes once coached, and never waits for a score', () => {
-    expect(remoteStage({ ...base, rubricScored: false })).toEqual({ state: 'not_scored', failure: null, notRubric: true });
-    expect(remoteStage({ ...base, rubricScored: false, hasAnalysis: false }).state).toBe('analyzing');
+    expect(remoteStage({ ...base, rubricScored: false })).toEqual({ state: 'not_scored', failure: null, notRubric: true, coached: true });
+    // Supervisor 2026-12-20: most remote calls never get an after-pitch row, and a manager can't read it, so a
+    // transcribed no-rubric call is finished without one, not "Analyzing" forever; `coached` says whether coaching exists.
+    expect(remoteStage({ ...base, rubricScored: false, hasAnalysis: false })).toEqual({ state: 'not_scored', failure: null, notRubric: true, coached: false });
+    expect(remoteStage({ ...base, rubricScored: false, hasAnalysis: false, coached: true }).coached).toBe(true);
+    expect(remoteStage({ ...base, rubricScored: false, segmentCount: 0 }).state).toBe('transcribing');
+    expect(remoteStage({ ...base, rubricScored: true, hasAnalysis: false }).state).toBe('analyzing');
     expect(remoteStage({ ...base, rubricScored: false, failure: 'NO_SPEECH' }).state).toBe('failed');
     expect(remoteStage({ ...base, rubricScored: true }).state).toBe('scoring');
   });

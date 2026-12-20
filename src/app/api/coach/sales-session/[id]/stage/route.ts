@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { callerScopedDb } from "@/lib/api/callerScopedDb";
 import { createClient } from "@/lib/supabase/server";
+import { createAdminClient } from "@/lib/supabase/admin";
 import { rateLimit } from "@/lib/api/rateLimit";
 import { resolveApiAuth } from "@/lib/api/resolveApiAuth";
 import { getSession } from "@/lib/data/salesCoach";
@@ -45,6 +46,23 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ id: 
     return NextResponse.json({ error: "Couldn't read this session's progress." }, { status: 500 });
   }
 
+  // A no-rubric call: is its coaching stored? The Dissect event, read with the service role pinned to the caller's
+  // company (the caller already passed getSession's RLS for this call). A failed read is "not yet", which only
+  // changes the chip's words from "Coached" to "open it for coaching"; it never claims coaching that isn't there.
+  const noRubric = session.rubricScored === false;
+  let coached = false;
+  if (noRubric) {
+    const { data: ev, error: evErr } = await createAdminClient()
+      .from("events")
+      .select("id")
+      .eq("company_id", ctx.companyId)
+      .eq("kind", "coach.dissect_generated")
+      .eq("subject", `sales_session:${id}`)
+      .limit(1);
+    if (evErr) console.error(`[sales-session/stage] dissect read failed session=${id}: ${evErr.message}`);
+    coached = !evErr && (ev?.length ?? 0) > 0;
+  }
+
   const failure = failures.error ? null : ((failures.data?.[0]?.reason_code as SessionFailureCode | undefined) ?? null);
   const stage = remoteStage({
     status: session.status,
@@ -54,9 +72,9 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ id: 
     scored: (score.data?.length ?? 0) > 0,
     failure,
     rubricScored: session.rubricScored,
+    coached,
   });
   // A no-rubric call never reaches a Scoring stage, so its chips leave that step out.
-  const noRubric = session.rubricScored === false;
   const chips = noRubric ? STAGE_CHIPS.filter((c) => c.state !== "scoring") : STAGE_CHIPS;
 
   return NextResponse.json({
@@ -64,6 +82,7 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ id: 
     state: stage.state,
     failure: stage.failure ? { code: stage.failure, label: FAILURE_LABEL[stage.failure] } : null,
     notRubric: stage.notRubric === true,
+    coached: stage.coached === true,
     chips,
   });
 }

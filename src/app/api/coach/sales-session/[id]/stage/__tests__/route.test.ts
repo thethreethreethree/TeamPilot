@@ -15,6 +15,20 @@ const t = vi.hoisted(() => ({
   analysis: [] as unknown[],
   score: [] as unknown[],
   failures: { data: [] as unknown[], error: null as { code: string; message: string } | null },
+  events: { data: [] as unknown[], error: null as { message: string } | null },
+  eventEqs: [] as [string, unknown][],
+}));
+vi.mock("@/lib/supabase/admin", () => ({
+  createAdminClient: () => ({
+    from: () => {
+      const b: Record<string, unknown> = {};
+      b.select = () => b;
+      b.limit = () => b;
+      b.eq = (c: string, v: unknown) => { t.eventEqs.push([c, v]); return b; };
+      b.then = (res: (v: unknown) => unknown) => res(t.events);
+      return b;
+    },
+  }),
 }));
 vi.mock("@/lib/supabase/server", () => ({
   createClient: async () => ({
@@ -50,6 +64,8 @@ beforeEach(() => {
   t.analysis = [];
   t.score = [];
   t.failures = { data: [], error: null };
+  t.events = { data: [], error: null };
+  t.eventEqs = [];
 });
 
 describe("GET stage", () => {
@@ -100,5 +116,27 @@ describe("GET stage", () => {
     expect(k.state).toBe("scoring");
     expect(k.notRubric).toBe(false);
     expect(k.chips.map((c: { state: string }) => c.state)).toContain("scoring");
+  });
+  it("a transcribed no-rubric call with no after-pitch row is finished, coached once its Dissect is stored (supervisor 2026-12-20)", async () => {
+    session({ rubricScored: false });
+    t.segCount = 12;
+    let j = await (await call()).json();
+    expect(j.state).toBe("not_scored");
+    expect(j.notRubric).toBe(true);
+    expect(j.coached).toBe(false);
+    t.events = { data: [{ id: "e1" }], error: null };
+    j = await (await call()).json();
+    expect(j.coached).toBe(true);
+    expect(t.eventEqs).toEqual(expect.arrayContaining([["company_id", "co1"], ["kind", "coach.dissect_generated"], ["subject", "sales_session:s1"]]));
+    t.events = { data: [{ id: "e1" }], error: { message: "boom" } };
+    j = await (await call()).json();
+    expect(j.state).toBe("not_scored");
+    expect(j.coached).toBe(false);
+  });
+  it("a scored call never reads the Dissect event", async () => {
+    session({});
+    t.segCount = 12;
+    await call();
+    expect(t.eventEqs).toEqual([]);
   });
 });

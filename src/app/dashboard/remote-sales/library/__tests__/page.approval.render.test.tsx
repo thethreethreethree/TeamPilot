@@ -15,13 +15,13 @@ afterEach(() => {
   window.history.replaceState(null, "", "/");
 });
 const waiting = (mine: boolean) => ({ id: "a", folderId: "f", folderName: "Team examples", sessionId: "s-a", callLabel: "Acme", channel: "phone", repId: "rae", repName: "Rae", addedByName: null, note: null, clip: null, audioUrl: null, canOpenCall: true, canRemove: false, approved: false, pitchId: "p-a", mine, addedAt: "2026-11-25T10:00:00Z" });
-const stub = (isManager: boolean, mine: boolean, posts: unknown[] = []) =>
+const stub = (isManager: boolean, mine: boolean, posts: unknown[] = [], over: Record<string, unknown> = {}) =>
   vi.stubGlobal("fetch", vi.fn(async (url: string, init?: { method?: string; body?: string }) => {
     if (init?.method === "POST") {
       posts.push({ url, body: JSON.parse(init.body!) });
       return { ok: true, json: async () => ({ ok: true }) };
     }
-    return { ok: true, json: async () => ({ available: true, isManager, items: [waiting(mine)], folders: [] }) };
+    return { ok: true, json: async () => ({ available: true, isManager, items: [{ ...waiting(mine), ...over }], folders: [] }) };
   }));
 
 describe("Library — who answers an approval", () => {
@@ -43,6 +43,18 @@ describe("Library — who answers an approval", () => {
     expect(await screen.findByText(/Waiting on Rae.s approval/)).toBeTruthy();
     expect(screen.getByRole("button", { name: "Ask again" })).toBeTruthy();
     expect(screen.queryByRole("button", { name: "Share it with the team" })).toBeNull();
+  });
+  it("a call coached without the rubric never promises an approval, to the rep or a manager (supervisor 2026-12-20)", async () => {
+    for (const [isManager, mine] of [[false, true], [true, false]] as const) {
+      window.history.replaceState(null, "", "/x?scope=company");
+      stub(isManager, mine, [], { notRubric: true, pitchId: null });
+      render(<LibraryPage />);
+      expect(await screen.findByText(/Coached without the rubric: only the rep and their managers can hear it/)).toBeTruthy();
+      expect(screen.queryByText(/Waiting on/)).toBeNull();
+      expect(screen.queryByRole("button", { name: "Ask again" })).toBeNull();
+      expect(screen.queryByRole("button", { name: "Share it with the team" })).toBeNull();
+      cleanup();
+    }
   });
   it("anyone else sees neither button", async () => {
     window.history.replaceState(null, "", "/x?scope=company");

@@ -674,11 +674,13 @@ export function RemoteCallPanel({
                         headers: { "Content-Type": "application/json" },
                         body: JSON.stringify({ action: "add", scope, sessionId, clip, folderName: folder.trim() || undefined, note: saveNoteText.trim() || undefined }),
                       });
-                      const j = (await r.json().catch(() => ({}))) as { error?: string; needsApproval?: boolean; pitchId?: string | null; notRubric?: boolean; restored?: boolean };
+                      const j = (await r.json().catch(() => ({}))) as { error?: string; needsApproval?: boolean; pitchId?: string | null; notRubric?: boolean; teamCantHear?: boolean; restored?: boolean };
                       if (!r.ok) { setSaveNote(j.error ?? "Couldn't save it."); return; }
                       let msg = `Saved to ${folder.trim() ? `“${folder.trim()}” in ` : ""}${scope === "company" ? "the company library" : "your library"}.`;
                       if (j.restored) msg += " That folder was archived — it's back in the list now.";
-                      if (j.needsApproval && j.pitchId) {
+                      if (j.teamCantHear) {
+                        msg += " This call was coached without the rubric, so it can't be approved as a team example. Only the rep and their managers can hear it.";
+                      } else if (j.needsApproval && j.pitchId) {
                         // One consent path: the existing team-example request (0260), which also rings the rep's bell.
                         const ask = await fetch("/api/coach/sales-session/pitch-recordings/share", {
                           method: "POST",
@@ -686,8 +688,6 @@ export function RemoteCallPanel({
                           body: JSON.stringify({ pitchId: j.pitchId, kind: "requested" }),
                         }).catch(() => null);
                         msg += ask?.ok ? " The rep has been asked to approve it; peers hear it once they do." : " Peers will hear it once the rep approves it as a team example.";
-                      } else if (j.needsApproval && j.notRubric) {
-                        msg += " This call was coached without the rubric, so it can't be approved as a team example. Only the rep and their managers can hear it.";
                       } else if (j.needsApproval) {
                         msg += " Peers will hear it once the call is scored and the rep approves it.";
                       }

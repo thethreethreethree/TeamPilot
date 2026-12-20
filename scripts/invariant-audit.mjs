@@ -3370,6 +3370,7 @@ const PAGING_UNIQUE_ALLOWLIST = new Map([
 // Functions that wrap the hide authority, with the file that must keep calling it (checked on every run).
 const HIDE_WRAPPERS = [["briefVerdicts", "src/lib/coach/remote/revenue/briefAccess.ts"]];
 const HIDE_ROUTE_ALLOWLIST = new Map([
+  ["src/app/api/coach/sales-session/[id]/stage/route.ts", "2026-12-21 no-rubric stage: the call is opened through the CALLER's client first (getSession(id, db): RLS hides a hidden call → 404); the service role then only asks whether that one call's Dissect event exists (company-pinned, limit 1) and returns a boolean, no call data."],
   ["src/app/api/telephony/telnyx/call/route.ts", "2026-12-20 dialer limits: the service role only COUNTS the caller's own phone calls in the last minute and day (head count, company-pinned, agent_id = caller) to cap paid dialing; no call row or content is returned to anyone."],
   ["src/app/api/telephony/telnyx/call/ring/route.ts", "2026-12-20 ring once (0554): the call is read through the CALLER's client (RLS; their own call only); the service role only WRITES the one ring claim for that call and reads nothing."],
   ["src/app/api/coach/remote/library/[itemId]/comments/route.ts", "2026-12-18 C-ENAB-41: every read and write sits behind libraryItemAccess, which refuses a call hidden from this viewer (hiddenFrom) as 404; the only call read is the item's own clip start and end (company-pinned), to keep a pinned comment inside the clip. No other call is read."],

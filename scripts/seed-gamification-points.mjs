@@ -19,9 +19,13 @@ const sessionIds = [...bySession.keys()];
 const already = new Set();
 for(let i=0;i<sessionIds.length;i+=200){ const { data: led } = await sb.from("agent_point_ledger").select("session_id").eq("reason","session_score").in("session_id", sessionIds.slice(i,i+200)); for(const r of led??[]) already.add(r.session_id); }
 
+// A call started as one the rubric does not cover (0565) earns no points (the same rule as bankSessionPoints).
+const notRubric = new Set();
+for(let i=0;i<sessionIds.length;i+=200){ const { data: ss, error: sErr } = await sb.from("coaching_sessions").select("id").eq("rubric_scored", false).in("id", sessionIds.slice(i,i+200)); if(sErr){ console.log(`session read failed: ${sErr.message}`); process.exit(1); } for(const r of ss??[]) notRubric.add(r.id); }
+
 let banked=0, skipped=0, notScoreable=0;
 for(const [sid, a] of bySession){
-  if(already.has(sid)){ skipped++; continue; }
+  if(already.has(sid) || notRubric.has(sid)){ skipped++; continue; }
   const scores = a.payload?.scores;
   const counted = Array.isArray(scores) ? scores.filter(c=>COUNTED.has(c.key)&&typeof c.score==="number"&&Number.isFinite(c.score)) : [];
   if(counted.length===0){ notScoreable++; continue; }

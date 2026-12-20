@@ -94,6 +94,21 @@ describe("RemoteCallPanel — saving to a folder (F12.6 / F9.16)", () => {
   });
 });
 
+describe("RemoteCallPanel — saving a call coached without the rubric (supervisor 2026-12-20)", () => {
+  it("the company save says the team can't hear it, even when no approval is pending (the rep's own call)", async () => {
+    vi.stubGlobal("fetch", vi.fn((url: string, init?: { method?: string }) => {
+      if (init?.method === "POST" && url === "/api/coach/remote/library") {
+        return Promise.resolve({ ok: true, json: () => Promise.resolve({ item: { id: "i1" }, needsApproval: false, notRubric: true, teamCantHear: true }) });
+      }
+      if (url.startsWith("/api/coach/remote/library?")) return Promise.resolve({ ok: true, json: () => Promise.resolve({ folders: [] }) });
+      return Promise.resolve({ ok: true, json: () => Promise.resolve(url.endsWith("/stats") ? WIRE : { trims: [] }) });
+    }));
+    render(<RemoteCallPanel sessionId="s1" />);
+    fireEvent.click(await screen.findByRole("button", { name: /Save call to Company/ }));
+    expect(await screen.findByText(/coached without the rubric, so it can't be approved as a team example\. Only the rep and their managers can hear it/)).toBeTruthy();
+  });
+});
+
 describe("RemoteCallPanel — who led (C-CI-110)", () => {
   it("says who led and on what evidence on the full page, not in Macro Mode", async () => {
     const withLead = { ...WIRE, lead: { lead: "customer", repQuestions: 2, customerQuestions: 5, repShare: 0.4, repLongestMs: 20_000, customerLongestMs: 75_000 } };

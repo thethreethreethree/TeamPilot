@@ -36,6 +36,8 @@ type Item = {
   note: string | null;
   clip: { startMs: number; endMs: number; title: string } | null;
   approved: boolean | null;
+  /** Started as a call the rubric does not cover: never approvable as a team example. */
+  notRubric?: boolean;
   pitchId: string | null;
   canOpenCall: boolean;
   canRemove: boolean;
@@ -400,7 +402,10 @@ export default function LibraryPage() {
                       <p className="mt-1 text-muted">{i.heardBy === 0 ? "No one on the team has played it yet" : `Played by ${i.heardBy} ${i.heardBy === 1 ? "teammate" : "teammates"}`}</p>
                     )}
                     {i.approved === true && <p className="mt-1 text-secondary">Approved by {i.repName ?? "the rep"}</p>}
-                    {i.approved === false && (
+                    {i.approved === false && i.notRubric && (
+                      <p className="mt-1 text-secondary">Coached without the rubric: only the rep and their managers can hear it.</p>
+                    )}
+                    {i.approved === false && !i.notRubric && (
                       <p className="mt-1 text-secondary">
                         {i.mine ? <>Waiting on your approval — the team can&apos;t hear it yet.</> : <>Waiting on {i.repName ?? "the rep"}&apos;s approval — the team can&apos;t hear it yet.</>}
                         {i.pitchId && i.mine && (

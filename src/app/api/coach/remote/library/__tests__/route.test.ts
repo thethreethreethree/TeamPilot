@@ -54,12 +54,16 @@ const DATA: Record<string, unknown[]> = {
 };
 vi.mock("@/lib/supabase/admin", () => ({
   createAdminClient: () => ({
-    rpc: async () => ({ data: false, error: null }), // 0337: no call is hidden in these tests
+    // 0337: no call is hidden in these tests; the default company folder (0365) is f1.
+    rpc: async (name: string) => ({ data: name === "rss_library_folder_find_or_create" ? "f1" : false, error: null }),
     from: (t: string) => {
       const b: Record<string, unknown> = {};
       for (const m of ["select", "eq", "in", "order", "limit", "insert", "is"]) b[m] = () => b;
       b.in = (_c: string, v: unknown[]) => (inSizes.push([t, v.length]), b);
-      b.maybeSingle = async () => ({ data: null, error: null });
+      // An insert hands back its new row's id (the add path reads it); every other single read finds nothing.
+      let inserted = false;
+      b.insert = () => ((inserted = true), b);
+      b.maybeSingle = async () => ({ data: inserted ? { id: `new-${t}` } : null, error: null });
       // 0360: folders are read through library_folders_current (current parent = parent here).
       const rows = () => (t === "library_folders_current" ? ((DATA.library_folders ?? []) as Array<Record<string, unknown>>).map((f) => ({ ...f, current_parent_id: f.parent_id ?? null })) : DATA[t] ?? []);
       b.then = (res: (v: unknown) => unknown) => res(failRead.table === t ? { data: null, error: { message: "down" } } : { data: rows(), error: null });
@@ -129,6 +133,18 @@ describe("GET company library", () => {
     const body = await get();
     expect(body.items.find((i: { id: string }) => i.id === "i1")).toMatchObject({ approved: false, canOpenCall: true });
   });
+  it("a call started without the rubric says so instead of waiting on an approval that can never come (supervisor 2026-12-20)", async () => {
+    who.userId = "rep1";
+    const saved = DATA.coaching_sessions ?? [];
+    DATA.coaching_sessions = [{ ...(saved[0] as object), rubric_scored: false }, saved[1]];
+    try {
+      const items = (await get()).items as Array<{ id: string; notRubric: boolean }>;
+      expect(items.find((i) => i.id === "i1")?.notRubric).toBe(true);
+      expect(items.find((i) => i.id === "i2")?.notRubric).toBe(false);
+    } finally {
+      DATA.coaching_sessions = saved;
+    }
+  });
   it("a manager sees what the tree allows, approved or not", async () => {
     who.userId = "mgr1";
     who.manager = true;
@@ -149,6 +165,16 @@ describe("POST add", () => {
   it("a non-manager cannot add to the company library", async () => {
     const res = await POST(new Request("http://t/x", { method: "POST", body: JSON.stringify({ action: "add", scope: "company", sessionId: "s1" }) }) as never);
     expect(res.status).toBe(403);
+  });
+  it("the rep saving their own no-rubric call to the company library is told the team can't hear it (supervisor 2026-12-20)", async () => {
+    who.userId = "rep1";
+    who.manager = true;
+    const { getSession } = await import("@/lib/data/salesCoach");
+    vi.mocked(getSession).mockResolvedValueOnce({ id: "s1", companyId: "co1", agentId: "rep1", audioDurationSeconds: 60, endedAt: null, startedAt: "2026-11-20T10:00:00Z", rubricScored: false } as never);
+    const res = await POST(new Request("http://t/x", { method: "POST", body: JSON.stringify({ action: "add", scope: "company", sessionId: "s1" }) }) as never);
+    const j = await res.json();
+    expect(j.needsApproval).toBe(false);
+    expect(j.teamCantHear).toBe(true);
   });
   it("a clip shorter than a second is refused with the reason", async () => {
     const res = await POST(
