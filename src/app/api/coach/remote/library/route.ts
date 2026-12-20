@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse, after } from "next/server";
-import { fetchAllPagedResult } from "@/lib/supabase/paginate";
+import { fetchAllPagedInResult, fetchAllPagedResult } from "@/lib/supabase/paginate";
 import { callerScopedDb } from "@/lib/api/callerScopedDb";
 import { hiddenFrom } from "@/lib/coach/remote/hidePhrases";
 import { createClient } from "@/lib/supabase/server";
@@ -95,11 +95,15 @@ export async function GET(req: NextRequest) {
   const isManager = (await requireSalesCoachManager(req)) !== null;
 
   // 0360: folders can move, so a folder's parent is its CURRENT one (library_folders_current), never the made-with one.
-  let folderQuery = admin.from("library_folders_current").select("id, owner_id, is_company, name, current_parent_id").eq("company_id", ctx.companyId);
-  folderQuery = scope === "company" ? folderQuery.eq("is_company", true) : folderQuery.eq("is_company", false).eq("owner_id", ctx.userId);
-  const { data: folderRows, error: fErr } = await folderQuery.order("created_at", { ascending: true });
+  // Every folder, paged on (created_at, id) (review 2026-12-20): unpaged, the 1000-row cap dropped the newest folders and
+  // their items with nothing said; a fresh query per page, since a builder is changed by each call on it.
+  const folderPage = (f: number, t: number) => {
+    const q = admin.from("library_folders_current").select("id, owner_id, is_company, name, current_parent_id, created_at").eq("company_id", ctx.companyId);
+    return (scope === "company" ? q.eq("is_company", true) : q.eq("is_company", false).eq("owner_id", ctx.userId)).order("created_at", { ascending: true }).order("id", { ascending: true }).range(f, t);
+  };
+  const { data: folderRows, error: fErr } = await fetchAllPagedResult<Omit<Folder, "parent_id"> & { current_parent_id: string | null }>(folderPage, { label: "library folders", maxRows: 20_000 });
   if (fErr) {
-    if (MISSING.has(String(fErr.code))) return NextResponse.json({ available: false, reason: NOT_READY });
+    if (MISSING.has(String((fErr as Error & { code?: string }).code))) return NextResponse.json({ available: false, reason: NOT_READY });
     console.error(`[library] folder read failed: ${fErr.message}`);
     return NextResponse.json({ error: "Couldn't load the library." }, { status: 500 });
   }
@@ -227,13 +231,27 @@ export async function GET(req: NextRequest) {
   const repIds = [...new Set(items.map((i) => String(i.rep_id)))];
   const sessionIds = [...new Set(items.map((i) => String(i.session_id)))];
   const snippetIds = items.map((i) => i.snippet_id).filter((x): x is string => !!x);
-  const [{ data: sessions, error: sessErr }, { data: snippets, error: snipErr }, { data: people }] = await Promise.all([
-    admin.from("coaching_sessions").select("id, client_label, context, started_at, audio_asset_url").eq("company_id", ctx.companyId).in("id", sessionIds),
-    snippetIds.length
-      ? admin.from("snippets").select("id, start_ms, end_ms, title").eq("company_id", ctx.companyId).in("id", snippetIds)
-      : Promise.resolve({ data: [] as unknown[], error: null }),
-    admin.from("profiles").select("id, full_name").eq("company_id", ctx.companyId).in("id", [...new Set([...repIds, ...items.map((i) => String(i.added_by))])]),
+  // Chunked (review 2026-12-20): one .in() of up to 300 ids is a URL some proxies refuse, and a refusal failed the whole
+  // library. Names are best-effort, but a failed read is logged rather than shown as nameless with nothing said.
+  const personIds = [...new Set([...repIds, ...items.map((i) => String(i.added_by))])];
+  const [{ data: sessions, error: sessErr }, { data: snippets, error: snipErr }, { data: people, error: pplErr }] = await Promise.all([
+    fetchAllPagedInResult<{ id: string; client_label: string | null; context: string; started_at: string; audio_asset_url: string | null }>(
+      sessionIds,
+      (chunk, f, t) => admin.from("coaching_sessions").select("id, client_label, context, started_at, audio_asset_url").eq("company_id", ctx.companyId).in("id", chunk).order("id").range(f, t),
+      { label: "library calls" },
+    ),
+    fetchAllPagedInResult<{ id: string; start_ms: number; end_ms: number; title: string }>(
+      snippetIds,
+      (chunk, f, t) => admin.from("snippets").select("id, start_ms, end_ms, title").eq("company_id", ctx.companyId).in("id", chunk).order("id").range(f, t),
+      { label: "library clips" },
+    ),
+    fetchAllPagedInResult<{ id: string; full_name: string | null }>(
+      personIds,
+      (chunk, f, t) => admin.from("profiles").select("id, full_name").eq("company_id", ctx.companyId).in("id", chunk).order("id").range(f, t),
+      { label: "library names" },
+    ),
   ]);
+  if (pplErr) console.error(`[library] names read failed company=${ctx.companyId}: ${pplErr.message}`);
   // A failed call or clip read is not "no call" / "whole call" (review 2026-12-14); names stay best-effort.
   if (sessErr || snipErr) {
     console.error(`[library] call or clip read failed: ${(sessErr ?? snipErr)?.message}`);

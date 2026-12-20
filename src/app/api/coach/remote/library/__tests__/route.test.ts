@@ -40,6 +40,7 @@ vi.mock("@/lib/coach/remote/library", async (orig) => ({
 }));
 
 const failRead = { table: "" };
+const inSizes: Array<[string, number]> = [];
 const DATA: Record<string, unknown[]> = {
   library_folders: [{ id: "f1", owner_id: "mgr1", is_company: true, name: "Team examples" }],
   library_items: [
@@ -57,11 +58,12 @@ vi.mock("@/lib/supabase/admin", () => ({
     from: (t: string) => {
       const b: Record<string, unknown> = {};
       for (const m of ["select", "eq", "in", "order", "limit", "insert", "is"]) b[m] = () => b;
+      b.in = (_c: string, v: unknown[]) => (inSizes.push([t, v.length]), b);
       b.maybeSingle = async () => ({ data: null, error: null });
       // 0360: folders are read through library_folders_current (current parent = parent here).
       const rows = () => (t === "library_folders_current" ? ((DATA.library_folders ?? []) as Array<Record<string, unknown>>).map((f) => ({ ...f, current_parent_id: f.parent_id ?? null })) : DATA[t] ?? []);
       b.then = (res: (v: unknown) => unknown) => res(failRead.table === t ? { data: null, error: { message: "down" } } : { data: rows(), error: null });
-      b.range = async (f: number) => ({ data: f > 0 ? [] : rows(), error: null }); // paged reads (0346 events)
+      b.range = async (f: number) => (failRead.table === t ? { data: null, error: { message: "down" } } : { data: f > 0 ? [] : rows(), error: null }); // paged reads (0346 events)
       return b;
     },
   }),
@@ -241,6 +243,27 @@ describe("GET — folder usage for managers (F12.9, 2026-11-26)", () => {
       expect(peer.items.every((i: { heardBy: number | null }) => i.heardBy === null)).toBe(true);
     } finally {
       delete DATA.listen_events;
+    }
+  });
+});
+
+describe("a large library (review 2026-12-20)", () => {
+  it("reads its calls and names in chunks, never one .in() of every id", async () => {
+    const saved = { items: DATA.library_items ?? [], sessions: DATA.coaching_sessions ?? [] };
+    DATA.library_items = Array.from({ length: 150 }, (_, i) => ({ id: `L${i}`, folder_id: "f1", session_id: `S${i}`, snippet_id: null, rep_id: "rep1", note: null, added_by: "mgr1", created_at: "2026-11-20T10:00:00Z" }));
+    DATA.coaching_sessions = Array.from({ length: 150 }, (_, i) => ({ id: `S${i}`, client_label: "Acme", context: "phone", started_at: "x", audio_asset_url: null }));
+    who.userId = "mgr1";
+    who.manager = true;
+    who.tree = ["rep1"];
+    inSizes.length = 0;
+    try {
+      const body = await get();
+      expect(body.items).toHaveLength(150);
+      const big = inSizes.filter(([t, n]) => (t === "coaching_sessions" || t === "profiles") && n > 100);
+      expect(big).toEqual([]);
+    } finally {
+      DATA.library_items = saved.items;
+      DATA.coaching_sessions = saved.sessions;
     }
   });
 });
