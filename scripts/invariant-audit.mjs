@@ -206,6 +206,7 @@ const RPC_ONLY_TABLES = new Map([
 // reason, so the next reader can tell it from a forgotten one.
 const RPC_ONLY_COLUMNS = new Map([
   ["fin_recurring_bills.anchor_day", "0186 — the day-of-month a bill re-anchors to (drift fix). DERIVED from next_date (the date the user picks) and read only by the DEFINER recurrence fn fin_generate_recurring_bill. There is no separate user control: the user sets the DATE; the day-of-month follows. Naming it in src/ would imply a UI control that correctly does not exist."],
+  ["fin_report_schedules.anchor_day", "0576 — the day-of-month a report schedule keeps (month-end drift fix). Set by the insert trigger from next_run_on (the date the user picks), frozen after, and read only by the DEFINER fin_record_report_delivery. Same shape as fin_recurring_bills.anchor_day: the user sets the date, the day follows."],
 ]);
 
 // NOT limited to fin_*. A31's own lesson is "ask what part of this you find boring, and put the gate

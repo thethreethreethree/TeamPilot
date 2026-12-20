@@ -4267,6 +4267,87 @@ async function run() {
     })
   );
 
+  // ── CLAIM — a client can only ignore an imported line, and cash has one definition (0574/0575) ──────────────────
+  results.push(
+    await claim(c, "Statement lines and cash (0574/0575): a client can't change an imported line's amount or date or mark it matched, can ignore and restore it; the dashboard, runway and KPIs show the same cash", async () => {
+      const id = (n) => `fa000000-0000-4000-8000-0000000c40${n}`;
+      const [C, U, P, A1000, A6000, BA, E1, T1, A1010, E2] = ["01", "02", "03", "04", "05", "06", "07", "08", "09", "10"].map(id);
+      await c.query(`set local session_replication_role = replica`);
+      await c.query(`insert into companies (id, name) values ('${C}','Claim lines')`);
+      await c.query(`insert into auth.users (id) values ('${U}')`);
+      await c.query(`insert into profiles (id, company_id, role, status) values ('${U}','${C}','Member','active')`);
+      await c.query(`insert into fin_roles (company_id, user_id, role) values ('${C}','${U}','accountant')`);
+      await c.query(`insert into fin_settings (company_id, base_currency) values ('${C}','USD')`);
+      await c.query(`insert into fin_periods (id, company_id, name, start_date, end_date, status) values ('${P}','${C}','2026','2026-01-01','2026-12-31','open')`);
+      await c.query(`insert into fin_accounts (id, company_id, code, name, type, normal_balance) values
+        ('${A1000}','${C}','1000','Cash','asset','debit'),('${A6000}','${C}','6000','Software','expense','debit'),
+        ('${A1010}','${C}','1010','Petty Cash','asset','debit')`);
+      // 50 moved into a petty-cash account that is not a bank account: one definition of cash must decide it everywhere.
+      await c.query(`insert into fin_journal_entries (id, company_id, entry_date, period_id, description, status, source, created_by, posted_at)
+        values ('${E2}','${C}','2026-06-10','${P}','Petty','posted','manual','${U}',now())`);
+      await c.query(`insert into fin_journal_lines (company_id, entry_id, line_no, account_id, debit, credit, currency, base_debit, base_credit) values
+        ('${C}','${E2}',1,'${A1010}',50,0,'USD',50,0),('${C}','${E2}',2,'${A6000}',0,50,'USD',0,50)`);
+      await c.query(`insert into fin_bank_accounts (id, company_id, name, gl_account_id, created_by) values ('${BA}','${C}','Checking','${A1000}','${U}')`);
+      await c.query(`insert into fin_journal_entries (id, company_id, entry_date, period_id, description, status, source, created_by, posted_at)
+        values ('${E1}','${C}','2026-06-10','${P}','Software','posted','manual','${U}',now())`);
+      await c.query(`insert into fin_journal_lines (company_id, entry_id, line_no, account_id, debit, credit, currency, base_debit, base_credit) values
+        ('${C}','${E1}',1,'${A6000}',100,0,'USD',100,0),('${C}','${E1}',2,'${A1000}',0,100,'USD',0,100)`);
+      await c.query(`insert into fin_bank_transactions (id, company_id, bank_account_id, txn_date, amount, status, created_by) values
+        ('${T1}','${C}','${BA}','2026-06-11',-100,'unmatched','${U}')`);
+      await c.query(`set local session_replication_role = origin`);
+      await c.query(`grant select, update on fin_bank_transactions to authenticated`);
+      await c.query(`grant select on all tables in schema public to authenticated`);
+      await c.query(`set local role authenticated`);
+      await c.query(`select set_config('request.jwt.claim.sub', $1, true), set_config('request.jwt.claims', $2, true)`, [U, JSON.stringify({ sub: U, role: "authenticated", aal: "aal2" })]);
+      const run = async (sql) => {
+        await c.query("savepoint g");
+        try { const r = await c.query(sql); await c.query("release savepoint g"); return { n: r.rowCount, e: null }; }
+        catch (e) { await c.query("rollback to savepoint g"); return { n: 0, e: String(e.message) }; }
+      };
+      const upd = (set) => run(`update fin_bank_transactions set ${set} where id = '${T1}'`);
+      must((await upd("amount = -1")).e !== null, "a client changed an imported line's amount");
+      must((await upd("txn_date = '2026-01-01'")).e !== null, "a client changed an imported line's date");
+      must((await upd("status = 'matched'")).e !== null, "a client marked a line matched with no match row");
+      must((await upd("status = 'ignored'")).n === 1, "a client could not ignore an unmatched line");
+      must((await upd("status = 'unmatched'")).n === 1, "a client could not bring an ignored line back");
+      const m = await run(`select fin_match_bank_txn('${T1}','${E1}')`);
+      must(m.e === null, `reconciliation could not match the line (${m.e})`);
+      must((await upd("status = 'unmatched'")).e !== null, "a client unmatched a reconciled line");
+      const dash = Number((await c.query(`select (fin_dashboard_summary() ->> 'cash_on_hand') v`)).rows[0].v);
+      const kpi = Number((await c.query(`select cash_balance from fin_kpis where company_id = '${C}'`)).rows[0]?.cash_balance ?? NaN);
+      const run_ = Number((await c.query(`select (fin_runway() ->> 'cash_on_hand') v`)).rows[0].v);
+      must(dash === kpi && run_ === kpi, `cash differs across the dashboard (${dash}), runway (${run_}) and KPIs (${kpi})`);
+    })
+  );
+
+  // ── CLAIM — a report schedule keeps its day and catches up in one step (0576) ─────────────────────────────────────
+  results.push(
+    await claim(c, "Report schedules (0576): a monthly schedule on the 31st comes back to the 31st after February, and one that fell behind moves past today in one delivery", async () => {
+      const id = (n) => `fa000000-0000-4000-8000-0000000c50${n}`;
+      const [C, U, R, S1, S2, R2] = ["01", "02", "03", "04", "05", "06"].map(id);
+      const y = (await c.query(`select extract(year from current_date)::int + 2 y`)).rows[0].y;
+      await c.query(`set local session_replication_role = replica`);
+      await c.query(`insert into companies (id, name) values ('${C}','Claim schedules')`);
+      await c.query(`insert into auth.users (id) values ('${U}')`);
+      await c.query(`insert into profiles (id, company_id, role, status) values ('${U}','${C}','Member','active')`);
+      await c.query(`insert into fin_report_definitions (id, company_id, name, created_by) values ('${R}','${C}','Spend','${U}'),('${R2}','${C}','Spend 2','${U}')`);
+      await c.query(`set local session_replication_role = origin`);
+      // A monthly schedule on the 31st, and a weekly one that fell 40 days behind.
+      await c.query(`insert into fin_report_schedules (id, company_id, report_id, recipient_id, cadence, next_run_on, created_by) values
+        ('${S1}','${C}','${R}','${U}','monthly','${y}-01-31','${U}'),('${S2}','${C}','${R2}','${U}','weekly',current_date - 40,'${U}')`);
+      const next = async (s) => (await c.query(`select next_run_on::text d from fin_report_schedules where id = '${s}'`)).rows[0].d;
+      await c.query(`select fin_record_report_delivery('${S1}', 'sent')`);
+      const feb = await next(S1);
+      await c.query(`select fin_record_report_delivery('${S1}', 'sent')`);
+      const mar = await next(S1);
+      must(feb.startsWith(`${y}-02-2`), `after Jan 31 the schedule moved to ${feb}`);
+      must(mar === `${y}-03-31`, `a schedule set for the 31st drifted to ${mar} after February`);
+      await c.query(`select fin_record_report_delivery('${S2}', 'sent')`);
+      const w = (await c.query(`select next_run_on > current_date and next_run_on <= current_date + 7 ok, next_run_on::text d from fin_report_schedules where id = '${S2}'`)).rows[0];
+      must(w.ok, `a schedule 40 days behind moved only to ${w.d}, so it would send again tomorrow`);
+    })
+  );
+
   await c.end();
 
   for (const r of results) {

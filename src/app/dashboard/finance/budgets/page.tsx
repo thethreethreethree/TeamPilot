@@ -178,7 +178,7 @@ export default function BudgetsPage() {
               <div><p className="text-[10px] uppercase tracking-wider text-muted">Runway</p><p className="text-xl font-bold text-primary">{runway.runway_months == null ? "∞ (profitable)" : `${runway.runway_months} mo`}</p></div>
             </div>
           ) : <p className="text-xs text-muted">Post some entries to compute runway.</p>}
-          <p className="text-[11px] text-muted mt-2">Cash = asset accounts named cash/bank; burn = (expense − revenue) over the last 3 months ÷ 3. A projection, not a booked figure.</p>
+          <p className="text-[11px] text-muted mt-2">Cash = bank-linked accounts and 1000 Cash (the same cash as the KPI strip); burn = (expense − revenue) over the last 3 months ÷ 3. A projection, not a booked figure.</p>
         </section>
 
         {/* Budgets */}
