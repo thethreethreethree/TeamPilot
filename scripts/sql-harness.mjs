@@ -4432,6 +4432,100 @@ async function run() {
     })
   );
 
+  // ── CLAIM — spend anomalies see every limit (0579) ──
+  results.push(
+    await claim(c, "Spend anomalies (0579): an approver opening Anomalies is checked against every limit in the company, not just their own, and never sees another company's limits", async () => {
+    const id = (n) => `fa000000-0000-4000-8000-0000000c79${n}`;
+    const [C, APPR, BIG, OUT, VEN, A6000, B1, B2, B3, X] = ["01","02","03","04","05","06","07","08","09","10"].map(id);
+    await c.query(`set local session_replication_role = replica`);
+    await c.query(`insert into companies (id, name) values ('${C}','Claim anomalies'),('${X}','Other')`);
+    await c.query(`insert into auth.users (id) values ('${APPR}'),('${BIG}'),('${OUT}')`);
+    await c.query(`insert into profiles (id, company_id, role, status) values ('${APPR}','${C}','Member','active'),('${BIG}','${C}','Member','active'),('${OUT}','${X}','Member','active')`);
+    await c.query(`insert into fin_roles (company_id, user_id, role, approval_limit) values ('${C}','${APPR}','approver',1000),('${C}','${BIG}','approver',5000),('${X}','${OUT}','approver',3000)`);
+    await c.query(`insert into fin_settings (company_id, base_currency) values ('${C}','USD')`);
+    await c.query(`insert into fin_accounts (id, company_id, code, name, type, normal_balance) values ('${A6000}','${C}','6000','Software','expense','debit')`);
+    await c.query(`insert into fin_vendors (id, company_id, name) values ('${VEN}','${C}','Vendor')`);
+    // One bill just under the 5000 limit; two same-day bills each under 1000 that total 1800; one just under the other company's 3000.
+    await c.query(`insert into fin_bills (id, company_id, vendor_id, bill_number, bill_date, currency, status, created_by, approved_by) values
+      ('${B1}','${C}','${VEN}','B-1','2026-06-01','USD','approved','${APPR}','${BIG}'),
+      ('${B2}','${C}','${VEN}','B-2','2026-06-02','USD','approved','${BIG}','${APPR}'),
+      ('${B3}','${C}','${VEN}','B-3','2026-06-02','USD','approved','${BIG}','${APPR}')`);
+    await c.query(`insert into fin_bill_lines (company_id, bill_id, line_no, account_id, amount) values
+      ('${C}','${B1}',1,'${A6000}',4900),('${C}','${B2}',1,'${A6000}',900),('${C}','${B3}',1,'${A6000}',900)`);
+    await c.query(`set local session_replication_role = origin`);
+    await c.query(`grant select on all tables in schema public to authenticated`);
+    await c.query(`set local role authenticated`);
+    await c.query(`select set_config('request.jwt.claim.sub', $1, true), set_config('request.jwt.claims', $2, true)`, [APPR, JSON.stringify({ sub: APPR, role: "authenticated", aal: "aal2" })]);
+    const tg = (await c.query(`select bill_id, approval_limit from fin_anomaly_threshold_gaming`)).rows;
+    must(tg.length === 1 && tg[0].bill_id === B1 && Number(tg[0].approval_limit) === 5000, `an approver's threshold check saw ${JSON.stringify(tg)}`);
+    const sb = (await c.query(`select bill_count, lowest_limit from fin_anomaly_split_bills`)).rows;
+    must(sb.length === 1 && Number(sb[0].bill_count) === 2, `an approver's split-bill check saw ${JSON.stringify(sb)}`);
+    const lims = (await c.query(`select approval_limit from fin_company_approval_limits() order by 1`)).rows.map((r) => Number(r.approval_limit));
+    must(JSON.stringify(lims) === "[1000,5000]", `the helper returned ${JSON.stringify(lims)} (another company's limit must never appear)`);
+    await c.query(`reset role`);
+    })
+  );
+
+  // ── CLAIM — a period's dates can't strand its entries (0580) ──
+  results.push(
+    await claim(c, "Period dates (0580): an open period's start can't move past an entry already dated in it, and widening it still works", async () => {
+    const id = (n) => `fa000000-0000-4000-8000-0000000c80${n}`;
+    const [C, U, P, A1, E1] = ["01","02","03","04","06"].map(id);
+    await c.query(`set local session_replication_role = replica`);
+    await c.query(`insert into companies (id, name) values ('${C}','Claim period dates')`);
+    await c.query(`insert into auth.users (id) values ('${U}')`);
+    await c.query(`insert into profiles (id, company_id, role, status) values ('${U}','${C}','Member','active')`);
+    await c.query(`insert into fin_periods (id, company_id, name, start_date, end_date, status) values ('${P}','${C}','Nov','2026-11-01','2026-11-30','open')`);
+    await c.query(`insert into fin_journal_entries (id, company_id, entry_date, period_id, description, status, source, created_by, posted_at) values ('${E1}','${C}','2026-11-05','${P}','Sale','posted','manual','${U}',now())`);
+    await c.query(`set local session_replication_role = origin`);
+    await c.query("savepoint pd");
+    let e1 = null;
+    try { await c.query(`update fin_periods set start_date = '2026-11-10' where id = '${P}'`); } catch (e) { e1 = e.message; }
+    await c.query("rollback to savepoint pd");
+    must(/fall outside/.test(e1 ?? ""), `moving the period start past an entry dated in it was allowed: ${e1}`);
+    const ok = await c.query(`update fin_periods set end_date = '2026-12-05' where id = '${P}'`);
+    must(ok.rowCount === 1, "widening the period around its entries was refused");
+    })
+  );
+
+  // ── CLAIM — an admin's delegation lends real authority (0581) ──
+  results.push(
+    await claim(c, "Admin delegation (0581): a CEO with no finance role row can delegate and the delegate can approve, and a delegation to someone outside the company is refused", async () => {
+    const id = (n) => `fa000000-0000-4000-8000-0000000c81${n}`;
+    const [C, X, CEO, ACC, MAKER, OUT, P, VEN, BILL, A2000, A6000] = ["01","02","03","04","05","06","07","08","09","10","11"].map(id);
+    await c.query(`set local session_replication_role = replica`);
+    await c.query(`insert into companies (id, name) values ('${C}','Claim admin delegation'),('${X}','Elsewhere')`);
+    await c.query(`insert into auth.users (id) values ('${CEO}'),('${ACC}'),('${MAKER}'),('${OUT}')`);
+    await c.query(`insert into profiles (id, company_id, role, status) values ('${CEO}','${C}','CEO','active'),('${ACC}','${C}','Member','active'),
+      ('${MAKER}','${C}','Member','active'),('${OUT}','${X}','Member','active')`);
+    await c.query(`insert into fin_roles (company_id, user_id, role) values ('${C}','${ACC}','accountant'),('${C}','${MAKER}','accountant')`);
+    await c.query(`insert into fin_settings (company_id, base_currency) values ('${C}','USD')`);
+    await c.query(`insert into fin_periods (id, company_id, name, start_date, end_date, status) values
+      ('${P}','${C}','this year',date_trunc('year',current_date)::date,(date_trunc('year',current_date) + interval '1 year - 1 day')::date,'open')`);
+    await c.query(`insert into fin_accounts (id, company_id, code, name, type, normal_balance) values
+      ('${A2000}','${C}','2000','Accounts Payable','liability','credit'),('${A6000}','${C}','6000','Software','expense','debit')`);
+    await c.query(`insert into fin_vendors (id, company_id, name) values ('${VEN}','${C}','Vendor')`);
+    await c.query(`insert into fin_bills (id, company_id, vendor_id, bill_number, bill_date, currency, created_by) values ('${BILL}','${C}','${VEN}','B-1',current_date,'USD','${MAKER}')`);
+    await c.query(`insert into fin_bill_lines (company_id, bill_id, line_no, account_id, amount) values ('${C}','${BILL}',1,'${A6000}',5000)`);
+    await c.query(`set local session_replication_role = origin`);
+    await c.query(`set local role authenticated`);
+    const as = (u) => c.query(`select set_config('request.jwt.claim.sub', $1, true), set_config('request.jwt.claims', $2, true)`, [u, JSON.stringify({ sub: u, role: "authenticated", aal: "aal2" })]);
+    const run = async (sql) => {
+      await c.query("savepoint s");
+      try { const r = await c.query(sql); await c.query("release savepoint s"); return { e: null, r }; } catch (e) { await c.query("rollback to savepoint s"); return { e: String(e?.message ?? e) }; }
+    };
+    await as(CEO);
+    const out = await run(`select fin_delegate_approval('${OUT}', current_date, current_date + 7)`);
+    must(/in your company/.test(out.e ?? ""), `a delegation to someone outside the company was accepted: ${out.e}`);
+    const d = await run(`select fin_delegate_approval('${ACC}', current_date, current_date + 7)`);
+    must(d.e === null, `the CEO couldn't delegate: ${d.e}`);
+    await as(ACC);
+    const ok = await run(`select fin_approve_bill('${BILL}')`);
+    must(ok.e === null, `the CEO's delegate couldn't approve a bill: ${ok.e}`);
+    await c.query(`reset role`);
+    })
+  );
+
   await c.end();
 
   for (const r of results) {
