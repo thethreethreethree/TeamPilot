@@ -126,6 +126,8 @@ function richAdmin(opts: {
   signalEvents?: EventRow[];
   attemptEvents?: EventRow[];
   badgeError?: boolean;
+  signalError?: boolean;
+  attemptError?: boolean;
 }) {
   const signalOrderCalls: Array<[string, unknown]> = [];
   const badgeOrderCalls: Array<[string, unknown]> = [];
@@ -173,9 +175,11 @@ function richAdmin(opts: {
       };
       chain.range = (rangeFrom: number) => {
         if (singleKind === "coach.dissect_attempted") {
+          if (opts.attemptError) return Promise.resolve({ data: null, error: { message: "boom" } });
           return Promise.resolve({ data: rangeFrom > 0 ? [] : (opts.attemptEvents ?? []), error: null });
         }
         const signal = isSignalKinds(kinds);
+        if (signal && opts.signalError) return Promise.resolve({ data: null, error: { message: "boom" } });
         if (!signal && opts.badgeError) {
           return Promise.resolve({ data: null, error: { message: "boom" } });
         }
@@ -329,6 +333,15 @@ describe("GET /list — paged badge + signal reads (truncation-class fix, R3)", 
     expect(body.sessions.map((r: { id: string }) => r.id)).toEqual(["s1"]); // s1 kept, s2 dropped, NOT empty
   });
 
+  it("a failed flag or one-sided read also says the badges are unavailable (review 2026-12-21)", async () => {
+    setCaller("rep1", REP);
+    for (const fail of [{ signalError: true }, { attemptError: true }]) {
+      (createAdminClient as unknown as ReturnType<typeof vi.fn>).mockReturnValue(richAdmin({ sessions: [session()], ...fail }));
+      const body = await (await GET(req())).json();
+      expect(body.badgesAvailable).toBe(false);
+      expect(body.sessions).toHaveLength(1);
+    }
+  });
   it("(2) a badge-read error sets badgesAvailable=false (§3.4 honest-unavailable, not a false 'nothing generated')", async () => {
     setCaller("rep1", REP);
     (createAdminClient as unknown as ReturnType<typeof vi.fn>).mockReturnValue(

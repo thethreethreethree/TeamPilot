@@ -240,6 +240,8 @@ export async function GET(req: Request) {
           .range(from, to),
       { label: "list dissect-attempt reasons" },
     ).catch(() => null);
+    // A failed read is said, not shown as "no one-sided label" (review 2026-12-21).
+    if (attempts === null) badgesAvailable = false;
     for (const e of attempts ?? []) {
       const sid = String(e.subject ?? "").replace("sales_session:", "");
       if (attemptReasonBySession.has(sid)) continue; // latest (created_at desc) already kept
@@ -280,6 +282,8 @@ export async function GET(req: Request) {
           .range(from, to),
       { label: "list signal events" },
     ).catch(() => null);
+    // Likewise for the flags: missing because the read failed is not the same as nothing to flag.
+    if (sig === null) badgesAvailable = false;
     for (const e of sig ?? []) {
       const sid = String(e.subject ?? "").replace("sales_session:", "");
       if (e.kind === "coach.session_pivot_generated" && !pivotPayloadBySession.has(sid)) {

@@ -800,8 +800,8 @@ export default function SalesCoachSessionsPage() {
 
         {/* F1: don't claim "no dissect" when the badge query failed. */}
         {!loading && !noAccess && !degraded && !badgesAvailable && (
-          <p className="text-[10px] text-amber-700 dark:text-amber-300/80 text-center">
-            Review / dissect status is unavailable right now.
+          <p role="status" className="text-[10px] text-amber-700 dark:text-amber-300/80 text-center">
+            Review / dissect status and call flags are unavailable right now.
           </p>
         )}
 
