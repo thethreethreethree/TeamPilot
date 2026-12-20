@@ -75,6 +75,8 @@ export type ExportedCall = {
   /** The transcript file's text; null when the call has no transcript yet. */
   transcript: string | null;
   recording: RecordingState;
+  /** The call's latest Pitch Score (0252): total, band, and whether it counts toward averages. Absent = not scored. */
+  score?: { total: number; band: string | null; counted: boolean } | null;
 };
 
 const RECORDING_WORDS: Record<string, string> = {
@@ -95,10 +97,13 @@ export function callsCsv(calls: ExportedCall[]): string {
       client: c.clientLabel ?? "",
       outcome: c.outcome ?? "",
       deal_id: c.dealId ?? "",
+      pitch_score: c.score ? String(c.score.total) : "",
+      score_band: c.score?.band ?? "",
+      score_counted: c.score ? (c.score.counted ? "yes" : "no") : "",
       transcript_file: c.transcript === null ? "" : `transcripts/${callFileBase(c)}.txt`,
       recording: "url" in c.recording ? "Linked in recordings.csv" : RECORDING_WORDS[c.recording.none],
     })),
-    ["call_id", "started_at", "ended_at", "channel", "rep", "client", "outcome", "deal_id", "transcript_file", "recording"],
+    ["call_id", "started_at", "ended_at", "channel", "rep", "client", "outcome", "deal_id", "pitch_score", "score_band", "score_counted", "transcript_file", "recording"],
   );
 }
 
@@ -121,7 +126,7 @@ export function exportReadme(args: { company: string | null; at: string; calls: 
     `Calls exported from EloState${args.company ? ` for ${args.company}` : ""} on ${args.at.slice(0, 10)}.`,
     "Phone and video calls.",
     "",
-    `calls.csv        ${n} call${n === 1 ? "" : "s"}, newest first: when, channel, rep, client, outcome and linked deal id.`,
+    `calls.csv        ${n} call${n === 1 ? "" : "s"}, newest first: when, channel, rep, client, outcome, linked deal id and the latest Pitch Score.`,
     `transcripts/     ${withText} transcript${withText === 1 ? "" : "s"}, one text file per call.`,
     `recordings.csv   ${linked} recording link${linked === 1 ? "" : "s"}. Each link downloads the audio file until ${args.expiresAt}. After that, export again.`,
     ...(args.records ?? []),

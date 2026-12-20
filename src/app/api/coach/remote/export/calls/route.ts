@@ -64,7 +64,7 @@ export async function GET(req: NextRequest) {
   if (ids.length === 0) return NextResponse.json({ calls: [], next, skippedHidden: page.length });
 
   const repIds = [...new Set(sessions.map((s) => s.agent_id).filter((x): x is string => !!x))];
-  const [segs, links, names, trims] = await Promise.all([
+  const [segs, links, names, trims, scores] = await Promise.all([
     fetchAllPagedInResult<Seg>(
       ids,
       (k, f, t) =>
@@ -86,8 +86,16 @@ export async function GET(req: NextRequest) {
       (k, f, t) => admin.from("recording_trims").select("id, session_id, start_ms, end_ms, created_at, trimmed_by").eq("company_id", companyId).in("session_id", k).order("id").range(f, t),
       { label: "company export trims" },
     ),
+    // The latest Pitch Score per call (a call can be re-scored; newest first, id last for a stable order). Never the
+    // score row's own transcript column.
+    fetchAllPagedInResult<{ id: string; session_id: string; total: number | string; band: string | null; qualifying: boolean; created_at: string }>(
+      ids,
+      (k, f, t) =>
+        admin.from("pitch_scores").select("id, session_id, total, band, qualifying, created_at").eq("company_id", companyId).in("session_id", k).order("session_id").order("created_at", { ascending: false }).order("id").range(f, t),
+      { label: "company export scores" },
+    ),
   ]);
-  if (segs.error || links.error || names.error || trims.error) return fail("Couldn't read every call on this page, so the export stopped. Try again.");
+  if (segs.error || links.error || names.error || trims.error || scores.error) return fail("Couldn't read every call on this page, so the export stopped. Try again.");
 
   const trimRows = trims.data ?? [];
   let restoredIds: string[] = [];
@@ -121,6 +129,11 @@ export async function GET(req: NextRequest) {
   }
   const dealOf = new Map((links.data ?? []).map((l) => [String(l.session_id), String(l.prospect_id)]));
   const nameOf = new Map((names.data ?? []).map((n) => [String(n.id), n.full_name]));
+  const scoreOf = new Map<string, { total: number; band: string | null; counted: boolean }>();
+  for (const r of [...(scores.data ?? [])].sort((a, b) => (a.created_at < b.created_at ? 1 : a.created_at > b.created_at ? -1 : 0))) {
+    const sid = String(r.session_id);
+    if (!scoreOf.has(sid) && Number.isFinite(Number(r.total))) scoreOf.set(sid, { total: Number(r.total), band: r.band, counted: r.qualifying });
+  }
 
   const calls: ExportedCall[] = sessions.map((s) => {
     const id = String(s.id);
@@ -137,6 +150,7 @@ export async function GET(req: NextRequest) {
       outcome: s.outcome,
       dealId: dealOf.get(id) ?? null,
       transcript: lines.length ? transcriptFileText({ clientLabel: s.client_label, startedAt: s.started_at, audioStartedAt: s.audio_started_at, lines }) : null,
+      score: scoreOf.get(id) ?? null,
       recording: trimmed.has(id) && s.audio_asset_url ? { none: "trimmed" } : !path ? { none: "no recording" } : url ? { url } : { none: "link failed" },
     };
   });

@@ -63,7 +63,7 @@ describe("the page cursor", () => {
 
 describe("the files", () => {
   const calls = [
-    call(),
+    call({ score: { total: 82.5, band: "Strong", counted: true } }),
     call({ id: "1f9c2a8e-1111-4222-8333-444455556666", clientLabel: "=HYPERLINK(1)", transcript: null, recording: { none: "trimmed" } }),
     call({ id: "2f9c2a8e-1111-4222-8333-444455556666", recording: { none: "no recording" } }),
     call({ id: "3f9c2a8e-1111-4222-8333-444455556666", recording: { none: "link failed" } }),
@@ -71,7 +71,8 @@ describe("the files", () => {
   it("calls.csv has a row per call, says where each transcript and recording is, and guards formulas", () => {
     const csv = callsCsv(calls);
     const rows = csv.trim().split("\r\n");
-    expect(rows[0]).toBe("call_id,started_at,ended_at,channel,rep,client,outcome,deal_id,transcript_file,recording");
+    expect(rows[0]).toBe("call_id,started_at,ended_at,channel,rep,client,outcome,deal_id,pitch_score,score_band,score_counted,transcript_file,recording");
+    expect(rows[1]).toContain(",82.5,Strong,yes,");
     expect(rows).toHaveLength(5);
     expect(rows[1]).toContain("transcripts/2026-12-18-Acme_Co-0f9c2a8e.txt");
     expect(rows[1]).toContain("Linked in recordings.csv");

@@ -52,6 +52,14 @@ vi.mock("@/lib/supabase/admin", () => ({
         if (table === "remote_prospect_calls") return { data: [{ id: 1, session_id: A, prospect_id: "deal-1" }], error: null };
         if (table === "profiles") return { data: [{ id: "r1", full_name: "Dana" }], error: null };
         if (table === "recording_trims") return { data: st.trims, error: null };
+        if (table === "pitch_scores")
+          return {
+            data: [
+              { id: "p-old", session_id: A, total: 40, band: "Developing", qualifying: false, created_at: "2026-12-18T11:00:00Z" },
+              { id: "p-new", session_id: A, total: "82.5", band: "Strong", qualifying: true, created_at: "2026-12-18T12:00:00Z" },
+            ],
+            error: null,
+          };
         if (table === "recording_trim_restores") return { data: st.restores, error: null };
         return { data: [], error: null };
       };
@@ -156,5 +164,13 @@ describe("company export page", () => {
     st.hiddenFails = true;
     expect((await get()).status).toBe(500);
     expect(recordAudit).not.toHaveBeenCalled();
+  });
+  it("each call carries its latest Pitch Score, company-pinned; an unscored call has none", async () => {
+    const j = await (await get()).json();
+    expect(j.calls[0].score).toEqual({ total: 82.5, band: "Strong", counted: true });
+    expect(j.calls[1].score).toBeNull();
+    const q = st.queries.find((x) => x.table === "pitch_scores")!;
+    expect(q.ops).toContainEqual(["eq", ["company_id", "co1"]]);
+    expect(JSON.stringify(q.ops)).not.toContain("transcript");
   });
 });
