@@ -20,6 +20,7 @@ const MAY_STAY_VISIBLE: Record<string, string> = {
   agent_point_ledger: "points — no call words; like the facts legal erasure keeps (§3.1.1)",
   gamification_calibration: "a manager's own blind scores — no call words; the pool and submit refuse hidden calls",
   session_failures: "processing reason codes for operators — no call words",
+  dial_step_claims: "0554: service-role only (no authenticated policy), a step name and a time — no call words",
   ai_usage: "token counts and model names — no call words",
   coaching_retranscribe_cache: "service-role cache, no authenticated read policy",
   training_scenarios: "a scenario drafted from a call with personal details stripped; it stands on its own",

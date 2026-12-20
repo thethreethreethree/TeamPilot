@@ -109,6 +109,31 @@ describe("DialPanel", () => {
     expect(rtc.disconnected).toBeGreaterThanOrEqual(1);
   });
 
+  it("keeps a live call going through a passing connection error, and fails one that never connected", async () => {
+    stubFetch(true);
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    await startCall();
+    act(() => rtc.handlers["telnyx.ready"]!({}));
+    const hangup = vi.fn();
+    const call = { id: "leg1", state: "ringing", answer: vi.fn(), hangup };
+    act(() => rtc.handlers["telnyx.notification"]!({ type: "callUpdate", call }));
+    act(() => rtc.handlers["telnyx.notification"]!({ type: "callUpdate", call: { ...call, state: "active" } }));
+    expect(await screen.findByText(/Connected\. Calling/)).toBeTruthy();
+    act(() => rtc.handlers["telnyx.error"]!({}));
+    expect(screen.getByText(/Connected\. Calling/)).toBeTruthy();
+    expect(screen.queryByText(/Couldn't connect the call/)).toBeNull();
+    expect(hangup).not.toHaveBeenCalled();
+    expect(warn).toHaveBeenCalled();
+    warn.mockRestore();
+  });
+
+  it("says a connection error before the call connects", async () => {
+    stubFetch(true);
+    await startCall();
+    act(() => rtc.handlers["telnyx.error"]!({}));
+    expect(await screen.findByText(/Couldn't connect the call/)).toBeTruthy();
+  });
+
   it("a ring the server refuses is said, and the unconnected call is ended, not left active", async () => {
     stubFetch(true, new Response(JSON.stringify({ error: "This call expired. Press Call again." }), { status: 400 }));
     await startCall();

@@ -5,6 +5,8 @@ import { readJsonObject } from "@/lib/api/readJsonObject";
 import { callerScopedDb } from "@/lib/api/callerScopedDb";
 import { createClient } from "@/lib/supabase/server";
 import { encodeClientState, readDialTicket, telnyxApi, telnyxConfig } from "@/lib/telephony/telnyx";
+import { createAdminClient } from "@/lib/supabase/admin";
+import { claimDialStep, type ClaimResult } from "@/lib/telephony/dialClaims";
 
 /**
  * POST /api/telephony/telnyx/call/ring { ticket } — Dial from EloState, step two. The rep's browser is logged in; Telnyx
@@ -20,7 +22,7 @@ export async function POST(req: NextRequest) {
   const ctx = await resolveApiAuth(req);
   if (!ctx) return NextResponse.json({ error: "Not authenticated." }, { status: 401 });
   const cfg = telnyxConfig();
-  if (!cfg.ok) return NextResponse.json({ error: "Calling from EloState isn't set up yet.", missing: cfg.missing }, { status: 503 });
+  if (!cfg.ok) return NextResponse.json({ error: "Calling from EloState isn't set up yet." }, { status: 503 });
   if (!cfg.config.companyIds.includes(ctx.companyId)) {
     return NextResponse.json({ error: "Calling from EloState isn't switched on for your company yet." }, { status: 403 });
   }
@@ -40,6 +42,15 @@ export async function POST(req: NextRequest) {
   if (!call || call.agent_id !== ctx.userId || call.context !== "phone" || call.status !== "active") {
     return NextResponse.json({ error: "This call isn't yours to ring, or it already ended." }, { status: 403 });
   }
+  // Rings once (0554): a ticket sent again within its ten minutes would otherwise ring — and bill — a second leg.
+  let claim: ClaimResult;
+  try {
+    claim = await claimDialStep(createAdminClient(), { sessionId: t.sessionId, companyId: ctx.companyId, step: "ring" });
+  } catch (e) {
+    console.error(`[telnyx/call/ring] claim failed for call ${t.sessionId}: ${e instanceof Error ? e.message : String(e)}`);
+    return NextResponse.json({ error: "Couldn't start ringing. Press Call again." }, { status: 500 });
+  }
+  if (claim === "taken") return NextResponse.json({ error: "This call already rang. Press Call again for a new one." }, { status: 409 });
   try {
     await telnyxApi(cfg.config.apiKey).dialRep({
       appId: cfg.config.callControlAppId,

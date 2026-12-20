@@ -197,8 +197,8 @@ type Fetch = typeof fetch;
 const API = "https://api.telnyx.com/v2";
 
 /**
- * The four Telnyx calls the dialer makes (developers.telnyx.com: telephony-credentials, jwt, call-commands/dial,
- * call-commands/transfer-call). Each throws with Telnyx's status on failure; the caller says what failed.
+ * The Telnyx calls the dialer makes (developers.telnyx.com: telephony-credentials, jwt, call-commands/dial,
+ * call-commands/transfer-call, call-commands/hangup). Each throws with Telnyx's status on failure; the caller says what failed.
  */
 export function telnyxApi(apiKey: string, f: Fetch = fetch) {
   const req = async (path: string, body?: unknown) => {
@@ -237,6 +237,10 @@ export function telnyxApi(apiKey: string, f: Fetch = fetch) {
         record_channels: "dual",
         record_format: "mp3",
       });
+    },
+    /** Hangs up a leg (the rep's, when the customer couldn't be connected, so the rep isn't left on a silent line). */
+    async hangup(callControlId: string): Promise<void> {
+      await req(`/calls/${encodeURIComponent(callControlId)}/actions/hangup`, {});
     },
     /** Connects the answered rep leg to the customer. */
     async transfer(callControlId: string, args: { to: string; from: string; clientState: string }): Promise<void> {

@@ -5,6 +5,7 @@ import { rateLimit } from "@/lib/api/rateLimit";
 import { setSessionStatus } from "@/lib/data/salesCoach";
 import { recoverSessionTranscript } from "@/lib/coach/v5/transcriptRecovery";
 import { ASSETS_BUCKET, buildStoragePath, recordingMaxBytes, uploadAssetBytes } from "@/lib/storage/assets";
+import { claimDialStep, type ClaimResult } from "@/lib/telephony/dialClaims";
 import { encodeClientState, parseCallAnswered, parseRecordingSaved, telnyxApi, telnyxConfig, verifyTelnyxWebhook } from "@/lib/telephony/telnyx";
 
 /**
@@ -55,16 +56,38 @@ export async function POST(req: NextRequest) {
   if (answered?.to) {
     const cfg = telnyxConfig();
     if (!cfg.ok) return NextResponse.json({ error: "The dialer is not set up yet." }, { status: 503 });
+    // Connects once (0554): Telnyx sends an event again after a slow answer, and each connect is a billed leg. The call
+    // id comes from the signed event; its company is read so the claim is pinned to it.
+    const admin = createAdminClient();
+    const { data: call, error: cErr } = await admin.from("coaching_sessions").select("company_id, context").eq("id", answered.sessionId).maybeSingle();
+    if (cErr) return NextResponse.json({ error: "Couldn't read the call." }, { status: 500 });
+    if (!call || call.context !== "phone") return ok({ ok: true, ignored: true });
+    let claim: ClaimResult;
     try {
-      await telnyxApi(cfg.config.apiKey).transfer(answered.callControlId, {
+      claim = await claimDialStep(admin, { sessionId: answered.sessionId, companyId: String(call.company_id), step: "connect" });
+    } catch (e) {
+      console.error(`[telnyx/webhook] connect claim failed for call ${answered.sessionId}: ${e instanceof Error ? e.message : String(e)}`);
+      return NextResponse.json({ error: "Couldn't claim the connect." }, { status: 500 });
+    }
+    if (claim === "taken") return ok({ ok: true, duplicate: true });
+    const api = telnyxApi(cfg.config.apiKey);
+    try {
+      await api.transfer(answered.callControlId, {
         to: answered.to,
         from: cfg.config.fromNumber,
         clientState: encodeClientState(answered.sessionId),
       });
     } catch (e) {
-      // A failed connect leaves the rep on a silent line; Telnyx retries the event while we answer 502.
+      // The customer couldn't be connected (a refused or unreachable number, a blocked country). Retrying would not
+      // help and the connect is claimed, so hang up the rep's leg: their panel sees the call end instead of sitting on
+      // a silent line that would be recorded and scored (review 2026-12-20). Telnyx is told 200 so it stops resending.
       console.error(`[telnyx/webhook] connecting call ${answered.sessionId} failed: ${e instanceof Error ? e.message : String(e)}`);
-      return NextResponse.json({ error: "Couldn't connect the customer." }, { status: 502 });
+      try {
+        await api.hangup(answered.callControlId);
+      } catch (h) {
+        console.error(`[telnyx/webhook] hanging up call ${answered.sessionId} after a failed connect failed: ${h instanceof Error ? h.message : String(h)}`);
+      }
+      return ok({ ok: true, connected: false });
     }
     return ok({ ok: true, connected: true });
   }

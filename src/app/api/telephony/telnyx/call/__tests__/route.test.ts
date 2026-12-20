@@ -13,6 +13,37 @@ const st = vi.hoisted(() => ({
   telnyx: [] as Array<{ fn: string; args: unknown[] }>,
   telnyxFail: false,
   row: null as Record<string, unknown> | null,
+  counts: { minute: 0, day: 0 },
+  countOps: [] as unknown[][],
+  claims: new Set<string>(),
+  claimCode: "" as string,
+}));
+// The service role: the per-person call counts and the ring claim (0554).
+vi.mock("@/lib/supabase/admin", () => ({
+  createAdminClient: () => ({
+    from: (table: string) => {
+      if (table === "dial_step_claims")
+        return {
+          insert: async (row: { session_id: string; step: string }) => {
+            if (st.claimCode) return { error: { code: st.claimCode, message: "x" } };
+            const k = `${row.session_id}:${row.step}`;
+            if (st.claims.has(k)) return { error: { code: "23505", message: "duplicate" } };
+            st.claims.add(k);
+            return { error: null };
+          },
+        };
+      const ops: unknown[] = [];
+      const b: Record<string, unknown> = {};
+      for (const m of ["select", "eq"]) b[m] = (...a: unknown[]) => (ops.push([m, ...a]), b);
+      b.gte = (...a: unknown[]) => {
+        ops.push(["gte", ...a]);
+        st.countOps.push(ops);
+        const recent = Date.now() - Date.parse(String(a[1])) < 120_000;
+        return Promise.resolve({ count: recent ? st.counts.minute : st.counts.day, error: null });
+      };
+      return b;
+    },
+  }),
 }));
 vi.mock("@/lib/api/rateLimit", () => ({ rateLimit: () => null }));
 vi.mock("@/lib/api/resolveApiAuth", () => ({ resolveApiAuth: vi.fn(async () => st.ctx) }));
@@ -61,6 +92,10 @@ beforeEach(() => {
   st.telnyx = [];
   st.telnyxFail = false;
   st.row = { id: CALL, agent_id: "rep1", context: "phone", status: "active" };
+  st.counts = { minute: 0, day: 0 };
+  st.countOps = [];
+  st.claims = new Set();
+  st.claimCode = "";
 });
 
 describe("start a call", () => {
@@ -72,11 +107,11 @@ describe("start a call", () => {
     expect(st.created).toEqual([{ companyId: "co1", agentId: "rep1", context: "phone", clientLabel: "Pat" }]);
     expect(st.telnyx[0]).toMatchObject({ fn: "createCredential", args: ["cc", CALL, expect.any(String)] });
   });
-  it("says what isn't set up, and refuses a company not switched on", async () => {
+  it("says it isn't set up without naming the settings, and refuses a company not switched on", async () => {
     delete process.env.TELNYX_COMPANY_IDS;
     const r = await start(req({ to: "+15550002222" }));
     expect(r.status).toBe(503);
-    expect(((await r.json()) as { missing: string[] }).missing).toEqual(["TELNYX_COMPANY_IDS"]);
+    expect(await r.json()).toEqual({ error: "Calling from EloState isn't set up yet." });
     process.env.TELNYX_COMPANY_IDS = "other";
     expect((await start(req({ to: "+15550002222" }))).status).toBe(403);
     expect(st.created).toEqual([]);
@@ -86,6 +121,18 @@ describe("start a call", () => {
     st.ctx = null;
     expect((await start(req({ to: "+15550002222" }))).status).toBe(401);
     expect(st.created).toEqual([]);
+  });
+  it("holds a person to 5 phone calls a minute and 300 a day, counted from their own calls in this company", async () => {
+    st.counts = { minute: 5, day: 5 };
+    expect((await start(req({ to: "+15550002222" }))).status).toBe(429);
+    st.counts = { minute: 0, day: 300 };
+    const r = await start(req({ to: "+15550002222" }));
+    expect(r.status).toBe(429);
+    expect(((await r.json()) as { error: string }).error).toContain("300 phone calls today");
+    expect(st.created).toEqual([]);
+    expect(st.countOps[0]).toEqual(expect.arrayContaining([["eq", "company_id", "co1"], ["eq", "agent_id", "rep1"], ["eq", "context", "phone"]]));
+    st.counts = { minute: 4, day: 299 };
+    expect((await start(req({ to: "+15550002222" }))).status).toBe(200);
   });
   it("when Telnyx refuses the login, the call ends instead of sitting active", async () => {
     st.telnyxFail = true;
@@ -131,5 +178,22 @@ describe("ring", () => {
     st.row = { id: CALL, agent_id: "rep1", context: "phone", status: "ended" };
     expect((await ring(req({ ticket: t }))).status).toBe(403);
     expect(st.telnyx).toEqual([]);
+  });
+  it("rings once: the same ticket sent again is refused, with no second leg", async () => {
+    const t = await ticket();
+    st.telnyx = [];
+    expect((await ring(req({ ticket: t }))).status).toBe(200);
+    const again = await ring(req({ ticket: t }));
+    expect(again.status).toBe(409);
+    expect(st.telnyx.filter((x) => x.fn === "dialRep")).toHaveLength(1);
+  });
+  it("before 0554 is applied it still rings; any other claim failure refuses to ring", async () => {
+    const t = await ticket();
+    st.telnyx = [];
+    st.claimCode = "42P01";
+    expect((await ring(req({ ticket: t }))).status).toBe(200);
+    st.claimCode = "XX000";
+    expect((await ring(req({ ticket: t }))).status).toBe(500);
+    expect(st.telnyx.filter((x) => x.fn === "dialRep")).toHaveLength(1);
   });
 });

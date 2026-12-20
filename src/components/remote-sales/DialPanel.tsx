@@ -139,14 +139,16 @@ export function DialPanel({ embedded, onEnded }: Props = {}) {
 
   // Leaving the page mid-call hangs up and signs out, rather than leaving a live line behind; a press still starting
   // sees the bumped generation after its next await and ends itself.
-  useEffect(
-    () => () => {
+  useEffect(() => {
+    // Set here too, not only in the ref's initial value: React's strict mode mounts, unmounts and mounts again in
+    // development, and a ref left false after that first cleanup ended every press it started (review 2026-12-20).
+    mountedRef.current = true;
+    return () => {
       mountedRef.current = false;
       const { id, connected } = stop();
       endUnconnected(id, connected);
-    },
-    [],
-  );
+    };
+  }, []);
 
   /** The call is over: open its page, where the recording and the review arrive. */
   const finish = () => {
@@ -222,7 +224,14 @@ export function DialPanel({ embedded, onEnded }: Props = {}) {
         }, RING_WAIT_MS);
       });
       rtc.on("telnyx.error", () => {
-        if (genRef.current === gen) fail("Couldn't connect the call. Check your connection and press Call again.");
+        if (genRef.current !== gen) return;
+        // A live call is ended by its own hangup event, never by a passing socket error, which would cut the customer
+        // off mid-sentence (review 2026-12-20).
+        if (connectedRef.current) {
+          console.warn("[DialPanel] connection error during a live call; the call goes on until it hangs up");
+          return;
+        }
+        fail("Couldn't connect the call. Check your connection and press Call again.");
       });
       rtc.on("telnyx.notification", (n) => {
         if (genRef.current !== gen) return;

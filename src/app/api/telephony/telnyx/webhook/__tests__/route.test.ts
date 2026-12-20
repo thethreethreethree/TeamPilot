@@ -17,6 +17,8 @@ const st = vi.hoisted(() => ({
   after: [] as Array<() => unknown>,
   transfers: [] as Array<{ id: string; a: unknown }>,
   transferFail: false,
+  hangups: [] as string[],
+  claims: new Set<string>(),
 }));
 vi.mock("next/server", async (orig) => ({ ...(await orig<typeof import("next/server")>()), after: (fn: () => unknown) => st.after.push(fn) }));
 vi.mock("@/lib/api/rateLimit", () => ({ rateLimit: () => null }));
@@ -28,6 +30,9 @@ vi.mock("@/lib/telephony/telnyx", async (orig) => {
       transfer: async (id: string, a: unknown) => {
         if (st.transferFail) throw new Error("Telnyx /calls 422");
         st.transfers.push({ id, a });
+      },
+      hangup: async (id: string) => {
+        st.hangups.push(id);
       },
     }),
   };
@@ -42,7 +47,16 @@ vi.mock("@/lib/storage/assets", () => ({
 }));
 vi.mock("@/lib/supabase/admin", () => ({
   createAdminClient: () => ({
-    from: () => {
+    from: (table: string) => {
+      if (table === "dial_step_claims")
+        return {
+          insert: async (row: { session_id: string; step: string; company_id: string }) => {
+            const k = `${row.session_id}:${row.step}:${row.company_id}`;
+            if (st.claims.has(k)) return { error: { code: "23505", message: "duplicate" } };
+            st.claims.add(k);
+            return { error: null };
+          },
+        };
       const filters: Array<[string, string, unknown]> = [];
       let patch: Record<string, unknown> | null = null;
       const b: Record<string, unknown> = {};
@@ -98,6 +112,8 @@ beforeEach(() => {
   st.after = [];
   st.transfers = [];
   st.transferFail = false;
+  st.hangups = [];
+  st.claims = new Set();
   Object.assign(process.env, { TELNYX_API_KEY: "KEY", TELNYX_CALL_CONTROL_APP_ID: "app", TELNYX_CREDENTIAL_CONNECTION_ID: "cc", TELNYX_FROM_NUMBER: "+15550001111", TELNYX_COMPANY_IDS: "co1" });
   fetchMock.mockReset();
   fetchMock.mockResolvedValue(new Response(new Uint8Array(40), { status: 200 }));
@@ -175,9 +191,25 @@ describe("Telnyx webhook", () => {
     expect(await (await post(customer)).json()).toEqual({ ok: true, ignored: true });
     expect(st.transfers).toHaveLength(1);
   });
-  it("a failed connect is a retryable error", async () => {
+  it("connects once: the same answered event sent again connects no second leg, and the claim is pinned to the call's company", async () => {
+    const answered = JSON.stringify({ data: { event_type: "call.answered", payload: { call_control_id: "v3:rep", client_state: encodeClientState(CALL, "+15550002222") } } });
+    expect(await (await post(answered)).json()).toEqual({ ok: true, connected: true });
+    expect(await (await post(answered)).json()).toEqual({ ok: true, duplicate: true });
+    expect(st.transfers).toHaveLength(1);
+    expect([...st.claims]).toEqual([`${CALL}:connect:co1`]);
+  });
+  it("a failed connect hangs up the rep's leg and tells Telnyx to stop resending, rather than a silent line", async () => {
     st.transferFail = true;
     const answered = JSON.stringify({ data: { event_type: "call.answered", payload: { call_control_id: "v3:rep", client_state: encodeClientState(CALL, "+15550002222") } } });
-    expect((await post(answered)).status).toBe(502);
+    const r = await post(answered);
+    expect(r.status).toBe(200);
+    expect(await r.json()).toEqual({ ok: true, connected: false });
+    expect(st.hangups).toEqual(["v3:rep"]);
+  });
+  it("an answered event for a call that isn't a phone call connects nothing", async () => {
+    st.session = { ...st.session!, context: "video" };
+    const answered = JSON.stringify({ data: { event_type: "call.answered", payload: { call_control_id: "v3:rep", client_state: encodeClientState(CALL, "+15550002222") } } });
+    expect(await (await post(answered)).json()).toEqual({ ok: true, ignored: true });
+    expect(st.transfers).toHaveLength(0);
   });
 });
