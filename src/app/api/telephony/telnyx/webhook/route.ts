@@ -160,6 +160,15 @@ export async function POST(req: NextRequest) {
   // The words, read from the saved audio by the path that already serves every recording that arrives without a
   // transcript. If it fails here, the recover-transcripts cron picks the call up.
   after(async () => {
+    // The call is over once its recording is saved: its browser login is removed rather than left to expire.
+    const cfg = telnyxConfig();
+    if (cfg.ok) {
+      try {
+        await telnyxApi(cfg.config.apiKey).deleteCallCredentials(rec.sessionId);
+      } catch (e) {
+        console.error(`[telnyx/webhook] removing the login for call ${rec.sessionId} failed (it expires on its own): ${e instanceof Error ? e.message : String(e)}`);
+      }
+    }
     try {
       const r = await recoverSessionTranscript({ sessionId: rec.sessionId, companyId, actorId: agentId, db: admin });
       if (r.status === "failed") console.error(`[telnyx/webhook] transcript for ${rec.sessionId} not read yet: ${r.error}`);

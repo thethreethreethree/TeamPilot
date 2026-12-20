@@ -75,14 +75,24 @@ export async function POST(req: NextRequest) {
   if (!session) return NextResponse.json({ error: "Couldn't start the call. Try again." }, { status: 500 });
 
   const api = telnyxApi(cfg.config.apiKey);
+  let credId: string | null = null;
   try {
     const nowS = Math.floor(Date.now() / 1000);
     const cred = await api.createCredential(cfg.config.credentialConnectionId, session.id, new Date((nowS + LOGIN_LIFETIME_S) * 1000).toISOString());
+    credId = cred.id;
     const loginToken = await api.credentialToken(cred.id);
     const ticket = signDialTicket({ sessionId: session.id, sipUsername: cred.sipUsername, to, exp: nowS + TICKET_LIFETIME_S }, cfg.config.apiKey);
     return NextResponse.json({ sessionId: session.id, loginToken, ticket });
   } catch (e) {
     console.error(`[telnyx/call] Telnyx refused the login for call ${session.id}: ${e instanceof Error ? e.message : String(e)}`);
+    // A login made for a call that will never ring is removed now, not left to expire (review 2026-12-20).
+    if (credId) {
+      try {
+        await api.deleteCredential(credId);
+      } catch (d) {
+        console.error(`[telnyx/call] removing the unused login for call ${session.id} failed (it expires on its own): ${d instanceof Error ? d.message : String(d)}`);
+      }
+    }
     // The call never rang: it ends now rather than sitting "active" with nothing in it.
     await setSessionStatus({ sessionId: session.id, status: "ended", actorId: ctx.userId });
     return NextResponse.json({ error: "Telnyx didn't accept the call. Try again in a minute." }, { status: 502 });

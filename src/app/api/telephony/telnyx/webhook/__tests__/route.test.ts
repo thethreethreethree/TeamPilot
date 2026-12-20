@@ -19,6 +19,8 @@ const st = vi.hoisted(() => ({
   transferFail: false,
   hangups: [] as string[],
   claims: new Set<string>(),
+  cleaned: [] as string[],
+  cleanFail: false,
 }));
 vi.mock("next/server", async (orig) => ({ ...(await orig<typeof import("next/server")>()), after: (fn: () => unknown) => st.after.push(fn) }));
 vi.mock("@/lib/api/rateLimit", () => ({ rateLimit: () => null }));
@@ -33,6 +35,11 @@ vi.mock("@/lib/telephony/telnyx", async (orig) => {
       },
       hangup: async (id: string) => {
         st.hangups.push(id);
+      },
+      deleteCallCredentials: async (id: string) => {
+        if (st.cleanFail) throw new Error("Telnyx /telephony_credentials 500");
+        st.cleaned.push(id);
+        return 1;
       },
     }),
   };
@@ -114,6 +121,8 @@ beforeEach(() => {
   st.transferFail = false;
   st.hangups = [];
   st.claims = new Set();
+  st.cleaned = [];
+  st.cleanFail = false;
   Object.assign(process.env, { TELNYX_API_KEY: "KEY", TELNYX_CALL_CONTROL_APP_ID: "app", TELNYX_CREDENTIAL_CONNECTION_ID: "cc", TELNYX_FROM_NUMBER: "+15550001111", TELNYX_COMPANY_IDS: "co1" });
   fetchMock.mockReset();
   fetchMock.mockResolvedValue(new Response(new Uint8Array(40), { status: 200 }));
@@ -134,6 +143,18 @@ describe("Telnyx webhook", () => {
     expect(st.after).toHaveLength(1);
     await st.after[0]!();
     expect(st.recovered).toEqual([expect.objectContaining({ sessionId: CALL, companyId: "co1", actorId: "rep1" })]);
+    // The call is over, so its browser login is removed.
+    expect(st.cleaned).toEqual([CALL]);
+  });
+  it("a login that can't be removed still lets the call's words be read", async () => {
+    st.cleanFail = true;
+    const err = vi.spyOn(console, "error").mockImplementation(() => {});
+    expect((await post(event())).status).toBe(200);
+    await st.after[0]!();
+    expect(st.cleaned).toEqual([]);
+    expect(st.recovered).toHaveLength(1);
+    expect(err).toHaveBeenCalledWith(expect.stringMatching(/removing the login/));
+    err.mockRestore();
   });
   it("refuses an unsigned, tampered or stale event and changes nothing", async () => {
     expect((await post(event(), { sign: false })).status).toBe(401);

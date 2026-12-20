@@ -12,6 +12,7 @@ const st = vi.hoisted(() => ({
   statuses: [] as unknown[],
   telnyx: [] as Array<{ fn: string; args: unknown[] }>,
   telnyxFail: false,
+  tokenFail: false,
   row: null as Record<string, unknown> | null,
   counts: { minute: 0, day: 0 },
   countOps: [] as unknown[][],
@@ -67,9 +68,10 @@ vi.mock("@/lib/telephony/telnyx", async (orig) => {
   const rec = (fn: string) => async (...args: unknown[]) => {
     st.telnyx.push({ fn, args });
     if (st.telnyxFail) throw new Error("Telnyx /telephony_credentials 422");
+    if (st.tokenFail && fn === "credentialToken") throw new Error("Telnyx /telephony_credentials/cred1 500");
     return fn === "createCredential" ? { id: "cred1", sipUsername: "gencredAbc" } : fn === "credentialToken" ? "JWT" : undefined;
   };
-  return { ...real, telnyxApi: () => ({ createCredential: rec("createCredential"), credentialToken: rec("credentialToken"), dialRep: rec("dialRep"), transfer: rec("transfer") }) };
+  return { ...real, telnyxApi: () => ({ createCredential: rec("createCredential"), credentialToken: rec("credentialToken"), deleteCredential: rec("deleteCredential"), dialRep: rec("dialRep"), transfer: rec("transfer") }) };
 });
 import { GET as status, POST as start } from "../route";
 import { POST as ring } from "../ring/route";
@@ -91,6 +93,7 @@ beforeEach(() => {
   st.statuses = [];
   st.telnyx = [];
   st.telnyxFail = false;
+  st.tokenFail = false;
   st.row = { id: CALL, agent_id: "rep1", context: "phone", status: "active" };
   st.counts = { minute: 0, day: 0 };
   st.countOps = [];
@@ -137,6 +140,14 @@ describe("start a call", () => {
   it("when Telnyx refuses the login, the call ends instead of sitting active", async () => {
     st.telnyxFail = true;
     expect((await start(req({ to: "+15550002222" }))).status).toBe(502);
+    expect(st.statuses).toEqual([{ sessionId: CALL, status: "ended", actorId: "rep1" }]);
+    // No login was made, so there is none to remove.
+    expect(st.telnyx.some((t) => t.fn === "deleteCredential")).toBe(false);
+  });
+  it("a login made for a call that then fails is removed, not left to expire", async () => {
+    st.tokenFail = true;
+    expect((await start(req({ to: "+15550002222" }))).status).toBe(502);
+    expect(st.telnyx.filter((t) => t.fn === "deleteCredential")).toEqual([{ fn: "deleteCredential", args: ["cred1"] }]);
     expect(st.statuses).toEqual([{ sessionId: CALL, status: "ended", actorId: "rep1" }]);
   });
 });

@@ -157,4 +157,25 @@ describe("telnyxApi", () => {
   it("throws with Telnyx's status, never a silent success", async () => {
     await expect(telnyxApi("KEY", f).credentialToken("fail")).rejects.toThrow(/422/);
   });
+  it("removes only the logins tagged with this call, and an already-gone login counts as removed", async () => {
+    const seen: Array<{ url: string; method: string }> = [];
+    const g = (async (url: string, init: RequestInit) => {
+      seen.push({ url, method: String(init.method) });
+      if (init.method === "GET") {
+        return Response.json({ data: [{ id: "c1", tag: SESSION }, { id: "c2", tag: "another-call" }, { id: "c3", tag: SESSION }] });
+      }
+      if (url.endsWith("/c3")) return new Response("gone", { status: 404 });
+      return Response.json({ data: {} });
+    }) as unknown as typeof fetch;
+    expect(await telnyxApi("KEY", g).deleteCallCredentials(SESSION)).toBe(2);
+    expect(seen).toEqual([
+      { url: `https://api.telnyx.com/v2/telephony_credentials?filter[tag]=${SESSION}&page[size]=25`, method: "GET" },
+      { url: "https://api.telnyx.com/v2/telephony_credentials/c1", method: "DELETE" },
+      { url: "https://api.telnyx.com/v2/telephony_credentials/c3", method: "DELETE" },
+    ]);
+  });
+  it("a refused delete other than 404 still throws", async () => {
+    const g = (async () => new Response("no", { status: 500 })) as unknown as typeof fetch;
+    await expect(telnyxApi("KEY", g).deleteCredential("c1")).rejects.toThrow(/500/);
+  });
 });

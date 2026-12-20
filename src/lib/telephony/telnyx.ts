@@ -198,18 +198,26 @@ const API = "https://api.telnyx.com/v2";
 
 /**
  * The Telnyx calls the dialer makes (developers.telnyx.com: telephony-credentials, jwt, call-commands/dial,
- * call-commands/transfer-call, call-commands/hangup). Each throws with Telnyx's status on failure; the caller says what failed.
+ * call-commands/transfer-call, call-commands/hangup; credentials list and delete). Each throws with Telnyx's status on failure; the caller says what failed.
  */
 export function telnyxApi(apiKey: string, f: Fetch = fetch) {
-  const req = async (path: string, body?: unknown) => {
+  const req = async (path: string, body?: unknown, method: "POST" | "GET" | "DELETE" = "POST") => {
     const res = await f(`${API}${path}`, {
-      method: "POST",
+      method,
       headers: { Authorization: `Bearer ${apiKey}`, "Content-Type": "application/json", Accept: "application/json" },
       body: body === undefined ? undefined : JSON.stringify(body),
       signal: AbortSignal.timeout(15_000),
     });
     if (!res.ok) throw new Error(`Telnyx ${path.split("/").slice(0, 3).join("/")} ${res.status}`);
     return res;
+  };
+  const deleteCredential = async (credentialId: string): Promise<void> => {
+    try {
+      await req(`/telephony_credentials/${encodeURIComponent(credentialId)}`, undefined, "DELETE");
+    } catch (e) {
+      if (e instanceof Error && / 404$/.test(e.message)) return;
+      throw e;
+    }
   };
   return {
     /** One login for one call, expiring with it. */
@@ -224,6 +232,20 @@ export function telnyxApi(apiKey: string, f: Fetch = fetch) {
       const t = (await (await req(`/telephony_credentials/${encodeURIComponent(credentialId)}/token`)).text()).trim();
       if (!t) throw new Error("Telnyx token: empty");
       return t;
+    },
+    /** Removes one login (telephony-credentials delete). Already gone (404) counts as removed. */
+    deleteCredential,
+    /**
+     * Removes every login made for one call, found by its tag (the call id, set in createCredential). Returns how many
+     * were removed. A login also expires on its own two hours after it was made; this clears it once the call is over.
+     */
+    async deleteCallCredentials(sessionId: string): Promise<number> {
+      const q = `filter[tag]=${encodeURIComponent(sessionId)}&page[size]=25`;
+      const j = (await (await req(`/telephony_credentials?${q}`, undefined, "GET")).json()) as { data?: Array<{ id?: unknown; tag?: unknown }> };
+      // Only logins carrying exactly this call's tag, whatever the filter returned.
+      const ids = (j.data ?? []).filter((c) => c.tag === sessionId && typeof c.id === "string").map((c) => c.id as string);
+      for (const id of ids) await deleteCredential(id);
+      return ids.length;
     },
     /** Rings the rep's browser; recording starts when they answer, rep on channel A. */
     async dialRep(args: { appId: string; sipUsername: string; from: string; clientState: string }): Promise<void> {
