@@ -245,5 +245,7 @@ export async function POST(req: NextRequest) {
     const p = paths[i];
     return { ...r, audioUrl: p ? signed.get(p) ?? null : asset?.startsWith("https://") ? asset : null };
   });
-  return NextResponse.json({ topic: topic.label, moments });
+  // windowed: the search read the newest MAX_PITCHES scored calls and there may be older ones (review 2026-12-20), so an
+  // empty answer says "not among the newest", never "none at all".
+  return NextResponse.json({ topic: topic.label, moments, windowed: pitches.length >= MAX_PITCHES ? MAX_PITCHES : null });
 }

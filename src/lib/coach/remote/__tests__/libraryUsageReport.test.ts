@@ -30,4 +30,9 @@ describe("folder usage report (F12.9)", () => {
     const csv = folderUsageCsv([item({ folderName: "=HYPERLINK(1)" })]);
     expect(csv).not.toMatch(/(^|,)=HYPERLINK/m);
   });
+  it("a call is dated on the company day, not the UTC day (review 2026-12-20)", () => {
+    const evening = { folderName: "F", repName: null, channel: null, clip: null, addedByName: null, callStartedAt: "2026-12-08T02:00:00Z", heardBy: 1 };
+    expect(folderUsageCsv([evening], "America/Los_Angeles")).toContain("2026-12-07");
+    expect(folderUsageCsv([evening])).toContain("2026-12-08");
+  });
 });

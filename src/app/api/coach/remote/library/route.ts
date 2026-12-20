@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse, after } from "next/server";
 import { fetchAllPagedInResult, fetchAllPagedResult } from "@/lib/supabase/paginate";
+import { readCompanyZone } from "@/lib/datetime/companyZone";
 import { callerScopedDb } from "@/lib/api/callerScopedDb";
 import { hiddenFrom } from "@/lib/coach/remote/hidePhrases";
 import { createClient } from "@/lib/supabase/server";
@@ -385,10 +386,13 @@ export async function GET(req: NextRequest) {
   else if (missingClips.length) after(() => makeMissingClipCopies(missingClips));
   const links = await signedAudioAll(assets);
   const shown = out.map(({ audioAsset: _asset, ...o }, i) => ({ ...o, audioUrl: o.trimmed ? null : links[i] ?? null }));
+  // The company's zone, so the usage report dates each call on the company day (review 2026-12-20); null reads as UTC.
+  const timeZone = await readCompanyZone(admin, ctx.companyId, "library");
   return NextResponse.json({
     available: true,
     scope,
     isManager,
+    timeZone,
     folders: folderList,
     items: shown,
     // More items than shown (SHOWN_ITEMS, newest first): the page says so rather than implying it's the whole library.

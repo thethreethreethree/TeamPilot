@@ -30,7 +30,7 @@ type Moment = {
   trimmed: boolean;
   audioUrl: string | null;
 };
-type Result = { kind: "idle" } | { kind: "busy" } | { kind: "failed"; message: string } | { kind: "done"; topic: string | null; moments: Moment[] };
+type Result = { kind: "idle" } | { kind: "busy" } | { kind: "failed"; message: string } | { kind: "done"; topic: string | null; moments: Moment[]; windowed?: number | null };
 
 const mmss = (ms: number) => {
   const s = Math.max(0, Math.round(ms / 1000));
@@ -108,12 +108,12 @@ export function FindAMoment() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ question: question.trim(), rep: who }),
       });
-      const j = (await r.json().catch(() => ({}))) as { error?: string; topic?: string | null; moments?: Moment[] };
+      const j = (await r.json().catch(() => ({}))) as { error?: string; topic?: string | null; moments?: Moment[]; windowed?: number | null };
       if (!r.ok) {
         setResult({ kind: "failed", message: j.error ?? "Couldn't search right now. Try again." });
         return;
       }
-      setResult({ kind: "done", topic: j.topic ?? null, moments: j.moments ?? [] });
+      setResult({ kind: "done", topic: j.topic ?? null, moments: j.moments ?? [], windowed: j.windowed ?? null });
     } catch {
       setResult({ kind: "failed", message: "Couldn't reach the server. Try again." });
     }
@@ -180,7 +180,9 @@ export function FindAMoment() {
       )}
       {result.kind === "done" && result.topic !== null && result.moments.length === 0 && (
         <p className="text-xs text-secondary">
-          No scored call{whoName ? ` by ${whoName}` : ""} has a {result.topic.toLowerCase()} moment yet. Moments appear once calls are scored.
+          {result.windowed
+            ? `None of the newest ${result.windowed} scored calls${whoName ? ` by ${whoName}` : ""} has a ${result.topic.toLowerCase()} moment. Older calls weren't searched; try Search calls for exact words.`
+            : `No scored call${whoName ? ` by ${whoName}` : ""} has a ${result.topic.toLowerCase()} moment yet. Moments appear once calls are scored.`}
         </p>
       )}
       {result.kind === "done" && result.moments.length > 0 && (

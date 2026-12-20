@@ -51,7 +51,7 @@ type Item = {
 };
 // name is the folder's full path ("Objections / Pricing", 0353); insideArchived = a folder above it is archived.
 type Folder = { id: string; name: string; parentId?: string | null; archived?: boolean; insideArchived?: boolean; canArchive?: boolean };
-type Wire = { available: false; reason: string } | { available: true; isManager: boolean; items: Item[]; folders?: Folder[]; truncated?: boolean };
+type Wire = { available: false; reason: string } | { available: true; isManager: boolean; items: Item[]; folders?: Folder[]; truncated?: boolean; timeZone?: string | null };
 
 const mmss = (ms: number) => {
   const s = Math.max(0, Math.round(ms / 1000));
@@ -304,7 +304,7 @@ export default function LibraryPage() {
           {scope === "company" && wire && wire.available && wire.isManager && usageReady(wire.items) && (
             <button
               type="button"
-              onClick={() => downloadFolderUsage(wire.items)}
+              onClick={() => downloadFolderUsage(wire.items, wire.timeZone ?? null)}
               title={`How many teammates played ${wire.items.length === 1 ? "the 1 item" : `each of the ${wire.items.length} items`} shown — counts only, never who; no customer names`}
               className="ml-auto inline-flex items-center gap-1 text-xs text-brand hover:underline"
             >

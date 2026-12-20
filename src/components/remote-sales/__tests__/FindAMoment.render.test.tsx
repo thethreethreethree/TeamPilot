@@ -50,6 +50,13 @@ describe("FindAMoment", () => {
     expect(await screen.findByText(/try closing, objections/)).toBeTruthy();
     expect(screen.getByRole("link", { name: "Search calls" })).toBeTruthy();
   });
+  it("an empty search over a capped window says older calls weren't searched (review 2026-12-20)", async () => {
+    stub({ topic: "Close", moments: [], windowed: 300 });
+    render(<FindAMoment />);
+    fireEvent.change(screen.getByPlaceholderText(/closing, price objections/), { target: { value: "closing" } });
+    fireEvent.click(screen.getByRole("button", { name: "Search" }));
+    expect(await screen.findByText(/None of the newest 300 scored calls has a close moment\. Older calls weren't searched/)).toBeTruthy();
+  });
   it("a failed search says so", async () => {
     stub({ error: "Couldn't search right now. Try again." }, false);
     render(<FindAMoment />);
