@@ -31,3 +31,9 @@ export const Money = base;
 export const PositiveMoney = base.refine((n) => n > 0, "The amount must be more than zero.");
 /** An amount of zero or more (a tax amount, a limit, a debit or credit side). */
 export const NonNegativeMoney = base.refine((n) => n >= 0, "The amount can't be negative.");
+
+/** An amount as a whole number of ten-thousandths, the unit numeric(19,4) stores. Sums of these are exact where sums
+ *  of floats are not (0.1 + 0.2), so an identity the database checks with = can be checked the same way here. */
+export function toTenThousandths(n: number): number {
+  return Math.round(n * 10_000);
+}

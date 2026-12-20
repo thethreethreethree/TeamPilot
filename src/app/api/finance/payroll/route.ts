@@ -7,6 +7,7 @@ import { getCurrentCompanyId } from "@/lib/supabase/auth-helpers";
 import { readBody } from "@/lib/api/validate";
 import { finDbError } from "@/lib/finance/dbErrorResponse";
 import { IsoDaySchema } from "@/lib/datetime/isoDay";
+import { PositiveMoney, NonNegativeMoney, toTenThousandths } from "@/lib/finance/money";
 
 /**
  * Payroll runs (migration 0167) — record what a provider computed, post it to the ledger.
@@ -54,11 +55,11 @@ const ActionSchema = z.discriminatedUnion("action", [
       periodStart: IsoDaySchema,
       periodEnd: IsoDaySchema,
       payDate: IsoDaySchema,
-      gross: z.number().positive().finite(),
-      netPay: z.number().positive().finite(),
-      withholdings: z.number().nonnegative().finite(),
-      employerTax: z.number().nonnegative().finite().optional(),
-      benefits: z.number().nonnegative().finite().optional(),
+      gross: PositiveMoney,
+      netPay: PositiveMoney,
+      withholdings: NonNegativeMoney,
+      employerTax: NonNegativeMoney.optional(),
+      benefits: NonNegativeMoney.optional(),
       headcount: z.number().int().positive().optional(),
       costCenterId: z.string().uuid().optional(),
     })
@@ -66,7 +67,9 @@ const ActionSchema = z.discriminatedUnion("action", [
     // The identity, mirrored from the DB CHECK — and NOT silently repaired. A mismatch means the import
     // is wrong, and saying so is more useful than posting a balanced entry built on a misread column.
     // Tolerance is a hundredth of a cent, so genuine rounding from a provider does not trip it.
-    .refine((v) => Math.abs(v.gross - (v.netPay + v.withholdings)) < 0.005, {
+    // Exact, in the ten-thousandths the columns keep (review 2026-12-21): fin_payroll_identity_ck is exact equality,
+    // so a 0.005 allowance let 1000.004 = 1000 + 0 through here and fail at the insert as a database error.
+    .refine((v) => toTenThousandths(v.gross) === toTenThousandths(v.netPay) + toTenThousandths(v.withholdings), {
       message:
         "These figures don't add up: gross must equal net pay + withholdings. Check the columns from your provider — a mismatch usually means one was misread.",
     }),
