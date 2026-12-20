@@ -83,6 +83,17 @@ describe("a peer reads an approved clip's words", () => {
     expect(w.lines[1].speaker).toBe("rep");
     expect(w.untimed).toBe(1);
   });
+  it("times lines from the recording's own start on a live or dialed call (audio_started_at), as the player does", async () => {
+    // The recorder started 20 s after started_at: a line spoken at started_at + 32 s is 12 s into the recording.
+    tables.coaching_sessions = [{ id: "s1", started_at: START, audio_started_at: at(20) }];
+    tables.coaching_transcript_segments_current = [
+      { speaker: "customer", text: "Before the clip", seq: 1, spoken_at: at(25) },
+      { speaker: "customer", text: "Inside the clip", seq: 2, spoken_at: at(32) },
+      { speaker: "agent", text: "After the clip", seq: 3, spoken_at: at(55) },
+    ];
+    const w = await (await get()).json();
+    expect(w.lines.map((l: { text: string; atMs: number }) => [l.text, l.atMs])).toEqual([["Inside the clip", 12_000]]);
+  });
   it("pins the item, folder, session and clip reads to the caller's company", async () => {
     await get();
     for (const t of ["library_items", "library_folders_current", "coaching_sessions", "snippets", "recording_trims"]) {
@@ -110,6 +121,18 @@ describe("the same rule as playing it", () => {
   it("in someone's own folder, not the company's → 404 for a peer", async () => {
     tables.library_folders_current = [{ id: "f1", is_company: false }];
     expect((await get()).status).toBe(404);
+  });
+  it("an item in a manager's own folder is theirs alone: not the call's rep, not another manager over the rep (review 2026-12-20)", async () => {
+    tables.library_folders_current = [{ id: "f1", is_company: false, owner_id: "boss" }];
+    asMock(resolveApiAuth).mockResolvedValue({ userId: "john", companyId: "co1" });
+    expect((await get()).status).toBe(404);
+    asMock(resolveApiAuth).mockResolvedValue({ userId: "other-mgr", companyId: "co1" });
+    asMock(requireSalesCoachManager).mockResolvedValue({ userId: "other-mgr", companyId: "co1" });
+    asMock(treeFilterRepsChecked).mockResolvedValue(["john"]);
+    expect((await get()).status).toBe(404);
+    asMock(resolveApiAuth).mockResolvedValue({ userId: "boss", companyId: "co1" });
+    asMock(requireSalesCoachManager).mockResolvedValue({ userId: "boss", companyId: "co1" });
+    expect((await get()).status).toBe(200);
   });
   it("the rep reads their own, approved or not", async () => {
     share(false);

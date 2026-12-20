@@ -519,13 +519,24 @@ export async function POST(req: NextRequest) {
       .eq("id", body.folderId)
       .maybeSingle();
     if (error && MISSING.has(String(error.code))) return NextResponse.json({ error: NOT_READY }, { status: 503 });
+    // A failed read is said, not answered as "not found" (review 2026-12-20).
+    if (error) {
+      console.error(`[library] folder read failed: ${error.message}`);
+      return NextResponse.json({ error: "Couldn't add it." }, { status: 500 });
+    }
     if (!f) return NextResponse.json({ error: "Folder not found." }, { status: 404 });
     folderId = String(f.id);
     pathIds.push(folderId);
     // Its ancestors too (review 2026-11-26): saving by id into a folder inside an archived one must bring that one back.
     let up: string | null = folderId;
     for (let i = 0; up && i < 3; i += 1) {
-      const { data: row }: { data: { current_parent_id: string | null } | null } = await admin.from("library_folders_current").select("current_parent_id").eq("company_id", ctx.companyId).eq("id", up).maybeSingle();
+      const { data: row, error: upErr }: { data: { current_parent_id: string | null } | null; error: { message: string } | null } = await admin.from("library_folders_current").select("current_parent_id").eq("company_id", ctx.companyId).eq("id", up).maybeSingle();
+      // A failed read stopped the walk, so an archived parent was missed and the item landed out of sight while the
+      // client said "Saved" (review 2026-12-20): it fails the save instead.
+      if (upErr) {
+        console.error(`[library] folder path read failed: ${upErr.message}`);
+        return NextResponse.json({ error: "Couldn't add it." }, { status: 500 });
+      }
       up = row?.current_parent_id ?? null;
       if (up) pathIds.push(up);
     }

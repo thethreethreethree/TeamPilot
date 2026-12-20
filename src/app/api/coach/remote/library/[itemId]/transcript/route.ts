@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { audioBaseIso } from "@/lib/coach/v5/segmentTiming";
 import { isUuid } from "@/lib/api/isUuid";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { fetchAllPagedResult } from "@/lib/supabase/paginate";
@@ -48,7 +49,7 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ item
   const sessionId = item.session_id;
 
   const [sess, snip, trims] = await Promise.all([
-    admin.from("coaching_sessions").select("id, started_at").eq("company_id", ctx.companyId).eq("id", sessionId).maybeSingle(),
+    admin.from("coaching_sessions").select("id, started_at, audio_started_at").eq("company_id", ctx.companyId).eq("id", sessionId).maybeSingle(),
     item.snippet_id
       ? admin.from("snippets").select("id, start_ms, end_ms, title").eq("company_id", ctx.companyId).eq("id", item.snippet_id).maybeSingle()
       : Promise.resolve({ data: null, error: null }),
@@ -70,7 +71,10 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ item
   );
   if (segs.error) return fail("lines", segs.error.message);
 
-  const base = Date.parse(String(sess.data.started_at));
+  // The recording's own start (audioBaseIso, the one rule the player, trackers and trim filter use): a live or dialed
+  // call's recorder starts seconds after started_at, and measuring from started_at put every line late (review 2026-12-20).
+  const baseIso = audioBaseIso((sess.data.started_at as string | null) ?? null, (sess.data.audio_started_at as string | null) ?? null);
+  const base = baseIso ? Date.parse(baseIso) : NaN;
   const clip = snip.data ? { startMs: Number(snip.data.start_ms), endMs: Number(snip.data.end_ms), title: String(snip.data.title ?? "") } : null;
   const lines: Array<{ speaker: string; text: string; atMs: number | null }> = [];
   let untimed = 0;

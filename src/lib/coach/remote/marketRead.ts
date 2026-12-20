@@ -47,17 +47,23 @@ export async function readMarketInputs(
   return { ok: true, calls, intel };
 }
 
-/** The company's current topic groups, newest first: every group minus the retired ones. Before 0319: none. */
+/**
+ * The company's current topic groups, newest first: every group minus the retired ones. Before 0319: none.
+ * Both reads are paged (2026-12-20): they were capped at the newest 500 groups (retired ones included) and 1000
+ * retirements, so a company that had retired many groups lost live ones past the cut, or saw retired ones come back.
+ */
 export async function readTopicGroups(db: SupabaseClient, companyId: string): Promise<{ ok: true; groups: Array<TopicGroup & { source: string; createdAt: string }> } | { ok: false; message: string }> {
+  type G = { id: string; name: string; members: string[]; source: string; created_at: string };
   const [g, r] = await Promise.all([
-    db.from("market_topic_groups").select("id, name, members, source, created_at").eq("company_id", companyId).order("created_at", { ascending: false }).limit(500),
-    db.from("market_topic_group_retirements").select("group_id").eq("company_id", companyId).limit(1000),
+    fetchAllPagedResult<G>((from, to) => db.from("market_topic_groups").select("id, name, members, source, created_at").eq("company_id", companyId).order("created_at", { ascending: false }).order("id", { ascending: false }).range(from, to), { label: "topic groups", maxRows: 20_000 }),
+    fetchAllPagedResult<{ group_id: string }>((from, to) => db.from("market_topic_group_retirements").select("group_id").eq("company_id", companyId).order("group_id").range(from, to), { label: "topic group retirements", maxRows: 20_000 }),
   ]);
-  if (g.error && MISSING.has(String(g.error.code))) return { ok: true, groups: [] };
+  const missing = (e: Error | null) => !!e && (MISSING.has(String((e as { code?: string }).code)) || /market_topic_group/.test(e.message) && /does not exist|schema cache/i.test(e.message));
+  if (g.error && missing(g.error)) return { ok: true, groups: [] };
   if (g.error) return { ok: false, message: g.error.message };
-  if (r.error && !MISSING.has(String(r.error.code))) return { ok: false, message: r.error.message };
-  const retired = new Set(((r.data ?? []) as Array<{ group_id: string }>).map((x) => String(x.group_id)));
-  const groups = ((g.data ?? []) as Array<{ id: string; name: string; members: string[]; source: string; created_at: string }>)
+  if (r.error && !missing(r.error)) return { ok: false, message: r.error.message };
+  const retired = new Set((r.data ?? []).map((x) => String(x.group_id)));
+  const groups = (g.data ?? [])
     .filter((x) => !retired.has(String(x.id)))
     .map((x) => ({ id: String(x.id), name: x.name, members: x.members ?? [], source: x.source, createdAt: x.created_at }));
   return { ok: true, groups };

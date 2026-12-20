@@ -8,7 +8,8 @@ import { canPlay, shareBySession } from "@/lib/coach/remote/library";
 /**
  * May this viewer open ONE library item — hear it, read its words, see and add comments? The ONE verdict the item's
  * transcript and comment routes consume (§2.2), built from the Library's own rule: canPlay (the rep, a manager whose
- * tree holds the rep, or a peer on a company-folder item whose rep approved sharing — shareBySession), minus removed
+ * tree holds the rep, or a peer on a company-folder item whose rep approved sharing — shareBySession; a personal
+ * folder's item only for its owner), minus removed
  * items and calls hidden from this viewer (hiddenFrom). Service role, every read pinned to the company.
  *
  * "denied" covers every reason the item can't be opened — missing, another company's, removed, not approved, hidden —
@@ -31,11 +32,14 @@ export async function libraryItemAccess(
   const repId = String(item.rep_id);
   const [removed, folder] = await Promise.all([
     admin.from("library_item_removals").select("id").eq("company_id", ctx.companyId).eq("item_id", itemId).limit(1),
-    admin.from("library_folders_current").select("id, is_company").eq("company_id", ctx.companyId).eq("id", item.folder_id).maybeSingle(),
+    admin.from("library_folders_current").select("id, is_company, owner_id").eq("company_id", ctx.companyId).eq("id", item.folder_id).maybeSingle(),
   ]);
   if (removed.error) throw new Error(`removals: ${removed.error.message}`);
   if (folder.error) throw new Error(`folder: ${folder.error.message}`);
   if ((removed.data ?? []).length > 0 || !folder.data) return { ok: false };
+  // A personal folder ("Mine") is its owner's alone (review 2026-12-20), as the Library list shows it: the call's rep or
+  // another manager over the rep can open the call itself, but not someone's private item, its notes or its comments.
+  if (folder.data.is_company !== true && String(folder.data.owner_id) !== ctx.userId) return { ok: false };
   const viewerIsRep = repId === ctx.userId;
   // The checked tree form (review 2026-12-14): a failed check throws like the reads above (the caller answers 500),
   // never "this manager can't play it".

@@ -10,7 +10,7 @@ vi.mock("@/lib/supabase/server", () => ({
     from: (t: string) => {
       const b: Record<string, unknown> = {};
       for (const m of ["select", "eq", "in", "gte", "order", "limit"]) b[m] = () => b;
-      b.range = async (from: number) => (from === 0 ? st.reads[t] : { data: [], error: null });
+      b.range = async (from: number) => (from === 0 ? st.reads[t] ?? { data: [], error: null } : { data: [], error: null });
       b.then = (res: (v: unknown) => unknown) => res(st.reads[t] ?? { data: [], error: null });
       return b;
     },

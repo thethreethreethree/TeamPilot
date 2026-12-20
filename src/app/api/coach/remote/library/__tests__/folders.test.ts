@@ -42,7 +42,12 @@ vi.mock("@/lib/supabase/admin", () => ({
       for (const m of ["select", "in", "order", "limit", "is"]) b[m] = () => b;
       b.eq = (k: string, v: unknown) => (t === "library_folders" && st.lookups.push([k, v]), b);
       b.insert = (row: Record<string, unknown>) => (st.inserts.push({ t, row }), b);
-      b.maybeSingle = async () => ({ data: t === "library_folders" ? (st.queue.length ? st.queue.shift() : st.folder ?? { id: "f-new" }) : { id: "item-1" }, error: null });
+      b.maybeSingle = async () => {
+        if (t !== "library_folders") return { data: { id: "item-1" }, error: null };
+        const next = st.queue.length ? st.queue.shift()! : st.folder ?? { id: "f-new" };
+        // A queued { __error } is a failed read of that row.
+        return "__error" in next ? { data: null, error: { message: String(next.__error) } } : { data: next, error: null };
+      };
       b.then = (res: (v: unknown) => unknown) =>
         res(
           t === "library_items"
@@ -184,6 +189,19 @@ describe("nested folders (0353, F12.6)", () => {
     vi.mocked(requireSalesCoachManager).mockResolvedValue(null);
     expect((await r.json()).restored).toBe(true);
     expect(st.inserts.find((i) => i.t === "library_folder_events")!.row).toMatchObject({ folder_id: "f-top", kind: "restore" });
+  });
+  it("a failed folder read fails the save, never 'not found' or a save out of sight (review 2026-12-20)", async () => {
+    const { requireSalesCoachManager } = await import("@/lib/api/requireSalesCoachManager");
+    vi.mocked(requireSalesCoachManager).mockResolvedValue({ userId: "u1", companyId: "co1" } as never);
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    st.queue = [{ __error: "boom" }];
+    expect((await add({ scope: "company", folderId: "f-child" })).status).toBe(500);
+    // The target is read, then its parent's row fails: the archived parent can't be checked, so nothing is saved.
+    st.queue = [{ id: "f-child" }, { __error: "boom" }];
+    st.inserts = [];
+    expect((await add({ scope: "company", folderId: "f-child" })).status).toBe(500);
+    vi.mocked(requireSalesCoachManager).mockResolvedValue(null);
+    expect(st.inserts.filter((i) => i.t === "library_items")).toEqual([]);
   });
   it("0360: moving a folder is an event naming the new parent; a company folder needs a manager", async () => {
     const move = (body: Record<string, unknown>) => POST(new Request("http://t/x", { method: "POST", body: JSON.stringify({ action: "move", ...body }) }) as never);

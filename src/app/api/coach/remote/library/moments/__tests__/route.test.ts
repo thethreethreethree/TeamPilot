@@ -11,9 +11,9 @@ vi.mock("@/lib/api/resolveApiAuth", () => ({ resolveApiAuth: vi.fn(async () => (
 vi.mock("@/lib/api/requireSalesCoachManager", () => ({ requireSalesCoachManager: vi.fn(async () => (st.manager ? { userId: st.viewer } : null)) }));
 vi.mock("@/lib/api/treeAccess", () => ({ treeFilterRepsChecked: vi.fn(async (_r: unknown, ids: string[]) => ids) }));
 vi.mock("@/lib/coach/remote/hidePhrases", () => ({ hiddenFrom: vi.fn(async () => new Set(st.hidden)) }));
-vi.mock("@/lib/coach/remote/trimRead", () => ({ activeTrimsBySession: vi.fn(async () => new Map()) }));
-vi.mock("@/lib/coach/remote/trimmedAudio", () => ({ playableAsset: vi.fn(async (a: { audioAssetUrl: string | null }) => a.audioAssetUrl) }));
-vi.mock("@/lib/coach/remote/trimmedAudioRender", () => ({ makeMissingClipCopies: vi.fn(async () => undefined) }));
+vi.mock("@/lib/coach/remote/trimRead", () => ({ activeTrimsBySession: vi.fn(async () => new Map(Object.entries(st.trims))) }));
+vi.mock("@/lib/coach/remote/trimmedAudio", () => ({ playableAsset: vi.fn(async (a: { audioAssetUrl: string | null; active: unknown[] }) => (a.active.length && !st.wholeCopy ? null : a.audioAssetUrl)) }));
+vi.mock("@/lib/coach/remote/trimmedAudioRender", () => ({ makeMissingClipCopies: vi.fn(async () => undefined), makeMissingCopies: vi.fn(async () => undefined) }));
 vi.mock("@/lib/storage/assets", () => ({
   ASSETS_BUCKET: "assets",
   assetUrlToStoragePath: (u: string | null) => (u ? u.replace(/^assets\//, "") : null),
@@ -29,6 +29,8 @@ const st = vi.hoisted(() => ({
   after: [] as Array<() => unknown>,
   repFilter: [] as unknown[],
   momentPitchReads: [] as unknown[],
+  trims: {} as Record<string, unknown[]>,
+  wholeCopy: false,
 }));
 const PEOPLE = [{ id: "me", full_name: "Me Rep" }, { id: "aaron", full_name: "Aaron Lee" }];
 const ELEMENTS = [
@@ -90,6 +92,8 @@ beforeEach(() => {
   st.after = [];
   st.repFilter = [];
   st.momentPitchReads = [];
+  st.trims = {};
+  st.wholeCopy = false;
 });
 
 describe("Find a moment", () => {
@@ -113,6 +117,15 @@ describe("Find a moment", () => {
   it("the rep's own call opens in full, at the moment, with its grade", async () => {
     const { json } = await ask({ question: "closing" });
     expect(json.moments.find((m) => m.sessionId === "s-me")).toMatchObject({ canOpenCall: true, clipOnly: false, grade: "partial", audioUrl: "https://signed/m.mp3" });
+  });
+  it("the rep's own call with a cut elsewhere and no cut copy yet: says it is being cut and queues the copy (review 2026-12-20)", async () => {
+    st.trims = { "s-me": [{ id: "t1", start_ms: 0, end_ms: 5_000, created_at: "2026-12-11T11:00:00Z", trimmed_by: "m" }] };
+    const { json } = await ask({ question: "closing" });
+    expect(json.moments.find((m) => m.sessionId === "s-me")).toMatchObject({ canOpenCall: true, trimmed: false, preparing: true, audioUrl: null });
+    expect(st.after.length).toBeGreaterThanOrEqual(1);
+    const { makeMissingCopies } = await import("@/lib/coach/remote/trimmedAudioRender");
+    for (const f of st.after) await f();
+    expect(makeMissingCopies).toHaveBeenCalledWith([expect.objectContaining({ sessionId: "s-me", sourcePath: "m.mp3" })]);
   });
   it("a manager hears their team's calls in full", async () => {
     st.manager = true;

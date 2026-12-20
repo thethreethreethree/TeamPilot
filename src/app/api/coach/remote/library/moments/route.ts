@@ -9,9 +9,9 @@ import { readJsonObject } from "@/lib/api/readJsonObject";
 import { hiddenFrom } from "@/lib/coach/remote/hidePhrases";
 import { activeTrimsBySession } from "@/lib/coach/remote/trimRead";
 import { playableAsset } from "@/lib/coach/remote/trimmedAudio";
-import { makeMissingClipCopies } from "@/lib/coach/remote/trimmedAudioRender";
+import { makeMissingClipCopies, makeMissingCopies } from "@/lib/coach/remote/trimmedAudioRender";
 import { clipCopyPath } from "@/lib/coach/remote/trimmedAudioRules";
-import { trimTouches } from "@/lib/coach/remote/trim";
+import { trimTouches, type TrimRow } from "@/lib/coach/remote/trim";
 import { ASSETS_BUCKET, assetUrlToStoragePath, getAssetObjectInfo, signAssetUrls } from "@/lib/storage/assets";
 import { elementLabel, isBonusId, momentWindow, rankMoments, topicFor } from "@/lib/coach/remote/momentSearch";
 
@@ -183,6 +183,10 @@ export async function POST(req: NextRequest) {
   const trimsBy = picked.length ? await activeTrimsBySession(admin, ctx.companyId, picked.map((c) => String(c.s.id))) : new Map();
 
   const toMake: Array<{ companyId: string; sessionId: string; sourcePath: string; range: { startMs: number; endMs: number } }> = [];
+  // A call the viewer can open whose cut copy (a trim elsewhere in the call) isn't made yet (review 2026-12-20): it was
+  // returned with no audio and no word why, and nothing made the copy. Now it reads "being cut" and the copy is queued,
+  // as the Library list does.
+  const toMakeWhole: Array<{ companyId: string; sessionId: string; sourcePath: string; active: TrimRow[] }> = [];
   const rows = await Promise.all(
     picked.map(async (c) => {
       const sessionId = String(c.s.id);
@@ -195,6 +199,11 @@ export async function POST(req: NextRequest) {
       if (!trimmed) {
         if (open) {
           asset = await playableAsset({ companyId: ctx.companyId, sessionId, audioAssetUrl: c.s.audio_asset_url, active: trims });
+          const sourcePath = asset ? null : assetUrlToStoragePath(c.s.audio_asset_url);
+          if (sourcePath && trims.length) {
+            preparing = true;
+            if (!toMakeWhole.some((m) => m.sessionId === sessionId)) toMakeWhole.push({ companyId: ctx.companyId, sessionId, sourcePath, active: trims });
+          }
         } else {
           const sourcePath = assetUrlToStoragePath(c.s.audio_asset_url);
           const path = clipCopyPath(ctx.companyId, sessionId, range);
@@ -228,6 +237,7 @@ export async function POST(req: NextRequest) {
     }),
   );
   // Cut copies not made yet: made after answering, a few per search (ffmpeg), so the next search plays them.
+  if (toMakeWhole.length) after(() => makeMissingCopies(toMakeWhole));
   if (toMake.length) after(() => makeMissingClipCopies(toMake, 3));
   const paths = rows.map((r) => assetUrlToStoragePath(r.asset));
   const signed = await signAssetUrls(paths.filter((p): p is string => !!p), 3600);
