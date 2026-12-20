@@ -56,6 +56,8 @@ export type ProspectRow = {
   closedAt?: string | null;
   /** The day it closed in the company's own timezone (review 2026-12-14), which decides its quarter; the API sets it. */
   closedOn?: string | null;
+  /** Company-local day the deal was opened (prospects API); falls back to createdAt's UTC day. */
+  createdOn?: string | null;
   /** The company's limit for this deal's stage (0372 stall_days), when it has one. */
   stallDays?: number | null;
   /** Revenue Phase 3b (0373): each playbook element's letter and its note's state on this deal. */

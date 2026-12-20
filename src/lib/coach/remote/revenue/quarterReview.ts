@@ -56,8 +56,10 @@ export function quarterNumbers(deals: FDeal[], period: string, today: string, re
   const cycles: number[] = [];
   for (const d of won) {
     const close = d.closedOn ?? d.closedAt;
-    if (!d.createdAt || !close) continue;
-    const days = (Date.parse(close.slice(0, 10)) - Date.parse(d.createdAt.slice(0, 10))) / DAY;
+    // Both ends are company-local days when the API gave them (review 2026-12-20), so a cycle isn't a day off.
+    const opened = d.createdOn ?? d.createdAt;
+    if (!opened || !close) continue;
+    const days = (Date.parse(close.slice(0, 10)) - Date.parse(opened.slice(0, 10))) / DAY;
     if (Number.isFinite(days) && days >= 0) cycles.push(days);
   }
   const closed = won.length + lost.length;

@@ -65,3 +65,13 @@ describe("quarterReview and change", () => {
     expect(change(0.6, 0.45, true)).toBe(15);
   });
 });
+
+describe("the company's day decides the quarter a deal was opened in (review 2026-12-20)", () => {
+  it("pipeline created and the cycle use createdOn when the API gave it", () => {
+    // Opened 31 March 18:00 Pacific = 1 April 01:00 UTC: a Q1 deal for the company.
+    const d: FDeal = { repId: "a", status: "won", amount: 1000, createdAt: "2027-04-01T01:00:00Z", createdOn: "2027-03-31", closedOn: "2027-03-31" };
+    expect(pipelineCreated([d], "2027-Q1")).toMatchObject({ count: 1, amount: 1000 });
+    expect(pipelineCreated([d], "2027-Q2")).toMatchObject({ count: 0 });
+    expect(pipelineCreated([{ ...d, createdOn: undefined }], "2027-Q2")).toMatchObject({ count: 1 }); // the UTC day without it
+  });
+});

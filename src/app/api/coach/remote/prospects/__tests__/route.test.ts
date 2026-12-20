@@ -167,6 +167,12 @@ describe("reading the pipeline", () => {
     expect(j.prospects.map((p: { closedOn: string | null }) => p.closedOn)).toEqual(["2027-03-31", null]);
     st.list = [];
   });
+  it("each deal carries the day it was opened in the company's timezone (review 2026-12-20)", async () => {
+    st.list = [{ id: "d1", repId: "rep-1", status: "open", amount: 700, createdAt: "2027-04-01T01:00:00Z", closedAt: null }];
+    const j = await (await get()).json();
+    expect(j.prospects[0].createdOn).toBe("2027-03-31");
+    st.list = [];
+  });
   it("your own pipeline's totals are your share; a team view's are whole (10b)", async () => {
     st.list = [{ id: "d1", repId: "rep-1", status: "open", amount: 1000 }];
     co.ids = ["c9"];

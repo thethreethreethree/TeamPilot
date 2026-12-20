@@ -80,7 +80,12 @@ export async function GET(req: NextRequest) {
   const { data: co, error: coErr } = await db.from("companies").select("timezone").eq("id", ctx.companyId).maybeSingle();
   if (coErr) console.error(`[prospects] company timezone read failed: ${coErr.message}`);
   const zone = (co as { timezone?: string | null } | null)?.timezone ?? null;
-  for (const r of [...rows, ...coOwned]) r.closedOn = r.closedAt ? dayIn(zone, new Date(r.closedAt)) : null;
+  // The day each deal was opened, in the same zone (review 2026-12-20): pipeline created used the UTC day, so a deal
+  // opened 31 March at 18:00 Pacific counted as Q2 pipeline beside a Q1 win made at the same moment.
+  for (const r of [...rows, ...coOwned]) {
+    r.closedOn = r.closedAt ? dayIn(zone, new Date(r.closedAt)) : null;
+    r.createdOn = r.createdAt ? dayIn(zone, new Date(r.createdAt)) : null;
+  }
   // Revenue phase 10b: your own pipeline's totals are your share of what you own and co-own (a team view's are whole).
   const own = repId === ctx.userId ? shareTotals([...rows.map((r) => ({ ...r, repId: ctx.userId })), ...coOwned], ctx.userId) : null;
   return NextResponse.json({ prospects: rows, coOwned, totals: own ? own.totals : pipelineTotals(rows), totalsByShare: own?.split === true, repId: repId ?? "team", viewerId: ctx.userId });
