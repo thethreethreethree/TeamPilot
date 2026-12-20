@@ -127,7 +127,9 @@ export async function POST(req: NextRequest) {
   // call's channel picks which module's queue the alert opens. Best-effort: the dispute itself is already on record.
   let channel: string | null = null;
   if (pitch.session_id) {
-    const { data: s } = await supabase.from("coaching_sessions").select("context").eq("id", pitch.session_id).maybeSingle();
+    const { data: s, error: sErr } = await supabase.from("coaching_sessions").select("context").eq("id", pitch.session_id).maybeSingle();
+    // Logged (2026-12-21): with the channel unread the bell opens the default queue, and nothing said why.
+    if (sErr) console.error(`[pitch-dispute] call channel read failed pitch=${body.pitchId}: ${sErr.message}`);
     channel = (s?.context as string | null) ?? null;
   }
   await notifyScoreDisputed({
