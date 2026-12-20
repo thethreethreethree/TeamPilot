@@ -376,6 +376,12 @@ export default function SalesCoachRoleplayPage() {
 
   useEffect(() => {
     try {
+      // A deal, assigned or test practice is not kept for recovery: brought back without its link it would resume as a
+      // plain practice, saving the deal's words as a skill and losing the assignment (review 2026-12-20).
+      if (dealRun || assignment || testRun) {
+        sessionStorage.removeItem(STORAGE_KEY);
+        return;
+      }
       if (phase === "chat" && messages.length > 0) {
         sessionStorage.setItem(
           STORAGE_KEY,
@@ -392,7 +398,7 @@ export default function SalesCoachRoleplayPage() {
     } catch {
       /* ignore */
     }
-  }, [phase, messages, context, persona, custom, practiceFocus, difficulty]);
+  }, [phase, messages, context, persona, custom, practiceFocus, difficulty, dealRun, assignment, testRun]);
 
   const start = () => {
     try {

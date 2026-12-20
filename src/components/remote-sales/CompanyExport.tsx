@@ -32,11 +32,26 @@ export function CompanyExport() {
     const calls: ExportedCall[] = [];
     let hidden = 0;
     let cursor: string | null = null;
+    // Links are signed page by page, so the earliest page's links expire first: state the expiry from the start.
+    const begun = new Date();
     try {
       do {
         const url: string = `/api/coach/remote/export/calls${cursor ? `?cursor=${encodeURIComponent(cursor)}` : ""}`;
-        const r = await fetch(url, { cache: "no-store" });
+        let r = await fetch(url, { cache: "no-store" });
+        // A big company reads more pages a minute than the limit allows: wait as told and ask for the same page again,
+        // rather than throwing away every page already read (review 2026-12-20).
+        for (let tries = 0; r.status === 429 && tries < 6 && !stop.current; tries++) {
+          const wait = Math.min(60, Math.max(1, Number(r.headers.get("Retry-After")) || 10));
+          setNote(`Waiting ${wait} seconds for the server, then going on.`);
+          await new Promise((done) => setTimeout(done, wait * 1000));
+          r = await fetch(url, { cache: "no-store" });
+        }
+        setNote(null);
         const j = (await r.json().catch(() => ({}))) as Partial<Page>;
+        if (stop.current) {
+          setNote("Stopped. Nothing was downloaded.");
+          return;
+        }
         if (!r.ok) {
           setNote(`${j.error ?? "Couldn't read the calls."} Nothing was downloaded.`);
           return;
@@ -52,7 +67,7 @@ export function CompanyExport() {
       } while (cursor);
       const at = new Date();
       const day = at.toLocaleDateString("en-CA"); // the viewer's own day, for the file name and README
-      const expiresAt = new Date(at.getTime() + LINK_HOURS * 3600_000).toISOString();
+      const expiresAt = new Date(begun.getTime() + LINK_HOURS * 3600_000).toISOString();
       const { default: JSZip } = await import("jszip");
       const zip = new JSZip();
       zip.file("README.txt", exportReadme({ company: null, at: day, calls, expiresAt }));

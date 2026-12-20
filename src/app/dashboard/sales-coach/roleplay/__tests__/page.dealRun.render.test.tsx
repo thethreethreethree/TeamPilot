@@ -53,6 +53,22 @@ describe("deal dry run persona", () => {
     await waitFor(() => expect(bodies[0]).toMatchObject({ persona: "On the call: the decision maker (CFO), alone.", dealRun: true }), { timeout: 5000 });
   });
 
+  it("a deal practice is not kept for recovery, so it can't come back as a plain practice", async () => {
+    window.history.replaceState(null, "", `/dashboard/sales-coach/roleplay?deal=${DEAL}`);
+    vi.stubGlobal("fetch", vi.fn(async (u: string, init?: RequestInit) => {
+      if (String(u).includes("/dry-run")) return new Response(JSON.stringify(RUN));
+      if (String(u).includes("/roleplay") && init?.body) return new Response(JSON.stringify({ reply: "What does it cost?" }));
+      return new Response(JSON.stringify({}));
+    }));
+    render(<RoleplayPage />);
+    await screen.findByLabelText("Rehearse with");
+    fireEvent.click(screen.getByRole("button", { name: /Start roleplay/ }));
+    fireEvent.change(screen.getByLabelText("Your line to the prospect"), { target: { value: "Hi there" } });
+    fireEvent.click(screen.getByRole("button", { name: "Send" }));
+    await screen.findByText("What does it cost?", undefined, { timeout: 5000 });
+    expect(sessionStorage.getItem("sc-roleplay-inprogress")).toBeNull();
+  });
+
   it("offers no choice when the deal has fewer than two people", async () => {
     window.history.replaceState(null, "", `/dashboard/sales-coach/roleplay?deal=${DEAL}`);
     vi.stubGlobal("fetch", vi.fn(async (u: string) => new Response(JSON.stringify(String(u).includes("/dry-run") ? { ...RUN, personas: [] } : {}))));

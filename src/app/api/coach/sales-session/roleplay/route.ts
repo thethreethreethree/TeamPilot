@@ -314,7 +314,8 @@ async function handleRoleplay(req: NextRequest) {
   if (assignment) {
     const sc = assignment.scenario;
     body.focus = sc.focus;
-    if (sc.persona?.trim()) body.persona = sc.persona.trim().slice(0, 200);
+    // Never the browser's persona for an assignment: a scenario with none plays a plain prospect (review 2026-12-20).
+    body.persona = sc.persona?.trim() ? sc.persona.trim().slice(0, 200) : "A prospect";
     body.customPrompt = sc.situation?.trim() ? sc.situation.trim().slice(0, 600) : undefined;
     if ((DIFFICULTIES as readonly string[]).includes(sc.difficulty)) body.difficulty = sc.difficulty as (typeof DIFFICULTIES)[number];
     if (sc.channel === "in_person" || sc.channel === "video" || sc.channel === "phone") body.context = sc.channel;

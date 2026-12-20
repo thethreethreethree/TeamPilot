@@ -203,6 +203,15 @@ describe("an assigned practice is played as the manager wrote it (2026-12-20)", 
     expect(sent.systemPrompt).not.toContain("a phone call");
   });
 
+  it("a scenario with no persona plays a plain prospect, never the page's persona", async () => {
+    mock(assignmentForRep).mockResolvedValue({ id: "a1", assignedBy: "mgr1", scenario: { ...scenario, persona: "  " } });
+    mock(dissectCoachV5).mockResolvedValue({ text: JSON.stringify({ reply: "Yes?" }) });
+    await POST(req({ ...review, phase: "turn", persona: "Friendly but non-committal" }));
+    const sent = mock(dissectCoachV5).mock.calls[0]![0] as { systemPrompt: string };
+    expect(sent.systemPrompt).toContain("Your persona: A prospect.");
+    expect(sent.systemPrompt).not.toContain("Friendly but non-committal");
+  });
+
   it("a turn on someone else's assignment is a 404 with no AI call", async () => {
     mock(assignmentForRep).mockResolvedValue(null);
     expect((await POST(req({ ...review, phase: "turn" }))).status).toBe(404);
