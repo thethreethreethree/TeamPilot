@@ -82,7 +82,13 @@ export async function GET(req: NextRequest) {
   let steps: Array<{ enrolmentId: string; prospectId: string; contactName: string | null; dealName: string | null; kind: string; subject: string; dueAt: string; overdue: boolean }> = [];
   let stepsFailed = false;
   try {
-    steps = (await listEngage(db, { repId: ctx.userId }))
+    // Business days are the company's (review 2026-12-20), as the Engage tab reads them: without the zone a step's due
+    // time was worked out on UTC weekdays, so a step Engage showed due today could be missing here (or pushed past a
+    // weekend). An unreadable zone falls back to UTC, the Engage route's own rule.
+    const { data: co, error: coErr } = await db.from("companies").select("timezone").eq("id", ctx.companyId).maybeSingle();
+    if (coErr) console.error(`[day] company timezone read failed company=${ctx.companyId}: ${coErr.message}`);
+    const timeZone = (co as { timezone?: string | null } | null)?.timezone || "UTC";
+    steps = (await listEngage(db, { repId: ctx.userId, timeZone }))
       .filter((i) => i.state === "active" && i.step && i.dueAt && i.dueAt < dayEnd)
       .sort((a, b) => a.dueAt!.localeCompare(b.dueAt!))
       .map((i) => ({ enrolmentId: i.enrolmentId, prospectId: i.prospectId, contactName: i.contactName, dealName: i.dealName, kind: i.step!.kind, subject: i.step!.subject, dueAt: i.dueAt!, overdue: i.overdue }));

@@ -8,11 +8,12 @@ import { describe, it, expect, vi, beforeEach } from "vitest";
 vi.mock("@/lib/api/rateLimit", () => ({ rateLimit: () => null }));
 vi.mock("@/lib/api/resolveApiAuth", () => ({ resolveApiAuth: vi.fn(async () => ({ userId: "rep1", companyId: "co1" })) }));
 vi.mock("@/lib/claude", () => ({ dayPlanCoach: vi.fn() }));
-const eng = vi.hoisted(() => ({ items: [] as unknown[], fail: false, Err: class EngageReadError extends Error {} }));
+const eng = vi.hoisted(() => ({ items: [] as unknown[], fail: false, Err: class EngageReadError extends Error {}, zones: [] as Array<string | undefined> }));
 vi.mock("@/lib/coach/remote/engage/today", () => ({
   EngageReadError: eng.Err,
-  listEngage: vi.fn(async (_db: unknown, opts: { repId?: string }) => {
+  listEngage: vi.fn(async (_db: unknown, opts: { repId?: string; timeZone?: string }) => {
     if (opts.repId !== "rep1") throw new Error("must read the rep's own steps");
+    eng.zones.push(opts.timeZone);
     if (eng.fail) throw new eng.Err("boom");
     return eng.items;
   }),
@@ -36,7 +37,7 @@ const client = {
   from: (t: string) => {
     const b: Record<string, unknown> = {};
     for (const m of ["select", "eq", "in", "not", "gte", "lt", "order", "limit"]) b[m] = () => b;
-    b.maybeSingle = async () => ({ data: null, error: null });
+    b.maybeSingle = async () => ({ data: t === "companies" ? { timezone: "America/Los_Angeles" } : null, error: null });
     const res = () =>
       (t === "pitch_score_elements" && st.elError) || (t === "remote_call_briefs" && st.briefError)
         ? { data: null, error: { message: "boom" } }
@@ -57,11 +58,16 @@ const item = (over: Record<string, unknown>) => ({
 });
 
 beforeEach(() => {
+  eng.zones = [];
   eng.items = [];
   eng.fail = false;
 });
 
 describe("Today's flow steps", () => {
+  it("works out due steps on the company's business days, as the Engage tab does (review 2026-12-20)", async () => {
+    await get();
+    expect(eng.zones).toEqual(["America/Los_Angeles"]);
+  });
   it("lists the rep's steps due by the end of their day, soonest first; leaves out later, paused and ended ones", async () => {
     eng.items = [
       item({ enrolmentId: "later", dueAt: "2026-12-01T00:00:00.000Z" }), // the first instant of tomorrow

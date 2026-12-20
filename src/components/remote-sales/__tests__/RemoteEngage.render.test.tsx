@@ -107,6 +107,16 @@ describe("Engage → Analytics, step by step", () => {
     expect(screen.getByText(/Skipped at step 2 — 1 person/)).toBeTruthy();
     expect(screen.getByRole("link", { name: "Beta" }).getAttribute("href")).toBe("/dashboard/remote-sales/pipeline?p=d2");
   });
+  it("says people are counted in the period chosen, and a quiet period isn't 'no one has ever been in a flow' (review 2026-12-20)", async () => {
+    vi.stubGlobal("fetch", vi.fn(async (url: string) => {
+      const u = String(url);
+      if (u.includes("/engage/stats")) return new Response(JSON.stringify({ byFlow: [], byRep: [], viewerId: "me" }));
+      return new Response(JSON.stringify({ members: [], items: [], outcomes: [] }));
+    }));
+    render(<RemoteEngage />);
+    fireEvent.click(screen.getByRole("tab", { name: /analytics/i }));
+    expect(await screen.findByText("No one was enrolled in a flow or worked a step in the last 30 days.")).toBeTruthy();
+  });
   it("a failed step read says so", async () => {
     vi.stubGlobal("fetch", vi.fn(async (url: string) => {
       const u = String(url);

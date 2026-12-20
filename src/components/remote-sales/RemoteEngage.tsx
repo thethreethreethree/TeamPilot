@@ -131,7 +131,11 @@ function Today() {
   }, [load]);
   const [order, setOrder] = useState<"due" | "important" | "deal" | "account">("due");
   const live = useMemo(() => (data?.items ?? []).filter((i) => i.state === "active" || i.state === "paused").sort((a, b) => (a.dueAt ?? "9").localeCompare(b.dueAt ?? "9")), [data]);
-  const dueByTime = live.filter((i) => i.state === "active" && i.dueAt && Date.parse(i.dueAt) <= Date.now() + 86_400_000);
+  // "Today" ends at midnight on the viewer's own clock (review 2026-12-20), as the Today list does: it was the next 24
+  // hours, so at 9 pm nearly all of tomorrow was listed as due today.
+  const endOfToday = new Date();
+  endOfToday.setHours(24, 0, 0, 0);
+  const dueByTime = live.filter((i) => i.state === "active" && i.dueAt && Date.parse(i.dueAt) < endOfToday.getTime());
   // C-ENG-11: the due list by due time (as before) or most important first (rules on screen; priority.ts).
   const due = order === "important" ? rankSteps(dueByTime, Date.now()) : dueByTime;
   const later = live.filter((i) => !dueByTime.includes(i));
@@ -855,13 +859,13 @@ function Analytics() {
       {failed ? <p role="alert" className="text-xs text-secondary">Couldn&apos;t load Engage analytics. Refresh to try again.</p> : !data ? (
         <p className="flex items-center gap-2 text-xs text-muted"><Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden /> Loading…</p>
       ) : data.byFlow.length === 0 ? (
-        <p className="text-xs text-secondary">No one has been in a flow yet.</p>
+        <p className="text-xs text-secondary">No one was enrolled in a flow or worked a step in the last {days} days.</p>
       ) : (
         <>
           {table("Flow", data.byFlow, (r) => r.name ?? "A flow")}
           {openFlow && <FlowSteps key={`${openFlow}-${days}`} flowId={openFlow} days={days} />}
           {table("Rep", data.byRep, (r) => (r.key === data.viewerId ? "You" : names.get(r.key) ?? "A rep"))}
-          <p className="text-[11px] text-muted">Steps, calls and outcomes in the last {days} days; people counts everyone ever enrolled. Connect rate counts calls with an outcome.</p>
+          <p className="text-[11px] text-muted">Steps, calls and outcomes in the last {days} days; people counts everyone enrolled or worked on in that time. Connect rate counts calls with an outcome.</p>
           {/* C-ENG-21: when these calls connected, from the team's own outcomes. */}
           {data.bestTimes && <BestTimes data={data.bestTimes} days={days} />}
           {/* 0553 (C-ENG-05): templates by result. */}

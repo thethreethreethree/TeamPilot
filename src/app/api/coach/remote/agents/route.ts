@@ -30,6 +30,9 @@ const Body = z.union([
   z.object({ decide: z.number().int().positive(), decision: z.enum(["approve", "decline"]) }),
 ]);
 
+/** The finished runs each agent's card shows (agentRunsShown in RemoteEngage). */
+const RUNS_SHOWN = 5;
+
 export async function GET(req: NextRequest) {
   const limited = rateLimit(req, { id: "agents-read", windowMs: 60_000, max: 60 });
   if (limited) return limited;
@@ -39,7 +42,9 @@ export async function GET(req: NextRequest) {
   const RUN_COLS = "id, agent_id, prospect_id, test, ok, skipped, results, created_at, approves_run";
   type Run = { id: number; agent_id: string; skipped: string | null; approves_run: number | null };
   const [agents, runs, waitingAll] = await Promise.all([
-    db.from("agents").select("id, name, owner_id, trigger, actions, enabled, created_at, trigger_stage_label_now, when_stages_now, needs_approval").is("retired_at", null).order("created_at", { ascending: false }).limit(100),
+    // Every live agent (review 2026-12-20): the newest 100 only, and an older agent kept firing (enabledAgents reads them
+    // all) where no manager could see it, turn it off or retire it.
+    fetchAllPagedResult<{ id: string }>((from, to) => db.from("agents").select("id, name, owner_id, trigger, actions, enabled, created_at, trigger_stage_label_now, when_stages_now, needs_approval").is("retired_at", null).order("created_at", { ascending: false }).order("id", { ascending: false }).range(from, to), { label: "agents", maxRows: 5_000 }),
     db.from("agent_runs").select(RUN_COLS).order("id", { ascending: false }).limit(100),
     // Every waiting run, not only those among the newest 100 (review 2026-12-20): a busy agent pushed older waiting runs
     // off the list, where nobody could approve or decline them.
@@ -68,7 +73,29 @@ export async function GET(req: NextRequest) {
   const open = (waitingAll.data ?? []).filter((r) => !decided.has(r.id) || (decided.get(r.id) === "approve" && !carried.has(r.id)));
   const seen = new Set(((runs.data ?? []) as Run[]).map((r) => r.id));
   const extra = [...open, ...(approving.data ?? [])].filter((r) => !seen.has(r.id) && (seen.add(r.id), true));
-  const allRuns = [...((runs.data ?? []) as Run[]), ...extra].sort((a, b) => b.id - a.id);
+  // A quiet agent's latest runs (review 2026-12-20): the newest 100 runs are company-wide, so busier agents pushed a quiet
+  // one's runs off its card. Each agent with fewer than RUNS_SHOWN there gets its own latest RUNS_SHOWN, a few at a time.
+  const perAgent = new Map<string, number>();
+  for (const r of [...((runs.data ?? []) as Run[]), ...extra]) perAgent.set(String(r.agent_id), (perAgent.get(String(r.agent_id)) ?? 0) + 1);
+  const quiet = (agents.data ?? []).map((a) => String(a.id)).filter((id) => (perAgent.get(id) ?? 0) < RUNS_SHOWN);
+  const more: Run[] = [];
+  let next = 0;
+  let quietFailed: string | null = null;
+  await Promise.all(
+    Array.from({ length: Math.min(8, quiet.length) }, async () => {
+      while (next < quiet.length && !quietFailed) {
+        const id = quiet[next++]!;
+        const { data, error } = await db.from("agent_runs").select(RUN_COLS).eq("agent_id", id).order("id", { ascending: false }).limit(RUNS_SHOWN);
+        if (error) quietFailed = error.message;
+        else for (const r of (data ?? []) as Run[]) if (!seen.has(r.id)) (seen.add(r.id), more.push(r));
+      }
+    }),
+  );
+  if (quietFailed) {
+    console.error(`[agents] runs read failed company=${ctx.companyId}: ${quietFailed}`);
+    return NextResponse.json({ error: "Couldn't load agents." }, { status: 500 });
+  }
+  const allRuns = [...((runs.data ?? []) as Run[]), ...extra, ...more].sort((a, b) => b.id - a.id);
   return NextResponse.json({ agents: agents.data ?? [], runs: allRuns, decisions, viewerId: ctx.userId });
 }
 
