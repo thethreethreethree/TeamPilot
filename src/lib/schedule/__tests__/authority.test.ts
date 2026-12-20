@@ -168,3 +168,21 @@ describe("evaluateChange — the single authority (A40)", () => {
     expect(v.approvable).toBe(false); // the absolute (ineligible) term blocks regardless of the overridable one
   });
 });
+
+describe("time off and an overnight shift the night before", () => {
+  it("flags the coverage gap of an overnight shift that runs into the first day off", () => {
+    const ctx = ctxOf(
+      [shift({ id: "N", date: "2026-08-20", start: "22:00", end: "06:00", assigned: ["a"] })],
+      [emp({ id: "a" })],
+      () => ({ minHeadcount: 1, minByRole: {} }),
+    );
+    const v = evaluateChange({ kind: "time_off", employeeId: "a", start: "2026-08-21", end: "2026-08-22" }, ctx);
+    expect(v.affectedShifts).toContain("N");
+    expect(v.violations.some((x) => x.kind === "coverage")).toBe(true);
+  });
+  it("a day shift the day before is not affected", () => {
+    const ctx = ctxOf([shift({ id: "D", date: "2026-08-20", assigned: ["a"] })], [emp({ id: "a" })], () => ({ minHeadcount: 1, minByRole: {} }));
+    const v = evaluateChange({ kind: "time_off", employeeId: "a", start: "2026-08-21", end: "2026-08-22" }, ctx);
+    expect(v.affectedShifts).not.toContain("D");
+  });
+});

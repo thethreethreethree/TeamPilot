@@ -154,3 +154,14 @@ describe("deriveState — replay foundation (Phase 1)", () => {
     expect(input.map((e) => e.seq)).toEqual(snapshot);
   });
 });
+
+describe("a repeated time-off id", () => {
+  it("does not rewrite or un-approve a request that was already decided", () => {
+    const s = deriveState([
+      ev(1, "TIMEOFF_REQUESTED", { timeOffId: "T9", employeeId: "E1", type: "vacation", start: "2026-08-21", end: "2026-08-22" }),
+      ev(2, "TIMEOFF_APPROVED", { timeOffId: "T9" }),
+      ev(3, "TIMEOFF_REQUESTED", { timeOffId: "T9", employeeId: "E2", type: "vacation", start: "2026-09-01", end: "2026-09-30" }),
+    ]);
+    expect(s.timeOff["T9"]).toMatchObject({ employeeId: "E1", start: "2026-08-21", end: "2026-08-22", status: "approved" });
+  });
+});

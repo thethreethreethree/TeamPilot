@@ -123,6 +123,9 @@ function applyEvent(state: ScheduleState, e: ScheduleEvent): void {
       const start = str(p, "start");
       const end = str(p, "end");
       if (!id || !employeeId || !type || !start || !end) return;
+      // First request with an id wins: a later REQUESTED reusing it (any member may append this type) must not
+      // rewrite the dates or person of a request that was already decided, or drop its approval.
+      if (state.timeOff[id]) return;
       const to: TimeOff = {
         id,
         employeeId,

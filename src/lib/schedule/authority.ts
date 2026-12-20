@@ -140,7 +140,12 @@ export function evaluateChange(change: Change, ctx: EvalContext): Verdict {
     case "time_off": {
       // Removing the requester from every shift they're assigned to within the date range → check coverage.
       for (const s of Object.values(state.shifts)) {
-        if (s.date >= change.start && s.date <= change.end && s.assigned.includes(change.employeeId)) {
+        // An overnight shift that starts the night before and runs into the first day off counts too: once the
+        // time off is approved, coversShift treats them as absent for it, so Coverage would show a gap the
+        // approval screen never warned about.
+        const next = crossesMidnight(s.start, s.end) ? addDaysIso(s.date, 1) : null;
+        const touches = (s.date >= change.start && s.date <= change.end) || (next !== null && next >= change.start && next <= change.end);
+        if (touches && s.assigned.includes(change.employeeId)) {
           affected.add(s.id);
           coverageAfter(s.id, s.assigned.filter((id) => id !== change.employeeId));
         }
