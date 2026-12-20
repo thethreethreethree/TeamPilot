@@ -94,7 +94,9 @@ export function scrubNames(text: string, names: Array<{ name: string; as: string
 
 const clip = (s: string, max: number) => (s.length <= max ? s : `${s.slice(0, max - 1).replace(/\s+\S*$/, "")}…`);
 
-export type DryRun = { title: string; persona: string; situation: string; focus: string };
+/** One person the rep can rehearse with (C-ENAB-21 "choice of participant persona"): a label and the persona text. */
+export type DryRunPersona = { label: string; persona: string };
+export type DryRun = { title: string; persona: string; situation: string; focus: string; personas: DryRunPersona[] };
 
 /** The practice for the deal's next call. Pure. */
 export function buildDryRun(args: {
@@ -122,6 +124,16 @@ export function buildDryRun(args: {
     `${people.length ? `On the call: ${people.join("; ")}.` : "The customer you're meeting next."} ${stage ? `The deal is at ${stage}.` : ""} They remember what was said on the earlier calls.`.replace(/\s+/g, " ").trim(),
     PERSONA_MAX,
   );
+  // Who to rehearse with (C-ENAB-21): everyone above, or one of them alone — by role and title, never by name, the
+  // same scrubbed words. Offered only when there are two or more people to choose between.
+  const tail = `${stage ? ` The deal is at ${stage}.` : ""} They remember what was said on the earlier calls.`;
+  const personas: DryRunPersona[] =
+    people.length >= 2
+      ? [
+          { label: "Everyone on the call", persona },
+          ...people.map((p) => ({ label: p.charAt(0).toUpperCase() + p.slice(1), persona: clip(`On the call: ${p}, alone.${tail}`.replace(/\s+/g, " ").trim(), PERSONA_MAX) })),
+        ]
+      : [];
   const b = args.brief;
   const parts: string[] = [];
   if (args.deal.nextCallDate) parts.push(`This is the next call, booked for ${args.deal.nextCallDate}.`);
@@ -134,7 +146,7 @@ export function buildDryRun(args: {
   const situation = clip(parts.join(" ").replace(/\s+/g, " ").trim(), SITUATION_MAX);
   const focus = clip(next[0] ?? (stage ? `Moving the deal on from ${stage}` : "Moving the deal to its next step"), FOCUS_MAX);
   const title = clip(`Practice the next call${stage ? ` (${stage})` : ""}`, 120);
-  return { title, persona, situation, focus };
+  return { title, persona, situation, focus, personas };
 }
 
 /**

@@ -84,7 +84,7 @@ export default function SalesCoachRoleplayPage() {
   const [testRun, setTestRun] = useState<{ id: string; title: string; passScore: number | null } | null>(null);
   // RSS Phase 14c (Gong F17.12): practising a deal's next call (?deal=<id>) — built from the deal when asked, nothing
   // recorded (no assignment id, so no attempt is stored).
-  const [dealRun, setDealRun] = useState<{ title: string; hasBrief: boolean } | null>(null);
+  const [dealRun, setDealRun] = useState<{ title: string; hasBrief: boolean; personas: Array<{ label: string; persona: string }>; pick: number } | null>(null);
   const [attempt, setAttempt] = useState<{ passed: boolean | null; passScore: number | null } | null>(null);
   const [persona, setPersona] = useState<string>(
     PERSONAS[0]?.label ?? "Skeptical & guarded"
@@ -243,10 +243,10 @@ export default function SalesCoachRoleplayPage() {
     if (!id) return;
     fetch(`/api/coach/remote/prospects/${encodeURIComponent(id)}/dry-run`, { cache: "no-store" })
       .then(async (r) => {
-        const j = (await r.json().catch(() => null)) as { title?: string; persona?: string; situation?: string; focus?: string; hasBrief?: boolean; error?: string } | null;
+        const j = (await r.json().catch(() => null)) as { title?: string; persona?: string; situation?: string; focus?: string; hasBrief?: boolean; personas?: Array<{ label: string; persona: string }>; error?: string } | null;
         if (!r.ok || !j?.persona || !j.situation || !j.focus || !j.title) return setError(j?.error ?? "Couldn't build a practice from that deal.");
         scenarioAttemptedRef.current = j.focus;
-        setDealRun({ title: j.title, hasBrief: j.hasBrief === true });
+        setDealRun({ title: j.title, hasBrief: j.hasBrief === true, personas: Array.isArray(j.personas) ? j.personas : [], pick: 0 });
         setContext("phone");
         setPersona(j.persona);
         setCustom(j.situation);
@@ -562,6 +562,31 @@ export default function SalesCoachRoleplayPage() {
                 <p className="text-xs text-secondary mt-0.5">
                   Built from the deal: its stage, the people on it by role{dealRun.hasBrief ? ", and its brief's risks and next steps" : ""}. The deal&apos;s and its contacts&apos; names, and contact details, are replaced. The conversation isn&apos;t saved; your score goes into your practice history as &ldquo;Practice for a deal&apos;s next call&rdquo;.
                 </p>
+                {/* C-ENAB-21: rehearse with everyone on the call or one of them, by role and title (built on the server). */}
+                {dealRun.personas.length > 1 && (
+                  <label className="mt-2 block text-xs text-secondary">
+                    Rehearse with
+                    <select
+                      value={dealRun.pick}
+                      disabled={phase !== "setup"}
+                      onChange={(e) => {
+                        const i = Number(e.target.value);
+                        const p = dealRun.personas[i];
+                        if (!p) return;
+                        setDealRun({ ...dealRun, pick: i });
+                        setPersona(p.persona);
+                        setScenario((sc) => (sc ? { ...sc, persona: p.persona } : sc));
+                      }}
+                      className="ml-2 rounded-lg border border-default bg-surface px-2 py-1 text-xs text-primary disabled:opacity-60"
+                    >
+                      {dealRun.personas.map((p, i) => (
+                        <option key={i} value={i}>
+                          {p.label}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                )}
               </DeckCard>
             )}
 

@@ -6211,8 +6211,8 @@
    "src/lib/coach/remote/revenue/dealDryRun.ts",
    "src/components/remote-sales/RemotePipeline.tsx"
   ],
-  "missing": "No voice; no choice of participant persona or voice.",
-  "note": "Practise the deal's next call, built from its stage, contacts' roles and brief (14c, F17.12), in text."
+  "missing": "No choice of the prospect's voice (voice practice uses one voice, on the company's minutes).",
+  "note": "Practise the deal's next call, built from its stage, contacts' roles and brief (14c, F17.12); voice practice (C-ENAB-15); Rehearse with: everyone on the call or one person, by role and title (C-ENAB-21)."
  },
  {
   "id": "C-ENAB-22",

@@ -40,6 +40,19 @@ describe("a practice of the deal's next call", () => {
     expect(long.situation.length).toBeLessThanOrEqual(SITUATION_MAX);
     expect(long.focus.length).toBeLessThanOrEqual(FOCUS_MAX);
   });
+  it("offers everyone on the call or one person alone, by role and title, never by name (C-ENAB-21)", () => {
+    expect(run.personas).toEqual([
+      { label: "Everyone on the call", persona: run.persona },
+      { label: "The decision maker (VP Operations)", persona: "On the call: the decision maker (VP Operations), alone. The deal is at Proposal. They remember what was said on the earlier calls." },
+      { label: "Someone who'd use it day to day (Office manager)", persona: "On the call: someone who'd use it day to day (Office manager), alone. The deal is at Proposal. They remember what was said on the earlier calls." },
+    ]);
+    const all = JSON.stringify(run.personas);
+    for (const bad of ["Dana", "Reyes", "Acme", "Lee", "Park"]) expect(all, bad).not.toContain(bad);
+    for (const p of buildDryRun({ deal, contacts: contacts.map((c) => ({ ...c, title: "t ".repeat(200) })), brief }).personas) expect(p.persona.length).toBeLessThanOrEqual(PERSONA_MAX);
+  });
+  it("offers no choice with fewer than two people", () => {
+    expect(buildDryRun({ deal, contacts: contacts.slice(0, 1), brief }).personas).toEqual([]);
+  });
   it("without a brief or people it still makes a practice, and says so", () => {
     const bare = buildDryRun({ deal: { name: null, organization: null, stageLabel: null, nextCallDate: null }, contacts: [], brief: null });
     expect(bare.persona).toBe("The customer you're meeting next. They remember what was said on the earlier calls.");
