@@ -4219,6 +4219,54 @@ async function run() {
     })
   );
 
+  // ── CLAIM — tax nets credit notes, the forecast counts each bill once, drafts are not cash (0573) ─────────────────
+  results.push(
+    await claim(c, "Tax and forecast (0573): a credited invoice owes no output tax; two vendors' bills with one number and a part-scheduled bill all stay in the forecast; a draft entry is not today's cash", async () => {
+      const id = (n) => `fa000000-0000-4000-8000-0000000c30${n}`;
+      const [C, U, P, A1000, A4000, A6000, CUS, TC, INV, CN, V1, V2, B1, B2, E1, E2] =
+        ["01", "02", "03", "04", "05", "06", "07", "08", "09", "10", "11", "12", "13", "14", "15", "16"].map(id);
+      await c.query(`set local session_replication_role = replica`);
+      await c.query(`insert into companies (id, name) values ('${C}','Claim tax')`);
+      await c.query(`insert into auth.users (id) values ('${U}')`);
+      await c.query(`insert into profiles (id, company_id, role, status) values ('${U}','${C}','Member','active')`);
+      await c.query(`insert into fin_roles (company_id, user_id, role) values ('${C}','${U}','controller')`);
+      await c.query(`insert into fin_settings (company_id, base_currency) values ('${C}','USD')`);
+      await c.query(`insert into fin_periods (id, company_id, name, start_date, end_date, status) values ('${P}','${C}','All','2000-01-01','2099-12-31','open')`);
+      await c.query(`insert into fin_accounts (id, company_id, code, name, type, normal_balance) values
+        ('${A1000}','${C}','1000','Cash','asset','debit'),('${A4000}','${C}','4000','Sales','revenue','credit'),('${A6000}','${C}','6000','Rent','expense','debit')`);
+      // An invoice with 100 of tax, then fully credited.
+      await c.query(`insert into fin_customers (id, company_id, name) values ('${CUS}','${C}','Customer')`);
+      await c.query(`insert into fin_tax_codes (id, company_id, code, name, jurisdiction, rate_pct, kind, direction) values ('${TC}','${C}','CA','CA sales','CA',10,'sales','output')`);
+      await c.query(`insert into fin_invoices (id, company_id, customer_id, invoice_number, invoice_date, currency, status) values ('${INV}','${C}','${CUS}','I-1','2026-03-01','USD','sent')`);
+      await c.query(`insert into fin_invoice_lines (company_id, invoice_id, line_no, revenue_account_id, amount, tax_amount, tax_code_id) values ('${C}','${INV}',1,'${A4000}',1000,100,'${TC}')`);
+      await c.query(`insert into fin_credit_notes (id, company_id, customer_id, invoice_id, credit_number, credit_date, status) values ('${CN}','${C}','${CUS}','${INV}','CN-1','2026-03-05','issued')`);
+      await c.query(`insert into fin_credit_note_lines (company_id, credit_note_id, line_no, amount, tax_amount) values ('${C}','${CN}',1,1000,100)`);
+      // Two vendors' bills that share a number; a part payment scheduled on one of them.
+      await c.query(`insert into fin_vendors (id, company_id, name) values ('${V1}','${C}','Vendor one'),('${V2}','${C}','Vendor two')`);
+      await c.query(`insert into fin_bills (id, company_id, vendor_id, bill_number, bill_date, currency, status) values
+        ('${B1}','${C}','${V1}','INV-001',current_date,'USD','approved'),('${B2}','${C}','${V2}','INV-001',current_date,'USD','approved')`);
+      await c.query(`insert into fin_bill_lines (company_id, bill_id, line_no, account_id, amount) values ('${C}','${B1}',1,'${A6000}',1000),('${C}','${B2}',1,'${A6000}',500)`);
+      await c.query(`insert into fin_payment_schedules (company_id, bill_id, scheduled_date, amount, status, created_by) values ('${C}','${B1}',current_date + 5,200,'scheduled','${U}')`);
+      // 300 of posted cash and a 999 draft that is not cash yet.
+      for (const [E, st, amt] of [[E1, "posted", 300], [E2, "draft", 999]]) {
+        await c.query(`insert into fin_journal_entries (id, company_id, entry_date, period_id, description, status, source, created_by)
+          values ('${E}','${C}',current_date,'${P}','Cash','${st}','manual','${U}')`);
+        await c.query(`insert into fin_journal_lines (company_id, entry_id, line_no, account_id, debit, credit, currency, base_debit, base_credit) values
+          ('${C}','${E}',1,'${A1000}',${amt},0,'USD',${amt},0),('${C}','${E}',2,'${A4000}',0,${amt},'USD',0,${amt})`);
+      }
+      await c.query(`set local session_replication_role = origin`);
+      await c.query(`grant select on all tables in schema public to authenticated`);
+      await c.query(`set local role authenticated`);
+      await c.query(`select set_config('request.jwt.claim.sub', $1, true), set_config('request.jwt.claims', $2, true)`, [U, JSON.stringify({ sub: U, role: "authenticated", aal: "aal2" })]);
+      const tax = (await c.query(`select fin_tax_report('2026-01-01','2026-12-31') t`)).rows[0].t;
+      must(Number(tax.total_output) === 0, `a fully credited invoice still reports output tax of ${tax.total_output}`);
+      const out = Number((await c.query(`select coalesce(sum(amount),0) n from fin_cash_commitments_net where company_id = '${C}' and direction = 'outflow'`)).rows[0].n);
+      must(out === 1500, `the forecast counts ${out} of outflow; expected 800 left on one bill + 500 on the other + 200 scheduled`);
+      const cash = Number((await c.query(`select cash_now from fin_cash_today where company_id = '${C}'`)).rows[0].cash_now);
+      must(cash === 300, `today's cash is ${cash}; a draft entry was counted`);
+    })
+  );
+
   await c.end();
 
   for (const r of results) {
