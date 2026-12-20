@@ -123,7 +123,8 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ pid:
     db.from("remote_prospect_events_now").select("kind, value, actor_id, created_at").eq("prospect_id", pid).order("id", { ascending: false }).limit(100),
     // Review 2026-12-14: unpaged, a deal past 1000 linked calls lost the rest; paged by the identity key now.
     fetchAllPagedResult<{ session_id: string }>((f, t) => db.from("remote_prospect_calls").select("session_id, id").eq("prospect_id", pid).order("id", { ascending: true }).range(f, t), { label: "prospect calls" }),
-    db.from("remote_prospect_tasks").select("task_id").eq("prospect_id", pid),
+    // Review 2026-12-20: every linked to-do, paged by the identity key (unpaged, the 1000th on was lost).
+    fetchAllPagedResult<{ task_id: string }>((f, t) => db.from("remote_prospect_tasks").select("task_id, id").eq("prospect_id", pid).order("id", { ascending: true }).range(f, t), { label: "prospect tasks" }),
     // Revenue Phase 13b (0412): the deal's current forecast category, read on its own (the history window is 100 events);
     // 0463 (C-FCST-05): its region and product line the same way. Never a stage (stageEventReaders guard).
     Promise.all(LATEST.map((k) => db.from("remote_prospect_events").select("value, created_at").eq("prospect_id", pid).eq("kind", k).order("id", { ascending: false }).limit(1))),

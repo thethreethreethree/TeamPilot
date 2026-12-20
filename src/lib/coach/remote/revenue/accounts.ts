@@ -371,18 +371,31 @@ export async function contactsOfAccount(db: SupabaseClient, accountId: string): 
 
 export type DealContact = ContactRow & { role: string };
 
-/** A deal's current contacts (the latest row per contact, minus removed ones). */
+/**
+ * A deal's current contacts (the latest row per contact, minus removed ones). Every one (review 2026-12-20): a cap of
+ * 200 dropped the rest by contact id with nothing said, and the rescue draft refused a contact past it as "not on the
+ * deal". The view holds one row per contact per deal, so contact_id is the unique paging key.
+ */
 export async function contactsOfDeal(db: SupabaseClient, prospectId: string): Promise<DealContact[]> {
-  const { data: links, error } = await db.from("deal_contacts_current").select("contact_id, role").eq("prospect_id", prospectId).neq("role", "removed").order("contact_id").limit(200);
-  if (error) throw new AccountReadError(`deal contacts: ${error.message}`);
-  const rows = (links ?? []) as Array<{ contact_id: string; role: string }>;
+  const links = await fetchAllPagedResult<{ contact_id: string; role: string }>(
+    (f, t) => db.from("deal_contacts_current").select("contact_id, role").eq("prospect_id", prospectId).neq("role", "removed").order("contact_id").range(f, t),
+    { label: "deal contacts", maxRows: 20_000 },
+  );
+  if (links.error) throw new AccountReadError(`deal contacts: ${links.error.message}`);
+  const rows = links.data ?? [];
   if (!rows.length) return [];
-  const { data: cs, error: cErr } = await db.from("contacts_current").select("id, name, title, account_id, email, phone").in("id", rows.map((r) => r.contact_id));
-  if (cErr) throw new AccountReadError(`contacts: ${cErr.message}`);
+  let cs: Array<{ id: string; name: string | null; title: string | null; account_id: string | null; email: string | null; phone: string | null }>;
+  try {
+    cs = await fetchAllPagedIn(
+      [...new Set(rows.map((r) => r.contact_id))],
+      (chunk, f, t) => db.from("contacts_current").select("id, name, title, account_id, email, phone").in("id", chunk).order("id").range(f, t),
+      { label: "deal contact details" },
+    );
+  } catch (e) {
+    throw new AccountReadError(`contacts: ${e instanceof Error ? e.message : String(e)}`);
+  }
   const role = new Map(rows.map((r) => [r.contact_id, r.role]));
-  return ((cs ?? []) as Array<{ id: string; name: string | null; title: string | null; account_id: string | null; email: string | null; phone: string | null }>)
-    .map((c) => ({ ...toContact(c), role: role.get(c.id) ?? "other" }))
-    .sort((a, b) => a.name.localeCompare(b.name));
+  return cs.map((c) => ({ ...toContact(c), role: role.get(c.id) ?? "other" })).sort((a, b) => a.name.localeCompare(b.name));
 }
 
 /** The contacts linked to a call (latest row per contact, linked only). */
