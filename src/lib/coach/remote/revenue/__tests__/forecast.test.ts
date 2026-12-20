@@ -58,6 +58,15 @@ describe("submissions", () => {
   });
 });
 
+describe("accuracy snapshots end the day in the company zone (review 2026-12-20)", () => {
+  it("a Commit submitted on a Pacific afternoon of the snapshot day counts for that week", () => {
+    // Oct 7 is the first snapshot day; 17:00 Pacific on Oct 7 is 00:00 UTC on Oct 8.
+    const s: Submission[] = [{ userId: "a", period: "2026-Q4", category: "commit", amount: 120, createdAt: "2026-10-08T00:00:00Z", deals: [] }];
+    expect(accuracyOverQuarter(s, "a", "2026-Q4", 120, "America/Los_Angeles")[0]).toMatchObject({ asOf: "2026-10-07", forecast: 120 });
+    expect(accuracyOverQuarter(s, "a", "2026-Q4", 120)[0]!.asOf).toBe("2026-10-14"); // in UTC it is the next week's
+  });
+});
+
 describe("movement (F22.6)", () => {
   const sub = (amount: number, createdAt: string, ids: string[]) => ({ userId: "u", period: "2026-Q4", category: "commit" as const, amount, createdAt, deals: ids.map((id) => ({ id, amount: null })) });
   it("the latest against the one before: change, deals in and out", () => {

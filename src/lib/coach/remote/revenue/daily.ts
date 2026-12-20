@@ -177,7 +177,7 @@ export async function runRevenueDaily(admin: SupabaseClient, now: Date, budgetMs
       // 0391 (F22.4): the forecast reminder on the company's due day — before the deals, which it doesn't need. Claimed
       // per person and date, so a later slot re-running a company with no deals never sends it twice.
       // A failed reminder is logged and counted, never a reason to skip the warnings and agents below (review 2026-11-27).
-      const reminded = await sendForecastReminders(admin, co.id, day, co.forecast_due_weekday ?? 1);
+      const reminded = await sendForecastReminders(admin, co.id, day, co.forecast_due_weekday ?? 1, co.timezone);
       if (reminded === null) res.remindersFailed = (res.remindersFailed ?? 0) + 1;
       else res.reminded! += reminded;
       const deals = await listProspects(admin, undefined, { companyId: co.id, sentiment: true });

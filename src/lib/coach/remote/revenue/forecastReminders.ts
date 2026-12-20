@@ -2,6 +2,7 @@ import "server-only";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { fetchAllPagedResult, fetchAllPagedInResult } from "@/lib/supabase/paginate";
 import { periodOf, shiftPeriod } from "./forecast";
+import { dayStartInZone } from "@/lib/datetime/dayOf";
 
 /**
  * The forecast due day and its reminder (revenue plan phase 8, 0391; Gong F22.4). On the first nightly run where the
@@ -26,18 +27,20 @@ export function dueDateFor(day: string, dueWeekday: number): string | null {
   return weekdayOf(t) === dueWeekday ? t : null;
 }
 
-/** Who to remind for the due date `due`: forecasters with no submission for its quarter in the 7 days up to it. Pure. */
-export function reminderRecipients(subs: Array<{ user_id: string; period: string; created_at: string }>, due: string): string[] {
+/** Who to remind for the due date `due`: forecasters with no submission for its quarter in the 7 days up to it. The
+ *  7 days start at midnight in `tz`, the company's zone (review 2026-12-20: a UTC midnight reminded someone east of UTC
+ *  who had submitted early on the first day); null is UTC. Pure. */
+export function reminderRecipients(subs: Array<{ user_id: string; period: string; created_at: string }>, due: string, tz: string | null = null): string[] {
   const period = periodOf(due);
   const prev = shiftPeriod(period, -1);
-  const since = Date.parse(`${due}T00:00:00Z`) - 6 * 86_400_000; // compared as times, not strings (formats vary)
+  const since = Date.parse(dayStartInZone(addDays(due, -6), tz)); // compared as times, not strings (formats vary)
   const forecasters = new Set(subs.filter((s) => s.period === period || s.period === prev).map((s) => String(s.user_id)));
   const upToDate = new Set(subs.filter((s) => s.period === period && Date.parse(s.created_at) >= since).map((s) => String(s.user_id)));
   return [...forecasters].filter((u) => !upToDate.has(u)).sort();
 }
 
 /** Sends today's reminders for one company; how many were sent, or null when a read failed. */
-export async function sendForecastReminders(admin: SupabaseClient, companyId: string, day: string, dueWeekday: number): Promise<number | null> {
+export async function sendForecastReminders(admin: SupabaseClient, companyId: string, day: string, dueWeekday: number, tz: string | null = null): Promise<number | null> {
   const due = dueDateFor(day, dueWeekday);
   if (!due) return 0;
   const period = periodOf(due);
@@ -49,7 +52,7 @@ export async function sendForecastReminders(admin: SupabaseClient, companyId: st
     console.error(`[forecast-reminders] read failed company=${companyId}: ${error.message}`);
     return null;
   }
-  const want = reminderRecipients(subs ?? [], due);
+  const want = reminderRecipients(subs ?? [], due, tz);
   if (!want.length) return 0;
   const { data: people, error: pErr } = await fetchAllPagedInResult<{ id: string; status: string | null }>(want, (k, f, t) => admin.from("profiles").select("id, status").eq("company_id", companyId).in("id", k).order("id").range(f, t), { label: "revenue alert people" });
   if (pErr) {

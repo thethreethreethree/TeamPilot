@@ -40,6 +40,15 @@ beforeEach(() => {
   st.eqs = [];
 });
 
+describe("the 7-day window starts at the company's midnight (review 2026-12-20)", () => {
+  it("someone in Manila who submitted early on the window's first day is not reminded", () => {
+    // Due Monday Nov 30; the window starts Nov 24. 06:00 Manila on Nov 24 is 22:00 UTC on Nov 23.
+    const subs = [sub("u", "2026-Q4", "2026-11-23T22:00:00Z")];
+    expect(reminderRecipients(subs, MON, "Asia/Manila")).toEqual([]);
+    expect(reminderRecipients(subs, MON)).toEqual(["u"]); // a UTC window misses it
+  });
+});
+
 describe("reminderRecipients", () => {
   it("the due date is today or tomorrow, whichever is the due weekday (US West's run is the evening before)", () => {
     expect(weekdayOf(MON)).toBe(1);

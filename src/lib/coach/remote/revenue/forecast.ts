@@ -4,6 +4,7 @@
  * submission is kept, so each earlier one is the snapshot Gong takes weekly: accuracy is the forecast standing at a
  * moment ÷ what actually closed by the quarter's end, coloured as Gong's (green 85–115%). Pure, so it is tested.
  */
+import { dayStartInZone } from "@/lib/datetime/dayOf";
 import { shareOf, type Share } from "./dealSplits";
 
 export type Category = "commit" | "best_case";
@@ -153,13 +154,18 @@ export function accuracyBand(forecast: number, actual: number): Accuracy {
  * Accuracy for a finished quarter: the Commit standing at each of a few moments (the snapshot), ÷ what closed won. The
  * moments are the quarter's weeks; a week with no submission yet is left out (nothing was forecast then).
  */
-export function accuracyOverQuarter(subs: Submission[], userId: string, period: string, closedWon: number): Array<{ asOf: string; forecast: number; accuracy: Accuracy }> {
+export function accuracyOverQuarter(subs: Submission[], userId: string, period: string, closedWon: number, tz: string | null = null): Array<{ asOf: string; forecast: number; accuracy: Accuracy }> {
   const r = periodRange(period);
   const out: Array<{ asOf: string; forecast: number; accuracy: Accuracy }> = [];
-  for (let t = Date.parse(`${r.start}T23:59:59Z`) + 6 * 86_400_000; t <= Date.parse(`${r.end}T23:59:59Z`) + 86_400_000; t += 7 * 86_400_000) {
-    const asOf = new Date(t).toISOString();
-    const standing = subs.filter((s) => s.userId === userId && s.period === period && s.category === "commit" && s.createdAt <= asOf).sort((a, b) => b.createdAt.localeCompare(a.createdAt))[0];
-    if (standing) out.push({ asOf: asOf.slice(0, 10), forecast: standing.amount, accuracy: accuracyBand(standing.amount, closedWon) });
+  const dayMs = (d: string) => Date.parse(`${d}T00:00:00Z`);
+  const iso = (ms: number) => new Date(ms).toISOString().slice(0, 10);
+  // Each snapshot is the END of its day in `tz`, the company's zone (review 2026-12-20: 23:59:59 UTC left out a Commit a
+  // Pacific rep submitted that afternoon); null is UTC. Times are compared as times, not strings.
+  for (let d = dayMs(r.start) + 6 * 86_400_000; d <= dayMs(r.end) + 86_400_000; d += 7 * 86_400_000) {
+    const day = iso(d);
+    const cutoff = Date.parse(dayStartInZone(iso(d + 86_400_000), tz)) - 1000;
+    const standing = subs.filter((s) => s.userId === userId && s.period === period && s.category === "commit" && Date.parse(s.createdAt) <= cutoff).sort((a, b) => b.createdAt.localeCompare(a.createdAt))[0];
+    if (standing) out.push({ asOf: day, forecast: standing.amount, accuracy: accuracyBand(standing.amount, closedWon) });
   }
   return out;
 }

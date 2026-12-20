@@ -260,7 +260,7 @@ export function ForecastBoard({ deals, people, isManager, nameOf, today, timeZon
               const prevWon = metrics(deals, prev, u).closedWon;
               const acc = lastCommit ? accuracyBand(lastCommit.amount, prevWon) : null;
               // Week by week (each submission is a snapshot): how the Commit standing compared with what closed.
-              const weekly = accuracyOverQuarter(data.submissions, u, prev, prevWon)
+              const weekly = accuracyOverQuarter(data.submissions, u, prev, prevWon, timeZone ?? null)
                 .map((w) => `${w.asOf}: ${money(w.forecast)}${w.accuracy ? ` (${Math.round(w.accuracy.ratio * 100)}%)` : ""}`)
                 .join("\n");
               return (
