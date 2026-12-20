@@ -146,7 +146,7 @@ export default function BankingPage() {
       // (a genuinely unreadable date or a non-numeric amount, e.g. "abc" or a blank amount cell) must
       // not look like a complete import. (Parenthesized/trailing-minus negatives DO parse now — see
       // parseAmount in bankCsv.ts — so a skip here means the cell truly can't be read.)
-      toast.warn(`${skipped} row${skipped === 1 ? "" : "s"} couldn't be read`, "Check the date/amount format on those lines — they were not imported.");
+      toast.warn(`${skipped} row${skipped === 1 ? "" : "s"} couldn't be read`, "Check the date and amount on those lines (an amount can have at most 4 decimals). They were not imported.");
     }
     setBusy(true);
     const res = await sendJson(`/api/finance/bank/accounts/${bankId}/import`, {

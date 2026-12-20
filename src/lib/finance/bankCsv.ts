@@ -10,6 +10,7 @@
  * Rows with an unparseable date or non-finite amount are skipped. Limitation (documented): a quoted
  * field containing an embedded newline is not supported — bank exports are single-line rows.
  */
+import { hasAtMostFourDecimals } from "./money";
 import { isRealDay } from "@/lib/datetime/isoDay";
 
 export type BankCsvRow = { txnDate: string; amount: number; description?: string; externalId?: string };
@@ -146,7 +147,9 @@ export function parseCsv(text: string): BankCsvResult {
     // count so a partial import is visible on a financial file, not mistaken for complete.
     // (Parenthesized/trailing-minus negatives are parsed by parseAmount, so real withdrawals don't
     // land here; separate Debit/Credit columns are handled above.)
-    if (!date || !Number.isFinite(amount)) { skipped++; continue; }
+    // An amount with more than four decimals is unreadable too (2026-12-21): the ledger keeps four, so storing it would
+    // round it silently. Counted with the other unreadable rows, never imported changed.
+    if (!date || !Number.isFinite(amount) || !hasAtMostFourDecimals(amount)) { skipped++; continue; }
     rows.push({
       txnDate: date,
       amount,

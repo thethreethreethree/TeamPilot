@@ -150,4 +150,14 @@ describe("bank import review 2026-12-15", () => {
   it("a plain Value column is still the amount when there is no Amount column", () => {
     expect(parseCsv("Date,Value,Memo\n2026-03-01,12.00,x\n").rows[0]?.amount).toBe(12);
   });
+  it("an amount with more than four decimals is counted as unreadable, never rounded in (2026-12-21)", () => {
+    const { rows, skipped } = parseCsv("Date,Amount,Memo\n2026-03-01,10.00001,x\n2026-03-02,10.1234,y\n");
+    expect(rows.map((r) => r.amount)).toEqual([10.1234]);
+    expect(skipped).toBe(1);
+  });
+  it("debit and credit columns keep float noise from counting as a fifth decimal", () => {
+    const { rows, skipped } = parseCsv("Date,Debit,Credit\n2026-03-01,0.1,0.3\n");
+    expect(skipped).toBe(0);
+    expect(rows[0]?.amount).toBeCloseTo(0.2, 10);
+  });
 });
