@@ -1,13 +1,17 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { Lightbulb } from "lucide-react";
 import type { RequestGroup } from "@/lib/coach/remote/featureRequests";
+import { Collapsible } from "@/components/ui/Collapsible";
+import { SuggestedRequests } from "./SuggestedRequests";
 
 /**
  * Feature requests from calls (0488; Gong gap C-CI-81), on the Market page: what reps flagged as customers' asks,
  * grouped by the words they wrote, most calls first, each with the moments to play. Only calls the reader can open.
+ * C-CS-06: "Possible requests not flagged yet" (folded) lists customer lines that read like an ask, to file in a person's
+ * own words; filing one refreshes this list in place, without blanking it.
  */
 type Data = { available: boolean; days?: number; groups?: RequestGroup[]; erased?: number };
 
@@ -16,9 +20,13 @@ export function FeatureRequests() {
   const [d, setD] = useState<Data | null>(null);
   const [failed, setFailed] = useState(false);
   const [open, setOpen] = useState<string | null>(null);
+  const [tick, setTick] = useState(0);
+  const shownDays = useRef<number | null>(null);
   useEffect(() => {
     let live = true;
-    setD(null);
+    // A new period starts from loading; a refresh after filing keeps the list on screen until the new one arrives.
+    if (shownDays.current !== days) setD(null);
+    shownDays.current = days;
     setFailed(false);
     fetch(`/api/coach/remote/feature-requests?days=${days}`, { cache: "no-store" })
       .then(async (r) => {
@@ -31,7 +39,7 @@ export function FeatureRequests() {
     return () => {
       live = false;
     };
-  }, [days]);
+  }, [days, tick]);
   if (failed) return <p className="text-xs text-secondary">Couldn&apos;t load feature requests.</p>;
   if (!d || !d.available) return null;
   const groups = d.groups ?? [];
@@ -72,6 +80,11 @@ export function FeatureRequests() {
           ))}
         </ul>
       )}
+      <Collapsible label="Possible requests not flagged yet">
+        <div className="mt-1">
+          <SuggestedRequests days={days} onFiled={() => setTick((n) => n + 1)} />
+        </div>
+      </Collapsible>
       <p className="text-[11px] text-muted">
         Grouped by the words reps wrote (case and spaces ignored) — nothing is merged by AI. Only calls you can open are counted.{d.erased ? ` ${d.erased} erased on a customer's request.` : ""}
       </p>

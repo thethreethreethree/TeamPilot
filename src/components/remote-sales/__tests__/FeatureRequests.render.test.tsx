@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { describe, it, expect, vi, afterEach } from "vitest";
-import { render, screen, cleanup, fireEvent } from "@testing-library/react";
+import { render, screen, cleanup, fireEvent, waitFor } from "@testing-library/react";
 import { FeatureRequests } from "../FeatureRequests";
 
 /** The Market page's feature-request list: groups, moment links, the year toggle, and a failed read shown. */
@@ -38,5 +38,35 @@ describe("FeatureRequests", () => {
     const { container } = render(<FeatureRequests />);
     await new Promise((r) => setTimeout(r, 20));
     expect(container.textContent).toBe("");
+  });
+  it("C-CS-06: lists possible requests when opened, files one in the person's words, and refreshes the list in place", async () => {
+    const calls: Array<{ url: string; body?: unknown }> = [];
+    let filedYet = false;
+    vi.stubGlobal("fetch", vi.fn((url: string, init?: RequestInit) => {
+      calls.push({ url, body: init?.body ? JSON.parse(String(init.body)) : undefined });
+      if (url.includes("/suggested")) return json({ available: true, calls: 12, more: false, suggestions: [
+        { sessionId: "c9", seq: 7, t: 95, text: "Does it integrate with Salesforce?", category: "capability", label: "Acme", startedAt: "2026-12-15T10:00:00Z" },
+      ] });
+      if (url.includes("/c9/feature-requests")) { filedYet = true; return json({ ok: true }); }
+      return json({ available: true, days: 90, erased: 0, groups: filedYet ? [{ title: "Salesforce", calls: 1, count: 1, moments: [] }] : [] });
+    }));
+    render(<FeatureRequests />);
+    const fold = await screen.findByRole("button", { name: "Possible requests not flagged yet" });
+    expect(fold.getAttribute("aria-expanded")).toBe("false");
+    expect(calls.some((c) => c.url.includes("/suggested"))).toBe(false);
+    fireEvent.click(fold);
+    const list = await screen.findByRole("list", { name: "Possible feature requests" });
+    expect(list.textContent).toContain("Does it integrate with Salesforce?");
+    expect(list.textContent).toContain("Asked if it can");
+    expect(screen.getByRole("link", { name: /Acme/ }).getAttribute("href")).toBe("/dashboard/remote-sales/calls/c9?t=95");
+    fireEvent.click(screen.getByRole("button", { name: "File as a request" }));
+    fireEvent.click(screen.getByRole("button", { name: "File" }));
+    expect((await screen.findByRole("alert")).textContent).toContain("Write what they asked for.");
+    fireEvent.change(screen.getByLabelText("What they asked for"), { target: { value: "Salesforce" } });
+    fireEvent.click(screen.getByRole("button", { name: "File" }));
+    await screen.findByRole("button", { name: /Salesforce/ });
+    expect(calls.find((c) => c.url.includes("/c9/feature-requests"))?.body).toEqual({ seq: 7, atMs: 95000, title: "Salesforce" });
+    await waitFor(() => expect(screen.queryByRole("list", { name: "Possible feature requests" })).toBeNull());
+    expect(screen.getByText(/No unflagged asks in the last 12 calls/)).toBeTruthy();
   });
 });

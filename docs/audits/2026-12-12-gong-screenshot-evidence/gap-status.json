@@ -5048,12 +5048,14 @@
  {
   "id": "C-CS-06",
   "name": "Product feedback / feature requests from conversations",
-  "status": "PARTIAL",
+  "status": "BUILT",
   "importance": "MEDIUM",
   "evidence_code": [
+   "src/components/remote-sales/SuggestedRequests.tsx",
+   "src/lib/coach/remote/requestPhrases.ts",
    "src/components/remote-sales/ThemeSpotter.tsx"
   ],
-  "missing": "Can be asked via Theme Spotter; no dedicated feature-request extraction or report",
+  "missing": "",
   "note": ""
  },
  {
