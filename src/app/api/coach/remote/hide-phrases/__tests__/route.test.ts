@@ -11,13 +11,24 @@ const st = vi.hoisted(() => ({
   scans: [] as Array<[string, unknown]>,
   recentErr: null as unknown,
   phrase: { id: "p1" } as unknown,
+  recent: null as string[] | null,
+  failScan: "" as string,
+  open: 0,
+  maxOpen: 0,
 }));
 vi.mock("next/server", async (orig) => ({ ...(await orig<typeof import("next/server")>()), after: (fn: () => Promise<void>) => st.afters.push(fn) }));
 vi.mock("@/lib/audit/recordAudit", () => ({ recordAudit: vi.fn(async (_a: unknown, e: unknown) => (st.audits.push(e), true)) }));
 vi.mock("@/lib/coach/remote/hidePhrases", () => ({
   hiddenCallsForCompany: vi.fn(async () => [{ sessionId: "s9", label: "Acme", startedAt: "2026-11-20T10:00:00Z", repId: "rep1", phrases: ["retired phrase"] }]),
   activeHidePhrases: vi.fn(async () => [{ id: "p1", phrase: "personal call" }]),
-  scanCallForHidePhrases: vi.fn(async (_a: unknown, id: string, only: unknown) => void st.scans.push([id, only])),
+  scanCallForHidePhrases: vi.fn(async (_a: unknown, id: string, only: unknown) => {
+    st.scans.push([id, only]);
+    st.open++;
+    st.maxOpen = Math.max(st.maxOpen, st.open);
+    await new Promise((r) => setTimeout(r, 0));
+    st.open--;
+    return id === st.failScan ? null : [];
+  }),
 }));
 vi.mock("@/lib/supabase/admin", () => ({
   createAdminClient: () => ({
@@ -25,7 +36,7 @@ vi.mock("@/lib/supabase/admin", () => ({
       const q: Record<string, unknown> = {};
       for (const m of ["select", "in", "gte", "order"]) q[m] = () => q;
       q.eq = (c: string, v: unknown) => (st.eqs.push([t, c, v]), q);
-      q.limit = async () => (st.recentErr ? { data: null, error: st.recentErr } : { data: [{ id: "s1" }, { id: "s2" }], error: null });
+      q.limit = async () => (st.recentErr ? { data: null, error: st.recentErr } : { data: (st.recent ?? ["s1", "s2"]).map((id) => ({ id })), error: null });
       q.maybeSingle = async () => ({ data: st.phrase, error: null });
       if (t === "profiles") q.then = (res: (v: unknown) => unknown) => res({ data: [{ id: "rep1", full_name: "Ana" }], error: null });
       q.range = async (f: number) =>
@@ -48,7 +59,7 @@ const req = (method: string, body?: unknown) => new Request("http://x", { method
 const P1 = "11111111-1111-4111-8111-111111111111";
 beforeEach(() => {
   who.ctx = { userId: "adm", companyId: "co1", isAdmin: true };
-  Object.assign(st, { inserts: [], audits: [], eqs: [], afters: [], scans: [], recentErr: null, phrase: { id: P1 } });
+  Object.assign(st, { inserts: [], audits: [], eqs: [], afters: [], scans: [], recentErr: null, phrase: { id: P1 }, recent: null, failScan: "", open: 0, maxOpen: 0 });
 });
 
 describe("hide phrases (0337)", () => {
@@ -77,6 +88,21 @@ describe("hide phrases (0337)", () => {
     expect(st.scans).toEqual([]);
     for (const f of st.afters) await f();
     expect(st.scans).toEqual([["s1", [{ id: "p-new", phrase: "personal call" }]], ["s2", [{ id: "p-new", phrase: "personal call" }]]]);
+  });
+  it("checks recent calls five at a time, every one of them, and logs the ones it couldn't check (review 2026-12-20)", async () => {
+    st.recent = Array.from({ length: 12 }, (_, i) => `s${i}`);
+    st.failScan = "s4";
+    const spy = vi.spyOn(console, "error").mockImplementation(() => {});
+    try {
+      await POST(req("POST", { phrase: "personal call" }));
+      for (const f of st.afters) await f();
+      expect(st.scans.map((x) => x[0]).sort()).toEqual([...st.recent].sort());
+      expect(st.maxOpen).toBeLessThanOrEqual(5);
+      expect(st.maxOpen).toBeGreaterThan(1);
+      expect(spy.mock.calls.some((c) => String(c[0]).includes("1 of 12 recent calls couldn't be checked"))).toBe(true);
+    } finally {
+      spy.mockRestore();
+    }
   });
   it("a failed recent-calls read says so (checking: null), not 'no calls'", async () => {
     st.recentErr = { message: "boom" };

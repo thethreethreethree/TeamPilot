@@ -21,6 +21,7 @@ export const maxDuration = 300;
 const Post = z.object({ phrase: z.string().trim().min(3).max(120) });
 const Del = z.object({ phraseId: z.string().uuid() });
 const BACKFILL_DAYS = 90;
+const SCAN_LANES = 5;
 
 async function adminCtx(req: NextRequest) {
   const ctx = await resolveApiAuth(req);
@@ -99,8 +100,18 @@ export async function POST(req: NextRequest) {
   if (rErr) console.error(`[hide-phrases] recent-calls read failed company=${g.ctx.companyId}: ${rErr.message}`);
   const ids = rErr ? [] : ((recent ?? []) as Array<{ id: string }>).map((r) => String(r.id));
   const only = [{ id: String(row.id), phrase: body.phrase }];
+  // SCAN_LANES at a time (review 2026-12-20: one by one, 500 transcripts could outrun maxDuration and the rest went
+  // unchecked without a word); a scan that fails is counted in the log, so a call left unhidden is visible there.
   after(async () => {
-    for (const id of ids) await scanCallForHidePhrases(g.admin, id, only);
+    let next = 0;
+    let failed = 0;
+    await Promise.all(Array.from({ length: Math.min(SCAN_LANES, ids.length) }, async () => {
+      while (next < ids.length) {
+        const id = ids[next++];
+        if (id && (await scanCallForHidePhrases(g.admin, id, only)) === null) failed++;
+      }
+    }));
+    if (failed) console.error(`[hide-phrases] backfill: ${failed} of ${ids.length} recent calls couldn't be checked company=${g.ctx.companyId} phrase=${row.id}`);
   });
   return NextResponse.json({ ok: true, phraseId: row.id, checking: rErr ? null : ids.length }, { status: 201 });
 }
