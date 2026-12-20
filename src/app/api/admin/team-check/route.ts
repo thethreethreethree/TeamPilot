@@ -4,6 +4,7 @@ import { createClient } from "@/lib/supabase/server";
 import { supabaseEnabled } from "@/lib/supabase/config";
 import { isAdminRole } from "@/lib/supabase/auth-helpers";
 import { isTaskClosed } from "@/lib/tasks/statusLabels";
+import { fetchAllPagedResult } from "@/lib/supabase/paginate";
 
 /**
  * GET /api/admin/team-check
@@ -115,12 +116,23 @@ export async function GET() {
   // status in the same round trip; profiles is a separate batch
   // because the user_id → profiles relationship isn't auto-detected
   // (same constraint as the chat data layer).
-  const { data: rows, error } = await supabase
-    .from("task_participants")
-    .select(
-      "task_id, user_id, role, joined_at, left_at, last_engaged_at, engagement_count, tasks!inner(id, title, status, priority, deleted_at)"
-    )
-    .is("left_at", null);
+  // Every row, paged on the primary key (task_id, user_id) (review 2026-12-20): unpaged, past 1000 participants an
+  // arbitrary slice was dropped and the digest missed stale people with nothing said. Deleted tasks are left out in the
+  // query too, so they don't take up pages.
+  const { data: rows, error } = await fetchAllPagedResult<unknown>(
+    (f, t) =>
+      supabase
+        .from("task_participants")
+        .select(
+          "task_id, user_id, role, joined_at, left_at, last_engaged_at, engagement_count, tasks!inner(id, title, status, priority, deleted_at)"
+        )
+        .is("left_at", null)
+        .is("tasks.deleted_at", null)
+        .order("task_id", { ascending: true })
+        .order("user_id", { ascending: true })
+        .range(f, t),
+    { label: "team-check participants", maxRows: 200_000 },
+  );
   if (error) {
     console.error("[admin/team-check] query failed:", error);
     return NextResponse.json({ error: "Couldn't run the team check." }, { status: 500 });

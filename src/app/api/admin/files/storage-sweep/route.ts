@@ -25,7 +25,14 @@ import { deleteAssetBytes } from "@/lib/storage/assets";
  *
  * Retention default: 90 days. Operator overrides via ?days=N (min 7 —
  * a guard against accidentally purging recently-deleted files).
+ *
+ * Batches (review 2026-12-20): one call handles at most BATCH files, in id
+ * order. When there are more, the answer carries `next` — call again with
+ * ?after=<next> to reach them. Without the cursor every run re-read the same
+ * first 1000 (purged rows still match) and the rest were never reached.
  */
+const BATCH = 1000;
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 export async function POST(req: NextRequest) {
   const limited = rateLimit(req, {
     id: "admin-storage-sweep",
@@ -47,17 +54,22 @@ export async function POST(req: NextRequest) {
   const confirm = req.nextUrl.searchParams.get("confirm") === "true";
 
   const cutoff = new Date(Date.now() - days * 24 * 60 * 60 * 1000).toISOString();
+  const afterRaw = req.nextUrl.searchParams.get("after");
+  if (afterRaw !== null && !UUID.test(afterRaw)) {
+    return NextResponse.json({ error: "after must be a file id from a previous answer's next." }, { status: 400 });
+  }
 
   // Scope to the admin's own company. Admin client (RLS bypass) is
   // safe here because we explicitly filter company_id = auth.companyId.
   const admin = createAdminClient();
-  const { data: rows, error } = await admin
+  let query = admin
     .from("files")
     .select("id, storage_path, deprecated_at")
     .eq("company_id", auth.companyId)
     .not("deprecated_at", "is", null)
-    .lt("deprecated_at", cutoff)
-    .limit(1000);
+    .lt("deprecated_at", cutoff);
+  if (afterRaw) query = query.gt("id", afterRaw);
+  const { data: rows, error } = await query.order("id", { ascending: true }).limit(BATCH);
   if (error) {
     console.error("[admin/files/storage-sweep] query failed:", error);
     return NextResponse.json(
@@ -71,13 +83,18 @@ export async function POST(req: NextRequest) {
     storage_path: string;
     deprecated_at: string;
   }>;
+  // A full batch may have more behind it: say where the next one starts.
+  const next = candidates.length === BATCH ? candidates[candidates.length - 1]!.id : null;
 
   if (!confirm) {
     return NextResponse.json({
       dryRun: true,
       retentionDays: days,
       candidateCount: candidates.length,
-      note: "Dry run — no bytes deleted. Re-call with ?confirm=true to purge.",
+      next,
+      note: next
+        ? "Dry run — no bytes deleted. This is one batch; call again with ?after=<next> for the rest, and ?confirm=true to purge."
+        : "Dry run — no bytes deleted. Re-call with ?confirm=true to purge.",
       sample: candidates.slice(0, 20).map((c) => ({
         id: c.id,
         deprecatedAt: c.deprecated_at,
@@ -99,6 +116,9 @@ export async function POST(req: NextRequest) {
     candidateCount: candidates.length,
     purged,
     failed,
-    note: "Storage bytes purged; file rows preserved (append-only).",
+    next,
+    note: next
+      ? "One batch purged; file rows preserved (append-only). Call again with ?confirm=true&after=<next> for the rest."
+      : "Storage bytes purged; file rows preserved (append-only).",
   });
 }

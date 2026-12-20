@@ -62,7 +62,13 @@ function fakeSb(opts: {
       }
       if (table === "task_participants") {
         return {
-          select: () => ({ is: async () => ({ data: rows, error: null }) }),
+          // Paged (review 2026-12-20): the first page is the rows, later pages empty.
+          select: () => {
+            const q: Record<string, unknown> = {};
+            for (const m of ["is", "order"]) q[m] = () => q;
+            q.range = async (f: number, t: number) => ({ data: rows.slice(f, t + 1), error: null });
+            return q;
+          },
         };
       }
       throw new Error(`unexpected table ${table}`);
@@ -114,6 +120,16 @@ describe("team-check digest terminal-task exclusion", () => {
     const { rows } = await (await GET()).json();
     expect(rows).toHaveLength(1);
     expect(rows[0].taskStatus).toBe("In Progress");
+  });
+});
+
+describe("team-check digest reads every participant (review 2026-12-20)", () => {
+  it("a stale person past the first 1000 rows is still in the digest", async () => {
+    const fresh = new Date().toISOString();
+    const busy = Array.from({ length: 1000 }, (_, i) => ({ ...partRow(`u${i}`, task(`t${i}`, "In Progress")), last_engaged_at: fresh }));
+    mock(fakeSb({ rows: [...busy, partRow("late", task("t-late", "In Progress"))], names: [{ id: "late", full_name: "Late Lee" }] }));
+    const { rows } = await (await GET()).json();
+    expect(rows.map((r: { userId?: string; user_id?: string }) => r.userId ?? r.user_id)).toEqual(["late"]);
   });
 });
 
