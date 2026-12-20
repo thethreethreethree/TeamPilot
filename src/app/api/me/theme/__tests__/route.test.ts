@@ -74,6 +74,14 @@ describe("/api/me/theme authz + guard", () => {
     expect((await PATCH(req({ preference: "dark" }))).status).toBe(401);
   });
 
+  it("a signed-out read is no saved choice, not an error (supervisor 2026-12-21)", async () => {
+    setCtx(null);
+    setSb(fakeSb());
+    const r = await GET();
+    expect(r.status).toBe(200);
+    expect(await r.json()).toEqual({ preference: null, companyDefault: null });
+  });
+
   it("403 when a non-admin tries to set the company default — and NO companies write happens", async () => {
     setCtx(MEMBER);
     const sb = fakeSb();

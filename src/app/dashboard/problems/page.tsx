@@ -116,7 +116,7 @@ function ProblemsInner() {
 
         {!loading && mode === "live-error" && (
           <div className="glass-card p-8 text-center">
-            <p role="status" className="text-sm text-primary mb-2">Couldn&apos;t load your problems.</p>
+            <p role="alert" className="text-sm text-primary mb-2">Couldn&apos;t load your problems.</p>
             <p className="text-xs text-muted max-w-md mx-auto leading-relaxed">
               This is a load error, not an empty list — your problems are safe.
               Refresh to try again.

@@ -186,7 +186,7 @@ export default function SalesCoachStrategyPage() {
 
             {/* ── Product knowledge (product corpus, 0078) — if present ─ */}
             {data.productFailed && !data.product && (
-              <p role="status" className="text-[11px] text-amber-700 dark:text-amber-300">
+              <p role="alert" className="text-[11px] text-amber-700 dark:text-amber-300">
                 Couldn&apos;t load your product knowledge. Refresh the page to try again.
               </p>
             )}

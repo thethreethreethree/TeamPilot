@@ -59,7 +59,7 @@ export function EloguardDownload({ version, noBuildText }: { version: string; no
         <span className="text-xs text-muted">Version {version} · .zip</span>
       </div>
       {access === "unknown" && !error && (
-        <p className="mt-2 text-xs text-muted">We couldn&apos;t check access just now. The download will tell you if it isn&apos;t available.</p>
+        <p role="alert" className="mt-2 text-xs text-muted">We couldn&apos;t check access just now. The download will tell you if it isn&apos;t available.</p>
       )}
       {error && (
         <p role="alert" className="mt-2 text-sm text-amber-700 dark:text-amber-300">

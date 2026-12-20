@@ -45,7 +45,9 @@ const q = (table: string) => {
         ? { data: [{ id: "d1" }], error: null }
         : table === "coaching_sessions"
           ? { data: st.openable ? st.openable.map((id) => ({ id })) : (st.sessions as Array<{ id: string }>).filter((x) => !inIds.length || inIds.includes(x.id)).concat(inIds.filter((i) => !(st.sessions as Array<{ id: string }>).some((x) => x.id === i)).map((id) => ({ id }))), error: null }
-          : { data: [], error: null },
+          : table === "account_briefs"
+            ? { data: st.briefs ? st.briefs.filter((x) => basis === null || x.basis === basis) : [st.latest ?? st.stored].filter(Boolean), error: null }
+            : { data: [], error: null },
     );
   b.insert = async (row: unknown) => (st.inserts.push(row), (st.stored = { brief: (row as { brief: unknown }).brief, created_at: "now" }), { error: null });
   return b;
@@ -161,5 +163,19 @@ describe("the account brief", () => {
     j = await (await GET(new NextRequest("http://x/api?window=30"), P)).json();
     expect(j.brief.standing).toBe("Other frame.");
     expect(j.stale).toBe(true);
+  });
+  it("an older brief the reader may open is shown when the newest quotes a call hidden from them (supervisor 2026-12-21)", async () => {
+    const body = (standing: string) => ({ standing, happened: [], risks: [], next: [] });
+    st.hidden = new Set(["s9"]);
+    st.briefs = [
+      { basis: "s9:1,#health-v2", brief: body("Quotes a hidden call."), created_at: "2026-11-25" },
+      { basis: "s8:1,#health-v2", brief: body("Older, open to them."), created_at: "2026-11-22" },
+    ];
+    const j = await (await GET(new NextRequest("http://x/api?window=30"), P)).json();
+    expect(j.brief.standing).toBe("Older, open to them.");
+    expect(j.stale).toBe(true);
+    // Every brief shut to them: none, never the hidden one.
+    st.briefs = [{ basis: "s9:1,#health-v2", brief: body("Quotes a hidden call."), created_at: "2026-11-25" }];
+    expect((await (await GET(new NextRequest("http://x/api?window=30"), P)).json()).brief).toBeNull();
   });
 });

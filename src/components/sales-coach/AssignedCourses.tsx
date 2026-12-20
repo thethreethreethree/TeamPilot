@@ -58,7 +58,7 @@ export function AssignedCourses() {
 
   if (failed && !items) {
     return (
-      <p role="status" className="rounded-2xl border border-default bg-surface p-4 text-xs text-muted" aria-label="Your courses">
+      <p role="alert" className="rounded-2xl border border-default bg-surface p-4 text-xs text-muted" aria-label="Your courses">
         Couldn&apos;t load your courses. Refresh to try again.
       </p>
     );

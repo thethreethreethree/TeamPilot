@@ -57,7 +57,7 @@ export function StandardSessionsManagerView({ fallback }: { fallback: React.Reac
     return () => { cancelled = true; };
   }, []);
 
-  if (error) return <div role="status" className="text-sm text-muted">Couldn&apos;t load your team — refresh to try again.</div>;
+  if (error) return <div role="alert" className="text-sm text-muted">Couldn&apos;t load your team — refresh to try again.</div>;
   if (isManager === null) return <div className="text-sm text-muted">Loading team…</div>;
   if (isManager === false) return <>{fallback}</>;
   if (selected) return <RepActivity member={selected} onBack={() => setSelected(null)} />;

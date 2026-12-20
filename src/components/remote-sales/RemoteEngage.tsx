@@ -139,7 +139,7 @@ function Today() {
   // C-ENG-11: the due list by due time (as before) or most important first (rules on screen; priority.ts).
   const due = order === "important" ? rankSteps(dueByTime, Date.now()) : dueByTime;
   const later = live.filter((i) => !dueByTime.includes(i));
-  if (failed) return <p role="status" className="text-xs text-secondary">Couldn&apos;t load your steps. Refresh to try again.</p>;
+  if (failed) return <p role="alert" className="text-xs text-secondary">Couldn&apos;t load your steps. Refresh to try again.</p>;
   if (!data) return <p className="flex items-center gap-2 text-xs text-muted"><Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden /> Loading…</p>;
   return (
     <div className="space-y-3">
@@ -357,7 +357,7 @@ function StepCard({ item, outcomes, onDone, templates = [], reasons }: { item: I
         </p>
       )}
       {item.doNotContact === null && (item.state === "active" || item.state === "paused") && (
-        <p role="status" className="mt-2 text-[11px] text-muted">Couldn&apos;t check whether {item.contactName ?? "this person"} asked not to be contacted, so sending and calling are held back. Reload to check again.</p>
+        <p role="alert" className="mt-2 text-[11px] text-muted">Couldn&apos;t check whether {item.contactName ?? "this person"} asked not to be contacted, so sending and calling are held back. Reload to check again.</p>
       )}
       <div className={showBrief && s?.kind === "email" ? "grid items-start gap-x-2 md:grid-cols-[1fr_16rem]" : ""}>
       {draft !== null ? (
@@ -540,7 +540,7 @@ function Flows() {
     if (!r.ok) setShareErr((r.j as { error?: string }).error ?? "Couldn't change who can use that flow.");
     void load();
   };
-  if (failed) return <p role="status" className="text-xs text-secondary">Couldn&apos;t load flows. Refresh to try again.</p>;
+  if (failed) return <p role="alert" className="text-xs text-secondary">Couldn&apos;t load flows. Refresh to try again.</p>;
   if (!flows) return <p className="flex items-center gap-2 text-xs text-muted"><Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden /> Loading…</p>;
   return (
     <div className="space-y-3">
@@ -563,7 +563,7 @@ function Flows() {
               {sharing === f.id && (
                 <fieldset className="mt-2 rounded-lg border border-default p-2">
                   <legend className="px-1 text-[11px] text-secondary">Teammates who can see this flow and put their own deals&apos; people through it</legend>
-                  {members === undefined ? <p className="text-muted">Loading your team…</p> : members === null ? <p role="status" className="text-muted">Couldn&apos;t load your team. Refresh to try again.</p> : members.filter((m) => m.id !== f.ownerId).length === 0 ? <p className="text-muted">Nobody else on your team yet.</p> : (
+                  {members === undefined ? <p className="text-muted">Loading your team…</p> : members === null ? <p role="alert" className="text-muted">Couldn&apos;t load your team. Refresh to try again.</p> : members.filter((m) => m.id !== f.ownerId).length === 0 ? <p className="text-muted">Nobody else on your team yet.</p> : (
                     <ul className="grid gap-1 sm:grid-cols-2">
                       {members.filter((m) => m.id !== f.ownerId).map((m) => {
                         const on = f.sharedWith?.includes(m.id) ?? false;
@@ -1073,7 +1073,7 @@ function Agents() {
     if ("decide" in body) setMsg(body.decision === "decline" ? "Declined — the agent did nothing on that deal." : j.skipped ? `Approved: ${j.skipped}` : `Approved: ${(j.results ?? []).map((x) => x.detail).join(" ")}`);
     void load();
   };
-  if (failed) return <p role="status" className="text-xs text-secondary">Couldn&apos;t load agents. Refresh to try again.</p>;
+  if (failed) return <p role="alert" className="text-xs text-secondary">Couldn&apos;t load agents. Refresh to try again.</p>;
   if (!data) return <p className="flex items-center gap-2 text-xs text-muted"><Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden /> Loading…</p>;
   return (
     <div className="space-y-3 text-xs">
@@ -1226,7 +1226,7 @@ function OnDemandAgents({ onAutomate }: { onAutomate?: (a: { id: string; name: s
       {docHalf && <p className="text-amber-700 dark:text-amber-300">{docName.trim() ? "Add the document's text (at least 20 characters), or clear its name." : "Give the document a name, or clear its text."}</p>}
       <button type="button" disabled={!name.trim() || instruction.trim().length < 10 || docHalf} onClick={() => void post({ name: name.trim(), instruction: instruction.trim(), ...(docName.trim() && docText.trim() ? { reference: { name: docName.trim(), text: docText.trim() } } : {}) })} className="rounded-lg bg-brand px-3 py-1 font-semibold text-black disabled:opacity-50">Add on-demand agent</button>
       {msg && <p role="status" className="text-amber-700 dark:text-amber-300">{msg}</p>}
-      {list === "failed" ? <p role="status" className="text-secondary">Couldn&apos;t load on-demand agents. Refresh to try again.</p> : list && list.length > 0 && (
+      {list === "failed" ? <p role="alert" className="text-secondary">Couldn&apos;t load on-demand agents. Refresh to try again.</p> : list && list.length > 0 && (
         <ul className="space-y-1">
           {list.map((a) => (
             <li key={a.id} className="flex flex-wrap items-start gap-2 rounded-lg border border-default p-2">
@@ -1456,7 +1456,7 @@ function AgentEditor({ start, onSaved, onCancel }: { start?: AgentTemplate | nul
         <label className="flex items-center gap-1"><input type="checkbox" checked={playbook} onChange={(e) => setPlaybook(e.currentTarget.checked)} /> Read the playbook from the deal&apos;s calls (the AI&apos;s evidence for each element; the rep validates it)</label>
         <label className="flex items-center gap-1"><input type="checkbox" checked={fillFields} onChange={(e) => setFillFields(e.currentTarget.checked)} /> Fill the AI fields from the deal&apos;s calls (each answer cites its lines; never over a value the team set)</label>
         <label className="flex items-center gap-1"><input type="checkbox" checked={needsApproval} onChange={(e) => setNeedsApproval(e.currentTarget.checked)} /> Ask me to approve each run before it acts (it says what it would do, and does it only when you approve)</label>
-        {onDemandList === null && !onDemandId && <p role="status" className="text-[11px] text-muted">Couldn&apos;t load your on-demand agents, so running one isn&apos;t offered. Refresh to try again.</p>}
+        {onDemandList === null && !onDemandId && <p role="alert" className="text-[11px] text-muted">Couldn&apos;t load your on-demand agents, so running one isn&apos;t offered. Refresh to try again.</p>}
         {((onDemandList?.length ?? 0) > 0 || onDemandId) && (
           <label className="flex flex-wrap items-center gap-1">
             Run the on-demand agent

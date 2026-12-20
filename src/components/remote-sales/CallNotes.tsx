@@ -60,7 +60,7 @@ export function CallNotes({ sessionId, onSeek }: { sessionId: string; onSeek?: (
   };
 
   if (notReady) return null;
-  if (failed) return <p role="status" className="rounded-xl border border-default bg-surface p-3 text-xs text-muted">Couldn&apos;t load the notes on this call.</p>;
+  if (failed) return <p role="alert" className="rounded-xl border border-default bg-surface p-3 text-xs text-muted">Couldn&apos;t load the notes on this call.</p>;
   if (!notes) return null;
   if (!canWrite && notes.length === 0) return null;
   return (

@@ -65,7 +65,7 @@ export function AiUsagePanel() {
       {state === "loading" ? (
         <p className="text-xs text-muted">Loading…</p>
       ) : state === "failed" ? (
-        <p role="status" className="text-xs text-secondary">
+        <p role="alert" className="text-xs text-secondary">
           Couldn&apos;t load AI usage.{" "}
           <button type="button" className="underline" onClick={() => void load(span)}>
             Try again

@@ -84,7 +84,7 @@ export default function KpiStrip() {
 
   if (err) {
     return (
-      <div role="status" className="glass-card p-4 text-xs text-amber-300">
+      <div role="alert" className="glass-card p-4 text-xs text-amber-300">
         Couldn&apos;t load your KPIs. This is <strong>not</strong> the same as having none — don&apos;t read
         this screen as a zero.
       </div>

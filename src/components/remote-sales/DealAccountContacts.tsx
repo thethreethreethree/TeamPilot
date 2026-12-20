@@ -172,11 +172,11 @@ export function DealAccountContacts({
             </li>
           ))}
         </ul>
-        {attendance === null && contacts.length > 0 && <p role="status" className="mt-1 text-[11px] text-muted">Couldn&apos;t check who was on this deal&apos;s calls.</p>}
+        {attendance === null && contacts.length > 0 && <p role="alert" className="mt-1 text-[11px] text-muted">Couldn&apos;t check who was on this deal&apos;s calls.</p>}
         {/* E39: re-read whenever the deal's contacts change (a removal is the moment it matters). */}
         <OffDealFlows key={contacts.map((c) => `${c.id}:${c.role}`).join(",")} dealId={dealId} />
         {suggested === null ? (
-          <p role="status" className="mt-2 text-[11px] text-muted">Couldn&apos;t check who else was on this account&apos;s calls.</p>
+          <p role="alert" className="mt-2 text-[11px] text-muted">Couldn&apos;t check who else was on this account&apos;s calls.</p>
         ) : suggested.length > 0 && (
           <div className="mt-2 rounded-lg border border-dashed border-default p-2" aria-label="Heard on this account's calls">
             <p className="text-[11px] font-semibold text-secondary">Heard on this account&apos;s calls, not on this deal</p>

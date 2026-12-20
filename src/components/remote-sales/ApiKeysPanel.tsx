@@ -140,7 +140,7 @@ export function ApiKeysPanel() {
       </div>
       <input value={ips} onChange={(e) => setIps(e.currentTarget.value)} maxLength={600} placeholder="Only from these addresses (optional): 203.0.113.7, 198.51.100.0/24" aria-label="Trusted addresses" className="mt-1 w-full rounded-lg border border-default bg-base px-2 py-1 text-xs text-primary" />
       {msg && <p role="status" className="mt-1 text-amber-700 dark:text-amber-300">{msg}</p>}
-      {state === "failed" ? <p role="status" className="mt-2 text-secondary">Couldn&apos;t load API keys. Refresh to try again.</p> : keys && keys.length > 0 && (
+      {state === "failed" ? <p role="alert" className="mt-2 text-secondary">Couldn&apos;t load API keys. Refresh to try again.</p> : keys && keys.length > 0 && (
         <ul className="mt-2 space-y-1">
           {keys.map((k) => (
             <li key={k.id} className="flex flex-wrap items-center gap-2 rounded-lg border border-default p-2">
@@ -162,7 +162,7 @@ export function ApiKeysPanel() {
           ))}
         </ul>
       )}
-      {usage === "failed" ? <p role="status" className="mt-2 text-secondary">Couldn&apos;t load API usage. Refresh to try again.</p> : usage && keys && keys.length > 0 && (
+      {usage === "failed" ? <p role="alert" className="mt-2 text-secondary">Couldn&apos;t load API usage. Refresh to try again.</p> : usage && keys && keys.length > 0 && (
         <div className="mt-3">
           <h4 className="font-semibold text-primary">Usage, last 7 days</h4>
           {usage.lines.length === 0 ? <p className="mt-1 text-secondary">No requests in the last 7 days.</p> : (

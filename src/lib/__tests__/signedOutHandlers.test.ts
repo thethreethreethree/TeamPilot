@@ -36,6 +36,7 @@ const EXPECTED: Record<string, { status: number; touches?: boolean; why: string 
   "care/inbound/email POST": { status: 500, why: "no webhook secret set: fails loudly and accepts nothing" },
   "me/identity GET": { status: 200, why: "answers userId null, so the page knows it is signed out" },
   "me/landing GET": { status: 200, why: "answers the default landing path, nothing about anyone" },
+  "me/theme GET": { status: 200, why: "answers no saved choice and reads nothing; asked on every page, the sign-in pages included (supervisor 2026-12-21)" },
   "team/accept GET": { status: 200, why: "with no invite code it answers without reading anything" },
 };
 

@@ -514,7 +514,7 @@ export function CoachingInbox({ team }: { team?: string } = {}) {
                     </label>
                   )}
                 </div>
-                {alerts === null && <p role="status" className="mt-1 text-[11px] text-amber-700 dark:text-amber-300">Couldn&apos;t load interaction alerts.</p>}
+                {alerts === null && <p role="alert" className="mt-1 text-[11px] text-amber-700 dark:text-amber-300">Couldn&apos;t load interaction alerts.</p>}
                 {alerts && alerts.needed > 0 && (
                   <p className="mt-1 text-[11px] text-muted">
                     Interaction alerts start once this team has {alerts.needed} more analyzed call{alerts.needed === 1 ? "" : "s"} to compare against.

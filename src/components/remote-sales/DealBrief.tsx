@@ -321,7 +321,7 @@ function BriefPanel({ url: baseUrl, addTodo, stepsUrl: baseStepsUrl, words, extr
       <div>
         <p className="text-[11px] font-semibold text-muted">{title}</p>
         {todo && addTodo && data?.brief && data.steps === null && (
-          <p role="status" className="text-[11px] text-muted">Couldn&apos;t read what was decided on these steps, so they can&apos;t be added or declined right now.</p>
+          <p role="alert" className="text-[11px] text-muted">Couldn&apos;t read what was decided on these steps, so they can&apos;t be added or declined right now.</p>
         )}
         <ul className="mt-0.5 space-y-1">
           {ps.map((p, i) => (

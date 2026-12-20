@@ -34,7 +34,7 @@ export function DealOdds({ level }: { level: RiskLevel }) {
       live = false;
     };
   }, []);
-  if (failed) return <p role="status" className="text-[11px] text-muted">Couldn&apos;t read how your closed deals ended.</p>;
+  if (failed) return <p role="alert" className="text-[11px] text-muted">Couldn&apos;t read how your closed deals ended.</p>;
   if (!table) return null;
   const o = oddsFor(table, level);
   return (

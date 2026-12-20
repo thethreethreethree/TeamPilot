@@ -410,7 +410,7 @@ export function RemoteCallPanel({
               {/* A link back to this call after signing in (supervisor 2026-12-21): the advice alone left a rep on a phone
                   to work out how. A full page load, so the new session is read fresh. */}
               <a
-                href={`/login?next=${encodeURIComponent(typeof window === "undefined" ? "/dashboard" : window.location.pathname + window.location.search)}`}
+                href={`/sales-coach/login?next=${encodeURIComponent(typeof window === "undefined" ? "/dashboard" : window.location.pathname + window.location.search)}`}
                 className="text-brand underline underline-offset-2"
               >
                 Sign in again

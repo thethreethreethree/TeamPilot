@@ -65,7 +65,7 @@ export function DealAiFields({ dealId }: { dealId: string }) {
     }
   };
 
-  if (failed) return <p role="status" className="text-xs text-muted">Couldn&apos;t load this deal&apos;s AI fields.</p>;
+  if (failed) return <p role="alert" className="text-xs text-muted">Couldn&apos;t load this deal&apos;s AI fields.</p>;
   if (!data || !data.available) return null;
   if (!data.fields) {
     return (

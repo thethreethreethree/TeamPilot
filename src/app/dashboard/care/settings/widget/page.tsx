@@ -191,7 +191,7 @@ export default function CareWidgetSettingsPage() {
         </header>
         <SettingsTabs />
         <div className="flex flex-col items-center gap-3 text-xs text-muted py-16 justify-center">
-          <p role="status" className="text-secondary">Couldn&apos;t load your widget settings.</p>
+          <p role="alert" className="text-secondary">Couldn&apos;t load your widget settings.</p>
           <button
             onClick={() => {
               setLoading(true);

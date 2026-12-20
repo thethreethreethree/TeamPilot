@@ -214,7 +214,7 @@ export function ForecastBoard({ deals, people, isManager, nameOf, today, timeZon
           <p className="text-xs font-semibold text-primary">Forecast board</p>
           {/* 0391 (F22.4): when forecasts are due; anyone who forecasts and hasn't submitted that week gets a bell reminder from the night run before it. */}
           {data.dueWeekday === null ? (
-            <span role="status" className="text-[11px] text-muted">Couldn&apos;t read the due day</span>
+            <span role="alert" className="text-[11px] text-muted">Couldn&apos;t read the due day</span>
           ) : data.canSetDue ? (
             <label className="flex items-center gap-1 text-[11px] text-secondary">
               Due every

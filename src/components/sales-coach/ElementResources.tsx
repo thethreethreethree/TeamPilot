@@ -98,7 +98,7 @@ export function ElementResourceManager() {
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<string | null>(null);
 
-  if (failed) return <p role="status" className="text-xs text-secondary">Couldn&apos;t load the learning resources.</p>;
+  if (failed) return <p role="alert" className="text-xs text-secondary">Couldn&apos;t load the learning resources.</p>;
   if (!wire || !wire.available || !wire.canEdit) return null;
   const mine = wire.resources.filter((r) => r.rubric === rubric);
   const byElement = new Map<string, Resource[]>();

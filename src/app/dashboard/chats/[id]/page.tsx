@@ -747,7 +747,7 @@ export default function TeamChatTopicPage() {
             <ArrowLeft className="w-3.5 h-3.5" aria-hidden="true" />
             Back to all topics
           </Link>
-          <p role="status" className="text-sm text-primary">
+          <p role="alert" className="text-sm text-primary">
             Couldn’t load this topic right now — that’s a connection issue on our side, not a deleted topic.
           </p>
           <button onClick={() => void refresh()} className="text-xs text-brand">

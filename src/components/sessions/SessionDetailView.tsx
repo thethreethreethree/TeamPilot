@@ -729,7 +729,7 @@ export function SessionDetailView({ module }: { module: SessionModule }) {
                   {summary}
                 </p>
               )}
-              {!summary && partFailed.summary && <p role="status" className="text-xs text-muted">Couldn&apos;t load the summary. Refresh to try again.</p>}
+              {!summary && partFailed.summary && <p role="alert" className="text-xs text-muted">Couldn&apos;t load the summary. Refresh to try again.</p>}
               {/* Founder 2026-07-07: the Pivot Moment + private scores at the END
                   of the conversation summary — same shared component as the
                   Summarize panel (§A13/§A21). The pivot is manager-visible; the
@@ -921,7 +921,7 @@ export function SessionDetailView({ module }: { module: SessionModule }) {
               </LearningHint>
               )}
               {!isStandard && partFailed.review && (!session || isSalesCall(session.sessionKind)) && (
-                <span role="status" className="self-center text-[11px] text-muted">Couldn&apos;t load this call&apos;s review — refresh before generating one.</span>
+                <span role="alert" className="self-center text-[11px] text-muted">Couldn&apos;t load this call&apos;s review — refresh before generating one.</span>
               )}
               {/* After Pitch Summary — the rep's private "between doors" debrief
                   (timeline + private scores + one focus + Start Next Door). L3
@@ -1213,7 +1213,7 @@ export function SessionDetailView({ module }: { module: SessionModule }) {
                     </p>
                   </div>
                 ) : partFailed.why ? (
-                  <p role="status" className="text-xs text-muted">Couldn&apos;t load your read of this call. Refresh to try again.</p>
+                  <p role="alert" className="text-xs text-muted">Couldn&apos;t load your read of this call. Refresh to try again.</p>
                 ) : (
                   <div className="space-y-2">
                     <p className="text-xs text-secondary leading-relaxed">

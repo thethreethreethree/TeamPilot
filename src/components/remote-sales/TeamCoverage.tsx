@@ -91,7 +91,7 @@ export function TeamCoverage({ team }: { team?: string } = {}) {
           <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden /> Loading…
         </p>
       ) : state === "failed" || !data ? (
-        <p role="status" className="mt-3 text-xs text-muted">Couldn&apos;t load what the team&apos;s calls cover. Refresh to try again.</p>
+        <p role="alert" className="mt-3 text-xs text-muted">Couldn&apos;t load what the team&apos;s calls cover. Refresh to try again.</p>
       ) : !data.enough ? (
         <p className="mt-3 text-xs text-secondary">
           {data.calls === 0 ? "No finished phone or video calls" : `Only ${data.calls} finished phone or video ${data.calls === 1 ? "call" : "calls"}`} in the last {data.days} days.

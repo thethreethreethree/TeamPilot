@@ -61,7 +61,7 @@ export function HidePhrasesPanel() {
       {state === "loading" ? (
         <p className="mt-2 text-xs text-muted">Loading…</p>
       ) : state === "failed" ? (
-        <p role="status" className="mt-2 text-xs text-muted">Couldn&apos;t load hide phrases. Refresh to try again.</p>
+        <p role="alert" className="mt-2 text-xs text-muted">Couldn&apos;t load hide phrases. Refresh to try again.</p>
       ) : phrases && phrases.length > 0 ? (
         <ul className="mt-2 space-y-1 text-xs">
           {phrases.map((p) => (

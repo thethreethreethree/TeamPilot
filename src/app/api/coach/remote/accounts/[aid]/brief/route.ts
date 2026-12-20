@@ -30,6 +30,8 @@ export const maxDuration = 90;
  * is a 400.
  */
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+/** How many recent briefs the any-frame fallback looks through for one this reader may open. */
+const FALLBACK_BRIEFS = 20;
 const MISSING = new Set(["PGRST205", "42P01"]);
 
 /**
@@ -102,19 +104,23 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ aid:
   const basis = accountBasisKey(ac.calls);
   // A stored brief this reader may see: none of the calls it quotes hidden from them, and every one theirs to open
   // (briefAccess.ts, the one verdict shared with Pulse).
+  // The newest few (supervisor 2026-12-21): with only the newest of any frame read, a reader shut out of that one was
+  // told "no brief" while an older one they could open sat behind it. One verdict call covers them all.
   const readable = async (exact: boolean): Promise<{ basis: string; brief: unknown; created_at: string } | null | "missing" | "failed"> => {
-    let q = db.from("account_briefs").select("basis, brief, created_at").eq("account_id", aid);
+    let q = db.from("account_briefs").select("id, basis, brief, created_at").eq("account_id", aid);
     if (exact) q = q.eq("basis", basis);
-    const { data, error } = await q.order("id", { ascending: false }).limit(1).maybeSingle();
+    const { data, error } = await q.order("id", { ascending: false }).limit(exact ? 1 : FALLBACK_BRIEFS);
     if (error) {
       if (MISSING.has(String(error.code))) return "missing";
       console.error(`[account-brief] read failed account=${aid}: ${error.message}`);
       return "failed";
     }
-    if (!data) return null;
+    const rows = (data ?? []) as Array<{ basis: string; brief: unknown; created_at: string }>;
+    if (!rows.length) return null;
     try {
-      const ok = (await briefVerdicts(db, createAdminClient(), ctx.userId, [basisSessions(String(data.basis))]))[0] === true;
-      return ok ? (data as { basis: string; brief: unknown; created_at: string }) : null;
+      const ok = await briefVerdicts(db, createAdminClient(), ctx.userId, rows.map((r) => basisSessions(String(r.basis))));
+      const i = ok.findIndex((v) => v === true);
+      return i >= 0 ? rows[i]! : null;
     } catch {
       return "failed";
     }

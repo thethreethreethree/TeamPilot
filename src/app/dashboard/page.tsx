@@ -231,7 +231,7 @@ export default function CommandDashboard() {
               className="w-3.5 h-3.5 text-amber-300 shrink-0"
               aria-hidden
             />
-            <p role="status" className="text-xs text-primary leading-relaxed flex-1">
+            <p role="alert" className="text-xs text-primary leading-relaxed flex-1">
               Couldn&apos;t load: {loadError.join(", ")}. The numbers
               below may be incomplete. Showing what loaded.
             </p>

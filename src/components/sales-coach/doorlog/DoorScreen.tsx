@@ -100,7 +100,7 @@ export function DoorScreen() {
   if (phase === "error" || !data) {
     return (
       <>
-        <p role="status" className="py-16 text-center text-sm text-amber-600 dark:text-amber-300">
+        <p role="alert" className="py-16 text-center text-sm text-amber-600 dark:text-amber-300">
           Couldn&apos;t load your numbers.{" "}
           <button type="button" onClick={() => void load()} className="font-semibold underline">Retry</button>
         </p>

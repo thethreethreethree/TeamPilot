@@ -189,7 +189,7 @@ export default function AssetReadoutPage() {
             Loading readout…
           </div>
         ) : !data ? (
-          <p role="status" className="text-sm text-muted">Couldn&apos;t load readout.</p>
+          <p role="alert" className="text-sm text-muted">Couldn&apos;t load readout.</p>
         ) : (
           <div className="space-y-6">
             {/* §3.4 honest-bound banner — only when the file scan hit the row cap,

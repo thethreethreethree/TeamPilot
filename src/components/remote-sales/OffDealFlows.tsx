@@ -46,7 +46,7 @@ export function OffDealFlows({ dealId }: { dealId: string }) {
     }
   };
 
-  if (items === null) return <p role="status" className="mt-2 text-[11px] text-muted">Couldn&apos;t check whether anyone taken off this deal is still in a flow.</p>;
+  if (items === null) return <p role="alert" className="mt-2 text-[11px] text-muted">Couldn&apos;t check whether anyone taken off this deal is still in a flow.</p>;
   if (!items.length) return null;
   return (
     <div className="mt-2 rounded-lg border border-amber-500/40 p-2" aria-label="Taken off this deal, still in a flow">

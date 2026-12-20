@@ -20,7 +20,7 @@ const ERR = /^(error|err|[a-z]\w*Error|[a-z]\w*Err|failed|[a-z]\w*Failed|[a-z]\w
 const NOTICE = /^(notice|msg|message|saved|sent|success|done|[a-z]\w*Notice|[a-z]\w*Msg|[a-z]\w*Saved|[a-z]\w*Sent)$/;
 
 /** A line that tells the reader something failed: "Couldn't load…", "Couldn&apos;t read…". */
-const FAILURE_SENTENCE = /^Couldn(?:'|&apos;|\u2019)t\b/;
+const FAILURE_SENTENCE = /^(?:Couldn|(?:We|I) couldn)(?:'|&apos;|\u2019)t\b/;
 
 function files(dir: string, out: string[] = []): string[] {
   for (const name of readdirSync(dir)) {
@@ -106,6 +106,10 @@ describe("an error that appears is announced", () => {
     expect(silentErrors(`function A() { if (failed) return <p role="status">Couldn&apos;t load.</p>; return null; }`)).toEqual([]);
     expect(silentErrors(`const a = <div role="alert"><span>Couldn't read it</span></div>;`)).toEqual([]);
     expect(silentErrors(`const a = <p>Could not be clearer</p>;`)).toEqual([]);
+    // "We couldn't…" is the same failure said in the first person (supervisor 2026-12-21: EloguardDownload slipped past).
+    expect(silentErrors(`const a = <div>{unknown && <p className="x">We couldn&apos;t check access just now.</p>}</div>;`)).toEqual([1]);
+    // A lowercase per-row label inside a list is not a sentence the guard reads.
+    expect(silentErrors(`const a = <li>{x === null && <span>couldn&apos;t check contact preference</span>}</li>;`)).toEqual([]);
   });
 
   it("no screen shows an error a screen reader never hears", () => {

@@ -140,7 +140,7 @@ export default function ContractorsPage() {
 
         {/* BLOCKERS FIRST. The number is the easy part; the missing taxpayer ID is what ruins the filing. */}
         {blockersUnknown && (
-          <div className="rounded-lg border border-neutral-300 bg-neutral-50 p-3 text-sm text-neutral-700">
+          <div role="alert" className="rounded-lg border border-neutral-300 bg-neutral-50 p-3 text-sm text-neutral-700">
             We couldn&apos;t check for filing blockers. That is not the same as there being none.
           </div>
         )}

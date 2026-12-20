@@ -60,7 +60,7 @@ export function ShareWithCustomer({ sessionId }: { sessionId: string }) {
     void load();
   };
   if (state === null || state === "hidden") return null;
-  if (state === "failed") return <p role="status" className="text-xs text-secondary">Couldn&apos;t load this call&apos;s share links.</p>;
+  if (state === "failed") return <p role="alert" className="text-xs text-secondary">Couldn&apos;t load this call&apos;s share links.</p>;
   const clip = kind === "player" ? null : from.trim() || to.trim() ? { startMs: toMs(from), endMs: toMs(to) } : null;
   const internalEmbed = `<iframe src="${state.origin ?? ""}/embed/call/${sessionId}" width="100%" height="420" style="border:0" title="Call"></iframe>`;
   const clipBad = clip !== null && (clip.startMs === null || clip.endMs === null || clip.endMs <= clip.startMs);

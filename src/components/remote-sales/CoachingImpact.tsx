@@ -50,7 +50,7 @@ export function CoachingImpact({ team }: { team?: string } = {}) {
       {state === "loading" ? (
         <p className="flex items-center gap-1 text-xs text-muted"><Loader2 className="h-3 w-3 animate-spin" aria-hidden /> Loading…</p>
       ) : state === "failed" || !data ? (
-        <p role="status" className="text-xs text-amber-700 dark:text-amber-300">Couldn&apos;t read the deals and coaching behind this. Reload to try again.</p>
+        <p role="alert" className="text-xs text-amber-700 dark:text-amber-300">Couldn&apos;t read the deals and coaching behind this. Reload to try again.</p>
       ) : data.reps.length === 0 ? (
         <p className="text-xs text-muted">No deals closed on your team in the last year yet.</p>
       ) : (

@@ -138,7 +138,7 @@ function MaterialPanel({ material, loading }: { material: CoachingMaterial | nul
     );
   }
   if (material === null) {
-    return <p role="status" className="text-[11px] text-muted mt-2">Couldn&apos;t load a guide right now — try again in a moment.</p>;
+    return <p role="alert" className="text-[11px] text-muted mt-2">Couldn&apos;t load a guide right now — try again in a moment.</p>;
   }
   if (!material) return null;
   return (

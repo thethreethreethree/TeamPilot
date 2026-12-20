@@ -226,7 +226,7 @@ export function RemoteAccounts() {
       {state === "loading" && !rows ? (
         <p className="flex items-center gap-2 text-xs text-muted"><Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden /> Loading…</p>
       ) : state === "failed" ? (
-        <p role="status" className="text-xs text-secondary">Couldn&apos;t load accounts. Refresh to try again.</p>
+        <p role="alert" className="text-xs text-secondary">Couldn&apos;t load accounts. Refresh to try again.</p>
       ) : rows && rows.length > 0 && onboardingFailed && (f.onboarding || f.stalled) ? (
         // A filter on something that couldn't be read is "couldn't tell", whether or not rows survive it (Accounts review
         // 2026-12-21): with health unread, "Not assessed" kept every account and "Ready for a deal" kept At-risk ones.

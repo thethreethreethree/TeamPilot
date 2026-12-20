@@ -29,9 +29,10 @@ const PatchSchema = z
 export async function GET() {
   const sb = await createClient();
   const ctx = await getCurrentAuthContext();
-  if (!ctx) {
-    return NextResponse.json({ error: "Not authenticated." }, { status: 401 });
-  }
+  // Signed out (supervisor 2026-12-21): the theme is asked on every page, the sign-in pages included, so a 401 here
+  // put two errors in the console of every signed-out visit. There is no saved choice to give them: nothing, not an
+  // error. A save (PATCH) still refuses.
+  if (!ctx) return NextResponse.json({ preference: null, companyDefault: null });
 
   // Per-user override (guarded — null if column 0201 not applied yet).
   let preference: "system" | "light" | "dark" | null = null;

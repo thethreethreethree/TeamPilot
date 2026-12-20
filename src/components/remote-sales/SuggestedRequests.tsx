@@ -72,7 +72,7 @@ export function SuggestedRequests({ days, onFiled }: { days: 90 | 365; onFiled: 
     }
   };
 
-  if (failed) return <p role="status" className="text-secondary">Couldn&apos;t look for possible requests.</p>;
+  if (failed) return <p role="alert" className="text-secondary">Couldn&apos;t look for possible requests.</p>;
   if (!d) return <p className="text-muted">Looking through recent calls…</p>;
   if (!d.available) return null;
   const list = (d.suggestions ?? []).filter((s) => !filed.has(keyOf(s)));

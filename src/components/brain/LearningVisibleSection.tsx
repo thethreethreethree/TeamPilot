@@ -141,7 +141,7 @@ export function LearningVisibleSection() {
   if (loadError && !data) {
     return (
       <div className="glass-card p-5">
-        <p role="status" className="text-sm text-primary mb-1">Couldn&apos;t read the learning chain</p>
+        <p role="alert" className="text-sm text-primary mb-1">Couldn&apos;t read the learning chain</p>
         <p className="text-xs text-muted">
           A temporary error — not a sign nothing has accumulated.{" "}
           <button type="button" onClick={() => void load()} className="underline hover:text-primary">

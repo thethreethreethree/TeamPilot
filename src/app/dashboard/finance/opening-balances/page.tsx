@@ -160,7 +160,7 @@ export default function OpeningBalancesPage() {
         {/* An unresolved OBE balance is the most important thing on this page, so it sits at the top and
             stays there until someone clears it. "Unknown" is never rendered as "clear". */}
         {obeUnknown && (
-          <div className="rounded-lg border border-neutral-300 bg-neutral-50 p-3 text-sm text-neutral-700">
+          <div role="alert" className="rounded-lg border border-neutral-300 bg-neutral-50 p-3 text-sm text-neutral-700">
             We couldn&apos;t check whether an opening difference is outstanding. That is not the same as
             there being none.
           </div>

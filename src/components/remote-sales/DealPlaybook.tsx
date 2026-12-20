@@ -61,7 +61,7 @@ export function DealPlaybook({ dealId }: { dealId: string }) {
     }
   };
 
-  if (failed) return <p role="status" className="text-xs text-muted">Couldn&apos;t load this deal&apos;s playbook.</p>;
+  if (failed) return <p role="alert" className="text-xs text-muted">Couldn&apos;t load this deal&apos;s playbook.</p>;
   if (!data) return null;
   if (!data.available) return null;
   if (!data.playbook) {

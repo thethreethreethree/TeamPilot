@@ -29,7 +29,7 @@ describe("adding a prospect with an amount", () => {
     fireEvent.change(screen.getByLabelText("Prospect name"), { target: { value: "Acme" } });
     fireEvent.change(screen.getByPlaceholderText(/Deal amount, e.g./), { target: { value: "abc" } });
     fireEvent.click(screen.getByRole("button", { name: "Add to pipeline" }));
-    expect((await screen.findByRole("alert")).textContent).toMatch(/That amount isn.t a number/);
+    expect((await screen.findByText(/That amount isn.t a number/)).getAttribute("role")).toBe("alert");
     await new Promise((r) => setTimeout(r, 0));
     expect(posts).toEqual([]);
     fireEvent.change(screen.getByPlaceholderText(/Deal amount, e.g./), { target: { value: "$1,500" } });

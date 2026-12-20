@@ -29,7 +29,7 @@ export function QuarterTarget({ deals, whose, today, onOpenForecast, people }: {
       live = false;
     };
   }, [period]);
-  if (failed) return <p role="status" className="text-[11px] text-muted">Couldn&apos;t read this quarter&apos;s target.</p>;
+  if (failed) return <p role="alert" className="text-[11px] text-muted">Couldn&apos;t read this quarter&apos;s target.</p>;
   if (!data) return null;
   // Whose numbers: yours (your share of each deal), the team's (every deal shown), or the one rep picked.
   const team = whose === "team";

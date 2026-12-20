@@ -185,7 +185,7 @@ export default function StatementsPage() {
         )}
         {!loading && loadError && (
           <div className="glass-card p-6 text-sm text-muted flex flex-col items-start gap-3">
-            <span role="status">Couldn&apos;t load statements. This is a load error, not an empty ledger.</span>
+            <span role="alert">Couldn&apos;t load statements. This is a load error, not an empty ledger.</span>
             <button
               onClick={() => setReloadKey((k) => k + 1)}
               className="rounded-md border border-default px-3 py-1.5 text-xs text-primary hover:bg-base/60"
@@ -217,7 +217,7 @@ export default function StatementsPage() {
             <IncomeStatement is={s.income_statement} />
             {sPrior && <PeriodComparison cur={s.income_statement} prior={sPrior.income_statement} priorLabel={`${prior.from} → ${prior.to}`} />}
             {priorFailed && (
-              <p className="glass-card p-4 text-xs text-amber-700 dark:text-amber-300" role="status">
+              <p className="glass-card p-4 text-xs text-amber-700 dark:text-amber-300" role="alert">
                 Couldn&apos;t load the prior period ({prior.from} → {prior.to}), so the period-over-period comparison
                 isn&apos;t shown. The statements above are complete.
               </p>
@@ -225,7 +225,7 @@ export default function StatementsPage() {
             <BalanceSheet bs={s.balance_sheet} />
             {cf && <CashFlowStatement cf={cf} />}
             {cfFailed && (
-              <p className="glass-card p-4 text-xs text-amber-700 dark:text-amber-300" role="status">
+              <p className="glass-card p-4 text-xs text-amber-700 dark:text-amber-300" role="alert">
                 Couldn&apos;t load the cash-flow statement. Refresh to try again.
               </p>
             )}

@@ -347,7 +347,7 @@ export function CoachAssessmentBoard({ module = "sales_coach" }: { module?: "sal
               </p>
             )}
             {wire.hiddenBySetting === null && (
-              <p role="status" className="text-[11px] text-amber-700 dark:text-amber-400">
+              <p role="alert" className="text-[11px] text-amber-700 dark:text-amber-400">
                 Couldn&apos;t check whether any scores are hidden from you by your company&apos;s setting.
               </p>
             )}

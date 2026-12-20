@@ -49,7 +49,7 @@ export function AssignedPractice() {
   }, []);
   if (failed) {
     return (
-      <p role="status" className="rounded-2xl border border-default bg-surface p-4 text-xs text-muted" aria-label="Assigned to you">
+      <p role="alert" className="rounded-2xl border border-default bg-surface p-4 text-xs text-muted" aria-label="Assigned to you">
         Couldn&apos;t load the practice assigned to you. Refresh to try again.
       </p>
     );

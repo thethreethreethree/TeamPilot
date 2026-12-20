@@ -26,7 +26,7 @@ export function ChurnReasons() {
       live = false;
     };
   }, []);
-  if (failed) return <p role="status" className="text-[11px] text-muted">Couldn&apos;t read why customers churned.</p>;
+  if (failed) return <p role="alert" className="text-[11px] text-muted">Couldn&apos;t read why customers churned.</p>;
   if (!d || d.churned === 0) return null;
   return (
     <section aria-label="Why customers churned" className="rounded-xl border border-default bg-surface p-3 text-xs">

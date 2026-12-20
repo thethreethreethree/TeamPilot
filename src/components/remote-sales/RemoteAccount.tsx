@@ -103,7 +103,7 @@ export function RemoteAccount({ id }: { id: string }) {
 
   if (state === "loading") return <p className="flex items-center gap-2 text-xs text-muted"><Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden /> Loading…</p>;
   if (state === "missing") return <p className="text-xs text-secondary">This account doesn&apos;t exist or isn&apos;t one you can open. <Link href="/dashboard/remote-sales/accounts" className="text-primary underline-offset-2 hover:underline">Back to accounts</Link></p>;
-  if (state === "failed" || !d) return <p role="status" className="text-xs text-secondary">Couldn&apos;t load this account. Refresh to try again.</p>;
+  if (state === "failed" || !d) return <p role="alert" className="text-xs text-secondary">Couldn&apos;t load this account. Refresh to try again.</p>;
 
   const dealName = new Map(d.deals.map((x) => [x.id, x.name ?? "A deal"]));
   // The account's calls are read apart from the timeline's newest-300 cut (review 2026-12-20): calls only, or one person's

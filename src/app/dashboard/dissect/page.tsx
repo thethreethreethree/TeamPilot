@@ -632,7 +632,7 @@ export default function DissectPage() {
             <History className="w-3.5 h-3.5" aria-hidden /> Saved dissections
           </h2>
           {savedFailed && saved.length === 0 ? (
-            <p role="status" className="text-[12px] text-amber-700 dark:text-amber-300">
+            <p role="alert" className="text-[12px] text-amber-700 dark:text-amber-300">
               Couldn&apos;t load your saved dissections. Refresh the page to try again.
             </p>
           ) : saved.length === 0 ? (

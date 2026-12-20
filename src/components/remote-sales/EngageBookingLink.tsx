@@ -46,7 +46,7 @@ export function EngageBookingLink() {
       setBusy(false);
     }
   };
-  if (failed) return <p role="status" className="text-xs text-secondary">Couldn&apos;t read your booking link.</p>;
+  if (failed) return <p role="alert" className="text-xs text-secondary">Couldn&apos;t read your booking link.</p>;
   if (saved === undefined) return null;
   const changed = value.trim() !== (saved ?? "");
   return (

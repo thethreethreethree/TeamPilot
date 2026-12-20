@@ -272,7 +272,7 @@ function DissectPanel({ sessionId }: { sessionId: string }) {
       {error && <p role="alert" className="text-xs text-amber-300">{error}</p>}
 
       {readFailed && !hasContent && !loading && !error && (
-        <p role="status" className="text-[11px] text-muted">Couldn&apos;t load this call&apos;s saved dissect. Refresh, or run it again.</p>
+        <p role="alert" className="text-[11px] text-muted">Couldn&apos;t load this call&apos;s saved dissect. Refresh, or run it again.</p>
       )}
       {!hasContent && loaded && !readFailed && !loading && !error && (
         <p className="text-[11px] text-muted">
@@ -649,7 +649,7 @@ function AskCoachPanel({ sessionId, onSeek }: { sessionId: string; onSeek?: (sec
         </button>
       )}
       {savedFailed && turns.length === 0 && (
-        <p role="status" className="text-[11px] text-muted">Couldn&apos;t load your earlier questions on this call.</p>
+        <p role="alert" className="text-[11px] text-muted">Couldn&apos;t load your earlier questions on this call.</p>
       )}
       {saved.length > 0 && turns.length === 0 && (
         <div className="mt-3 border-t border-default pt-2">

@@ -40,7 +40,7 @@ export function TrainingImpact() {
       {state === "loading" ? (
         <p className="flex items-center gap-1 text-xs text-muted"><Loader2 className="h-3 w-3 animate-spin" aria-hidden /> Loading…</p>
       ) : state === "failed" || !programs ? (
-        <p role="status" className="text-xs text-amber-700 dark:text-amber-300">Couldn&apos;t read the practice and deals behind this. Reload to try again.</p>
+        <p role="alert" className="text-xs text-amber-700 dark:text-amber-300">Couldn&apos;t read the practice and deals behind this. Reload to try again.</p>
       ) : programs.length === 0 ? (
         <p className="text-xs text-muted">No rep has completed an assigned scenario yet.</p>
       ) : (

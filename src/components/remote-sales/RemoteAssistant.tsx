@@ -100,7 +100,7 @@ export function RemoteAssistant() {
         {saved === null ? (
           <p className="text-xs text-muted">Loading…</p>
         ) : saved === "failed" ? (
-          <p role="status" className="text-xs text-amber-700 dark:text-amber-300">Couldn&apos;t load your saved questions. Refresh to try again.</p>
+          <p role="alert" className="text-xs text-amber-700 dark:text-amber-300">Couldn&apos;t load your saved questions. Refresh to try again.</p>
         ) : saved.length === 0 ? (
           <p className="text-xs text-secondary">{term ? `No saved question or answer mentions “${term}”.` : "None yet. Questions you ask on a call are saved and listed here."}</p>
         ) : (
