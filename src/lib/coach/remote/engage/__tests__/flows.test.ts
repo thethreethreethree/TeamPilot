@@ -69,6 +69,25 @@ test("replay: due from the step before; a stale or disallowed action is ignored"
   if (r2.state !== "finished" || r2.dueAt !== null) throw new Error("r2");
 });
 
+test("a step done in the instant a pause landed counts; the flow stays paused, then a resume carries on (review 2026-12-20)", () => {
+  const steps = [
+    { kind: "email" as const, delay: { amount: 0, unit: "business_days" as const }, title: "Intro" },
+    { kind: "call" as const, delay: { amount: 2, unit: "business_days" as const }, title: "Call" },
+  ];
+  const start = "2026-11-24T10:00:00Z";
+  const pause = { stepIndex: 0, action: "pause" as const, createdAt: "2026-11-25T09:00:00Z" };
+  const raced = { stepIndex: 0, action: "complete_step" as const, createdAt: "2026-11-25T09:00:00.100Z" };
+  expect(replayEnrolment(steps, start, [pause, raced])).toMatchObject({ state: "paused", stepIndex: 1, dueAt: null });
+  // Resumed, the next step is due from the raced finish; done again, the flow finishes.
+  const resume = { stepIndex: 1, action: "resume" as const, createdAt: "2026-11-26T09:00:00Z" };
+  expect(replayEnrolment(steps, start, [pause, raced, resume])).toMatchObject({ state: "active", stepIndex: 1 });
+  expect(replayEnrolment(steps, start, [pause, raced, resume, { stepIndex: 1, action: "complete_step", createdAt: "2026-11-27T09:00:00Z" }])).toMatchObject({ state: "finished" });
+  // The last step done during a pause finishes the flow, as the Today view (0555) already counts it.
+  expect(replayEnrolment(steps.slice(0, 1), start, [pause, raced])).toMatchObject({ state: "finished" });
+  // The route's own rule is unchanged: a paused step can't be done from the screen.
+  expect(() => applyAction("paused", 0, 2, "complete_step")).toThrow(FlowError);
+});
+
 test("engage stats: per flow, connect rate from outcomes, meetings and replies", () => {
   const en = [{ id: "e1", flowId: "f1", repId: "a" }, { id: "e2", flowId: "f1", repId: "b" }];
   const acts = [

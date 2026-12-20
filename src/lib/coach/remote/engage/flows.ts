@@ -173,7 +173,13 @@ export function replayEnrolment(steps: Step[], startedAt: string, acts: Activity
   for (const a of acts) {
     if (a.stepIndex !== stepIndex && (a.action === "complete_step" || a.action === "skip_step" || a.action === "snooze")) continue; // a stale step
     try {
-      const next = applyAction(state, stepIndex, steps.length, a.action);
+      // A step done or skipped while paused (review 2026-12-20) can only be a click racing the pause: the route refuses it
+      // otherwise. The work happened, so it counts — the step moves on and the flow stays paused. Ignoring it left the
+      // step undoable for good (0556 refuses a second finish of one step) and the Today view (0555) disagreeing.
+      const pausedFinish: boolean = state === "paused" && (a.action === "complete_step" || a.action === "skip_step");
+      const next: { state: EnrolState; stepIndex: number } = pausedFinish
+        ? stepIndex + 1 >= steps.length ? { state: "finished", stepIndex: steps.length } : { state: "paused", stepIndex: stepIndex + 1 }
+        : applyAction(state, stepIndex, steps.length, a.action);
       if (next.stepIndex !== stepIndex) {
         base = a.createdAt;
         snooze = null;
