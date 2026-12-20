@@ -878,12 +878,14 @@ const ROLE_WORD: Record<ContactRole, string> = { decision_maker: "decision maker
 type AgentWhen = { min_amount?: number; reps?: string[]; stages?: string[]; match?: "all" | "any" };
 type AgentTrigger = { kind?: string; status?: string; label?: string; tracker_id?: string; days?: number; role?: ContactRole; field?: "amount" | "close_date" | "custom"; field_id?: string; outcomes?: string[]; tag?: string; when?: AgentWhen };
 /** 0469: an agent's conditions in words, after its trigger sentence ("" when it has none). */
-const whenWords = (w: AgentWhen | undefined, nameOf: (id: string) => string) => {
+const whenWords = (w: AgentWhen | undefined, nameOf: (id: string) => string, stagesNow?: string[] | null) => {
   if (!w) return "";
-  const parts = [w.min_amount !== undefined ? `the deal's amount is at least ${w.min_amount.toLocaleString()}` : "", w.reps?.length ? `the deal's rep is ${w.reps.map(nameOf).join(" or ")}` : "", w.stages?.length ? `the deal is at ${w.stages.join(" or ")}` : ""].filter(Boolean);
+  // 0558: each condition stage by its name today (a renamed stage still counts), else as saved.
+  const stages = stagesNow?.length === w.stages?.length ? stagesNow : w.stages;
+  const parts = [w.min_amount !== undefined ? `the deal's amount is at least ${w.min_amount.toLocaleString()}` : "", w.reps?.length ? `the deal's rep is ${w.reps.map(nameOf).join(" or ")}` : "", stages?.length ? `the deal is at ${stages.join(" or ")}` : ""].filter(Boolean);
   return parts.length ? ` Only when ${parts.join(w.match === "any" ? " or " : " and ")}.` : "";
 };
-type AgentRow = { id: string; name: string; owner_id?: string; trigger: AgentTrigger; actions: AgentAction[]; enabled: boolean; trigger_stage_label_now?: string | null; needs_approval?: boolean };
+type AgentRow = { id: string; name: string; owner_id?: string; trigger: AgentTrigger; actions: AgentAction[]; enabled: boolean; trigger_stage_label_now?: string | null; when_stages_now?: string[] | null; needs_approval?: boolean };
 type RunRow = { id: number; agent_id: string; prospect_id: string | null; test: boolean; ok: boolean; skipped: string | null; results: Array<{ kind: string; ok: boolean; detail: string }>; created_at: string; approves_run?: number | null };
 /** 0508 (C-AI-26): the owner's decision on a waiting run. */
 type Decision = { run_id: number; decision: "approve" | "decline"; actor_id: string; created_at: string };
@@ -1109,7 +1111,7 @@ function Agents() {
               <p className="mt-1 text-secondary">
                 {a.trigger.kind === "comment_tagged" ? <>When a manager&apos;s comment on a deal&apos;s call uses #{a.trigger.tag} (once per comment): {a.actions.map(ACTION_WORD).join(", then ")}.</> : a.trigger.kind === "deal_created" ? <>When a new deal is added (once per deal): {a.actions.map(ACTION_WORD).join(", then ")}.</> : a.trigger.kind === "call_outcome" ? <>When a deal&apos;s call ends with {(a.trigger.outcomes ?? []).map((o) => `“${callOutcomeWord(o)}”`).join(" or ")} (once per call and outcome): {a.actions.map(ACTION_WORD).join(", then ")}.</> : a.trigger.kind === "contact_added" ? <>When a contact joins a deal{a.trigger.role ? ` as its ${ROLE_WORD[a.trigger.role]}` : ""} (once per deal and contact): {a.actions.map(ACTION_WORD).join(", then ")}.</> : a.trigger.kind === "field_changed" ? <>When a deal&apos;s {fieldWord(a.trigger)} changes: {a.actions.map(ACTION_WORD).join(", then ")}.</> : a.trigger.kind === "call_linked" ? <>When a call is added to a deal: {a.actions.map(ACTION_WORD).join(", then ")}.</> : a.trigger.kind === "next_call_tomorrow" ? <>The day before an open deal&apos;s booked call, or that morning if it was booked after the night&apos;s check (once per deal and date): {a.actions.map(ACTION_WORD).join(", then ")}.</> : a.trigger.kind === "deal_gone_quiet" ? <>When an open deal goes quiet — no call or reply within your company&apos;s gone-quiet limit ({QUIET_DAYS} days unless changed under the board&apos;s Warning limits), counted from the day it was added if it has had none (checked each night, once per quiet spell): {a.actions.map(ACTION_WORD).join(", then ")}.</> : a.trigger.kind === "close_date_near" ? <>When an open deal&apos;s close date is {a.trigger.days} day{a.trigger.days === 1 ? "" : "s"} away (checked each night): {a.actions.map(ACTION_WORD).join(", then ")}.</> : a.trigger.kind === "tracker_heard" ? <>When a tracker{trackerName(a.trigger.tracker_id) ? ` (“${trackerName(a.trigger.tracker_id)}”)` : ""} is first heard on a deal&apos;s call: {a.actions.map(ACTION_WORD).join(", then ")}.</> : <>
                 When a deal {a.trigger.label ? `reaches “${a.trigger_stage_label_now ?? a.trigger.label}”` : ""}{a.trigger.label && a.trigger.status ? " and " : ""}{a.trigger.status ? (a.trigger.status === "won" ? "is won" : a.trigger.status === "lost" ? "is lost" : "is open") : ""}: {a.actions.map(ACTION_WORD).join(", then ")}.</>}
-                {whenWords(a.trigger.when, memberName)}
+                {whenWords(a.trigger.when, memberName, a.when_stages_now)}
               </p>
               <ul className="mt-1 space-y-0.5">
                 {agentRunsShown(data.runs.filter((r) => r.agent_id === a.id), data.decisions ?? []).map((r) => {

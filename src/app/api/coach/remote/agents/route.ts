@@ -39,7 +39,7 @@ export async function GET(req: NextRequest) {
   const RUN_COLS = "id, agent_id, prospect_id, test, ok, skipped, results, created_at, approves_run";
   type Run = { id: number; agent_id: string; skipped: string | null; approves_run: number | null };
   const [agents, runs, waitingAll] = await Promise.all([
-    db.from("agents").select("id, name, owner_id, trigger, actions, enabled, created_at, trigger_stage_label_now, needs_approval").is("retired_at", null).order("created_at", { ascending: false }).limit(100),
+    db.from("agents").select("id, name, owner_id, trigger, actions, enabled, created_at, trigger_stage_label_now, when_stages_now, needs_approval").is("retired_at", null).order("created_at", { ascending: false }).limit(100),
     db.from("agent_runs").select(RUN_COLS).order("id", { ascending: false }).limit(100),
     // Every waiting run, not only those among the newest 100 (review 2026-12-20): a busy agent pushed older waiting runs
     // off the list, where nobody could approve or decline them.

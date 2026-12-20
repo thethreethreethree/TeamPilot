@@ -2890,6 +2890,29 @@ async function run() {
     })
   );
 
+  // ── CLAIM — an agent's condition stages by their names today (0558) ─────────────────────────────────────────────
+  results.push(
+    await claim(c, "0558: when_stages_now names each condition stage as it is called today, in order; a gone stage keeps its saved name; no condition is null", async () => {
+      const id = (n) => `fa000000-0000-4000-8000-0000000558${n}`;
+      const [C, U, A1, A2] = ["c1", "a1", "d1", "d2"].map(id);
+      await c.query(`set local session_replication_role = replica`);
+      await c.query(`insert into companies (id, name) values ('${C}','Claim 0558 Co')`);
+      await c.query(`insert into auth.users (id) values ('${U}')`);
+      await c.query(`insert into profiles (id, company_id, role, status) values ('${U}','${C}','CEO','active')`);
+      const list = (stages, at) => c.query(`insert into deal_stage_lists (company_id, stages, actor_id, created_at) values ('${C}', $1::jsonb, '${U}', $2)`, [JSON.stringify(stages), at]);
+      await list([{ id: "s1", name: "Demo", kind: "open" }, { id: "s2", name: "Proposal", kind: "open" }], "2026-12-01T00:00:00Z");
+      const agent = (aid, when) => c.query(`insert into agents (id, company_id, owner_id, name, trigger, actions, created_at) values ('${aid}','${C}','${U}','A',$1::jsonb,'[{"kind":"brief"}]'::jsonb,'2026-12-02T00:00:00Z')`, [JSON.stringify({ kind: "call_linked", ...(when ? { when } : {}) })]);
+      await agent(A1, { stages: ["Proposal", "Demo", "Gone"] });
+      await agent(A2, null);
+      await list([{ id: "s1", name: "Product Demo", kind: "open" }, { id: "s2", name: "Proposal", kind: "open" }], "2026-12-10T00:00:00Z"); // Demo renamed
+      await c.query(`set local session_replication_role = origin`);
+      const now = async (aid) => (await c.query(`select public.when_stages_now(a) v from agents a where a.id = '${aid}'`)).rows[0].v;
+      const v1 = await now(A1);
+      must(JSON.stringify(v1) === JSON.stringify(["Proposal", "Product Demo", "Gone"]), `stages today: ${JSON.stringify(v1)}`);
+      must((await now(A2)) === null, "an agent without a stage condition gave a list");
+    })
+  );
+
   // ── CLAIM — one assigned practice is graded once (0557) ────────────────────────────────────────────────────────
   results.push(
     await claim(c, "0557: a second attempt with the same practice fingerprint on one assignment is refused; no fingerprint, another practice or another assignment is kept", async () => {

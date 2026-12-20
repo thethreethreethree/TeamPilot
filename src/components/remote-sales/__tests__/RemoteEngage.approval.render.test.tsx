@@ -35,6 +35,18 @@ const stub = (data: Record<string, unknown>, posts: Array<Record<string, unknown
   }));
 
 describe("Engage → Agents, approval", () => {
+  it("0558: a stage condition reads the stage's name today; without it, as saved", async () => {
+    const at = (now?: string[]) => ({ ...AGENT, needs_approval: false, trigger: { kind: "call_linked", when: { stages: ["Demo"] } }, ...(now ? { when_stages_now: now } : {}) });
+    stub({ agents: [at(["Product Demo"])], runs: [], decisions: [], viewerId: "me" }, []);
+    render(<RemoteEngage />);
+    fireEvent.click(await screen.findByRole("tab", { name: "Agents" }));
+    expect(await screen.findByText(/Only when the deal is at Product Demo\./)).toBeTruthy();
+    cleanup();
+    stub({ agents: [at()], runs: [], decisions: [], viewerId: "me" }, []);
+    render(<RemoteEngage />);
+    fireEvent.click(await screen.findByRole("tab", { name: "Agents" }));
+    expect(await screen.findByText(/Only when the deal is at Demo\./)).toBeTruthy();
+  });
   it("an old waiting run still shows with Approve after six newer runs (review 2026-12-20)", async () => {
     const done = (id: number) => ({ ...run(id), skipped: null, results: [{ kind: "todo", ok: true, detail: `Ran ${id}.` }] });
     stub({ agents: [AGENT], runs: [done(20), done(19), done(18), done(17), done(16), done(15), run(3)], decisions: [], viewerId: "me" }, []);
