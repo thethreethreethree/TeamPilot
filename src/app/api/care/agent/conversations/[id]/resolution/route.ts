@@ -98,18 +98,23 @@ export async function POST(
       }
     }
 
+    // The resolution is on the record either way; whether the conversation actually closed is said, not assumed
+    // (review 2026-12-21): a failed or refused status change used to answer 200 and the page moved on as if closed.
+    let markedResolved: boolean | null = null;
     if (body.alsoMarkResolved) {
-      const { error: resErr } = await auth.sb
+      const { data: closed, error: resErr } = await auth.sb
         .from("support_conversations")
         .update({ status: "resolved" })
-        .eq("id", id);
-      if (resErr) {
+        .eq("id", id)
+        .select("id");
+      markedResolved = !resErr && (closed ?? []).length > 0;
+      if (!markedResolved) {
         // eslint-disable-next-line no-console
-        console.error(`[care.resolution] mark-resolved failed id=${id}: ${resErr.message}`);
+        console.error(`[care.resolution] mark-resolved failed id=${id}: ${resErr ? resErr.message : "zero rows changed"}`);
       }
     }
 
-    return NextResponse.json({ resolution });
+    return NextResponse.json({ resolution, markedResolved });
   } catch (err) {
     // eslint-disable-next-line no-console
     console.error(

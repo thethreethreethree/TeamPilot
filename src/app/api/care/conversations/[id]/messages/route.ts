@@ -327,6 +327,7 @@ export async function POST(
   });
 
   let aiText = "";
+  let replyErr: unknown = null;
   try {
     // No companyId passed — Care is not gated by §3.4 cycle.
     // Care is customer-facing and operates outside the team-coaching
@@ -340,6 +341,35 @@ export async function POST(
     });
     aiText = r.text.trim();
   } catch (err) {
+    replyErr = err;
+  }
+
+  // The reply took seconds; an agent may have taken the conversation in that time (review 2026-12-21). The AI's
+  // answer, or its "bringing in a teammate" line, must not land under the person who now owns the thread. A failed
+  // re-read keeps the previous behavior (reply) and is logged.
+  {
+    const { data: now, error: nowErr } = await createAdminClient()
+      .from("support_conversations")
+      .select("ai_responding")
+      .eq("id", conversation.id)
+      .eq("company_id", conversation.companyId)
+      .maybeSingle();
+    if (nowErr) console.error(`[care.messages] ownership re-check failed id=${id}: ${nowErr.message}`);
+    else if (now && (now as { ai_responding: boolean }).ai_responding === false) {
+      const { messages, partial } = await threadAfterSave(conversation.id, [customerMsg]);
+      return NextResponse.json({
+        messages: messages.map(serializeMessage),
+        partial,
+        aiReplied: false,
+        aiResponding: false,
+        handoffCaptureNeeded: handoffCaptureNeeded({ ...conversation, aiResponding: false }),
+        businessType: tenant?.businessType ?? "general",
+      });
+    }
+  }
+
+  if (replyErr) {
+    const err = replyErr;
     // Soft-fail on ANY exception in the AI call — LlmError
     // (provider rejected, quota, network) OR a bare Error (env
     // misconfig like "No LLM provider configured" at startup,

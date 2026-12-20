@@ -71,4 +71,15 @@ describe("bulk care actions — honest count + §3.4 no false-ok", () => {
       bulkAssignConversations({ ids: ["a"], targetAgentId: null })
     ).rejects.toThrow("bulkAssignConversations failed");
   });
+
+  it("a regular agent's bulk assign repeats unassigned-or-mine on the write (review 2026-12-21)", async () => {
+    const own: Array<[string, unknown[]]> = [];
+    vi.mocked(createClient).mockResolvedValue(makeSupabaseClient({ support_conversations: { data: [] } }, own) as never);
+    expect(await bulkAssignConversations({ ids: ["a"], targetAgentId: "ag2", onlyUnassignedOrHeldBy: "ag1" })).toBe(0);
+    expect(own.some(([m, a]) => m === "or" && a[0] === "assigned_agent_id.is.null,assigned_agent_id.eq.ag1")).toBe(true);
+    const admin: Array<[string, unknown[]]> = [];
+    vi.mocked(createClient).mockResolvedValue(makeSupabaseClient({ support_conversations: { data: [] } }, admin) as never);
+    await bulkAssignConversations({ ids: ["a"], targetAgentId: "ag2" });
+    expect(admin.some(([m]) => m === "or")).toBe(false);
+  });
 });

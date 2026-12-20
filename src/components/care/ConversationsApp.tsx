@@ -257,7 +257,7 @@ const VIEW_HINTS: Record<
   },
   snoozed: {
     whatItIs:
-      "Conversations the agent has explicitly parked — waiting for an internal answer, waiting for the customer to come back, waiting on a deploy. Snoozed conversations stay out of Mine and Unassigned until they unsnooze.",
+      "Conversations the agent has explicitly parked — waiting for an internal answer, waiting for the customer to come back, waiting on a deploy. Snoozed conversations stay out of Mine and Unassigned until the time runs out, you wake them, or the customer writes in.",
     why: "Without a snooze affordance, agents either keep conversations in their active queue and lose the signal of 'what actually needs me now' or drop them entirely. Snooze makes the 'I'll come back to this' state structural rather than mental.",
     how: "Snooze when you're truly blocked on someone or something else and the timing is more than 30 minutes out. Don't snooze just to clear your queue — the customer is still waiting.",
     principle:
@@ -794,7 +794,8 @@ export function ConversationsApp({
           (c) =>
             c.assignedAgentId === currentUserId &&
             c.status !== "closed" &&
-            c.status !== "resolved"
+            c.status !== "resolved" &&
+            !isSnoozedNow(c)
         );
         break;
       case "unassigned":
@@ -802,7 +803,8 @@ export function ConversationsApp({
           (c) =>
             !c.assignedAgentId &&
             c.status !== "closed" &&
-            c.status !== "resolved"
+            c.status !== "resolved" &&
+            !isSnoozedNow(c)
         );
         break;
       case "all_open":
@@ -814,10 +816,7 @@ export function ConversationsApp({
         );
         break;
       case "snoozed":
-        list = list.filter(
-          (c) =>
-            c.snoozedUntil && new Date(c.snoozedUntil).getTime() > Date.now()
-        );
+        list = list.filter(isSnoozedNow);
         break;
       case "resolved":
         list = list.filter((c) => c.status === "resolved");
@@ -900,13 +899,15 @@ export function ConversationsApp({
         (c) =>
           c.assignedAgentId === currentUserId &&
           c.status !== "closed" &&
-          c.status !== "resolved"
+          c.status !== "resolved" &&
+          !isSnoozedNow(c)
       ).length,
       unassigned: conversations.filter(
         (c) =>
           !c.assignedAgentId &&
           c.status !== "closed" &&
-          c.status !== "resolved"
+          c.status !== "resolved" &&
+          !isSnoozedNow(c)
       ).length,
       all_open: conversations.filter(
         (c) =>
@@ -914,9 +915,7 @@ export function ConversationsApp({
           c.status === "in_conversation" ||
           c.status === "awaiting_customer"
       ).length,
-      snoozed: conversations.filter(
-        (c) => c.snoozedUntil && new Date(c.snoozedUntil).getTime() > Date.now()
-      ).length,
+      snoozed: conversations.filter(isSnoozedNow).length,
       resolved: conversations.filter((c) => c.status === "resolved").length,
       closed: conversations.filter((c) => c.status === "closed").length,
       needs_guidance: conversations.filter(
@@ -1169,6 +1168,8 @@ export function ConversationsApp({
             ? `Couldn't apply change — ${data.error}`
             : "Couldn't apply change. Please try again."
         );
+        // Someone else took it first: show who has it now instead of the stale owner.
+        if (data?.taken) await Promise.all([loadInbox(), loadDetail(selected.id)]);
         return false;
       }
       // Divergence detection. The API gives us the post-action
@@ -1507,7 +1508,10 @@ export function ConversationsApp({
         await loadInbox();
         return true;
       }
-      toast.error("Couldn't send.");
+      // Say why (review 2026-12-21): a colleague may have taken it first, and the draft is kept so nothing is lost.
+      const failed = await res.json().catch(() => null);
+      toast.error(failed?.error ? `Couldn't send — ${failed.error}` : "Couldn't send.");
+      if (failed?.taken) await Promise.all([loadDetail(selected.id), loadInbox()]);
       return false;
     } finally {
       sendingRef.current = false;
@@ -1987,6 +1991,14 @@ export function ConversationsApp({
                   });
                 }}
                 onPriorityChange={setPriority}
+                onSnooze={(until) =>
+                  // runAction reloads the inbox on success, so the conversation leaves (or rejoins) Mine/Unassigned.
+                  void runAction(
+                    until ? { action: "snooze", snoozedUntil: until } : { action: "unsnooze" },
+                    null,
+                    until ? "Snoozed. A customer reply wakes it early." : "Woken — back in your queue."
+                  )
+                }
               />
 
               {/* The Read Phase — §0 Understanding Gate */}
@@ -2108,7 +2120,16 @@ export function ConversationsApp({
           conversationId={selected.id}
           open={resolveModalOpen}
           onClose={() => setResolveModalOpen(false)}
-          onCaptured={() => {
+          onCaptured={(markedResolved) => {
+            // The learning is saved, but the conversation did not close (review 2026-12-21): it used to move on as if
+            // resolved. Capturing again would duplicate the record, so only the status is tried again.
+            // changeStatus retries only the status (no second record), reports its own failure and, on success, moves
+            // to the next conversation the same way.
+            if (!markedResolved) {
+              void generateCareDebrief(selected.id);
+              void changeStatus("resolved");
+              return;
+            }
             // Capture the resolved conversation id BEFORE auto-advance
             // changes the selection, then fire the debrief overlay
             // (§3.6). Non-blocking — runs alongside the auto-advance.
@@ -2445,6 +2466,26 @@ function HandoffCaptureLine({ conversation }: { conversation: Conversation }) {
   );
 }
 
+/** Snoozed right now (the time it was snoozed to is still ahead). Mine and Unassigned leave these out, as the
+ *  Snoozed view's help text says; a customer reply wakes it in the database (0568). */
+function isSnoozedNow(c: { snoozedUntil: string | null }): boolean {
+  return !!c.snoozedUntil && new Date(c.snoozedUntil).getTime() > Date.now();
+}
+
+/** The snooze choices, worked out at the moment of choosing. "Tomorrow" is 9am in the agent's own time zone. */
+function snoozeUntil(choice: string): string | null {
+  const now = new Date();
+  if (choice === "1h") return new Date(now.getTime() + 3_600_000).toISOString();
+  if (choice === "4h") return new Date(now.getTime() + 4 * 3_600_000).toISOString();
+  if (choice === "tomorrow") {
+    const t = new Date(now);
+    t.setDate(t.getDate() + 1);
+    t.setHours(9, 0, 0, 0);
+    return t.toISOString();
+  }
+  return null;
+}
+
 function DetailHeader({
   conversation,
   acting,
@@ -2458,6 +2499,7 @@ function DetailHeader({
   onResolve,
   onClose,
   onPriorityChange,
+  onSnooze,
   onDissect,
   onCoach,
 }: {
@@ -2478,6 +2520,8 @@ function DetailHeader({
   onResolve: () => void;
   onClose: () => void;
   onPriorityChange: (priority: string) => void;
+  /** An ISO time to snooze to, or null to wake it now. */
+  onSnooze: (until: string | null) => void;
   onDissect: () => void;
   onCoach: () => void;
 }) {
@@ -2517,6 +2561,12 @@ function DetailHeader({
               >
                 <Mail className="w-3 h-3" aria-hidden />
                 Email
+              </span>
+            )}
+            {isSnoozedNow(conversation) && (
+              <span className="inline-flex items-center gap-1 text-[10px] text-secondary whitespace-nowrap">
+                <Clock className="w-3 h-3" aria-hidden />
+                Snoozed until {new Date(conversation.snoozedUntil as string).toLocaleString([], { weekday: "short", hour: "numeric", minute: "2-digit" })}
               </span>
             )}
             {conversation.aiResponding && (
@@ -2761,6 +2811,38 @@ function DetailHeader({
               </button>
             </LearningHint>
           )}
+          {conversation.status !== "resolved" &&
+            conversation.status !== "closed" &&
+            (isSnoozedNow(conversation) ? (
+              <button
+                type="button"
+                onClick={() => onSnooze(null)}
+                disabled={acting}
+                className="inline-flex items-center gap-1.5 text-xs text-secondary border border-default hover:text-primary disabled:opacity-50 px-3 py-1.5 rounded-md"
+              >
+                <Clock className="w-3.5 h-3.5" aria-hidden />
+                Wake now
+              </button>
+            ) : (
+              <label className="inline-flex items-center gap-1.5 text-xs text-secondary border border-default rounded-md px-2 py-1">
+                <Clock className="w-3.5 h-3.5" aria-hidden />
+                <span className="sr-only">Snooze this conversation</span>
+                <select
+                  value=""
+                  disabled={acting}
+                  onChange={(e) => {
+                    const until = snoozeUntil(e.target.value);
+                    if (until) onSnooze(until);
+                  }}
+                  className="bg-transparent text-xs text-secondary focus:outline-none disabled:opacity-50"
+                >
+                  <option value="">Snooze…</option>
+                  <option value="1h">For 1 hour</option>
+                  <option value="4h">For 4 hours</option>
+                  <option value="tomorrow">Until tomorrow 9am</option>
+                </select>
+              </label>
+            ))}
           {conversation.status !== "resolved" &&
             conversation.status !== "closed" && (
               <LearningHint

@@ -17,12 +17,14 @@ import { fetchAgentConversation, captureResolution } from "@/lib/data/care";
 
 const updates: Array<Record<string, unknown>> = [];
 let updateError: { message: string } | null = null;
+let refuseStatus = false;
 const sb = {
   from: () => ({
     update: (patch: Record<string, unknown>) => ({
-      eq: async () => {
+      eq: () => {
         updates.push(patch);
-        return { error: updateError };
+        const result = { error: updateError, data: updateError || refuseStatus ? [] : [{ id: "c1" }] };
+        return { select: async () => result, then: (r: (v: unknown) => void) => r(result) };
       },
     }),
   }),
@@ -37,6 +39,7 @@ beforeEach(() => {
   vi.clearAllMocks();
   updates.length = 0;
   updateError = null;
+  refuseStatus = false;
   vi.mocked(requireCareAgent).mockResolvedValue({ ok: true, agentId: "a1", companyId: "co-A", sb } as never);
   vi.mocked(fetchAgentConversation).mockResolvedValue({ conversation: { companyId: "co-A" } } as never);
   vi.mocked(captureResolution).mockResolvedValue({ id: "r1" } as never);
@@ -72,7 +75,7 @@ describe("POST resolution capture", () => {
   it("captures with the caller's company and agent, then stamps category and status", async () => {
     const res = await POST(req({ ...good, category: "billing", alsoMarkResolved: true }), ctx);
     expect(res.status).toBe(200);
-    expect(await res.json()).toEqual({ resolution: { id: "r1" } });
+    expect(await res.json()).toEqual({ resolution: { id: "r1" }, markedResolved: true });
     expect(captureResolution).toHaveBeenCalledWith(expect.objectContaining({ conversationId: "c1", companyId: "co-A", capturedBy: "a1", category: "billing", precedentResolutionId: null }));
     expect(updates).toEqual([{ resolution_outcome_category: "billing" }, { status: "resolved" }]);
   });
@@ -94,5 +97,12 @@ describe("POST resolution capture", () => {
     expect(res.status).toBe(200);
     expect(spy).toHaveBeenCalled();
     spy.mockRestore();
+  });
+
+  it("says when the conversation did not close, instead of answering as if it had (review 2026-12-21)", async () => {
+    refuseStatus = true;
+    const res = await POST(req({ ...good, alsoMarkResolved: true }), ctx);
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ resolution: { id: "r1" }, markedResolved: false });
   });
 });

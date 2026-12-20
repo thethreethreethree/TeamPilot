@@ -45,7 +45,7 @@ describe("claimConversation — handoff notice guard", () => {
   it("posts the notice when the AI was still responding (a genuine AI→human handoff)", async () => {
     vi.mocked(createClient).mockResolvedValue(serverClient(true, []) as never);
 
-    await claimConversation({ conversationId: "cv1", agentId: "a1" });
+    await claimConversation({ conversationId: "cv1", agentId: "a1", expectedAssignee: null });
 
     // postSystemMessage → an insert on support_messages carrying the handoff notice.
     const insert = adminCalls.find(([m]) => m === "insert");
@@ -56,7 +56,7 @@ describe("claimConversation — handoff notice guard", () => {
   it("does NOT post the notice when the AI already handed off (no double-notice / no spam)", async () => {
     vi.mocked(createClient).mockResolvedValue(serverClient(false, []) as never);
 
-    await claimConversation({ conversationId: "cv1", agentId: "a1" });
+    await claimConversation({ conversationId: "cv1", agentId: "a1", expectedAssignee: null });
 
     expect(adminCalls.find(([m]) => m === "insert")).toBeUndefined();
   });
@@ -73,7 +73,7 @@ describe("claimConversation — handoff notice guard", () => {
       ) as never
     );
     const err = vi.spyOn(console, "error").mockImplementation(() => {});
-    await claimConversation({ conversationId: "cv1", agentId: "a1" });
+    await claimConversation({ conversationId: "cv1", agentId: "a1", expectedAssignee: null });
     err.mockRestore();
     const insert = adminCalls.find(([m]) => m === "insert");
     expect(insert?.[1][0]).toMatchObject({ author_type: "system", body: HANDOFF_NOTICE });

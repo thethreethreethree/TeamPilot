@@ -68,7 +68,7 @@ describe("POST /api/care/agent/conversations/bulk", () => {
     expect(res.status).toBe(200);
     const body = await res.json();
     expect(body.requestedCount).toBe(2);
-    expect(bulkAssignConversations).toHaveBeenCalledWith({ ids: [UUID], targetAgentId: UUID });
+    expect(bulkAssignConversations).toHaveBeenCalledWith({ ids: [UUID], targetAgentId: UUID, onlyUnassignedOrHeldBy: "a1" });
   });
 
   it("admin assign: no filtering — all requested ids are assigned", async () => {

@@ -33,7 +33,8 @@ export function ResolutionCaptureModal({
   conversationId: string;
   open: boolean;
   onClose: () => void;
-  onCaptured: () => void;
+  /** markedResolved is false when the learning was saved but the conversation didn't close (review 2026-12-21). */
+  onCaptured: (markedResolved: boolean) => void;
 }) {
   const [issueSummary, setIssueSummary] = useState("");
   const [whatWorked, setWhatWorked] = useState("");
@@ -75,7 +76,8 @@ export function ResolutionCaptureModal({
         setError(data.error ?? "Couldn't capture.");
         return;
       }
-      onCaptured();
+      const data = await res.json().catch(() => null);
+      onCaptured(data?.markedResolved !== false);
       onClose();
       setIssueSummary("");
       setWhatWorked("");

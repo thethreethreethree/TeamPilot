@@ -13,6 +13,8 @@ import {
   unsnoozeConversation,
   requestSupervisorGuidance,
   clearSupervisorGuidanceRequest,
+  ConversationTakenError,
+  CONVERSATION_TAKEN_MESSAGE,
   type SupportConversation,
 } from "@/lib/data/care";
 import { requireCareAgent } from "@/lib/api/careAgentAuth";
@@ -103,7 +105,7 @@ export async function PATCH(
 
   try {
     if (body.action === "claim") {
-      await claimConversation({ conversationId: id, agentId: auth.agentId });
+      await claimConversation({ conversationId: id, agentId: auth.agentId, expectedAssignee: current.conversation.assignedAgentId ?? null });
     } else if (body.action === "assign") {
       // Permission matrix:
       //   - admin (CEO / COO / admin): can assign any conversation
@@ -142,6 +144,8 @@ export async function PATCH(
       await assignConversationToAgent({
         conversationId: id,
         targetAgentId: body.targetAgentId,
+        // The check above used `current`; a regular agent's write lands only while that still holds (2026-12-21).
+        ...(auth.isAdmin ? {} : { expectedAssignee: currentAssignee }),
       });
     } else if (body.action === "status") {
       if (!body.status) {
@@ -172,6 +176,11 @@ export async function PATCH(
           { status: 400 }
         );
       }
+      // A snooze in the past hides nothing, and one months out hides owed work (review 2026-12-21): up to 30 days.
+      const untilMs = Date.parse(body.snoozedUntil);
+      if (!(untilMs > Date.now()) || untilMs > Date.now() + 30 * 86_400_000) {
+        return NextResponse.json({ error: "Pick a snooze time in the next 30 days." }, { status: 400 });
+      }
       await snoozeConversation({
         conversationId: id,
         until: body.snoozedUntil,
@@ -187,6 +196,7 @@ export async function PATCH(
       await clearSupervisorGuidanceRequest(id);
     }
   } catch (err) {
+    if (err instanceof ConversationTakenError) return NextResponse.json({ error: CONVERSATION_TAKEN_MESSAGE, taken: true, action: body.action }, { status: 409 });
     console.error("[care/conversation action] failed:", err);
     return NextResponse.json(
       {
@@ -210,7 +220,14 @@ export async function PATCH(
   // stick — DB still reads 'undefined'" and force a reload, because
   // undefined !== the expected priority. The enriched read-back carries
   // priority/tags/customer so the §1.6 verification compares like-for-like.
-  const fresh = await fetchEnrichedConversation(id);
+  // The change has already landed: a failed read-back must not turn it into a 500 the agent retries (review
+  // 2026-12-21). conversation:null tells the page to reload instead of comparing.
+  let fresh: Awaited<ReturnType<typeof fetchEnrichedConversation>> = null;
+  try {
+    fresh = await fetchEnrichedConversation(id);
+  } catch (readErr) {
+    console.error("[care/conversation action] read-back failed after a successful change:", readErr);
+  }
   return NextResponse.json({
     ok: true,
     conversation: fresh ?? null,

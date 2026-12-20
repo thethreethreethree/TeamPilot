@@ -821,9 +821,46 @@ export async function fetchAgentConversation(
  * Agent claims a conversation: assigns themselves, flips status,
  * stops the AI from auto-responding.
  */
+/**
+ * Another agent changed who holds the conversation between the read this action was decided on and its write
+ * (2026-12-21). Thrown instead of overwriting them, so two agents are never both told they own one customer.
+ */
+export const CONVERSATION_TAKEN_MESSAGE = "Someone else just took this conversation. Refresh to see who has it.";
+export class ConversationTakenError extends Error {
+  constructor() {
+    super(CONVERSATION_TAKEN_MESSAGE);
+    this.name = "ConversationTakenError";
+  }
+}
+
+/**
+ * The write only lands while the conversation is still held by `expected` (null = unassigned). Zero rows changed:
+ * if it is now held by someone else, that is a ConversationTakenError; otherwise the write was refused (RLS, a
+ * trigger) and the plain failure is thrown, never dressed up as a race.
+ */
+async function changeHolder(
+  sb: Awaited<ReturnType<typeof createServerClient>>,
+  conversationId: string,
+  expected: string | null,
+  patch: Record<string, unknown>,
+  context: string,
+): Promise<void> {
+  let q = sb.from("support_conversations").update(patch).eq("id", conversationId);
+  q = expected === null ? q.is("assigned_agent_id", null) : q.eq("assigned_agent_id", expected);
+  const { data, error } = await q.select("id");
+  if (error) throw new Error(`${context} failed: ${error.message}`);
+  if (data && data.length > 0) return;
+  const { data: now, error: nowErr } = await sb.from("support_conversations").select("assigned_agent_id").eq("id", conversationId).maybeSingle();
+  if (!nowErr && now && ((now as { assigned_agent_id: string | null }).assigned_agent_id ?? null) !== expected) throw new ConversationTakenError();
+  throw new Error(`${context} changed zero rows${nowErr ? ` (and the re-read failed: ${nowErr.message})` : ""}.`);
+}
+
 export async function claimConversation(args: {
   conversationId: string;
   agentId: string;
+  /** Who held it when the claim was decided (null = unassigned). Two agents taking over at once: one wins, the other
+   *  gets ConversationTakenError instead of both being told "Claimed" (review 2026-12-21). */
+  expectedAssignee: string | null;
 }): Promise<void> {
   const sb = await createServerClient();
   // Read the prior AI state so we only post the customer notice when this claim is the
@@ -839,18 +876,9 @@ export async function claimConversation(args: {
   if (priorErr) console.error(`[care] claim: AI state unreadable conversation=${args.conversationId}: ${priorErr.message}; posting the notice`);
   const wasAiResponding = prior?.ai_responding === true || !!priorErr;
 
-  await strictMutate(
-    sb
-      .from("support_conversations")
-      .update({
-        assigned_agent_id: args.agentId,
-        ai_responding: false,
-        status: "in_conversation",
-      })
-      .eq("id", args.conversationId)
-      .select("id"),
-    { context: "claimConversation" }
-  );
+  // Only while it is still held by whoever held it when the claim was decided: the loser of a race is told so, and
+  // the customer gets one hand-off notice, not one per agent.
+  await changeHolder(sb, args.conversationId, args.expectedAssignee, { assigned_agent_id: args.agentId, ai_responding: false, status: "in_conversation" }, "claimConversation");
 
   if (wasAiResponding) {
     // Tell the customer a human is taking over. Fire-and-forget: a failed notice must
@@ -909,14 +937,15 @@ export async function bulkSetConversationStatus(args: {
 export async function bulkAssignConversations(args: {
   ids: string[];
   targetAgentId: string | null;
+  /** A regular agent's bulk assign (review 2026-12-21): the write itself repeats "unassigned or mine", so a
+   *  conversation a colleague claimed after the permission read is left alone and not counted as assigned. */
+  onlyUnassignedOrHeldBy?: string;
 }): Promise<number> {
   if (args.ids.length === 0) return 0;
   const sb = await createServerClient();
-  const { data, error } = await sb
-    .from("support_conversations")
-    .update({ assigned_agent_id: args.targetAgentId })
-    .in("id", args.ids)
-    .select("id");
+  let q = sb.from("support_conversations").update({ assigned_agent_id: args.targetAgentId }).in("id", args.ids);
+  if (args.onlyUnassignedOrHeldBy) q = q.or(`assigned_agent_id.is.null,assigned_agent_id.eq.${args.onlyUnassignedOrHeldBy}`);
+  const { data, error } = await q.select("id");
   // §3.4 false-ok (audit 2026-07-09): mirror bulkSetConversationStatus — a swallowed
   // error returned 0 → route's { ok:true, affectedCount:0 } reported success on failure.
   if (error) throw new Error(`bulkAssignConversations failed — ${error.message}`);
@@ -941,8 +970,15 @@ export async function bulkAssignConversations(args: {
 export async function assignConversationToAgent(args: {
   conversationId: string;
   targetAgentId: string | null;
+  /** Set for a regular agent (review 2026-12-21): the permission was decided on who held it then, so the write lands
+   *  only while that is still true. Left out for an admin, who may reassign anyone's conversation. */
+  expectedAssignee?: string | null;
 }): Promise<void> {
   const sb = await createServerClient();
+  if (args.expectedAssignee !== undefined) {
+    await changeHolder(sb, args.conversationId, args.expectedAssignee, { assigned_agent_id: args.targetAgentId }, "assignConversationToAgent");
+    return;
+  }
   await strictMutate(
     sb
       .from("support_conversations")

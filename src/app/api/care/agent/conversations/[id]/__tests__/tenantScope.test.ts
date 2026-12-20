@@ -24,7 +24,7 @@ vi.mock("@/lib/data/care", async (importOriginal) => {
 
 import { PATCH } from "@/app/api/care/agent/conversations/[id]/route";
 import { requireCareAgent } from "@/lib/api/careAgentAuth";
-import { fetchAgentConversation, fetchEnrichedConversation, claimConversation, assignConversationToAgent, careAgentsAmong } from "@/lib/data/care";
+import { fetchAgentConversation, fetchEnrichedConversation, claimConversation, assignConversationToAgent, careAgentsAmong, ConversationTakenError } from "@/lib/data/care";
 
 const req = (body: unknown) => ({ json: async () => body }) as never;
 const ctx = (id: string) => ({ params: Promise.resolve({ id }) });
@@ -58,6 +58,37 @@ describe("PATCH agent conversation — tenant defense-in-depth", () => {
     const res = await PATCH(req({ action: "claim" }), ctx("conv-own"));
     expect(res.status).toBe(200);
     expect(claimConversation).toHaveBeenCalledOnce();
+    expect(claimConversation).toHaveBeenCalledWith({ conversationId: "conv-own", agentId: "agent-1", expectedAssignee: null });
+  });
+
+  it("409 with taken:true when another agent took it first (review 2026-12-21)", async () => {
+    vi.mocked(fetchAgentConversation).mockResolvedValue({ conversation: { companyId: "co-A", assignedAgentId: null } } as never);
+    vi.mocked(claimConversation).mockRejectedValue(new ConversationTakenError());
+    const res = await PATCH(req({ action: "claim" }), ctx("conv-own"));
+    expect(res.status).toBe(409);
+    const body = await res.json();
+    expect(body.taken).toBe(true);
+    expect(body.error).toMatch(/Someone else just took this conversation/);
+  });
+
+  it("a change that landed still answers 200 when the read-back fails (review 2026-12-21)", async () => {
+    vi.mocked(fetchAgentConversation).mockResolvedValue({ conversation: { companyId: "co-A", assignedAgentId: null } } as never);
+    vi.mocked(claimConversation).mockResolvedValue(undefined as never);
+    vi.mocked(fetchEnrichedConversation).mockRejectedValue(new Error("read failed"));
+    const res = await PATCH(req({ action: "claim" }), ctx("conv-own"));
+    expect(res.status).toBe(200);
+    expect((await res.json()).conversation).toBeNull();
+  });
+
+  it("an admin's assign stays unconditional", async () => {
+    vi.mocked(requireCareAgent).mockResolvedValue({ ok: true, agentId: "agent-1", companyId: "co-A", isAdmin: true } as never);
+    const T = "33333333-3333-4333-8333-333333333333";
+    vi.mocked(fetchAgentConversation).mockResolvedValue({ conversation: { companyId: "co-A", assignedAgentId: "agent-9" } } as never);
+    vi.mocked(fetchEnrichedConversation).mockResolvedValue({ id: "conv-own" } as never);
+    vi.mocked(careAgentsAmong).mockResolvedValue(new Set([T]));
+    const res = await PATCH(req({ action: "assign", targetAgentId: T }), ctx("conv-own"));
+    expect(res.status).toBe(200);
+    expect(assignConversationToAgent).toHaveBeenCalledWith({ conversationId: "conv-own", targetAgentId: T });
   });
 
   it("404 when the conversation doesn't exist (fetch returns null)", async () => {
@@ -78,6 +109,14 @@ describe("PATCH agent conversation — tenant defense-in-depth", () => {
     vi.mocked(careAgentsAmong).mockResolvedValue(new Set([T]));
     const ok = await PATCH(req({ action: "assign", targetAgentId: T }), ctx("conv-own"));
     expect(ok.status).toBe(200);
-    expect(assignConversationToAgent).toHaveBeenCalledWith({ conversationId: "conv-own", targetAgentId: T });
+    expect(assignConversationToAgent).toHaveBeenCalledWith({ conversationId: "conv-own", targetAgentId: T, expectedAssignee: null });
+  });
+
+  it("a snooze must be in the next 30 days (review 2026-12-21)", async () => {
+    vi.mocked(fetchAgentConversation).mockResolvedValue({ conversation: { companyId: "co-A", assignedAgentId: null } } as never);
+    const past = await PATCH(req({ action: "snooze", snoozedUntil: new Date(Date.now() - 60_000).toISOString() }), ctx("conv-own"));
+    expect(past.status).toBe(400);
+    const far = await PATCH(req({ action: "snooze", snoozedUntil: new Date(Date.now() + 40 * 86_400_000).toISOString() }), ctx("conv-own"));
+    expect(far.status).toBe(400);
   });
 });

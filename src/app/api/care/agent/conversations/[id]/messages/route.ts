@@ -6,6 +6,9 @@ import {
   captureCoPilotEdit,
   fetchAgentConversation,
   postAgentMessage,
+  claimConversation,
+  ConversationTakenError,
+  CONVERSATION_TAKEN_MESSAGE,
 } from "@/lib/data/care";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { gradeCareAgentReply } from "@/lib/care/grader";
@@ -93,6 +96,19 @@ export async function POST(
   // message row so the Coach grader can read it. coPilotInvoked
   // is independent: it's set whenever the agent invoked Co-Pilot,
   // even if reasoning came back empty.
+  // A reply while the AI is still answering takes the conversation first (review 2026-12-21), exactly as Claim does:
+  // the AI stops, the customer gets the one hand-off notice, then the agent's message. Before this the AI kept
+  // replying under the agent's words. An internal note is not a reply and leaves the AI alone.
+  if (!body.isInternalNote && detail.conversation.aiResponding) {
+    try {
+      await claimConversation({ conversationId: id, agentId: auth.agentId, expectedAssignee: detail.conversation.assignedAgentId ?? null });
+    } catch (err) {
+      if (err instanceof ConversationTakenError) return NextResponse.json({ error: CONVERSATION_TAKEN_MESSAGE, taken: true }, { status: 409 });
+      console.error("[care/agent messages] taking over from the AI failed:", err);
+      return NextResponse.json({ error: "Couldn't take this conversation over from the AI, so your message wasn't sent." }, { status: 500 });
+    }
+  }
+
   const coPilotInvoked = !body.isInternalNote && !!body.aiDraft;
   const msg = await postAgentMessage({
     conversationId: id,

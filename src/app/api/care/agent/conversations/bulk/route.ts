@@ -108,6 +108,7 @@ export async function POST(req: NextRequest) {
     const affectedCount = await bulkAssignConversations({
       ids,
       targetAgentId: body.targetAgentId,
+      ...(auth.isAdmin ? {} : { onlyUnassignedOrHeldBy: auth.agentId }),
     });
     return NextResponse.json({
       ok: true,
