@@ -71,7 +71,7 @@ vi.mock("@/lib/telephony/telnyx", async (orig) => {
     if (st.tokenFail && fn === "credentialToken") throw new Error("Telnyx /telephony_credentials/cred1 500");
     return fn === "createCredential" ? { id: "cred1", sipUsername: "gencredAbc" } : fn === "credentialToken" ? "JWT" : undefined;
   };
-  return { ...real, telnyxApi: () => ({ createCredential: rec("createCredential"), credentialToken: rec("credentialToken"), deleteCredential: rec("deleteCredential"), dialRep: rec("dialRep"), transfer: rec("transfer") }) };
+  return { ...real, telnyxApi: () => ({ createCredential: rec("createCredential"), credentialToken: rec("credentialToken"), deleteCredential: rec("deleteCredential"), deleteCallCredentials: rec("deleteCallCredentials"), dialRep: rec("dialRep"), transfer: rec("transfer") }) };
 });
 import { GET as status, POST as start } from "../route";
 import { POST as ring } from "../ring/route";
@@ -206,5 +206,15 @@ describe("ring", () => {
     st.claimCode = "XX000";
     expect((await ring(req({ ticket: t }))).status).toBe(500);
     expect(st.telnyx.filter((x) => x.fn === "dialRep")).toHaveLength(1);
+  });
+  it("when Telnyx refuses to ring, the call's one-call login is removed and the rep is told to press Call again", async () => {
+    const t = await ticket();
+    st.telnyx = [];
+    st.telnyxFail = true;
+    const r = await ring(req({ ticket: t }));
+    expect(r.status).toBe(502);
+    expect(((await r.json()) as { error: string }).error).toContain("Press Call again");
+    expect(st.telnyx.map((x) => x.fn)).toEqual(["dialRep", "deleteCallCredentials"]);
+    expect(st.telnyx[1]?.args).toEqual([CALL]);
   });
 });

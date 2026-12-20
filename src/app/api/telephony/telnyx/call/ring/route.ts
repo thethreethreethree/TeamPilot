@@ -51,8 +51,9 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: "Couldn't start ringing. Press Call again." }, { status: 500 });
   }
   if (claim === "taken") return NextResponse.json({ error: "This call already rang. Press Call again for a new one." }, { status: 409 });
+  const api = telnyxApi(cfg.config.apiKey);
   try {
-    await telnyxApi(cfg.config.apiKey).dialRep({
+    await api.dialRep({
       appId: cfg.config.callControlAppId,
       sipUsername: t.sipUsername,
       from: cfg.config.fromNumber,
@@ -60,7 +61,14 @@ export async function POST(req: NextRequest) {
     });
   } catch (e) {
     console.error(`[telnyx/call/ring] Telnyx refused to ring call ${t.sessionId}: ${e instanceof Error ? e.message : String(e)}`);
-    return NextResponse.json({ error: "Telnyx couldn't ring you. Try again." }, { status: 502 });
+    // This call will never ring (the ring is claimed), so its one-call browser login is removed now rather than left
+    // usable for two hours; only a saved recording removed it before.
+    try {
+      await api.deleteCallCredentials(t.sessionId);
+    } catch (d) {
+      console.error(`[telnyx/call/ring] removing the login for call ${t.sessionId} failed (it expires on its own): ${d instanceof Error ? d.message : String(d)}`);
+    }
+    return NextResponse.json({ error: "Telnyx couldn't ring you. Press Call again." }, { status: 502 });
   }
   return NextResponse.json({ ok: true });
 }
