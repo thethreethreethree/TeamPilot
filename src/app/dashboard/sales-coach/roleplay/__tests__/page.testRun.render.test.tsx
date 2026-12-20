@@ -34,6 +34,8 @@ describe("roleplay test run", () => {
     }));
     render(<RoleplayPage />);
     await screen.findAllByText("Price pushback");
+    // Asked by id (review 2026-12-20), so a scenario older than the newest 200 is still found.
+    expect((fetch as unknown as { mock: { calls: unknown[][] } }).mock.calls.map((c) => String(c[0]))).toContain(`/api/coach/remote/scenarios?id=${SC}`);
     expect(screen.queryByRole("button", { name: /Skeptical/ })).toBeNull(); // the scenario's persona is the one tested
     fireEvent.click(screen.getByRole("button", { name: /Start roleplay/ }));
     fireEvent.change(screen.getByLabelText("Your line to the prospect"), { target: { value: "Hi there" } });

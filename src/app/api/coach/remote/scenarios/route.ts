@@ -8,14 +8,16 @@ import { treeAllowsRepChecked } from "@/lib/api/treeAccess";
 import { getSession } from "@/lib/data/salesCoach";
 import { DIFFICULTIES, SCENARIO_CHANNELS } from "@/lib/coach/remote/training";
 import { readJsonObject } from "@/lib/api/readJsonObject";
+import { fetchAllPagedResult } from "@/lib/supabase/paginate";
 
 /**
  * /api/coach/remote/scenarios — stored practice scenarios (RSS Phase 7, Gong F17.3; migration 0282). Managers only.
- *   GET   → { available, scenarios } (active first)
+ *   GET   → { available, scenarios } (newest first, every one); ?id= → just that one
  *   POST  { title, persona, situation, focus, channel, difficulty, lengthMin, passScore?, sourceSessionId? }
  *   PATCH { id } → retire (never edit — attempts keep their meaning)
  * A scenario "from this call" must name a call the manager can open AND whose rep the tree lets them see.
  */
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const MISSING = new Set(["PGRST205", "42P01"]);
 const NOT_READY = "Training is not available on this account yet.";
 const str = (v: unknown, max: number) => (typeof v === "string" && v.trim() && v.trim().length <= max ? v.trim() : null);
@@ -25,14 +27,20 @@ export async function GET(req: NextRequest) {
   if (limited) return limited;
   const mgr = await requireSalesCoachManager(req);
   if (!mgr) return NextResponse.json({ error: "Managers only." }, { status: 403 });
-  const { data, error } = await createAdminClient()
-    .from("training_scenarios")
-    .select("id, title, persona, situation, focus, channel, difficulty, length_min, pass_score, source_session_id, retired_at, created_at")
-    .eq("company_id", mgr.companyId)
-    .order("created_at", { ascending: false })
-    .limit(200);
+  const COLS = "id, title, persona, situation, focus, channel, difficulty, length_min, pass_score, source_session_id, retired_at, created_at";
+  const admin = createAdminClient();
+  // ?id= is one scenario, for a test run (review 2026-12-20): the list used to stop at 200, so an older scenario read
+  // "isn't available to test". Without it, every scenario, paged, newest first.
+  const id = req.nextUrl.searchParams.get("id");
+  if (id !== null && !UUID.test(id)) return NextResponse.json({ error: "Which scenario?" }, { status: 400 });
+  const { data, error } = id
+    ? await admin.from("training_scenarios").select(COLS).eq("company_id", mgr.companyId).eq("id", id).limit(1)
+    : await fetchAllPagedResult<Record<string, unknown>>(
+        (from, to) => admin.from("training_scenarios").select(COLS).eq("company_id", mgr.companyId).order("created_at", { ascending: false }).order("id", { ascending: false }).range(from, to),
+        { label: "scenarios", maxRows: 20_000 },
+      );
   if (error) {
-    if (MISSING.has(String(error.code))) return NextResponse.json({ available: false, reason: NOT_READY });
+    if (MISSING.has(String((error as { code?: string }).code))) return NextResponse.json({ available: false, reason: NOT_READY });
     console.error(`[scenarios] read failed: ${error.message}`);
     return NextResponse.json({ error: "Couldn't load scenarios." }, { status: 500 });
   }

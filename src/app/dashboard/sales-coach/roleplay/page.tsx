@@ -260,8 +260,8 @@ export default function SalesCoachRoleplayPage() {
   useEffect(() => {
     const id = new URLSearchParams(window.location.search).get("scenario");
     if (!id) return;
-    fetch("/api/coach/remote/scenarios")
-      // A failed read is not "isn't available to test" (2026-11-23).
+    fetch(`/api/coach/remote/scenarios?id=${encodeURIComponent(id)}`)
+      // A failed read is not "isn't available to test" (2026-11-23). Asked by id, so an older scenario is found too.
       .then((r) => (r.ok ? r.json() : Promise.reject(new Error(String(r.status)))))
       .then(
         (j: {
