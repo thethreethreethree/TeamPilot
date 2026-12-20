@@ -4348,6 +4348,90 @@ async function run() {
     })
   );
 
+  // ── CLAIM — a delegate's ceiling is the delegator's; PO approval has a ceiling; only a CFO locks a period (0577) ──
+  results.push(
+    await claim(c, "Approval authority (0577): an accountant delegated a 50 ceiling can't approve a 5000 bill, an approver can't commit a PO above their limit, and a member with no finance role can't lock a period", async () => {
+    const id = (n) => `fa000000-0000-4000-8000-0000000c77${n}`;
+    const [C, CTRL, APPR, ACC, MAKER, MEMBER, P, VEN, BILL, A2000, A6000, PO, PC] = ["01","02","03","04","05","06","07","08","09","10","11","12","13"].map(id);
+    await c.query(`set local session_replication_role = replica`);
+    await c.query(`insert into companies (id, name) values ('${C}','Claim authority')`);
+    await c.query(`insert into auth.users (id) values ('${CTRL}'),('${APPR}'),('${ACC}'),('${MAKER}'),('${MEMBER}')`);
+    await c.query(`insert into profiles (id, company_id, role, status) values ('${CTRL}','${C}','Member','active'),('${APPR}','${C}','Member','active'),
+      ('${ACC}','${C}','Member','active'),('${MAKER}','${C}','Member','active'),('${MEMBER}','${C}','Member','active')`);
+    await c.query(`insert into fin_roles (company_id, user_id, role, approval_limit) values ('${C}','${CTRL}','controller',null),
+      ('${C}','${APPR}','approver',50),('${C}','${ACC}','accountant',null),('${C}','${MAKER}','accountant',null)`);
+    await c.query(`insert into fin_approval_delegations (company_id, delegator_id, delegate_id, starts_on, ends_on) values ('${C}','${APPR}','${ACC}',current_date - 1,current_date + 1)`);
+    await c.query(`insert into fin_settings (company_id, base_currency) values ('${C}','USD')`);
+    await c.query(`insert into fin_periods (id, company_id, name, start_date, end_date, status) values
+      ('${P}','${C}','this year',date_trunc('year',current_date)::date,(date_trunc('year',current_date) + interval '1 year - 1 day')::date,'open'),
+      ('${PC}','${C}','old year','2001-01-01','2001-12-31','closed')`);
+    await c.query(`insert into fin_accounts (id, company_id, code, name, type, normal_balance) values
+      ('${A2000}','${C}','2000','Accounts Payable','liability','credit'),('${A6000}','${C}','6000','Software','expense','debit')`);
+    await c.query(`insert into fin_vendors (id, company_id, name) values ('${VEN}','${C}','Vendor')`);
+    await c.query(`insert into fin_bills (id, company_id, vendor_id, bill_number, bill_date, currency, created_by) values ('${BILL}','${C}','${VEN}','B-1',current_date,'USD','${MAKER}')`);
+    await c.query(`insert into fin_bill_lines (company_id, bill_id, line_no, account_id, amount) values ('${C}','${BILL}',1,'${A6000}',5000)`);
+    await c.query(`insert into fin_purchase_orders (id, company_id, vendor_id, po_number, order_date, created_by) values ('${PO}','${C}','${VEN}','PO-1',current_date,'${MAKER}')`);
+    await c.query(`insert into fin_po_lines (company_id, po_id, line_no, account_id, amount) values ('${C}','${PO}',1,'${A6000}',5000)`);
+    await c.query(`set local session_replication_role = origin`);
+    await c.query(`set local role authenticated`);
+    const as = (u) => c.query(`select set_config('request.jwt.claim.sub', $1, true), set_config('request.jwt.claims', $2, true)`, [u, JSON.stringify({ sub: u, role: "authenticated", aal: "aal2" })]);
+    const run = async (sql) => {
+      await c.query("savepoint s");
+      try { const r = await c.query(sql); await c.query("release savepoint s"); return { e: null, r }; } catch (e) { await c.query("rollback to savepoint s"); return { e: String(e?.message ?? e) }; }
+    };
+    await as(ACC);
+    const del = await run(`select fin_approve_bill('${BILL}')`);
+    must(/Approval limit exceeded/.test(del.e ?? ""), `an accountant delegated a 50 ceiling approved a 5000 bill: ${del.e}`);
+    await as(APPR);
+    const po = await run(`select fin_approve_po('${PO}')`);
+    must(/Approval limit exceeded/.test(po.e ?? ""), `an approver with a 50 ceiling approved a 5000 PO: ${po.e}`);
+    await as(MEMBER);
+    const lk = await run(`select fin_lock_period('${PC}')`);
+    must(/CFO/.test(lk.e ?? ""), `a member with no finance role locked a period: ${lk.e}`);
+    await as(CTRL);
+    must((await run(`select fin_approve_po('${PO}')`)).e === null, "a controller couldn't approve the PO");
+    await c.query(`reset role`);
+    const st = (await c.query(`select (select status from fin_purchase_orders where id='${PO}') po, (select status from fin_periods where id='${PC}') p`)).rows[0];
+    must(st.po === "approved" && st.p === "closed", `unexpected end state ${JSON.stringify(st)}`);
+    })
+  );
+
+  // ── CLAIM — no overhead posted is zero overhead, and revenue in a month without direct cost still counts (0578) ──
+  results.push(
+    await claim(c, "Project profit (0578): a month with no overhead posted allocates zero, not unknown, and a retainer billed in a month without direct cost reaches the customer's revenue and net profit", async () => {
+    const id = (n) => `fa000000-0000-4000-8000-0000000c78${n}`;
+    const [C, U, P, CUS, PRJ, A1000, A4000, A5000, E1, E2] = ["01","02","03","04","05","06","07","08","09","10"].map(id);
+    await c.query(`set local session_replication_role = replica`);
+    await c.query(`insert into companies (id, name) values ('${C}','Claim overhead')`);
+    await c.query(`insert into auth.users (id) values ('${U}')`);
+    await c.query(`insert into profiles (id, company_id, role, status) values ('${U}','${C}','Member','active')`);
+    await c.query(`insert into fin_roles (company_id, user_id, role) values ('${C}','${U}','controller')`);
+    await c.query(`insert into fin_settings (company_id, base_currency) values ('${C}','USD')`);
+    await c.query(`insert into fin_periods (id, company_id, name, start_date, end_date, status) values ('${P}','${C}','2026','2026-01-01','2026-12-31','open')`);
+    await c.query(`insert into fin_accounts (id, company_id, code, name, type, normal_balance, cost_type) values
+      ('${A1000}','${C}','1000','Cash','asset','debit','none'),('${A4000}','${C}','4000','Retainers','revenue','credit','none'),
+      ('${A5000}','${C}','5000','Contractors','expense','debit','direct')`);
+    await c.query(`insert into fin_customers (id, company_id, name) values ('${CUS}','${C}','Client')`);
+    await c.query(`insert into fin_projects (id, company_id, code, name, customer_id) values ('${PRJ}','${C}','P1','Project','${CUS}')`);
+    // March: a 1000 retainer and no direct cost. April: 300 of contractor cost and no overhead posted at all.
+    await c.query(`insert into fin_journal_entries (id, company_id, entry_date, period_id, description, status, source, created_by, posted_at) values
+      ('${E1}','${C}','2026-03-10','${P}','Retainer','posted','manual','${U}',now()),('${E2}','${C}','2026-04-10','${P}','Contractor','posted','manual','${U}',now())`);
+    await c.query(`insert into fin_journal_lines (company_id, entry_id, line_no, account_id, debit, credit, currency, base_debit, base_credit, project_id) values
+      ('${C}','${E1}',1,'${A1000}',1000,0,'USD',1000,0,null),('${C}','${E1}',2,'${A4000}',0,1000,'USD',0,1000,'${PRJ}'),
+      ('${C}','${E2}',1,'${A5000}',300,0,'USD',300,0,'${PRJ}'),('${C}','${E2}',2,'${A1000}',0,300,'USD',0,300,null)`);
+    await c.query(`set local session_replication_role = origin`);
+    await c.query(`grant select on all tables in schema public to authenticated`);
+    await c.query(`set local role authenticated`);
+    await c.query(`select set_config('request.jwt.claim.sub', $1, true), set_config('request.jwt.claims', $2, true)`, [U, JSON.stringify({ sub: U, role: "authenticated", aal: "aal2" })]);
+    const oh = (await c.query(`select allocated_overhead from fin_overhead_allocation where project_id = '${PRJ}'`)).rows;
+    must(oh.length === 1 && oh[0].allocated_overhead !== null && Number(oh[0].allocated_overhead) === 0, `a month with no overhead posted allocated ${JSON.stringify(oh)}`);
+    const cu = (await c.query(`select revenue, net_profit from fin_net_profit_by_customer where customer_id = '${CUS}'`)).rows[0];
+    must(Number(cu?.revenue) === 1000, `the customer's revenue read ${cu?.revenue}, not 1000`);
+    must(cu?.net_profit !== null && Number(cu?.net_profit) === 700, `the customer's net profit read ${cu?.net_profit}, not 700`);
+    await c.query(`reset role`);
+    })
+  );
+
   await c.end();
 
   for (const r of results) {
