@@ -10,7 +10,7 @@ afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
 });
-function serve(opts: { needsOk?: boolean; assignments?: unknown[]; posts?: unknown[] }) {
+function serve(opts: { needsOk?: boolean; assignments?: unknown[]; posts?: unknown[]; partial?: boolean }) {
   vi.stubGlobal("fetch", vi.fn((url: string, init?: RequestInit) => {
     if (init?.method === "POST") {
       opts.posts?.push(JSON.parse(String(init.body)));
@@ -21,7 +21,7 @@ function serve(opts: { needsOk?: boolean; assignments?: unknown[]; posts?: unkno
     if (url === "/api/coach/remote/scenarios/elements") return json({ items: [{ id: "close.ask", label: "Asks for the order" }], tags: [{ scenarioId: "sA", elementId: "close.ask" }] });
     if (url.startsWith("/api/coach/remote/assignments")) return json({ assignments: opts.assignments ?? [] });
     if (url === "/api/coach/remote/assignable-reps") return json({ members: [{ id: "r1", full_name: "Dana" }, { id: "r2", full_name: "Lee" }] });
-    if (url === "/api/coach/remote/rep-needs") return opts.needsOk === false ? json({}, false) : json({ reps: [{ repId: "r1", needs: [{ elementId: "close.ask", rate: 0.75, misses: 3, graded: 4 }] }, { repId: "r2", needs: [{ elementId: "close.ask", rate: 0.4, misses: 1, graded: 5 }] }] });
+    if (url === "/api/coach/remote/rep-needs") return opts.needsOk === false ? json({}, false) : json({ reps: [{ repId: "r1", needs: [{ elementId: "close.ask", rate: 0.75, misses: 3, graded: 4 }] }, { repId: "r2", needs: [{ elementId: "close.ask", rate: 0.4, misses: 1, graded: 5 }] }], ...(opts.partial ? { truncated: true, readReps: 500, totalReps: 640 } : {}) });
     return json({}, false);
   }));
 }
@@ -50,6 +50,19 @@ describe("TrainingManager — suggested practice", () => {
     const box = await screen.findByRole("region", { name: "Suggested practice" });
     expect(box.textContent).toContain("No suggestions");
     expect(screen.queryByRole("button", { name: "Assign, due in a week" })).toBeNull();
+  });
+  it("says how many reps were read when the route stopped at its limit", async () => {
+    serve({ partial: true });
+    render(<TrainingManager />);
+    const box = await screen.findByRole("region", { name: "Suggested practice" });
+    await waitFor(() => expect(box.textContent).toContain("Read 500 of the 640 reps you can train"));
+  });
+  it("says nothing about a limit when every rep was read", async () => {
+    serve({});
+    render(<TrainingManager />);
+    const box = await screen.findByRole("region", { name: "Suggested practice" });
+    await waitFor(() => expect(box.textContent).toContain("Dana"));
+    expect(box.textContent).not.toContain("reps you can train");
   });
   it("a failed read is said, never shown as no suggestions", async () => {
     serve({ needsOk: false });

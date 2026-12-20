@@ -62,6 +62,8 @@ export function TrainingManager() {
   // C-ENAB-44: what each rep misses most (rep-needs), for suggested practice. null = not read yet.
   const [needs, setNeeds] = useState<Map<string, Need[]> | null>(null);
   const [needsFailed, setNeedsFailed] = useState(false);
+  // Past the route's rep limit the rest are not read; say how many were (review 2026-12-20).
+  const [needsPartial, setNeedsPartial] = useState<{ read: number; total: number } | null>(null);
 
   const load = useCallback(async () => {
     const ok = (r: Response) => (r.ok ? r.json() : Promise.reject(new Error(String(r.status))));
@@ -96,7 +98,10 @@ export function TrainingManager() {
       .catch(() => setMembersFailed(true));
     fetch("/api/coach/remote/rep-needs")
       .then((r) => (r.ok ? r.json() : Promise.reject(new Error(String(r.status)))))
-      .then((j: { reps?: Array<{ repId: string; needs: Need[] }> } | null) => setNeeds(new Map((j?.reps ?? []).map((r) => [r.repId, r.needs]))))
+      .then((j: { reps?: Array<{ repId: string; needs: Need[] }>; truncated?: boolean; readReps?: number; totalReps?: number } | null) => {
+        setNeeds(new Map((j?.reps ?? []).map((r) => [r.repId, r.needs])));
+        setNeedsPartial(j?.truncated ? { read: j.readReps ?? j.reps?.length ?? 0, total: j.totalReps ?? 0 } : null);
+      })
       .catch(() => setNeedsFailed(true));
     const from = new URLSearchParams(window.location.search).get("fromSession");
     if (from) setForm((f) => ({ ...f, sourceSessionId: from }));
@@ -351,6 +356,7 @@ export function TrainingManager() {
                 ))}
               </ul>
             )}
+            {needsPartial && <p role="status" className="text-[11px] text-amber-700 dark:text-amber-300">Read {needsPartial.read} of the {needsPartial.total} reps you can train; the others are not in these suggestions.</p>}
             <p className="text-[11px] text-muted">From each rep&apos;s last 10 scored phone and video calls and the rubric items each scenario is tagged to train. Nothing is assigned until you choose.</p>
           </section>
         );
