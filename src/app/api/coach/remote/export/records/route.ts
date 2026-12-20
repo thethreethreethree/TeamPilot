@@ -4,7 +4,9 @@ import { rateLimit } from "@/lib/api/rateLimit";
 import { resolveApiAuth } from "@/lib/api/resolveApiAuth";
 import { recordAudit } from "@/lib/audit/recordAudit";
 import { fetchAllPagedInResult } from "@/lib/supabase/paginate";
-import { RECORDS_PAGE, isRecordKind, parseRecordsAfter, type RecordRow } from "@/lib/coach/remote/companyRecords";
+import { RECORDS_PAGE, dealFieldCells, isRecordKind, parseRecordsAfter, type ExportField, type RecordRow } from "@/lib/coach/remote/companyRecords";
+import { replayFields, type AiField, type FieldEvent } from "@/lib/coach/remote/revenue/aiFields";
+import { hiddenFrom } from "@/lib/coach/remote/hidePhrases";
 
 /**
  * GET /api/coach/remote/export/records?kind=deals|accounts|contacts|deal_contacts&after=<marker> — one page of the
@@ -18,6 +20,9 @@ type Deal = { id: string; rep_id: string | null; name: string | null; organizati
 type Account = { id: string; name: string | null; created_at: string };
 type Contact = { id: string; name: string | null; title: string | null; email: string | null; phone: string | null; account_id: string | null; created_at: string };
 type Link = { prospect_id: string; contact_id: string; role: string | null; created_at: string };
+
+type FieldRow = { id: number; prospect_id: string; field_id: string; field_type: FieldEvent["fieldType"]; action: FieldEvent["action"]; value: FieldEvent["value"]; cites: FieldEvent["cites"]; actor_id: string; created_at: string };
+const MISSING = new Set(["PGRST205", "42P01", "42883"]);
 
 const fail = (error: string, status = 500) => NextResponse.json({ error }, { status });
 const num = (v: number | string | null): number | null => (v === null || v === "" || !Number.isFinite(Number(v)) ? null : Number(v));
@@ -38,6 +43,7 @@ export async function GET(req: NextRequest) {
   const companyId = ctx.companyId;
   let rows: RecordRow[] = [];
   let next: string | null = null;
+  let fields: ExportField[] = [];
 
   if (kind === "deal_contacts") {
     let q = admin.from("deal_contacts_current").select("prospect_id, contact_id, role, created_at").eq("company_id", companyId).neq("role", "removed");
@@ -72,6 +78,41 @@ export async function GET(req: NextRequest) {
       );
       if (reps.error) return fail("Couldn't read the reps' names.");
       const repName = new Map((reps.data ?? []).map((p) => [p.id, p.full_name]));
+
+      // The company's own AI fields (0470): the list now, each deal's current value replayed from its events
+      // (replayFields, §2.2 — the board's reading), an AI answer citing a call hidden from this admin dropped.
+      const cells = new Map<string, Record<string, string>>();
+      const { data: set, error: setErr } = await admin.from("deal_ai_fields_current").select("fields").eq("company_id", companyId).maybeSingle();
+      if (setErr && !MISSING.has(String(setErr.code))) return fail("Couldn't read the company's deal fields.");
+      const list = (set?.fields ?? []) as AiField[];
+      if (list.length && deals.length) {
+        const dealIds = deals.map((d) => d.id);
+        const vals = await fetchAllPagedInResult<FieldRow>(dealIds, (chunk, from, to) =>
+          admin
+            .from("deal_ai_field_values")
+            .select("id, prospect_id, field_id, field_type, action, value, cites, actor_id, created_at")
+            .eq("company_id", companyId)
+            .in("prospect_id", chunk)
+            .order("id", { ascending: true })
+            .range(from, to),
+        );
+        if (vals.error) return fail("Couldn't read the deals' field values.");
+        const byDeal = new Map<string, FieldEvent[]>();
+        for (const r of (vals.data ?? []).slice().sort((a, b) => a.id - b.id)) {
+          const k = String(r.prospect_id);
+          if (!byDeal.has(k)) byDeal.set(k, []);
+          byDeal.get(k)!.push({ fieldId: r.field_id, fieldType: r.field_type, action: r.action, value: r.value, cites: r.cites, actorId: r.actor_id, at: r.created_at });
+        }
+        const views = new Map([...byDeal].map(([id, evs]) => [id, replayFields(evs, list)]));
+        let hidden: Set<string>;
+        try {
+          hidden = await hiddenFrom(admin, [...views.values()].flatMap((vs) => vs.flatMap((v) => (v.ai?.cites ?? []).map((c) => c.sessionId))), ctx.userId);
+        } catch {
+          return fail("Couldn't check which calls are hidden, so nothing was exported.");
+        }
+        for (const [id, vs] of views) cells.set(id, dealFieldCells(vs, hidden));
+      }
+      fields = list.map((f) => ({ id: f.id, name: f.name }));
       rows = deals.map((d) => ({
         id: d.id,
         name: d.name,
@@ -87,6 +128,7 @@ export async function GET(req: NextRequest) {
         callCount: num(d.call_count) ?? 0,
         lastCallAt: d.last_call_at,
         createdAt: d.created_at,
+        fields: cells.get(d.id) ?? {},
       }));
     } else if (kind === "accounts") {
       rows = (page as unknown as Account[]).map((a) => ({ id: a.id, name: a.name, createdAt: a.created_at }));
@@ -103,5 +145,5 @@ export async function GET(req: NextRequest) {
     objectId: new Date().toISOString().slice(0, 10),
     meta: { kind, rows: rows.length, first: after === null },
   });
-  return NextResponse.json({ rows, next });
+  return NextResponse.json(kind === "deals" ? { rows, next, fields } : { rows, next });
 }

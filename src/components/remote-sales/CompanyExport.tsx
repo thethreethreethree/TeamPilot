@@ -4,7 +4,7 @@ import { useRef, useState } from "react";
 import { Loader2 } from "lucide-react";
 import { Collapsible } from "@/components/ui/Collapsible";
 import { LINK_HOURS, callFileBase, callsCsv, exportReadme, recordingsCsv, type ExportedCall } from "@/lib/coach/remote/companyExport";
-import { RECORD_KINDS, accountsCsv, contactsCsv, dealContactsCsv, dealsCsv, recordsReadmeLines, type RecordSet } from "@/lib/coach/remote/companyRecords";
+import { RECORD_KINDS, accountsCsv, contactsCsv, dealContactsCsv, dealsCsv, recordsReadmeLines, type ExportField, type RecordSet } from "@/lib/coach/remote/companyRecords";
 
 /**
  * Protection → "Export the company's calls" (C-SEC-26). A company admin downloads every phone and video call in one
@@ -15,7 +15,7 @@ import { RECORD_KINDS, accountsCsv, contactsCsv, dealContactsCsv, dealsCsv, reco
  * each deal (/api/coach/remote/export/records, companyRecords.ts) into four more CSVs.
  */
 type Page = { calls: ExportedCall[]; next: string | null; skippedHidden: number; error?: string };
-type RecordsPage = { rows: unknown[]; next: string | null; error?: string };
+type RecordsPage = { rows: unknown[]; next: string | null; fields?: ExportField[]; error?: string };
 const KIND_WORDS: Record<(typeof RECORD_KINDS)[number], string> = { deals: "deals", accounts: "accounts", contacts: "contacts", deal_contacts: "people on deals" };
 class Halt extends Error {}
 
@@ -68,6 +68,9 @@ export function CompanyExport() {
         cursor = j.next ?? null;
       } while (cursor);
       const records = { deals: [], accounts: [], contacts: [], deal_contacts: [] } as unknown as RecordSet;
+      // The company's deal fields as the last deals page saw them (a field renamed mid-export keeps its id, so the
+      // values still land in its column).
+      let dealFields: ExportField[] = [];
       for (const kind of RECORD_KINDS) {
         setReading(KIND_WORDS[kind]);
         setRead(0);
@@ -77,6 +80,7 @@ export function CompanyExport() {
           const url: string = `/api/coach/remote/export/records?kind=${kind}${after ? `&after=${encodeURIComponent(after)}` : ""}`;
           const j = await getPage<RecordsPage>(url, KIND_WORDS[kind]);
           into.push(...(j.rows ?? []));
+          if (kind === "deals" && j.fields) dealFields = j.fields;
           setRead(into.length);
           after = j.next ?? null;
         } while (after);
@@ -89,7 +93,7 @@ export function CompanyExport() {
       zip.file("README.txt", exportReadme({ company: null, at: day, calls, expiresAt, records: recordsReadmeLines(records) }));
       zip.file("calls.csv", callsCsv(calls));
       zip.file("recordings.csv", recordingsCsv(calls, expiresAt));
-      zip.file("deals.csv", dealsCsv(records.deals));
+      zip.file("deals.csv", dealsCsv(records.deals, dealFields));
       zip.file("accounts.csv", accountsCsv(records.accounts));
       zip.file("contacts.csv", contactsCsv(records.contacts));
       zip.file("deal_contacts.csv", dealContactsCsv(records.deal_contacts));

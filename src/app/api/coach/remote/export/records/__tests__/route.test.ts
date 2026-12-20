@@ -11,11 +11,15 @@ const st = vi.hoisted(() => ({
   auth: null as unknown,
   rows: [] as Array<Record<string, unknown>>,
   fail: "" as string,
+  fieldSet: null as unknown,
+  fieldRows: [] as Array<Record<string, unknown>>,
+  hidden: new Set<string>(),
   queries: [] as Rec[],
 }));
 vi.mock("@/lib/api/rateLimit", () => ({ rateLimit: () => null }));
 vi.mock("@/lib/api/resolveApiAuth", () => ({ resolveApiAuth: vi.fn(async () => st.auth) }));
 vi.mock("@/lib/audit/recordAudit", () => ({ recordAudit: vi.fn(async () => undefined) }));
+vi.mock("@/lib/coach/remote/hidePhrases", () => ({ hiddenFrom: vi.fn(async () => st.hidden) }));
 vi.mock("@/lib/coach/remote/companyRecords", async (orig) => ({ ...(await orig<object>()), RECORDS_PAGE: 2 }));
 vi.mock("@/lib/supabase/admin", () => ({
   createAdminClient: () => ({
@@ -23,11 +27,13 @@ vi.mock("@/lib/supabase/admin", () => ({
       const rec: Rec = { table, ops: [] };
       st.queries.push(rec);
       const q: Record<string, unknown> = {};
+      q.maybeSingle = async () => (st.fail === table ? { data: null, error: { message: "boom", code: "XX" } } : { data: st.fieldSet, error: null });
       for (const m of ["select", "in", "eq", "neq", "gt", "or", "order"]) q[m] = (...a: unknown[]) => (rec.ops.push([m, a]), q);
       q.limit = async (...a: unknown[]) => (rec.ops.push(["limit", a]), st.fail === table ? { data: null, error: { message: "boom" } } : { data: st.rows, error: null });
       q.range = async (from: number) => {
         if (from > 0) return { data: [], error: null };
         if (st.fail === table) return { data: null, error: { message: "boom" } };
+        if (table === "deal_ai_field_values") return { data: st.fieldRows, error: null };
         return table === "profiles" ? { data: [{ id: "r1", full_name: "Dana" }], error: null } : { data: [], error: null };
       };
       return q;
@@ -44,6 +50,9 @@ beforeEach(() => {
   st.auth = { userId: "admin1", companyId: "co1", isAdmin: true };
   st.rows = [];
   st.fail = "";
+  st.fieldSet = null;
+  st.fieldRows = [];
+  st.hidden = new Set();
   st.queries = [];
   vi.mocked(recordAudit).mockClear();
 });
@@ -104,5 +113,27 @@ describe("GET /api/coach/remote/export/records", () => {
     st.rows = [deal(D1)];
     expect((await get("?kind=deals")).status).toBe(500);
     expect(recordAudit).not.toHaveBeenCalled();
+  });
+
+  it("adds the company's own deal fields: replayed values, company-pinned, an AI answer from a hidden call left out", async () => {
+    st.rows = [deal(D1)];
+    st.fieldSet = { fields: [{ id: "budget", name: "Budget", question: "q", type: "number" }, { id: "pain", name: "Pain", question: "q", type: "text" }] };
+    const ev = (id: number, field_id: string, field_type: string, action: string, value: unknown, cites: unknown = null) => ({ id, prospect_id: D1, field_id, field_type, action, value, cites, actor_id: "u1", created_at: "2026-12-01T00:00:00Z" });
+    st.fieldRows = [ev(1, "budget", "number", "write", { number: 5000 }), ev(2, "pain", "text", "ai_suggest", { text: "slow installs" }, [{ sessionId: "hid", seq: 1 }])];
+    st.hidden = new Set(["hid"]);
+    const j = await (await get("?kind=deals")).json();
+    expect(ops("deal_ai_fields_current")).toContainEqual(["eq", ["company_id", "co1"]]);
+    expect(ops("deal_ai_field_values")).toContainEqual(["eq", ["company_id", "co1"]]);
+    expect(j.fields).toEqual([{ id: "budget", name: "Budget" }, { id: "pain", name: "Pain" }]);
+    expect(j.rows[0].fields).toEqual({ budget: "5000" });
+    st.hidden = new Set();
+    const k = await (await get("?kind=deals")).json();
+    expect(k.rows[0].fields).toEqual({ budget: "5000", pain: "slow installs" });
+  });
+
+  it("a failed field read stops the page", async () => {
+    st.rows = [deal(D1)];
+    st.fail = "deal_ai_fields_current";
+    expect((await get("?kind=deals")).status).toBe(500);
   });
 });

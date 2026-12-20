@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { accountsCsv, contactsCsv, dealContactsCsv, dealsCsv, parseRecordsAfter, recordsReadmeLines } from "../companyRecords";
+import { accountsCsv, contactsCsv, dealContactsCsv, dealFieldCells, dealsCsv, parseRecordsAfter, recordsReadmeLines } from "../companyRecords";
 
 const ID = "11111111-1111-4111-8111-111111111111";
 const ID2 = "22222222-2222-4222-8222-222222222222";
@@ -29,5 +29,23 @@ describe("companyRecords", () => {
     expect(lines[0]).toContain("2 deals");
     expect(lines[1]).toContain("1 account.");
     expect(lines[2]).toContain("0 contacts");
+  });
+
+  it("gives each company field a column, the person's value before the AI's, and drops an AI answer from a hidden call", () => {
+    const views = [
+      { fieldId: "budget", state: "written", value: { number: 25000 }, ai: { value: { number: 1 }, cites: [] }, validatedBy: null, at: null },
+      { fieldId: "champion", state: "suggested", value: null, ai: { value: { yes: true }, cites: [{ sessionId: "s1" }] }, validatedBy: null, at: null },
+      { fieldId: "pain", state: "suggested", value: null, ai: { value: { text: "slow installs" }, cites: [{ sessionId: "hid" }] }, validatedBy: null, at: null },
+      { fieldId: "empty", state: "empty", value: null, ai: null, validatedBy: null, at: null },
+    ] as never;
+    const cells = dealFieldCells(views, new Set(["hid"]));
+    expect(cells).toEqual({ budget: "25000", champion: "Yes" });
+    const csv = dealsCsv(
+      [{ id: ID, name: "A", organization: null, rep: null, accountId: null, status: "open", stage: null, amount: null, closeDate: null, nextCallDate: null, source: null, callCount: 0, lastCallAt: null, createdAt: "x", fields: cells }],
+      [{ id: "budget", name: "Budget" }, { id: "champion", name: "Budget" }, { id: "pain", name: "Pain" }],
+    );
+    const [head, row] = csv.split(/\r?\n/);
+    expect(head!.endsWith(",field: Budget,field: Budget (2),field: Pain")).toBe(true);
+    expect(row!.endsWith(",25000,Yes,")).toBe(true);
   });
 });

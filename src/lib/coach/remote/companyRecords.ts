@@ -1,4 +1,5 @@
 import { toCsv } from "@/lib/export/toCsv";
+import { withoutHiddenAnswers, type FieldValue, type FieldView } from "@/lib/coach/remote/revenue/aiFields";
 
 /**
  * The company's deals, accounts and contacts in the company export (C-SEC-26, beside the calls): the records a company
@@ -47,7 +48,11 @@ export type ExportedDeal = {
   callCount: number;
   lastCallAt: string | null;
   createdAt: string;
+  /** The company's own AI fields (0470), by field id: a person's value, else the AI's answer. Absent = no value. */
+  fields?: Record<string, string>;
 };
+/** A company field as a deals.csv column. */
+export type ExportField = { id: string; name: string };
 export type ExportedAccount = { id: string; name: string | null; createdAt: string };
 export type ExportedContact = { id: string; name: string | null; title: string | null; email: string | null; phone: string | null; accountId: string | null; createdAt: string };
 export type ExportedDealContact = { dealId: string; contactId: string; role: string | null; addedAt: string };
@@ -57,8 +62,44 @@ export type RecordSet = { deals: ExportedDeal[]; accounts: ExportedAccount[]; co
 
 const s = (v: string | number | null | undefined) => (v === null || v === undefined ? "" : String(v));
 
-/** deals.csv. Cells are formula-guarded by toCsv. Pure. */
-export function dealsCsv(rows: ExportedDeal[]): string {
+/** A field value as a spreadsheet cell: plain, never locale-formatted (valueWord formats numbers for the screen). */
+export function fieldCell(v: FieldValue): string {
+  if ("text" in v) return v.text;
+  if ("yes" in v) return v.yes ? "Yes" : "No";
+  if ("number" in v) return String(v.number);
+  if ("date" in v) return v.date;
+  return v.choice;
+}
+
+/**
+ * A deal's AI field cells for the export: the person's value if there is one, otherwise the AI's answer, with any AI
+ * answer citing a call hidden from the exporter dropped first (withoutHiddenAnswers — the board's rule). Pure.
+ */
+export function dealFieldCells(views: FieldView[], hidden: Set<string>): Record<string, string> {
+  const out: Record<string, string> = {};
+  for (const v of withoutHiddenAnswers(views, hidden)) {
+    const shown = v.value ?? v.ai?.value ?? null;
+    if (shown) out[v.fieldId] = fieldCell(shown);
+  }
+  return out;
+}
+
+/** The column name of a company field: its own name, kept apart from the fixed columns and from each other. */
+function fieldColumns(fields: ExportField[], taken: string[]): Array<{ id: string; col: string }> {
+  const used = new Set(taken);
+  return fields.map((f) => {
+    let col = `field: ${f.name}`;
+    for (let i = 2; used.has(col); i++) col = `field: ${f.name} (${i})`;
+    used.add(col);
+    return { id: f.id, col };
+  });
+}
+
+const DEAL_COLUMNS = ["deal_id", "name", "organization", "rep", "account_id", "status", "stage", "amount", "close_date", "next_call_date", "source", "calls", "last_call_at", "created_at"];
+
+/** deals.csv, with one column per company field after the fixed ones. Cells are formula-guarded by toCsv. Pure. */
+export function dealsCsv(rows: ExportedDeal[], fields: ExportField[] = []): string {
+  const extra = fieldColumns(fields, DEAL_COLUMNS);
   return toCsv(
     rows.map((d) => ({
       deal_id: d.id,
@@ -75,8 +116,9 @@ export function dealsCsv(rows: ExportedDeal[]): string {
       calls: String(d.callCount),
       last_call_at: s(d.lastCallAt),
       created_at: d.createdAt,
+      ...Object.fromEntries(extra.map((x) => [x.col, d.fields?.[x.id] ?? ""])),
     })),
-    ["deal_id", "name", "organization", "rep", "account_id", "status", "stage", "amount", "close_date", "next_call_date", "source", "calls", "last_call_at", "created_at"],
+    [...DEAL_COLUMNS, ...extra.map((x) => x.col)],
   );
 }
 
@@ -99,7 +141,7 @@ export function dealContactsCsv(rows: ExportedDealContact[]): string {
 export function recordsReadmeLines(r: RecordSet): string[] {
   const n = (k: number, one: string, many: string) => `${k} ${k === 1 ? one : many}`;
   return [
-    `deals.csv        ${n(r.deals.length, "deal", "deals")}: stage, status, amount, dates, rep and account id.`,
+    `deals.csv        ${n(r.deals.length, "deal", "deals")}: stage, status, amount, dates, rep and account id, then a column per company field (a person's value, otherwise the AI's answer; an AI answer from a call hidden from you is left out).`,
     `accounts.csv     ${n(r.accounts.length, "account", "accounts")}.`,
     `contacts.csv     ${n(r.contacts.length, "contact", "contacts")}: title, email, phone and account id.`,
     `deal_contacts.csv ${n(r.deal_contacts.length, "link", "links")} between a deal and a person on it, with their role.`,
