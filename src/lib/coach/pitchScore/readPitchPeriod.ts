@@ -3,7 +3,10 @@ import { createClient as createServerClient } from "@/lib/supabase/server";
 import { BONUSES_BY_ID, SECTIONS, VIOLATIONS_BY_ID, type ElementGrade, type SectionId } from "./rubric";
 import type { AggregablePitch } from "./aggregate";
 import { contextsOf, type CallModule } from "@/lib/coach/sessionContext";
-import { fetchAllPaged } from "@/lib/supabase/paginate";
+import { fetchAllPaged, fetchAllPagedResult } from "@/lib/supabase/paginate";
+
+/** The bound on a totals-only read: a whole competition window of the competitors' pitches. */
+const TOTALS_ONLY_MAX = 20_000;
 
 /** Pitch ids per child read: short enough for a URL, as hidePhrases.ts and dealSentiment.ts chunk. */
 const CHILD_CHUNK = 100;
@@ -94,13 +97,20 @@ export async function readPitchPeriod(
      * calls. Defaults to Sales Coach so no existing board can start counting the other module's calls.
      */
     module?: CallModule;
+    /**
+     * Every pitch in the window, paged (up to TOTALS_ONLY_MAX), with no grades, bonuses or violations read
+     * (review 2026-12-20). For a caller that only needs each pitch's total, outcome and qualifying flag — a
+     * competition's winner — where the 900-pitch bound settled a month-long contest on its last two days.
+     * `limit` is ignored; `capped` still says whether the bound was hit.
+     */
+    totalsOnly?: boolean;
   },
   client?: SupabaseClient
 ): Promise<PeriodRead | null> {
   const sb = client ?? (await createServerClient());
   // Bounded well under PostgREST's max_rows of 1,000, so the limit is a real bound and not a
   // number that silently becomes a smaller one.
-  const limit = Math.min(args.limit ?? 500, 900);
+  const limit = args.totalsOnly ? TOTALS_ONLY_MAX : Math.min(args.limit ?? 500, 900);
 
   // FILTERS BEFORE order/limit, and this is not style. supabase-js returns a
   // PostgrestTransformBuilder from `.order()`/`.limit()`, and that builder has no `.eq()` — so
@@ -108,20 +118,27 @@ export async function readPitchPeriod(
   // an un-generic SupabaseClient, which loosens these calls to `any`. Found by a test that
   // records which filters were actually applied rather than trusting that they were.
   // pitch_scores_by_channel (0301): the same rows, plus the channel of their session — the one module rule.
-  let q = sb
-    .from("pitch_scores_by_channel")
-    .select("id, rep_id, recorded_at, base, bonus, violations, total, qualifying, not_qualifying_reason, section_points, outcome, rubric_version")
-    .in("channel", [...contextsOf(args.module ?? "sales_coach")]);
+  // Built fresh per request: a supabase-js builder mutates in place, so a paged read must not reuse one.
+  const build = () => {
+    let q = sb
+      .from("pitch_scores_by_channel")
+      .select("id, rep_id, recorded_at, base, bonus, violations, total, qualifying, not_qualifying_reason, section_points, outcome, rubric_version")
+      .in("channel", [...contextsOf(args.module ?? "sales_coach")]);
 
-  if (args.companyId) q = q.eq("company_id", args.companyId);
-  if (args.repId) q = q.eq("rep_id", args.repId);
-  if (args.repIds) q = q.in("rep_id", args.repIds.length ? args.repIds : ["00000000-0000-0000-0000-000000000000"]);
-  if (args.from) q = q.gte("recorded_at", args.from);
-  if (args.to) q = q.lt("recorded_at", args.to);
+    if (args.companyId) q = q.eq("company_id", args.companyId);
+    if (args.repId) q = q.eq("rep_id", args.repId);
+    if (args.repIds) q = q.in("rep_id", args.repIds.length ? args.repIds : ["00000000-0000-0000-0000-000000000000"]);
+    if (args.from) q = q.gte("recorded_at", args.from);
+    if (args.to) q = q.lt("recorded_at", args.to);
+    return q;
+  };
 
-  const { data: pitchRows, error } = await q
-    .order("recorded_at", { ascending: args.oldestFirst === true })
-    .limit(limit);
+  const { data: pitchRows, error } = args.totalsOnly
+    ? await fetchAllPagedResult<Record<string, unknown>>(
+        (from, to) => build().order("recorded_at", { ascending: args.oldestFirst === true }).order("id").range(from, to),
+        { label: "pitch period totals", maxRows: TOTALS_ONLY_MAX },
+      )
+    : await build().order("recorded_at", { ascending: args.oldestFirst === true }).limit(limit);
 
   if (error) {
     // Classified, not swallowed. An empty period and a failed read render identically as "0
@@ -135,7 +152,7 @@ export async function readPitchPeriod(
   const rows = pitchRows ?? [];
   if (rows.length === 0) return { pitches: [], skippedPreVerdict: 0, capped: false };
 
-  const ids = rows.map((r) => r.id as string);
+  const ids = args.totalsOnly ? [] : rows.map((r) => r.id as string);
 
   /*
     CHUNKED AND PAGED (2026-12-10). One `.in()` of up to 900 ids is a ~33 KB URL — past what the codebase elsewhere

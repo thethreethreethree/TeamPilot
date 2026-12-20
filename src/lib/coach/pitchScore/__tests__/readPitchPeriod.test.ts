@@ -78,10 +78,14 @@ const mockDb = (opts: {
           applied.lt.push(v);
           return chain;
         };
+        chain.range = async (a: number, b: number) => ({
+          data: opts.pitchError ? null : (opts.pitches ?? [pitchRow()]).slice(a, b + 1),
+          error: opts.pitchError ?? null,
+        });
         chain.limit = (n: number) => {
           applied.limit = n;
           return Promise.resolve({
-            data: opts.pitchError ? null : (opts.pitches ?? [pitchRow()]),
+            data: opts.pitchError ? null : (opts.pitches ?? [pitchRow()]).slice(0, n),
             error: opts.pitchError ?? null,
           });
         };
@@ -356,5 +360,26 @@ describe("child reads past one chunk and one page", () => {
   it("a failed chunk fails the read rather than leaving rates partial", async () => {
     mockDb({ pitches: [pitchRow({ id: "p1" })], childError: { message: "boom" } });
     expect(await readPitchPeriod({})).toBeNull();
+  });
+});
+
+describe("totals only (a competition's winner, review 2026-12-20)", () => {
+  const many = Array.from({ length: 2500 }, (_, i) => pitchRow({ id: `p${i}`, rep_id: i % 2 ? "repA" : "repB", total: 10 }));
+  it("reads every pitch in the window, not the newest 900, and reads no grades", async () => {
+    mockDb({ pitches: many, elements: [{ pitch_id: "p0", element_id: "x", grade: "hit" }] });
+    const r = await readPitchPeriod({ module: "remote_sales", totalsOnly: true, limit: 900 });
+    expect(r!.pitches.length).toBe(2500);
+    expect(r!.capped).toBe(false);
+    expect(r!.pitches[0]!.elements).toEqual([]);
+    expect(applied.limit).toBeNull();
+  });
+  it("without it the read still stops at its bound and says so", async () => {
+    mockDb({ pitches: many });
+    const r = await readPitchPeriod({ module: "remote_sales", limit: 900 });
+    expect([r!.pitches.length, r!.capped]).toEqual([900, true]);
+  });
+  it("a failed read is null, never an empty contest", async () => {
+    mockDb({ pitchError: { message: "boom" } });
+    expect(await readPitchPeriod({ totalsOnly: true })).toBeNull();
   });
 });

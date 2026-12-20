@@ -78,7 +78,8 @@ export async function GET(req: NextRequest) {
       const to = new Date(Math.min(now, Date.parse(r.ends_at))).toISOString();
       const inIt = new Set([...r.side_a, ...r.side_b]);
       // Only the competitors' calls: a company-wide read hit its bound in a busy window and cut the results short.
-      const read = await readPitchPeriod({ companyId: ctx.companyId, repIds: [...inIt], from: r.starts_at, to, limit: 900, module: "remote_sales" }, admin);
+      // Every pitch in the window (review 2026-12-20): newest-first 900 settled a long contest on its last few days.
+      const read = await readPitchPeriod({ companyId: ctx.companyId, repIds: [...inIt], from: r.starts_at, to, totalsOnly: true, module: "remote_sales" }, admin);
       if (!read) return fail("pitches", `competition=${r.id}`);
       capped = read.capped;
       results = tallyCompetition(read.pitches.filter((p) => p.repId && inIt.has(p.repId)), {
