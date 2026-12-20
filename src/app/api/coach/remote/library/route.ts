@@ -686,5 +686,8 @@ export async function POST(req: NextRequest) {
     needsApproval = !(c?.share.shareable ?? false);
     pitchId = c?.pitchId ?? null;
   }
-  return NextResponse.json({ item: { id: item.id, folderId, snippetId }, needsApproval, pitchId, restored, alreadySaved: reusedId !== null });
+  // A call started as one the rubric does not cover (0565) has no pitch score, and peer consent is held on the score,
+  // so it cannot be approved as a team example: the panel says so instead of promising peers will hear it.
+  const notRubric = session.rubricScored === false;
+  return NextResponse.json({ item: { id: item.id, folderId, snippetId }, needsApproval, pitchId, notRubric, restored, alreadySaved: reusedId !== null });
 }

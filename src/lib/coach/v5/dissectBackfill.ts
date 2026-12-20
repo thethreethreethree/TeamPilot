@@ -237,6 +237,7 @@ export async function runDissectBackfill(args: {
           context: s.context as SalesContext,
           outcome: (s.outcome as SalesSession["outcome"]) ?? null,
           sessionKind: (s.session_kind as string | null) ?? "sales",
+          rubricScored: s.rubric_scored !== false,
         },
         segments,
       }).catch(() => ({ dissect: null }));

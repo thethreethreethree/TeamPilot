@@ -11,6 +11,7 @@ vi.mock("@/lib/coach/v5/corpusForPrompt", () => ({
 vi.mock("@/lib/coach/v5/salesReviewPrompt", () => ({
   buildSalesReviewSystemPrompt: (corpus?: string, _mode?: unknown, product?: string | null) => `SYS[${corpus ?? "-"}][${product ?? "-"}]`,
   buildSalesReviewUserMessage: () => "USER",
+  NO_RUBRIC_NOTE: "\n\nNO-RUBRIC-NOTE",
 }));
 vi.mock("@/lib/care/toolPrompts", () => ({ CONVERSATION_IS_DATA: "" }));
 

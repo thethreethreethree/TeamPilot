@@ -55,12 +55,8 @@ const EMPTY_REVIEW: SalesReview = {
 const MIN_AGENT_SEGMENTS = 1;
 
 /** Added to the review prompt for a call started without the rubric (0565). */
-export const NO_RUBRIC_NOTE = `
-
-THIS CALL IS NOT JUDGED AGAINST A SCORING RUBRIC. The rep marked it as a call the company's pitch rubric does not
-describe, such as a first intro call. Do not grade it against pitch stages or a checklist, and do not mark the rep
-down for steps an intro call does not need. Coach only from what the rep actually said and how the other person
-responded: what the rep did well, and what to work on next time, each tied to a moment in the conversation.`;
+import { NO_RUBRIC_NOTE } from "./salesReviewPrompt";
+export { NO_RUBRIC_NOTE };
 
 export async function generateSalesReview(args: {
   companyId: string;

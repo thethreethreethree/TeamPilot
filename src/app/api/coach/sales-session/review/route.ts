@@ -78,6 +78,8 @@ export async function POST(req: NextRequest) {
   let sessionTitle: string | undefined;
   let context: SalesContext | undefined;
   let subject: string;
+  // A call started as one the rubric does not cover (0565) is coached on what was said, not against pitch stages.
+  let rubric: boolean | undefined;
 
   if ("sessionId" in body) {
     // RLS scopes getSession/getSessionTranscript to the caller's company,
@@ -96,6 +98,7 @@ export async function POST(req: NextRequest) {
     sessionTitle = session.clientLabel ?? undefined;
     context = session.context;
     subject = `sales_session:${body.sessionId}`;
+    rubric = session.rubricScored;
   } else {
     // Inline transcript: synthesise minimal segments for the engine
     // (it reads speaker + text only). Used to verify the tone law on a
@@ -118,6 +121,7 @@ export async function POST(req: NextRequest) {
     sessionTitle,
     context,
     segments,
+    rubric,
   });
 
   // Append-only chain record (§3.1 + §3.6). Best-effort — the review

@@ -17,7 +17,7 @@ import {
 } from "@/lib/data/salesCoach";
 import { generateSalesReview, type SalesReview } from "./salesReview";
 import { generateSalesMoments, type SalesMoment, type ObjectionTally } from "./salesMoments";
-import { generateSalesScores, type ScoreCategory } from "./salesScore";
+import { computeQuestionRate, computeTalkRatio, generateSalesScores, type ScoreCategory } from "./salesScore";
 import { generateProcessBreakdown } from "./processBreakdown";
 import type { ProcessPhase } from "./summaryTypes";
 
@@ -177,9 +177,16 @@ export async function generateAfterPitchSummary(args: {
         context: args.context,
         outcome: args.outcome,
         segments,
+        rubric: args.rubric,
       }),
+      // No rubric: only the two numbers measured from what was said (talk/listen, questions). Neither is a points
+      // dimension (POINTS_DIMENSIONS), so nothing is banked, but the rep still sees them and the one-sided-capture
+      // recovery, which keys on the talk ratio's caveat, still works (supervisor 2026-12-20).
       noRubric
-        ? Promise.resolve({ categories: [] } as unknown as Awaited<ReturnType<typeof generateSalesScores>>)
+        ? Promise.resolve({
+            hasSignal: true,
+            categories: [computeTalkRatio(segments), computeQuestionRate(segments)].filter((c): c is NonNullable<typeof c> => c !== null),
+          } as Awaited<ReturnType<typeof generateSalesScores>>)
         : generateSalesScores({
             companyId: args.companyId,
             context: args.context,

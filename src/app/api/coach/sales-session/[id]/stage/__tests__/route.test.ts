@@ -86,4 +86,19 @@ describe("GET stage", () => {
     (getSession as unknown as ReturnType<typeof vi.fn>).mockResolvedValue(null);
     expect((await call()).status).toBe(404);
   });
+  it("a call started without the rubric (0565) ends as coached, not scored, and its chips leave out Scoring", async () => {
+    session({ rubricScored: false });
+    t.segCount = 12;
+    t.analysis = [{ session_id: "s1" }];
+    const j = await (await call()).json();
+    expect(j.state).toBe("not_scored");
+    expect(j.notRubric).toBe(true);
+    expect(j.failure).toBeNull();
+    expect(j.chips.map((c: { state: string }) => c.state)).not.toContain("scoring");
+    session({});
+    const k = await (await call()).json();
+    expect(k.state).toBe("scoring");
+    expect(k.notRubric).toBe(false);
+    expect(k.chips.map((c: { state: string }) => c.state)).toContain("scoring");
+  });
 });

@@ -388,6 +388,13 @@ describe("GET readback", () => {
     expect(readPitchScore).not.toHaveBeenCalled();
   });
 
+  it("a call started without the rubric (0565) says so, so no screen waits for a score", async () => {
+    asMock(getSession).mockResolvedValue({ ...SESSION, rubricScored: false });
+    const body = await (await GET(getReq(SID))).json();
+    expect(body).toEqual({ pitch: null, rubricOff: true });
+    expect(readPitchScore).not.toHaveBeenCalled();
+  });
+
   it("returns null rather than 404 for a session that exists but was never scored", async () => {
     // Distinct states. 404 means "you may not see this"; null means "nothing has scored it yet",
     // and the UI offers a Score button for the second and nothing for the first.

@@ -338,6 +338,8 @@ function Coaching({ sessionId, isOwner, onSeek }: { sessionId: string; isOwner: 
   // The score route's stored pitch (the same read the score panel uses); sectionPoints and the element rows feed Base by section.
   type Pitch = Pick<StoredPitch, "base" | "bonus" | "total" | "elements" | "sectionPoints" | "deliveryScaled">;
   const [score, setScore] = useState<Pitch | null | undefined | "failed">(undefined);
+  // A call started as one the rubric does not cover (0565): never scored, so no "appears once scored" promise.
+  const [rubricOff, setRubricOff] = useState(false);
   const [review, setReview] = useState<Review | null | undefined | "failed">(undefined);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
@@ -345,7 +347,11 @@ function Coaching({ sessionId, isOwner, onSeek }: { sessionId: string; isOwner: 
     let live = true;
     fetch(`/api/coach/sales-session/pitch-score?sessionId=${encodeURIComponent(sessionId)}`, { cache: "no-store" })
       .then((r) => (r.ok ? r.json() : Promise.reject(new Error(String(r.status)))))
-      .then((d: { pitch?: Pitch | null }) => live && setScore(d.pitch ?? null))
+      .then((d: { pitch?: Pitch | null; rubricOff?: boolean }) => {
+        if (!live) return;
+        setRubricOff(d.rubricOff === true);
+        setScore(d.pitch ?? null);
+      })
       .catch(() => live && setScore("failed"));
     fetch(`/api/coach/sales-session/review?sessionId=${encodeURIComponent(sessionId)}`, { cache: "no-store" })
       .then((r) => (r.ok ? r.json() : Promise.reject(new Error(String(r.status)))))
@@ -383,6 +389,10 @@ function Coaching({ sessionId, isOwner, onSeek }: { sessionId: string; isOwner: 
         <p className="text-xs text-muted">Loading…</p>
       ) : score === "failed" ? (
         <p className="text-xs text-muted">Couldn&apos;t load the score. Refresh to try again.</p>
+      ) : score === null && rubricOff ? (
+        <p role="status" className="text-xs text-secondary">
+          Not scored. This call was started as one the rubric doesn&apos;t cover, like a first intro, so it earns no points. The coaching below is based on what was said.
+        </p>
       ) : score === null ? (
         <p className="text-xs text-secondary">{isOwner ? "Your score appears once the call is scored." : "The score appears once the call is scored."}</p>
       ) : (

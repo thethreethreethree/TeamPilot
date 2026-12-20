@@ -21,9 +21,13 @@ export type StageFacts = {
   scored: boolean;
   /** Most recent recorded failure for the session, if any. */
   failure: SessionFailureCode | null;
+  /** False when the rep started the call as one the rubric does not cover (0565). It is never scored, so its
+   *  review being saved is its finished state. Absent reads as a scored call. */
+  rubricScored?: boolean;
 };
 
-export type Stage = { state: SessionState; failure: SessionFailureCode | null };
+/** `notRubric`: finished as a call coached on what was said, deliberately without a rubric score. */
+export type Stage = { state: SessionState; failure: SessionFailureCode | null; notRubric?: true };
 
 export function remoteStage(f: StageFacts): Stage {
   if (f.status === 'active') return { state: 'live', failure: null };
@@ -34,5 +38,6 @@ export function remoteStage(f: StageFacts): Stage {
   }
   if (f.segmentCount === 0) return { state: f.hasAudio ? 'transcribing' : 'uploading', failure: null };
   if (!f.hasAnalysis) return { state: 'analyzing', failure: null };
+  if (f.rubricScored === false) return { state: 'not_scored', failure: null, notRubric: true };
   return { state: 'scoring', failure: null };
 }

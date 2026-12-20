@@ -263,6 +263,8 @@ export async function GET(req: NextRequest) {
   if (!session) {
     return NextResponse.json({ error: "Session not found or not accessible." }, { status: 404 });
   }
+  // A call started as one the rubric does not cover (0565) is never scored: say so, so no screen waits for a score.
+  if (session.rubricScored === false) return NextResponse.json({ pitch: null, rubricOff: true });
 
   // Read through the CALLER's client, so the RLS that IS this gate applies to the caller.
   // A failed read is a 500, never `{ pitch: null }`: the panel reads null as "Not scored yet" and offers a paid

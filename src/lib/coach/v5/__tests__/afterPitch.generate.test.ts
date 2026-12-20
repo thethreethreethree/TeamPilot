@@ -19,7 +19,11 @@ vi.mock("@/lib/data/salesCoach", () => ({
 }));
 vi.mock("@/lib/coach/v5/salesReview", () => ({ generateSalesReview: vi.fn() }));
 vi.mock("@/lib/coach/v5/salesMoments", () => ({ generateSalesMoments: vi.fn() }));
-vi.mock("@/lib/coach/v5/salesScore", () => ({ generateSalesScores: vi.fn() }));
+vi.mock("@/lib/coach/v5/salesScore", () => ({
+  generateSalesScores: vi.fn(),
+  computeTalkRatio: vi.fn(() => ({ key: "talk_ratio", label: "Talk / Listen", score: 6, computed: true })),
+  computeQuestionRate: vi.fn(() => ({ key: "question_rate", label: "Questions", score: 7, computed: true })),
+}));
 
 import { getSessionTranscriptAdmin } from "@/lib/data/salesCoach";
 import { generateSalesReview } from "@/lib/coach/v5/salesReview";
@@ -58,16 +62,18 @@ function setEngines(opts: {
 beforeEach(() => vi.clearAllMocks());
 
 describe("generateAfterPitchSummary — a call started without the rubric (0565)", () => {
-  it("coaches from what was said: the review runs told so, and no rubric scores are produced", async () => {
+  it("coaches from what was said: the review and moments run told so, and only the measured numbers are kept", async () => {
     asMock(getSessionTranscriptAdmin).mockResolvedValue([seg("agent", 0), seg("customer", 1)]);
     setEngines({});
     const out = await generateAfterPitchSummary({ companyId: "co1", sessionId: "sess1", rubric: false } as Parameters<typeof generateAfterPitchSummary>[0]);
     expect(out.hasSignal).toBe(true);
     expect(out.narrative.strengths).toHaveLength(1);
-    expect(out.scores).toEqual([]);
+    // Talk/listen and questions are measured from what was said, never graded on the rubric, and neither counts for points.
+    expect(out.scores.map((c) => c.key)).toEqual(["talk_ratio", "question_rate"]);
     expect(out.processBreakdown).toEqual([]);
     expect(generateSalesScores).not.toHaveBeenCalled();
     expect(asMock(generateSalesReview).mock.calls[0]![0]).toMatchObject({ rubric: false });
+    expect(asMock(generateSalesMoments).mock.calls[0]![0]).toMatchObject({ rubric: false });
   });
 });
 

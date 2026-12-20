@@ -235,3 +235,11 @@ Write the growth review now, obeying the TONE LAW. Strengths first, with
 specific examples from the transcript above. Then growth opportunities,
 each with a concrete next step. JSON only.`;
 }
+
+/** Appended to the review, Dissect and moments prompts for a call started as one the rubric does not cover (0565). */
+export const NO_RUBRIC_NOTE = `
+
+THIS CALL IS NOT JUDGED AGAINST A SCORING RUBRIC. The rep marked it as a call the company's pitch rubric does not
+describe, such as a first intro call. Do not grade it against pitch stages or a checklist, and do not mark the rep
+down for steps an intro call does not need. Coach only from what the rep actually said and how the other person
+responded: what the rep did well, and what to work on next time, each tied to a moment in the conversation.`;

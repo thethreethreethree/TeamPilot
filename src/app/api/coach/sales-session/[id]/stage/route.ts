@@ -53,12 +53,17 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ id: 
     hasAnalysis: (analysis.data?.length ?? 0) > 0,
     scored: (score.data?.length ?? 0) > 0,
     failure,
+    rubricScored: session.rubricScored,
   });
+  // A no-rubric call never reaches a Scoring stage, so its chips leave that step out.
+  const noRubric = session.rubricScored === false;
+  const chips = noRubric ? STAGE_CHIPS.filter((c) => c.state !== "scoring") : STAGE_CHIPS;
 
   return NextResponse.json({
     remote: true,
     state: stage.state,
     failure: stage.failure ? { code: stage.failure, label: FAILURE_LABEL[stage.failure] } : null,
-    chips: STAGE_CHIPS,
+    notRubric: stage.notRubric === true,
+    chips,
   });
 }

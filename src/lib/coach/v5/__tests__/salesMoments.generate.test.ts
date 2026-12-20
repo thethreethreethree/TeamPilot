@@ -59,3 +59,14 @@ describe("generateSalesMoments — a failed engine is logged (2026-12-15)", () =
     expect(err).toHaveBeenCalledWith(expect.stringContaining("[sales_moments] engine failed: provider down"));
   });
 });
+
+describe("generateSalesMoments — a call started without the rubric (0565)", () => {
+  it("is told not to grade against pitch stages; a scored call is not", async () => {
+    const { NO_RUBRIC_NOTE } = await import("../salesReviewPrompt");
+    asMock(dissectCoachV5).mockResolvedValue({ suppressed: false, text: "{}" });
+    await generateSalesMoments({ companyId: "co1", segments: [seg("agent", 0)], rubric: false } as Parameters<typeof generateSalesMoments>[0]);
+    await gen([seg("agent", 0)]);
+    expect(asMock(dissectCoachV5).mock.calls[0]![0].systemPrompt).toContain(NO_RUBRIC_NOTE);
+    expect(asMock(dissectCoachV5).mock.calls[1]![0].systemPrompt).not.toContain(NO_RUBRIC_NOTE);
+  });
+});

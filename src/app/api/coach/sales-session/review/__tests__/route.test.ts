@@ -22,6 +22,7 @@ vi.mock("@/lib/coach/v5/salesReview", () => ({
 import { createClient } from "@/lib/supabase/server";
 import { getCurrentCompanyId } from "@/lib/supabase/auth-helpers";
 import { getSession } from "@/lib/data/salesCoach";
+import { generateSalesReview } from "@/lib/coach/v5/salesReview";
 import { POST, GET } from "../route";
 
 // A chainable events-query stub that terminates in maybeSingle → { data }.
@@ -54,6 +55,20 @@ describe("POST /review", () => {
   it("401 unauthenticated", async () => {
     setAuth(null);
     expect((await POST(req({ sessionId: "11111111-1111-4111-8111-111111111111" }))).status).toBe(401);
+  });
+
+  it("a call started without the rubric (0565) is reviewed told so; a scored call is not", async () => {
+    setAuth("rep1");
+    (getSession as unknown as ReturnType<typeof vi.fn>).mockResolvedValue({
+      clientLabel: "Acme", context: "phone", companyId: "co1", agentId: "rep1", rubricScored: false,
+    });
+    await POST(req({ sessionId: "11111111-1111-4111-8111-111111111111" }));
+    expect((generateSalesReview as unknown as ReturnType<typeof vi.fn>).mock.calls[0]![0]).toMatchObject({ rubric: false });
+    (getSession as unknown as ReturnType<typeof vi.fn>).mockResolvedValue({
+      clientLabel: "Acme", context: "phone", companyId: "co1", agentId: "rep1", rubricScored: true,
+    });
+    await POST(req({ sessionId: "11111111-1111-4111-8111-111111111111" }));
+    expect((generateSalesReview as unknown as ReturnType<typeof vi.fn>).mock.calls[1]![0]).toMatchObject({ rubric: true });
   });
 
   it("404 when the session isn't found/accessible (RLS-scoped read)", async () => {

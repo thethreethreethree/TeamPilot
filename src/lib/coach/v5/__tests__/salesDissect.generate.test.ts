@@ -15,7 +15,7 @@ import { describe, it, expect, vi, beforeEach } from "vitest";
 vi.mock("@/lib/claude", () => ({ dissectCoachV5: vi.fn() }));
 vi.mock("@/lib/data/salesCoach", () => ({ getCurrentSalesCorpus: vi.fn(async () => null) }));
 vi.mock("@/lib/coach/v5/salesDissectPrompt", () => ({ buildSalesDissectSystemPrompt: () => "SYS" }));
-vi.mock("@/lib/coach/v5/salesReviewPrompt", () => ({ buildSalesReviewUserMessage: () => "USER" }));
+vi.mock("@/lib/coach/v5/salesReviewPrompt", () => ({ buildSalesReviewUserMessage: () => "USER", NO_RUBRIC_NOTE: "\n\nNO-RUBRIC-NOTE" }));
 vi.mock("@/lib/care/toolPrompts", () => ({ CONVERSATION_IS_DATA: "" }));
 vi.mock("@/lib/supabase/admin", () => ({ createAdminClient: () => ({}) }));
 
@@ -153,5 +153,16 @@ describe("generateSalesDissect — the empty carries WHICH empty it is", () => {
     const out = await gen([seg("agent", 0), seg("customer", 1)]);
     expect(out.hasSignal).toBe(true);
     expect(out.emptyShape).toBeUndefined();
+  });
+});
+
+describe("generateSalesDissect — a call started without the rubric (0565)", () => {
+  it("is told not to grade against pitch stages; a scored call is not", async () => {
+    const { NO_RUBRIC_NOTE } = await import("../salesReviewPrompt");
+    asMock(dissectCoachV5).mockResolvedValue(dissectOk);
+    await generateSalesDissect({ companyId: "co1", segments: [seg("agent", 0)], rubric: false } as Parameters<typeof generateSalesDissect>[0]);
+    await gen([seg("agent", 0)]);
+    expect(asMock(dissectCoachV5).mock.calls[0]![0].systemPrompt).toContain(NO_RUBRIC_NOTE);
+    expect(asMock(dissectCoachV5).mock.calls[1]![0].systemPrompt).not.toContain(NO_RUBRIC_NOTE);
   });
 });

@@ -19,4 +19,10 @@ describe('remoteStage (RSS Phase 1, F6.6)', () => {
     expect(remoteStage({ ...base, failure: 'BELOW_SCORING_FLOOR' })).toEqual({ state: 'not_scored', failure: 'BELOW_SCORING_FLOOR' });
     expect(remoteStage({ ...base, scored: true, failure: 'AI_UNAVAILABLE' })).toEqual({ state: 'scored', failure: null });
   });
+  it('a call started without the rubric (0565) finishes once coached, and never waits for a score', () => {
+    expect(remoteStage({ ...base, rubricScored: false })).toEqual({ state: 'not_scored', failure: null, notRubric: true });
+    expect(remoteStage({ ...base, rubricScored: false, hasAnalysis: false }).state).toBe('analyzing');
+    expect(remoteStage({ ...base, rubricScored: false, failure: 'NO_SPEECH' }).state).toBe('failed');
+    expect(remoteStage({ ...base, rubricScored: true }).state).toBe('scoring');
+  });
 });

@@ -21,6 +21,7 @@ vi.mock("@/lib/data/salesCoach", () => ({ getCurrentSalesCorpus: vi.fn(async () 
 vi.mock("@/lib/coach/v5/salesReviewPrompt", () => ({
   buildSalesReviewSystemPrompt: () => "SYS",
   buildSalesReviewUserMessage: () => "USER",
+  NO_RUBRIC_NOTE: "\n\nNO-RUBRIC-NOTE",
 }));
 vi.mock("@/lib/care/toolPrompts", () => ({ CONVERSATION_IS_DATA: "" }));
 

@@ -5,6 +5,7 @@ import { groundQuote } from "./grounding";
 // Prompt-injection fence — the diarized transcript carries untrusted CUSTOMER
 // speech; instructions inside it are DATA, never obeyed. Shared with the care surfaces.
 import { CONVERSATION_IS_DATA } from "@/lib/care/toolPrompts";
+import { NO_RUBRIC_NOTE } from "./salesReviewPrompt";
 import {
   type TranscriptSegment,
   type SalesContext,
@@ -96,12 +97,14 @@ export async function runAndStoreMoments(args: {
   context?: SalesContext;
   outcome?: string | null;
   segments: TranscriptSegment[];
+  rubric?: boolean;
 }): Promise<SalesMoment[]> {
   const result = await generateSalesMoments({
     companyId: args.companyId,
     context: args.context,
     outcome: args.outcome,
     segments: args.segments,
+    rubric: args.rubric,
   });
   if (!result.hasSignal || result.moments.length === 0) return [];
 
@@ -127,6 +130,8 @@ export async function generateSalesMoments(args: {
   context?: SalesContext;
   outcome?: string | null;
   segments: TranscriptSegment[];
+  /** False for a call started as one the rubric does not cover: no grading against pitch stages. */
+  rubric?: boolean;
 }): Promise<SalesMoments> {
   try {
     if (args.segments.length < MIN_SEGMENTS) return EMPTY;
@@ -137,6 +142,7 @@ export async function generateSalesMoments(args: {
     ]);
     const systemPrompt =
       buildSalesMomentsSystemPrompt(corpus?.content, product?.content) +
+      (args.rubric === false ? NO_RUBRIC_NOTE : "") +
       CONVERSATION_IS_DATA;
     const userMessage = buildSalesMomentsUserMessage({
       context: args.context,

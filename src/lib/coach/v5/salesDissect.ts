@@ -2,6 +2,7 @@ import "server-only";
 import { isProviderUnavailable } from "@/lib/llm/errors";
 // Prompt-injection fence — the transcript carries untrusted CUSTOMER speech.
 import { CONVERSATION_IS_DATA } from "@/lib/care/toolPrompts";
+import { NO_RUBRIC_NOTE } from "./salesReviewPrompt";
 import { dissectCoachV5 } from "@/lib/claude";
 import { createAdminClient } from "@/lib/supabase/admin";
 import {
@@ -94,6 +95,8 @@ export async function generateSalesDissect(args: {
   sessionTitle?: string;
   context?: SalesContext;
   segments: TranscriptSegment[];
+  /** False for a call started as one the rubric does not cover: no grading against pitch stages. */
+  rubric?: boolean;
 }): Promise<SalesDissect> {
   try {
     const agentSegments = args.segments.filter((s) => s.speaker === "agent");
@@ -105,6 +108,7 @@ export async function generateSalesDissect(args: {
     ]);
     const systemPrompt =
       buildSalesDissectSystemPrompt(corpus?.content, product?.content) +
+      (args.rubric === false ? NO_RUBRIC_NOTE : "") +
       CONVERSATION_IS_DATA;
     const userMessage = buildSalesReviewUserMessage({
       sessionTitle: args.sessionTitle,
@@ -166,12 +170,14 @@ export async function runAndStoreDissect(args: {
   segments: TranscriptSegment[];
   sessionTitle?: string;
   context?: SalesContext;
+  rubric?: boolean;
 }): Promise<SalesDissect> {
   const dissect = await generateSalesDissect({
     companyId: args.companyId,
     sessionTitle: args.sessionTitle,
     context: args.context,
     segments: args.segments,
+    rubric: args.rubric,
   });
   if (dissect.hasSignal) {
     try {

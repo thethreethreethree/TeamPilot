@@ -45,7 +45,7 @@ export async function generateSessionArtifacts(args: {
   companyId: string;
   actorId: string;
   sessionId: string;
-  session: Pick<SalesSession, "clientLabel" | "context" | "outcome" | "sessionKind">;
+  session: Pick<SalesSession, "clientLabel" | "context" | "outcome" | "sessionKind"> & { rubricScored?: boolean };
   segments: TranscriptSegment[];
   /**
    * The caller runs the call-added agents itself, after its reply (review residual 2026-11-28): /finalize answers the
@@ -109,6 +109,7 @@ export async function generateSessionArtifacts(args: {
         segments,
         sessionTitle: session.clientLabel ?? undefined,
         context: session.context,
+        rubric: session.rubricScored,
       }).catch(engineFailed("dissect", sessionId, null)),
       null,
       note("dissect")
@@ -131,6 +132,7 @@ export async function generateSessionArtifacts(args: {
         context: session.context,
         outcome: session.outcome,
         segments,
+        rubric: session.rubricScored,
       }).catch(engineFailed("moments", sessionId, [])),
       [],
       note("moments")

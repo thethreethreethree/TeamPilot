@@ -18,6 +18,8 @@ type Wire =
       remote: true;
       state: string;
       failure: { code: string; label: string } | null;
+      /** A call started as one the rubric does not cover: finished once coached, never scored. */
+      notRubric?: boolean;
       chips: { state: string; label: string }[];
     };
 
@@ -63,6 +65,15 @@ export function StageChips({ sessionId, hideWhenReady = false, onChange }: { ses
   }, [sessionId, listening]);
 
   if (!wire || !wire.remote || wire.state === "live" || (hideWhenReady && wire.state === "scored")) return null;
+
+  if (wire.notRubric && wire.state === "not_scored") {
+    if (hideWhenReady) return null; // finished: Macro Mode explains the missing score in its own tab
+    return (
+      <p role="status" className="inline-flex items-center gap-1.5 rounded-full border border-default px-3 py-1 text-[11px] font-semibold text-secondary">
+        ✓ Coached, not scored: this call was started as one the rubric doesn&apos;t cover
+      </p>
+    );
+  }
 
   if (wire.failure) {
     return (
