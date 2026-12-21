@@ -7,6 +7,7 @@ import { allowedTaskTransitions, TASK_CANONICAL_STATUSES, TASK_PRIORITIES } from
 import { TaskCreateSchema, TitleSchema } from "@/lib/api/validate";
 import { validationMessage } from "@/lib/api/validationMessage";
 import { readJsonObject } from "@/lib/api/readJsonObject";
+import { fetchAllPaged } from "@/lib/supabase/paginate";
 
 /**
  * Production task API. Live-mode only — the chain depends on real events being
@@ -40,19 +41,26 @@ export async function GET() {
   const ctx = await getCompanyId();
   if ("error" in ctx) return NextResponse.json({ error: ctx.error }, { status: ctx.status });
 
-  const { data, error } = await ctx.supabase
-    .from("tasks")
-    .select(
-      "id, title, description, department, assignee, status, priority, ai_priority_score, impact_level, blocker_reason, due_date, created_at"
-    )
-    .is("deleted_at", null)
-    .order("created_at", { ascending: false });
-
-  if (error) {
-    console.error("[tasks GET] failed to list tasks:", error);
+  // Every task, page by page (review 2026-12-21): one read stopped at 1,000 rows with no sign anything was missing.
+  try {
+    const tasks = await fetchAllPaged(
+      (from, to) =>
+        ctx.supabase
+          .from("tasks")
+          .select(
+            "id, title, description, department, assignee, status, priority, ai_priority_score, impact_level, blocker_reason, due_date, created_at"
+          )
+          .is("deleted_at", null)
+          .order("created_at", { ascending: false })
+          .order("id", { ascending: false })
+          .range(from, to),
+      { label: "tasks (api list)" },
+    );
+    return NextResponse.json({ tasks });
+  } catch (e) {
+    console.error("[tasks GET] failed to list tasks:", e instanceof Error ? e.message : e);
     return NextResponse.json({ error: "Couldn't load tasks." }, { status: 500 });
   }
-  return NextResponse.json({ tasks: data ?? [] });
 }
 
 export async function POST(req: NextRequest) {

@@ -1545,6 +1545,12 @@ for (const [path] of FALSE_LIMIT_ALLOWLIST) {
 // scope rather than assuming this gate saw it.
 const DATA_SWALLOW_ALLOWLIST = new Map([
   [
+    "src/lib/data/tasks.ts::fetchTasks",
+    "2026-12-21: a failed paged read returns mode 'live-error', NOT an empty answer: the board branches on that mode\n" +
+      "and shows its own couldn't-load state (live-empty is a separate mode). Same contract as before paging, when\n" +
+      "the single read's error also returned live-error.",
+  ],
+  [
     "src/lib/data/care.ts::routeNewConversation",
     "2026-12-14: a failed load read returns routingMethod 'unrouted' — NOT an empty answer but the safe fallback: the\n" +
       "AI answers first and the inbox shows the conversation waiting. Reading the failure as 0-loaded (the old catch)\n" +

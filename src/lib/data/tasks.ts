@@ -2,6 +2,7 @@ import { allowedTaskTransitions } from "@/lib/tasks/statusLabels";
 import { createClient, supabaseEnabled } from "@/lib/supabase/client";
 import { mockTasks } from "@/lib/mock-data";
 import { profileNames } from "@/lib/team/profileNames";
+import { fetchAllPaged } from "@/lib/supabase/paginate";
 
 export type Task = {
   id: string;
@@ -116,18 +117,27 @@ export async function fetchTasks(): Promise<{ tasks: Task[]; mode: FetchTasksMod
   }
 
   const supabase = createClient();
-  const { data, error } = await supabase
-    .from("tasks")
-    .select(
-      "id, title, description, department, assignee, assignee_user_id, status, priority, ai_priority_score, impact_level, blocker_reason, due_date, gate_cleared, gate_mode, gate_what, gate_resources, gate_roles, gate_last_edited_at"
-    )
-    .is("deleted_at", null)
-    .order("ai_priority_score", { ascending: false });
-
-  if (error) {
+  // Every task, page by page (review 2026-12-21): one read stopped at 1,000 rows, and since the list is sorted by
+  // priority the lowest-priority tasks silently disappeared from the board, its counts and the briefing.
+  let data: Array<Record<string, any>>; // eslint-disable-line @typescript-eslint/no-explicit-any
+  try {
+    data = await fetchAllPaged<Record<string, any>>( // eslint-disable-line @typescript-eslint/no-explicit-any
+      (from, to) =>
+        supabase
+          .from("tasks")
+          .select(
+            "id, title, description, department, assignee, assignee_user_id, status, priority, ai_priority_score, impact_level, blocker_reason, due_date, gate_cleared, gate_mode, gate_what, gate_resources, gate_roles, gate_last_edited_at"
+          )
+          .is("deleted_at", null)
+          .order("ai_priority_score", { ascending: false })
+          .order("id", { ascending: true })
+          .range(from, to),
+      { label: "tasks (board)" },
+    );
+  } catch {
     return { tasks: [], mode: "live-error" };
   }
-  if (!data) {
+  if (data.length === 0) {
     return { tasks: [], mode: "live-empty" };
   }
 
