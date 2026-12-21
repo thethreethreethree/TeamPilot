@@ -70,3 +70,11 @@ describe("coached months inside the window (review 2026-12-14)", () => {
     expect(m.has("b")).toBe(false);
   });
 });
+
+describe("firstCompletions and a practice that never reached the skill (2026-12-21)", () => {
+  it("is not a completion", async () => {
+    const { firstCompletions } = await import("../coachingImpact");
+    expect(firstCompletions([{ repId: "r", scenarioId: "s", at: "2026-12-01", passed: null, applied: false }])).toEqual([]);
+    expect(firstCompletions([{ repId: "r", scenarioId: "s", at: "2026-12-01", passed: null, applied: true }])).toHaveLength(1);
+  });
+});

@@ -18,16 +18,23 @@ export function currentDue(original: string, changes: Array<{ due_at: string }>)
   return changes.at(-1)?.due_at ?? original;
 }
 
-/** passed = score ≥ pass mark; null when the scenario has no mark. Pure. */
-export function passedFor(score: number, passScore: number | null): boolean | null {
+/**
+ * passed = the rep used the skill and scored at least the pass mark; null when the scenario has no mark and the skill
+ * was used. A practice that never reached the skill (applied:false) is false either way (review 2026-12-21): with no
+ * mark it counted as done, and a mark of 0 passed it. Pure.
+ */
+export function passedFor(score: number, passScore: number | null, applied = true): boolean | null {
+  if (!applied) return false;
   return passScore === null ? null : score >= passScore;
 }
 
 export function assignmentStatus(args: { dueAt: string; attempts: Attempt[]; passScore: number | null; now?: Date }): { state: AssignmentState; best: number | null } {
   const best = args.attempts.length ? Math.max(...args.attempts.map((a) => a.score)) : null;
   if (args.attempts.length > 0) {
-    if (args.passScore === null) return { state: "attempted", best };
-    return { state: args.attempts.some((a) => a.passed) ? "passed" : "not_passed_yet", best };
+    // Only an attempt that reached the skill completes it (review 2026-12-21); otherwise the rep is asked to try again.
+    const used = args.attempts.filter((a) => a.applied !== false);
+    if (args.passScore === null) return { state: used.length ? "attempted" : "not_passed_yet", best };
+    return { state: used.some((a) => a.passed) ? "passed" : "not_passed_yet", best };
   }
   const now = (args.now ?? new Date()).getTime();
   return { state: Date.parse(args.dueAt) < now ? "overdue" : "due", best };

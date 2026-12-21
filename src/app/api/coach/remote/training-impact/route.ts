@@ -31,8 +31,8 @@ export async function GET(req: NextRequest) {
   if (deals === null) return fail("deals", "listProspects");
   const closed: Closed[] = deals.flatMap((d) => ((d.status === "won" || d.status === "lost") && d.closedAt && d.closedAt >= since ? [{ repId: d.repId, status: d.status, closedAt: d.closedAt }] : []));
 
-  const at = await fetchAllPagedResult<{ assignment_id: string; rep_id: string; passed: boolean | null; created_at: string }>(
-    (from, to) => db.from("training_attempts").select("assignment_id, rep_id, passed, created_at").eq("company_id", mgr.companyId).order("id").range(from, to),
+  const at = await fetchAllPagedResult<{ assignment_id: string; rep_id: string; passed: boolean | null; applied: boolean; created_at: string }>(
+    (from, to) => db.from("training_attempts").select("assignment_id, rep_id, passed, applied, created_at").eq("company_id", mgr.companyId).order("id").range(from, to),
     { label: "impact attempts", maxRows: 100_000 },
   );
   if (at.error) return fail("attempts", at.error.message);
@@ -53,7 +53,7 @@ export async function GET(req: NextRequest) {
   const titleOf = new Map(scenarios.map((s) => [String(s.id), s.title]));
   const completions = firstCompletions(attempts.flatMap((a) => {
     const scenarioId = scenarioOf.get(String(a.assignment_id));
-    return scenarioId ? [{ repId: String(a.rep_id), scenarioId, at: String(a.created_at), passed: a.passed }] : [];
+    return scenarioId ? [{ repId: String(a.rep_id), scenarioId, at: String(a.created_at), passed: a.passed, applied: a.applied }] : [];
   }));
   const programs = programImpact(closed, completions).map((p) => ({ ...p, title: titleOf.get(p.scenarioId) ?? null }));
   return NextResponse.json({ windowDays: WINDOW_DAYS, programs });

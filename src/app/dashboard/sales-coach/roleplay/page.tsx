@@ -908,7 +908,11 @@ export default function SalesCoachRoleplayPage() {
                     )}
                     {attempt && attempt.passed !== null && (
                       <p className="text-xs mt-2 font-semibold text-primary">
-                        {attempt.passed ? `Passed (mark ${attempt.passScore}/100).` : `Not passed yet — the mark is ${attempt.passScore}/100. Try again.`}
+                        {attempt.passed
+                          ? `Passed (mark ${attempt.passScore}/100).`
+                          : attempt.passScore === null
+                            ? "This practice didn't reach the skill yet, so it isn't counted as done. Try again."
+                            : `Not passed yet — the mark is ${attempt.passScore}/100. Try again.`}
                       </p>
                     )}
                     {scorecard.nextRep && (

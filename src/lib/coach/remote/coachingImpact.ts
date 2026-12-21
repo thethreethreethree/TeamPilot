@@ -89,10 +89,11 @@ export type Completion = { repId: string; scenarioId: string; at: string };
 export type ProgramImpact = { scenarioId: string; reps: number; before: Side; after: Side };
 
 /** The first completion per rep and scenario (attempts in any order). */
-export function firstCompletions(attempts: Array<{ repId: string; scenarioId: string; at: string; passed: boolean | null }>): Completion[] {
+export function firstCompletions(attempts: Array<{ repId: string; scenarioId: string; at: string; passed: boolean | null; applied?: boolean }>): Completion[] {
   const first = new Map<string, Completion>();
   for (const a of attempts) {
-    if (a.passed === false) continue;
+    // A practice that never reached the skill completed nothing (review 2026-12-21).
+    if (a.passed === false || a.applied === false) continue;
     const k = `${a.repId}|${a.scenarioId}`;
     const cur = first.get(k);
     if (!cur || a.at < cur.at) first.set(k, { repId: a.repId, scenarioId: a.scenarioId, at: a.at });

@@ -411,7 +411,7 @@ async function handleRoleplay(req: NextRequest) {
       );
     }
     if (assignment) {
-      const passed = passedFor(sc.score, assignment.scenario.pass_score);
+      const passed = passedFor(sc.score, assignment.scenario.pass_score, sc.applied);
       after(async () => {
         const admin = createAdminClient();
         const row = {

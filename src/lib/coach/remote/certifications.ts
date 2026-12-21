@@ -5,7 +5,7 @@
  * Attempts can't be edited or deleted (0282 rules), so a certification, once earned, stays on the record. A scenario
  * with no pass mark certifies nothing: there was no bar to clear. Pure.
  */
-export type CertAttempt = { score: number; passed: boolean | null; createdAt: string };
+export type CertAttempt = { score: number; passed: boolean | null; applied?: boolean; createdAt: string };
 export type CertAssignment = {
   id: string;
   repId?: string;
@@ -19,7 +19,7 @@ export function certificationsOf(list: CertAssignment[]): Certification[] {
   const out: Certification[] = [];
   for (const a of list) {
     if (!a.scenario || a.scenario.pass_score === null) continue;
-    const first = [...(a.attempts ?? [])].sort((x, y) => x.createdAt.localeCompare(y.createdAt)).find((t) => t.passed === true);
+    const first = [...(a.attempts ?? [])].sort((x, y) => x.createdAt.localeCompare(y.createdAt)).find((t) => t.passed === true && t.applied !== false); // a practice that never reached the skill certifies nothing (2026-12-21)
     if (!first) continue;
     out.push({ assignmentId: a.id, repId: a.repId ?? null, repName: a.repName ?? null, title: a.scenario.title, difficulty: a.scenario.difficulty ?? null, score: first.score, passScore: a.scenario.pass_score, certifiedAt: first.createdAt });
   }
