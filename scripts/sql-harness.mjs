@@ -4610,6 +4610,31 @@ async function run() {
     })
   );
 
+  // ── CLAIM — a task slips by its company's day, and a deleted task never slips (0585) ──
+  results.push(
+    await claim(c, "Task slip (0585): the sweep uses the company's day and skips deleted tasks", async () => {
+    const id = (n) => `fa000000-0000-4000-8000-0000000c85${n}`;
+    const [C, DUE_TODAY, DELETED, LATE] = ["01","02","03","04"].map(id);
+    // UTC-12: its date is behind the database's UTC date for half of every day, which is when the old sweep slipped
+    // a task due on the company's today. The deleted and late halves hold at any hour.
+    const tz = "Etc/GMT+12";
+    const local = (await c.query(`select (now() at time zone '${tz}')::date::text d`)).rows[0].d;
+    await c.query(`set local session_replication_role = replica`);
+    await c.query(`insert into companies (id, name, timezone) values ('${C}','Claim task slip','${tz}')`);
+    await c.query(`insert into tasks (id, company_id, title, status, priority, due_date, deleted_at) values
+      ('${DUE_TODAY}','${C}','Due today','To Do','Medium','${local}', null),
+      ('${DELETED}','${C}','Deleted','To Do','Medium',date '${local}' - 3, now()),
+      ('${LATE}','${C}','Late','To Do','Medium',date '${local}' - 3, null)`);
+    await c.query(`set local session_replication_role = origin`);
+    await c.query(`select run_task_overrun_sweep(5000)`);
+    const rows = (await c.query(`select subject, (payload->>'days_overdue')::int d from events where kind = 'task.overran_due_date' and company_id = '${C}'`)).rows;
+    const subj = rows.map((r) => r.subject);
+    must(!subj.includes(`task:${DUE_TODAY}`), `a task due on the company's today (${local}) slipped`);
+    must(!subj.includes(`task:${DELETED}`), "a deleted task slipped");
+    must(subj.includes(`task:${LATE}`) && rows.find((r) => r.subject === `task:${LATE}`).d === 3, `the late task: ${JSON.stringify(rows)}`);
+    })
+  );
+
   await c.end();
 
   for (const r of results) {
