@@ -21,13 +21,16 @@ export function TeamTrainingBriefPanel() {
   const [loading, setLoading] = useState(false);
   // The overnight brief failed to load (2026-11-23) — said, so "no brief" doesn't send a manager to pay for a rebuild.
   const [cachedUnread, setCachedUnread] = useState(false);
+  // A manager of part of the company: no overnight brief (it covers everyone); Build makes one from their reps.
+  const [scoped, setScoped] = useState(false);
 
   // Show the pre-generated brief the overnight cron cached, so the manager opens to a ready brief (no Build click).
   useEffect(() => {
     let alive = true;
     fetch("/api/coach/sales-session/team-training-brief")
       .then((r) => (r.ok ? r.json() : Promise.reject(new Error(String(r.status)))))
-      .then((d: { cached: CachedTeamBrief | null }) => {
+      .then((d: { cached: CachedTeamBrief | null; scoped?: boolean }) => {
+        if (alive && d?.scoped) setScoped(true);
         if (!alive || !d?.cached) return;
         setBrief(d.cached.result);
         setGeneratedAt(d.cached.generatedAt || null);
@@ -101,6 +104,7 @@ export function TeamTrainingBriefPanel() {
       <p className="text-[11px] text-muted mb-3">
         Build a team brief from {period === "day" ? "the last day" : "the last 7 days"} of coaching — the shared
         patterns to work on, a drill you can run, and one focus per rep.
+        {scoped && " It covers the reps on your team."}
       </p>
       {!brief && cachedUnread && (
         <p role="alert" className="text-[11px] text-amber-700 dark:text-amber-300 mb-3">

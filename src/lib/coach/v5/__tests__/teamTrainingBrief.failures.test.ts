@@ -44,6 +44,23 @@ beforeEach(() => {
   answers.events = { data: [], error: null };
 });
 
+describe("generateTeamTrainingBrief for part of the company (review 2026-12-21)", () => {
+  const payload = { growth_areas: [{ opportunity: "Ask for the close" }] };
+  const reviews = (actor: string) => Array.from({ length: 12 }, () => ({ payload, created_at: new Date().toISOString(), actor }));
+
+  it("leaves out reviews by reps outside the given tree", async () => {
+    answers.profiles = { data: [{ id: "rep-1", full_name: "Pat", status: "active" }, { id: "rep-2", full_name: "Sam", status: "active" }], error: null };
+    answers.events = { data: reviews("rep-2"), error: null };
+    expect(await generateTeamTrainingBrief("co1", 7, { repIds: ["rep-1"] })).toMatchObject({ ok: false, reason: "insufficient", dissectCount: 0 });
+  });
+
+  it("leaves out a removed rep", async () => {
+    answers.profiles = { data: [{ id: "rep-2", full_name: "Sam", status: "removed" }], error: null };
+    answers.events = { data: reviews("rep-2"), error: null };
+    expect(await generateTeamTrainingBrief("co1", 7)).toMatchObject({ ok: false, reason: "insufficient", dissectCount: 0 });
+  });
+});
+
 describe("generateTeamTrainingBrief on a failed read", () => {
   it("still says 'insufficient' for a genuinely quiet period", async () => {
     expect(await generateTeamTrainingBrief("co1", 7)).toMatchObject({ ok: false, reason: "insufficient" });
@@ -75,6 +92,7 @@ describe("generateTeamTrainingBrief reads by company and period", () => {
         const chain: Record<string, unknown> = {};
         for (const m of ["select", "eq", "in", "gte", "order", "limit", "range", "not"])
           chain[m] = (...args: unknown[]) => (calls.push({ table, m, args }), chain);
+        chain.maybeSingle = async () => ({ data: { timezone: "UTC" }, error: null }); // the company's timezone
         chain.then = (res: (v: unknown) => unknown) => res(answer);
         return chain;
       },

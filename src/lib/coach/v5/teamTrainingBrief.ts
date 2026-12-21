@@ -5,6 +5,7 @@ import { debriefCoachV5 } from "@/lib/claude";
 import { aggregateDissectContent } from "@/lib/coach/v5/coachAssessmentAggregate";
 import { nonSalesSubjects, subjectsNotIn } from "@/lib/coach/v5/nonSalesSubjects";
 import { NO_VIEWER, reviewedHiddenSubjects } from "@/lib/coach/remote/hidePhrases";
+import { dayInZone } from "@/lib/datetime/dayOf";
 import {
   buildTeamBriefSystemPrompt,
   buildTeamBriefUserMessage,
@@ -48,19 +49,28 @@ function rankByFrequency(names: string[], cap: number): string[] {
 export async function generateTeamTrainingBrief(
   companyId: string,
   periodDays: number = PERIOD_DAYS,
+  /**
+   * Only these reps (review 2026-12-21): a manager whose reporting tree is part of the company gets a brief from
+   * their own reps, not company-wide named focuses for reps they don't manage. Omitted → the whole company.
+   */
+  opts: { repIds?: readonly string[] } = {},
 ): Promise<TeamBriefResult> {
   const admin = createAdminClient();
   const periodLabel = labelForDays(periodDays);
+  const only = opts.repIds ? new Set(opts.repIds) : null;
 
-  // Paged to the end (audit 2026-12-15): one read stopped at the API's 1,000 rows.
-  const { data: profs, error: profsError } = await fetchAllPagedResult<{ id: string; full_name: string | null }>(
-    (from, to) => admin.from("profiles").select("id, full_name").eq("company_id", companyId).order("id", { ascending: true }).range(from, to),
+  // Paged to the end (audit 2026-12-15): one read stopped at the API's 1,000 rows. Removed members left out
+  // (2026-12-21): a removed rep's name could still be given a focus.
+  const { data: profs, error: profsError } = await fetchAllPagedResult<{ id: string; full_name: string | null; status: string | null }>(
+    (from, to) => admin.from("profiles").select("id, full_name, status").eq("company_id", companyId).order("id", { ascending: true }).range(from, to),
     { label: "team brief people" },
   );
   // A failed read is not "not enough coaching yet" (2026-11-23): that answer tells a manager to wait for data that is
   // already there. Thrown; the route says "couldn't build … try again", and the cron logs it.
   if (profsError) throw new Error(`team brief: profiles read failed: ${profsError.message}`);
-  const agents = (profs ?? []) as { id: string; full_name: string | null }[];
+  const agents = ((profs ?? []) as { id: string; full_name: string | null; status: string | null }[]).filter(
+    (a) => a.status !== "removed" && (!only || only.has(a.id)),
+  );
   const agentIds = agents.map((a) => a.id);
   if (agentIds.length === 0) {
     return { ok: false, reason: "insufficient", dissectCount: 0, periodLabel };
@@ -78,18 +88,23 @@ export async function generateTeamTrainingBrief(
   });
   // By company, not by a list of every person (audit 2026-12-15): that list in one `.in()` passed the ~390-id URL limit
   // for a large company and the brief could not be built. Events carry company_id; an event with no actor has no rep.
-  const { data: dissects, error: dissectsError } = await admin
+  let dissectQ = admin
     .from("events")
     .select("payload, created_at, actor")
     .eq("company_id", companyId)
     .eq("kind", "coach.dissect_generated")
     .not("actor", "is", null)
-    .not("subject", "in", subjectsNotIn([...nonSales, ...hiddenReviewed]))
+    .not("subject", "in", subjectsNotIn([...nonSales, ...hiddenReviewed]));
+  // A tree's reps by name in the read when the list fits the URL, so the window holds their reviews and not the rest
+  // of the company's; a larger tree is filtered after the read below.
+  if (only && agentIds.length <= 300) dissectQ = dissectQ.in("actor", agentIds);
+  const { data: dissects, error: dissectsError } = await dissectQ
     .gte("created_at", cutoff)
     .order("created_at", { ascending: false })
     .limit(DISSECT_WINDOW);
   if (dissectsError) throw new Error(`team brief: coaching events read failed: ${dissectsError.message}`);
-  const rows = (dissects ?? []) as { payload: unknown; created_at: unknown; actor: string }[];
+  const people = new Set(agentIds);
+  const rows = ((dissects ?? []) as { payload: unknown; created_at: unknown; actor: string }[]).filter((r) => people.has(r.actor));
   const dissectCount = rows.length;
   if (dissectCount < MIN_DISSECTS) {
     return { ok: false, reason: "insufficient", dissectCount, periodLabel: periodLabel };
@@ -107,15 +122,21 @@ export async function generateTeamTrainingBrief(
   // Team door activity (context) — best-effort sum over the company's reps; a read error just drops it to zeros.
   let door = { doorsKnocked: 0, presentations: 0, sold: 0 };
   try {
-    const kpiRows = await fetchAllPaged<{ doors_knocked: number; sold: number; no_answer: number }>(
+    // The company's days (review 2026-12-21): the cutoff was a UTC date, so a "day" brief built in the morning west of
+    // UTC also counted all of yesterday. Today and the days before it, by the company's calendar.
+    const { data: co } = await admin.from("companies").select("timezone").eq("id", companyId).maybeSingle();
+    const today = dayInZone(new Date().toISOString(), (co as { timezone?: string | null } | null)?.timezone ?? null);
+    const firstDay = new Date(Date.parse(`${today}T12:00:00Z`) - (periodDays - 1) * 86_400_000).toISOString().slice(0, 10);
+    const kpiRows = await fetchAllPaged<{ rep_id: string; doors_knocked: number; sold: number; no_answer: number }>(
       (from, to) =>
         // The brief's own period, by company (audit 2026-12-15): it summed every day ever recorded, over a list of every
         // person, beside coaching numbers for the period alone.
-        admin.from("rep_kpi_daily").select("doors_knocked, sold, no_answer").eq("company_id", companyId).gte("local_date", cutoff.slice(0, 10)).order("rep_id", { ascending: true }).order("local_date", { ascending: true }).range(from, to),
+        admin.from("rep_kpi_daily").select("rep_id, doors_knocked, sold, no_answer").eq("company_id", companyId).gte("local_date", firstDay).order("rep_id", { ascending: true }).order("local_date", { ascending: true }).range(from, to),
       { label: "team-brief-door-kpi" },
     );
     let knocked = 0, sold = 0, noAnswer = 0;
     for (const r of kpiRows) {
+      if (only && !only.has(r.rep_id)) continue;
       knocked += Number(r.doors_knocked ?? 0);
       sold += Number(r.sold ?? 0);
       noAnswer += Number(r.no_answer ?? 0);

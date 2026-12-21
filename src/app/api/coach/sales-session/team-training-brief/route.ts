@@ -9,6 +9,9 @@ import {
 } from "@/lib/coach/v5/teamTrainingBrief";
 import { readBody } from "@/lib/api/validate";
 import { rateLimit } from "@/lib/api/rateLimit";
+import { createAdminClient } from "@/lib/supabase/admin";
+import { fetchAllPagedResult } from "@/lib/supabase/paginate";
+import { treeFilterRepsChecked } from "@/lib/api/treeAccess";
 
 /**
  * Team training brief (founder 2026-08-26; day/week + pre-generation 2026-08-27). MANAGER-gated.
@@ -40,15 +43,36 @@ const resolve = async () => {
   return { ok: true as const, companyId: (profile?.company_id as string | null) ?? null, isManager };
 };
 
+/**
+ * The reps this manager may see (0273's reporting tree, the rule the rest of the Training tab applies). null = the
+ * check failed. `scoped` = the tree is part of the company, so the company-wide brief (the overnight cache) is not
+ * theirs to read: it names reps outside their tree (review 2026-12-21).
+ */
+async function treeScope(req: Request, companyId: string): Promise<{ scoped: boolean; repIds: string[] } | null> {
+  const { data, error } = await fetchAllPagedResult<{ id: string }>(
+    (from, to) => createAdminClient().from("profiles").select("id").eq("company_id", companyId).neq("status", "removed").order("id").range(from, to),
+    { label: "team brief tree people" },
+  );
+  if (error) return null;
+  const all = (data ?? []).map((p) => p.id);
+  const allowed = await treeFilterRepsChecked(req, all);
+  if (allowed === null) return null;
+  return { scoped: allowed.length < all.length, repIds: allowed };
+}
+
 // One LLM generation per call; matches /finalize's ceiling so the reasoning model isn't truncated.
 export const maxDuration = 300;
 
 // GET — the latest PRE-GENERATED brief (or null if the cron hasn't run / there's no signal yet). Manager-gated.
-export async function GET() {
+export async function GET(req: NextRequest) {
   const ctx = await resolve();
   if (!ctx.ok) return NextResponse.json({ error: "Not authenticated." }, { status: 401 });
   if (!ctx.companyId) return NextResponse.json({ error: "No company context." }, { status: 403 });
   if (!ctx.isManager) return NextResponse.json({ error: "The team training brief is for managers." }, { status: 403 });
+  const scope = await treeScope(req, ctx.companyId);
+  if (!scope) return NextResponse.json({ error: "Couldn't load the brief right now. Try again." }, { status: 500 });
+  // The overnight brief covers the whole company; a manager of part of it builds their own with Build.
+  if (scope.scoped) return NextResponse.json({ cached: null, scoped: true });
   // A failed read is a failure, not "no brief yet" (review 2026-12-14): that offered a paid regenerate.
   try {
     const cached = await getLatestTeamBrief(ctx.companyId);
@@ -73,9 +97,12 @@ export async function POST(req: NextRequest) {
   const periodDays = daysFor(body.period);
 
   try {
-    const result = await generateTeamTrainingBrief(ctx.companyId, periodDays);
-    // Cache the fresh brief too, so a reload shows it "ready" (best-effort, non-blocking of the response contract).
-    if (result.ok) await storeTeamBrief(ctx.companyId, result, periodDays);
+    const scope = await treeScope(req, ctx.companyId);
+    if (!scope) throw new Error("team brief: reporting-tree check failed");
+    const result = await generateTeamTrainingBrief(ctx.companyId, periodDays, scope.scoped ? { repIds: scope.repIds } : {});
+    // Cache the fresh brief too, so a reload shows it "ready". Only a company-wide one: the cache is shared by every
+    // manager, and a tree's brief replacing it would show one team's focuses to the others.
+    if (result.ok && !scope.scoped) await storeTeamBrief(ctx.companyId, result, periodDays);
     return NextResponse.json(result);
   } catch (err) {
     console.error("[coach/team-training-brief] failed:", err);
