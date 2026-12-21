@@ -96,6 +96,8 @@ export default function TaskDetailPage() {
   const [draft, setDraft] = useState("");
   const [submitting, setSubmitting] = useState(false);
   const [transitioning, setTransitioning] = useState(false);
+  // Blocked needs a reason (the API's rule): the button opens this field instead of moving straight away.
+  const [blockReason, setBlockReason] = useState<string | null>(null);
   // SYNCHRONOUS latches. An earlier fix used only these useState flags, but a
   // state flag is applied a render too late to stop a double-click — the exact
   // race it was meant to prevent. postTaskMessage and changeTaskStatus both
@@ -184,7 +186,7 @@ export default function TaskDetailPage() {
     }
   };
 
-  const transitionStatus = async (toStatus: string) => {
+  const transitionStatus = async (toStatus: string, blockerReason?: string) => {
     // Guard against a double-fire: without this the buttons stay live during the load() round-trip, so a
     // double-click (or a quick In-Progress→Blocked) reads the SAME stale task.status as fromStatus and posts
     // TWO status_changed events onto the append-only event chain (duplicate/contradictory audit history).
@@ -196,7 +198,9 @@ export default function TaskDetailPage() {
         taskId: id,
         fromStatus: task.status,
         toStatus,
+        blockerReason,
       });
+      setBlockReason(null);
       toast.success(
         `Moved to ${toStatus}`,
         "Status change is on the §3.1 chain — everyone on the task can see the transition."
@@ -411,13 +415,43 @@ export default function TaskDetailPage() {
                     <button
                       key={next}
                       type="button"
-                      onClick={() => transitionStatus(next)}
+                      onClick={() => (next === "Blocked" ? setBlockReason((r) => r ?? "") : transitionStatus(next))}
                       disabled={transitioning}
                       className="text-[11px] text-secondary hover:text-primary border border-default hover:border-strong px-2.5 py-1 rounded-md transition-colors disabled:opacity-40 disabled:pointer-events-none"
                     >
                       {next}
                     </button>
                   ))}
+                  {blockReason !== null && (
+                    <form
+                      className="flex w-full items-center gap-2 pt-1"
+                      onSubmit={(e) => {
+                        e.preventDefault();
+                        if (blockReason.trim()) void transitionStatus("Blocked", blockReason.trim());
+                      }}
+                    >
+                      <label htmlFor="block-reason" className="sr-only">What is blocking this task?</label>
+                      <input
+                        id="block-reason"
+                        autoFocus
+                        maxLength={500}
+                        value={blockReason}
+                        onChange={(e) => setBlockReason(e.target.value)}
+                        placeholder="What is blocking it?"
+                        className="flex-1 rounded-md border border-default bg-transparent px-2 py-1 text-[11px] text-primary"
+                      />
+                      <button
+                        type="submit"
+                        disabled={transitioning || !blockReason.trim()}
+                        className="text-[11px] text-primary border border-strong px-2.5 py-1 rounded-md disabled:opacity-40"
+                      >
+                        Mark Blocked
+                      </button>
+                      <button type="button" onClick={() => setBlockReason(null)} className="text-[11px] text-muted hover:text-primary px-1">
+                        Cancel
+                      </button>
+                    </form>
+                  )}
                 </div>
               )}
             </div>

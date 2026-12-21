@@ -1,3 +1,4 @@
+import { allowedTaskTransitions } from "@/lib/tasks/statusLabels";
 import { createClient, supabaseEnabled } from "@/lib/supabase/client";
 import { mockTasks } from "@/lib/mock-data";
 import { profileNames } from "@/lib/team/profileNames";
@@ -378,7 +379,16 @@ export async function changeTaskStatus(args: {
   taskId: string;
   fromStatus: string;
   toStatus: string;
+  /** Required when moving to Blocked (the same rule PATCH /api/tasks enforces). */
+  blockerReason?: string;
 }): Promise<void> {
+  // The rules the API enforces, enforced here too (review 2026-12-21): this writes the table directly, so a Blocked
+  // with no reason and a move the graph forbids both went through.
+  const reason = args.blockerReason?.trim() ?? "";
+  if (args.toStatus === "Blocked" && !reason) throw new Error("Say what is blocking it before marking it Blocked.");
+  if (!allowedTaskTransitions(args.fromStatus).includes(args.toStatus)) {
+    throw new Error(`A ${args.fromStatus} task can't move to ${args.toStatus}.`);
+  }
   if (!supabaseEnabled) return;
   const supabase = createClient();
   const { data: auth } = await supabase.auth.getUser();
@@ -390,11 +400,18 @@ export async function changeTaskStatus(args: {
     .maybeSingle();
   if (!profile?.company_id) throw new Error("Company missing");
 
-  const { error: updateErr } = await supabase
+  // Only from the status the page showed: if someone else moved the task meanwhile, nothing is written and the
+  // person is told, instead of a stale page reopening a Completed task.
+  const patch: Record<string, unknown> = { status: args.toStatus };
+  if (args.toStatus === "Blocked") patch.blocker_reason = reason;
+  const { data: changed, error: updateErr } = await supabase
     .from("tasks")
-    .update({ status: args.toStatus })
-    .eq("id", args.taskId);
+    .update(patch)
+    .eq("id", args.taskId)
+    .eq("status", args.fromStatus)
+    .select("id");
   if (updateErr) throw new Error(updateErr.message);
+  if (!changed?.length) throw new Error("This task changed since you opened it, or you can't change it. Reload to see where it is now.");
 
   // The message IS the status_changed event on the record (its trigger, §3.1): a failed insert loses it, so say so (review 2026-12-14).
   const { error: msgErrS } = await supabase.from("task_messages").insert({

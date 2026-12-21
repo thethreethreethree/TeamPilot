@@ -212,6 +212,7 @@ export async function PATCH(req: NextRequest) {
   // (a) blocker_reason required when status='Blocked'
   // (b) status transition graph — UI-only validation meant
   //     mobile / API consumers could drive invalid transitions.
+  let checkedStatus: string | null = null;
   if (safePatch.status !== undefined || safePatch.blocker_reason !== undefined) {
     // Fetch current state to validate the transition. One extra
     // read per PATCH that touches status; minor cost for honest
@@ -232,6 +233,7 @@ export async function PATCH(req: NextRequest) {
         { status: 404 }
       );
     }
+    checkedStatus = current.status as string;
     const nextStatus =
       (safePatch.status as string | undefined) ??
       (current.status as string);
@@ -275,11 +277,11 @@ export async function PATCH(req: NextRequest) {
     }
   }
 
-  const { data: changed, error } = await ctx.supabase
-    .from("tasks")
-    .update(safePatch)
-    .eq("id", id)
-    .select("id");
+  // A status move applies only from the status it was checked against (review 2026-12-21): two moves sent together
+  // both passed the graph check against the same read, so a Completed task could end up Blocked.
+  let upd = ctx.supabase.from("tasks").update(safePatch).eq("id", id);
+  if (checkedStatus !== null) upd = upd.eq("status", checkedStatus);
+  const { data: changed, error } = await upd.select("id");
 
   if (error) {
     console.error("[tasks PATCH] failed to update task:", error);
@@ -287,7 +289,12 @@ export async function PATCH(req: NextRequest) {
   }
   // No row touched is not saved (2026-12-15): a task outside what this person may change (or already gone) is refused by
   // row-level security with no error, and the edit used to answer ok.
-  if (!changed?.length) return NextResponse.json({ error: "Task not found, or you can't change it." }, { status: 404 });
+  if (!changed?.length) {
+    if (checkedStatus !== null) {
+      return NextResponse.json({ error: "This task changed while you were editing it, or you can't change it. Reload and try again." }, { status: 409 });
+    }
+    return NextResponse.json({ error: "Task not found, or you can't change it." }, { status: 404 });
+  }
   return NextResponse.json({ ok: true });
 }
 

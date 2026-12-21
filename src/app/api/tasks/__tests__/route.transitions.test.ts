@@ -19,6 +19,9 @@ import { PATCH, POST } from "../route";
 
 const ID = "11111111-1111-4111-8111-111111111111";
 
+/** The filters the final update applied, so a test can see it only writes from the status it checked. */
+let updateFilters: Array<[string, unknown]> = [];
+
 function fakeSb(opts: {
   currentStatus: string | null;
   blockerReason?: string | null;
@@ -53,7 +56,13 @@ function fakeSb(opts: {
             }),
           }),
           // the final update
-          update: () => ({ eq: () => ({ select: async () => ({ data: updateError ? null : updatedRows, error: updateError }) }) }),
+          update: () => {
+            const q = {
+              eq: (col: string, val: unknown) => { updateFilters.push([col, val]); return q; },
+              select: async () => ({ data: updateError ? null : updatedRows, error: updateError }),
+            };
+            return q;
+          },
         };
       }
       throw new Error(`unexpected table ${table}`);
@@ -126,11 +135,18 @@ describe("PATCH task status transitions", () => {
     expect(JSON.stringify(body)).not.toContain("internal pg detail");
   });
 
-  it("404s, not ok, when the update touched no row — row-level security refused it (2026-12-15)", async () => {
+  it("refuses, not ok, when the update touched no row — row-level security refused it (2026-12-15)", async () => {
     mock(fakeSb({ currentStatus: "To Do", updatedRows: [] }));
     const res = await PATCH(req({ id: ID, status: "In Progress" }));
-    expect(res.status).toBe(404);
+    expect(res.status).toBe(409);
     expect((await res.json()).error).toMatch(/can't change it/);
+  });
+
+  it("writes a status move only from the status it checked, so two moves sent together can't both land (2026-12-21)", async () => {
+    updateFilters = [];
+    mock(fakeSb({ currentStatus: "In Progress" }));
+    expect((await PATCH(req({ id: ID, status: "Completed" }))).status).toBe(200);
+    expect(updateFilters).toContainEqual(["status", "In Progress"]);
   });
 });
 
