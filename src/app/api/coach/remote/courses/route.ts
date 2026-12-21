@@ -243,9 +243,25 @@ export async function PUT(req: NextRequest) {
         );
     const chErr: { message: string } | null = dueRead.error;
     for (const c of dueRead.data ?? []) changes.set(String(c.assignment_id), [...(changes.get(String(c.assignment_id)) ?? []), c]);
-    const r = tErr || chErr ? "failed" : await assignPractice(admin, mgr.companyId, { scenarioIds: practice, reps: (takers ?? []).map((t) => ({ repId: String(t.rep_id), dueAt: currentDue(t.due_at, changes.get(t.id) ?? []), by: String(t.assigned_by) })) });
+    // Only takers still on the team (review 2026-12-21): a removed rep was handed the new practice, an assignment row
+    // that can never be closed because training rows are never deleted.
+    const takerIds = [...new Set((takers ?? []).map((t) => String(t.rep_id)))];
+    const activeRead = tErr || !takerIds.length
+      ? { data: [] as Array<{ id: string }>, error: null }
+      : await fetchAllPagedInResult<{ id: string }>(
+          takerIds,
+          (chunk, from, to) => admin.from("profiles").select("id").eq("company_id", mgr.companyId).in("id", chunk).neq("status", "removed").order("id", { ascending: true }).range(from, to),
+          { label: "course takers still active", chunkSize: 150 },
+        );
+    const active = new Set((activeRead.data ?? []).map((p) => String(p.id)));
+    const stillHere = (takers ?? []).filter((t) => active.has(String(t.rep_id)));
+    const r = tErr || chErr || activeRead.error
+      ? "failed"
+      : stillHere.length === 0
+        ? "ok"
+        : await assignPractice(admin, mgr.companyId, { scenarioIds: practice, reps: stillHere.map((t) => ({ repId: String(t.rep_id), dueAt: currentDue(t.due_at, changes.get(t.id) ?? []), by: String(t.assigned_by) })) });
     if (r !== "ok") {
-      console.error(`[courses] practice for existing reps: ${tErr?.message ?? chErr?.message ?? r}`);
+      console.error(`[courses] practice for existing reps: ${tErr?.message ?? chErr?.message ?? activeRead.error?.message ?? r}`);
       practiceAssigned = false;
     }
   }

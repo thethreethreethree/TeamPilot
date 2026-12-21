@@ -39,6 +39,8 @@ export function TrainingManager() {
   const [scenarios, setScenarios] = useState<Scenario[] | null>(null);
   const [notReady, setNotReady] = useState<string | null>(null);
   const [assignments, setAssignments] = useState<Assignment[]>([]);
+  // The route lists the newest 500; past that it says so, and this says it on screen (review 2026-12-21).
+  const [assignmentsTruncated, setAssignmentsTruncated] = useState(false);
   const [members, setMembers] = useState<Member[]>([]);
   const [membersFailed, setMembersFailed] = useState(false);
   const [msg, setMsg] = useState<string | null>(null);
@@ -78,6 +80,7 @@ export function TrainingManager() {
       if (s && s.available === false) setNotReady(s.reason);
       setScenarios(s?.scenarios ?? []);
       setAssignments(a?.assignments ?? []);
+      setAssignmentsTruncated(a?.truncated === true);
       setStagesReady(st?.available !== false);
       setStageTags(st?.tags ?? []);
       setStageNames(st?.stages ?? []);
@@ -364,6 +367,11 @@ export function TrainingManager() {
 
       <section className="rounded-2xl border border-default bg-surface p-4 space-y-2" aria-label="Assignments">
         <h2 className="text-sm font-semibold text-primary">Assigned practice</h2>
+        {assignmentsTruncated && (
+          <p role="status" className="text-[11px] text-amber-700 dark:text-amber-300">
+            Showing the newest {assignments.length} assignments. Older ones, including any still overdue, aren&apos;t listed here.
+          </p>
+        )}
         {assignments.length === 0 ? (
           <p className="text-xs text-muted">Nothing assigned yet.</p>
         ) : (

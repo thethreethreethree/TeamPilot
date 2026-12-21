@@ -20,7 +20,7 @@ vi.mock("@/lib/supabase/admin", () => ({
   createAdminClient: () => ({
     from: (t: string) => {
       const q: Record<string, unknown> = {};
-      for (const m of ["select", "eq", "in", "order", "is"]) q[m] = () => q;
+      for (const m of ["select", "eq", "in", "order", "is", "neq"]) q[m] = () => q;
       q.limit = async () => ({ data: st.top, error: null });
       q.maybeSingle = async () => ({ data: t === "training_courses" ? { id: "k1", retired_at: null } : null, error: null });
       q.insert = (v: unknown) => {
@@ -86,11 +86,23 @@ describe("courses", () => {
     st.data.training_scenarios = [{ id: SC, retired_at: null }];
     st.data.training_course_assignments = [{ rep_id: "rep1", due_at: "2999-01-01T00:00:00Z", assigned_by: "mgr9", id: "a1" }];
     st.data.training_assignments = [];
+    st.data.profiles = [{ id: "rep1" }]; // still on the team
     st.top = [{ version: 1 }];
     const r = await call(PUT, { courseId: "k1", steps: [{ kind: "practice", title: "Try", scenarioId: SC }] });
     expect(await r.json()).toMatchObject({ version: 2, practiceAssigned: true });
     const given = st.inserts.find(([t]) => t === "training_assignments");
     expect(given?.[1]).toEqual([{ company_id: "co1", scenario_id: SC, rep_id: "rep1", assigned_by: "mgr9", due_at: "2999-01-01T00:00:00Z" }]);
+  });
+  it("a removed rep who still holds the course is not handed the new practice (2026-12-21)", async () => {
+    const SC = "00000000-0000-4000-8000-0000000000aa";
+    st.data.training_scenarios = [{ id: SC, retired_at: null }];
+    st.data.training_course_assignments = [{ rep_id: "gone", due_at: "2999-01-01T00:00:00Z", assigned_by: "mgr9", id: "a1" }];
+    st.data.training_assignments = [];
+    st.data.profiles = []; // the active-member read finds no one
+    st.top = [{ version: 1 }];
+    const r = await call(PUT, { courseId: "k1", steps: [{ kind: "practice", title: "Try", scenarioId: SC }] });
+    expect(await r.json()).toMatchObject({ version: 2, practiceAssigned: true });
+    expect(st.inserts.find(([t]) => t === "training_assignments")).toBeUndefined();
   });
   it("a lesson's library call must be in a company folder and not removed (0359)", async () => {
     const LI = "00000000-0000-4000-8000-0000000000bb";
