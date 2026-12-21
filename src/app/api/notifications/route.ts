@@ -115,7 +115,8 @@ export async function GET(req?: Request) {
   const isMine = (e: ChainEventRow): boolean => {
     const p = (e.payload ?? {}) as Record<string, unknown>;
     if (e.kind === "mention.created") {
-      return p.target_user_id === userId;
+      // Mentioning yourself is not news (same rule as the other kinds: you are never notified of your own act).
+      return p.target_user_id === userId && e.actor !== userId;
     }
     if ((PHASE_2_TOPIC_KINDS as readonly string[]).includes(e.kind)) {
       // Active participant + not the actor (you don't notify yourself).

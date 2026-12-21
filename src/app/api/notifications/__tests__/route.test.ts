@@ -81,6 +81,7 @@ describe("GET /api/notifications — per-user targeting (privacy)", () => {
         events: [
           ev("m-mine", "mention.created", "other", { target_user_id: "me" }),
           ev("m-other", "mention.created", "other", { target_user_id: "someone-else" }),
+          ev("m-self", "mention.created", "me", { target_user_id: "me" }),
         ],
       })
     );
