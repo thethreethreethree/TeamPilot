@@ -4583,6 +4583,33 @@ async function run() {
     })
   );
 
+  // ── CLAIM — a task the server writes (a pipeline agent's to-do) records its history instead of being refused (0584) ──
+  results.push(
+    await claim(c, "Task history (0584): a service-role task insert records task.created for the task's company; a signed-in insert still credits the user", async () => {
+    const id = (n) => `fa000000-0000-4000-8000-0000000c84${n}`;
+    const [C, U, T1, T2] = ["01","02","03","04"].map(id);
+    await c.query(`set local session_replication_role = replica`);
+    await c.query(`insert into companies (id, name) values ('${C}','Claim task events')`);
+    await c.query(`insert into auth.users (id) values ('${U}')`);
+    await c.query(`insert into profiles (id, company_id, role, status) values ('${U}','${C}','Member','active')`);
+    await c.query(`set local session_replication_role = origin`);
+    await c.query(`grant usage on schema public, auth to service_role, authenticated`);
+    await c.query(`grant all on all tables in schema public to service_role, authenticated`);
+    await c.query(`grant execute on all functions in schema public to service_role, authenticated`);
+    await c.query(`set local role service_role`);
+    await c.query(`insert into tasks (id, company_id, title, status, priority) values ('${T1}','${C}','Agent to-do','To Do','Medium')`);
+    await c.query(`reset role`);
+    const ev = (await c.query(`select company_id::text co, actor from events where subject = 'task:${T1}' and kind = 'task.created'`)).rows;
+    must(ev.length === 1 && ev[0].co === C && ev[0].actor === null, `server insert recorded ${JSON.stringify(ev)}`);
+    await c.query(`set local role authenticated`);
+    await c.query(`select set_config('request.jwt.claim.sub', $1, true), set_config('request.jwt.claims', $2, true)`, [U, JSON.stringify({ sub: U, role: "authenticated", aal: "aal2" })]);
+    await c.query(`insert into tasks (id, company_id, title, status, priority) values ('${T2}','${C}','My to-do','To Do','Medium')`);
+    await c.query(`reset role`);
+    const mine = (await c.query(`select actor::text from events where subject = 'task:${T2}' and kind = 'task.created'`)).rows;
+    must(mine.length === 1 && mine[0].actor === U, `signed-in insert recorded ${JSON.stringify(mine)}`);
+    })
+  );
+
   await c.end();
 
   for (const r of results) {
