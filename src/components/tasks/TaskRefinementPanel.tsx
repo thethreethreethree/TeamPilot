@@ -89,7 +89,9 @@ export default function TaskRefinementPanel({
               : "Suppressed by safety gate."
           );
         }
-        setDraft(json.task as SpawnedTaskDraft);
+        // The save allows 200 characters (TaskCreateSchema); a longer drafted title used to fail at Save with a 400.
+        const t = json.task as SpawnedTaskDraft;
+        setDraft({ ...t, title: t.title.slice(0, 200) });
         if (opts?.withAdjustment) setAdjustmentPrompt("");
       } catch (e) {
         const msg = errorText(e);
@@ -143,6 +145,7 @@ export default function TaskRefinementPanel({
       const json = await res.json();
       if (!res.ok) throw new Error(json.error ?? "Save failed.");
       toast.success("Task created from " + (contextType === "decision" ? "decision." : "chat."));
+      if (json.stepsSaved === false) toast.error("The task was created, but its steps didn't save. Add them on the task page.");
       onSaved?.(json.taskId);
       onClose();
     } catch (e) {
@@ -208,7 +211,7 @@ export default function TaskRefinementPanel({
               onChange={(e) =>
                 setDraft({ ...draft, title: e.target.value })
               }
-              maxLength={400}
+              maxLength={200}
               className="w-full rounded-md bg-black/30 border border-white/10 px-3 py-2 text-base md:text-sm text-primary focus:outline-none focus:border-white/30"
             />
             </LearningHint>

@@ -2,8 +2,9 @@ import { NextRequest, NextResponse } from "next/server";
 import { isUuid } from "@/lib/api/isUuid";
 import { createClient } from "@/lib/supabase/server";
 import { supabaseEnabled } from "@/lib/supabase/config";
-import { allowedTaskTransitions } from "@/lib/tasks/statusLabels";
-import { TaskCreateSchema } from "@/lib/api/validate";
+import { z } from "zod";
+import { allowedTaskTransitions, TASK_CANONICAL_STATUSES, TASK_PRIORITIES } from "@/lib/tasks/statusLabels";
+import { TaskCreateSchema, TitleSchema } from "@/lib/api/validate";
 import { validationMessage } from "@/lib/api/validationMessage";
 import { readJsonObject } from "@/lib/api/readJsonObject";
 
@@ -138,6 +139,7 @@ export async function POST(req: NextRequest) {
   // original plan; this seed creates the editable / checkable
   // working list. If no steps were spawned (direct-created task),
   // the checklist UI shows its A7-compliant empty state.
+  let stepsSaved: boolean | undefined;
   if (data && spawnSteps && spawnSteps.length > 0) {
     const stepRows = spawnSteps.map((body: string, idx: number) => ({
       task_id: data.id,
@@ -147,20 +149,39 @@ export async function POST(req: NextRequest) {
     const { error: stepsErr } = await ctx.supabase
       .from("task_steps")
       .insert(stepRows);
-    if (stepsErr && process.env.NODE_ENV !== "production") {
-      console.warn(
-        "[tasks] task_steps seed failed; task created without working steps",
-        stepsErr
-      );
-    }
+    // Logged in production too, and told to the caller (review 2026-12-21): a failed seed left the task without its
+    // checklist while the person saw "Task created" and nothing was logged.
+    stepsSaved = !stepsErr;
+    if (stepsErr) console.error(`[tasks] ALERT task_steps seed failed task=${data.id}: ${stepsErr.code}`);
   }
 
   if (error) {
     console.error("[tasks POST] failed to create task:", error);
     return NextResponse.json({ error: "Couldn't create the task." }, { status: 500 });
   }
-  return NextResponse.json({ taskId: data.id });
+  return NextResponse.json(stepsSaved === undefined ? { taskId: data.id } : { taskId: data.id, stepsSaved });
 }
+
+// The fields PATCH may write, checked by their column names (review 2026-12-21): they used to be saved as sent, so
+// {priority:"Banana"} was stored and {title:null} answered 500.
+const PatchFields = z
+  .object({
+    title: TitleSchema,
+    description: z.string().max(20_000).nullable(),
+    department: z.string().max(120).nullable(),
+    assignee: z.string().max(200).nullable(),
+    assignee_user_id: z.string().uuid().nullable(),
+    status: z.enum(TASK_CANONICAL_STATUSES),
+    priority: z.enum(TASK_PRIORITIES),
+    ai_priority_score: z.number().int().min(0).max(100).nullable(),
+    impact_level: z.string().max(40).nullable(),
+    blocker_reason: z.string().max(1000).nullable(),
+    due_date: z.union([z.string().date(), z.literal("")]).nullable(),
+    gate_what: z.string().max(20_000).nullable(),
+    gate_resources: z.string().max(20_000).nullable(),
+    gate_roles: z.string().max(20_000).nullable(),
+  })
+  .partial();
 
 export async function PATCH(req: NextRequest) {
   const ctx = await getCompanyId();
@@ -206,6 +227,52 @@ export async function PATCH(req: NextRequest) {
       { error: "No mutable fields provided." },
       { status: 400 }
     );
+  }
+  const checked = PatchFields.safeParse(safePatch);
+  if (!checked.success) {
+    return NextResponse.json({ error: validationMessage(checked.error.issues) }, { status: 400 });
+  }
+  if (safePatch.due_date === "") safePatch.due_date = null;
+
+  // The assignee is a teammate (review 2026-12-21): the database only checked the profile existed, so a person in
+  // another company, or one who had been removed, could be made the assignee.
+  if (typeof safePatch.assignee_user_id === "string") {
+    const { data: who, error: whoErr } = await ctx.supabase
+      .from("profiles")
+      .select("id, full_name, status")
+      .eq("company_id", ctx.companyId)
+      .eq("id", safePatch.assignee_user_id)
+      .maybeSingle();
+    if (whoErr) {
+      console.error("[tasks PATCH] assignee check failed:", whoErr.code);
+      return NextResponse.json({ error: "Couldn't check the assignee. Try again." }, { status: 500 });
+    }
+    if (!who || (who as { status?: string | null }).status === "removed") {
+      return NextResponse.json({ error: "The assignee must be an active member of your team." }, { status: 400 });
+    }
+    if (!("assignee" in safePatch)) safePatch.assignee = (who as { full_name?: string | null }).full_name ?? null;
+  } else if ("assignee" in safePatch && !("assignee_user_id" in safePatch)) {
+    // The board sends the name only. Keep the id in step with it: the person whose name it is when exactly one
+    // active teammate has that name, otherwise no id. A stale id kept the old person on the task for deal handoffs,
+    // the public API and the pipeline's "for teammate" label.
+    const name = typeof safePatch.assignee === "string" ? safePatch.assignee.trim() : "";
+    let matchId: string | null = null;
+    if (name) {
+      const { data: same, error: sameErr } = await ctx.supabase
+        .from("profiles")
+        .select("id, full_name, status")
+        .eq("company_id", ctx.companyId)
+        .ilike("full_name", name.replace(/[\\%_]/g, (ch) => `\\${ch}`))
+        .neq("status", "removed")
+        .order("id")
+        .limit(2);
+      if (sameErr) {
+        console.error("[tasks PATCH] assignee name lookup failed:", sameErr.code);
+        return NextResponse.json({ error: "Couldn't check the assignee. Try again." }, { status: 500 });
+      }
+      if (same?.length === 1) matchId = (same[0] as { id: string }).id;
+    }
+    safePatch.assignee_user_id = matchId;
   }
 
   // System-wide audit findings 7 + 8: server-side enforcement of

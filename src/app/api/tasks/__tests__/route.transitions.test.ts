@@ -156,7 +156,7 @@ describe("PATCH task status transitions", () => {
  * no reason (the primary bypass the board advertises the API prevents). This pins the
  * create-side enforcement (the board modal already has the field, so no new UX).
  */
-function createSb() {
+function createSb(stepsError: unknown = null) {
   return {
     auth: { getUser: async () => ({ data: { user: { id: "u1" } } }) },
     from: (table: string) => {
@@ -175,7 +175,7 @@ function createSb() {
         };
       }
       if (table === "task_steps") {
-        return { insert: async () => ({ error: null }) };
+        return { insert: async () => ({ error: stepsError }) };
       }
       throw new Error(`unexpected table ${table}`);
     },
@@ -309,5 +309,17 @@ describe("POST create — the board's blank fields", () => {
     mock(capturingSb(rows));
     expect((await POST(req({ title: "X", description: "", dueDate: "" }))).status).toBe(200);
     expect(rows[0]).toEqual(expect.objectContaining({ description: null, due_date: null }));
+  });
+});
+
+describe("POST create — the spawned steps", () => {
+  it("says when the steps didn't save, and logs it, instead of a plain success (2026-12-21)", async () => {
+    const err = vi.spyOn(console, "error").mockImplementation(() => {});
+    mock(createSb({ code: "42501", message: "denied" }));
+    const j = await (await POST(req({ title: "Ship it", spawnSteps: ["one", "two"] }))).json();
+    expect(j).toEqual({ taskId: "new-1", stepsSaved: false });
+    expect(err).toHaveBeenCalled();
+    mock(createSb());
+    expect(await (await POST(req({ title: "Ship it", spawnSteps: ["one"] }))).json()).toEqual({ taskId: "new-1", stepsSaved: true });
   });
 });
