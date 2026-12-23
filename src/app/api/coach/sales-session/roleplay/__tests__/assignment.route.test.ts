@@ -52,6 +52,7 @@ import { assignmentForRep } from "@/lib/coach/remote/training";
 import { POST } from "../route";
 import { practiceFingerprint, sealReply } from "@/lib/coach/roleplaySeal";
 import { notifyTrainingAttempted } from "@/lib/coach/gamification/notify";
+import { recordPracticeScore } from "@/lib/coach/v5/practiceAnalytics";
 
 const mock = (f: unknown) => f as ReturnType<typeof vi.fn>;
 const req = (body: unknown) => ({ json: async () => body }) as unknown as Parameters<typeof POST>[0];
@@ -243,6 +244,15 @@ describe("assigned practice — the attempt keeps its item grades (0549)", () =>
     await runAfters();
     expect(h.inserts.filter((r) => "assignment_id" in r)).toHaveLength(1);
     expect(notifyTrainingAttempted).not.toHaveBeenCalled();
+    // ...and adds nothing to the rep's practice trend: the first send already did (2026-12-21).
+    expect(recordPracticeScore).not.toHaveBeenCalled();
+  });
+
+  it("a saved attempt adds its score to the practice trend once", async () => {
+    graded();
+    await POST(req(review));
+    await runAfters();
+    expect(recordPracticeScore).toHaveBeenCalledTimes(1);
   });
 
   it("a scenario with no items records no criteria", async () => {

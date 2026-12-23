@@ -402,10 +402,12 @@ async function handleRoleplay(req: NextRequest) {
     const sc = scored.scorecard;
     // A test run (F17.4) is the manager trying a scenario out: it must not enter their own practice history. Honoured
     // for MANAGERS only — otherwise any rep could send testRun and keep a weak score out of the growth view.
-    if (!isTestRun) {
+    // An assigned practice records its score only once its attempt is saved (below): two sends of one practice that
+    // raced past the fingerprint check both recorded a score, and the rep's trend counted it twice (review 2026-12-21).
+    if (!isTestRun && !assignment) {
       // A deal practice (14c review): recorded like any practice — a rep can't keep a weak score out of their history —
       // but under a fixed label, so text from the deal's brief never enters the append-only events log.
-      const focus = body.dealRun && !assignment ? DEAL_RUN_FOCUS : sc.focus;
+      const focus = body.dealRun ? DEAL_RUN_FOCUS : sc.focus;
       after(() =>
         recordPracticeScore({ companyId, repId, focus, applied: sc.applied, score: sc.score }),
       );
@@ -437,7 +439,9 @@ async function handleRoleplay(req: NextRequest) {
         // Two sends of one practice that raced past the check: the second is refused by 0557's index and not recorded.
         if (error?.code === "23505") console.warn(`[roleplay] practice already recorded assignment=${assignment.id}`);
         else if (error) console.error(`[roleplay] training attempt not recorded assignment=${assignment.id}: ${error.message}`);
-        else
+        // Skipped only for the duplicate: an attempt that failed to save for another reason keeps its score in the trend.
+        if (error?.code !== "23505" && !isTestRun) await recordPracticeScore({ companyId, repId, focus: sc.focus, applied: sc.applied, score: sc.score });
+        if (!error)
           await notifyTrainingAttempted({
             companyId,
             repId,
