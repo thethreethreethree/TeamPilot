@@ -4,7 +4,7 @@ import { createClient } from "@/lib/supabase/server";
 import { getCurrentAuthContext } from "@/lib/supabase/auth-helpers";
 import { rateLimit } from "@/lib/api/rateLimit";
 import { readBody } from "@/lib/api/validate";
-import { getScheduleSettings, isValidTz, normalizeScheduleName } from "@/lib/schedule/settings";
+import { getScheduleSettings, isRefusedTimezone, isValidTz, normalizeScheduleName, TZ_REFUSED_TEXT } from "@/lib/schedule/settings";
 import { isMissingColumnError } from "@/lib/coach/v5/migrationGuard";
 
 /**
@@ -67,6 +67,7 @@ export async function PATCH(req: NextRequest) {
       .update({ timezone: body.timezone, workweek_start: body.workweekStart })
       .eq("id", ctx.companyId));
   }
+  if (isRefusedTimezone(error)) return NextResponse.json({ error: TZ_REFUSED_TEXT }, { status: 400 });
   if (error) {
     console.error("[schedule/settings] update failed:", error.message);
     return NextResponse.json({ error: "Couldn't save settings." }, { status: 500 });

@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { isValidTz } from "../settings";
+import { isRefusedTimezone, isValidTz } from "../settings";
 
 /**
  * The company time zone check, shared by the settings, schedule settings and redeem routes and by every read of a
@@ -17,5 +17,14 @@ describe("isValidTz", () => {
   );
   it("refuses a non-string", () => {
     for (const v of [null, undefined, 42, {}, ["UTC"]]) expect(isValidTz(v)).toBe(false);
+  });
+});
+
+describe("isRefusedTimezone", () => {
+  it("is the trigger's refusal only: its code and its message", () => {
+    expect(isRefusedTimezone({ code: "22023", message: "Not a valid time zone: use a named zone such as America/New_York" })).toBe(true);
+    expect(isRefusedTimezone({ code: "22023", message: "time zone \"x\" not recognized" })).toBe(false);
+    expect(isRefusedTimezone({ code: "P0001", message: "Not a valid time zone" })).toBe(false);
+    expect(isRefusedTimezone(null)).toBe(false);
   });
 });

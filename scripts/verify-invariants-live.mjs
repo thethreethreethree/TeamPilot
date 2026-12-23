@@ -206,6 +206,8 @@ async function main() {
       // direct companies UPDATE (route-gated-but-RLS-open class, 0095 companies UPDATE is company-scoped):
       ["companies", "companies_guard_schedule_settings", BEFORE | UPDATE], // 0226 (timezone/workweek_start)
       ["companies", "companies_guard_guidance", BEFORE | UPDATE],          // 0111 (§3.4 control window)
+      // a zone Postgres cannot use would break the company day (fin_company_today) for that company:
+      ["companies", "companies_check_timezone", BEFORE | INSERT | UPDATE], // 0587
       // §3.1 column-freeze — BEFORE UPDATE:
       ["chat_topic_decisions", "chat_topic_decisions_immutable", BEFORE | UPDATE],
       ["chat_topics", "chat_topics_immutable", BEFORE | UPDATE],

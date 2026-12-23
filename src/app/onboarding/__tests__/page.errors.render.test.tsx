@@ -218,3 +218,37 @@ describe("a new company takes the owner's time zone (2026-12-24)", () => {
     expect(fetchMock.mock.calls.filter((c) => c[0] === "/api/settings")).toHaveLength(0);
   });
 });
+
+describe("the last step says which time zone launch will set (2026-12-24)", () => {
+  const toLastStep = () => {
+    render(<OnboardingPage />);
+    const go = () => fireEvent.click(screen.getByRole("button", { name: /Continue|Launch ELOSTATE/ }));
+    fireEvent.change(screen.getByPlaceholderText("Acme Corp"), { target: { value: "Acme" } });
+    go();
+    fireEvent.click(screen.getByRole("button", { name: "Technology" }));
+    fireEvent.click(screen.getByRole("button", { name: "1-10" }));
+    fireEvent.click(screen.getByRole("button", { name: "Growth" }));
+    go();
+    fireEvent.click(screen.getByRole("button", { name: /Improve team execution/ }));
+    go();
+    fireEvent.change(screen.getByPlaceholderText("Your name"), { target: { value: "Ana" } });
+    go();
+    go();
+  };
+
+  it("names the browser zone and points to Settings", () => {
+    st.zone = "America/Chicago";
+    toLastStep();
+    expect(screen.getByText(/time zone to/).textContent).toMatch(/America\/Chicago from this browser, unless it already has one\. You can change it in Settings\./);
+  });
+
+  it("says nothing when the browser is on UTC or gives no zone", () => {
+    for (const zone of ["UTC", null]) {
+      st.zone = zone;
+      toLastStep();
+      expect(screen.getByRole("button", { name: /Launch ELOSTATE/ })).toBeTruthy(); // on step 6, where the line would be
+      expect(screen.queryByText(/time zone to/)).toBeNull();
+      cleanup();
+    }
+  });
+});

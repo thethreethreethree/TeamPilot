@@ -4,7 +4,7 @@ import { createClient } from "@/lib/supabase/server";
 import { supabaseEnabled } from "@/lib/supabase/config";
 import { getCurrentAuthContext } from "@/lib/supabase/auth-helpers";
 import { readBody } from "@/lib/api/validate";
-import { isValidTz } from "@/lib/schedule/settings";
+import { isRefusedTimezone, isValidTz, TZ_REFUSED_TEXT } from "@/lib/schedule/settings";
 
 // Per TT.md A21 audit (2026-06-18) HIGH finding — until this fix the
 // PATCH handler used a manual `for ... if (body[f] !== undefined)` loop
@@ -169,6 +169,7 @@ export async function PATCH(req: NextRequest) {
     .update(patch)
     .eq("id", companyId)
     .select("id");
+  if (isRefusedTimezone(error)) return NextResponse.json({ error: TZ_REFUSED_TEXT }, { status: 400 });
   if (error) {
     console.error("[settings PATCH] failed to save settings:", error);
     return NextResponse.json({ error: "Couldn't save settings." }, { status: 500 });

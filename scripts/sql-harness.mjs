@@ -4680,6 +4680,69 @@ async function run() {
     })
   );
 
+  // 0587: a company time zone must be a named zone Postgres knows, for every writer. A rejected zone would make
+  // fin_company_today raise for that company; an offset would be read with its sign flipped.
+  results.push(
+    await claim(c, "0587: a company time zone Postgres cannot use is refused on insert and update, by any writer", async () => {
+      const C = "e0587000-0000-4000-8000-000000000001";
+      const refused = async (sql, params) => {
+        await c.query("savepoint tz");
+        let err = null;
+        try { await c.query(sql, params); } catch (e) { err = e; }
+        await c.query("rollback to savepoint tz");
+        // The code is what the settings routes branch on (isRefusedTimezone), so it is checked with the message.
+        return !!err && err.code === "22023" && /^Not a valid time zone/.test(String(err.message));
+      };
+      await c.query(`insert into companies (id, name) values ('${C}', 'Claim tz')`);
+      must((await c.query(`select timezone from companies where id = '${C}'`)).rows[0].timezone === "UTC", "the default is not UTC");
+      for (const tz of ["America/Chicago", "Etc/GMT+12", "Asia/Hong_Kong", "UTC"]) {
+        const r = await c.query(`update companies set timezone = $1 where id = '${C}' returning timezone`, [tz]);
+        must(r.rows[0]?.timezone === tz, `a named zone was refused: ${tz}`);
+      }
+      // Case is ignored, as AT TIME ZONE ignores it, and the zone list's own spelling is stored.
+      for (const [given, stored] of [["america/chicago", "America/Chicago"], ["ASIA/HONG_KONG", "Asia/Hong_Kong"], ["utc", "UTC"]]) {
+        const r = await c.query(`update companies set timezone = $1 where id = '${C}' returning timezone`, [given]);
+        must(r.rows[0]?.timezone === stored, `${given} was stored as ${r.rows[0]?.timezone}`);
+      }
+      const ins = await c.query(`insert into companies (name, timezone) values ('Claim tz lower', 'europe/berlin') returning timezone`);
+      must(ins.rows[0].timezone === "Europe/Berlin", `insert stored ${ins.rows[0].timezone}`);
+      // Factory and the posix/ and right/ copies are listed by Postgres but unknown to Intl, so the app would read UTC.
+      for (const tz of ["Not/AZone", "+05:30", "UTC+8", "", "A".repeat(81), "Factory", "posix/America/New_York", "right/UTC"]) {
+        must(await refused(`update companies set timezone = $1 where id = '${C}'`, [tz]), `update took ${JSON.stringify(tz)}`);
+      }
+      must(await refused(`insert into companies (name, timezone) values ('Claim tz bad', $1)`, ["Mars/Olympus"]), "insert took an unknown zone");
+      // The trigger has no role branch, so a signed-in admin meets the same rule (the 0586 claim writes as one).
+      // An unrelated edit does not re-judge a stored zone (set one the trigger would refuse, with triggers off).
+      await c.query(`set local session_replication_role = replica`);
+      await c.query(`update companies set timezone = 'Old/Zone' where id = '${C}'`);
+      await c.query(`set local session_replication_role = origin`);
+      const ok = await c.query(`update companies set name = 'Claim tz renamed' where id = '${C}' returning name`);
+      must(ok.rowCount === 1, "an edit that left the zone alone was refused");
+      // The schedule route always writes the zone with the workweek: the same value fires the trigger, which must pass.
+      const same = await c.query(`update companies set timezone = timezone, name = 'Claim tz again' where id = '${C}' returning timezone`);
+      must(same.rowCount === 1 && same.rows[0].timezone === "Old/Zone", "rewriting the stored zone unchanged was refused");
+      const def = (await c.query(`select pg_get_triggerdef(oid) d from pg_trigger where tgname = 'companies_check_timezone'`)).rows[0]?.d ?? "";
+      must(/BEFORE INSERT OR UPDATE OF timezone/i.test(def), `trigger is ${def}`);
+      // The owner the setup wizard makes (complete_company_onboarding) may set the zone as the signed-in user, which
+      // is what the wizard does next (2026-12-24), and meets the same refusal.
+      const U = "e0587000-0000-4000-8000-000000000002";
+      await c.query(`set local session_replication_role = replica`);
+      await c.query(`insert into auth.users (id, email) values ('${U}', 'wizard@harness.test')`);
+      await c.query(`insert into profiles (id, company_id, role) values ('${U}', null, 'Member')`);
+      await c.query(`set local session_replication_role = origin`);
+      await c.query(`grant usage on schema public to authenticated`);
+      await c.query(`grant select, update on all tables in schema public to authenticated`);
+      await c.query(`set local role authenticated`);
+      await c.query(`select set_config('request.jwt.claim.sub', $1, true), set_config('request.jwt.claims', $2, true)`, [U, JSON.stringify({ sub: U, role: "authenticated", email: "wizard@harness.test" })]);
+      const co = (await c.query(`select complete_company_onboarding('Wizard Co', 'Technology', '1-10', 'Growth', '[]'::jsonb, 'Owner') id`)).rows[0].id;
+      must(co, "the setup function returned no company");
+      const set = await c.query(`update companies set timezone = 'America/Chicago' where id = $1 returning timezone`, [co]);
+      must(set.rowCount === 1 && set.rows[0].timezone === "America/Chicago", `the wizard owner could not set the zone (rows ${set.rowCount})`);
+      must(await refused(`update companies set timezone = $1 where id = $2`, ["+05:30", co]), "the wizard owner stored an offset");
+      await c.query(`reset role`);
+    })
+  );
+
   await c.end();
 
   for (const r of results) {

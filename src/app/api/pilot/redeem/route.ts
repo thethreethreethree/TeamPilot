@@ -73,13 +73,16 @@ export async function POST(req: NextRequest) {
   // than failing a redemption that already used the code. Through the caller's own client: the redeemer is the new
   // company's admin, the same rule the settings route's PATCH relies on.
   let savedZone: string | null = null;
-  if (result.company_id && isValidTz(timezone) && timezone !== "UTC") {
+  // Case is left to the database: 0587 stores the zone list's own spelling, and the stored value is what is reported.
+  const zone = isValidTz(timezone) ? timezone : null;
+  if (result.company_id && zone && zone.toUpperCase() !== "UTC") {
     try {
-      const { data: rows, error: tzErr } = await supabase.from("companies").update({ timezone }).eq("id", result.company_id).select("id");
+      const { data: rows, error: tzErr } = await supabase.from("companies").update({ timezone: zone }).eq("id", result.company_id).select("id, timezone");
       if (tzErr) console.error(`[pilot/redeem] time zone not saved company=${result.company_id}: ${tzErr.message}`);
       // A write the row rules filter out returns no error and no row: not saved, and said so in the log.
       else if (!rows?.length) console.error(`[pilot/redeem] time zone not saved company=${result.company_id}: no row updated`);
-      else savedZone = timezone;
+      // The zone as stored: 0587 keeps the zone list's own spelling, which is what the done screen should name.
+      else savedZone = typeof rows[0]?.timezone === "string" ? rows[0].timezone : zone;
     } catch (e) {
       console.error(`[pilot/redeem] time zone not saved company=${result.company_id}:`, e);
     }

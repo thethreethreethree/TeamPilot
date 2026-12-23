@@ -103,6 +103,21 @@ describe("PATCH /api/settings", () => {
     expect(res.status).toBe(500);
     expect(JSON.stringify(await res.json())).not.toContain("internal pg detail");
   });
+
+  it("another 22023 from the database is not read as a refused time zone", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    setCompany("co1");
+    setDb({ code: "22023", message: "some other bad parameter" });
+    expect((await PATCH(req({ timezone: "America/Chicago" }))).status).toBe(500);
+  });
+
+  it("a time zone the database refuses (0587) is a 400 with a sentence, not a 500", async () => {
+    setCompany("co1");
+    setDb({ code: "22023", message: "Not a valid time zone: use a named zone such as America/New_York" });
+    const res = await PATCH(req({ timezone: "America/Chicago" }));
+    expect(res.status).toBe(400);
+    expect((await res.json()).error).toMatch(/doesn't know that time zone/);
+  });
 });
 
 describe("GET /api/settings — canEdit is the PATCH verdict", () => {

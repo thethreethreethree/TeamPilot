@@ -803,6 +803,20 @@ Always hand off to a human for:
                   after launch — you can copy and share them then.
                 </p>
               )}
+
+              {/* The zone launch will save (2026-12-24), said before it happens, since the wizard then goes
+                  straight to the dashboard. Step 6 only renders after clicks, never on the server, so reading the
+                  browser here cannot mismatch hydration. */}
+              {(() => {
+                const z = browserTimeZone();
+                return z && z !== "UTC" ? (
+                  <p className="text-[11px] text-muted mt-3 leading-relaxed">
+                    We&apos;ll set your company&apos;s time zone to{" "}
+                    <span className="text-secondary font-medium">{z}</span> from this browser, unless it already has
+                    one. You can change it in Settings.
+                  </p>
+                ) : null;
+              })()}
             </div>
           )}
 

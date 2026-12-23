@@ -118,6 +118,18 @@ describe("POST /api/pilot/redeem — the owner's time zone", () => {
     expect((await res.json()).timezone).toBe("America/Chicago");
   });
 
+  it("utc in any case is still UTC, so nothing is saved", async () => {
+    const { from } = withCompanies({ error: null });
+    await POST(req({ code: "ABC", companyName: "Acme", timezone: "utc" }));
+    expect(from).not.toHaveBeenCalled();
+  });
+
+  it("the done screen names the zone as the database stored it (0587 keeps the zone list's spelling)", async () => {
+    withCompanies({ error: null, rows: [{ id: "co-9", timezone: "Asia/Kolkata" }] });
+    const res = await POST(req({ code: "ABC", companyName: "Acme", timezone: "asia/kolkata" }));
+    expect((await res.json()).timezone).toBe("Asia/Kolkata");
+  });
+
   it("an offset is not a zone (Postgres reads +05:30 the other way round)", async () => {
     const { from } = withCompanies({ error: null });
     const res = await POST(req({ code: "ABC", companyName: "Acme", timezone: "+05:30" }));

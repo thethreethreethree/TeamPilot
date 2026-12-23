@@ -92,6 +92,16 @@ describe("PATCH /api/schedule/settings", () => {
     expect((await PATCH(req({ timezone: "Not/AZone", workweekStart: 1 }))).status).toBe(400);
   });
 
+  it("a time zone the database refuses (0587) is a 400 with a sentence, not a 500", async () => {
+    asMock(getCurrentAuthContext).mockResolvedValue({ userId: "u1", companyId: "c1", role: "admin", isAdmin: true });
+    asMock(createClient).mockResolvedValue({
+      from: () => ({ update: () => ({ eq: () => Promise.resolve({ error: { code: "22023", message: "Not a valid time zone" } }) }) }),
+    });
+    const res = await PATCH(req({ timezone: "America/Chicago", workweekStart: 1 }));
+    expect(res.status).toBe(400);
+    expect((await res.json()).error).toMatch(/doesn't know that time zone/);
+  });
+
   it("rejects an out-of-range workweekStart (400)", async () => {
     asMock(getCurrentAuthContext).mockResolvedValue({ userId: "u1", companyId: "c1", role: "admin", isAdmin: true });
     asMock(createClient).mockResolvedValue(fakeSb());

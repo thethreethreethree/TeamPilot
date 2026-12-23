@@ -40,6 +40,16 @@ export const isValidTz = (tz: unknown): tz is string => {
 };
 
 /**
+ * True when the database refused a company time zone: 0587's companies_check_timezone raises 22023 with this message
+ * (the message is matched too, since Postgres raises 22023 for other bad parameters). isValidTz runs
+ * first, so this is a zone the browser's Intl knows and the database's zone list does not (the two lists update on
+ * different schedules). It is the caller's mistake to fix, so routes answer 400 with TZ_REFUSED_TEXT, not a 500.
+ */
+export const isRefusedTimezone = (error: { code?: string; message?: string } | null | undefined): boolean =>
+  error?.code === "22023" && /^Not a valid time zone/.test(error.message ?? "");
+export const TZ_REFUSED_TEXT = "The server doesn't know that time zone. Choose another named zone, such as America/New_York.";
+
+/**
  * Read a company's schedule settings (timezone + workweek-start). Migration-coupled: if the 0224 columns are
  * not applied yet, the select errors with a missing-column code — we detect THAT specifically and fall back
  * to the defaults (never assert the migration is applied). Any other error also falls back to defaults with a
