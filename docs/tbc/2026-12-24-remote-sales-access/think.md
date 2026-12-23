@@ -213,6 +213,38 @@ doc_integrity:
     "read_at": "2026-12-23T21:34:58Z",
     "why_it_governs": "No AI surface is added or changed; the board reads counts, so no multi-party text reaches a model in this build.",
     "how_this_build_will_embody_it": "scope."
+  },
+  {
+    "id": "§5",
+    "source_file": "CLAUDE.md",
+    "line_range": "432-449",
+    "read_at": "2026-12-23T23:42:39Z",
+    "why_it_governs": "Knowledge is not intelligence and objections are data: the first version of the time zone trigger matched the zone list exactly and looked finished, and the supervisor's NOT READY showed a lowercase zone Postgres would use being refused with an untrue sentence; that objection was taken in and the trigger rebuilt rather than defended.",
+    "how_this_build_will_embody_it": "Every reviewer finding is answered by a change or a written reason on the record, and a fix that only looks complete is sent back to the same reviewer before it ships."
+  },
+  {
+    "id": "A10",
+    "source_file": "ThinkerThinker.md",
+    "line_range": "260-273",
+    "read_at": "2026-12-23T23:42:39Z",
+    "why_it_governs": "The system now sets a company setting on the owner's behalf from their browser, at redemption and at the end of the setup wizard; a setting the system chose about them must be visible to them, not a silent read they never see.",
+    "how_this_build_will_embody_it": "The redeem done screen names the zone that was saved and the wizard's last step says which zone launch will set, both pointing to Settings where it can be changed."
+  },
+  {
+    "id": "A18",
+    "source_file": "ThinkerThinker.md",
+    "line_range": "431-454",
+    "read_at": "2026-12-23T23:42:39Z",
+    "why_it_governs": "Managers of a Remote Sales company now land on a Team board that surfaces each rep's calls and scores to the person with authority over them, so the words on that board decide whether it invites coaching or punishment.",
+    "how_this_build_will_embody_it": "The changes after the push add no label that describes a rep: the time zone and finance work surface no data about a person, so any new wording on the Team board is reviewed against this asset before it ships."
+  },
+  {
+    "id": "A21",
+    "source_file": "ThinkerThinker.md",
+    "line_range": "530-560",
+    "read_at": "2026-12-23T23:42:39Z",
+    "why_it_governs": "The company day is one concept used across modules: Remote Sales, the schedule, finance and onboarding each read the company zone, and fixing it in one creation path while another, or the finance routes, still used UTC is the same-name-different-behavior failure.",
+    "how_this_build_will_embody_it": "Both company creation paths save the owner zone, the database refuses a zone any module could misread, and finance routes that chose a day from UTC were swept and moved to the database company day."
   }
 ]
 ```

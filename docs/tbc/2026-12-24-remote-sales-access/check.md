@@ -115,4 +115,12 @@ Closed on the record: the wizard does not say on screen which zone it set, becau
 
 Closed on the record: the remove button on an invite row overflows the card at 390 wide, which predates this change
 
+## After the push: finance defaults take the company day
+
+[OBSERVED] a sweep for the same time zone class found two finance routes still choosing a day from UTC after 0583 moved the ledger to the company day: the inventory page offered the open period holding the UTC day while the inventory posting functions date the entry by the company day, so a company ahead of UTC with monthly periods was offered last month for the first hours of the 1st and the containment check refused the posting; and an expense policy created with no date started on the UTC day, so a cap set early in a day ahead of UTC also caught the previous day of claims; both now ask the database for the company day through one helper, which logs a failed read and falls back to the UTC day as before; tests cover the period filter, the default start day, a given date kept, and the fallback; the other UTC date uses in Remote Sales were read and are day arithmetic or already take the company day
+
+[OBSERVED] the cross-examiner found nothing blocking: the database answers the date as a day string whatever the date style, the function runs under the caller row rules so another company id gives the UTC day and nothing else, and the tests fail against the old code; the date tests now run on a fixed clock so they cannot cross midnight, and a test covers a caller with no company
+
+Closed on the record: the finance pages fill their default transaction dates from the browser day rather than the company day, a follow up; the inventory read now makes a profile read before its other reads, a small extra wait; the supervisor answered READY after posting all three inventory movements in the company day period as a finance user of a company ahead of UTC (the old UTC pick was refused by the containment check), and found two older faults on the same screen, taken up next
+
 No findings left open at build time.

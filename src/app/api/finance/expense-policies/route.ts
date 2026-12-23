@@ -3,6 +3,7 @@ import { z } from "zod";
 import { createClient } from "@/lib/supabase/server";
 import { supabaseEnabled } from "@/lib/supabase/config";
 import { getCurrentCompanyId } from "@/lib/supabase/auth-helpers";
+import { companyFinanceToday } from "@/lib/finance/companyToday";
 import { readBody } from "@/lib/api/validate";
 import { finDbError } from "@/lib/finance/dbErrorResponse";
 import { IsoDaySchema } from "@/lib/datetime/isoDay";
@@ -86,7 +87,9 @@ export async function POST(req: NextRequest) {
       company_id: companyId,
       account_id: b.accountId ?? null,
       category: b.category ?? null,
-      effective_from: b.effectiveFrom ?? new Date().toISOString().slice(0, 10),
+      // No date given: the company's day (2026-12-24), not UTC's, or a cap set early in a day ahead of UTC would
+      // apply to the day before and catch yesterday's claims (the expense check compares with the expense date).
+      effective_from: b.effectiveFrom ?? (await companyFinanceToday(sb, companyId, "finance/expense-policies")),
       is_disallowed: b.isDisallowed ?? false,
       max_amount: b.maxAmount ?? null,
       requires_receipt_above: b.requiresReceiptAbove ?? null,

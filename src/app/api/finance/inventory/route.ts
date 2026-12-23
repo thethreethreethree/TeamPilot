@@ -5,6 +5,8 @@ import { supabaseEnabled } from "@/lib/supabase/config";
 import { readBody } from "@/lib/api/validate";
 import { finDbError } from "@/lib/finance/dbErrorResponse";
 import { NonNegativeMoney } from "@/lib/finance/money";
+import { getCurrentCompanyId } from "@/lib/supabase/auth-helpers";
+import { companyFinanceToday } from "@/lib/finance/companyToday";
 
 /**
  * Inventory & COGS (0180) — weighted average, perpetual (founder-confirmed).
@@ -31,11 +33,11 @@ export async function GET() {
   // entry lands in the wrong period (GL views aggregate by entry_date, so it silently mis-buckets — and once
   // migration 0530's containment trigger is live, that mismatch is REJECTED). Selecting the containing period
   // is a no-op for the default single year-long period (it contains today) and correct for multi-period books.
-  // `toISOString()` is UTC by spec (independent of the server's local TZ), and the DB session is UTC (verified
-  // 2026-07-27 against the live DB: current_setting('TimeZone')='UTC'), so this string equals the DB's
-  // `current_date` at ALL times — both roll over together at UTC midnight, no skew. (Even if that ever changed,
-  // this is only the default period HINT; the posting RPC + 0530 catch a genuine date/period mismatch anyway.)
-  const today = new Date().toISOString().slice(0, 10);
+  // "Today" is the company's day, asked of the database (2026-12-24): since 0583 the posting functions date the entry
+  // fin_company_today, not the UTC current_date this used to mirror, so a company ahead of UTC was offered last
+  // month's period for the first hours of the 1st, and 0530's containment check then refused the posting.
+  const companyId = await getCurrentCompanyId();
+  const today = companyId ? await companyFinanceToday(sb, companyId, "finance/inventory") : new Date().toISOString().slice(0, 10);
   const [items, check, shrink, missingCogs, periods] = await Promise.all([
     sb.from("fin_inventory_items").select("id, sku, name, qty_on_hand, avg_cost, is_active").order("sku"),
     sb.from("fin_inventory_check").select("item_id, sku, discrepancy, stated_value"),
