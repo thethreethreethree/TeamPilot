@@ -9,7 +9,9 @@ import { render, screen, cleanup, fireEvent } from "@testing-library/react";
 const st = vi.hoisted(() => ({
   push: vi.fn(),
   rpc: { data: null, error: null } as { data: unknown; error: unknown },
+  zone: null as string | null,
 }));
+vi.mock("@/lib/datetime/browserTimeZone", () => ({ browserTimeZone: () => st.zone }));
 vi.mock("next/navigation", () => ({ useRouter: () => ({ push: st.push, refresh: () => {} }) }));
 vi.mock("@/lib/supabase/client", () => ({
   supabaseEnabled: true,
@@ -24,6 +26,8 @@ import OnboardingPage from "../page";
 const fetchMock = vi.fn();
 beforeEach(() => {
   st.push.mockReset();
+  st.rpc = { data: null, error: null };
+  st.zone = null;
   fetchMock.mockReset();
   vi.stubGlobal("fetch", fetchMock);
   vi.spyOn(console, "error").mockImplementation(() => {});
@@ -42,7 +46,7 @@ async function join() {
   return (await screen.findByRole("alert")).textContent;
 }
 
-async function launch() {
+function fillWizard() {
   render(<OnboardingPage />);
   const go = () => fireEvent.click(screen.getByRole("button", { name: /Continue|Launch ELOSTATE/ }));
   fireEvent.change(screen.getByPlaceholderText("Acme Corp"), { target: { value: "Acme" } });
@@ -57,6 +61,10 @@ async function launch() {
   go();
   go();
   go();
+}
+
+async function launch() {
+  fillWizard();
   return (await screen.findByRole("alert")).textContent;
 }
 
@@ -112,5 +120,101 @@ describe("onboarding after starting an access-key redemption (audit 2026-12-15)"
     render(<OnboardingPage />);
     const link = screen.getByRole("link", { name: "Finish on the access key page" });
     expect(link.getAttribute("href")).toBe("/redeem");
+  });
+});
+
+describe("a new company takes the owner's time zone (2026-12-24)", () => {
+  const patches = () => fetchMock.mock.calls.filter((c) => c[0] === "/api/settings" && c[1]?.method === "PATCH");
+  /** /api/settings answers the GET with `current` and the PATCH with `patch`; anything else (invites) is a 200. */
+  const serve = (current: string | null, patch: () => Promise<Response> = async () => new Response("{}", { status: 200 })) =>
+    fetchMock.mockImplementation(async (url: string, init?: RequestInit) => {
+      if (url === "/api/settings" && init?.method === "PATCH") return patch();
+      if (url === "/api/settings") return current === null ? new Response("{}", { status: 500 }) : Response.json({ company: { timezone: current } });
+      return new Response("{}", { status: 200 });
+    });
+
+  it("saves the browser zone on a company still on UTC, then opens the dashboard", async () => {
+    st.rpc = { data: "c1", error: null };
+    st.zone = "America/Chicago";
+    serve("UTC");
+    fillWizard();
+    await vi.waitFor(() => expect(st.push).toHaveBeenCalledWith("/dashboard"));
+    expect(patches()).toHaveLength(1);
+    expect(JSON.parse(String(patches()[0]?.[1]?.body))).toEqual({ timezone: "America/Chicago" });
+  });
+
+  it("leaves a zone already chosen alone (a wizard finished after setup returns the existing company)", async () => {
+    st.rpc = { data: "c1", error: null };
+    st.zone = "America/Chicago";
+    serve("Asia/Kolkata");
+    fillWizard();
+    await vi.waitFor(() => expect(st.push).toHaveBeenCalledWith("/dashboard"));
+    expect(patches()).toHaveLength(0);
+  });
+
+  it("sends nothing when the browser is on UTC or gives no zone", async () => {
+    st.rpc = { data: "c1", error: null };
+    for (const zone of ["UTC", null]) {
+      st.zone = zone;
+      st.push.mockReset();
+      fetchMock.mockReset();
+      serve("UTC");
+      fillWizard();
+      await vi.waitFor(() => expect(st.push).toHaveBeenCalledWith("/dashboard"));
+      expect(fetchMock.mock.calls.filter((c) => c[0] === "/api/settings")).toHaveLength(0);
+      cleanup();
+    }
+  });
+
+  it("a failed read, a refused save or a dropped save still finishes setup", async () => {
+    st.rpc = { data: "c1", error: null };
+    st.zone = "Europe/Berlin";
+    const cases: Array<[string | null, () => Promise<Response>, number]> = [
+      [null, async () => new Response("{}", { status: 200 }), 0],
+      ["UTC", async () => new Response("{}", { status: 500 }), 1],
+      ["UTC", async () => { throw new TypeError("Failed to fetch"); }, 1],
+    ];
+    for (const [current, patch, sent] of cases) {
+      st.push.mockReset();
+      fetchMock.mockReset();
+      serve(current, patch);
+      fillWizard();
+      await vi.waitFor(() => expect(st.push).toHaveBeenCalledWith("/dashboard"));
+      expect(patches()).toHaveLength(sent);
+      expect(screen.queryByRole("alert")).toBeNull();
+      cleanup();
+    }
+  });
+
+  it("waits for the save before leaving the page, so a slow save is not cut off by the redirect", async () => {
+    st.rpc = { data: "c1", error: null };
+    st.zone = "America/Chicago";
+    let finishSave: (r: Response) => void = () => {};
+    serve("UTC", () => new Promise<Response>((resolve) => { finishSave = resolve; }));
+    fillWizard();
+    await vi.waitFor(() => expect(patches()).toHaveLength(1));
+    await new Promise((r) => setTimeout(r, 20));
+    expect(st.push).not.toHaveBeenCalled();
+    finishSave(new Response("{}", { status: 200 }));
+    await vi.waitFor(() => expect(st.push).toHaveBeenCalledWith("/dashboard"));
+  });
+
+  it("gives each request a time limit", async () => {
+    st.rpc = { data: "c1", error: null };
+    st.zone = "America/Chicago";
+    serve("UTC");
+    fillWizard();
+    await vi.waitFor(() => expect(patches()).toHaveLength(1));
+    const settingsCalls = fetchMock.mock.calls.filter((c) => c[0] === "/api/settings");
+    expect(settingsCalls).toHaveLength(2);
+    for (const c of settingsCalls) expect(c[1]?.signal).toBeInstanceOf(AbortSignal);
+  });
+
+  it("a failed setup sends no time zone", async () => {
+    st.rpc = { data: null, error: Object.assign(new Error("Company name is required"), { code: "P0001" }) };
+    st.zone = "America/Chicago";
+    serve("UTC");
+    expect(await launch()).toBe("Company name is required");
+    expect(fetchMock.mock.calls.filter((c) => c[0] === "/api/settings")).toHaveLength(0);
   });
 });

@@ -18,6 +18,7 @@ import { inviteRoleGroups } from "@/lib/roles";
 import { LearningHint } from "@/components/learning/LearningHint";
 import { authErrorText } from "@/lib/auth/authErrorText";
 import { clearPendingInvite, hasPendingRedeem, readPendingInvite } from "@/lib/team/pendingInvite";
+import { browserTimeZone } from "@/lib/datetime/browserTimeZone";
 
 const industries = [
   "Technology", "Finance", "Healthcare", "E-commerce", "SaaS", "Manufacturing",
@@ -203,6 +204,35 @@ export default function OnboardingPage() {
         throw new Error(rpcErr.code === "P0001" ? rpcErr.message : "Could not complete setup. Please try again.");
       }
       if (!companyId) throw new Error("Could not complete setup. Please try again.");
+
+      // 2026-12-24: a new company starts on UTC, and the Today page, due dates, business days and the schedule all read
+      // the company zone, so a US team worked on a UTC day until someone found Settings. Save the owner's browser zone now
+      // that they are its admin. The settings route checks it is a named zone. A failure leaves UTC and does not stop a
+      // setup that already committed; Settings shows the zone and can change it.
+      // Only while the company is still on UTC (supervisor 2026-12-24): the setup function returns an existing company
+      // instead of refusing, so a wizard tab finished after setup must not replace a zone an admin chose in Settings.
+      // Each request gives up after 8 seconds, so a stalled network cannot hold the owner on "Launching".
+      const zone = browserTimeZone();
+      if (zone && zone !== "UTC") {
+        const limit = () => (typeof AbortSignal.timeout === "function" ? AbortSignal.timeout(8000) : undefined);
+        try {
+          const cur = await fetch("/api/settings", { signal: limit() });
+          const curZone: unknown = cur.ok ? ((await cur.json()) as { company?: { timezone?: unknown } })?.company?.timezone : null;
+          if (curZone === "UTC") {
+            const tzRes = await fetch("/api/settings", {
+              method: "PATCH",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({ timezone: zone }),
+              signal: limit(),
+            });
+            if (!tzRes.ok) console.error("onboarding: saving the time zone failed", tzRes.status);
+          } else if (!cur.ok) {
+            console.error("onboarding: reading the time zone failed", cur.status);
+          }
+        } catch (e) {
+          console.error("onboarding: saving the time zone failed", e);
+        }
+      }
 
       // Team invites are created AFTER the onboarding RPC commits
       // so the caller's profile.company_id is set when the
