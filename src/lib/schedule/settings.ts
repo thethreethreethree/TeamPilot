@@ -22,8 +22,14 @@ export const normalizeScheduleName = (raw: unknown): string | null => {
   return t ? t.slice(0, 60) : null;
 };
 
+const NAMED_TZ = /^[A-Za-z][A-Za-z0-9_+/-]*$/;
 export const isValidTz = (tz: unknown): tz is string => {
   if (typeof tz !== "string" || !tz) return false;
+  // A named zone only (2026-12-24 cross-examination): Intl also takes offsets like "+05:30", which Postgres's
+  // AT TIME ZONE reads with the sign flipped (POSIX) and forms like "+0530" it rejects outright, so the app's day and
+  // the database's day (0583's fin_company_today) would disagree by hours or the read would fail. Named zones start
+  // with a letter; 80 is the settings route's cap. None of the 27 production companies held another form (probe).
+  if (tz.length > 80 || !NAMED_TZ.test(tz)) return false;
   try {
     // Intl throws RangeError on an unknown IANA zone — reject it rather than crash the date math downstream.
     new Intl.DateTimeFormat("en-CA", { timeZone: tz });

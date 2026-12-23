@@ -8,6 +8,7 @@ import { Activity, CheckCircle2, Loader2, ArrowRight, KeyRound } from "lucide-re
 import { PasswordInput } from "@/components/ui/PasswordInput";
 import { authErrorText } from "@/lib/auth/authErrorText";
 import { clearPendingRedeem, rememberPendingRedeem } from "@/lib/team/pendingInvite";
+import { browserTimeZone } from "@/lib/datetime/browserTimeZone";
 
 /**
  * /redeem — pilot access-code redemption (self-serve pilot onboarding).
@@ -46,6 +47,9 @@ function RedeemInner() {
   // An account already exists for the email: the error carries a sign-in link that returns here (supervisor round 2,
   // 2026-12-24 — it used to say "Sign in first (top-right)", and this page has no sign-in at the top right).
   const [signInFirst, setSignInFirst] = useState(false);
+  // The time zone the new company was given (2026-12-24, supervisor): said on the done screen so an owner who signed up
+  // while travelling knows to change it in Settings.
+  const [savedZone, setSavedZone] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   // Synchronous latch for account-create/redeem: the button disables on `busy`
   // a render too late, so a double-click would fire a second signUp (erroring
@@ -146,13 +150,17 @@ function RedeemInner() {
       const res = await fetch("/api/pilot/redeem", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ code, companyName, fullName: fullName || null }),
+        // The owner's own time zone, so the new company's "today" is theirs, not UTC (2026-12-24).
+        body: JSON.stringify({ code, companyName, fullName: fullName || null, timezone: browserTimeZone() }),
       });
       const data = await res.json();
       if (!res.ok) throw new Error(data.error ?? "Redemption failed.");
       clearPendingRedeem();
+      const zone = typeof data.timezone === "string" && data.timezone ? data.timezone : null;
+      setSavedZone(zone);
       setPhase("done");
-      setTimeout(() => router.push(data.landing ?? "/dashboard"), 1400);
+      // A beat longer when there is a time zone line to read.
+      setTimeout(() => router.push(data.landing ?? "/dashboard"), zone ? 2600 : 1400);
     } catch (err) {
       setError(authErrorText(err));
       creatingRef.current = false;
@@ -306,6 +314,11 @@ function RedeemInner() {
             <div className="text-center">
               <CheckCircle2 className="w-10 h-10 text-emerald-400 mx-auto mb-3" />
               <p className="text-sm text-primary mb-1">You&apos;re all set.</p>
+              {savedZone && (
+                <p className="text-xs text-secondary mb-1">
+                  Your company&apos;s time zone is set to {savedZone}. You can change it in Settings.
+                </p>
+              )}
               <p className="text-xs text-muted">Taking you to your workspace…</p>
             </div>
           )}

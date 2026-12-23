@@ -5,6 +5,7 @@ import { Building2, Loader2, Save } from "lucide-react";
 import { supabaseEnabled } from "@/lib/supabase/client";
 import { useToast } from "@/components/ui/toast";
 import { errorText } from "@/lib/http/errorText";
+import { browserTimeZone } from "@/lib/datetime/browserTimeZone";
 
 /**
  * The company's name and time zone, for an account confined to one module (supervisor 2026-12-24). A company made from
@@ -14,15 +15,6 @@ import { errorText } from "@/lib/http/errorText";
  * these two fields, and it shows the form read-only when that route's verdict (`canEdit`) says the save would be
  * refused, rather than re-deciding who may edit (§2.2).
  */
-export function deviceTimeZone(): string | null {
-  try {
-    const tz = Intl.DateTimeFormat().resolvedOptions().timeZone;
-    return typeof tz === "string" && tz.length > 0 ? tz : null;
-  } catch {
-    return null;
-  }
-}
-
 export function CompanyBasicsPanel() {
   const toast = useToast();
   const [loading, setLoading] = useState(supabaseEnabled);
@@ -60,7 +52,7 @@ export function CompanyBasicsPanel() {
     };
   }, []);
 
-  const device = deviceTimeZone();
+  const device = browserTimeZone();
   const dirty = name.trim() !== saved.name.trim() || timezone.trim() !== saved.timezone.trim();
 
   const save = async () => {

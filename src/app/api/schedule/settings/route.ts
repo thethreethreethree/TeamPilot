@@ -4,7 +4,7 @@ import { createClient } from "@/lib/supabase/server";
 import { getCurrentAuthContext } from "@/lib/supabase/auth-helpers";
 import { rateLimit } from "@/lib/api/rateLimit";
 import { readBody } from "@/lib/api/validate";
-import { getScheduleSettings, normalizeScheduleName } from "@/lib/schedule/settings";
+import { getScheduleSettings, isValidTz, normalizeScheduleName } from "@/lib/schedule/settings";
 import { isMissingColumnError } from "@/lib/coach/v5/migrationGuard";
 
 /**
@@ -18,9 +18,8 @@ import { isMissingColumnError } from "@/lib/coach/v5/migrationGuard";
 export const maxDuration = 15;
 
 const Body = z.object({
-  timezone: z.string().min(1).max(64).refine((tz) => {
-    try { new Intl.DateTimeFormat("en-CA", { timeZone: tz }); return true; } catch { return false; }
-  }, "not a valid IANA timezone"),
+  // The shared named-zone check (2026-12-24), so this route and the company settings route refuse the same values.
+  timezone: z.string().min(1).max(64).refine((tz) => isValidTz(tz), "not a valid IANA timezone"),
   workweekStart: z.number().int().min(0).max(6),
   // Custom export title (0234). Empty/blank/absent → null (fall back to the company name).
   scheduleName: z.string().max(60).nullable().optional(),

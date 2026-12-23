@@ -4,11 +4,12 @@ import { supabaseEnabled } from "@/lib/supabase/config";
 import { rateLimit } from "@/lib/api/rateLimit";
 import { moduleLanding } from "@/lib/nav/landing";
 import { readJsonObject } from "@/lib/api/readJsonObject";
+import { isValidTz } from "@/lib/schedule/settings";
 
 /**
  * POST /api/pilot/redeem — redeem a pilot code for the signed-in user.
- * Body: { code: string, companyName: string, fullName?: string }
- * Returns: { companyId, module, landing }
+ * Body: { code: string, companyName: string, fullName?: string, timezone?: string }
+ * Returns: { companyId, module, landing, timezone }
  *
  * The client signs up (supabase.auth.signUp) first, then calls this. The
  * SECURITY DEFINER redeem_pilot_code() (0197) creates the company, attaches the
@@ -33,7 +34,7 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: "Sign in first to redeem a code." }, { status: 401 });
   }
 
-  const { code, companyName, fullName } = await readJsonObject(req).catch(() => ({}));
+  const { code, companyName, fullName, timezone } = await readJsonObject(req).catch(() => ({}));
   if (typeof code !== "string" || code.trim().length === 0) {
     return NextResponse.json({ error: "Access code required." }, { status: 400 });
   }
@@ -66,9 +67,28 @@ export async function POST(req: NextRequest) {
 
   const result = (data ?? {}) as { company_id?: string; module?: string };
   const mod = result.module ?? "elostate";
+  // The owner's own time zone, sent by the redeem page (2026-12-24). A new company starts on UTC (0224's default), and
+  // Today, follow-up due dates and call briefs read the company zone, so a US team's day was a UTC day until someone
+  // found Settings. Best effort: an unknown zone is ignored, and a failed save leaves UTC (changeable in Settings) rather
+  // than failing a redemption that already used the code. Through the caller's own client: the redeemer is the new
+  // company's admin, the same rule the settings route's PATCH relies on.
+  let savedZone: string | null = null;
+  if (result.company_id && isValidTz(timezone) && timezone !== "UTC") {
+    try {
+      const { data: rows, error: tzErr } = await supabase.from("companies").update({ timezone }).eq("id", result.company_id).select("id");
+      if (tzErr) console.error(`[pilot/redeem] time zone not saved company=${result.company_id}: ${tzErr.message}`);
+      // A write the row rules filter out returns no error and no row: not saved, and said so in the log.
+      else if (!rows?.length) console.error(`[pilot/redeem] time zone not saved company=${result.company_id}: no row updated`);
+      else savedZone = timezone;
+    } catch (e) {
+      console.error(`[pilot/redeem] time zone not saved company=${result.company_id}:`, e);
+    }
+  }
   return NextResponse.json({
     companyId: result.company_id ?? null,
     module: mod,
     landing: moduleLanding(mod),
+    // The zone the new company now uses, or null when it stayed on UTC; the redeem page tells the owner.
+    timezone: savedZone,
   });
 }

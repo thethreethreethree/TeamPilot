@@ -68,7 +68,8 @@ describe("POST /api/pilot/redeem", () => {
     rpc.mockResolvedValue({ data: { company_id: "c1", module }, error: null });
     const res = await redeem(req({ code: "X", companyName: "Acme", fullName: "Jo" }));
     expect(res.status).toBe(200);
-    expect(await res.json()).toEqual({ companyId: "c1", module, landing });
+    // No zone sent, so none saved: timezone is null (2026-12-24).
+    expect(await res.json()).toEqual({ companyId: "c1", module, landing, timezone: null });
   });
 
   it("surfaces the RPC's human-readable error as 422 (e.g. already used)", async () => {

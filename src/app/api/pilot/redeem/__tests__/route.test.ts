@@ -86,3 +86,80 @@ describe("POST /api/pilot/redeem — names have the settings page's bounds (2026
   });
 });
 
+
+// The owner's time zone (2026-12-24): a new company starts on UTC, and Today, due dates and call briefs read its zone.
+describe("POST /api/pilot/redeem — the owner's time zone", () => {
+  function withCompanies(updateResult: { error: unknown; rows?: unknown[] } | Error, rpcData: unknown = { company_id: "co-9", module: "remote_sales" }) {
+    const calls: { patch: Record<string, unknown>; id: unknown }[] = [];
+    const from = vi.fn((table: string) => {
+      expect(table).toBe("companies");
+      return {
+        update: (patch: Record<string, unknown>) => ({
+          eq: (_col: string, id: unknown) => ({
+            select: async () => {
+              calls.push({ patch, id });
+              if (updateResult instanceof Error) throw updateResult;
+              return { data: updateResult.rows ?? [{ id }], error: updateResult.error };
+            },
+          }),
+        }),
+      };
+    });
+    mock({ ...fakeSb({ rpcData }), from });
+    return { calls, from };
+  }
+
+  it("saves a valid zone on the new company", async () => {
+    const { calls } = withCompanies({ error: null });
+    const res = await POST(req({ code: "ABC", companyName: "Acme", timezone: "America/Chicago" }));
+    expect(res.status).toBe(200);
+    expect(calls).toEqual([{ patch: { timezone: "America/Chicago" }, id: "co-9" }]);
+    // The page says which zone the company now uses.
+    expect((await res.json()).timezone).toBe("America/Chicago");
+  });
+
+  it("an offset is not a zone (Postgres reads +05:30 the other way round)", async () => {
+    const { from } = withCompanies({ error: null });
+    const res = await POST(req({ code: "ABC", companyName: "Acme", timezone: "+05:30" }));
+    expect(from).not.toHaveBeenCalled();
+    expect((await res.json()).timezone).toBeNull();
+  });
+
+  it("a redemption with no company id saves no zone", async () => {
+    const { from } = withCompanies({ error: null }, { module: "remote_sales" });
+    const res = await POST(req({ code: "ABC", companyName: "Acme", timezone: "America/Chicago" }));
+    expect(res.status).toBe(200);
+    expect(from).not.toHaveBeenCalled();
+  });
+
+  it("a save the row rules filter out (no error, no row) is logged and reported as not saved", async () => {
+    const errSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+    withCompanies({ error: null, rows: [] });
+    const res = await POST(req({ code: "ABC", companyName: "Acme", timezone: "America/Chicago" }));
+    expect(res.status).toBe(200);
+    expect((await res.json()).timezone).toBeNull();
+    expect(String(errSpy.mock.calls[0]?.[0])).toContain("no row updated");
+    errSpy.mockRestore();
+  });
+
+  it("ignores an unknown zone, UTC, a non-string and a missing one", async () => {
+    for (const timezone of ["Mars/Base", "UTC", 42, undefined]) {
+      const { from } = withCompanies({ error: null });
+      expect((await POST(req({ code: "ABC", companyName: "Acme", timezone }))).status).toBe(200);
+      expect(from).not.toHaveBeenCalled();
+    }
+  });
+
+  it("a refused or thrown save still answers the redemption with 200 (the code is already used)", async () => {
+    const errSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+    withCompanies({ error: { message: "row rules refused" } });
+    const a = await POST(req({ code: "ABC", companyName: "Acme", timezone: "Europe/Berlin" }));
+    expect(a.status).toBe(200);
+    expect((await a.json()).companyId).toBe("co-9");
+    withCompanies(new Error("network"));
+    const b = await POST(req({ code: "ABC", companyName: "Acme", timezone: "Europe/Berlin" }));
+    expect(b.status).toBe(200);
+    expect(errSpy).toHaveBeenCalledTimes(2);
+    errSpy.mockRestore();
+  });
+});

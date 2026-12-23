@@ -4646,6 +4646,9 @@ async function run() {
       await c.query(`insert into profiles (id, company_id, role) values ('${U}', null, 'Member')`);
       await c.query(`insert into pilot_codes (code, module) values ('HRS0586', 'remote_sales'), ('HRS0587', 'remote_sales')`);
       await c.query(`set local session_replication_role = origin`);
+      // Supabase's default table grants, as the other row-rule claims set them; the row rules then decide.
+      await c.query(`grant usage on schema public to authenticated`);
+      await c.query(`grant select, update on all tables in schema public to authenticated`);
       await c.query(`set local role authenticated`);
       await c.query(`select set_config('request.jwt.claim.sub', $1, true), set_config('request.jwt.claims', $2, true)`, [U, JSON.stringify({ sub: U, role: "authenticated", email: "owner@harness.test" })]);
       const r = (await c.query(`select redeem_pilot_code('hrs0586', 'Remote Co', 'Owner') as j`)).rows[0].j;
@@ -4655,6 +4658,10 @@ async function run() {
       try { await c.query(`select redeem_pilot_code('HRS0587', 'Second Co', null)`); } catch (e) { second = String(e.message); }
       await c.query("rollback to savepoint again");
       must(second && /already belongs to a company/.test(second), `a second code was redeemed by the same user: ${second}`);
+      // The redeem route then saves the owner's time zone through the owner's own client (2026-12-24): the new admin
+      // may change it under the row rules, or every code-made company would stay on UTC.
+      const tz = await c.query(`update companies set timezone = 'America/Chicago' where id = $1 returning timezone`, [r.company_id]);
+      must(tz.rowCount === 1 && tz.rows[0].timezone === "America/Chicago", `the new owner could not set the company time zone (rows ${tz.rowCount})`);
       await c.query(`reset role`);
       const co = (await c.query(`select access_module from companies where id = $1`, [r.company_id])).rows[0];
       must(co?.access_module === "remote_sales", `company lock is ${co?.access_module}`);
