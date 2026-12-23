@@ -123,6 +123,26 @@ export function DisputeQueue({ repName, module = "sales_coach" }: { repName?: (r
     void load();
   }, [load]);
 
+  // A link to one dispute (`#dispute-<pitch id>` from the bell or a call's "Adjust score") arrives before the list does,
+  // so the browser had nothing to scroll to (supervisor round 2, 2026-12-24). Once the first list lands, scroll to the
+  // named dispute; only once per visit, so a later reload (the answered toggle) does not jump the page.
+  const scrolledToHash = useRef(false);
+  useEffect(() => {
+    if (state.kind !== "ready" || scrolledToHash.current || typeof window === "undefined") return;
+    scrolledToHash.current = true;
+    const hash = window.location.hash;
+    if (!hash.startsWith("#dispute-")) return;
+    // A hand-edited or truncated link can carry a bad escape; decodeURIComponent throws on it, and a throw here would take
+    // the whole Coaching page down (cross-examination round 3). Such a link just doesn't scroll.
+    let id: string;
+    try {
+      id = decodeURIComponent(hash.slice(1));
+    } catch {
+      return;
+    }
+    document.getElementById(id)?.scrollIntoView?.({ block: "start" });
+  }, [state]);
+
   const openCount =
     state.kind === "ready" ? state.disputes.filter((d) => d.open).length : null;
 

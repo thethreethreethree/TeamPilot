@@ -7,7 +7,7 @@ import { render, screen, cleanup } from "@testing-library/react";
  * never saw the notices written to them — call ready, call scored, score corrected, dispute answered, mentions.
  */
 vi.mock("next/navigation", () => ({ usePathname: () => "/dashboard/remote-sales", useRouter: () => ({ push: () => {}, replace: () => {} }) }));
-vi.mock("@/lib/hooks/useCurrentUserRole", () => ({ useIsSalesCoachManager: () => false, useCurrentUserRole: () => "member", isCompanyAdminRole: () => false }));
+vi.mock("@/lib/hooks/useCurrentUserRole", () => ({ useRemoteLeadState: () => false, useCurrentUserRole: () => "member", isCompanyAdminRole: () => false }));
 vi.mock("@/lib/hooks/useRemoteMacroMode", () => ({ useRemoteMacroMode: () => ({ enabled: false }) }));
 vi.mock("@/lib/supabase/client", () => ({ supabaseEnabled: false, createClient: () => ({}) }));
 

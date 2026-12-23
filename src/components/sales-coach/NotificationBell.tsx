@@ -333,7 +333,8 @@ function destination(n: Notif): string | null {
   // Coach Assessment (at the dispute) for a door pitch. Never the other module's queue, which would not list it.
   if (n.type === "score_disputed") {
     return n.payload.channel === "phone" || n.payload.channel === "video"
-      ? "/dashboard/remote-sales/coaching"
+      ? // At the dispute (supervisor round 3, 2026-12-24): the queue sits low on Coaching and scrolls to the anchor once loaded.
+        `/dashboard/remote-sales/coaching${n.payload.pitch_id ? `#dispute-${n.payload.pitch_id}` : ""}`
       : `/dashboard/sales-coach/coach-assessment${n.payload.pitch_id ? `#dispute-${n.payload.pitch_id}` : ""}`;
   }
   // An agent's notice lands on the deal it acted on (0379).

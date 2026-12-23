@@ -69,6 +69,10 @@ public/care-extension.zip
 # Evidence Protocol — the graphic-inspection ledger is per-machine RUNTIME state written by the
 # PostToolUse hook (absolute paths + session opens); it is evidence, not source. Never commit it.
 .claude/graphic-inspections.json
+# Review ledger — runtime record of supervisor / cross-examiner runs that the review-gate hook reads
+# before allowing a push. Machine-written state, not source.
+.claude/review-ledger.json
+.claude/review-ledger.json.*
 
 # Founder IP — never commit (untracked local reference only)
 Thinkerthinker Build Key. MD.txt

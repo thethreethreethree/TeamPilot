@@ -4,6 +4,7 @@ import { ArrowLeft, Menu } from "lucide-react";
 import { usePathname, useRouter } from "next/navigation";
 import { formatDate, formatTime } from "@/lib/utils";
 import { ThemeToggle } from "@/components/theme/ThemeToggle";
+import { useHubCovered } from "@/components/layout/HubCovered";
 import { useState, useEffect } from "react";
 
 interface TopBarProps {
@@ -31,7 +32,11 @@ export default function TopBar({ title, subtitle }: TopBarProps) {
   // non-tab route gave a rep no in-page way back. One fix here covers every SC mobile page that renders TopBar
   // (current + future). Shown only on SC routes, only on mobile (desktop has the sidebar), and never on the SC
   // home itself (which renders no TopBar on mobile anyway, but guard the exact path so it can't self-reference).
-  const showSalesCoachBack = inSalesCoach && pathname !== "/dashboard/sales-coach";
+  // A locked account's Remote Sales shell covers the hub too (HubCovered, 2026-12-24): no hub sidebar to open, so the
+  // same Back and theme switch as Sales Coach, in place of a menu button that did nothing.
+  const hubCovered = useHubCovered();
+  const ownShell = inSalesCoach || hubCovered;
+  const showSalesCoachBack = (inSalesCoach && pathname !== "/dashboard/sales-coach") || hubCovered;
 
   useEffect(() => {
     setNow(new Date());
@@ -80,7 +85,7 @@ export default function TopBar({ title, subtitle }: TopBarProps) {
             <ArrowLeft className="w-5 h-5" aria-hidden />
           </button>
         )}
-        {!inSalesCoach && (
+        {!ownShell && (
           <button
             type="button"
             onClick={openMenu}
@@ -126,7 +131,7 @@ export default function TopBar({ title, subtitle }: TopBarProps) {
           any theme state of its own: the preference persists to localStorage AND cross-device via
           /api/me/theme, so a rep who picks light on their phone gets light on the laptop.
         */}
-        {inSalesCoach && <ThemeToggle variant="compact" />}
+        {ownShell && <ThemeToggle variant="compact" />}
         <div className="hidden md:flex items-center gap-2 text-xs text-muted bg-surface border border-default rounded-lg px-3 py-1.5">
           <span>{now ? formatDate(now) : "—"}</span>
           <span className="text-muted">·</span>

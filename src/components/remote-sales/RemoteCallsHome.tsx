@@ -8,8 +8,6 @@ import { useRemoteLeadState } from "@/lib/hooks/useCurrentUserRole";
 import { markTodaySeen } from "@/lib/coach/remote/todayShown";
 import { StartSessionPanel } from "@/components/sales-coach/StartSessionPanel";
 import { GettingStarted } from "@/components/remote-sales/GettingStarted";
-import { CoachAssessmentBoard } from "@/components/sales-coach/CoachAssessmentBoard";
-import { Collapsible } from "@/components/ui/Collapsible";
 import { DialPanel } from "@/components/remote-sales/DialPanel";
 
 /**
@@ -27,28 +25,35 @@ export function RemoteCallsHome() {
   // Calls under "More" (a manager's or admin's, 2026-12-16) asks for this page itself; the module's address alone
   // opens the mode's first page.
   const askedForCalls = useSearchParams()?.get("view") === "calls";
-  // Coaching vs Action: Coaching opens on Profile ("first page should be this Profile section") for every role since
-  // 2026-12-16 — the six Coaching tabs are everyone's bar; a manager or admin reaches Calls from More. Decided only once
-  // both answers are in.
-  const toProfile = macro === false && (leads === false || (leads === true && !askedForCalls));
+  // Where the module's address opens, once both answers are in:
+  //   · a manager or admin → Team, their own page (Moses's revisions, 2026-12-23: "Manager will have a different page"),
+  //     in either mode; Calls under More still asks for this page itself;
+  //   · a rep → Today in Action, Profile in Coaching ("first page should be this Profile section", 2026-12-16);
+  //   · a role that could not be read ("unknown") → the rep's page, which everyone may open (C4, 2026-12-24).
+  const dest =
+    macro === null || leads === null
+      ? null
+      : leads === true
+        ? askedForCalls
+          ? null
+          : "/dashboard/remote-sales/team"
+        : macro
+          ? "/dashboard/remote-sales/today"
+          : "/dashboard/remote-sales/profile";
   useEffect(() => {
-    if (macro === true) {
-      markTodaySeen();
-      router.replace("/dashboard/remote-sales/today");
-    } else if (toProfile) {
-      router.replace("/dashboard/remote-sales/profile");
-    }
-  }, [macro, toProfile, router]);
-  // While the mode or role is being read, and on the way to Today or Profile, show nothing — never a flash of Calls.
-  if (macro !== false || leads !== true || !askedForCalls) return null;
+    if (!dest) return;
+    if (dest.endsWith("/today")) markTodaySeen();
+    router.replace(dest);
+  }, [dest, router]);
+  // While the mode or role is being read, and on the way elsewhere, show nothing — never a flash of Calls.
+  if (macro === null || leads !== true || !askedForCalls) return null;
 
   return (
     <div className="space-y-6">
-      {/* Founder's Coaching mode edits (2026-12-18), page 1: "Replace the entirety of this first page onto this. The
-          manager dashboard metrics for reps." The Coach Assessment board, over phone and video calls. What was here
-          is not deleted — it sits below, collapsed by default. */}
-      <CoachAssessmentBoard module="remote_sales" />
-      <Collapsible label="Start a call">
+      {/* The manager dashboard (founder's Coaching mode edits, 2026-12-18: "The manager dashboard metrics for reps") was
+          on this page above a collapsed "Start a call". It is now the Team tab, a manager's first page (2026-12-23), so
+          this page is back to the action of calling (2026-12-01 M1), open rather than collapsed. */}
+      <div>
         {/* The Macro Mode switch is in the Remote Sales header on every page (team feedback 2026-12-01, V3). */}
         {/* F36.40: first-week checklist; disappears when done or hidden. */}
         <GettingStarted />
@@ -63,7 +68,7 @@ export function RemoteCallsHome() {
           <DialPanel />
           <StartSessionPanel module="remote_sales" />
         </section>
-      </Collapsible>
+      </div>
     </div>
   );
 }

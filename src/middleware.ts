@@ -139,7 +139,7 @@ export async function middleware(request: NextRequest) {
         .maybeSingle();
       const company = (profile?.companies ?? null) as { access_module?: string | null } | null;
       const lock = lockFromPilotModule(company?.access_module ?? null);
-      const to = redirectForLock(lock, request.nextUrl.pathname);
+      const to = redirectForLock(lock, request.nextUrl.pathname, request.nextUrl.search);
       if (to) {
         return redirectPreservingCookies(response, new URL(to, request.url));
       }

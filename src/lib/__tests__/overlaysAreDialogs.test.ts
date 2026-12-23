@@ -14,6 +14,8 @@ const NOT_A_POPUP: Record<string, string> = {
   "src/components/ui/MentionInput.tsx": "the class name appears only in a comment",
   "src/components/sales-coach/SalesCoachShell.tsx": "the product shell itself and its mobile nav backdrop, not a popup",
   "src/components/care/CareShell.tsx": "the product shell itself and its mobile nav backdrop, not a popup",
+  "src/components/remote-sales/RemoteSalesShell.tsx": "the Remote Sales product shell, full screen for a Remote-Sales-only account, not a popup",
+  "src/components/auth/ModuleNoAccess.tsx": "a full page shown instead of a product the account cannot open, not a popup",
   "src/components/care/mobile/CareRadialHome.tsx": "a full-screen home page and its menu click-catcher; its sheets are dialogs",
   "src/components/layout/Sidebar.tsx": "the mobile nav backdrop behind the sidebar",
   "src/app/layout.tsx": "the class name appears only in a comment",

@@ -1,5 +1,5 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { CARE_ROOT, SALES_COACH_ROOT, lockFromPilotModule } from "@/lib/auth/moduleAccess";
+import { CARE_ROOT, REMOTE_SALES_ROOT, SALES_COACH_ROOT, lockFromPilotModule } from "@/lib/auth/moduleAccess";
 
 /**
  * Post-auth landing per module — the SINGLE source of truth for where a module's
@@ -14,6 +14,8 @@ export const MODULE_LANDING: Record<string, string> = {
   // this map and the guard can't drift (A21 — one concept, one encoding).
   care: CARE_ROOT,
   sales_coach: SALES_COACH_ROOT,
+  // A Remote-Sales-only account (2026-12-23) lands in Remote Sales on every login.
+  remote_sales: REMOTE_SALES_ROOT,
 };
 
 export function moduleLanding(module: string | null | undefined): string {

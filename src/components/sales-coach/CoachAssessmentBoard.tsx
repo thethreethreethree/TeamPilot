@@ -19,6 +19,7 @@ import type { RepDetail } from "@/lib/coach/assessment/readTeamAssessment";
 import { bandFor } from "@/lib/coach/pitchScore/storePitchScore";
 import { useLatestOnly } from "@/lib/hooks/useLatestOnly";
 import { countOf } from "@/lib/format/countOf";
+import { Collapsible } from "@/components/ui/Collapsible";
 
 /**
  * Coach Assessment — the manager dashboard, guide Step 3.
@@ -60,6 +61,8 @@ type Wire = {
       sold: number;
       doorToPresentationRate: number | null;
       closeRate: number | null;
+      /** Remote Sales: scored calls with an outcome, the close rate's denominator (absent from an older server). */
+      withOutcome?: number;
     };
     totalPoints: number;
     counted: number;
@@ -115,6 +118,11 @@ const PERIODS = [
 ] as const;
 
 const pct = (v: number | null) => (v === null ? "—" : `${Math.round(v * 100)}%`);
+/** The Remote Sales close rate's denominator, said: no outcome on any call is not a 0% close rate. */
+// What a door figure says on the Remote Sales board: door logs are not read there, so it is not counted, not zero.
+const NOT_COUNTED_REMOTE = "not counted for phone and video calls";
+const remoteCloseSub = (withOutcome: number | undefined) =>
+  withOutcome === undefined ? undefined : withOutcome === 0 ? "no call outcomes yet" : `of ${withOutcome} with an outcome`;
 const signed = (n: number) => (n > 0 ? `+${n}` : `${n}`);
 
 function Card({
@@ -155,6 +163,9 @@ export function CoachAssessmentBoard({ module = "sales_coach" }: { module?: "sal
   // Resets to the assessment when the manager picks a different rep — carrying "Recordings" over
   // would drop them into someone else's audio without having asked for it.
   const [repTab, setRepTab] = useState<"assessment" | "recordings">("assessment");
+  // Remote Sales: the reps table's Doors column, hidden by default (Moses, 2026-12-23: door figures "pertain to door to
+  // door"); kept a click away, never deleted.
+  const [showDoors, setShowDoors] = useState(false);
 
   /**
    * The rep's total scored-pitch count, for the "Recordings (7)" tab label.
@@ -385,6 +396,34 @@ export function CoachAssessmentBoard({ module = "sales_coach" }: { module?: "sal
               </div>
             </section>}
 
+            {/* 2 — Team activity on the Remote Sales board (Moses's revisions, 2026-12-23): Presentations, Sold and Close
+                rate kept, from the team's calls; the door figures collapsed, not removed. */}
+            {remote && <section className="rounded-lg border border-default bg-surface p-4">
+              <div className="flex flex-wrap items-baseline justify-between gap-2">
+                <h2 className="text-sm font-semibold text-primary">Team activity</h2>
+                <p className="text-[11px] text-muted">
+                  Presentations are scored calls; sold and close rate come from the outcome on each call
+                </p>
+              </div>
+              <div className="mt-3 grid grid-cols-2 lg:grid-cols-3 gap-3">
+                <Card label="Presentations" value={wire.team.kpis.presentations.toLocaleString()} sub="scored calls" />
+                <Card label="Sold" value={wire.team.kpis.sold.toLocaleString()} />
+                <Card
+                  label="Close rate"
+                  value={pct(wire.team.kpis.closeRate)}
+                  sub={remoteCloseSub(wire.team.kpis.withOutcome)}
+                />
+              </div>
+              <Collapsible label="Door-to-door figures" className="mt-3">
+                <div className="mt-2 grid grid-cols-2 gap-3">
+                  {/* Door logs are not read for phone and video calls (readTeamAssessment), so these are not zero but
+                      not counted: a dash, said so, never a confident 0 (cross-examination 2026-12-24, C6). */}
+                  <Card label="Doors knocked" value="—" sub={NOT_COUNTED_REMOTE} />
+                  <Card label="Door → presentation" value="—" sub={NOT_COUNTED_REMOTE} />
+                </div>
+              </Collapsible>
+            </section>}
+
             {/* 3 — Team rubric averages */}
             <section className="rounded-lg border border-default bg-surface p-4">
               <div className="flex items-baseline justify-between gap-2">
@@ -531,9 +570,21 @@ export function CoachAssessmentBoard({ module = "sales_coach" }: { module?: "sal
             <section className="rounded-lg border border-default bg-surface overflow-hidden">
               <div className="flex flex-wrap items-baseline justify-between gap-2 px-4 py-3 border-b border-default">
                 <h2 className="text-sm font-semibold text-primary">Reps</h2>
-                <p className="text-[11px] text-muted">
-                  Ranked by total points · select a rep for detail
-                </p>
+                <div className="flex flex-wrap items-baseline gap-3">
+                  <p className="text-[11px] text-muted">
+                    Ranked by total points · select a rep for detail
+                  </p>
+                  {remote && (
+                    <button
+                      type="button"
+                      aria-pressed={showDoors}
+                      onClick={() => setShowDoors((v) => !v)}
+                      className="rounded text-[11px] text-secondary underline-offset-2 hover:text-primary hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand"
+                    >
+                      {showDoors ? "Hide the Doors column" : "Show the Doors column"}
+                    </button>
+                  )}
+                </div>
               </div>
               <div className="overflow-x-auto">
                 <table className="w-full text-xs">
@@ -543,12 +594,10 @@ export function CoachAssessmentBoard({ module = "sales_coach" }: { module?: "sal
                       <th className="px-3 py-2 text-left font-medium">Rep</th>
                       <th className="px-3 py-2 text-right font-medium">Avg Pitch Score</th>
                       <th className="px-3 py-2 text-right font-medium">Total pts</th>
-                      {!remote && <>
-                      <th className="px-3 py-2 text-right font-medium">Doors</th>
+                      {(!remote || showDoors) && <th className="px-3 py-2 text-right font-medium">Doors</th>}
                       <th className="px-3 py-2 text-right font-medium">Pres.</th>
                       <th className="px-3 py-2 text-right font-medium">Sold</th>
                       <th className="px-3 py-2 text-right font-medium">Close %</th>
-                      </>}
                       <th className="px-3 py-2 text-left font-medium">Lowest section</th>
                       <th className="px-3 py-2 text-left font-medium">Coaching grade</th>
                       <th className="px-3 py-2 text-left font-medium">This week&apos;s focus</th>
@@ -585,14 +634,12 @@ export function CoachAssessmentBoard({ module = "sales_coach" }: { module?: "sal
                           <td className="px-3 py-2.5 text-right font-semibold text-primary tabular-nums">
                             {r.totalPoints.toLocaleString()}
                           </td>
-                          {!remote && <>
-                          <td className="px-3 py-2.5 text-right text-secondary tabular-nums">{r.doors}</td>
+                          {(!remote || showDoors) && <td className="px-3 py-2.5 text-right text-secondary tabular-nums">{remote ? "—" : r.doors}</td>}
                           <td className="px-3 py-2.5 text-right text-secondary tabular-nums">{r.presentations}</td>
                           <td className="px-3 py-2.5 text-right text-secondary tabular-nums">{r.sold}</td>
                           <td className="px-3 py-2.5 text-right text-secondary tabular-nums">
                             {r.closeRate === null ? "—" : `${r.closeRate}%`}
                           </td>
-                          </>}
                           <td className="px-3 py-2.5 text-secondary">{r.lowestSectionLabel ?? "—"}</td>
                           {/* A COLUMN, never the sort. The guide forbids ranking the grade. */}
                           <td className="px-3 py-2.5">
@@ -673,6 +720,44 @@ export function CoachAssessmentBoard({ module = "sales_coach" }: { module?: "sal
 
                 {repTab === "assessment" && (
                   <>
+                {/* Remote Sales (Moses, 2026-12-23): presentations, sold, close rate and the average pitch score up front;
+                    the door figures and the four point averages kept under "More figures", collapsed. */}
+                {remote && (
+                  <>
+                    <div className="mt-4 grid grid-cols-2 lg:grid-cols-4 gap-3">
+                      <Card label="Presentations" value={String(repDetail.kpis.presentations)} sub="scored calls" />
+                      <Card label="Sold" value={String(repDetail.kpis.sold)} />
+                      <Card label="Close rate" value={pct(repDetail.kpis.closeRate)} sub={remoteCloseSub(repDetail.kpis.withOutcome)} />
+                      <Card label="Avg Pitch Score" value={repDetail.aggregate.counted === 0 ? "—" : String(repDetail.aggregate.avgPitchScore)} />
+                    </div>
+                    {repDetail.aggregate.counted === 0 && (
+                      <p className="mt-3 text-xs text-muted">
+                        No counted calls for this period yet, so there are no pitch scores to compare. They appear once one
+                        of this rep&apos;s calls is scored and counts.
+                      </p>
+                    )}
+                    <Collapsible label="More figures" className="mt-3">
+                      <div className="mt-2 grid grid-cols-2 lg:grid-cols-3 gap-3">
+                        <Card label="Doors knocked" value="—" sub={NOT_COUNTED_REMOTE} />
+                        <Card label="Door → presentation" value="—" sub={NOT_COUNTED_REMOTE} />
+                        <Card label="Total points" value={repDetail.aggregate.counted === 0 ? "—" : String(repDetail.aggregate.totalPoints)} />
+                        <Card label="Avg base" value={repDetail.aggregate.counted === 0 ? "—" : `${repDetail.aggregate.avgBase}`} sub="of 100" />
+                        <Card
+                          label="Avg bonus"
+                          value={repDetail.aggregate.counted === 0 ? "—" : signed(repDetail.aggregate.avgBonus)}
+                          sub="of 30 cap"
+                          tone="text-emerald-700 dark:text-emerald-400"
+                        />
+                        <Card
+                          label="Avg violations"
+                          value={repDetail.aggregate.counted === 0 ? "—" : `−${repDetail.aggregate.avgViolations}`}
+                          sub="per call"
+                          tone="text-red-600 dark:text-red-400"
+                        />
+                      </div>
+                    </Collapsible>
+                  </>
+                )}
                 {!remote && <div className="mt-4 grid grid-cols-2 lg:grid-cols-5 gap-3">
                   <Card label="Doors knocked" value={String(repDetail.kpis.doorsKnocked)} />
                   <Card label="Presentations" value={String(repDetail.kpis.presentations)} />
@@ -683,13 +768,13 @@ export function CoachAssessmentBoard({ module = "sales_coach" }: { module?: "sal
 
                 {/* A rep with no counted pitch has no averages (2026-12-10). They were drawn as zeros, so a rep who
                     only logged doors looked far below the team on every section, in red. Said instead, and dashed. */}
-                {repDetail.aggregate.counted === 0 ? (
+                {!remote && repDetail.aggregate.counted === 0 ? (
                   <p className="mt-3 text-xs text-muted">
                     No counted pitches for this period yet, so there are no pitch scores to compare. They appear
                     once one of this rep&apos;s pitches is scored and counts.
                   </p>
                 ) : null}
-                <div className="mt-3 grid grid-cols-2 lg:grid-cols-5 gap-3">
+                {!remote && <div className="mt-3 grid grid-cols-2 lg:grid-cols-5 gap-3">
                   <Card label="Avg Pitch Score" value={repDetail.aggregate.counted === 0 ? "—" : String(repDetail.aggregate.avgPitchScore)} />
                   <Card label="Total points" value={repDetail.aggregate.counted === 0 ? "—" : String(repDetail.aggregate.totalPoints)} />
                   <Card label="Avg base" value={repDetail.aggregate.counted === 0 ? "—" : `${repDetail.aggregate.avgBase}`} sub="of 100" />
@@ -705,7 +790,7 @@ export function CoachAssessmentBoard({ module = "sales_coach" }: { module?: "sal
                     sub="per pitch"
                     tone="text-red-600 dark:text-red-400"
                   />
-                </div>
+                </div>}
 
                 {/* Sections vs a team-average marker — the board's black tick. */}
                 <div className="mt-4">

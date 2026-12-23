@@ -108,6 +108,14 @@ describe("switching opens the new mode's first page (audit 2026-12-16)", () => {
     expect(pageAfterSwitch("/dashboard/remote-sales/recordings", true)).toBeNull();
     expect(pageAfterSwitch("/dashboard/remote-sales/calls/abc", false)).toBeNull();
   });
+  it("a manager's Team, People and Settings stay put in either mode (supervisor round 2, 2026-12-24)", () => {
+    for (const p of ["/dashboard/remote-sales/team", "/dashboard/remote-sales/people", "/dashboard/remote-sales/settings", "/dashboard/remote-sales/settings/"]) {
+      expect(pageAfterSwitch(p, true)).toBeNull();
+      expect(pageAfterSwitch(p, false)).toBeNull();
+    }
+    // A look-alike path is not one of them.
+    expect(pageAfterSwitch("/dashboard/remote-sales/teams-old", false)).toBe("/dashboard/remote-sales/profile");
+  });
   it("a tap on the other mode goes there", async () => {
     route.path = "/dashboard/remote-sales/today";
     fetchMock.mockImplementation(async (_u: string, init?: RequestInit) => new Response(JSON.stringify({ enabled: init?.method === "POST" ? false : true })));

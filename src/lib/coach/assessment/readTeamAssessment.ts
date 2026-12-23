@@ -5,6 +5,7 @@ import type { CallModule } from "../sessionContext";
 import {
   aggregatePitches,
   computeActivityKpis,
+  remoteActivityKpis,
   sumTeamTotals,
   type ActivityKpis,
   type PeriodAggregate,
@@ -121,6 +122,12 @@ export async function readTeamAssessment(
     /** One line per rep from the brief, keyed by rep NAME as the brief writes it. */
     focusByName?: ReadonlyMap<string, string>;
     nameByRep?: ReadonlyMap<string, string>;
+    /**
+     * Only these reps count, in the rows AND the team totals (2026-12-24, cross-examination C9). A team lead on the
+     * reporting tree sees their own reps; before, only the names were limited, so the totals and nameless rows covered
+     * the whole company. Absent → every rep with a pitch or a door log, as before.
+     */
+    repIds?: readonly string[];
     limit?: number;
   },
   db?: SupabaseClient
@@ -169,8 +176,10 @@ export async function readTeamAssessment(
     if (rows.length < DAILY_PAGE) break;
   }
 
+  const allowed = args.repIds ? new Set(args.repIds) : null;
   const activityByRep = new Map<string, { doors: number; sold: number; noAnswer: number }>();
   for (const row of (dailyData ?? []) as DailyKpiRow[]) {
+    if (allowed && !allowed.has(row.rep_id)) continue;
     const cur = activityByRep.get(row.rep_id) ?? { doors: 0, sold: 0, noAnswer: 0 };
     cur.doors += num(row.doors_knocked);
     cur.sold += num(row.sold);
@@ -184,6 +193,8 @@ export async function readTeamAssessment(
   const pitchesByRep = new Map<string, typeof read.pitches>();
   let unattributed = 0;
   for (const p of read.pitches) {
+    // Outside the given reps (a team lead's tree): not this board's, so neither a row nor "unattributed".
+    if (allowed && !(p.repId && allowed.has(p.repId))) continue;
     // `repId` is optional on AggregablePitch. A pitch without one cannot be attributed to a row
     // in the reps table — it is counted here and reported rather than silently folded into the
     // team totals, because a team average that includes pitches no rep is charged with would not
@@ -205,7 +216,8 @@ export async function readTeamAssessment(
   for (const repId of repIds) {
     const aggregate = aggregatePitches(pitchesByRep.get(repId) ?? []);
     const act = activityByRep.get(repId) ?? { doors: 0, sold: 0, noAnswer: 0 };
-    const kpis = computeActivityKpis({
+    // Remote Sales: no door logs; the figures come from the rep's calls (remoteActivityKpis, 2026-12-23).
+    const kpis = args.module === "remote_sales" ? remoteActivityKpis(pitchesByRep.get(repId) ?? []) : computeActivityKpis({
       doorsKnocked: act.doors,
       // The founder's 2026-09-11 definition, consumed rather than restated.
       doorsSpokenTo: Math.max(0, act.doors - act.noAnswer),
@@ -247,7 +259,7 @@ export async function readTeamAssessment(
     period: { from: args.from ?? null, to: args.to ?? null },
     team: {
       aggregate: teamAggregate,
-      kpis: computeActivityKpis({
+      kpis: args.module === "remote_sales" ? remoteActivityKpis(attributed) : computeActivityKpis({
         doorsKnocked: totals.doorsKnocked,
         doorsSpokenTo: Math.max(
           0,

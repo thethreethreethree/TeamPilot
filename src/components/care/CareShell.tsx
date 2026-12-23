@@ -1,5 +1,7 @@
 "use client";
+import { useHubFrameInert } from "@/lib/hooks/useHubFrameInert";
 
+import { SignOutButton } from "@/components/auth/SignOutButton";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
@@ -154,6 +156,8 @@ export function CareShell({
   children: React.ReactNode;
   locked?: boolean;
 }) {
+  // The shell always covers the window, so the hub sidebar behind it is inert (S2, 2026-12-24).
+  useHubFrameInert(true);
   const pathname = usePathname() ?? "";
   // Role-filter the Tools group: hide manager-only destinations (Team, Coach Assessment — server-gated
   // CEO/COO/admin) from non-managers so a regular agent never clicks a nav item that bounces them
@@ -389,6 +393,8 @@ export function CareShell({
           </div>
           {/* Hidden for a module-locked care account — it can't reach the hub (the middleware redirects it
               straight back), so the link would be a dead loop. */}
+          {/* A locked account has no hub sidebar to sign out from (this shell covers it), so it signs out here. */}
+          {locked && <SignOutButton className="w-full px-3 py-2 text-[11px] text-white/60 hover:text-white/90 hover:bg-white/5" />}
           {!locked && (
             <Link
               href="/dashboard"

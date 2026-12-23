@@ -4635,6 +4635,44 @@ async function run() {
     })
   );
 
+  // 0586: a Remote-Sales-only owner code. Redeeming it makes the redeemer the admin and a Sales Coach admin of a new
+  // company locked to Remote Sales; the same user cannot redeem a second code (0199 F0, restored here after 0207 lost it);
+  // the lock column takes 'remote_sales' and nothing unknown.
+  results.push(
+    await claim(c, "0586: a remote_sales code creates a company locked to Remote Sales, owned by the redeemer", async () => {
+      const U = "e0586000-0000-4000-8000-000000000001";
+      await c.query(`set local session_replication_role = replica`);
+      await c.query(`insert into auth.users (id, email) values ('${U}', 'owner@harness.test')`);
+      await c.query(`insert into profiles (id, company_id, role) values ('${U}', null, 'Member')`);
+      await c.query(`insert into pilot_codes (code, module) values ('HRS0586', 'remote_sales'), ('HRS0587', 'remote_sales')`);
+      await c.query(`set local session_replication_role = origin`);
+      await c.query(`set local role authenticated`);
+      await c.query(`select set_config('request.jwt.claim.sub', $1, true), set_config('request.jwt.claims', $2, true)`, [U, JSON.stringify({ sub: U, role: "authenticated", email: "owner@harness.test" })]);
+      const r = (await c.query(`select redeem_pilot_code('hrs0586', 'Remote Co', 'Owner') as j`)).rows[0].j;
+      must(r.module === "remote_sales" && r.company_id, `redeem returned ${JSON.stringify(r)}`);
+      await c.query("savepoint again");
+      let second = null;
+      try { await c.query(`select redeem_pilot_code('HRS0587', 'Second Co', null)`); } catch (e) { second = String(e.message); }
+      await c.query("rollback to savepoint again");
+      must(second && /already belongs to a company/.test(second), `a second code was redeemed by the same user: ${second}`);
+      await c.query(`reset role`);
+      const co = (await c.query(`select access_module from companies where id = $1`, [r.company_id])).rows[0];
+      must(co?.access_module === "remote_sales", `company lock is ${co?.access_module}`);
+      const pr = (await c.query(`select company_id, role, sales_coach_role from profiles where id = $1`, [U])).rows[0];
+      must(pr.company_id === r.company_id && pr.role === "admin" && pr.sales_coach_role === "admin", `owner profile ${JSON.stringify(pr)}`);
+      const pc = (await c.query(`select redeemed_company_id, redeemed_by_email from pilot_codes where code = 'HRS0586'`)).rows[0];
+      must(pc.redeemed_company_id === r.company_id && pc.redeemed_by_email === "owner@harness.test", `code not consumed: ${JSON.stringify(pc)}`);
+      must((await c.query(`select 1 from pilot_codes where code = 'HRS0587' and redeemed_at is null`)).rowCount === 1, "the second code was consumed");
+      const def = (await c.query(`select pg_get_functiondef('redeem_pilot_code(text,text,text)'::regprocedure) d`)).rows[0].d;
+      must((def.match(/for update/gi) ?? []).length === 2 && /Provisioning failed/.test(def), "redeem_pilot_code lacks the profile lock or the care plan check");
+      await c.query("savepoint bad");
+      let bad = false;
+      try { await c.query(`update companies set access_module = 'bogus' where id = $1`, [r.company_id]); } catch { bad = true; }
+      await c.query("rollback to savepoint bad");
+      must(bad, "access_module took an unknown module");
+    })
+  );
+
   await c.end();
 
   for (const r of results) {

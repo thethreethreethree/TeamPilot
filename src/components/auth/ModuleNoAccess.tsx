@@ -1,4 +1,5 @@
 "use client";
+import { useHubFrameInert } from "@/lib/hooks/useHubFrameInert";
 
 import { useState } from "react";
 import { Activity, ShieldQuestion, RefreshCw, LogOut, Loader2 } from "lucide-react";
@@ -16,10 +17,12 @@ import { prepareSignOut } from "@/lib/auth/prepareSignOut";
  * Instead the layout HOLDS here — a terminal, in-module page that tells the user the truth (access isn't
  * assigned yet) and gives them the two real actions: re-check (an admin may have just assigned it) or sign out.
  */
-export function ModuleNoAccess({ module }: { module: "sales_coach" | "care" }) {
+export function ModuleNoAccess({ module }: { module: "sales_coach" | "care" | "remote_sales" }) {
+  // This page covers the window, so the hub sidebar behind it is inert (S2, 2026-12-24).
+  useHubFrameInert(true);
   const [signingOut, setSigningOut] = useState(false);
 
-  const label = module === "sales_coach" ? "Sales Coach" : "C.A.R.E";
+  const label = module === "sales_coach" ? "Sales Coach" : module === "remote_sales" ? "Remote Sales" : "C.A.R.E";
 
   const signOut = async () => {
     if (signingOut) return;
@@ -37,7 +40,9 @@ export function ModuleNoAccess({ module }: { module: "sales_coach" | "care" }) {
   };
 
   return (
-    <div className="min-h-screen bg-base flex items-center justify-center px-4 py-12">
+    // A fixed layer over the dashboard frame (like the module shells), so a locked person waiting for a role never sees
+    // the hub sidebar they cannot use (Moses, 2026-12-23: "make sure the side bar isnt there, so they don't get confused").
+    <div className="fixed inset-0 z-[60] overflow-y-auto bg-base flex items-center justify-center px-4 py-12">
       <div className="w-full max-w-md">
         <div className="flex items-center justify-center gap-3 mb-8">
           <div className="w-9 h-9 rounded-xl bg-gradient-to-br from-ember-400 to-[#FDE047] flex items-center justify-center shadow-glow">

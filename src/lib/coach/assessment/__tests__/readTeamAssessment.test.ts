@@ -375,3 +375,31 @@ describe("module remote_sales", () => {
     expect(r!.reps.map((x) => x.repId).sort()).toEqual(["rep-1", "rep-2"]);
   });
 });
+
+describe("a team lead's board covers their reps only (C9, 2026-12-24)", () => {
+  it("rows and team totals both leave out reps outside the given list", async () => {
+    const r = await readTeamAssessment(
+      { companyId: "co", repIds: ["rep-1"] },
+      db({
+        pitches: [
+          pitch({ id: "a", repId: "rep-1", total: 80 }),
+          pitch({ id: "b", repId: "rep-2", total: 70 }),
+          pitch({ id: "c", repId: undefined, total: 60 }),
+        ],
+        daily: [daily("rep-1", 40, 3), daily("rep-2", 20, 1)],
+      })
+    );
+    expect(r!.reps.map((x) => x.repId)).toEqual(["rep-1"]);
+    expect(r!.team.kpis.doorsKnocked).toBe(40);
+    expect(r!.team.kpis.sold).toBe(3);
+    expect(r!.team.pitchesTotal).toBe(1);
+    expect(r!.team.repCount).toBe(1);
+  });
+  it("without a list every rep counts, as before", async () => {
+    const r = await readTeamAssessment(
+      { companyId: "co" },
+      db({ pitches: [pitch({ id: "a", repId: "rep-1" }), pitch({ id: "b", repId: "rep-2" })], daily: [daily("rep-2", 20, 1)] })
+    );
+    expect(r!.reps.map((x) => x.repId).sort()).toEqual(["rep-1", "rep-2"]);
+  });
+});

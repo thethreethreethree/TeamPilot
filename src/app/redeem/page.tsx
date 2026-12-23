@@ -25,6 +25,8 @@ const MODULE_LABEL: Record<string, string> = {
   elostate: "ELOSTATE — Complete System",
   care: "C.A.R.E — Customer Support Engine",
   sales_coach: "Sales Coach",
+  // A Remote-Sales-only owner code (0586, 2026-12-23).
+  remote_sales: "Remote Sales — phone and video sales calls",
 };
 
 function RedeemInner() {
@@ -41,6 +43,9 @@ function RedeemInner() {
   const [password, setPassword] = useState("");
   const [fullName, setFullName] = useState("");
   const [error, setError] = useState("");
+  // An account already exists for the email: the error carries a sign-in link that returns here (supervisor round 2,
+  // 2026-12-24 — it used to say "Sign in first (top-right)", and this page has no sign-in at the top right).
+  const [signInFirst, setSignInFirst] = useState(false);
   const [busy, setBusy] = useState(false);
   // Synchronous latch for account-create/redeem: the button disables on `busy`
   // a render too late, so a double-click would fire a second signUp (erroring
@@ -97,6 +102,7 @@ function RedeemInner() {
     if (creatingRef.current) return;
     creatingRef.current = true;
     setError("");
+    setSignInFirst(false);
     setNotice("");
     setBusy(true);
     try {
@@ -120,8 +126,9 @@ function RedeemInner() {
           // A pre-existing account on this email lands here. Guide them to sign in
           // rather than silently failing — the code is still unredeemed.
           const msg = /already|registered|exists/i.test(signUpErr.message)
-            ? "An account already exists for that email. Sign in first (top-right), then return here and re-enter your key."
+            ? "An account already exists for that email. Sign in with it, then come back here to finish with your key."
             : signUpErr.message;
+          setSignInFirst(/already|registered|exists/i.test(signUpErr.message));
           throw new Error(msg);
         }
         if (!signUpData.session) {
@@ -266,6 +273,11 @@ function RedeemInner() {
                   />
                 </div>
                 {error && <p className="text-xs text-red-400" role="alert">{error}</p>}
+                {error && signInFirst && (
+                  <a href={`/login?next=${encodeURIComponent(code ? `/redeem?code=${code}` : "/redeem")}`} className="inline-block text-xs font-medium text-brand hover:text-primary">
+                    Sign in, then come back here
+                  </a>
+                )}
                 {notice && <p className="text-xs text-amber-300" role="status">{notice}</p>}
                 <button
                   type="submit"

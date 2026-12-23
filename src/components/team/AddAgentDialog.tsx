@@ -17,7 +17,18 @@ import { useDialog } from "@/components/ui/useDialog";
 type TeamPassword = { id: string; title: string; secret: string; created_at: string };
 type CoachRole = "staff" | "admin" | null;
 
-export function AddAgentDialog({ open, onClose, onAdded }: { open: boolean; onClose: () => void; onAdded: (msg: string) => void }) {
+export function AddAgentDialog({
+  open,
+  onClose,
+  onAdded,
+  product = "Sales Coach",
+}: {
+  open: boolean;
+  onClose: () => void;
+  onAdded: (msg: string) => void;
+  /** The product the access is for, in the copy only (Remote Sales → People, 2026-12-24). The role is the same. */
+  product?: string;
+}) {
   const [mode, setMode] = useState<"existing" | "new">("existing");
   const [email, setEmail] = useState("");
   const [fullName, setFullName] = useState("");
@@ -122,7 +133,7 @@ export function AddAgentDialog({ open, onClose, onAdded }: { open: boolean; onCl
             </div>
             {error && <p role="alert" className="text-[11px] text-rose-400">{error}</p>}
             <p className="text-[10px] text-muted">
-              They appear on the team once they accept. Set their Sales Coach access from the team list after that.
+              They appear on the team once they accept. Set their {product} access from the team list after that.
             </p>
             <button type="button"
               onClick={() => { onAdded(`Invitation created for ${invite.email}. They join when they accept it.`); onClose(); }}
@@ -141,7 +152,7 @@ export function AddAgentDialog({ open, onClose, onAdded }: { open: boolean; onCl
             </div>
             <p className="text-[10px] text-muted mt-1">
               {mode === "existing"
-                ? "They already have an Elostate / Sales Coach account. If they aren't on a team yet, you'll get an invitation link to send them."
+                ? `They already have an Elostate / ${product} account. If they aren't on a team yet, you'll get an invitation link to send them.`
                 : "No account yet — they'll be created with the team password below and set their own on first login."}
             </p>
           </div>
@@ -185,7 +196,7 @@ export function AddAgentDialog({ open, onClose, onAdded }: { open: boolean; onCl
           )}
 
           <div>
-            <label className="block text-[11px] font-medium text-secondary mb-1">Sales Coach access</label>
+            <label className="block text-[11px] font-medium text-secondary mb-1">{product} access</label>
             <div className="flex items-center gap-1.5">
               {([[null, "None"], ["staff", "Staff"], ["admin", "Admin"]] as const).map(([v, label]) => (
                 <button key={String(v)} type="button" onClick={() => setCoachRole(v)}

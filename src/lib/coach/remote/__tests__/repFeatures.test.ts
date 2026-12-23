@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { REP_COACHING_TABS, REP_FEATURE_KEYS, parseRepFeatures, tabsFor, type Tab } from "../repFeatures";
+import { REP_COACHING_TABS, REP_FEATURE_KEYS, TEAM_TAB, parseRepFeatures, tabsFor, type Tab } from "../repFeatures";
 import { readFileSync } from "node:fs";
 
 /** Coaching vs Action (2026-12-13 revision): who sees which tabs, and the keys mirror 0497's check (drift guard). */
@@ -17,15 +17,17 @@ const SIX = ["Profile", "Training", "Library", "Leaderboard"]; // 2026-12-20: Re
 const labels = (ts: Tab[]) => ts.map((t) => t.label);
 
 describe("tabsFor", () => {
-  it("Action is the same for everyone, with nothing under More", () => {
+  it("Action is the Action tabs, with nothing under More; a manager or admin has Team first (2026-12-23)", () => {
     expect(tabsFor({ action: true, leads: false, isAdmin: false, shown: ["accounts"], full, actionTabs })).toEqual({ tabs: actionTabs, more: [] });
-    expect(tabsFor({ action: true, leads: true, isAdmin: true, shown: [], full, actionTabs })).toEqual({ tabs: actionTabs, more: [] });
+    expect(tabsFor({ action: true, leads: true, isAdmin: true, shown: [], full, actionTabs })).toEqual({ tabs: [TEAM_TAB, ...actionTabs], more: [] });
   });
-  it("Coaching is the same six tabs for a rep, a manager and an admin (founder 2026-12-16)", () => {
-    for (const [leads, isAdmin] of [[false, false], [true, false], [true, true]] as const) {
-      expect(labels(tabsFor({ action: false, leads, isAdmin, shown: [], full, actionTabs }).tabs)).toEqual(SIX);
+  it("Coaching is the same tabs for a rep, a manager and an admin, and a manager's or admin's bar opens with Team", () => {
+    expect(labels(tabsFor({ action: false, leads: false, isAdmin: false, shown: [], full, actionTabs }).tabs)).toEqual(SIX);
+    for (const [leads, isAdmin] of [[true, false], [true, true]] as const) {
+      expect(labels(tabsFor({ action: false, leads, isAdmin, shown: [], full, actionTabs }).tabs)).toEqual(["Team", ...SIX]);
     }
     expect(tabsFor({ action: false, leads: false, isAdmin: false, shown: [], full, actionTabs }).tabs).toEqual(REP_COACHING_TABS);
+    expect(TEAM_TAB.href).toBe(`${B}/team`);
   });
   it("a manager's other sections are kept under More by role, none deleted, none twice; Calls asks for itself", () => {
     const m = tabsFor({ action: false, leads: true, isAdmin: false, shown: [], full, actionTabs }).more;

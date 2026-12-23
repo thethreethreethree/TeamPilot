@@ -703,6 +703,7 @@ export default function Sidebar() {
     {desktopCollapsed && (
       <button
         type="button"
+        data-hub-frame
         onClick={() => setDesktopCollapsed(false)}
         aria-label="Expand sidebar"
         title="Expand sidebar"
@@ -712,6 +713,8 @@ export default function Sidebar() {
       </button>
     )}
     <aside
+      // Made inert while a locked account's full-screen shell covers it (useHubFrameInert, 2026-12-24).
+      data-hub-frame
       className={cn(
         // h-dvh follows the visible viewport on mobile (shrinks when
         // keyboard opens), avoiding the bottom of the sidebar

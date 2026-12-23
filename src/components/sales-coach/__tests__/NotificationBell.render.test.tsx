@@ -268,6 +268,18 @@ describe("the three types this bell did not know it was being sent", () => {
     expect(link.getAttribute("href")).toBe("/dashboard/sales-coach/sess-7");
   });
 
+  it("a phone or video dispute opens Coaching at the dispute; a door dispute opens Coach Assessment at it (round 3)", async () => {
+    respond([at("score_disputed", { pitch_id: "p9", channel: "phone", item_label: "Tone" })]);
+    const first = render(<NotificationBell />);
+    await openBell();
+    expect((await screen.findByRole("link")).getAttribute("href")).toBe("/dashboard/remote-sales/coaching#dispute-p9");
+    first.unmount();
+    respond([at("score_disputed", { pitch_id: "p8", item_label: "Tone" })]);
+    render(<NotificationBell />);
+    await openBell();
+    expect((await screen.findByRole("link")).getAttribute("href")).toBe("/dashboard/sales-coach/coach-assessment#dispute-p8");
+  });
+
   it("a comment on a recording with no call links nowhere rather than to a page that can't show it", async () => {
     respond([at("recording_comment", { pitch_id: "p1", timestamp_s: 10 })]);
     render(<NotificationBell />);

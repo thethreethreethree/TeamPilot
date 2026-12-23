@@ -416,3 +416,74 @@ describe("a brief that could not be read is not a brief that does not exist", ()
     expect(screen.getByText(/Rebuild the brief to generate a focus/)).toBeTruthy();
   });
 });
+
+// Moses's revisions (2026-12-23): on the Remote Sales board the door figures and the four point averages he marked are
+// collapsed by default, never deleted; Presentations, Sold and Close rate stay up front. The door-to-door board is
+// unchanged (its tests above).
+describe("the Remote Sales board (module=remote_sales)", () => {
+  const remoteWire = () =>
+    wire({
+      team: { ...wire().team, kpis: KPIS({ doorsKnocked: 0, doorToPresentationRate: null, presentations: 12, sold: 3, closeRate: 0.5, withOutcome: 6 }) },
+      detail: { r1: { aggregate: AGG({ counted: 9 }), kpis: KPIS({ doorsKnocked: 0, doorToPresentationRate: null, presentations: 9, sold: 2, closeRate: 0.4, withOutcome: 5 }) } },
+    });
+  it("asks for the phone and video board", async () => {
+    respond(remoteWire());
+    andNotes();
+    render(<CoachAssessmentBoard module="remote_sales" />);
+    await screen.findByText("Team activity");
+    expect(String(fetchMock.mock.calls[0]![0])).toContain("module=remote_sales");
+  });
+  it("keeps Presentations, Sold and Close rate, with the close rate's denominator; the door figures are collapsed", async () => {
+    respond(remoteWire());
+    andNotes();
+    render(<CoachAssessmentBoard module="remote_sales" />);
+    await screen.findByText("Team activity");
+    expect(screen.getAllByText("Presentations").length).toBeGreaterThan(0);
+    expect(screen.getByText("of 6 with an outcome")).toBeTruthy();
+    expect(screen.queryByText("Doors knocked")).toBeNull();
+    const doors = screen.getByRole("button", { name: "Door-to-door figures" });
+    expect(doors.getAttribute("aria-expanded")).toBe("false");
+    fireEvent.click(doors);
+    expect(screen.getAllByText("Doors knocked").length).toBeGreaterThan(0);
+    expect(screen.getAllByText("Door → presentation").length).toBeGreaterThan(0);
+    // Door logs are not read for phone and video calls: the figures say so, never a confident 0 (C6, 2026-12-24).
+    expect(screen.getAllByText("not counted for phone and video calls").length).toBe(2);
+    expect(screen.queryByText("from door logs")).toBeNull();
+  });
+  it("the reps table hides the Doors column until asked, and keeps Pres., Sold and Close %", async () => {
+    respond(remoteWire());
+    andNotes();
+    render(<CoachAssessmentBoard module="remote_sales" />);
+    await screen.findByText("Reps");
+    const headers = () => screen.getAllByRole("columnheader").map((h) => h.textContent);
+    expect(headers()).not.toContain("Doors");
+    expect(headers()).toEqual(expect.arrayContaining(["Pres.", "Sold", "Close %"]));
+    fireEvent.click(screen.getByRole("button", { name: "Show the Doors column" }));
+    expect(headers()).toContain("Doors");
+    // The row's door count is not read for phone and video calls: a dash, not the number on the wire.
+    expect(screen.queryByRole("cell", { name: "138" })).toBeNull();
+    expect(screen.getAllByRole("cell", { name: "—" }).length).toBeGreaterThan(0);
+  });
+  it("rep detail shows presentations, sold, close rate and average score; the rest is under More figures, collapsed", async () => {
+    respond(remoteWire());
+    andNotes();
+    render(<CoachAssessmentBoard module="remote_sales" />);
+    await screen.findByText("Overview");
+    expect(screen.getByText("of 5 with an outcome")).toBeTruthy();
+    expect(screen.queryByText("Avg violations")).toBeNull();
+    expect(screen.queryByText("Avg bonus")).toBeNull();
+    const more = screen.getByRole("button", { name: "More figures" });
+    expect(more.getAttribute("aria-expanded")).toBe("false");
+    fireEvent.click(more);
+    for (const label of ["Total points", "Avg base", "Avg bonus", "Avg violations"]) expect(screen.getAllByText(label).length).toBeGreaterThan(0);
+  });
+  it("no outcome on any call reads as such, not as a 0% close rate", async () => {
+    const w = remoteWire();
+    (w.team as { kpis: Record<string, unknown> }).kpis = KPIS({ doorsKnocked: 0, doorToPresentationRate: null, presentations: 4, sold: 0, closeRate: null, withOutcome: 0 });
+    respond(w);
+    andNotes();
+    render(<CoachAssessmentBoard module="remote_sales" />);
+    await screen.findByText("Team activity");
+    expect(screen.getByText("no call outcomes yet")).toBeTruthy();
+  });
+});

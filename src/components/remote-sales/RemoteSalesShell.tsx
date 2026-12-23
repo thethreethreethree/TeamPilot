@@ -3,8 +3,14 @@
 import { useState } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { ChevronDown, PhoneCall } from "lucide-react";
-import { useCurrentUserRole, useIsSalesCoachManager, isCompanyAdminRole } from "@/lib/hooks/useCurrentUserRole";
+import { ArrowLeft, ChevronDown, PhoneCall, Settings, Users } from "lucide-react";
+import { useCurrentUserRole, useRemoteLeadState, isCompanyAdminRole } from "@/lib/hooks/useCurrentUserRole";
+import { supabaseEnabled } from "@/lib/supabase/client";
+import { SignOutButton } from "@/components/auth/SignOutButton";
+import { RemoteConfinedContext } from "@/components/remote-sales/RemoteConfined";
+import { useHubFrameInert } from "@/lib/hooks/useHubFrameInert";
+import { HubCoveredContext } from "@/components/layout/HubCovered";
+import { LearningModeFab } from "@/components/learning/LearningModeFab";
 import { useRemoteMacroMode } from "@/lib/hooks/useRemoteMacroMode";
 import { NotificationBell } from "@/components/sales-coach/NotificationBell";
 import { RemoteMacroToggle } from "@/components/remote-sales/RemoteMacroToggle";
@@ -56,17 +62,37 @@ const MACRO_TABS: Array<{ href: string; label: string; who: "all" | "manager" | 
   { href: "/dashboard/remote-sales/competition", label: "Competition", who: "all" },
 ];
 
-export function RemoteSalesShell({ children }: { children: React.ReactNode }) {
+/**
+ * `locked` (0586, 2026-12-23): a Remote-Sales-only account. The shell then covers the whole window, like the Sales Coach
+ * and C.A.R.E shells, so the hub sidebar the account cannot use is never on screen (Moses: "make sure the side bar isnt
+ * there, so they don't get confused"), and it carries the sign-out that sidebar held.
+ * `backTo`: a Sales-Coach-only account is also locked here (every hub sidebar link bounced it back to Sales Coach), so
+ * the shell carries the way back to the module it came from.
+ */
+export function RemoteSalesShell({
+  children,
+  locked = false,
+  backTo = null,
+}: {
+  children: React.ReactNode;
+  locked?: boolean;
+  backTo?: { href: string; label: string } | null;
+}) {
   const pathname = usePathname() ?? "";
-  const isManager = useIsSalesCoachManager();
+  // Locked, the shell covers the window, so the hub sidebar behind it is inert (S2, 2026-12-24).
+  useHubFrameInert(locked);
   const isAdmin = isCompanyAdminRole(useCurrentUserRole());
   const { enabled: macro } = useRemoteMacroMode();
-  const leads = isManager || isAdmin;
+  // Manager or company admin, null while it is read. The bar waits for it as it waits for the mode, so a manager's
+  // Team tab never appears a moment after the rest (the 2026-12-16 "shows those tabs, then reverts" complaint).
+  const leadState = useRemoteLeadState();
+  const leads = leadState === true;
+  const ready = macro !== null && (leadState !== null || !supabaseEnabled);
   const shown = useRepFeatures();
   // Coaching vs Action (repFeatures.ts): Action = the old Macro Mode on; Coaching = the six Coaching tabs plus what the
   // company shows (0497) for every role, and for a manager or admin the rest of the module under More (2026-12-16).
   // No tabs until the saved mode is read, so the bar never shows one mode and then switches to the other.
-  const { tabs, more } = macro === null ? { tabs: [], more: [] } : tabsFor({ action: macro === true, leads, isAdmin, shown, full: TABS, actionTabs: MACRO_TABS });
+  const { tabs, more } = !ready ? { tabs: [], more: [] } : tabsFor({ action: macro === true, leads, isAdmin, shown, full: TABS, actionTabs: MACRO_TABS });
   // Collapsed by default, on every page (founder 2026-12-16); only the person opens it.
   const [open, setOpen] = useState(false);
   const isActive = (t: Tab): boolean => {
@@ -102,14 +128,16 @@ export function RemoteSalesShell({ children }: { children: React.ReactNode }) {
   };
 
   return (
-    <div className="min-h-full bg-base">
+    <div className={locked ? "fixed inset-0 z-[60] overflow-y-auto bg-base" : "min-h-full bg-base"}>
       <header className="border-b border-default bg-surface">
         <div className="mx-auto max-w-6xl px-4 pt-5">
-          <div className="flex items-center gap-3">
+          {/* Wraps on a phone (supervisor round 2, 2026-12-24): with People, Settings and Sign out beside the switch, a
+              375px screen squeezed the title to nothing; now the controls take a second row when the first is full. */}
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
             <span className="flex h-9 w-9 items-center justify-center rounded-lg bg-brand/15 text-brand">
               <PhoneCall className="h-5 w-5" aria-hidden />
             </span>
-            <div className="min-w-0">
+            <div className="min-w-[10rem] flex-1">
               <h1 className="text-lg font-semibold text-primary">Remote Sales</h1>
               <p className="text-xs text-secondary">
                 {/* One line per mode for every role, so it doesn't change when the role arrives (2026-12-16). */}
@@ -118,9 +146,46 @@ export function RemoteSalesShell({ children }: { children: React.ReactNode }) {
             </div>
             {/* The Coaching / Action switch on every page (team feedback 2026-12-01, V3), then everyone's notices — a rep's call
                 scored, a manager's feedback request (2026-11-26). */}
-            <div className="ml-auto flex shrink-0 items-center gap-3">
+            <div className="ml-auto flex flex-wrap items-center justify-end gap-3">
               <RemoteMacroToggle compact />
               <NotificationBell />
+              {/* Adding reps and setting roles (2026-12-23): a manager's or admin's, in both modes. */}
+              {ready && leads && (
+                <Link
+                  href="/dashboard/remote-sales/people"
+                  aria-current={pathname.startsWith("/dashboard/remote-sales/people") ? "page" : undefined}
+                  title="People: add reps and set roles"
+                  className="inline-flex items-center gap-1 rounded-md text-xs text-secondary hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand"
+                >
+                  <Users className="h-4 w-4" aria-hidden />
+                  <span className="hidden sm:inline">People</span>
+                </Link>
+              )}
+              {/* Settings (2026-12-24): password, two-factor sign-in and the team's quota and score visibility, which a
+                  Remote-Sales-only account cannot reach anywhere else. Shown once the role is read, with People. */}
+              {ready && (
+                <Link
+                  href="/dashboard/remote-sales/settings"
+                  aria-current={pathname.startsWith("/dashboard/remote-sales/settings") ? "page" : undefined}
+                  aria-label="Settings"
+                  title="Settings"
+                  className="inline-flex items-center gap-1 rounded-md text-xs text-secondary hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand"
+                >
+                  <Settings className="h-4 w-4" aria-hidden />
+                </Link>
+              )}
+              {backTo && (
+                <Link
+                  href={backTo.href}
+                  title={`Back to ${backTo.label}`}
+                  aria-label={`Back to ${backTo.label}`}
+                  className="inline-flex items-center gap-1 rounded-md text-xs text-secondary hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand"
+                >
+                  <ArrowLeft className="h-4 w-4" aria-hidden />
+                  <span className="hidden sm:inline">{backTo.label}</span>
+                </Link>
+              )}
+              {locked && <SignOutButton compact />}
             </div>
           </div>
           <nav className="-mb-px mt-4 flex min-h-[38px] gap-1 overflow-x-auto" aria-label="Remote Sales sections">
@@ -153,7 +218,15 @@ export function RemoteSalesShell({ children }: { children: React.ReactNode }) {
           )}
         </div>
       </header>
-      <main className="mx-auto max-w-6xl px-4 py-6">{children}</main>
+      <main className="mx-auto max-w-6xl px-4 py-6">
+        {/* Confined = locked to Remote Sales alone; a Sales-Coach-only account has a way back (backTo). */}
+        <HubCoveredContext.Provider value={locked}>
+          <RemoteConfinedContext.Provider value={locked && !backTo}>{children}</RemoteConfinedContext.Provider>
+        </HubCoveredContext.Provider>
+      </main>
+      {/* A locked shell covers the dashboard's Learning Mode button (z-40 under z-60), so it brings its own, as the
+          Sales Coach and C.A.R.E shells do (cross-examination round 2, 2026-12-24). Unlocked, the dashboard's shows. */}
+      {locked && <LearningModeFab />}
     </div>
   );
 }

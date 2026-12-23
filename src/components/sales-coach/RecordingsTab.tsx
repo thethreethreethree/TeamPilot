@@ -258,7 +258,7 @@ export default function RecordingsTab({
       </ol>
       </div>
 
-      {openId ? <Player key={openId} pitchId={openId} isManager={isManager} /> : null}
+      {openId ? <Player key={openId} pitchId={openId} isManager={isManager} module={module} /> : null}
     </div>
   );
 }
@@ -279,7 +279,7 @@ function Shell({ children }: { children: React.ReactNode }) {
    The player
    ═══════════════════════════════════════════════════════════════════════════════════════════ */
 
-function Player({ pitchId, isManager }: { pitchId: string; isManager: boolean }) {
+function Player({ pitchId, isManager, module }: { pitchId: string; isManager: boolean; module?: "sales_coach" | "remote_sales" }) {
   const [wire, setWire] = useState<Wire | null>(null);
   const [failed, setFailed] = useState(false);
   const [at, setAt] = useState(0);
@@ -479,7 +479,7 @@ function Player({ pitchId, isManager }: { pitchId: string; isManager: boolean })
 
       <KeyMoments wire={wire} onSeek={seek} />
       <Transcript win={win} approximate={wire.linesApproximate} at={at} />
-      {isManager && <Actions wire={wire} at={at} />}
+      {isManager && <Actions wire={wire} at={at} module={module} />}
     </div>
   );
 }
@@ -692,7 +692,7 @@ function Transcript({
    The three buttons
    ═══════════════════════════════════════════════════════════════════════════════════════════ */
 
-function Actions({ wire, at }: { wire: Wire; at: number }) {
+function Actions({ wire, at, module }: { wire: Wire; at: number; module?: "sales_coach" | "remote_sales" }) {
   const [text, setText] = useState("");
   const [busy, setBusy] = useState(false);
   const [said, setSaid] = useState<string | null>(null);
@@ -860,9 +860,14 @@ function Actions({ wire, at }: { wire: Wire; at: number }) {
 
         {/* Adjust score is the DISPUTE QUEUE's write path, not a second one. The override log is
             append-only and `apply_pitch_score_override` recomputes the total; a button here that
-            wrote its own would bypass both (2.2). */}
+            wrote its own would bypass both (2.2). A phone or video call's dispute is in Remote Sales → Coaching; the door
+            queue filters it out (supervisor 2026-12-24). */}
         <a
-          href={`/dashboard/sales-coach/coach-assessment#dispute-${wire.pitchId}`}
+          href={
+            module === "remote_sales"
+              ? `/dashboard/remote-sales/coaching#dispute-${wire.pitchId}`
+              : `/dashboard/sales-coach/coach-assessment#dispute-${wire.pitchId}`
+          }
           className="flex items-center gap-1.5 rounded-lg border border-subtle px-3 py-1.5 text-xs text-muted hover:text-strong"
         >
           <SlidersHorizontal className="h-3.5 w-3.5" aria-hidden />

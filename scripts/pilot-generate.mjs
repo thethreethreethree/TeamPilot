@@ -9,7 +9,7 @@
 //   npm run pilot:generate -- --module care --count 25            # DRY RUN (prints, writes nothing)
 //   npm run pilot:generate -- --module elostate --count 25 --apply # inserts into pilot_codes
 //
-// Modules: elostate | care | sales_coach  (must match the CHECK on pilot_codes.module)
+// Modules: elostate | care | sales_coach | remote_sales  (must match the CHECK on pilot_codes.module; remote_sales from 0586)
 //
 // Safety:
 //   • DRY RUN by default — you must pass --apply to write. Codes are access keys;
@@ -29,7 +29,7 @@ import {
   isValidPilotCodeShape,
 } from "../src/lib/pilot/generateCode.ts";
 
-const VALID_MODULES = ["elostate", "care", "sales_coach"];
+const VALID_MODULES = ["elostate", "care", "sales_coach", "remote_sales"];
 
 function parseArgs(argv) {
   const args = { module: null, count: null, apply: false };
@@ -44,7 +44,7 @@ function parseArgs(argv) {
 
 function usageExit(msg) {
   console.error(
-    `\n${msg}\n\nUsage:\n  npm run pilot:generate -- --module <elostate|care|sales_coach> --count <n> [--apply]\n\n` +
+    `\n${msg}\n\nUsage:\n  npm run pilot:generate -- --module <elostate|care|sales_coach|remote_sales> --count <n> [--apply]\n\n` +
       "Omit --apply for a dry run (prints the codes, writes nothing).\n",
   );
   process.exit(1);

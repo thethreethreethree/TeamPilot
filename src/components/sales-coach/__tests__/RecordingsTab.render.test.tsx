@@ -403,3 +403,17 @@ describe("the design's wording, which was specified and not built", () => {
     expect(onCount).not.toHaveBeenCalled();
   });
 });
+
+describe("Adjust score goes to the queue that holds the call (supervisor 2026-12-24)", () => {
+  it("a phone or video call opens Remote Sales Coaching; an in-person one the door queue", async () => {
+    serve({ detail: detail() });
+    render(<RecordingsTab repId="rep1" isManager module="remote_sales" />);
+    const remote = await screen.findByRole("link", { name: /Adjust score/ });
+    expect(remote.getAttribute("href")).toMatch(/^\/dashboard\/remote-sales\/coaching#dispute-/);
+    cleanup();
+    serve({ detail: detail() });
+    render(<RecordingsTab repId="rep1" isManager />);
+    const door = await screen.findByRole("link", { name: /Adjust score/ });
+    expect(door.getAttribute("href")).toMatch(/^\/dashboard\/sales-coach\/coach-assessment#dispute-/);
+  });
+});

@@ -1,7 +1,7 @@
 import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
 import { supabaseEnabled } from "@/lib/supabase/config";
-import { lockFromPilotModule, moduleGateDecision } from "@/lib/auth/moduleAccess";
+import { lockFromPilotModule, moduleGateDecision, moduleHome } from "@/lib/auth/moduleAccess";
 import { isSalesCoachMember } from "@/lib/coach/v5/skillAccess";
 import { ModuleNoAccess } from "@/components/auth/ModuleNoAccess";
 import { RemoteSalesShell } from "@/components/remote-sales/RemoteSalesShell";
@@ -20,6 +20,8 @@ export const metadata: Metadata = {
  * Its own shell: the plan's sections as one module, not the old Sales Coach pages.
  */
 export default async function RemoteSalesLayout({ children }: { children: React.ReactNode }) {
+  let locked = false;
+  let backTo: { href: string; label: string } | null = null;
   if (supabaseEnabled) {
     const supabase = await createClient();
     const {
@@ -37,10 +39,19 @@ export default async function RemoteSalesLayout({ children }: { children: React.
         company_id: null,
       });
       const company = (profile?.companies ?? null) as { access_module?: string | null } | null;
-      const gate = moduleGateDecision(member, !!lockFromPilotModule(company?.access_module ?? null));
+      const lock = lockFromPilotModule(company?.access_module ?? null);
+      const gate = moduleGateDecision(member, !!lock);
       if (gate === "hub") redirect("/dashboard");
-      if (gate === "hold") return <ModuleNoAccess module="sales_coach" />;
+      if (gate === "hold") return <ModuleNoAccess module={lock === "remote_sales" ? "remote_sales" : "sales_coach"} />;
+      // A locked account never sees the hub sidebar here: every link in it would bounce it back to its module. A
+      // Remote-Sales-only account is confined to this module; a Sales-Coach-only account gets the way back to Sales Coach.
+      locked = lock === "remote_sales" || lock === "sales_coach";
+      if (lock === "sales_coach") backTo = { href: moduleHome("sales_coach"), label: "Sales Coach" };
     }
   }
-  return <RemoteSalesShell>{children}</RemoteSalesShell>;
+  return (
+    <RemoteSalesShell locked={locked} backTo={backTo}>
+      {children}
+    </RemoteSalesShell>
+  );
 }

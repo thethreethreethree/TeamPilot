@@ -31,6 +31,7 @@ vi.mock("@/components/layout/Sidebar", () => ({ default: () => null }));
 vi.mock("@/components/layout/CommandPalette", () => ({ default: () => null }));
 
 import DashboardLayout from "../layout";
+import CommandPalette from "@/components/layout/CommandPalette";
 
 const run = () => (DashboardLayout as unknown as (p: { children: null }) => Promise<unknown>)({ children: null });
 
@@ -61,5 +62,26 @@ describe("dashboard layout gates", () => {
   it("a user who must change their password is sent to /set-password", async () => {
     state.results["profiles:must_change_password"] = { data: { must_change_password: true }, error: null };
     await expect(run()).rejects.toThrow("REDIRECT:/set-password");
+  });
+});
+
+// Does the rendered tree mount this component anywhere? (Walks the element tree the server layout returns.)
+const mounts = (node: unknown, type: unknown): boolean => {
+  if (!node || typeof node !== "object") return false;
+  if (Array.isArray(node)) return node.some((n) => mounts(n, type));
+  const el = node as { type?: unknown; props?: { children?: unknown } };
+  return el.type === type || mounts(el.props?.children, type);
+};
+
+describe("the command palette and a module-locked account (supervisor 2026-12-24)", () => {
+  it("is not mounted for a locked account, whose shell cannot open the hub pages it lists", async () => {
+    state.results["companies:is_sandbox, access_module"] = { data: { is_sandbox: false, access_module: "remote_sales" }, error: null };
+    expect(mounts(await run(), CommandPalette)).toBe(false);
+  });
+  it("is mounted for a full account, and when the company read fails (fail-open)", async () => {
+    state.results["companies:is_sandbox, access_module"] = { data: { is_sandbox: false, access_module: null }, error: null };
+    expect(mounts(await run(), CommandPalette)).toBe(true);
+    state.results["companies:is_sandbox, access_module"] = { data: null, error: { message: "boom" } };
+    expect(mounts(await run(), CommandPalette)).toBe(true);
   });
 });

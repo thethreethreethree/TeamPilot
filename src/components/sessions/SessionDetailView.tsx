@@ -59,6 +59,7 @@ import { RenameCall } from "@/components/remote-sales/RenameCall";
 import { CallNotes } from "@/components/remote-sales/CallNotes";
 import { CustomBriefs } from "@/components/remote-sales/CustomBriefs";
 import { TopicSections } from "@/components/remote-sales/TopicSections";
+import { useRemoteConfined } from "@/components/remote-sales/RemoteConfined";
 import { PickYourVoice } from "@/components/remote-sales/PickYourVoice";
 import { ShareWithCustomer } from "@/components/remote-sales/ShareWithCustomer";
 import { CallCategoryPicker } from "@/components/remote-sales/CallCategoryPicker";
@@ -321,10 +322,14 @@ export function SessionDetailView({ module }: { module: SessionModule }) {
   // just sent them out of. Expert (manager) stays on the full session page.
   // Each module shows only its own calls: a phone/video call belongs to Remote Sales, an in-person one to Sales Coach.
   const owner: SessionModule | null = session ? (isRemoteContext(session.context) ? "remote_sales" : "sales_coach") : null;
+  // A Remote-Sales-only account cannot open Sales Coach: moving an in-person call there is redirected straight back,
+  // forever (C1, 2026-12-24). It stays here and is told why instead.
+  const confined = useRemoteConfined();
+  const stranded = module === "remote_sales" && owner === "sales_coach" && confined;
   useEffect(() => {
     // Keep the query (?t= jump-to-moment from search, library and evidence links) across the move.
-    if (owner && owner !== module) router.replace(homeOf(owner, id) + window.location.search);
-  }, [owner, module, id, router]);
+    if (owner && owner !== module && !stranded) router.replace(homeOf(owner, id) + window.location.search);
+  }, [owner, module, id, router, stranded]);
 
   useEffect(() => {
     // The After-Pitch door debrief is Sales Coach's post-call screen; a remote call stays on its own page.
@@ -629,6 +634,20 @@ export function SessionDetailView({ module }: { module: SessionModule }) {
           </div>
         </div>
       </>
+    );
+  }
+
+  if (stranded) {
+    return (
+      <div className="flex-1 overflow-y-auto px-4 py-6 max-w-md mx-auto w-full space-y-4 bg-base">
+        <Link href="/dashboard/remote-sales/recordings" className="inline-flex items-center gap-1.5 text-xs text-secondary hover:text-primary">
+          <ArrowLeft className="w-3.5 h-3.5" aria-hidden />
+          Back to recordings
+        </Link>
+        <p role="status" className="rounded-xl border border-default bg-surface p-4 text-sm text-secondary">
+          This session was recorded in person, so it isn&apos;t part of Remote Sales. Remote Sales holds phone and video calls only.
+        </p>
+      </div>
     );
   }
 
@@ -1452,12 +1471,15 @@ export function SessionDetailView({ module }: { module: SessionModule }) {
                 <p className="text-muted">
                   This was a {session.sessionKind}, not a sales call, so the sales tools don&apos;t apply.
                 </p>
-                <Link
-                  href={`/dashboard/meeting-coach/${id}/review`}
-                  className="mt-2 inline-block text-xs font-semibold text-brand underline underline-offset-2"
-                >
-                  Open the {session.sessionKind} review
-                </Link>
+                {/* Meeting Coach is outside a Remote-Sales-only account (0586): the link would only bounce it home. */}
+                {!confined && (
+                  <Link
+                    href={`/dashboard/meeting-coach/${id}/review`}
+                    className="mt-2 inline-block text-xs font-semibold text-brand underline underline-offset-2"
+                  >
+                    Open the {session.sessionKind} review
+                  </Link>
+                )}
               </section>
             )}
 

@@ -84,3 +84,24 @@ describe("TopBar — light/dark on Sales Coach (founder 2026-09-24)", () => {
     expect(screen.queryByRole("button", { name: /theme/i })).toBeNull();
   });
 });
+
+describe("TopBar under a locked Remote Sales shell (supervisor 2026-12-24)", () => {
+  it("no menu button (the hub sidebar it opens is covered); Back and the theme switch instead", async () => {
+    const { HubCoveredContext } = await import("@/components/layout/HubCovered");
+    pathname = "/dashboard/remote-sales/library";
+    withTheme(
+      <HubCoveredContext.Provider value>
+        <TopBar title="Library" />
+      </HubCoveredContext.Provider>,
+    );
+    expect(screen.queryByLabelText("Open menu")).toBeNull();
+    expect(screen.getByLabelText("Go back")).toBeTruthy();
+    expect(screen.getByRole("button", { name: /theme/i })).toBeTruthy();
+  });
+  it("an unlocked Remote Sales page keeps the menu button and no second theme switch", () => {
+    pathname = "/dashboard/remote-sales/library";
+    withTheme(<TopBar title="Library" />);
+    expect(screen.getByLabelText("Open menu")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: /theme/i })).toBeNull();
+  });
+});

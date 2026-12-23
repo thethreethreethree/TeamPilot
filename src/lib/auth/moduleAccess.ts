@@ -13,8 +13,12 @@
  * distinguish a C.A.R.E account from any other).
  */
 
-/** The two lockable single modules. `null` everywhere means "no lock — full hub access" (complete/legacy). */
-export type LockedModule = "care" | "sales_coach";
+/**
+ * The lockable single modules. `null` everywhere means "no lock — full hub access" (complete/legacy).
+ * `remote_sales` (Moses's revisions, 2026-12-23): a client that bought only Remote Sales — confined to the Remote Sales
+ * subtree, landing there on every login, with no hub sidebar and no door-to-door Sales Coach pages.
+ */
+export type LockedModule = "care" | "sales_coach" | "remote_sales";
 
 /** Which module a dashboard path belongs to. "elostate" = the shared hub / any non-module route. */
 export type PathModule = LockedModule | "elostate";
@@ -42,13 +46,16 @@ export function moduleForPath(pathname: string): PathModule {
   if (pathname === SALES_COACH_ROOT || pathname.startsWith(SALES_COACH_ROOT + "/")) return "sales_coach";
   // Meeting Coach is bundled with the sales_coach entitlement (see MEETING_COACH_ROOT).
   if (pathname === MEETING_COACH_ROOT || pathname.startsWith(MEETING_COACH_ROOT + "/")) return "sales_coach";
-  if (pathname === REMOTE_SALES_ROOT || pathname.startsWith(REMOTE_SALES_ROOT + "/")) return "sales_coach";
+  // Remote Sales is its own path module so a remote_sales lock can be confined to it; a sales_coach lock still
+  // reaches it (isPathAllowed), because Remote Sales is part of the Sales Coach entitlement.
+  if (pathname === REMOTE_SALES_ROOT || pathname.startsWith(REMOTE_SALES_ROOT + "/")) return "remote_sales";
   if (pathname === CARE_ROOT || pathname.startsWith(CARE_ROOT + "/")) return "care";
   return "elostate";
 }
 
 /** A locked account's module home — where it lands and where strays are redirected. */
 export function moduleHome(lock: LockedModule): string {
+  if (lock === "remote_sales") return REMOTE_SALES_ROOT;
   return lock === "sales_coach" ? SALES_COACH_ROOT : CARE_ROOT;
 }
 
@@ -59,8 +66,24 @@ export function moduleHome(lock: LockedModule): string {
  */
 export function isPathAllowed(lock: LockedModule | null, pathname: string): boolean {
   if (!lock) return true;
-  return moduleForPath(pathname) === lock;
+  const m = moduleForPath(pathname);
+  // The Sales Coach entitlement includes Remote Sales; a Remote Sales lock is confined to Remote Sales alone.
+  if (lock === "sales_coach") return m === "sales_coach" || m === "remote_sales";
+  return m === lock;
 }
+
+// A call's module router (/dashboard/sales-coach/<session id>, and its /after-pitch page) is how shared notices and
+// the reused Sales Coach parts link to a call. A Remote Sales account has only phone and video calls, so the hop goes
+// straight to the Remote Sales call page instead of being bounced to the module home (which would drop the call).
+const SESSION_ROUTER =
+  /^\/dashboard\/sales-coach\/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})(?:\/after-pitch)?\/?$/i;
+// The other Sales Coach pages the reused parts link to, and where the same thing lives in Remote Sales (2026-12-24):
+// a dispute notice's #dispute-<id> (the browser keeps the fragment across the redirect) lands on the queue in Coaching,
+// and "View arena" on the scoreboard lands on the rep's own Profile.
+const REMOTE_EQUIVALENT: Record<string, string> = {
+  "/dashboard/sales-coach/coach-assessment": `${REMOTE_SALES_ROOT}/coaching`,
+  "/dashboard/sales-coach/my-progress": `${REMOTE_SALES_ROOT}/profile`,
+};
 
 /**
  * The redirect target for a request, or null if it's allowed (no redirect). Encapsulates the guard decision so
@@ -68,13 +91,22 @@ export function isPathAllowed(lock: LockedModule | null, pathname: string): bool
  * construction: a module home is always inside its own subtree, so `isPathAllowed(lock, home)` is true — the
  * early null covers the home path, and we only fall through to `moduleHome` for a genuinely disallowed path.
  */
-export function redirectForLock(lock: LockedModule | null, pathname: string): string | null {
-  return isPathAllowed(lock, pathname) ? null : moduleHome(lock as LockedModule);
+export function redirectForLock(lock: LockedModule | null, pathname: string, search = ""): string | null {
+  if (isPathAllowed(lock, pathname)) return null;
+  if (lock === "remote_sales") {
+    const call = SESSION_ROUTER.exec(pathname);
+    // The call keeps its query: a cited moment's ?t= (CitedAnswer) jumps to that second (C2, 2026-12-24). Only here —
+    // the module-home fallback below never carries another page's query.
+    if (call) return `${REMOTE_SALES_ROOT}/calls/${call[1]}${search}`;
+    const same = REMOTE_EQUIVALENT[pathname.replace(/\/$/, "")];
+    if (same) return same;
+  }
+  return moduleHome(lock as LockedModule);
 }
 
 /** Map a pilot code's `module` value to a lock. 'elostate' (complete) and anything unknown → null (no lock). */
 export function lockFromPilotModule(module: string | null | undefined): LockedModule | null {
-  return module === "care" || module === "sales_coach" ? module : null;
+  return module === "care" || module === "sales_coach" || module === "remote_sales" ? module : null;
 }
 
 /** A module layout's access decision. `enter` = render the module; `hold` = show an honest in-module

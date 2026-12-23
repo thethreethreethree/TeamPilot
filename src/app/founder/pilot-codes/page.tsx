@@ -23,8 +23,10 @@ const MODULE_LABEL: Record<string, string> = {
   elostate: "Complete",
   care: "C.A.R.E",
   sales_coach: "Sales Coach",
+  // A Remote-Sales-only owner code (0586, 2026-12-24).
+  remote_sales: "Remote Sales",
 };
-const MODULE_ORDER = ["elostate", "sales_coach", "care"];
+const MODULE_ORDER = ["elostate", "sales_coach", "remote_sales", "care"];
 
 type PilotCode = {
   code: string;
@@ -114,7 +116,7 @@ export default async function FounderPilotCodesPage() {
             <span className="text-sm text-muted">/ {totalCodes} codes redeemed</span>
             <span className="ml-auto text-sm text-secondary">{totalCodes - totalRedeemed} available</span>
           </div>
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
             {summary.map((s) => (
               <div key={s.module} className="rounded-lg border border-default bg-surface px-3 py-2.5">
                 <div className="text-xs uppercase tracking-wide text-brand">{MODULE_LABEL[s.module] ?? s.module}</div>

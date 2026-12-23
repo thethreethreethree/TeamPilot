@@ -20,6 +20,7 @@ vi.mock("@/lib/supabase/admin", () => {
 
 import { GET } from "../route";
 import { treeFilterRepsChecked } from "@/lib/api/treeAccess";
+import { readTeamAssessment } from "@/lib/coach/assessment/readTeamAssessment";
 
 const call = () =>
   GET({ nextUrl: new URL("https://x/api?period=week"), headers: { get: () => null } } as unknown as Parameters<typeof GET>[0]);
@@ -47,5 +48,14 @@ describe("coach-assessment dashboard — the brief", () => {
     st.brief.mockResolvedValue(null);
     vi.mocked(treeFilterRepsChecked).mockResolvedValueOnce(null);
     expect((await call()).status).toBe(503);
+  });
+  it("a lead whose tree narrows the roster gets their reps only in the totals too; otherwise every rep (C9, 2026-12-24)", async () => {
+    st.brief.mockResolvedValue(null);
+    vi.mocked(treeFilterRepsChecked).mockResolvedValueOnce([]);
+    await call();
+    expect(vi.mocked(readTeamAssessment).mock.calls[0]?.[0]).toMatchObject({ repIds: [] });
+    vi.mocked(readTeamAssessment).mockClear();
+    await call();
+    expect(vi.mocked(readTeamAssessment).mock.calls[0]?.[0]).not.toHaveProperty("repIds");
   });
 });

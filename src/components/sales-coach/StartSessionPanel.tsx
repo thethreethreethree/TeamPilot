@@ -124,7 +124,9 @@ export function StartSessionPanel({ module = "sales_coach" }: { module?: "sales_
           The copy no longer promises sharper attribution: the enrolled pitch is NOT seeded into the live
           cluster (un-wired 2026-09-09 — a fixed seed >~25 Hz from the rep's live pitch inverts attribution,
           worse than the bootstrap). Saying otherwise here teaches a rep that the app's claims are decorative. */}
-      {voiceEnrolled === false && (
+      {/* Not on Remote Sales (2026-12-24): the link opens Sales Coach settings, which a Remote-Sales-only account cannot
+          reach, and the prompt itself says enrollment is not used yet. Sales Coach keeps it. */}
+      {voiceEnrolled === false && !remote && (
         <Link
           href="/dashboard/sales-coach/settings"
           className="mb-3 flex items-center gap-2 rounded-lg border border-amber-500/40 bg-amber-500/[0.06] px-3 py-2 text-[11px] text-amber-700 dark:text-amber-300 hover:border-amber-500/70 transition-colors"

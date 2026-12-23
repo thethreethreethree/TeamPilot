@@ -736,14 +736,14 @@ async function main() {
     // The hard-lock only enforces if companies.access_module is set. The redeem_pilot_code RPC (0207) stamps
     // it from the code's module. If a future RPC edit silently stops stamping it, new single-module accounts
     // would provision UNLOCKED (full hub access) — the feature would erode invisibly. This asserts the write
-    // path held: every care/sales_coach code already redeemed maps to a company locked to that module.
+    // path held: every care/sales_coach/remote_sales code already redeemed maps to a company locked to that module.
     const r = await c.query(
       `select count(*)::int as mismatched,
               coalesce(string_agg(distinct pc.module || '→' || coalesce(co.access_module,'null'), ', '), '') as detail
          from pilot_codes pc
          join companies co on co.id = pc.redeemed_company_id
         where pc.redeemed_company_id is not null
-          and pc.module in ('care','sales_coach')
+          and pc.module in ('care','sales_coach','remote_sales')
           and coalesce(co.access_module,'') <> pc.module`
     );
     const n = r.rows[0].mismatched;

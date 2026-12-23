@@ -64,9 +64,11 @@ export function MyProgress({ module = "sales_coach" }: { module?: "sales_coach" 
   return (
     <div className="rounded-xl border border-default bg-surface p-4">
       <div className="flex items-baseline justify-between gap-3">
+        {/* Remote Sales (2026-12-24, supervisor): the rep's own view is Profile and a call opens on its Remote Sales page;
+            the door arena and After-Pitch belong to in-person calls. */}
         {/* Links to the full arena (/my-progress) — this strip is the at-a-glance summary on the team board; the
             Arena is the full personal view (gauge / odometer / milestones). Keeps both without duplicating the full view. */}
-        <Link href="/dashboard/sales-coach/my-progress" className="group flex items-baseline gap-1.5 text-sm font-semibold text-primary hover:text-brand">
+        <Link href={module === "remote_sales" ? "/dashboard/remote-sales/profile" : "/dashboard/sales-coach/my-progress"} className="group flex items-baseline gap-1.5 text-sm font-semibold text-primary hover:text-brand">
           Your progress
           <span className="text-xs font-normal text-muted transition-colors group-hover:text-brand">View arena →</span>
         </Link>
@@ -91,7 +93,7 @@ export function MyProgress({ module = "sales_coach" }: { module?: "sales_coach" 
             </div>
           );
           return r.session_id ? (
-            <Link key={i} href={`/dashboard/sales-coach/${r.session_id}/after-pitch`} className="block">{inner}</Link>
+            <Link key={i} href={module === "remote_sales" ? `/dashboard/remote-sales/calls/${r.session_id}` : `/dashboard/sales-coach/${r.session_id}/after-pitch`} className="block">{inner}</Link>
           ) : (
             <div key={i}>{inner}</div>
           );

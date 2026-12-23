@@ -32,6 +32,15 @@ describe("team password dialogs on a failed read", () => {
     expect(await screen.findByText(/Couldn.t load the team passwords/)).toBeTruthy();
     expect(screen.queryByText(/No team password yet/)).toBeNull();
   });
+  it("names the product it adds people to: Remote Sales from its People page, Sales Coach by default (2026-12-24)", async () => {
+    vi.stubGlobal("fetch", vi.fn(() => res(true, { passwords: [] })));
+    render(<AddAgentDialog open onClose={() => {}} onAdded={() => {}} product="Remote Sales" />);
+    expect(await screen.findByText("Remote Sales access")).toBeTruthy();
+    expect(screen.queryByText("Sales Coach access")).toBeNull();
+    cleanup();
+    render(<AddAgentDialog open onClose={() => {}} onAdded={() => {}} />);
+    expect(await screen.findByText("Sales Coach access")).toBeTruthy();
+  });
 });
 
 describe("team passwords: a failed delete or copy says so", () => {

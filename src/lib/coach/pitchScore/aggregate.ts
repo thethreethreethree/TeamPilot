@@ -316,7 +316,32 @@ export type ActivityKpis = {
    * Picking the wrong renderer is a number wrong by 100x with nothing throwing.
    */
   closeRate: number | null;
+  /**
+   * Remote Sales only (2026-12-23): how many of the scored calls carry an outcome. There, `presentations` is the scored
+   * calls, `sold` the calls marked sold, and `closeRate` is sold over THIS — the rep's own Profile's rule
+   * (remote/profile.ts closeRate), so the manager's board and the rep's page give one rep one close rate.
+   */
+  withOutcome?: number;
 };
+
+/**
+ * The Remote Sales board's activity figures (Moses's revisions, 2026-12-23: keep Presentations, Sold and Close rate on the
+ * phone team's board). A phone team logs no doors, so: presentations = scored calls; sold = calls marked sold; close rate
+ * = sold of the calls with an outcome, null when none has one (no outcome is not a 0% close rate). Doors stay 0 and their
+ * rate null, which is the truth for a phone team. Pure.
+ */
+export function remoteActivityKpis(pitches: ReadonlyArray<{ outcome?: string }>): ActivityKpis {
+  const sold = pitches.filter((p) => p.outcome === "sold").length;
+  const withOutcome = pitches.filter((p) => p.outcome).length;
+  return {
+    doorsKnocked: 0,
+    presentations: pitches.length,
+    sold,
+    doorToPresentationRate: null,
+    closeRate: withOutcome > 0 ? Math.round((sold / withOutcome) * 1000) / 1000 : null,
+    withOutcome,
+  };
+}
 
 /**
  * Presentations.

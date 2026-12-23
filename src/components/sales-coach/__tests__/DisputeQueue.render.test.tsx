@@ -328,3 +328,51 @@ describe("the answered toggle mid-read (review 2026-12-14)", () => {
     expect(screen.getByText(/the grade stands/i)).toBeTruthy();
   });
 });
+
+// A link to one dispute arrives before the list; once it lands the page scrolls there (supervisor round 2, 2026-12-24).
+describe("a link to one dispute", () => {
+  afterEach(() => {
+    window.history.replaceState(null, "", "/");
+  });
+  it("scrolls to the named dispute once the list has loaded", async () => {
+    window.history.replaceState(null, "", `/x#dispute-${OPEN.pitchId}`);
+    const scroll = vi.fn();
+    const proto = HTMLElement.prototype as unknown as { scrollIntoView?: unknown };
+    const before = proto.scrollIntoView;
+    proto.scrollIntoView = scroll;
+    try {
+      respond({ ok: true, body: { disputes: [OPEN] } });
+      render(<DisputeQueue />);
+      await waitFor(() => expect(scroll).toHaveBeenCalledTimes(1));
+      expect((scroll.mock.contexts[0] as HTMLElement).id).toBe(`dispute-${OPEN.pitchId}`);
+    } finally {
+      proto.scrollIntoView = before;
+    }
+  });
+  it("does not scroll without such a link", async () => {
+    const scroll = vi.fn();
+    const proto = HTMLElement.prototype as unknown as { scrollIntoView?: unknown };
+    const before = proto.scrollIntoView;
+    proto.scrollIntoView = scroll;
+    try {
+      respond({ ok: true, body: { disputes: [OPEN] } });
+      render(<DisputeQueue />);
+      await screen.findByText(OPEN.note);
+      expect(scroll).not.toHaveBeenCalled();
+    } finally {
+      proto.scrollIntoView = before;
+    }
+  });
+});
+
+describe("a malformed link to a dispute", () => {
+  afterEach(() => {
+    window.history.replaceState(null, "", "/");
+  });
+  it("does not take the page down (a bad escape in the hash just doesn't scroll)", async () => {
+    window.history.replaceState(null, "", "/x#dispute-%E0%A4%A");
+    respond({ ok: true, body: { disputes: [OPEN] } });
+    render(<DisputeQueue />);
+    expect(await screen.findByText(OPEN.note)).toBeTruthy();
+  });
+});

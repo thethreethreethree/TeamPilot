@@ -1,5 +1,7 @@
 "use client";
+import { useHubFrameInert } from "@/lib/hooks/useHubFrameInert";
 
+import { SignOutButton } from "@/components/auth/SignOutButton";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useState } from "react";
@@ -262,6 +264,8 @@ export function SalesCoachShell({
   children: React.ReactNode;
   locked?: boolean;
 }) {
+  // The shell always covers the window, so the hub sidebar behind it is inert (S2, 2026-12-24).
+  useHubFrameInert(true);
   const pathname = usePathname() ?? "";
   const [collapsed, setCollapsed] = useState(false);
   // Hide manager-only desktop nav items (Team, Coach Assessment — server-gated) from reps so a staff
@@ -468,6 +472,12 @@ export function SalesCoachShell({
 
           {/* Back to ELOSTATE — hidden for a module-locked account (it can't reach the hub; the middleware
               redirects it straight back, so the link would be a dead loop). */}
+          {/* A locked account has no hub sidebar to sign out from (this shell covers it), so it signs out here. */}
+          {locked && (
+            <div className="px-2 pt-2 border-t border-white/[0.06] pb-[max(0.75rem,env(safe-area-inset-bottom))]">
+              <SignOutButton className="w-full px-3 py-2 text-[11px] text-white/60 hover:text-white/90 hover:bg-white/5" />
+            </div>
+          )}
           {!locked && (
             <div className="px-2 pt-2 border-t border-white/[0.06] pb-[max(0.75rem,env(safe-area-inset-bottom))]">
               <Link

@@ -132,12 +132,61 @@ describe("moduleGateDecision", () => {
 // moved outside /dashboard/sales-coach, this fails and the lock has to be thought about again.
 describe("the Remote Sales entry follows the Sales Coach module lock", () => {
   const remote = new URL("https://x/dashboard/remote-sales/coaching").pathname; // the Remote Sales home (2026-11-22)
-  it("is Sales Coach territory", () => {
-    expect(moduleForPath(remote)).toBe("sales_coach");
+  it("is its own path module (so it can be locked alone), inside the Sales Coach entitlement", () => {
+    expect(moduleForPath(remote)).toBe("remote_sales");
+    expect(moduleForPath("/dashboard/remote-sales")).toBe("remote_sales");
+    expect(moduleForPath("/dashboard/remote-sales-x")).toBe("elostate"); // lookalike is not the subtree
   });
   it("a care-only account is redirected home; a sales-only or complete account is not", () => {
     expect(redirectForLock("care", remote)).toBe(moduleHome("care"));
     expect(redirectForLock("sales_coach", remote)).toBeNull();
     expect(redirectForLock(null, remote)).toBeNull();
+  });
+});
+
+// A Remote-Sales-only account (Moses's revisions, 2026-12-23): confined to Remote Sales, lands there, never sees the hub or
+// the door-to-door Sales Coach pages. Each case below fails if the lock is loosened or the landing drifts.
+describe("the remote_sales lock", () => {
+  it("is a lock a pilot code can grant", () => {
+    expect(lockFromPilotModule("remote_sales")).toBe("remote_sales");
+    expect(moduleHome("remote_sales")).toBe("/dashboard/remote-sales");
+  });
+  it("reaches every Remote Sales page", () => {
+    for (const p of ["/dashboard/remote-sales", "/dashboard/remote-sales/team", "/dashboard/remote-sales/calls/abc", "/dashboard/remote-sales/people"]) {
+      expect(redirectForLock("remote_sales", p)).toBeNull();
+    }
+  });
+  it("is sent back to Remote Sales from the hub, Sales Coach, Meeting Coach and C.A.R.E", () => {
+    for (const p of ["/dashboard", "/dashboard/settings", "/dashboard/sales-coach", "/dashboard/sales-coach/doors", "/dashboard/meeting-coach", "/dashboard/care"]) {
+      expect(redirectForLock("remote_sales", p)).toBe("/dashboard/remote-sales");
+    }
+  });
+  it("follows a notice's call link through the module router to the Remote Sales call page", () => {
+    const id = "0a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d";
+    expect(redirectForLock("remote_sales", `/dashboard/sales-coach/${id}`)).toBe(`/dashboard/remote-sales/calls/${id}`);
+    // Only a session id is a call; any other Sales Coach page goes home.
+    expect(redirectForLock("remote_sales", "/dashboard/sales-coach/settings")).toBe("/dashboard/remote-sales");
+    // Other locks are unchanged by the router rule.
+    expect(redirectForLock("care", `/dashboard/sales-coach/${id}`)).toBe("/dashboard/care");
+    expect(redirectForLock("sales_coach", `/dashboard/sales-coach/${id}`)).toBeNull();
+  });
+  it("lands the reused Sales Coach links on the same thing in Remote Sales", () => {
+    const id = "0a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d";
+    // A call's After-Pitch link (MyProgress, a notice) opens the Remote Sales call.
+    expect(redirectForLock("remote_sales", `/dashboard/sales-coach/${id}/after-pitch`)).toBe(`/dashboard/remote-sales/calls/${id}`);
+    // A cited moment keeps its ?t= on the call; the home fallback drops a query.
+    expect(redirectForLock("remote_sales", `/dashboard/sales-coach/${id}`, "?t=42")).toBe(`/dashboard/remote-sales/calls/${id}?t=42`);
+    expect(redirectForLock("remote_sales", "/dashboard/sales-coach/doors", "?x=1")).toBe("/dashboard/remote-sales");
+    // A dispute notice opens the queue in Coaching; View arena opens the rep's Profile.
+    expect(redirectForLock("remote_sales", "/dashboard/sales-coach/coach-assessment")).toBe("/dashboard/remote-sales/coaching");
+    expect(redirectForLock("remote_sales", "/dashboard/sales-coach/my-progress/")).toBe("/dashboard/remote-sales/profile");
+    // Not a call page under a session: home. Other locks keep their rules.
+    expect(redirectForLock("remote_sales", `/dashboard/sales-coach/${id}/roleplay`)).toBe("/dashboard/remote-sales");
+    expect(redirectForLock("care", "/dashboard/sales-coach/coach-assessment")).toBe("/dashboard/care");
+    expect(redirectForLock("sales_coach", "/dashboard/sales-coach/my-progress")).toBeNull();
+  });
+  it("a sales_coach lock still reaches Remote Sales; a care lock does not", () => {
+    expect(isPathAllowed("sales_coach", "/dashboard/remote-sales/team")).toBe(true);
+    expect(isPathAllowed("care", "/dashboard/remote-sales/team")).toBe(false);
   });
 });

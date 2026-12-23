@@ -117,6 +117,9 @@ export async function GET(req: NextRequest) {
       themes,
       focusByName,
       nameByRep,
+      // A lead on the reporting tree: their reps only, in the totals as well as the names (C9, 2026-12-24). Only when
+      // the tree narrowed the roster, so an admin's board still counts a rep who has since left.
+      ...(treeIds.length < (profiles ?? []).length ? { repIds: treeIds } : {}),
     },
     supabase
   );

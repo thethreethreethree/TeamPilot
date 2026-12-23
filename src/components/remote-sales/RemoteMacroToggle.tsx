@@ -15,9 +15,17 @@ import { useRemoteMacroMode } from "@/lib/hooks/useRemoteMacroMode";
  * were, a rep switching on Today or Pipeline stood on a page outside the new mode's tabs. Recordings and a call's page
  * belong to both modes, so a switch there stays put.
  */
+const BOTH_MODES = [
+  "/dashboard/remote-sales/recordings",
+  "/dashboard/remote-sales/team",
+  "/dashboard/remote-sales/people",
+  "/dashboard/remote-sales/settings",
+] as const;
 const FIRST_PAGE = { coaching: "/dashboard/remote-sales/profile", action: "/dashboard/remote-sales/today" } as const;
 export function pageAfterSwitch(pathname: string, action: boolean): string | null {
-  const shared = pathname.startsWith("/dashboard/remote-sales/recordings") || pathname.startsWith("/dashboard/remote-sales/calls/");
+  // Team, People and Settings are a manager's pages in both modes (2026-12-24, supervisor round 2): a manager on Team
+  // who switched mode was sent to a rep's Profile or Today.
+  const shared = BOTH_MODES.some((p) => pathname === p || pathname.startsWith(`${p}/`)) || pathname.startsWith("/dashboard/remote-sales/calls/");
   if (shared) return null;
   const target = action ? FIRST_PAGE.action : FIRST_PAGE.coaching;
   return pathname === target ? null : target;

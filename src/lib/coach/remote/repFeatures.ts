@@ -64,19 +64,29 @@ export const REP_FEATURE_TAB: Record<RepFeature, Tab> = {
   documents: { href: `${BASE}/documents`, label: "Documents", who: "all" },
 };
 
+/**
+ * The manager's own page (Moses's revisions, 2026-12-23: "Action/Coaching for reps. Manager will have a different page
+ * where it looks exactly like the D2D one"): the team board, first on a manager's or admin's bar in both modes, and the
+ * page they open Remote Sales on. Reps never see it. Before, the board sat on Calls under a collapsed "More", and a
+ * manager opened Remote Sales on their own rep Profile ("Right now it's just the rep page").
+ */
+export const TEAM_TAB: Tab = { href: `${BASE}/team`, label: "Team", who: "manager" };
+
 /** The module's own address opens the mode's first page; Calls under More asks for the start-a-call page itself. */
 export const CALLS_VIEW = `${BASE}?view=calls`;
 
 /**
- * The tabs a person sees, and the ones kept behind "More". Action → the Action tabs, nothing more (unchanged).
+ * The tabs a person sees, and the ones kept behind "More". Action → the Action tabs, nothing more; a manager or admin
+ * also has Team first (2026-12-23).
  * Coaching → the Coaching tabs plus whatever the company shows, for every role, so the bar never changes when the role
  * arrives; a manager or admin also gets the rest of the module under More (their role's tabs, minus any already shown).
  * A rep's More is empty: their hidden features stay a company's switch (0497). Pure.
  */
 export function tabsFor(a: { action: boolean; leads: boolean; isAdmin: boolean; shown: RepFeature[]; full: Tab[]; actionTabs: Tab[] }): { tabs: Tab[]; more: Tab[] } {
-  if (a.action) return { tabs: a.actionTabs, more: [] };
-  const tabs = [...REP_COACHING_TABS, ...a.shown.map((k) => REP_FEATURE_TAB[k])];
-  if (!a.leads) return { tabs, more: [] };
+  if (a.action) return { tabs: a.leads ? [TEAM_TAB, ...a.actionTabs] : a.actionTabs, more: [] };
+  const repTabs = [...REP_COACHING_TABS, ...a.shown.map((k) => REP_FEATURE_TAB[k])];
+  if (!a.leads) return { tabs: repTabs, more: [] };
+  const tabs = [TEAM_TAB, ...repTabs];
   const have = new Set(tabs.flatMap((t) => [t.href, ...(t.group ?? []).map((g) => g.href)]));
   const more = a.full
     .filter((t) => (t.who === "all" || (t.who === "manager" ? a.leads : a.isAdmin)) && !have.has(t.href))

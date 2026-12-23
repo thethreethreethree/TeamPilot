@@ -8,10 +8,15 @@
       { "hooks": [ { "type": "command", "command": "node .claude/hooks/evidence-protocol-guard.mjs" } ] }
     ],
     "PreToolUse": [
-      { "matcher": "Bash|Write|Edit|NotebookEdit", "hooks": [ { "type": "command", "command": "node .claude/hooks/graphic-inspection-gate.mjs" } ] }
+      { "matcher": "Bash|Write|Edit|NotebookEdit", "hooks": [ { "type": "command", "command": "node .claude/hooks/graphic-inspection-gate.mjs" } ] },
+      { "matcher": "Bash|Write|Edit|NotebookEdit", "hooks": [ { "type": "command", "command": "node .claude/hooks/review-gate.mjs" } ] }
     ],
     "PostToolUse": [
-      { "matcher": "Read", "hooks": [ { "type": "command", "command": "node .claude/hooks/graphic-inspection-ledger.mjs" } ] }
+      { "matcher": "Read", "hooks": [ { "type": "command", "command": "node .claude/hooks/graphic-inspection-ledger.mjs" } ] },
+      { "matcher": "Agent|Task", "hooks": [ { "type": "command", "command": "node .claude/hooks/review-ledger.mjs" } ] }
+    ],
+    "SubagentStop": [
+      { "hooks": [ { "type": "command", "command": "node .claude/hooks/review-ledger.mjs" } ] }
     ]
   }
 }

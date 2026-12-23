@@ -14,6 +14,7 @@ import { SessionWatch } from "@/components/system/SessionWatch";
 import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
 import { supabaseEnabled } from "@/lib/supabase/config";
+import { lockFromPilotModule } from "@/lib/auth/moduleAccess";
 
 /**
  * Team Chat PWA install affordance — dashboard-wide.
@@ -69,6 +70,9 @@ export default async function DashboardLayout({
   let initialLearningEnabled: boolean | undefined = undefined;
   // Revenue phase 11 (0397): a sandbox company says "Sample data" on every page. Best-effort like the preferences read.
   let sandbox = false;
+  // A module-locked account (0207/0586) works inside one module's full-screen shell. The command palette lists hub pages
+  // it cannot open (each bounced home), so it is not mounted for one (supervisor 2026-12-24). Fail-open: unread → shown.
+  let moduleLocked = false;
   // Who is signed in, for BrowserOwner: a different person on this browser clears the previous person's drafts.
   let signedInId: string | null = null;
   if (supabaseEnabled) {
@@ -134,8 +138,9 @@ export default async function DashboardLayout({
       initialLearningEnabled = Boolean(prefs.learning_mode_enabled);
     }
     // A separate read (migration-coupling discipline, as above): before 0397 it errors and there's simply no banner.
-    const { data: co } = await supabase.from("companies").select("is_sandbox").eq("id", profile.company_id).maybeSingle();
+    const { data: co } = await supabase.from("companies").select("is_sandbox, access_module").eq("id", profile.company_id).maybeSingle();
     sandbox = co?.is_sandbox === true;
+    moduleLocked = lockFromPilotModule((co?.access_module as string | null | undefined) ?? null) !== null;
   }
 
   return (
@@ -175,11 +180,14 @@ export default async function DashboardLayout({
             <SessionWatch userId={signedInId} />
             <Suspense fallback={null}>{children}</Suspense>
           </main>
-          <CommandPalette />
+          {!moduleLocked && <CommandPalette />}
           {/* Lightbulb FAB — renders only when the user's preference is
               enabled AND the resolved theme is dark. The brand mark IS
-              the FAB; clicking it illuminates the page. */}
-          <LearningModeFab />
+              the FAB; clicking it illuminates the page. Tagged as hub frame (cross-examination round 3, 2026-12-24):
+              a covering module shell renders its own, and this one, out of sight under it, left the Tab order. */}
+          <div data-hub-frame className="contents">
+            <LearningModeFab />
+          </div>
           {/* Ask Jeff slide-out — opens when a LearningHint's "Ask
               Jeff what this does" button is clicked. */}
           <AskJeffPanel />

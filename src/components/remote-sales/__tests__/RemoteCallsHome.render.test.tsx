@@ -5,7 +5,7 @@ import { render, screen, cleanup } from "@testing-library/react";
 vi.mock("@/components/sales-coach/StartSessionPanel", () => ({ StartSessionPanel: () => null }));
 vi.mock("@/components/sales-coach/CoachAssessmentBoard", () => ({ CoachAssessmentBoard: ({ module }: { module?: string }) => <p>BOARD {module}</p> }));
 vi.mock("@/components/remote-sales/RemoteMacroToggle", () => ({ RemoteMacroToggle: () => null }));
-const nav = vi.hoisted(() => ({ replace: vi.fn(), macro: false as boolean | null, leads: true as boolean | null, view: null as string | null }));
+const nav = vi.hoisted(() => ({ replace: vi.fn(), macro: false as boolean | null, leads: true as boolean | "unknown" | null, view: null as string | null }));
 vi.mock("@/lib/hooks/useCurrentUserRole", () => ({ useRemoteLeadState: () => nav.leads }));
 vi.mock("next/navigation", () => ({ useRouter: () => ({ replace: nav.replace, push: vi.fn() }), useSearchParams: () => new URLSearchParams(nav.view ? `view=${nav.view}` : "") }));
 vi.mock("@/lib/hooks/useRemoteMacroMode", () => ({ useRemoteMacroMode: () => ({ enabled: nav.macro }) }));
@@ -94,12 +94,12 @@ describe("Recordings: this week is the calendar week", () => {
 });
 
 describe("Calls: only starting a call", () => {
-  it("Coaching opens on Profile for a rep, a manager and an admin (founder 2026-12-16)", async () => {
-    for (const leads of [false, true]) {
+  it("a rep opens on Profile in Coaching; a manager or admin opens on Team, their own page (Moses, 2026-12-23)", async () => {
+    for (const [leads, to] of [[false, "/dashboard/remote-sales/profile"], [true, "/dashboard/remote-sales/team"]] as const) {
       nav.leads = leads;
       nav.replace.mockClear();
       render(<RemoteCallsHome />);
-      expect(nav.replace).toHaveBeenCalledWith("/dashboard/remote-sales/profile");
+      expect(nav.replace).toHaveBeenCalledWith(to);
       expect(screen.queryByLabelText("Start a remote call")).toBeNull();
       cleanup();
     }
@@ -110,27 +110,38 @@ describe("Calls: only starting a call", () => {
     render(<RemoteCallsHome />);
     expect(nav.replace).toHaveBeenCalledWith("/dashboard/remote-sales/profile");
   });
+  it("a role that could not be read lands on the rep's page, never on Team (C4, 2026-12-24)", async () => {
+    nav.leads = "unknown";
+    render(<RemoteCallsHome />);
+    expect(nav.replace).toHaveBeenCalledWith("/dashboard/remote-sales/profile");
+    expect(nav.replace).not.toHaveBeenCalledWith("/dashboard/remote-sales/team");
+  });
   it("while the role is still loading, nothing flashes and no one is moved", async () => {
     nav.leads = null;
     render(<RemoteCallsHome />);
     expect(nav.replace).not.toHaveBeenCalled();
     expect(screen.queryByLabelText("Start a remote call")).toBeNull();
   });
-  it("Calls under More (a manager): the reps' metrics board first, start a call kept but collapsed (founder 2026-12-18)", async () => {
-    nav.view = "calls";
-    render(<RemoteCallsHome />);
-    expect(await screen.findByText("BOARD remote_sales")).toBeTruthy();
-    const toggle = screen.getByRole("button", { name: "Start a call" });
-    expect(toggle.getAttribute("aria-expanded")).toBe("false");
-    expect(screen.queryByLabelText("Start a remote call")).toBeNull();
-    const { fireEvent } = await import("@testing-library/react");
-    fireEvent.click(toggle);
-    expect(await screen.findByLabelText("Start a remote call")).toBeTruthy();
-    expect(screen.queryByLabelText("Remote calls")).toBeNull();
-    expect(nav.replace).not.toHaveBeenCalled();
+  it("Calls under More (a manager): starting a call, open; the board is the Team tab now (2026-12-23)", async () => {
+    for (const macro of [false, true]) {
+      nav.macro = macro;
+      nav.view = "calls";
+      render(<RemoteCallsHome />);
+      expect(await screen.findByLabelText("Start a remote call")).toBeTruthy();
+      expect(screen.queryByText("BOARD remote_sales")).toBeNull();
+      expect(screen.queryByLabelText("Remote calls")).toBeNull();
+      expect(nav.replace).not.toHaveBeenCalled();
+      cleanup();
+    }
   });
-  it("Macro Mode on: always opens Today (no Calls tab), every visit", async () => {
+  it("Macro Mode on: a rep always opens Today (no Calls tab), every visit; a manager opens Team", async () => {
     nav.macro = true;
+    nav.leads = true;
+    render(<RemoteCallsHome />);
+    expect(nav.replace).toHaveBeenCalledWith("/dashboard/remote-sales/team");
+    cleanup();
+    nav.replace.mockClear();
+    nav.leads = false;
     render(<RemoteCallsHome />);
     expect(nav.replace).toHaveBeenCalledWith("/dashboard/remote-sales/today");
     cleanup();
