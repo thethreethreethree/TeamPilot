@@ -164,7 +164,6 @@ export default function FinanceControlsPage() {
         isDisallowed: pDisallowed,
         maxAmount: max !== undefined && Number.isFinite(max) ? max : undefined,
         requiresReceiptAbove: receipt !== undefined && Number.isFinite(receipt) ? receipt : undefined,
-        effectiveFrom: today(),
       }),
     });
     const j = res.j;
@@ -186,8 +185,8 @@ export default function FinanceControlsPage() {
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(
         kind === "mileage"
-          ? { kind: "mileage", effectiveFrom: today(), ratePerUnit: val, unit: "km" }
-          : { kind: "per_diem", effectiveFrom: today(), dailyRate: val, jurisdiction: dJurisdiction.trim() || "default" },
+          ? { kind: "mileage", ratePerUnit: val, unit: "km" }
+          : { kind: "per_diem", dailyRate: val, jurisdiction: dJurisdiction.trim() || "default" },
       ),
     });
     const j = res.j;
@@ -715,7 +714,7 @@ export default function FinanceControlsPage() {
                     const res = await sendJson("/api/finance/rates", {
                       method: "POST",
                       headers: { "Content-Type": "application/json" },
-                      body: JSON.stringify({ kind: "fx", fromCurrency: fxFrom, toCurrency: fxTo, rate: r, asOfDate: today() }),
+                      body: JSON.stringify({ kind: "fx", fromCurrency: fxFrom, toCurrency: fxTo, rate: r }),
                     });
                     const j = res.j;
                     if (!res.ok) return toast.error(j.error ?? "Could not save the rate.");

@@ -76,10 +76,15 @@ export function CompanyBasicsPanel() {
       });
       const data = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(data.error ?? "Save failed.");
-      setSaved({ name: n, timezone: tz || "UTC" });
+      // The zone as the database stored it (it keeps the zone list's spelling, so "america/chicago" reads back properly).
+      const storedTz = typeof data.timezone === "string" && data.timezone ? data.timezone : tz || "UTC";
+      const zoneChanged = storedTz !== saved.timezone.trim();
+      setSaved({ name: n, timezone: storedTz });
       setName(n);
-      setTimezone(tz || "UTC");
-      toast.success("Company saved", "Dates follow the new time zone from the next page you open.");
+      setTimezone(storedTz);
+      // The time zone note only when the zone changed (supervisor 2026-12-24): a name-only save says nothing about dates.
+      if (zoneChanged) toast.success("Company saved", "Dates follow the new time zone from the next page you open.");
+      else toast.success("Company saved");
     } catch (err) {
       setError(errorText(err, "Save failed."));
     } finally {

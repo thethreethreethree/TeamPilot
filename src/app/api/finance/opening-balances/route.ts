@@ -6,6 +6,7 @@ import { readBody } from "@/lib/api/validate";
 import { finDbError } from "@/lib/finance/dbErrorResponse";
 import { IsoDaySchema } from "@/lib/datetime/isoDay";
 import { NonNegativeMoney } from "@/lib/finance/money";
+import { getCurrentCompanyId } from "@/lib/supabase/auth-helpers";
 
 /**
  * Opening balances (0169) — carrying the old books in.
@@ -88,9 +89,13 @@ export async function POST(req: NextRequest) {
   if (b instanceof NextResponse) return b;
 
   if (b.action === "stage") {
+    // The batch and its lines name the caller's company: both insert rules require it and neither column has a
+    // default, so staging was refused for every finance role (supervisor 2026-12-24).
+    const companyId = await getCurrentCompanyId();
+    if (!companyId) return NextResponse.json({ error: "No company." }, { status: 400 });
     const { data: batch, error: be } = await sb
       .from("fin_opening_batches")
-      .insert({ as_of: b.asOf, source: b.source ?? null })
+      .insert({ company_id: companyId, as_of: b.asOf, source: b.source ?? null })
       .select("id")
       .single();
     // RLS refuses this for anyone below controller — the message is the database's, and it is the true one.
@@ -99,7 +104,7 @@ export async function POST(req: NextRequest) {
     if (!batch) return NextResponse.json({ error: "Could not stage." }, { status: 403 });
 
     const { error: le } = await sb.from("fin_opening_lines").insert(
-      b.lines.map((l) => ({ batch_id: batch.id, account_id: l.accountId, debit: l.debit, credit: l.credit })),
+      b.lines.map((l) => ({ company_id: companyId, batch_id: batch.id, account_id: l.accountId, debit: l.debit, credit: l.credit })),
     );
     if (le) {
       // The batch exists but its lines do not. Leaving a half-staged batch behind would show the user an

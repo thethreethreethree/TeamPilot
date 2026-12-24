@@ -79,6 +79,23 @@ export default function InventoryPage() {
     load().catch(() => setLoadFailed(true));
   }, [load]);
 
+  // A refresh after the first load keeps the page and what the person has typed (cross-examination 2026-12-24): a
+  // failure says so in the banner over the last good data, instead of replacing the page with the failure screen.
+  const refresh = useCallback(() => {
+    load().catch(() => setLoadError("the server didn't answer, so this shows what was last loaded. Reload the page to try again"));
+  }, [load]);
+
+  // The open period is the one holding today, read when the page loads. A tab left open past midnight would still
+  // offer yesterday's period, and the ledger refuses an entry dated outside it (supervisor 2026-12-24). So coming back
+  // to the tab reads the period again.
+  useEffect(() => {
+    const onVisible = () => {
+      if (document.visibilityState === "visible") refresh();
+    };
+    document.addEventListener("visibilitychange", onVisible);
+    return () => document.removeEventListener("visibilitychange", onVisible);
+  }, [refresh]);
+
   // Resolves true only when the server accepted the action, so a form clears on success and keeps its input on failure.
   async function post(action: InventoryAction, ok: string): Promise<boolean> {
     const req = inventoryRequestBody(action, periodId);
@@ -97,10 +114,12 @@ export default function InventoryPage() {
       // The database's message is the useful one — it names the quantity actually on hand.
       if (!res.ok) {
         toast.error(j.error ?? "That didn't work.");
+        // Read the period again, so a refusal for a period that has just ended is not repeated on the next try.
+        refresh();
         return false;
       }
       toast.success(ok);
-      void load().catch(() => setLoadFailed(true));
+      refresh();
       return true;
     } finally {
       setBusy(false);

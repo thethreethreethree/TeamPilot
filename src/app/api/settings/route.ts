@@ -168,7 +168,7 @@ export async function PATCH(req: NextRequest) {
     .from("companies")
     .update(patch)
     .eq("id", companyId)
-    .select("id");
+    .select("id, timezone");
   if (isRefusedTimezone(error)) return NextResponse.json({ error: TZ_REFUSED_TEXT }, { status: 400 });
   if (error) {
     console.error("[settings PATCH] failed to save settings:", error);
@@ -176,5 +176,7 @@ export async function PATCH(req: NextRequest) {
   }
   // A write the row rules refused returns no error and no row (review 2026-12-14): it is not saved.
   if (!saved?.length) return NextResponse.json({ error: "Settings weren't saved: you can't change this company's settings." }, { status: 403 });
-  return NextResponse.json({ ok: true });
+  // The zone as stored (2026-12-24): 0587 keeps the zone list's own spelling, so a form can show what was saved.
+  const tz = (saved[0] as { timezone?: unknown }).timezone;
+  return NextResponse.json({ ok: true, ...(typeof tz === "string" ? { timezone: tz } : {}) });
 }

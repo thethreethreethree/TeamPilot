@@ -3,6 +3,7 @@ import { z } from "zod";
 import { createClient } from "@/lib/supabase/server";
 import { supabaseEnabled } from "@/lib/supabase/config";
 import { getCurrentCompanyId } from "@/lib/supabase/auth-helpers";
+import { companyFinanceToday } from "@/lib/finance/companyToday";
 import { readBody } from "@/lib/api/validate";
 import { finDbError } from "@/lib/finance/dbErrorResponse";
 import { IsoDaySchema } from "@/lib/datetime/isoDay";
@@ -69,7 +70,7 @@ export async function GET() {
 const MileageSchema = z
   .object({
     kind: z.literal("mileage"),
-    effectiveFrom: IsoDaySchema,
+    effectiveFrom: IsoDaySchema.optional(),
     ratePerUnit: NonNegativeMoney,
     unit: z.enum(["km", "mi"]).optional(),
     currency: z.string().length(3).optional(),
@@ -80,7 +81,7 @@ const MileageSchema = z
 const PerDiemSchema = z
   .object({
     kind: z.literal("per_diem"),
-    effectiveFrom: IsoDaySchema,
+    effectiveFrom: IsoDaySchema.optional(),
     dailyRate: NonNegativeMoney,
     jurisdiction: z.string().min(1).max(40).optional(),
     currency: z.string().length(3).optional(),
@@ -100,7 +101,7 @@ const FxSchema = z
     fromCurrency: z.string().length(3),
     toCurrency: z.string().length(3),
     rate: z.number().positive(),
-    asOfDate: IsoDaySchema,
+    asOfDate: IsoDaySchema.optional(),
   })
   .strict()
   .refine((v) => v.fromCurrency.toUpperCase() !== v.toCurrency.toUpperCase(), {
@@ -119,16 +120,23 @@ export async function POST(req: NextRequest) {
 
   const b = await readBody(req, CreateSchema);
   if (b instanceof NextResponse) return b;
+  // With no date a rate starts on the company day (2026-12-24): the Controls page sends none, because the browser day
+  // is not the company day for a user away from the company zone (AMD-010: the database decides "today").
+  const sent = b.kind === "fx" ? b.asOfDate : b.effectiveFrom;
+  const day = sent ?? (await companyFinanceToday(sb, companyId, "finance/rates"));
 
   if (b.kind === "fx") {
     // Effective-dated, like every other rate here: a rate entered today does not revalue yesterday's
     // invoice. Re-pricing history because the pound moved would rewrite what a transaction was worth on
     // the day it happened.
+    // The row names the caller's company: the insert rule requires it and the column has no default, so a rate
+    // without it was refused for every finance role (supervisor 2026-12-24).
     const { error } = await sb.from("fin_exchange_rates").insert({
+      company_id: companyId,
       from_currency: b.fromCurrency.toUpperCase(),
       to_currency: b.toCurrency.toUpperCase(),
       rate: b.rate,
-      as_of_date: b.asOfDate,
+      as_of_date: day,
     });
     if (error) {
       // CWE-209: never hand the raw PostgREST/Postgres error to the client — an RLS denial or a
@@ -148,7 +156,7 @@ export async function POST(req: NextRequest) {
       .from("fin_mileage_rates")
       .insert({
         company_id: companyId,
-        effective_from: b.effectiveFrom,
+        effective_from: day,
         rate_per_unit: b.ratePerUnit,
         unit: b.unit ?? "km",
         currency: b.currency ?? "EUR",
@@ -182,7 +190,7 @@ export async function POST(req: NextRequest) {
     .from("fin_per_diem_rates")
     .insert({
       company_id: companyId,
-      effective_from: b.effectiveFrom,
+      effective_from: day,
       jurisdiction: b.jurisdiction ?? "default",
       daily_rate: b.dailyRate,
       currency: b.currency ?? "EUR",

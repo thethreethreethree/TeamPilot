@@ -193,7 +193,7 @@ export default function ApPage() {
       headers: { "Content-Type": "application/json" },
       body:
         action === "pay"
-          ? JSON.stringify({ amount, paymentDate: todayIso() })
+          ? JSON.stringify({ amount })
           : undefined,
     });
     const j = res.j;

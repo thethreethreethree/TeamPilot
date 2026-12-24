@@ -18,13 +18,30 @@ export type DbError = { code?: string | null; message: string; hint?: string | n
 
 const plain = (text: string, status: number) => NextResponse.json({ error: text }, { status });
 
+/** Said when a posting meets an account that is missing or not this company's: on a new company, the ledger was never set up. */
+export const FIN_ACCOUNT_MISSING =
+  "A ledger account this needs is missing. If finance isn't set up yet, open Finance and set up the ledger, then try again.";
+
+/**
+ * A finance refusal in words for a person (supervisor 2026-12-24). The ledger's integrity triggers (0530 and earlier)
+ * open their sentences with the table they guard ("fin_journal_entries: entry date … is outside its period …"), and one
+ * names an account id or <NULL>: "fin_journal_lines: account <NULL> is not one of this company's accounts", which a new
+ * company met on its first Receive because finance was never set up. The table prefix is dropped and that account
+ * sentence is replaced; every other refusal keeps its own words.
+ */
+export function finRefusalText(said: string): string {
+  if (/account \S+ is not one of this company's accounts/.test(said)) return FIN_ACCOUNT_MISSING;
+  const rest = said.replace(/^fin_[a-z_]+:\s+/, "");
+  return rest.charAt(0).toUpperCase() + rest.slice(1);
+}
+
 export function finDbError(error: DbError, status: number, label: string): NextResponse {
   const code = String(error.code ?? "");
   const said = error.message; // written by a finance function for the person; checked by code below before use
-  if (code === "P0001") return plain(said, status);
+  if (code === "P0001") return plain(finRefusalText(said), status);
   if (code === "42501") {
     if (/row-level security/i.test(said)) return plain("You don't have permission to do that.", 403);
-    return plain(said, 403);
+    return plain(finRefusalText(said), 403);
   }
   if (code === "23505") return plain("That already exists.", 409);
   if (code === "23503") return plain("That refers to something that no longer exists.", 400);

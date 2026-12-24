@@ -7,6 +7,8 @@ import { readBody } from "@/lib/api/validate";
 import { finDbError } from "@/lib/finance/dbErrorResponse";
 import { IsoDaySchema } from "@/lib/datetime/isoDay";
 import { PositiveMoney } from "@/lib/finance/money";
+import { companyFinanceToday } from "@/lib/finance/companyToday";
+import { getCurrentCompanyId } from "@/lib/supabase/auth-helpers";
 
 /**
  * POST /api/finance/ap/bills/[id]/pay — pay (all or part of) an approved bill via fin_pay_bill,
@@ -16,7 +18,7 @@ import { PositiveMoney } from "@/lib/finance/money";
 const BodySchema = z
   .object({
     amount: PositiveMoney,
-    paymentDate: IsoDaySchema,
+    paymentDate: IsoDaySchema.optional(),
     cashCode: z.string().max(20).optional(),
   })
   .strict();
@@ -34,10 +36,18 @@ export async function POST(
   const body = await readBody(req, BodySchema);
   if (body instanceof NextResponse) return body;
 
+  // With no date the company day is used (2026-12-24): the one-click action on the finance page sends none, because the
+  // browser day is not the ledger day for a user away from the company zone (AMD-010: the database decides "today").
+  let paymentDate = body.paymentDate;
+  if (!paymentDate) {
+    const companyId = await getCurrentCompanyId();
+    if (!companyId) return NextResponse.json({ error: "No company." }, { status: 400 });
+    paymentDate = await companyFinanceToday(sb, companyId, "finance/ap/bills/[id]/pay");
+  }
   const { data, error } = await sb.rpc("fin_pay_bill", {
     p_bill_id: id,
     p_amount: body.amount,
-    p_payment_date: body.paymentDate,
+    p_payment_date: paymentDate,
     p_cash_code: body.cashCode ?? "1000",
   });
   if (error) {

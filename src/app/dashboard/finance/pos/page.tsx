@@ -6,7 +6,6 @@ import FinanceNav from "@/components/finance/FinanceNav";
 import FinanceNotSetUp from "@/components/finance/FinanceNotSetUp";
 import { useToast } from "@/components/ui/toast";
 import { Plus, CheckCircle2, FileOutput } from "lucide-react";
-import { todayIso } from "@/lib/finance/dateRange";
 import { parseMoneyInput } from "@/lib/finance/format";
 import { accountsFrom } from "@/lib/finance/accountsFrom";
 import FinanceLoadFailed from "@/components/finance/FinanceLoadFailed";
@@ -83,7 +82,7 @@ export default function PosPage() {
     setBusy(true);
     const body =
       action === "convert"
-        ? { action, billNumber: `BILL-${po.po_number}`.slice(0, 100), billDate: todayIso() }
+        ? { action, billNumber: `BILL-${po.po_number}`.slice(0, 100) }
         : { action };
     const res = await sendJson(`/api/finance/ap/pos/${po.id}`, {
       method: "POST",

@@ -208,6 +208,8 @@ async function main() {
       ["companies", "companies_guard_guidance", BEFORE | UPDATE],          // 0111 (§3.4 control window)
       // a zone Postgres cannot use would break the company day (fin_company_today) for that company:
       ["companies", "companies_check_timezone", BEFORE | INSERT | UPDATE], // 0587
+      // a company's first inventory item makes the accounts its movements post to (AFTER INSERT; no BEFORE bit):
+      ["fin_inventory_items", "fin_inventory_items_seed_accounts", INSERT], // 0588
       // §3.1 column-freeze — BEFORE UPDATE:
       ["chat_topic_decisions", "chat_topic_decisions_immutable", BEFORE | UPDATE],
       ["chat_topics", "chat_topics_immutable", BEFORE | UPDATE],

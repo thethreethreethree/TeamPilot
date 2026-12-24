@@ -1,8 +1,9 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { NextRequest } from "next/server";
 
-const st = vi.hoisted(() => ({ inserted: [] as unknown[], rpc: [] as Array<[string, unknown]>, rpcErr: null as unknown }));
+const st = vi.hoisted(() => ({ inserted: [] as unknown[], rpc: [] as Array<[string, unknown]>, rpcErr: null as unknown, company: "co1" as string | null }));
 vi.mock("@/lib/supabase/config", () => ({ supabaseEnabled: true }));
+vi.mock("@/lib/supabase/auth-helpers", () => ({ getCurrentCompanyId: async () => st.company }));
 vi.mock("@/lib/supabase/server", () => ({
   createClient: async () => ({
     auth: { getUser: async () => ({ data: { user: { id: "u1" } } }) },
@@ -17,13 +18,21 @@ const I = "11111111-1111-4111-8111-111111111111";
 const P = "22222222-2222-4222-8222-222222222222";
 const req = (b: unknown) => new NextRequest("http://x/api/finance/inventory", { method: "POST", body: JSON.stringify(b) });
 
-beforeEach(() => { st.inserted = []; st.rpc = []; st.rpcErr = null; });
+beforeEach(() => { st.inserted = []; st.rpc = []; st.rpcErr = null; st.company = "co1"; });
 
 describe("POST /api/finance/inventory", () => {
   it("creates an item with the SKU and name trimmed", async () => {
     const res = await POST(req({ action: "create", sku: " A-1 ", name: " Widget " }));
     expect(res.status).toBe(200);
-    expect(st.inserted).toEqual([{ sku: "A-1", name: "Widget" }]);
+    // The item names the caller's company: the insert rule requires it (finance review 2026-12-24).
+    expect(st.inserted).toEqual([{ company_id: "co1", sku: "A-1", name: "Widget" }]);
+  });
+
+  it("with no company the item is refused before any write", async () => {
+    st.company = null;
+    const res = await POST(req({ action: "create", sku: "A-1", name: "Widget" }));
+    expect(res.status).toBe(400);
+    expect(st.inserted).toEqual([]);
   });
 
   it("a blank SKU, name or reason is refused before any write", async () => {

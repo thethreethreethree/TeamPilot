@@ -110,9 +110,13 @@ export async function POST(req: NextRequest) {
   if (b instanceof NextResponse) return b;
 
   if (b.action === "create") {
+    // The item names its company (finance review 2026-12-24): company_id is required and the insert rule checks it
+    // against the caller's own, so an insert without it was refused for every finance user, reported as "no permission".
+    const companyId = await getCurrentCompanyId();
+    if (!companyId) return NextResponse.json({ error: "No company." }, { status: 400 });
     const { data, error } = await sb
       .from("fin_inventory_items")
-      .insert({ sku: b.sku.trim(), name: b.name.trim() })
+      .insert({ company_id: companyId, sku: b.sku.trim(), name: b.name.trim() })
       .select("id")
       .single();
     if (error) return finDbError(error, 403, "finance/inventory");

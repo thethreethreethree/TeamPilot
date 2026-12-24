@@ -6,7 +6,6 @@ import TopBar from "@/components/layout/TopBar";
 import FinanceNav from "@/components/finance/FinanceNav";
 import FinanceNotSetUp from "@/components/finance/FinanceNotSetUp";
 import { formatMoney, computeLineTax, parseMoneyInput } from "@/lib/finance/format";
-import { todayIso } from "@/lib/finance/dateRange";
 import { useToast } from "@/components/ui/toast";
 import { Plus, Send, DollarSign } from "lucide-react";
 import { accountsFrom } from "@/lib/finance/accountsFrom";
@@ -185,7 +184,7 @@ export default function ArPage() {
       headers: { "Content-Type": "application/json" },
       body:
         action === "receipt"
-          ? JSON.stringify({ amount, receiptDate: todayIso() })
+          ? JSON.stringify({ amount })
           : undefined,
     });
     const j = res.j;

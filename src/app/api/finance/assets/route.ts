@@ -3,6 +3,7 @@ import { z } from "zod";
 import { createClient } from "@/lib/supabase/server";
 import { supabaseEnabled } from "@/lib/supabase/config";
 import { getCurrentCompanyId } from "@/lib/supabase/auth-helpers";
+import { companyFinanceToday } from "@/lib/finance/companyToday";
 import { readBody } from "@/lib/api/validate";
 import { finDbError } from "@/lib/finance/dbErrorResponse";
 import { IsoDaySchema } from "@/lib/datetime/isoDay";
@@ -51,7 +52,7 @@ const ActionSchema = z.discriminatedUnion("action", [
       action: z.literal("register"),
       name: z.string().trim().min(1).max(120),
       assetAccountId: z.string().uuid(),
-      acquiredDate: IsoDaySchema,
+      acquiredDate: IsoDaySchema.optional(),
       cost: PositiveMoney,
       salvageValue: z.number().nonnegative().finite().optional(),
       usefulLifeMonths: z.number().int().positive().max(1200),
@@ -101,7 +102,7 @@ export async function POST(req: NextRequest) {
         company_id: companyId,
         name: b.name,
         asset_account_id: b.assetAccountId,
-        acquired_date: b.acquiredDate,
+        acquired_date: b.acquiredDate ?? (await companyFinanceToday(sb, companyId, "finance/assets")),
         cost: b.cost,
         salvage_value: b.salvageValue ?? 0,
         useful_life_months: b.usefulLifeMonths,

@@ -4743,6 +4743,104 @@ async function run() {
     })
   );
 
+  // 0588: a company's first inventory item creates the accounts the movements post to, so the first Receive posts
+  // instead of failing inside the journal; COGS becomes a variable cost then and only then; and an item for another
+  // company is refused and seeds nothing there.
+  results.push(
+    await claim(c, "0588: the first inventory item seeds the inventory accounts and the first receipt posts", async () => {
+      const id = (n) => `e0588000-0000-4000-8000-0000000000${n}`;
+      const [C, U, P, A2000, A5000, C2] = ["01", "02", "03", "04", "05", "06"].map(id);
+      await c.query(`set local session_replication_role = replica`);
+      await c.query(`insert into companies (id, name) values ('${C}', 'Claim inventory'), ('${C2}', 'Claim other company')`);
+      await c.query(`insert into auth.users (id) values ('${U}')`);
+      await c.query(`insert into profiles (id, company_id, role, status) values ('${U}', '${C}', 'CEO', 'active')`);
+      await c.query(`insert into fin_settings (company_id, base_currency) values ('${C}', 'USD')`);
+      await c.query(`insert into fin_periods (id, company_id, name, start_date, end_date, status) values ('${P}', '${C}', 'All', '2000-01-01', '2099-12-31', 'open')`);
+      // The chart already holds 2000 and its own 5000, as the production finance company's does.
+      await c.query(`insert into fin_accounts (id, company_id, code, name, type, normal_balance) values
+        ('${A2000}', '${C}', '2000', 'Accounts Payable', 'liability', 'credit'), ('${A5000}', '${C}', '5000', 'COGS', 'expense', 'debit')`);
+      await c.query(`set local session_replication_role = origin`);
+      await c.query(`grant usage on schema public to authenticated`);
+      await c.query(`grant select, insert, update on all tables in schema public to authenticated`);
+      await c.query(`set local role authenticated`);
+      await c.query(`select set_config('request.jwt.claim.sub', $1, true), set_config('request.jwt.claims', $2, true)`, [U, JSON.stringify({ sub: U, role: "authenticated", aal: "aal2" })]);
+      await c.query("savepoint othercompany");
+      let other = null;
+      try { await c.query(`insert into fin_inventory_items (company_id, sku, name) values ('${C2}', 'X', 'Other company')`); } catch (e) { other = String(e.message); }
+      await c.query("rollback to savepoint othercompany");
+      must(other !== null && /row-level security/.test(other), `an item for another company was not refused by the row rule (${other})`);
+      const item = (await c.query(`insert into fin_inventory_items (company_id, sku, name) values ('${C}', 'W-1', 'Widget') returning id`)).rows[0].id;
+      const entry = (await c.query(`select fin_receive_inventory($1, 5, 2, '${P}') e`, [item])).rows[0].e;
+      must(!!entry, "the first receipt returned no entry");
+      await c.query(`reset role`);
+      const codes = (await c.query(`select code, count(*)::int n from fin_accounts where company_id = '${C}' and code in ('1300','5000','5900') group by code order by code`)).rows;
+      must(JSON.stringify(codes) === JSON.stringify([{ code: "1300", n: 1 }, { code: "5000", n: 1 }, { code: "5900", n: 1 }]), `inventory accounts ${JSON.stringify(codes)}`);
+      const cogs = async () => (await c.query(`select cost_type t from fin_accounts where company_id = '${C}' and code = '5000'`)).rows[0].t;
+      must((await cogs()) === "direct", `the existing 5000 kept cost type ${await cogs()} after the first item`);
+      const otherAccts = (await c.query(`select count(*)::int n from fin_accounts where company_id = '${C2}'`)).rows[0].n;
+      must(otherAccts === 0, `the refused item seeded ${otherAccts} accounts in the other company`);
+      // A later item leaves a deliberate reclassification alone.
+      await c.query(`update fin_accounts set cost_type = 'none' where company_id = '${C}' and code = '5000'`);
+      await c.query(`set local role authenticated`);
+      await c.query(`insert into fin_inventory_items (company_id, sku, name) values ('${C}', 'W-2', 'Second')`);
+      await c.query(`reset role`);
+      must((await cogs()) === "none", "a second item changed a reclassified 5000");
+      // A 5000 that already carries postings keeps its cost type, so no past report figure moves.
+      const [C3, A3, P3, E3] = ["07", "08", "09", "10"].map(id);
+      await c.query(`set local session_replication_role = replica`);
+      await c.query(`insert into companies (id, name) values ('${C3}', 'Claim posted cogs')`);
+      await c.query(`insert into fin_periods (id, company_id, name, start_date, end_date, status) values ('${P3}', '${C3}', 'All', '2000-01-01', '2099-12-31', 'open')`);
+      await c.query(`insert into fin_accounts (id, company_id, code, name, type, normal_balance) values ('${A3}', '${C3}', '5000', 'COGS', 'expense', 'debit')`);
+      await c.query(`insert into fin_journal_entries (id, company_id, entry_date, period_id, description, created_by) values ('${E3}', '${C3}', '2026-01-05', '${P3}', 'c588', '${U}')`);
+      await c.query(`insert into fin_journal_lines (company_id, entry_id, line_no, account_id, debit) values ('${C3}', '${E3}', 1, '${A3}', 10)`);
+      await c.query(`set local session_replication_role = origin`);
+      await c.query(`insert into fin_inventory_items (company_id, sku, name) values ('${C3}', 'P-1', 'Posted')`);
+      const posted = (await c.query(`select code, cost_type t from fin_accounts where company_id = '${C3}' and code in ('1300', '5000') order by code`)).rows;
+      must(JSON.stringify(posted) === JSON.stringify([{ code: "1300", t: "none" }, { code: "5000", t: "none" }]), `a 5000 with postings was changed: ${JSON.stringify(posted)}`);
+      const q = (await c.query(`select qty_on_hand::float q from fin_inventory_items where id = $1`, [item])).rows[0].q;
+      must(q === 5, `quantity on hand ${q}`);
+      const def = (await c.query(`select prosecdef s from pg_proc where proname = 'fin_inventory_items_seed_accounts'`)).rows[0];
+      must(def?.s === true, "the seeding trigger function is not SECURITY DEFINER");
+      must(!(await c.query(`select has_function_privilege('authenticated', 'fin_inventory_items_seed_accounts()', 'execute') x`)).rows[0].x, "clients may call the seeding function");
+    })
+  );
+
+  // 0589: a company that sets up finance today gets the accounts payroll and fixed assets post to, so a CFO can post a
+  // payroll run and run depreciation on a company made with fin_init_company.
+  results.push(
+    await claim(c, "0589: a company set up today can post payroll and depreciation", async () => {
+      const id = (n) => `e0589000-0000-4000-8000-0000000000${n}`;
+      const [C, U, RUN, ASSET] = ["01", "02", "03", "04"].map(id);
+      await c.query(`set local session_replication_role = replica`);
+      await c.query(`insert into companies (id, name) values ('${C}', 'Claim set up today')`);
+      await c.query(`insert into auth.users (id) values ('${U}')`);
+      await c.query(`insert into profiles (id, company_id, role, status) values ('${U}', '${C}', 'CEO', 'active')`);
+      await c.query(`set local session_replication_role = origin`);
+      await c.query(`grant usage on schema public to authenticated`);
+      await c.query(`grant select, insert, update on all tables in schema public to authenticated`);
+      await c.query(`set local role authenticated`);
+      await c.query(`select set_config('request.jwt.claim.sub', $1, true), set_config('request.jwt.claims', $2, true)`, [U, JSON.stringify({ sub: U, role: "authenticated", aal: "aal2" })]);
+      await c.query(`select fin_init_company('USD')`);
+      await c.query(`reset role`);
+      const codes = (await c.query(`select code from fin_accounts where company_id = '${C}' and code in ('1900','6500','7100','6000','6100','2300','2400','2500') order by code`)).rows.map((r) => r.code);
+      must(JSON.stringify(codes) === JSON.stringify(["1900", "2300", "2400", "2500", "6000", "6100", "6500", "7100"]), `accounts after set up: ${JSON.stringify(codes)}`);
+      const period = (await c.query(`select id, start_date::text s from fin_periods where company_id = '${C}'`)).rows[0];
+      must(!!period, "set up made no period");
+      const a1500 = (await c.query(`select id from fin_accounts where company_id = '${C}' and code = '1500'`)).rows[0].id;
+      await c.query(`insert into fin_payroll_runs (id, company_id, provider, period_start, period_end, pay_date, gross, withholdings, net_pay, created_by)
+        values ('${RUN}', '${C}', 'manual', '${period.s}', '${period.s}', '${period.s}', 1000, 200, 800, '${U}')`);
+      await c.query(`insert into fin_fixed_assets (id, company_id, name, asset_account_id, acquired_date, cost, salvage_value, useful_life_months, created_by)
+        values ('${ASSET}', '${C}', 'Laptop', '${a1500}', '${period.s}', 1200, 0, 12, '${U}')`);
+      await c.query(`set local role authenticated`);
+      await c.query(`select set_config('request.jwt.claim.sub', $1, true), set_config('request.jwt.claims', $2, true)`, [U, JSON.stringify({ sub: U, role: "authenticated", aal: "aal2" })]);
+      const pay = (await c.query(`select fin_post_payroll_run('${RUN}', '${period.id}') e`)).rows[0].e;
+      must(!!pay, "the payroll run did not post");
+      const dep = (await c.query(`select fin_run_depreciation('${ASSET}', '${period.id}') e`)).rows[0].e;
+      must(!!dep, "depreciation did not post");
+      await c.query(`reset role`);
+    })
+  );
+
   await c.end();
 
   for (const r of results) {

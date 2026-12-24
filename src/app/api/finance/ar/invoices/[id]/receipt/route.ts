@@ -6,6 +6,8 @@ import { supabaseEnabled } from "@/lib/supabase/config";
 import { readBody } from "@/lib/api/validate";
 import { finDbError } from "@/lib/finance/dbErrorResponse";
 import { IsoDaySchema } from "@/lib/datetime/isoDay";
+import { companyFinanceToday } from "@/lib/finance/companyToday";
+import { getCurrentCompanyId } from "@/lib/supabase/auth-helpers";
 import { PositiveMoney } from "@/lib/finance/money";
 
 /**
@@ -15,7 +17,7 @@ import { PositiveMoney } from "@/lib/finance/money";
 const BodySchema = z
   .object({
     amount: PositiveMoney,
-    receiptDate: IsoDaySchema,
+    receiptDate: IsoDaySchema.optional(),
     cashCode: z.string().max(20).optional(),
   })
   .strict();
@@ -33,10 +35,18 @@ export async function POST(
   const body = await readBody(req, BodySchema);
   if (body instanceof NextResponse) return body;
 
+  // With no date the company day is used (2026-12-24): the one-click action on the finance page sends none, because the
+  // browser day is not the ledger day for a user away from the company zone (AMD-010: the database decides "today").
+  let receiptDate = body.receiptDate;
+  if (!receiptDate) {
+    const companyId = await getCurrentCompanyId();
+    if (!companyId) return NextResponse.json({ error: "No company." }, { status: 400 });
+    receiptDate = await companyFinanceToday(sb, companyId, "finance/ar/invoices/[id]/receipt");
+  }
   const { data, error } = await sb.rpc("fin_record_receipt", {
     p_invoice_id: id,
     p_amount: body.amount,
-    p_receipt_date: body.receiptDate,
+    p_receipt_date: receiptDate,
     p_cash_code: body.cashCode ?? "1000",
   });
   if (error) {
