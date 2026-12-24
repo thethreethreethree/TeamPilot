@@ -136,7 +136,7 @@ export default function ExpensesPage() {
     } else toast.error(`Couldn't ${action}`, j?.error ?? "");
   });
 
-  if (loadFailed) return <FinanceLoadFailed feature="Expenses" />;
+  if (loadFailed) return <FinanceLoadFailed feature="Expenses" reason={staleNote} />;
 
   if (loaded && accounts.length === 0)
     return (

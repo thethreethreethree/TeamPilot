@@ -70,6 +70,8 @@ import { useCurrentUserId } from "@/lib/hooks/useCurrentUserId";
 import { audioBaseIso } from "@/lib/coach/v5/segmentTiming";
 import { errorText } from "@/lib/http/errorText";
 import { fetchJson } from "@/lib/http/fetchJson";
+import { plainBrief } from "@/lib/coach/v5/briefText";
+import { namingSignedOut } from "@/lib/http/signedOut";
 
 /**
  * /dashboard/sales-coach/[id] — session review surface.
@@ -398,7 +400,7 @@ export function SessionDetailView({ module }: { module: SessionModule }) {
         body: JSON.stringify({ status: "ended", clientLabel: name }),
       });
       if (!res.ok) {
-        const data = await res.json().catch(() => null);
+        const data = namingSignedOut(res.status, await res.json().catch(() => null));
         setNamingError(data?.error ?? "Couldn't save the name — try again.");
         return;
       }
@@ -578,7 +580,7 @@ export function SessionDetailView({ module }: { module: SessionModule }) {
         setRepHypothesis(d.repHypothesis);
         setSystemWhy(d.systemWhy);
       } else {
-        const b = (await res.json().catch(() => null)) as {
+        const b = (namingSignedOut(res.status, await res.json().catch(() => null))) as {
           error?: string;
           repHypothesis?: string;
         } | null;
@@ -745,7 +747,7 @@ export function SessionDetailView({ module }: { module: SessionModule }) {
               </div>
               {summary && (
                 <p className="text-xs text-secondary leading-relaxed whitespace-pre-wrap">
-                  {summary}
+                  {plainBrief(summary)}
                 </p>
               )}
               {!summary && partFailed.summary && <p role="alert" className="text-xs text-muted">Couldn&apos;t load the summary. Refresh to try again.</p>}

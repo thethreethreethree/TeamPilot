@@ -1,9 +1,11 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import LoadFailedLine from "@/components/ui/LoadFailedLine";
 import { EyeOff } from "lucide-react";
 import { REP_FEATURE_KEYS, REP_FEATURE_LABEL, type RepFeature } from "@/lib/coach/remote/repFeatures";
 import { errorText } from "@/lib/http/errorText";
+import { namingSignedOut } from "@/lib/http/signedOut";
 
 /**
  * "What reps see" (0497; founder "Online sales coach revision", 2026-12-13). In Coaching mode a rep sees Profile, Recordings,
@@ -16,6 +18,8 @@ export function RepFeaturesPanel() {
   const [canManage, setCanManage] = useState(false);
   const [note, setNote] = useState<string | null>(null);
   const [failed, setFailed] = useState(false);
+  // Try again shows Loading and reads once more (2026-12-24 sweep: the line said to reload).
+  const [attempt, setAttempt] = useState(0);
   const [saving, setSaving] = useState(false);
   const [msg, setMsg] = useState<string | null>(null);
 
@@ -33,7 +37,7 @@ export function RepFeaturesPanel() {
     return () => {
       live = false;
     };
-  }, []);
+  }, [attempt]);
 
   const toggle = async (k: RepFeature) => {
     if (!shown) return;
@@ -42,7 +46,7 @@ export function RepFeaturesPanel() {
     setMsg(null);
     try {
       const r = await fetch("/api/coach/remote/settings/rep-features", { method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify({ shown: next }) });
-      const d = (await r.json().catch(() => ({}))) as { shown?: RepFeature[]; error?: string };
+      const d = (namingSignedOut(r.status, await r.json().catch(() => ({})))) as { shown?: RepFeature[]; error?: string };
       if (!r.ok) throw new Error(d.error ?? "Couldn't save.");
       setShown(d.shown ?? next);
       setMsg("Saved. Reps see the change next time they open Remote Sales.");
@@ -62,7 +66,14 @@ export function RepFeaturesPanel() {
         In Coaching mode reps see Profile, Recordings, Library, Objections, Role-play and Leaderboard. Everything else is hidden from them, not deleted. Tick a feature to show it to your reps; managers and admins always see everything.
       </p>
       {failed ? (
-        <p role="alert" className="mt-2 text-xs text-amber-700 dark:text-amber-300">Couldn&apos;t load this setting. Reload to try again.</p>
+        <LoadFailedLine
+          onRetry={() => {
+            setFailed(false);
+            setAttempt((n) => n + 1);
+          }}
+          className="mt-2 text-xs text-amber-700 dark:text-amber-300">
+          Couldn&apos;t load this setting.
+        </LoadFailedLine>
       ) : shown === null ? (
         <p className="mt-2 text-xs text-muted">Loading…</p>
       ) : (

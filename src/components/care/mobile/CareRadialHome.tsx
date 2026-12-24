@@ -19,6 +19,8 @@ import {
   Layers,
 } from "lucide-react";
 import RcdMobileSheet from "@/components/care/mobile/RcdMobileSheet";
+import { isSignedOut, SIGNED_OUT } from "@/lib/http/signedOut";
+import { readUnconfirmedReply, markUnconfirmedReply, clearUnconfirmedReply } from "@/lib/care/unconfirmedReply";
 
 /**
  * Mobile C.A.R.E — radial home (founder mockup 2026-07-25).
@@ -116,6 +118,8 @@ export function pickResultText(data: unknown): string {
   return "Done. Open this conversation on desktop for the full result.";
 }
 
+const MAY_HAVE_BEEN_SENT = "Couldn't reach the server, so this reply may have been sent. Check the conversation before sending it again.";
+
 export function CareRadialHome() {
   const [convos, setConvos] = useState<Conv[]>([]);
   const [idx, setIdx] = useState(0);
@@ -137,6 +141,8 @@ export function CareRadialHome() {
     sending: boolean;
     error: string | null;
     sent: boolean;
+    // The words may already have reached the customer and the agent was asked; the next tap sends them anyway.
+    confirmResend?: boolean;
     // Ask Coach grades the DRAFT on this same surface (A16 compose) — Coach needs
     // a non-empty draft (the route requires min length 1), so it lives here.
     coach?: { loading: boolean; suggestion: string | null; error: string | null };
@@ -223,31 +229,55 @@ export function CareRadialHome() {
 
   async function sendReply() {
     if (!current || !reply || !reply.text.trim() || reply.sending) return;
-    setReply({ ...reply, sending: true, error: null });
+    const sentTo = current.id;
+    const words = reply.text.trim();
+    // The same words got no answer before (here or on the desktop inbox in this tab): the customer may already have
+    // them, so the first tap asks and the next one sends (cross-exam round 19, parity with the desktop confirm).
+    const maybeSent = readUnconfirmedReply(sentTo, words);
+    if (maybeSent && !reply.confirmResend) {
+      setReply({
+        ...reply,
+        confirmResend: true,
+        error: maybeSent.checked
+          ? "These words were not confirmed as sent the last time, and the conversation did not show them afterwards. The customer may still have them. Tap Send again to send them anyway."
+          : "These words were not confirmed as sent the last time, so the customer may already have them. Open the conversation to check, or tap Send again to send them anyway.",
+      });
+      return;
+    }
+    // Not cleared until a send lands: a refused re-send puts the words back, and the next tap must still ask (cross-exam
+    // round 21).
+    setReply({ ...reply, sending: true, error: null, confirmResend: false });
+    // The answer acts on the sheet as it is then (the Coach may have answered meanwhile), never on the copy taken here.
+    const unsent = (error: string) => setReply((r) => (r ? { ...r, sending: false, error } : r));
     try {
       // SAME agent-reply route as desktop — the AI honesty/handoff logic applies
       // server-side (A21/A31: one engine). Plain reply = { body }.
       const res = await fetch(
-        `/api/care/agent/conversations/${current.id}/messages`,
+        `/api/care/agent/conversations/${sentTo}/messages`,
         {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ body: reply.text.trim() }),
+          body: JSON.stringify({ body: words }),
         }
       );
       const data = await res.json().catch(() => null);
       if (!res.ok) {
-        setReply({
-          ...reply,
-          sending: false,
-          error: data?.detail ?? data?.error ?? "Couldn't send.",
-        });
+        // A failure with no sentence is a gateway timeout or a crash, which can come after the reply was posted: the same
+        // line as no answer (cross-exam round 16). Signed out: the one sentence every screen uses (supervisor round 13).
+        const said = data?.detail ?? data?.error;
+        const signedOut = isSignedOut(res.status, data);
+        // The route's mayHaveLanded (it could not confirm the save) is the same as no answer: asked before a re-send.
+        if (!signedOut && (data?.mayHaveLanded === true || typeof said !== "string")) markUnconfirmedReply(sentTo, words, false);
+        unsent(signedOut ? SIGNED_OUT : typeof said === "string" ? said : MAY_HAVE_BEEN_SENT);
         return;
       }
+      clearUnconfirmedReply(sentTo, words);
       setReply({ text: "", sending: false, error: null, sent: true });
       window.setTimeout(() => setReply(null), 1500);
     } catch {
-      setReply({ ...reply, sending: false, error: "Couldn't reach the server." });
+      // No answer: the server may have taken the reply, so the sheet says to check before sending it again (round 14).
+      markUnconfirmedReply(sentTo, words, false);
+      unsent(MAY_HAVE_BEEN_SENT);
     }
   }
 
@@ -730,8 +760,11 @@ export function CareRadialHome() {
                 <textarea aria-label="Type your reply"
                   value={reply.text}
                   onChange={(e) =>
-                    setReply({ ...reply, text: e.target.value })
+                    setReply({ ...reply, text: e.target.value, confirmResend: false })
                   }
+                  // Read-only while the reply sends: the answer restores the sheet as it was sent, so text typed meanwhile
+                  // was lost (cross-exam round 16).
+                  readOnly={reply.sending}
                   placeholder="Type your reply…"
                   rows={4}
                   autoFocus
@@ -746,7 +779,7 @@ export function CareRadialHome() {
                 <button
                   type="button"
                   onClick={gradeCoach}
-                  disabled={!reply.text.trim() || reply.coach?.loading}
+                  disabled={!reply.text.trim() || reply.coach?.loading || reply.sending}
                   className="mt-3 w-full rounded-lg border border-amber-400/50 text-amber-300 text-xs font-medium py-2 disabled:opacity-40 flex items-center justify-center gap-1.5"
                 >
                   {reply.coach?.loading && (
@@ -766,14 +799,17 @@ export function CareRadialHome() {
                         <p className="text-xs text-white/85 whitespace-pre-wrap leading-relaxed">
                           {reply.coach.suggestion}
                         </p>
+                        {/* Not while the reply sends (cross-exam round 17): the box is read-only then, and this rewrote it, so
+                            the sheet said "Sent." over a revision that was never sent. */}
                         <button
                           type="button"
+                          disabled={reply.sending}
                           onClick={() =>
                             setReply((r) =>
-                              r ? { ...r, text: r.coach?.suggestion ?? r.text } : r
+                              r && !r.sending ? { ...r, text: r.coach?.suggestion ?? r.text } : r
                             )
                           }
-                          className="mt-2 text-[11px] text-amber-300 underline"
+                          className="mt-2 text-[11px] text-amber-300 underline disabled:opacity-40"
                         >
                           Use this
                         </button>
@@ -790,7 +826,7 @@ export function CareRadialHome() {
                   {reply.sending && (
                     <Loader2 className="w-4 h-4 animate-spin" aria-hidden />
                   )}
-                  Send reply
+                  {reply.confirmResend ? "Send again" : "Send reply"}
                 </button>
                 <p className="mt-2 text-[10px] text-white/40 text-center">
                   The customer sees this. Your AI&apos;s honesty &amp; handoff rules

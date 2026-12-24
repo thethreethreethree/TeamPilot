@@ -92,7 +92,7 @@ export default function UnitEconomicsPage() {
     load().catch(loadFailure);
   }, [load, loadFailure]);
 
-  if (loadFailed) return <FinanceLoadFailed feature="Unit economics" />;
+  if (loadFailed) return <FinanceLoadFailed feature="Unit economics" reason={loadError} />;
 
   const latest = months[0] ?? null;
   const bleeding = projects.filter((p) => p.loses_money_per_sale && Number(p.revenue) > 0);

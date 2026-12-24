@@ -13,6 +13,7 @@ import type {
 import { hapticSuccess } from "@/lib/pwa/haptics";
 import { LearningHint } from "@/components/learning/LearningHint";
 import { errorText } from "@/lib/http/errorText";
+import { isSignedOut, namingSignedOut, SIGNED_OUT } from "@/lib/http/signedOut";
 
 /**
  * CoachPanelV5 — the conversational Coach surface.
@@ -42,7 +43,21 @@ type ActiveAnalysis = {
  *  improvement.suggestedRevision). */
 type Turn =
   | { role: "user"; content: string }
-  | { role: "coach"; content: string; alternativeRevision?: string };
+  | { role: "coach"; content: string; alternativeRevision?: string; failed?: true };
+
+// Said under a follow-up the Coach could not answer: the question itself leaves the thread and goes back in the box, so
+// asking again neither shows it twice nor sends the failed exchange as part of the conversation (cross-exam round 18).
+// Once a later question is answered, the notes left by earlier unanswered ones ("Your sign-in has ended…") have done
+// their job, and kept above the answer they read like a current notice (supervisor round 22). A later failure replaces
+// them too: after a sign-in and a timeout, only the timeout is still true (supervisor round 23).
+const withoutFailed = (turns: Turn[]): Turn[] => turns.filter((t) => !(t.role === "coach" && t.failed));
+const NOT_ANSWERED = "Your question is back in the box to ask again.";
+// Asking again cannot work until the person has signed in, so a signed-out answer says that instead (supervisor round 21).
+const NOT_ANSWERED_SIGNED_OUT = `${SIGNED_OUT} Your question is back in the box to ask once you have.`;
+// When the box already holds other words (the person's own, or something typed since), the question does not go back over
+// them, so the note says only what is true (supervisor round 25).
+const NOT_ANSWERED_KEPT = "Your question did not get an answer: ask it again. The box keeps what you had typed.";
+const NOT_ANSWERED_SIGNED_OUT_KEPT = `${SIGNED_OUT} Ask your question again once you have; the box keeps what you had typed.`;
 
 type PanelState =
   | { kind: "idle" }
@@ -66,12 +81,27 @@ export function CoachPanelV5({
   askCoachToken?: number;
 }) {
   const [state, setState] = useState<PanelState>({ kind: "idle" });
+  // The follow-up box lives here so a suggested question the Coach could not answer goes back into it too (supervisor
+  // round 20): before, only a typed question came back, and a tapped one left the box empty under "back in the box".
+  const [ask, setAsk] = useState("");
+  // What the box holds when a follow-up fails decides what its note may promise (supervisor round 25).
+  const askRef = useRef(ask);
+  useEffect(() => {
+    askRef.current = ask;
+  });
+  const askQuestion = (q: string) =>
+    void sendFollowUp(q).then((answered) => {
+      if (!answered) setAsk((cur) => (cur.trim() ? cur : q));
+    });
   const debounceRef = useRef<number | null>(null);
   const abortRef = useRef<AbortController | null>(null);
+  const analysisGenRef = useRef(0);
   const lastAnalyzedDraftRef = useRef<string>("");
 
   /** The shared analyze function — used by both Auto-Coach and Ask-Coach. */
   const runAnalyze = async (mode: CoachAnalysisMode) => {
+    // A follow-up still out belongs to the analysis being replaced: its answer must not land in the new one (round 23).
+    analysisGenRef.current += 1;
     if (abortRef.current) abortRef.current.abort();
     const controller = new AbortController();
     abortRef.current = controller;
@@ -94,7 +124,7 @@ export function CoachPanelV5({
       });
       if (controller.signal.aborted) return;
       if (!res.ok) {
-        const errBody = (await res.json().catch(() => null)) as { error?: string } | null;
+        const errBody = namingSignedOut(res.status, await res.json().catch(() => null)) as { error?: string } | null;
         setState({
           kind: "error",
           message: errBody?.error ?? "Coach unavailable",
@@ -157,6 +187,9 @@ export function CoachPanelV5({
     // Reset the panel on every draft change. Stale analyses must not
     // bleed across drafts (A14 + canonical-reset discipline carried
     // forward from v4.0 audit).
+    // A follow-up still out belongs to the analysis this reset clears: its answer has nowhere to land, so it must count
+    // as not answered and put the question back in the box (cross-exam round 24).
+    analysisGenRef.current += 1;
     setState({ kind: "idle" });
 
     const trimmed = draft.trim();
@@ -182,11 +215,18 @@ export function CoachPanelV5({
     // askCoachToken is a counter the parent increments to request a
     // fresh Ask-Coach analysis. Skip the initial mount value of 0.
     if (askCoachToken === 0) return;
+    // An automatic check still waiting on its 1.5-second pause would land after this one, cancel it and reset the
+    // thread, or go quiet on a draft that needs no change (supervisor round 22). Asking is the check for this draft.
+    if (debounceRef.current !== null) {
+      window.clearTimeout(debounceRef.current);
+      debounceRef.current = null;
+    }
     void runAnalyze("ask");
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [askCoachToken]);
 
   const dismiss = () => {
+    analysisGenRef.current += 1;
     setState({ kind: "idle" });
   };
 
@@ -208,18 +248,27 @@ export function CoachPanelV5({
     // landed and reinforces the "this was worth it" feeling.
     hapticSuccess();
     onAcceptRevision?.(revision);
+    analysisGenRef.current += 1;
     setState({ kind: "idle" });
   };
 
   /** Send a follow-up question to the Coach. Used by both clickable
    *  conversation starters and the free-form input. */
-  const sendFollowUp = async (userQuestion: string) => {
-    if (state.kind !== "showing") return;
+  // Resolves true when the Coach answered, false when it did not (the box puts the question back: FollowUpInput).
+  const sendFollowUp = async (userQuestion: string): Promise<boolean> => {
+    if (state.kind !== "showing") return false;
     const question = userQuestion.trim();
-    if (!question) return;
+    if (!question) return false;
+    const backInBox = () => {
+      const cur = askRef.current.trim();
+      return !cur || cur === question;
+    };
 
     const userTurn: Turn = { role: "user", content: question };
     const turnsWithUser: Turn[] = [...state.turns, userTurn];
+    const gen = analysisGenRef.current;
+    // After a newer analysis, this answer is about a draft no longer on screen: dropped, and the box keeps the question.
+    const superseded = () => analysisGenRef.current !== gen;
 
     setState({
       ...state,
@@ -235,7 +284,8 @@ export function CoachPanelV5({
           draft,
           contextType,
           contextPayload,
-          priorTurns: turnsWithUser.map((t) => ({
+          // A follow-up the Coach could not answer is not part of the conversation it is asked to continue.
+          priorTurns: turnsWithUser.filter((t) => !(t.role === "coach" && t.failed)).map((t) => ({
             role: t.role,
             content: t.content,
           })),
@@ -243,11 +293,17 @@ export function CoachPanelV5({
         }),
       });
 
+      if (superseded()) return false;
       if (!res.ok) {
-        const errBody = (await res.json().catch(() => null)) as { error?: string } | null;
+        const errBody = namingSignedOut(res.status, await res.json().catch(() => null)) as { error?: string } | null;
+        // The failure body can arrive after a newer analysis landed: its note belongs to the old one (cross-exam round 25).
+        if (superseded()) return false;
         const errorTurn: Turn = {
           role: "coach",
-          content: errBody?.error ?? "Coach unavailable",
+          content: isSignedOut(res.status, errBody)
+            ? (backInBox() ? NOT_ANSWERED_SIGNED_OUT : NOT_ANSWERED_SIGNED_OUT_KEPT)
+            : `${(errBody?.error ?? "Coach unavailable").replace(/[.!?]\s*$/, "")}. ${backInBox() ? NOT_ANSWERED : NOT_ANSWERED_KEPT}`,
+          failed: true,
         };
         // Refresh state freely — the user may have dismissed the panel
         // mid-call, in which case we silently no-op via the next check.
@@ -255,18 +311,19 @@ export function CoachPanelV5({
           curr.kind === "showing"
             ? {
                 ...curr,
-                turns: [...turnsWithUser, errorTurn],
+                turns: [...withoutFailed(curr.turns.filter((t) => t !== userTurn)), errorTurn],
                 followingUp: false,
               }
             : curr
         );
-        return;
+        return false;
       }
 
       const data = (await res.json()) as {
         response?: CoachFollowUpResponse;
         suppressed?: boolean;
       };
+      if (superseded()) return false;
 
       if (data.suppressed || !data.response) {
         const suppressedTurn: Turn = {
@@ -277,12 +334,12 @@ export function CoachPanelV5({
           curr.kind === "showing"
             ? {
                 ...curr,
-                turns: [...turnsWithUser, suppressedTurn],
+                turns: [...withoutFailed(turnsWithUser), suppressedTurn],
                 followingUp: false,
               }
             : curr
         );
-        return;
+        return true;
       }
 
       const coachTurn: Turn = {
@@ -297,26 +354,30 @@ export function CoachPanelV5({
         curr.kind === "showing"
           ? {
               ...curr,
-              turns: [...turnsWithUser, coachTurn],
+              turns: [...withoutFailed(turnsWithUser), coachTurn],
               followingUp: false,
               latestStarters: data.response!.conversationStarters,
             }
           : curr
       );
+      return true;
     } catch (err) {
+      if (superseded()) return false;
       const errorTurn: Turn = {
         role: "coach",
-        content: errorText(err, "Follow-up call failed"),
+        content: `${errorText(err, "Follow-up call failed").replace(/[.!?]\s*$/, "")}. ${backInBox() ? NOT_ANSWERED : NOT_ANSWERED_KEPT}`,
+        failed: true,
       };
       setState((curr) =>
         curr.kind === "showing"
           ? {
               ...curr,
-              turns: [...turnsWithUser, errorTurn],
+              turns: [...withoutFailed(curr.turns.filter((t) => t !== userTurn)), errorTurn],
               followingUp: false,
             }
           : curr
       );
+      return false;
     }
   };
 
@@ -503,7 +564,7 @@ export function CoachPanelV5({
                   <button
                     key={i}
                     type="button"
-                    onClick={() => void sendFollowUp(q)}
+                    onClick={() => askQuestion(q)}
                     className="text-[11px] text-left text-secondary hover:text-primary bg-surface hover:bg-ember-400/[0.08] border border-default rounded-full px-2.5 py-1 transition-colors"
                   >
                     {q}
@@ -528,7 +589,9 @@ export function CoachPanelV5({
           >
           <FollowUpInput
             disabled={state.followingUp}
-            onSend={(q) => void sendFollowUp(q)}
+            value={ask}
+            onChange={setAsk}
+            onSend={sendFollowUp}
           />
           </LearningHint>
         </div>
@@ -595,25 +658,35 @@ function TurnBubble({
 }
 
 /** Free-form follow-up input. Enter sends; Shift+Enter newline. Cleared
- *  on send. Disabled while a follow-up call is in flight. */
+ *  on send. Disabled while a follow-up call is in flight. A question the
+ *  Coach did not answer comes back into the box (founder 2026-12-24): an
+ *  empty box also let a sign-in that ended take the page with it. */
 function FollowUpInput({
   disabled,
+  value,
+  onChange: setValue,
   onSend,
 }: {
   disabled: boolean;
-  onSend: (question: string) => void;
+  value: string;
+  onChange: (next: string | ((cur: string) => string)) => void;
+  onSend: (question: string) => Promise<boolean>;
 }) {
-  const [value, setValue] = useState("");
   const submit = () => {
     const trimmed = value.trim();
     if (!trimmed || disabled) return;
-    onSend(trimmed);
     setValue("");
+    void onSend(trimmed).then((answered) => {
+      if (!answered) setValue((cur) => (cur.trim() ? cur : trimmed));
+    });
   };
   return (
     <div className="pt-2 flex items-center gap-1.5">
       <input
         type="text"
+        // The question can come back here with no keystroke (a send that failed), so the box tells the page's
+        // unsent-typing record itself (cross-exam round 21).
+        data-unsent="kept"
         value={value}
         onChange={(e) => setValue(e.target.value)}
         onKeyDown={(e) => {

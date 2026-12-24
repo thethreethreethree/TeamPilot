@@ -175,7 +175,7 @@ export default function AssetsPage() {
     }
   }
 
-  if (loadFailed) return <FinanceLoadFailed feature="Fixed assets" />;
+  if (loadFailed) return <FinanceLoadFailed feature="Fixed assets" reason={loadError} />;
 
   const assetAccounts = accounts.filter((a) => a.type === "asset");
 

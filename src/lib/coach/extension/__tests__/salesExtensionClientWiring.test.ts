@@ -87,7 +87,7 @@ describe("Sales Coach extension content.js — clean port + correct protocol", (
     // After the worker's refresh fails it clears the token and returns 401; a generic "try again" is wrong
     // (retrying can't help). The panel must guide the rep to re-authenticate.
     expect(CONTENT).toMatch(/status === 401/);
-    expect(CONTENT).toContain("Your session expired");
+    expect(CONTENT).toContain("Your sign-in has ended. Sign in again to keep coaching");
   });
 
   it("does not fire a REQUIRED-input tool on empty (refocuses), but ALLOWS an optional-input tool to run blank", () => {
@@ -131,7 +131,9 @@ describe("Sales Coach extension content.js — clean port + correct protocol", (
     // If the connect tab is closed or the handoff fails, a bare "Sign in to use" text leaves no visible way to
     // retry (only the non-obvious re-click-a-tool). A button wired to open-connect is the clear path.
     expect(CONTENT).toContain('id="sc-signin"');
-    expect(CONTENT).toMatch(/sc-signin[\s\S]{0,200}open-connect/);
+    // Wired through openConnect, which first checks the panel can still reach the extension (supervisor round 21).
+    expect(CONTENT).toMatch(/sc-signin[\s\S]{0,200}openConnect/);
+    expect(CONTENT).toMatch(/function openConnect\(\)[\s\S]{0,200}type: "open-connect"/);
   });
 
   it("gives the rep a Copy affordance on drafted output (workflow continuity, §1.5.1)", () => {

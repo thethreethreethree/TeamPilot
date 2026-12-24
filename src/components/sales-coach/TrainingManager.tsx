@@ -4,10 +4,12 @@ import { AttemptItems } from "@/components/sales-coach/PracticeCriteriaCard";
 import { certificationsOf, certifiedByRep } from "@/lib/coach/remote/certifications";
 import { dayOf, dueEndOfDay } from "@/lib/coach/remote/dueDay";
 import { useCallback, useEffect, useState } from "react";
+import LoadFailedLine from "@/components/ui/LoadFailedLine";
 import { ClipboardList, Loader2 } from "lucide-react";
 import { suggestPractice } from "@/lib/coach/remote/practiceSuggestions";
 import type { Need } from "@/lib/coach/remote/repNeeds";
 import { Collapsible } from "@/components/ui/Collapsible";
+import { namingSignedOut } from "@/lib/http/signedOut";
 
 /**
  * The manager's training screen (RSS Phase 7; docs/rss/docs/06-UI-SPEC.md "Training"; Gong F17.3, F17.10, F17.11).
@@ -92,23 +94,39 @@ export function TrainingManager() {
     }
   }, []);
 
+  // The Assign picker is empty without the team; say why (2026-11-23), with Try again (2026-12-24 sweep: the line
+  // said to refresh the page).
+  const loadMembers = useCallback(async () => {
+    try {
+      const r = await fetch("/api/coach/remote/assignable-reps");
+      if (!r.ok) throw new Error(String(r.status));
+      const j = (await r.json()) as { members?: Member[] } | null;
+      setMembers(j?.members ?? []);
+      setMembersFailed(false);
+    } catch {
+      setMembersFailed(true);
+    }
+  }, []);
+  const loadNeeds = useCallback(async () => {
+    try {
+      const r = await fetch("/api/coach/remote/rep-needs");
+      if (!r.ok) throw new Error(String(r.status));
+      const j = (await r.json()) as { reps?: Array<{ repId: string; needs: Need[] }>; truncated?: boolean; readReps?: number; totalReps?: number } | null;
+      setNeeds(new Map((j?.reps ?? []).map((r) => [r.repId, r.needs])));
+      setNeedsPartial(j?.truncated ? { read: j.readReps ?? j.reps?.length ?? 0, total: j.totalReps ?? 0 } : null);
+      setNeedsFailed(false);
+    } catch {
+      setNeedsFailed(true);
+    }
+  }, []);
+
   useEffect(() => {
     void load();
-    fetch("/api/coach/remote/assignable-reps")
-      .then((r) => (r.ok ? r.json() : Promise.reject(new Error(String(r.status)))))
-      .then((j: { members?: Member[] } | null) => setMembers(j?.members ?? []))
-      // The Assign picker is empty without the team; say why (2026-11-23).
-      .catch(() => setMembersFailed(true));
-    fetch("/api/coach/remote/rep-needs")
-      .then((r) => (r.ok ? r.json() : Promise.reject(new Error(String(r.status)))))
-      .then((j: { reps?: Array<{ repId: string; needs: Need[] }>; truncated?: boolean; readReps?: number; totalReps?: number } | null) => {
-        setNeeds(new Map((j?.reps ?? []).map((r) => [r.repId, r.needs])));
-        setNeedsPartial(j?.truncated ? { read: j.readReps ?? j.reps?.length ?? 0, total: j.totalReps ?? 0 } : null);
-      })
-      .catch(() => setNeedsFailed(true));
+    void loadMembers();
+    void loadNeeds();
     const from = new URLSearchParams(window.location.search).get("fromSession");
     if (from) setForm((f) => ({ ...f, sourceSessionId: from }));
-  }, [load]);
+  }, [load, loadMembers, loadNeeds]);
 
   // F17.3 (2026-11-25): the AI drafts title, prospect, situation and skill from the source call's customer lines —
   // no personal details; the manager edits before saving. Nothing is saved by drafting.
@@ -123,7 +141,7 @@ export function TrainingManager() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ sessionId: form.sourceSessionId }),
       });
-      const j = (await r.json().catch(() => ({}))) as { draft?: { title: string; persona: string; situation: string; focus: string } | null; reason?: string; error?: string };
+      const j = (namingSignedOut(r.status, await r.json().catch(() => ({})))) as { draft?: { title: string; persona: string; situation: string; focus: string } | null; reason?: string; error?: string };
       if (!r.ok) return setDraftNote(j.error ?? "Couldn't draft it. Write it by hand.");
       if (!j.draft) return setDraftNote(j.reason ?? "Couldn't draft it. Write it by hand.");
       setForm((f) => ({ ...f, title: j.draft!.title, persona: j.draft!.persona, situation: j.draft!.situation, focus: j.draft!.focus }));
@@ -140,7 +158,7 @@ export function TrainingManager() {
     setMsg(null);
     try {
       const r = await fetch(url, { method, headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
-      const j = (await r.json().catch(() => ({}))) as { error?: string };
+      const j = (namingSignedOut(r.status, await r.json().catch(() => ({})))) as { error?: string };
       if (!r.ok) {
         setMsg(j.error ?? "That didn't work.");
         return false;
@@ -314,7 +332,7 @@ export function TrainingManager() {
               )}
               {assignFor === s.id && (
                 <div className="mt-2 space-y-2 rounded-lg border border-default p-2">
-                  {membersFailed && <p role="alert" className="text-[11px] text-muted">Couldn&apos;t load your team. Refresh to assign.</p>}
+                  {membersFailed && <LoadFailedLine onRetry={loadMembers} className="text-[11px] text-muted">Couldn&apos;t load your team, so no one can be assigned yet.</LoadFailedLine>}
                   <div className="flex flex-wrap gap-1">
                     {members.map((m) => (
                       <button key={m.id} type="button" aria-pressed={picked.includes(m.id)}
@@ -355,7 +373,7 @@ export function TrainingManager() {
           <section className="rounded-2xl border border-default bg-surface p-4 space-y-2" aria-label="Suggested practice">
             <h2 className="text-sm font-semibold text-primary">Suggested practice</h2>
             {needsFailed ? (
-              <p role="alert" className="text-xs text-amber-700 dark:text-amber-300">Couldn&apos;t read your team&apos;s scored calls, so there are no suggestions right now.</p>
+              <LoadFailedLine onRetry={loadNeeds} className="text-xs text-amber-700 dark:text-amber-300">Couldn&apos;t read your team&apos;s scored calls, so there are no suggestions right now.</LoadFailedLine>
             ) : suggested.length === 0 ? (
               <p className="text-xs text-muted">No suggestions: no rep misses a rubric item that a scenario is tagged to train, on at least half of 3 or more scored calls, without already having that scenario.</p>
             ) : (

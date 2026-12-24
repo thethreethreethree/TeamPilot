@@ -318,12 +318,39 @@ describe("MacroCallView Coaching: Try again re-reads only what failed (cross-exa
     fireEvent.click(await screen.findByRole("tab", { name: "Next Meeting" }));
     const date = (await screen.findByText(/Next call with Betty/)).querySelector("input") as HTMLInputElement;
     fireEvent.change(date, { target: { value: "2027-01-05" } });
-    expect(await screen.findByText(/Couldn.t refresh this call.s notes\. What is shown is from the last load/)).toBeTruthy();
+    // The fake failure answers { error: "boom" }, the route's own sentence, so the notice leads with it.
+    expect(await screen.findByText(/boom What is shown is from the last load/)).toBeTruthy();
     expect(screen.getByText(/Next call with Betty/)).toBeTruthy();
     expect(screen.queryByText(/Couldn.t load this call.s notes/)).toBeNull();
     failing = [];
     fireEvent.click(screen.getByRole("button", { name: "Try again" }));
-    await waitFor(() => expect(screen.queryByText(/Couldn.t refresh this call.s notes/)).toBeNull());
+    await waitFor(() => expect(screen.queryByText(/What is shown is from the last load/)).toBeNull());
+  });
+
+  it("a refused first read says the route's sentence, and a signed-out one says to sign in again (supervisor round 5)", async () => {
+    const base = fetchMock.getMockImplementation()!;
+    let answer: unknown = { ok: false, status: 404, json: () => Promise.resolve({ error: "Call not found." }) };
+    fetchMock.mockImplementation((url: string, init?: { method?: string }) => {
+      if (url.endsWith("/brief") && !init?.method) return Promise.resolve(answer);
+      return base(url, init);
+    });
+    render(<MacroCallView sessionId="s1" onFullView={() => {}} />);
+    expect(await screen.findByText("Couldn't load this call's notes: Call not found.")).toBeTruthy();
+    answer = { ok: false, status: 502, json: () => Promise.reject(new SyntaxError("<")) };
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+    await waitFor(() => expect(screen.queryByText(/Call not found/)).toBeNull());
+    expect(screen.getByText(/^Couldn't load this call's notes\./)).toBeTruthy();
+    answer = { ok: false, status: 401, json: () => Promise.resolve({ error: "Not authenticated." }) };
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+    expect(await screen.findByText(/Couldn't load this call's notes: Your sign-in has ended\. Sign in again\./)).toBeTruthy();
+    // Signed out: the line offers Sign in (a new tab, supervisor round 7), and Try again stays beside it for when the
+    // sign-in there is done (supervisor round 17, 2026-12-24).
+    expect(screen.getByRole("link", { name: "Sign in" }).getAttribute("target")).toBe("_blank");
+    expect(screen.getByRole("button", { name: "Try again" })).toBeTruthy();
+    // The notes are never read from a cache: a reload after a save must see the save.
+    const reads = fetchMock.mock.calls.filter(([u, i]) => String(u).endsWith("/brief") && !(i as { method?: string } | undefined)?.method);
+    expect(reads.length).toBe(3);
+    for (const [, i] of reads) expect(i).toEqual({ cache: "no-store" });
   });
 
   // Two next-call dates in a row start two reloads; the first is held and lands last (cross-exam round 5).
@@ -365,5 +392,68 @@ describe("MacroCallView Coaching: Try again re-reads only what failed (cross-exa
     await overlap("fail");
     expect(await screen.findByText(/Fresh point/)).toBeTruthy();
     expect(screen.queryByText(/Couldn.t refresh this call.s notes/)).toBeNull();
+  });
+});
+
+// The call brief, short and plain (founder 2026-12-24, from the client and the referrer: "too long and AI", "a collapse
+// button for minimize").
+describe("MacroCallView call brief", () => {
+  const LONG = "**Overview.** " + "Ben runs a gate shop and wants a second rep. ".repeat(20);
+  const serveSummary = (first: string, rewrite: () => Promise<unknown>) => {
+    const base = fetchMock.getMockImplementation()!;
+    fetchMock.mockImplementation((url: string, init?: { method?: string }) => {
+      if (url.includes("/summarize?only=summary") && init?.method === "POST") return rewrite();
+      if (url.includes("/summarize")) return json({ summary: first });
+      return base(url, init);
+    });
+  };
+  beforeEach(() => window.localStorage.clear());
+
+  it("a long brief opens minimized without its markup, and Show full brief / Minimize toggle it and are remembered", async () => {
+    serveSummary(LONG, () => json({}));
+    render(<MacroCallView sessionId="s1" onFullView={() => {}} />);
+    const text = await screen.findByText(/^Overview\. Ben runs a gate shop/);
+    expect(text.textContent).not.toContain("**");
+    expect(text.className).toContain("line-clamp-3");
+    fireEvent.click(screen.getByRole("button", { name: "Show full brief" }));
+    expect(text.className).not.toContain("line-clamp-3");
+    expect(window.localStorage.getItem("elostate.callBrief.open")).toBe("1");
+    fireEvent.click(screen.getByRole("button", { name: "Minimize" }));
+    expect(text.className).toContain("line-clamp-3");
+    expect(window.localStorage.getItem("elostate.callBrief.open")).toBe("0");
+  });
+
+  it("a short brief shows in full with no buttons", async () => {
+    render(<MacroCallView sessionId="s1" onFullView={() => {}} />);
+    const text = await screen.findByText("Betty wants Acme live before March.");
+    expect(text.className).not.toContain("line-clamp-3");
+    expect(screen.queryByRole("button", { name: "Show full brief" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Rewrite it shorter" })).toBeNull();
+  });
+
+  it("an old long brief can be rewritten shorter, and the short one replaces it", async () => {
+    serveSummary(LONG, () => json({ summary: "Ben wants a second rep by March." }));
+    render(<MacroCallView sessionId="s1" onFullView={() => {}} />);
+    fireEvent.click(await screen.findByRole("button", { name: "Rewrite it shorter" }));
+    expect(await screen.findByText("Ben wants a second rep by March.")).toBeTruthy();
+    expect(screen.queryByText(/^Overview\./)).toBeNull();
+    expect(screen.queryByRole("button", { name: "Rewrite it shorter" })).toBeNull();
+  });
+
+  it("a rewrite that fails says why and keeps the brief", async () => {
+    serveSummary(LONG, () => Promise.resolve({ ok: false, status: 502, json: () => Promise.resolve({ error: "Writing the brief took too long. Try again in a moment." }) }));
+    render(<MacroCallView sessionId="s1" onFullView={() => {}} />);
+    fireEvent.click(await screen.findByRole("button", { name: "Rewrite it shorter" }));
+    expect(await screen.findByText("Writing the brief took too long. Try again in a moment.")).toBeTruthy();
+    expect(screen.getByText(/^Overview\. Ben runs a gate shop/)).toBeTruthy();
+  });
+
+  // Supervisor round 20: a sign-in that ended said the route's raw "Not authenticated." here alone.
+  it("a rewrite refused because the sign-in ended says the one signed-out sentence", async () => {
+    serveSummary(LONG, () => Promise.resolve({ ok: false, status: 401, json: () => Promise.resolve({ error: "Not authenticated." }) }));
+    render(<MacroCallView sessionId="s1" onFullView={() => {}} />);
+    fireEvent.click(await screen.findByRole("button", { name: "Rewrite it shorter" }));
+    expect(await screen.findByText("Your sign-in has ended. Sign in again.")).toBeTruthy();
+    expect(screen.queryByText("Not authenticated.")).toBeNull();
   });
 });

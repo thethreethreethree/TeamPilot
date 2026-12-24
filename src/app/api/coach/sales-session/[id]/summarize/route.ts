@@ -77,6 +77,26 @@ export async function POST(
     );
   }
 
+  // ?only=summary (2026-12-24): rewrite just the call brief, for a brief written before the shorter prompt. One AI call,
+  // not four: the timeline, pivot and intel already stored are left as they are.
+  if (req.nextUrl.searchParams.get("only") === "summary") {
+    const timedOutSummary: string[] = [];
+    const rewritten = await withEngineTimeout(
+      runAndStoreSummary({ companyId, actorId: auth.user.id, sessionId: id, segments }).catch(engineFailed("summary", id, null)),
+      null,
+      () => {
+        timedOutSummary.push("summary");
+      },
+    );
+    if (!rewritten) {
+      return NextResponse.json(
+        { error: timedOutSummary.length ? "Writing the brief took too long. Try again in a moment." : "The brief couldn't be written. Try again in a moment." },
+        { status: 502 },
+      );
+    }
+    return NextResponse.json({ summary: rewritten });
+  }
+
   // Compose (§A16, does not fork): the factual summary, the Conversation Timeline
   // (3-5 key moments hero), AND the bidirectional Pivot Moment run concurrently.
   // All three are manager-visible observations (the owner-private SCORES are a

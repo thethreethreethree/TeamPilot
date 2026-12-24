@@ -124,7 +124,7 @@ export default function CollectionsPage() {
     }
   }
 
-  if (loadFailed) return <FinanceLoadFailed feature="Collections" />;
+  if (loadFailed) return <FinanceLoadFailed feature="Collections" reason={loadError} />;
 
   const totalOverdue = rows.reduce((s, r) => s + Number(r.outstanding || 0), 0);
   // The backlog: invoices where the ladder has moved on and nobody has followed it.

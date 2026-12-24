@@ -79,6 +79,7 @@ import { readDebrief, type Debrief } from '@/lib/chat/debrief';
 import { hasChanged, needsNames } from '@/lib/chat/poll';
 import { buildRoster, rosterLine } from '@/lib/chat/roster';
 import { clearDraft, holdDraft, readDraft } from '@/lib/chat/draft-store';
+import { useKeptText } from '@/hooks/use-kept-text';
 import {
   canCloseTopic,
   closeSummaryProblem,
@@ -122,7 +123,8 @@ export default function TopicScreen() {
   const [names, setNames] = useState<Map<string, string>>(new Map());
   const [participant, setParticipant] = useState<boolean | null>(null);
   const [companyId, setCompanyId] = useState<string | null>(null);
-  const [draft, setDraft] = useState('');
+  // Kept in memory while the app runs, so a sign-in that ends mid-message gives it back (kept-text.ts).
+  const [draft, setDraft] = useKeptText(`topic:${topicId ?? ''}`);
   const [replyTo, setReplyTo] = useState<string | null>(null);
   const [pins, setPins] = useState<ReadonlySet<string>>(new Set());
   const [sending, setSending] = useState(false);
@@ -199,7 +201,7 @@ export default function TopicScreen() {
       setMessages((prev) => prev ?? []);
       setNotice(humanError(e, 'Could not load this topic. Pull down to try again.'));
     }
-  }, [topicId, userId]);
+  }, [topicId, userId, setDraft]);
 
   useFocusEffect(
     useCallback(() => {
@@ -279,7 +281,7 @@ export default function TopicScreen() {
     // `replyTo` is load-bearing here, not incidental: without it this callback
     // captures the target as it was when `send` was last built, so a rep who
     // taps Reply and then sends posts against a stale target — or flat.
-  }, [draft, sending, topicId, userId, companyId, online, replyTo]);
+  }, [draft, sending, topicId, userId, companyId, online, replyTo, setDraft]);
 
   /**
    * Send a failed message when the connection comes back.
@@ -306,7 +308,7 @@ export default function TopicScreen() {
       return;
     }
     if (draft.trim() === action.body) void send();
-  }, [online, sending, draft, send]);
+  }, [online, sending, draft, send, setDraft]);
 
   // Indexed once per render rather than scanned per message: a topic can hold
   // hundreds of messages and every one would otherwise search the whole list.

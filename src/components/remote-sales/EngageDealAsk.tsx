@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import LoadFailedLine from "@/components/ui/LoadFailedLine";
 import Link from "next/link";
 import { Loader2 } from "lucide-react";
 import { AskCalls } from "./AskCalls";
@@ -19,6 +20,8 @@ const shortDate = (iso: string) => new Date(iso).toLocaleDateString(undefined, {
 
 export function EngageDealAsk({ prospectId, dealName }: { prospectId: string; dealName: string | null }) {
   const [st, setSt] = useState<State>({ status: "loading" });
+  // Try again reads once more in place; the link to the deal stays for asking there (2026-12-24 sweep).
+  const [attempt, setAttempt] = useState(0);
   useEffect(() => {
     let live = true;
     (async () => {
@@ -34,12 +37,12 @@ export function EngageDealAsk({ prospectId, dealName }: { prospectId: string; de
     return () => {
       live = false;
     };
-  }, [prospectId]);
+  }, [prospectId, attempt]);
   const dealLink = <Link href={`/dashboard/remote-sales/pipeline?p=${prospectId}`} className="text-brand hover:underline">{dealName ?? "the deal"}</Link>;
   return (
     <aside aria-label="Ask about this deal" className="mt-2 space-y-1 text-[11px]">
       {st.status === "loading" && <p className="inline-flex items-center gap-1 text-muted"><Loader2 className="h-3 w-3 animate-spin" aria-hidden /> Reading the deal&apos;s calls…</p>}
-      {st.status === "failed" && <p role="alert" className="text-amber-700 dark:text-amber-300">Couldn&apos;t read this deal&apos;s calls. Open {dealLink} to ask there.</p>}
+      {st.status === "failed" && <LoadFailedLine onRetry={() => { setSt({ status: "loading" }); setAttempt((n) => n + 1); }} className="text-amber-700 dark:text-amber-300">Couldn&apos;t read this deal&apos;s calls. Open {dealLink} to ask there.</LoadFailedLine>}
       {st.status === "ok" && st.calls.length === 0 && <p className="text-muted">No calls on {dealLink} yet — the coach answers from a deal&apos;s calls.</p>}
       {st.status === "ok" && st.calls.length > 0 && (
         <AskCalls

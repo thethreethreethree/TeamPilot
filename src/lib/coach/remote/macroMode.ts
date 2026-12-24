@@ -3,6 +3,7 @@ import { dealTypeEvent } from "./revenue/dealType";
 import { categoryValue } from "./revenue/dealCategory";
 import { newLinks } from "@/lib/text/links";
 import { parseJsonReply } from "@/lib/llm/parseJsonReply";
+import { dashRangesToWords } from "@/lib/text/dashRanges";
 /**
  * Remote Sales Macro Mode (docs/rss/MACRO-MODE-SPEC.md, 0303) — the pure parts of the follow-up draft and the daily
  * brain dump, kept apart from the routes so their guards are tested without a model or a database.
@@ -37,9 +38,11 @@ Plain words, no placeholders like [Name]. If a name is unknown, write around it.
  * other em dash, en dash or spaced hyphen becomes a comma. Hyphenated words ("follow-up") are untouched. Pure.
  */
 export function withoutDashes(text: string): string {
-  return text
-    .replace(/(\d)\s*[–—]\s*(?=[$£€]?\d)/g, "$1 to ")
-    .replace(/\s*[—–]\s*|\s+-\s+/g, ", ")
+  // The one range rule every cleaner shares (supervisor round 20): before, this kept its own copy, which turned a spaced
+  // clause dash between numbers into "to" and "Jan–Mar" into "Jan, Mar". A spaced hyphen between two numbers
+  // ("10 - 15") is left as written: it may be a range or a pause, and a comma would change it either way.
+  return dashRangesToWords(text)
+    .replace(/\s*[—–]\s*|\s*-{2,}\s*|(?<!\d)\s+-\s+|\s+-\s+(?![$£€]?\d)/g, ", ")
     .replace(/,\s*([.!?,])/g, "$1")
     .replace(/^,\s*/gm, "");
 }

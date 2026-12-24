@@ -5,6 +5,7 @@ import { decideAuthRedirect } from "@/lib/auth/routeGuard";
 import { lockFromPilotModule, redirectForLock } from "@/lib/auth/moduleAccess";
 import { isMfaExempt, mfaHold, mfaVerdict, MFA_REQUIRED_MESSAGE } from "@/lib/auth/mfa";
 import { frameAncestorsFor } from "@/lib/care/frameAncestors";
+import { SIGN_IN_UNVERIFIED } from "@/lib/http/signedOut";
 
 /**
  * Redirect while carrying over any auth cookies Supabase rotated onto `response` this request.
@@ -78,7 +79,9 @@ export async function middleware(request: NextRequest) {
     // Empty claims read as "ok" in mfaVerdict, so a failed verification used to skip the code check (review
     // 2026-12-14). Refuse it as the route would refuse an unverifiable session.
     if (claimsErr) {
-      const refused = NextResponse.json({ error: "Your sign-in couldn't be verified. Sign in again." }, { status: 401 });
+      // Marked, like the MFA step, so a page keeps this sentence: the sign-in may only have failed a check for a moment,
+      // and "your sign-in has ended" (lib/http/signedOut.ts) would not be true then (supervisor round 7, 2026-12-24).
+      const refused = NextResponse.json({ error: SIGN_IN_UNVERIFIED, unverified: true }, { status: 401 });
       response.cookies.getAll().forEach((cookie) => refused.cookies.set(cookie));
       return refused;
     }

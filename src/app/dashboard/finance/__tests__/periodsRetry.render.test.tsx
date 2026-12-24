@@ -32,7 +32,8 @@ describe("Periods: Try again", () => {
       return reads === 1 ? fail() : periods();
     }));
     render(<PeriodsPage />);
-    await screen.findByText(/Couldn.t load periods\./);
+    // The route's own sentence is the reason on the first load too (supervisor round 7, 2026-12-24).
+    await screen.findByText(/Couldn.t load periods: boom\./);
     fireEvent.click(screen.getByRole("button", { name: "Try again" }));
     expect((screen.getByRole("button", { name: "Trying…" }) as HTMLButtonElement).disabled).toBe(true);
     await act(async () => release!());
@@ -40,5 +41,20 @@ describe("Periods: Try again", () => {
     fireEvent.click(screen.getByRole("button", { name: "Try again" }));
     expect(await screen.findByText("March 2031")).toBeTruthy();
     expect(screen.queryByText(/Couldn.t load periods/)).toBeNull();
+  });
+  it("a refusal, then a dropped connection: the line no longer gives the refusal as the reason (supervisor round 9)", async () => {
+    let reads = 0;
+    vi.stubGlobal("fetch", vi.fn((url: string) => {
+      if (!url.includes("/api/finance/periods")) return Promise.resolve({ ok: true, status: 200, json: async () => ({}) });
+      reads += 1;
+      if (reads === 1) return Promise.resolve({ ok: false, status: 403, json: async () => ({ error: "You do not have access to this." }) });
+      return Promise.reject(new TypeError("Failed to fetch"));
+    }));
+    render(<PeriodsPage />);
+    await screen.findByText(/Couldn.t load periods: You do not have access to this\./);
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+    expect(await screen.findByText(/It still did not load\./)).toBeTruthy();
+    expect(screen.queryByText(/You do not have access/)).toBeNull();
+    expect(screen.getByText(/Couldn.t load periods\./)).toBeTruthy();
   });
 });

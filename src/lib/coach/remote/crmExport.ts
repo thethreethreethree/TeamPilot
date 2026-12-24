@@ -1,5 +1,6 @@
 import "server-only";
 import type { SupabaseClient } from "@supabase/supabase-js";
+import { plainBrief } from "@/lib/coach/v5/briefText";
 
 /**
  * What a "Send to CRM" delivers (0330; General Sales Interface PDF; founder picker "Company webhook"). Assembled at SEND
@@ -46,7 +47,7 @@ export async function buildCrmCall(admin: SupabaseClient, companyId: string, ses
   const sum = (summary.data?.payload as { summary?: unknown } | null)?.summary;
   return {
     call: { id: String(s.id), startedAt: s.started_at, channel: s.context, client: s.client_label, rep: rep.data?.full_name ?? null, outcome: s.outcome, url: `${origin}/dashboard/remote-sales/calls/${s.id}` },
-    brief: { summary: typeof sum === "string" ? sum : null, keyPoints: texts(brief.data?.key_points), nextSteps: texts(brief.data?.next_steps) },
+    brief: { summary: typeof sum === "string" ? plainBrief(sum) : null, keyPoints: texts(brief.data?.key_points), nextSteps: texts(brief.data?.next_steps) },
     followUp: { email: email ? { subject: email.subject, body: email.body } : null, text: text ? { body: text.body } : null },
     prospect,
   };

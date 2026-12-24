@@ -90,7 +90,7 @@ export default function ForecastPage() {
     load().catch(loadFailure);
   }, [load, loadFailure]);
 
-  if (loadFailed) return <FinanceLoadFailed feature="Cash forecast" />;
+  if (loadFailed) return <FinanceLoadFailed feature="Cash forecast" reason={loadError} />;
 
   const firstNegative = days.find((d) => d.is_negative) ?? null;
   const low = days.reduce<Day | null>(

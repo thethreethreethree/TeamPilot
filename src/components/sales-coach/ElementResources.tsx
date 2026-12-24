@@ -1,10 +1,12 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
+import LoadFailedLine from "@/components/ui/LoadFailedLine";
 import Link from "next/link";
 import { BookOpen, ExternalLink, Loader2, Plus, X } from "lucide-react";
 import { lowScoreResources, PER_ELEMENT_MAX, RUBRIC_ELEMENTS, type Resource, type ResourceRubric } from "@/lib/coach/remote/elementResources";
 import { errorText } from "@/lib/http/errorText";
+import { namingSignedOut } from "@/lib/http/signedOut";
 
 /**
  * Learning resources on a scorecard element (RSS Phase 14b, 0416; Gong F15.16).
@@ -98,7 +100,8 @@ export function ElementResourceManager() {
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<string | null>(null);
 
-  if (failed) return <p role="alert" className="text-xs text-secondary">Couldn&apos;t load the learning resources.</p>;
+  // Try again reads once more (2026-12-24 sweep: the line had nothing to press).
+  if (failed) return <LoadFailedLine onRetry={reload} className="text-xs text-secondary">Couldn&apos;t load the learning resources.</LoadFailedLine>;
   if (!wire || !wire.available || !wire.canEdit) return null;
   const mine = wire.resources.filter((r) => r.rubric === rubric);
   const byElement = new Map<string, Resource[]>();
@@ -109,7 +112,7 @@ export function ElementResourceManager() {
     setMsg(null);
     try {
       const r = await fetch(URL_, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
-      const j = (await r.json().catch(() => ({}))) as { error?: string; resources?: Resource[] | null };
+      const j = (namingSignedOut(r.status, await r.json().catch(() => ({})))) as { error?: string; resources?: Resource[] | null };
       if (!r.ok) throw new Error(j.error ?? "Couldn't save that.");
       if (j.resources) setWire({ ...wire, resources: j.resources });
       else void reload();

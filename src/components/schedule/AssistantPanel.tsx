@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { Loader2, Send, Check, AlertTriangle, CheckCircle2 } from "lucide-react";
+import { namingSignedOut } from "@/lib/http/signedOut";
 
 /**
  * Schedule Management System — the conversational AI assistant PANEL (the chat + command box), reusable so it
@@ -45,6 +46,14 @@ export function AssistantPanel({ variant = "full", examples = DEFAULT_EXAMPLES }
 
   useEffect(() => { endRef.current?.scrollIntoView({ behavior: "smooth" }); }, [messages, applied]);
 
+  // Not answered: the instruction goes back into the box (unless something new was typed there) and its bubble is
+  // taken away, so it is never lost. A box left empty also let a sign-in that ended take the page away with it,
+  // since nothing typed was on screen any more (founder 2026-12-24).
+  const putBack = (message: string) => {
+    setMessages((m) => (m[m.length - 1]?.role === "user" && m[m.length - 1]?.content === message ? m.slice(0, -1) : m));
+    setInput((cur) => (cur.trim() ? cur : message));
+  };
+
   const send = async () => {
     const message = input.trim();
     if (!message || busy) return;
@@ -59,13 +68,15 @@ export function AssistantPanel({ variant = "full", examples = DEFAULT_EXAMPLES }
         body: JSON.stringify({ message, history }),
       });
       if (!res.ok) {
-        setError((await res.json().catch(() => null))?.error ?? "The assistant couldn't respond. Try again.");
+        setError((namingSignedOut(res.status, await res.json().catch(() => null)))?.error ?? "The assistant couldn't respond. Try again.");
+        putBack(message);
         return;
       }
       const d = (await res.json()) as { reply: string; proposals: Proposal[] };
       setMessages((m) => [...m, { role: "assistant", content: d.reply, proposals: d.proposals }]);
     } catch {
-      setError("Couldn't reach the server.");
+      setError("Couldn't reach the server. Your instruction is back in the box.");
+      putBack(message);
     } finally {
       setBusy(false);
     }
@@ -80,7 +91,7 @@ export function AssistantPanel({ variant = "full", examples = DEFAULT_EXAMPLES }
         method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(ev),
       }).catch(() => null);
       if (!res || !res.ok) {
-        const said = res ? ((await res.json().catch(() => null)) as { error?: string } | null)?.error : undefined;
+        const said = res ? ((namingSignedOut(res.status, await res.json().catch(() => null))) as { error?: string } | null)?.error : undefined;
         setApplyError((e) => ({ ...e, [key]: said ?? "Couldn't reach the server." }));
         return false;
       }

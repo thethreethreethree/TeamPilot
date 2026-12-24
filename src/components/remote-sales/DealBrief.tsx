@@ -1,7 +1,8 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import { useLatestOnly } from "@/lib/hooks/useLatestOnly";
+import { SUPERSEDED, useLatestOnly } from "@/lib/hooks/useLatestOnly";
+import LoadFailedLine from "@/components/ui/LoadFailedLine";
 import { BRIEF_WINDOWS, BRIEF_WINDOW_WORD, type BriefWindow } from "@/lib/coach/remote/revenue/briefWindow";
 import Link from "next/link";
 import { ListPlus, Loader2, RefreshCw, Sparkles } from "lucide-react";
@@ -10,6 +11,7 @@ import { accountHealth, type AccountBriefBody, type HealthVerdict, type Signal }
 import { RECENT_DAYS, stepSource, type StepState } from "@/lib/coach/remote/revenue/dealSteps";
 import { errorText } from "@/lib/http/errorText";
 import { localDayOf } from "@/lib/datetime/dayOf";
+import { namingSignedOut } from "@/lib/http/signedOut";
 
 /**
  * A deal's brief (revenue Phase 3c, 0374; Gong F20.3 Briefs, F20.4 suggested updates), inside the deal panel: where it
@@ -70,7 +72,7 @@ export function ContactBrief({ contactId, name }: { contactId: string; name: str
     setMsg(null);
     try {
       const r = await fetch(`/api/coach/remote/contacts/${contactId}/brief`, { method: "POST" });
-      const j = (await r.json().catch(() => ({}))) as { error?: string; brief?: DealBriefBody; writtenAt?: string };
+      const j = (namingSignedOut(r.status, await r.json().catch(() => ({})))) as { error?: string; brief?: DealBriefBody; writtenAt?: string };
       if (!r.ok || !j.brief) throw new Error(j.error ?? "Couldn't write the brief.");
       setBrief(j.brief);
       setAt(j.writtenAt ?? null);
@@ -205,12 +207,15 @@ function BriefPanel({ url: baseUrl, addTodo, stepsUrl: baseStepsUrl, words, extr
     setFailed(false);
     try {
       const r = await fetch(url, { cache: "no-store" });
-      if (!isLatest()) return;
+      if (!isLatest()) return SUPERSEDED;
       if (!r.ok) throw new Error(String(r.status));
       const j = await r.json();
-      if (isLatest()) setData(j);
+      // A newer read or write replaced this one: its answer says nothing, so a Try again line goes back to idle.
+      if (!isLatest()) return SUPERSEDED;
+      setData(j);
     } catch {
-      if (isLatest()) setFailed(true);
+      if (!isLatest()) return SUPERSEDED;
+      setFailed(true);
     }
   }, [url, beginRead]);
   useEffect(() => {
@@ -223,7 +228,7 @@ function BriefPanel({ url: baseUrl, addTodo, stepsUrl: baseStepsUrl, words, extr
     setMsg(null);
     try {
       const r = await fetch(url, { method: "POST" });
-      const j = (await r.json().catch(() => ({}))) as { error?: string; brief?: DealBriefBody; briefId?: number; steps?: Steps; callDates?: Record<string, string>; createdAt?: string };
+      const j = (namingSignedOut(r.status, await r.json().catch(() => ({})))) as { error?: string; brief?: DealBriefBody; briefId?: number; steps?: Steps; callDates?: Record<string, string>; createdAt?: string };
       if (!r.ok || !j.brief) throw new Error(j.error ?? "Couldn't write the brief.");
       // Written for the frame picked when Write was pressed: a different frame picked since keeps its own brief.
       if (!isLatest()) return;
@@ -240,7 +245,7 @@ function BriefPanel({ url: baseUrl, addTodo, stepsUrl: baseStepsUrl, words, extr
     if (!stepsUrl || data?.briefId == null) return false;
     try {
       const r = await fetch(stepsUrl, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ briefId: data.briefId, step: i, ...body }) });
-      const j = (await r.json().catch(() => ({}))) as { error?: string; steps?: Steps };
+      const j = (namingSignedOut(r.status, await r.json().catch(() => ({})))) as { error?: string; steps?: Steps };
       if (j.steps !== undefined) setData((d) => (d ? { ...d, steps: j.steps ?? null } : d));
       if (!r.ok) throw new Error(j.error ?? "Couldn't record that.");
       return true;
@@ -258,7 +263,7 @@ function BriefPanel({ url: baseUrl, addTodo, stepsUrl: baseStepsUrl, words, extr
       // first would leave a duplicate the decision then refuses.
       if (stepsUrl && data?.briefId != null) {
         const r = await fetch(`${stepsUrl}${q ? "&" : "?"}briefId=${data.briefId}`, { cache: "no-store" });
-        const j = (await r.json().catch(() => ({}))) as { error?: string; steps?: Steps };
+        const j = (namingSignedOut(r.status, await r.json().catch(() => ({})))) as { error?: string; steps?: Steps };
         if (!r.ok || !j.steps) {
           setMsg(j.error ?? "Couldn't check that step — try again.");
           return;
@@ -287,7 +292,8 @@ function BriefPanel({ url: baseUrl, addTodo, stepsUrl: baseStepsUrl, words, extr
     }
   };
 
-  if (failed) return <p role="status" className="text-xs text-muted">{words.failed}</p>;
+  // Try again reads the brief once more (2026-12-24 sweep: the failed read replaced the panel with no way back).
+  if (failed) return <LoadFailedLine onRetry={load}>{words.failed}</LoadFailedLine>;
   if (!data) return <p className="text-xs text-muted">Loading the brief…</p>;
   if (!data.available) return null;
   const b = data.brief;
@@ -321,7 +327,7 @@ function BriefPanel({ url: baseUrl, addTodo, stepsUrl: baseStepsUrl, words, extr
       <div>
         <p className="text-[11px] font-semibold text-muted">{title}</p>
         {todo && addTodo && data?.brief && data.steps === null && (
-          <p role="alert" className="text-[11px] text-muted">Couldn&apos;t read what was decided on these steps, so they can&apos;t be added or declined right now.</p>
+          <LoadFailedLine onRetry={load} className="text-[11px] text-muted">Couldn&apos;t read what was decided on these steps, so they can&apos;t be added or declined right now.</LoadFailedLine>
         )}
         <ul className="mt-0.5 space-y-1">
           {ps.map((p, i) => (

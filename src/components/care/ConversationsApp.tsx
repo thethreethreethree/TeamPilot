@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import LoadFailedLine from "@/components/ui/LoadFailedLine";
 import { useConfirmDialog } from "@/components/ui/usePromptDialog";
 import { isAdminRole } from "@/lib/roles";
 import { useRouter, useSearchParams } from "next/navigation";
@@ -60,6 +61,9 @@ import { ResolutionCaptureModal } from "./ResolutionCaptureModal";
 import TaskRefinementPanel from "@/components/tasks/TaskRefinementPanel";
 import type { SpawnContextPayload } from "@/lib/taskSpawn/types";
 import { useDialog } from "@/components/ui/useDialog";
+import { readKeptReplyDraft, keepReplyDraft } from "@/lib/care/keptReplyDraft";
+import { readUnconfirmedReply, markUnconfirmedReply, clearUnconfirmedReply } from "@/lib/care/unconfirmedReply";
+import { isSignedOut, SIGNED_OUT } from "@/lib/http/signedOut";
 
 /**
  * ConversationsApp — the Zendesk-shaped master-detail centerpiece.
@@ -289,6 +293,11 @@ const VIEW_HINTS: Record<
   },
 };
 
+/** Said on window when a send that ended in a screen no longer on show kept its reply (see send()). */
+const REPLY_KEPT_EVENT = "care:reply-kept";
+// How long Send waits for the thread to be read again after a reply got no answer (cross-exam round 18).
+const REREAD_GIVE_UP_MS = 8000;
+
 export function ConversationsApp({
   initialId,
 }: {
@@ -387,8 +396,41 @@ export function ConversationsApp({
   const [events, setEvents] = useState<ConversationEvent[]>([]);
   const [detailLoading, setDetailLoading] = useState(false);
   const [draft, setDraft] = useState("");
+  // What the composer holds now, for a send that ends after the agent changed it (cross-exam round 13).
+  const draftRef = useRef("");
+  useEffect(() => {
+    draftRef.current = draft;
+  }, [draft]);
+  // Opening a conversation can remount this screen (router.replace to its URL; supervisor round 13), so a send can end
+  // in a screen that is gone. That send writes the kept reply and says so (REPLY_KEPT_EVENT); the screen on show takes
+  // it into an empty composer.
+  const mountedRef = useRef(true);
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
+  useEffect(() => {
+    const take = (e: Event) => {
+      const id = (e as CustomEvent<{ conversationId?: string }>).detail?.conversationId;
+      if (!id || id !== selectedIdRef.current || draftRef.current.trim()) return;
+      const kept = readKeptReplyDraft(id);
+      if (!kept) return;
+      setDraft(kept.text);
+      setIsInternalNote(kept.note);
+      setAiOriginalDraft(kept.ai?.original ?? null);
+      setAiReasoning(kept.ai?.reasoning ?? null);
+    };
+    window.addEventListener(REPLY_KEPT_EVENT, take);
+    return () => window.removeEventListener(REPLY_KEPT_EVENT, take);
+  }, []);
   const [isInternalNote, setIsInternalNote] = useState(false);
   const [sending, setSending] = useState(false);
+  // The conversation whose thread `messages` holds, or null while none has been read (cross-exam round 19). A reply
+  // with no answer is taken as landed only by comparing against a thread read BEFORE Send: with nothing read, the
+  // agent's own older identical reply looked new and the composer was cleared as "sent" when nothing had landed.
+  const threadShownRef = useRef<string | null>(null);
   const [acting, setActing] = useState(false);
   const [aiDrafting, setAiDrafting] = useState(false);
   const [aiReasoning, setAiReasoning] = useState<string | null>(null);
@@ -973,7 +1015,12 @@ export function ConversationsApp({
   // The last read of the open conversation failed. Shown only while no messages are on screen, so a failed refresh of
   // a conversation already showing keeps its thread.
   const [detailFailed, setDetailFailed] = useState(false);
-  const loadDetail = useCallback(async (id: string) => {
+  // Returns the thread it read into the pane, or null when it read none (a send with no answer looks for its reply in it).
+  const loadDetail = useCallback(async (id: string): Promise<Message[] | null> => {
+    // Only the conversation on screen is read into the pane (cross-exam round 11, 2026-12-24). A caller that awaited
+    // something first (an action, an upload, a send) and asks after the agent opened another one would otherwise take
+    // the pane over: A's messages under B's header. One guard here covers every caller.
+    if (id !== selectedIdRef.current) return null;
     latestDetailReqRef.current = id;
     setDetailLoading(true);
     try {
@@ -984,27 +1031,31 @@ export function ConversationsApp({
       // A network failure on first open is said, not left as an empty (or stale) thread.
       if (!pair) {
         if (latestDetailReqRef.current === id) setDetailFailed(true);
-        return;
+        return null;
       }
       const [convRes, evRes] = pair;
       // A newer selection superseded this request — discard the stale response.
       // Re-check after EACH json() await, not just here: the parse is another
       // suspension point, so a switch landing mid-parse must not let this
       // conversation's messages render into the newly-selected one.
-      if (latestDetailReqRef.current !== id) return;
+      if (latestDetailReqRef.current !== id) return null;
+      let read: Message[] | null = null;
       if (convRes.ok) {
         const data = await convRes.json();
-        if (latestDetailReqRef.current !== id) return;
-        setMessages(data.messages ?? []);
+        if (latestDetailReqRef.current !== id) return null;
+        read = data.messages ?? [];
+        setMessages(read ?? []);
+        threadShownRef.current = id;
         setDetailFailed(false);
       } else {
         setDetailFailed(true);
       }
       if (evRes.ok) {
         const data = await evRes.json();
-        if (latestDetailReqRef.current !== id) return;
+        if (latestDetailReqRef.current !== id) return read;
         setEvents(data.events ?? []);
       }
+      return read;
     } finally {
       // Only the latest request owns the loading flag.
       if (latestDetailReqRef.current === id) setDetailLoading(false);
@@ -1018,7 +1069,8 @@ export function ConversationsApp({
     // CUSTOMER, stamped with A's Co-Pilot provenance in the learning corpus (audit 2026-07-24, HIGH:
     // cross-conversation mis-send — "looks wired" because Send works, but sends stale content). The
     // apply-draft flows (Formulate/Coach) never change selectedId, so they are unaffected. Losing an
-    // unsent draft on an explicit switch is the correct, safe trade vs. mis-sending it.
+    // unsent draft on an explicit switch is the correct, safe trade vs. mis-sending it. (Since 2026-12-24 the unsent
+    // reply is kept for its own conversation and put back when that one is opened again, below: never in another.)
     setDraft("");
     setAiOriginalDraft(null);
     setAiReasoning(null);
@@ -1048,11 +1100,40 @@ export function ConversationsApp({
       // Opening a different conversation clears the one on screen first: messages are a single shared list, and a
       // slow or failed read must never leave customer A's messages under customer B's header (audit 2026-12-15).
       setMessages([]);
+      threadShownRef.current = null;
       setEvents([]);
       setDetailFailed(false);
       void loadDetail(selectedId);
+      // The reply this person was typing here before a sign-in or a switch, with its note mode (keptReplyDraft).
+      const kept = readKeptReplyDraft(selectedId);
+      if (kept) {
+        setDraft(kept.text);
+        setIsInternalNote(kept.note);
+        // A Co-Pilot draft comes back as one, so Send still records the Co-Pilot's part (keptReplyDraft).
+        setAiOriginalDraft(kept.ai?.original ?? null);
+        setAiReasoning(kept.ai?.reasoning ?? null);
+      }
     }
   }, [selectedId, loadDetail]);
+
+  // Keep the unsent reply for the conversation it was typed in. The commit that switches conversations still holds the
+  // previous conversation's text against the new id, so that one commit is skipped: the reset above has already run.
+  const keptForRef = useRef<string | null | undefined>(undefined);
+  // The conversation a send is in flight for: its reply is not kept again while it sends (supervisor round 11,
+  // 2026-12-24). The mode buttons and the n/r keys still work during a send; keeping on that change put the sent reply
+  // back, as a note or as a customer reply, to be sent a second time.
+  const sendingToRef = useRef<string | null>(null);
+  // A send that did not land, ended with the agent still on its conversation: keep what is on screen now (it may have
+  // changed while it sent), even when nothing on screen changed since (cross-exam round 13).
+  const [keepTick, setKeepTick] = useState(0);
+  useEffect(() => {
+    if (keptForRef.current !== selectedId) {
+      keptForRef.current = selectedId;
+      return;
+    }
+    if (selectedId && sendingToRef.current === selectedId) return;
+    if (selectedId) keepReplyDraft(selectedId, draft, isInternalNote, aiOriginalDraft ? { original: aiOriginalDraft, reasoning: aiReasoning } : null);
+  }, [selectedId, draft, isInternalNote, aiOriginalDraft, aiReasoning, keepTick]);
 
   // Sync the route deep-link into the in-component selection. `selectedId` is seeded ONCE from
   // `initialId` (useState initializer, line ~347). But the deep-link route (/dashboard/care/
@@ -1477,11 +1558,123 @@ export function ConversationsApp({
     // click bails before the first await. (The effect below keeps it mirrored
     // for the polling tick; here it doubles as the re-entrancy latch.)
     if (!selected || !draft.trim() || sendingRef.current) return false;
+    // Kept per conversation (unconfirmedReply): a reply sent to another customer meanwhile never clears this one.
+    // A note is asked about as a note: it never reaches the customer (cross-exam round 20).
+    const maybeSent = readUnconfirmedReply(selected.id, draft, isInternalNote);
+    if (maybeSent) {
+      sendingRef.current = true;
+      const again = await confirm({
+        title: maybeSent.note ? "This note may already have been saved" : "This reply may already have been sent",
+        description: maybeSent.note
+          ? maybeSent.checked
+            ? "The last time you saved these words as a note the save was not confirmed, and the conversation read afterwards did not show them. Save it again?"
+            : "The last time you saved these words as a note the save was not confirmed, and the conversation could not be checked afterwards. The note may already be there. Look through the conversation first, or save it again."
+          : maybeSent.checked
+            ? "The last time you sent these words the send was not confirmed, and the conversation read afterwards did not show them. The customer may still have this reply. Send it again?"
+            : "The last time you sent these words the send was not confirmed, and the conversation could not be checked afterwards. The customer may already have this reply. Look through the conversation first, or send it again.",
+        confirmLabel: maybeSent.note ? "Save again" : "Send again",
+      }).finally(() => {
+        sendingRef.current = false;
+      });
+      if (!again) return false;
+      // Not cleared here: a re-send that is refused (an ended sign-in, a colleague took the conversation) puts the words
+      // back, and the next press must still ask, because the first send may have reached the customer. Cleared once a
+      // send lands (cross-exam round 21).
+    }
     sendingRef.current = true;
     setSending(true);
+    // The conversation this reply is FOR (cross-exam round 10, 2026-12-24). The agent can open the next one before the
+    // POST answers; the answer then acts on this one only. Before, it cleared the composer and reloaded the thread of
+    // whatever was open, so the next conversation lost what was being typed and showed this one's messages under its
+    // header. The kept copy of the reply (keptReplyDraft) is forgotten as the send starts, so a reply that is sent can
+    // never come back to be sent again, and put back if it did not land.
+    const sentTo = selected.id;
+    const sentText = draft;
+    const sentNote = isInternalNote;
+    const sentAi = aiOriginalDraft ? { original: aiOriginalDraft, reasoning: aiReasoning } : null;
+    const sentSubject = selected.subject;
+    // The messages already in the thread: after no answer, an agent message with this reply's words that is not one of
+    // these is this reply, landed (supervisor round 17).
+    const knownIds = new Set(messages.map((m) => m.id));
+    // Only meaningful when that list IS this conversation's thread, read before Send (cross-exam round 19).
+    const threadWasRead = threadShownRef.current === sentTo;
+    // Only a message this agent wrote is this reply: a colleague's identical words are not (cross-exam round 18).
+    const sentBy = currentUserId;
+    sendingToRef.current = sentTo;
+    keepReplyDraft(sentTo, "", sentNote);
+    let landed = false;
+    // No answer at all (the connection dropped, or the page unloading cancelled the request): the server may have taken
+    // the reply. It is never kept or put back, so it cannot come back to be sent twice (supervisor round 13).
+    let unanswered = false;
+    // A refusal answered after the agent moved on: said once the reply is kept (or not), so the toast can say where it
+    // is (cross-exam round 16).
+    let movedOnRefusal: string | null = null;
+    // An earlier reply to this conversation, refused and kept while this one was out (a remounted screen), is replaced
+    // by whatever the composer holds the moment it is kept again. Said, never silent (cross-exam round 17: the agent had
+    // just been told it was kept).
+    const dropEarlier = () => {
+      const earlier = readKeptReplyDraft(sentTo);
+      if (earlier && earlier.text !== sentText && earlier.text !== draftRef.current) {
+        // Dropped here, so what the toast says is true at once: after no answer nothing else rewrites the slot, and a
+        // reload would have brought the earlier reply back.
+        keepReplyDraft(sentTo, "", false);
+        toast.error("An earlier reply in this conversation was not sent either. It is no longer kept, because the composer holds another reply. Write it again if it is still needed.");
+      }
+    };
+    // Awaited by the send, so Send stays held (the button shows it is still working) until the thread has been read again
+    // and it is known whether the reply landed: a second press in between would post it to the customer twice
+    // (cross-exam round 18). The re-read gives up after a few seconds rather than holding the composer.
+    // unconfirmed: the server answered, but could not say whether the reply was saved (the route's mayHaveLanded).
+    const mayHaveBeenSent = async (unconfirmed = false): Promise<void> => {
+      unanswered = true;
+      const here = mountedRef.current && selectedIdRef.current === sentTo;
+      const why = unconfirmed ? "the server could not confirm it was saved" : "the server could not be reached";
+      toast.error(
+        here
+          ? unconfirmed
+            ? "The server could not confirm this reply was saved, so it may have been sent. Check the conversation before sending it again."
+            : "The server could not be reached, so this reply may have been sent. Check the conversation before sending it again."
+          : `Your reply in “${sentSubject || "the previous conversation"}” may have been sent: ${why}. Open it and check before writing it again.`,
+      );
+      // Until the thread shows it, the same words to this conversation ask before going out again.
+      markUnconfirmedReply(sentTo, sentText, false, sentNote);
+      if (!here) return;
+      dropEarlier();
+      const thread = await Promise.race([
+        loadDetail(sentTo).catch(() => null),
+        new Promise<null>((r) => setTimeout(() => r(null), REREAD_GIVE_UP_MS)),
+      ]);
+      // The thread shows the reply: it was sent. The composer still holds it, so a second Send would post it again
+      // to the customer; it is cleared, and said (supervisor round 17). Anything typed since is left alone.
+      if (!thread || !mountedRef.current || selectedIdRef.current !== sentTo) return;
+      // Nothing to compare against, or no way to tell this agent's message from a colleague's (their identity did not
+      // load): whether it landed cannot be told, and the question stays "could not be checked" (cross-exam round 20).
+      if (!threadWasRead || !sentBy) return;
+      const landedNow = thread.some(
+        (m) =>
+          !knownIds.has(m.id) &&
+          m.authorType === "agent" &&
+          !!sentBy &&
+          m.authorId === sentBy &&
+          m.isInternalNote === sentNote &&
+          m.body.trim() === sentText.trim(),
+      );
+      if (!landedNow) {
+        // Read and not there: said so if the same words are sent again.
+        if (readUnconfirmedReply(sentTo, sentText, sentNote)) markUnconfirmedReply(sentTo, sentText, true, sentNote);
+        return;
+      }
+      clearUnconfirmedReply(sentTo, sentText, sentNote);
+      if (draftRef.current !== sentText) return;
+      draftRef.current = "";
+      setDraft("");
+      setAiOriginalDraft(null);
+      setAiReasoning(null);
+      toast.success(sentNote ? "The note was saved: it shows in the conversation." : "Your reply was sent: it shows in the conversation.");
+    };
     try {
       const res = await fetch(
-        `/api/care/agent/conversations/${selected.id}/messages`,
+        `/api/care/agent/conversations/${sentTo}/messages`,
         {
           method: "POST",
           headers: { "Content-Type": "application/json" },
@@ -1499,23 +1692,110 @@ export function ConversationsApp({
         }
       );
       if (res.ok) {
-        setDraft("");
-        // Clear the Co-Pilot context once sent so the next reply
-        // captures fresh.
-        setAiOriginalDraft(null);
-        setAiReasoning(null);
-        await loadDetail(selected.id);
-        await loadInbox();
+        landed = true;
+        clearUnconfirmedReply(sentTo, sentText, sentNote);
+        // Sent: the sent reply is not kept, whatever changed while it was sending and wherever the agent is now. A reply
+        // typed afresh in a remounted screen during the send is a new one and stays.
+        if (readKeptReplyDraft(sentTo)?.text === sentText) keepReplyDraft(sentTo, "", false);
+        // The composer is cleared only while it still holds the sent reply: a Co-Pilot draft asked for during the send
+        // is a new reply and stays (cross-exam round 14).
+        if (mountedRef.current && selectedIdRef.current === sentTo && draftRef.current === sentText) {
+          setDraft("");
+          // Clear the Co-Pilot context once sent so the next reply
+          // captures fresh. (Opening another conversation already cleared both.)
+          setAiOriginalDraft(null);
+          setAiReasoning(null);
+          // An earlier reply to this conversation that was refused while this one was out is still kept: it was not sent,
+          // and the composer is free now, so it comes back rather than waiting unseen for the next visit (cross-exam
+          // round 16).
+          const earlier = readKeptReplyDraft(sentTo);
+          if (earlier && earlier.text !== sentText) {
+            draftRef.current = earlier.text;
+            setDraft(earlier.text);
+            setIsInternalNote(earlier.note);
+            setAiOriginalDraft(earlier.ai?.original ?? null);
+            setAiReasoning(earlier.ai?.reasoning ?? null);
+            toast.error("An earlier reply in this conversation was not sent, so it is back in the composer.");
+          }
+        }
+        // The reply is on the server. A refresh that fails after this says so, never that the send failed: that made an
+        // agent send the same reply to the customer twice (cross-exam round 13).
+        try {
+          if (mountedRef.current && selectedIdRef.current === sentTo) await loadDetail(sentTo);
+          await loadInbox();
+        } catch {
+          toast.error("Sent. Couldn't refresh the conversation, so your reply may not show yet.");
+        }
         return true;
       }
       // Say why (review 2026-12-21): a colleague may have taken it first, and the draft is kept so nothing is lost.
       const failed = await res.json().catch(() => null);
-      toast.error(failed?.error ? `Couldn't send — ${failed.error}` : "Couldn't send.");
-      if (failed?.taken) await Promise.all([loadDetail(selected.id), loadInbox()]);
+      // Every refusal the route makes carries a sentence and comes before the reply is posted. A failure without one is a
+      // gateway timeout or a crash, which can come after it: treated as no answer, so it is not put back to be sent
+      // twice (cross-exam round 16: a 504 put the reply back and kept it).
+      // The route also marks a failure that can come after the row was written (cross-exam round 18).
+      if (typeof failed?.error !== "string" || failed?.mayHaveLanded === true) {
+        await mayHaveBeenSent(failed?.mayHaveLanded === true);
+        return false;
+      }
+      // Signed out: the one sentence every other screen uses (supervisor round 13), not the route's own words.
+      const reason = isSignedOut(res.status, failed) ? SIGNED_OUT : failed.error;
+      // Moved on to another conversation: say which reply this was (supervisor round 11), once it is known whether it
+      // is kept.
+      if (mountedRef.current && selectedIdRef.current === sentTo) toast.error(`Couldn't send — ${reason}`);
+      else movedOnRefusal = `Couldn't send your reply in “${sentSubject || "the previous conversation"}” — ${reason}`;
+      // loadDetail reads only the conversation still on screen, so a refusal answered after a switch reloads the list alone.
+      // The server answered: a re-read that fails here must not read as "no answer" (cross-exam round 14).
+      if (failed?.taken) await Promise.all([loadDetail(sentTo), loadInbox()]).catch(() => {});
+      return false;
+    } catch {
+      // A dropped connection was an unhandled rejection that said nothing (cross-exam round 11). The server may still
+      // have taken the reply, so this says to check before sending again, and the thread is read again to show it.
+      await mayHaveBeenSent();
       return false;
     } finally {
+      sendingToRef.current = null;
+      // Landed: whatever the composer holds now (a Co-Pilot draft asked for during the send) is kept like any other
+      // draft. The keep effect skipped it while the send was out, and it runs again only after the line above
+      // (cross-exam round 16).
+      if (landed && mountedRef.current) setKeepTick((t) => t + 1);
+      if (!landed && !unanswered) {
+        if (mountedRef.current && selectedIdRef.current === sentTo) {
+          if (movedOnRefusal) toast.error(movedOnRefusal);
+          // Still on its conversation: the reply is what the composer holds now (the agent may have edited it, or asked
+          // the Co-Pilot again, while it sent). Back from another conversation, the composer is empty: put it back.
+          if (!draftRef.current.trim()) {
+            setDraft(sentText);
+            setIsInternalNote(sentNote);
+            setAiOriginalDraft(sentAi?.original ?? null);
+            setAiReasoning(sentAi?.reasoning ?? null);
+          } else if (draftRef.current !== sentText) {
+            // The composer holds something typed since (a new reply after leaving and coming back, or an edit): that is
+            // what is kept, and the refused reply is not. Said, so the toast above is not read as the new one failing
+            // (cross-exam round 17).
+            toast.error("The reply that was not sent is not kept: what you typed since is in the composer, and that is kept instead.");
+          }
+          if (draftRef.current.trim()) dropEarlier();
+          setKeepTick((t) => t + 1);
+        } else {
+          // Moved on, or this screen is gone: kept for its conversation, unless a reply has been kept for it since (one
+          // typed afresh there in a remounted screen). Other conversations' kept replies are their own (round 17).
+          // (A blank slot reads back as none, so "nothing kept" covers the send's own emptied slot.)
+          if (!readKeptReplyDraft(sentTo)) {
+            keepReplyDraft(sentTo, sentText, sentNote, sentAi);
+            window.dispatchEvent(new CustomEvent(REPLY_KEPT_EVENT, { detail: { conversationId: sentTo } }));
+            // The route's sentence already ends in a full stop: one, not two (supervisor round 17).
+            if (movedOnRefusal) toast.error(`${movedOnRefusal.replace(/[.!?]\s*$/, "")}. Your reply is kept in that conversation's reply box.`);
+          } else {
+            if (movedOnRefusal) toast.error(movedOnRefusal);
+            // Already back on that conversation with a new reply typed there (a remounted screen), "open it" made no
+            // sense: say plainly that the earlier one is not kept (supervisor round 15).
+            toast.error(`Your earlier reply in “${sentSubject || "the previous conversation"}” was not sent and is not kept: the reply you are writing there now is kept instead.`);
+          }
+        }
+      }
       sendingRef.current = false;
-      setSending(false);
+      if (mountedRef.current) setSending(false);
     }
   };
 
@@ -1530,8 +1810,10 @@ export function ConversationsApp({
   // commits the resolve; nothing auto-resolves (§3.3). Additive for both modes —
   // removes nothing from Expert (§6), just saves a step (§A21).
   const sendAndResolve = async () => {
+    const id = selected?.id;
     const sent = await send();
-    if (sent) setResolveModalOpen(true);
+    // Only for the conversation still open: Resolve binds to the one on screen (cross-exam round 10).
+    if (sent && id && selectedIdRef.current === id) setResolveModalOpen(true);
   };
 
   const askAiCoPilot = async () => {
@@ -1566,6 +1848,9 @@ export function ConversationsApp({
           return;
         }
         const draftText = data.draft ?? "";
+        // Mirrored at once, not on the next render: a send answering in the same batch reads draftRef to decide whether
+        // the composer still holds the sent reply, and would clear this draft (cross-exam round 16).
+        draftRef.current = draftText;
         setDraft(draftText);
         setAiOriginalDraft(draftText);
         setIsInternalNote(false);
@@ -1838,6 +2123,7 @@ export function ConversationsApp({
               count={bulkSelectedIds.size}
               team={team}
               teamFailed={teamFailed}
+              onRetryTeam={loadTeam}
               currentUserId={currentUserId}
               viewKey={view}
               acting={bulkActing}
@@ -1945,6 +2231,7 @@ export function ConversationsApp({
                 acting={acting}
                 team={team}
                 teamFailed={teamFailed}
+                onRetryTeam={loadTeam}
                 currentUserId={currentUserId}
                 isAdmin={isAdminRole(currentUserRole)}
                 onClaim={claim}
@@ -2491,6 +2778,7 @@ function DetailHeader({
   acting,
   team,
   teamFailed,
+  onRetryTeam,
   currentUserId,
   isAdmin: _isAdmin,
   onClaim,
@@ -2512,6 +2800,8 @@ function DetailHeader({
     isSupportAgent: boolean;
   }>;
   teamFailed: boolean;
+  /** Try again on the team notice: reads the roster once more (2026-12-24 sweep: it said to reload the page). */
+  onRetryTeam: () => Promise<unknown>;
   currentUserId: string | null;
   isAdmin: boolean;
   onClaim: () => void;
@@ -2773,7 +3063,7 @@ function DetailHeader({
               onAssign={onAssign}
             />
           ) : teamFailed ? (
-            <span role="alert" className="text-xs text-red-700 dark:text-red-300">Couldn&apos;t load your team, so assigning is unavailable. Reload to try again.</span>
+            <LoadFailedLine onRetry={onRetryTeam} className="text-xs text-red-700 dark:text-red-300">Couldn&apos;t load your team, so assigning is unavailable.</LoadFailedLine>
           ) : null}
           {/* Supervisor guidance toggle — flag-ON (need help) or
               flag-OFF (resolved). Visible:
@@ -3716,6 +4006,7 @@ export function BulkActionBar({
   count,
   team,
   teamFailed,
+  onRetryTeam,
   currentUserId,
   viewKey,
   acting,
@@ -3732,6 +4023,8 @@ export function BulkActionBar({
     isSupportAgent: boolean;
   }>;
   teamFailed: boolean;
+  /** Try again on the team notice: reads the roster once more (2026-12-24 sweep: it said to reload the page). */
+  onRetryTeam: () => Promise<unknown>;
   currentUserId: string | null;
   viewKey: ViewKey;
   acting: boolean;
@@ -3773,7 +4066,7 @@ export function BulkActionBar({
           onAssign={onAssign}
         />
       ) : teamFailed ? (
-        <span role="alert" className="text-xs text-red-700 dark:text-red-300">Couldn&apos;t load your team, so assigning is unavailable. Reload to try again.</span>
+        <LoadFailedLine onRetry={onRetryTeam} className="text-xs text-red-700 dark:text-red-300">Couldn&apos;t load your team, so assigning is unavailable.</LoadFailedLine>
       ) : null}
       {isTerminalView ? (
         <LearningHint

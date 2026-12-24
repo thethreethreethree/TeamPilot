@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import LoadFailedLine from "@/components/ui/LoadFailedLine";
 
 /**
  * Keyword tracker hits on one phone/video session (RSS Phase 3, Gong F11.1): "Competitors · 03:12 · Customer".
@@ -20,6 +21,8 @@ export function TrackerHitChips({ sessionId, onSeek }: { sessionId: string; onSe
   // A failed read (5xx / network) is said, not hidden: no section reads as "no tracker said on this call"
   // (review 2026-12-14). 401/404 stay silent — the page shows those itself.
   const [failed, setFailed] = useState(false);
+  // Try again asks once more (2026-12-24 sweep: the line had nothing to press).
+  const [attempt, setAttempt] = useState(0);
 
   useEffect(() => {
     let live = true;
@@ -35,9 +38,19 @@ export function TrackerHitChips({ sessionId, onSeek }: { sessionId: string; onSe
     return () => {
       live = false;
     };
-  }, [sessionId]);
+  }, [sessionId, attempt]);
 
-  if (failed && !hits) return <p role="alert" className="text-xs text-muted">Couldn&apos;t load keyword tracker hits for this call.</p>;
+  if (failed && !hits)
+    return (
+      <LoadFailedLine
+        onRetry={() => {
+          setFailed(false);
+          setAttempt((n) => n + 1);
+        }}
+        className="text-xs text-muted">
+        Couldn&apos;t load keyword tracker hits for this call.
+      </LoadFailedLine>
+    );
   if (!hits || hits.length === 0) return null;
   return (
     <section className="rounded-2xl border border-default bg-base p-4" aria-label="Keyword trackers">

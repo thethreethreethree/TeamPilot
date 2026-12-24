@@ -260,7 +260,7 @@ export default function FinanceControlsPage() {
     void load().catch(loadFailure);
   }
 
-  if (loadFailed) return <FinanceLoadFailed feature="Finance controls" />;
+  if (loadFailed) return <FinanceLoadFailed feature="Finance controls" reason={loadError} />;
 
   const nameOf = (id: string) => members.find((m) => m.id === id)?.full_name ?? `${id.slice(0, 8)}…`;
   const t = companyToday;

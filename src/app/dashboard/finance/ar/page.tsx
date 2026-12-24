@@ -207,7 +207,7 @@ export default function ArPage() {
     } else toast.error(`Couldn't ${action}`, j?.error ?? "");
   });
 
-  if (loadFailed) return <FinanceLoadFailed feature="Accounts Receivable" />;
+  if (loadFailed) return <FinanceLoadFailed feature="Accounts Receivable" reason={staleNote} />;
 
   if (loaded && accounts.length === 0)
     return (

@@ -46,4 +46,15 @@ describe("buildCrmCall", () => {
     }
     broken.clear();
   });
+
+  it("a brief stored before the shorter prompt goes to the CRM as plain words, ranges kept as ranges", async () => {
+    const was = DATA.events;
+    DATA.events = { payload: { summary: "## Summary\n**Betty** wants the bundle \u2014 budget $500\u2013$900 \u2192 send quote." } };
+    try {
+      const c = await buildCrmCall(admin as never, "co1", "s1", "https://elostate.com");
+      expect(c?.brief.summary).not.toMatch(/[*#\u2014\u2013\u2192]/);
+      expect(c?.brief.summary).toContain("Betty wants the bundle");
+      expect(c?.brief.summary).toContain("$500 to $900");
+    } finally { DATA.events = was; }
+  });
 });

@@ -87,7 +87,7 @@ export default function CostPerOutcomePage() {
     load().catch(loadFailure);
   }, [load, loadFailure]);
 
-  if (loadFailed) return <FinanceLoadFailed feature="Cost per outcome" />;
+  if (loadFailed) return <FinanceLoadFailed feature="Cost per outcome" reason={loadError} />;
 
   const share = cov?.tagged_share != null ? Number(cov.tagged_share) : null;
   const thin = share != null && share < 0.25;

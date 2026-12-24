@@ -1,7 +1,21 @@
 "use client";
 
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { Children, isValidElement, useEffect, useRef, useState, type ReactNode } from "react";
 import { SUPERSEDED } from "@/lib/hooks/useLatestOnly";
+import { NEW_TAB_TITLE, signInAgainLink } from "@/lib/http/signedOut";
+
+/** The sentence a line was given, from its text, including text inside markup such as <strong> (Anomalies). */
+function sentenceOf(children: ReactNode): string {
+  return Children.toArray(children)
+    .map((c) =>
+      typeof c === "string" || typeof c === "number"
+        ? String(c)
+        : isValidElement<{ children?: ReactNode }>(c)
+          ? sentenceOf(c.props.children)
+          : "",
+    )
+    .join("");
+}
 
 /**
  * A panel whose read failed: its own sentence, announced, with Try again. Before, these lines were a dead end — the
@@ -42,12 +56,30 @@ export default function LoadFailedLine({
       );
     }
   };
+  // Signed out, or owing the authenticator code: the line also offers the way back, in a new tab.
+  const next = typeof window === "undefined" ? null : signInAgainLink(sentenceOf(children), window.location.pathname, window.location.search);
   return (
     <span role="alert" className={`flex flex-wrap items-center gap-2 ${className}`}>
       <span>
         {children}
         {phase === "failedAgain" && " It still did not load."}
       </span>
+      {next && (
+        // A new tab, like SessionWatch's notice: in this tab the sign-in replaced the page and threw away what was typed
+        // (supervisor round 15). This line only shows while the page is still here, which is when SessionWatch holds it.
+        // Try again stays beside it (supervisor round 17): after signing in there, coming back here and pressing it loads
+        // the panel; the link alone left the line a dead end, and for a sign-in that only could not be verified, Try
+        // again is the whole fix.
+        <a
+          href={next.href}
+          target="_blank"
+          rel="noopener"
+          title={NEW_TAB_TITLE}
+          className="rounded-lg border border-default px-2 py-0.5 text-primary hover:bg-surface-raised"
+        >
+          {next.label}
+        </a>
+      )}
       <button
         type="button"
         onClick={click}

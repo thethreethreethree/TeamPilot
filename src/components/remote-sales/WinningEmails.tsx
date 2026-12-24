@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import LoadFailedLine from "@/components/ui/LoadFailedLine";
 import { Trophy } from "lucide-react";
 import type { WinningEmail } from "@/lib/coach/remote/engage/winningEmails";
 
@@ -30,6 +31,8 @@ export function WinningEmails({ onUse }: { onUse: (e: { title: string; body: str
   const [open, setOpen] = useState(false);
   const [data, setData] = useState<Data | null>(null);
   const [failed, setFailed] = useState(false);
+  // Try again reads once more without closing the list (2026-12-24 sweep: the line said to close and open it).
+  const [attempt, setAttempt] = useState(0);
   useEffect(() => {
     if (!open || data) return;
     let live = true;
@@ -38,7 +41,7 @@ export function WinningEmails({ onUse }: { onUse: (e: { title: string; body: str
     return () => {
       live = false;
     };
-  }, [open, data]);
+  }, [open, data, attempt]);
   return (
     <div>
       <button type="button" aria-expanded={open} onClick={() => setOpen((v) => !v)} className="inline-flex items-center gap-1 text-[11px] text-secondary hover:text-primary">
@@ -47,7 +50,7 @@ export function WinningEmails({ onUse }: { onUse: (e: { title: string; body: str
       {open && (
         <div className="mt-1 space-y-1.5 rounded-lg border border-default bg-base p-2">
           {failed ? (
-            <p role="alert" className="text-[11px] text-secondary">Couldn&apos;t read which emails worked. Close and open to try again.</p>
+            <LoadFailedLine onRetry={() => setAttempt((n) => n + 1)} className="text-[11px] text-secondary">Couldn&apos;t read which emails worked.</LoadFailedLine>
           ) : !data ? (
             <p className="text-[11px] text-muted">Reading your flows…</p>
           ) : data.emails.length === 0 ? (

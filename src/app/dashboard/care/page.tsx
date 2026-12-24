@@ -1,6 +1,8 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import LoadFailedLine from "@/components/ui/LoadFailedLine";
+import { SUPERSEDED } from "@/lib/hooks/useLatestOnly";
 import { isAdminRole } from "@/lib/roles";
 import Link from "next/link";
 import { MobileHomeRedirect } from "@/components/care/mobile/MobileHomeRedirect";
@@ -128,7 +130,8 @@ export default function CareHomePage() {
   const showLearningMetrics = modeLoaded && isExpert;
 
   const loadAll = useCallback(async () => {
-    if (pollingRef.current) return;
+    // A read already on its way answers for this one too.
+    if (pollingRef.current) return SUPERSEDED;
     pollingRef.current = true;
     try {
       const [meRes, growthRes, patternsRes, inboxRes] = await Promise.all([
@@ -262,10 +265,10 @@ export default function CareHomePage() {
           )}
           {!loading && growthError && !growth && (
             <div className="glass-card p-4 border border-amber-400/30 bg-amber-400/5">
-              <p role="alert" className="text-xs text-amber-300">
-                Couldn&apos;t load your learning snapshot right now — this is an error, not an
-                empty week. Try again shortly.
-              </p>
+              {/* Try again reads now, not at the next poll (2026-12-24 sweep: it said to try again shortly). */}
+              <LoadFailedLine onRetry={loadAll} className="text-xs text-amber-300">
+                Couldn&apos;t load your learning snapshot right now. This is an error, not an empty week.
+              </LoadFailedLine>
             </div>
           )}
 

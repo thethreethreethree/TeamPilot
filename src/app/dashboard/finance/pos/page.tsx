@@ -109,7 +109,7 @@ export default function PosPage() {
     } else toast.error(`Couldn't ${action}`, j?.error ?? "");
   };
 
-  if (loadFailed) return <FinanceLoadFailed feature="Purchase Orders" />;
+  if (loadFailed) return <FinanceLoadFailed feature="Purchase Orders" reason={staleNote} />;
 
   if (loaded && accounts.length === 0)
     return (

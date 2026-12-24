@@ -1,4 +1,5 @@
 import "server-only";
+import { dashRangesToWords } from "@/lib/text/dashRanges";
 
 /**
  * Shared output format for the Sales Coach "Suggested Response" engines (co-pilot + formulate).
@@ -60,15 +61,22 @@ export function splitReplyReasoning(raw: string): { reply: string; reasoning: st
  * "555-1234") is legitimate and left untouched. A spaced dash used as a pause reads naturally as a comma, so
  * that's the substitution; the follow-up cleanups undo any awkward ", ." / " ," / ",," the swap can create.
  */
+// Stands in for a comma that replaced a dash, so the tidy-up touches only those commas and never a real one ("U.S.,
+// Canada" keeps its comma: cross-exam round 21, the same as plainBrief since round 19).
+const SWAP = "\u0000";
+// A sign-off on its own line ("— Sarah", "-- Sarah Lee") is a name, not a list item: the dash just goes.
+const SIGN_OFF = /^([ \t]*)(?:[—–]|-{2,})[ \t]*([A-Z][\w'.-]*(?:[ \t]+[A-Z][\w'.-]*){0,2})[ \t]*$/gm;
+
 export function stripAiDashes(text: string): string {
   if (!text) return text;
-  return text
-    .replace(/\s*-{2,}\s*/g, ", ") // "--" / "---" → comma
-    .replace(/\s*[—–]\s*/g, ", ") // em / en dash → comma
-    .replace(/([.!?])\s*,\s*/g, "$1 ") // ". ," → ". "
-    .replace(/\s+,/g, ",") // " ," → ","
-    .replace(/,\s*,/g, ", ") // ",," → ", "
-    .replace(/,\s*([.!?])/g, "$1") // ", ." → "."
+  // A range ("$40–$60", "Mon–Fri") reads as "to" before any dash becomes a comma (supervisor round 19).
+  return dashRangesToWords(text.replace(/\u0000/g, "").replace(SIGN_OFF, "$1$2"))
+    .replace(/\s*-{2,}\s*/g, `${SWAP}, `) // "--" / "---" → comma
+    .replace(/\s*[—–]\s*/g, `${SWAP}, `) // em / en dash → comma
+    .replace(new RegExp(`([.!?])\\s*${SWAP},\\s*`, "g"), "$1 ") // ". ," → ". "
+    .replace(new RegExp(`,\\s*${SWAP},\\s*`, "g"), ", ") // ",," → ", "
+    .replace(new RegExp(`${SWAP},\\s*([.!?,])`, "g"), "$1") // ", ." → "."
+    .replace(new RegExp(SWAP, "g"), "")
     .replace(/[ \t]{2,}/g, " ") // collapse doubled spaces the swaps can leave
     .trim();
 }

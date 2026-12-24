@@ -4,9 +4,11 @@ import type { Attendance } from "@/lib/coach/remote/revenue/dealAttendance";
 import { buyingCommittee } from "@/lib/coach/remote/revenue/buyingCommittee";
 import { OffDealFlows } from "./OffDealFlows";
 import { useEffect, useState } from "react";
+import LoadFailedLine from "@/components/ui/LoadFailedLine";
 import Link from "next/link";
 import { Building2, UserPlus, X } from "lucide-react";
 import { errorText } from "@/lib/http/errorText";
+import { namingSignedOut } from "@/lib/http/signedOut";
 
 /**
  * A deal's account and contacts (revenue Phase 1, 0370; Gong F20.3 Contacts tab). Inside the Pipeline deal panel.
@@ -52,6 +54,8 @@ export function DealAccountContacts({
   const [accName, setAccName] = useState("");
   const [options, setOptions] = useState<Option[]>([]);
   const [optionsFailed, setOptionsFailed] = useState(false);
+  // Try again clears the notice and runs the search once more (2026-12-24 sweep: the line had nothing to press).
+  const [optionsTry, setOptionsTry] = useState(0);
   const [adding, setAdding] = useState(false);
   const [err, setErr] = useState<string | null>(null);
 
@@ -77,7 +81,7 @@ export function DealAccountContacts({
       live = false;
       clearTimeout(t);
     };
-  }, [editing, accName]);
+  }, [editing, accName, optionsTry]);
 
   const choose = async (body: Record<string, unknown>) => {
     if (await post({ action: "account", ...body })) {
@@ -136,7 +140,7 @@ export function DealAccountContacts({
                 ))}
               </ul>
             )}
-            {optionsFailed && <p role="alert" className="text-[11px] text-amber-700 dark:text-amber-300">Couldn&apos;t load your accounts to pick from. Typing a name still finds the existing one.</p>}
+            {optionsFailed && <LoadFailedLine onRetry={() => { setOptionsFailed(false); setOptionsTry((n) => n + 1); }} className="text-[11px] text-amber-700 dark:text-amber-300">Couldn&apos;t load your accounts to pick from. Typing a name still finds the existing one.</LoadFailedLine>}
             <p className="text-[11px] text-muted">A name your company already uses (any capitals or punctuation) joins that account.</p>
           </div>
         )}
@@ -243,6 +247,7 @@ export function AddContact({
   const [role, setRole] = useState("other");
   const [found, setFound] = useState<Array<{ id: string; name: string; title: string | null }>>([]);
   const [foundFailed, setFoundFailed] = useState(false);
+  const [foundTry, setFoundTry] = useState(0);
   const [saving, setSaving] = useState(false);
   /** A contact made here. Kept as a pick (Accounts review 2026-12-21): if adding it to the deal then failed, the form
    *  stayed open with the name typed, and pressing New contact again made a second one. */
@@ -272,7 +277,7 @@ export function AddContact({
       live = false;
       clearTimeout(t);
     };
-  }, [q, accountId, exclude]);
+  }, [q, accountId, exclude, foundTry]);
 
   // A pick that fails says why (review 2026-12-20): it was fired and forgotten, so a refused pick looked like nothing.
   const pick = async (contactId: string) => {
@@ -296,7 +301,7 @@ export function AddContact({
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ name: q.trim(), title: title.trim() || null, accountId }),
       });
-      const j = (await r.json().catch(() => ({}))) as { id?: string; error?: string };
+      const j = (namingSignedOut(r.status, await r.json().catch(() => ({})))) as { id?: string; error?: string };
       if (!r.ok || !j.id) throw new Error(j.error ?? "Couldn't add the contact.");
       // It exists now: never offer to make it again. Shown as a pick, so a failed add below is retried by picking it.
       setMade({ id: j.id, name: q.trim(), title: title.trim() || null });
@@ -322,7 +327,7 @@ export function AddContact({
         )}
         <button type="button" onClick={onCancel} className="px-2 text-xs text-muted hover:text-primary">Cancel</button>
       </div>
-      {foundFailed && <p role="alert" className="text-[11px] text-amber-700 dark:text-amber-300">Couldn&apos;t load existing contacts. You can still add a new one.</p>}
+      {foundFailed && <LoadFailedLine onRetry={() => { setFoundFailed(false); setFoundTry((n) => n + 1); }} className="text-[11px] text-amber-700 dark:text-amber-300">Couldn&apos;t load existing contacts. You can still add a new one.</LoadFailedLine>}
       {made && (
         <p role="status" className="text-[11px] text-secondary">
           {made.name} is saved as a contact. If adding it didn&apos;t go through, pick it below to try again.
@@ -377,7 +382,7 @@ function ContactReach({ dealId, contact, onSaved }: { dealId: string; contact: D
     setMsg(null);
     try {
       const r = await fetch(`/api/coach/remote/contacts/${contact.id}`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ kind, value: value.trim() || null }) });
-      const j = (await r.json().catch(() => ({}))) as { error?: string };
+      const j = (namingSignedOut(r.status, await r.json().catch(() => ({})))) as { error?: string };
       if (!r.ok) throw new Error(j.error ?? (kind === "email" ? "That doesn't look like an email address." : "That doesn't look like a phone number."));
       onSaved();
     } catch (e) {
@@ -391,7 +396,7 @@ function ContactReach({ dealId, contact, onSaved }: { dealId: string; contact: D
     setMsg(null);
     try {
       const r = await fetch("/api/coach/remote/engage/enrolments", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "enrol", flowId, prospectId: dealId, contactId: contact.id }) });
-      const j = (await r.json().catch(() => ({}))) as { error?: string };
+      const j = (namingSignedOut(r.status, await r.json().catch(() => ({})))) as { error?: string };
       if (!r.ok) throw new Error(j.error ?? "Couldn't add them to the flow.");
       setMsg("Added. Their steps are on Engage → Today.");
       setFlowId("");

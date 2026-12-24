@@ -172,7 +172,7 @@ export default function PayrollPage() {
     }
   }
 
-  if (loadFailed) return <FinanceLoadFailed feature="Payroll" />;
+  if (loadFailed) return <FinanceLoadFailed feature="Payroll" reason={loadError} />;
 
   const totalCost = runs.reduce(
     (s, r) => s + Number(r.gross || 0) + Number(r.employer_tax || 0) + Number(r.benefits || 0),

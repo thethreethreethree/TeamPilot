@@ -6,6 +6,8 @@ import { topicKey } from "@/lib/coach/remote/market";
 import { errorText } from "@/lib/http/errorText";
 import LoadFailedLine from "@/components/ui/LoadFailedLine";
 import { useLatestOnly, SUPERSEDED } from "@/lib/hooks/useLatestOnly";
+import { getJson, ServerSaid } from "@/lib/finance/getJson";
+import { loadErrorSuffix } from "@/lib/finance/loadErrorText";
 
 /**
  * Topic groups on Market (2026-11-23, 0319; founder picker "AI suggests, manager OKs"). Managers see the groups in use
@@ -24,6 +26,9 @@ export function TopicGroups({ module, onChanged }: { module: "remote_sales" | "s
   const [canManage, setCanManage] = useState(false);
   const [groups, setGroups] = useState<Group[] | null>(null);
   const [loadFailed, setLoadFailed] = useState(false);
+  // The route's own sentence when it refused the read (a signed-out read says to sign in again); null for a bare failure
+  // (supervisor round 5: the lines never said why).
+  const [loadReason, setLoadReason] = useState<string | null>(null);
   const [drafts, setDrafts] = useState<Draft[] | null>(null);
   const [asking, setAsking] = useState(false);
   const [note, setNote] = useState<string | null>(null);
@@ -35,15 +40,14 @@ export function TopicGroups({ module, onChanged }: { module: "remote_sales" | "s
   const load = useCallback(async () => {
     const isLatest = latest();
     try {
-      const r = await fetch("/api/coach/remote/market/topic-groups", { cache: "no-store" });
-      if (!r.ok) throw new Error(String(r.status));
-      const j = (await r.json()) as { canManage: boolean; groups: Group[] };
+      const j = await getJson<{ canManage: boolean; groups: Group[] }>("/api/coach/remote/market/topic-groups", { cache: "no-store" });
       if (!isLatest()) return SUPERSEDED;
       setCanManage(j.canManage);
       setGroups(j.groups);
       setLoadFailed(false);
-    } catch {
+    } catch (e) {
       if (!isLatest()) return SUPERSEDED;
+      setLoadReason(e instanceof ServerSaid ? e.message : null);
       setLoadFailed(true);
     }
   }, [latest]);
@@ -59,7 +63,7 @@ export function TopicGroups({ module, onChanged }: { module: "remote_sales" | "s
     return (
       <section aria-label="Topic groups" className="rounded-xl border border-default bg-surface p-3">
         <LoadFailedLine onRetry={() => load()} className="text-xs text-muted">
-          Couldn&apos;t load the topic groups.
+          Couldn&apos;t load the topic groups{loadErrorSuffix(loadReason, "the topic groups")}.
         </LoadFailedLine>
       </section>
     );
@@ -226,8 +230,8 @@ export function TopicGroups({ module, onChanged }: { module: "remote_sales" | "s
       {loadFailed && (
         <LoadFailedLine onRetry={() => load()} className="mt-2 text-xs text-muted">
           {groups === null
-            ? "Couldn't load the topic groups."
-            : "Couldn't refresh the topic groups. What is shown is from the last load and may be out of date."}
+            ? `Couldn't load the topic groups${loadErrorSuffix(loadReason, "the topic groups")}.`
+            : `${loadReason ? `${loadReason} ` : "Couldn't refresh the topic groups. "}What is shown is from the last load and may be out of date.`}
         </LoadFailedLine>
       )}
       {note && <p className="mt-2 text-xs text-secondary">{note}</p>}

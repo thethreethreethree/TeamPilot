@@ -280,3 +280,449 @@ The supervisor of the fifth review answered READY on the 49-file change, used in
 2. The middleware 401 for a sign-in it could not check now reads as "has ended", on the banners and through sendJson.
 3. Three inner lines have no Try again: Contractors filing blockers, the Opening balances difference check and the Statements prior period.
 4. Three shapes the hook test does not catch: a setter between two awaits (already point 4 of the seventh review), latest replaced by a function that is always true, and a setter before the guard in a catch. No current code has them.
+
+Batch C (2026-12-24): failure lines that named no working way back. The earlier sweep keyed on "Try again" wording and missed lines saying "Reload", "please refresh", "Try again shortly" or nothing at all (FLAWFIX R11: a claim is a meaning, not a string). Done in this batch, each with a render test whose mutations fail it:
+- Admin asset readout: the banner has Try again; the second line that repeated the failure under it is gone; "Try again shortly." is dropped from the messages. Team check: the digest line has Try again.
+- Training page: the page line said "please refresh" and now has Try again; a read that lands clears it. A skill guide that failed has Try again, which asks once more (the same request reopening it makes).
+- Deal board: saved views, AI fields, activity, trackers heard, the stages editor tracker line and the playbook line each have Try again. Activity, trackers heard and the stages tracker read keep only the newest answer, so a retry overtaken by a change of pipeline puts nothing back up. The playbook line no longer says Loading… for good under a failed read; a failed read is kept apart from a failed save.
+Left on record: the Brain page already has its own retry button; Founder pilot codes is a server page, where reloading is the read.
+- Training (scenarios): the Assign team line said "Refresh to assign"; it now says no one can be assigned yet, with Try again that fills the picker (the same sentence the Courses line got in batches 12 to 17, whose file this batch carries unchanged). The suggested-practice line (scored calls could not be read) has Try again too.
+- Call coach tools: a saved dissect that could not be read said "Refresh, or run it again"; it now has Try again, which reads the stored copy (no run, no cost), and a read that finds none clears the failure. Running a dissect drops a read still on its way, so an older stored one cannot replace the fresh run. Earlier questions on the call have Try again too.
+- C.A.R.E inbox: the team notice in the conversation header and the bulk bar said to reload; both now have Try again, which reads the team once more, and Assign appears when it lands.
+- Deal account and contacts: the account picker and the contact finder have Try again, which hides the notice and searches once more; a second failure shows it again. (The account picker test has no second-failure case, so removing its notice-clear goes unseen; the contact finder test covers that step.)
+- Seven panels that said Reload to try again now have Try again: Coaching and win rate, What you need to work on (Recordings), the private-call check, Competitions (its first-load line and its kept-results refresh line, and a replaced read returns SUPERSEDED), the rep Profile, What reps see, and a call's follow-through.
+- AI cost (the entered prices line said to reload the page), Coach Assessment and the C.A.R.E home learning snapshot (both said to try again shortly) have Try again. The home's read returns SUPERSEDED when a poll is already on its way, so its line goes back to Try again instead of claiming a second failure.
+- Left on record as they are: the Diagnose signals line names the Refresh button beside it; the microphone lines ask for a reload because a browser permission change needs one; recording playback lines, the app and widget error screens, and the finance home (it already has Retry) keep their wording.
+- Six more lines have Try again: keyword tracker hits on a call, skill scores (said to reopen the panel), learning resources on the scorecard, emails that worked (said to close and open the list), what was said on closed deals in Win and loss, and calls that were not processed. The last said to pick a period, and picking the one already chosen read nothing; Try again reads the same period. Tracker hits and Win and loss clear the failure while the retry reads, which a test holds open to see.
+- Four more lines that sent the person away to retry now carry Try again, in place. DealMove ("Couldn't read the team, so there's no one to pick.", was "Try again later") and ShareWithColleague ("Couldn't load your teammates.", was "Close and open this again") re-read through a counter in the effect; PromptLibrary clears the failure so the library reads again without closing; AddAgentDialog runs the password read alone, so the typed email and name stay (closing the dialog used to clear them), and a body it cannot parse now counts as a failed read instead of leaving "Loading…" forever. Tests retryLines3.retry.render.test.tsx (4) and AddAgentDialog.retry.render.test.tsx (3): 7 of 7 pass, and 10 mutations are each caught, among them dropping the counter from either effect, a retry that closes the panel, a retry that clears the email, and the unparsed-body guard (caught by the first-load test; on a retry the line reads the same either way, because LoadFailedLine also catches a thrown read).
+- The deal and account brief, its step decisions, account Whitespace, and the two Engage asides (Ask about this deal, Call brief) have Try again. A failed brief read used to replace the whole panel with a sentence and no way back. The step decisions line re-reads the brief, which carries them, and the brief read now returns SUPERSEDED when a fresh brief or a newer read replaced it, so a replaced retry goes back to Try again instead of claiming a second failure. The Engage asides keep their link to the deal. Test retryLines4.retry.render.test.tsx: 7 of 7 pass, and 8 mutations are each caught (both retries emptied, both answer-path SUPERSEDED returns, each counter left out of its effect, the deal link dropped). The catch-path SUPERSEDED return is not mutation-held.
+
+- Banking and Budgets: a refresh the route refused in its own words says those words, then that what is shown may be out of date; a first read it refused says them after "Couldn't load this account's transactions" or "this budget's lines". A bare failure (dropped connection, an HTML error page) keeps the generic wording, and does not repeat an earlier refusal's sentence. Tests refusedReason.render.test.tsx for each page (2 and 2); 7 mutations are each caught, among them treating any error as the route's sentence, keeping an old sentence on a later bare failure, and dropping the sentence from either line.
+- Team passwords reads through getJson, so a refused read says the route's sentence ("Couldn't load the team passwords: <sentence>.", or the sentence before "What is shown is from the last load…" over a kept list) and a signed-out read says to sign in again. A bare failure keeps the generic words. Test TeamPasswords.reason.render.test.tsx (3); 4 mutations are each caught.
+- Kept as it is: "Couldn't load the team passwords. It still did not load." after a second failure. The second sentence is how LoadFailedLine says the retry ran and failed again, the same on every line that has it.
+- Topic groups reads through getJson, with { cache: "no-store" } as before (getJson now passes a request option on when one is given), so a refused read says the route's sentence and a signed-out one says to sign in again. Test TopicGroups.reason.render.test.tsx (2) plus a getJson option test; 5 mutations are each caught, among them dropping no-store. The manager-side "Couldn't load the topic groups" wording (groups not yet read) is unreachable, because canManage turns true only with a read that also sets the groups; a mutation there survives for that reason and the wording is kept to match the rep-side line.
+- Macro call notes read through getJson with { cache: "no-store" } as before, so a refused read says the route's sentence ("Couldn't load this call's notes: Call not found.", or the sentence before "What is shown is from the last load…" over kept notes) and a signed-out one says to sign in again. The existing kept-notes test now expects its fake failure's own sentence ("boom"). New test in MacroCallView.render.test.tsx; 5 mutations are each caught, including dropping no-store.
+- The hook test now ignores comments and checks every stretch between awaits: state set between two awaits without the newest-load check fails it, and so does a check moved below the setters behind a comment containing "await" (both gaps the seventh cross-examination found on the Tax load; each now fails 1 of 12). Two awaits each followed by the check still pass.
+
+[OBSERVED] Statements cash flow, 2026-12-24 (seventh-review point 2). The cash-flow read now goes through getJson, so a signed-out read says the sign-in has ended and a refused read shows the route sentence; a failure with no sentence of its own says only that it could not load, with no status line. A Try again that a newer read replaced answers SUPERSEDED and goes back to idle. New render test cashFlowSignedOut, 5 tests: the signed-out and refused wording, the replaced Try again, a plain failure with no status line, an older failure arriving after newer figures (the figures stay), and older figures arriving after a newer failure (the failure stays). Five mutations, all caught: dropping the reason, showing any error message as the reason, removing the SUPERSEDED check in the failure branch and in the answer branch, and removing the reason from the line. The success-path clear of the reason was dead (the reason is read only while the failure line shows, and every failure sets it) and is removed.
+
+[OBSERVED] First-load reason, 2026-12-24 (seventh-review points b and c). A first load the route refused in its own words used to show only Couldn't load on the full panel, so a signed-out clerk was offered a Try again that could not work. useLoadFailure now hands a ServerSaid sentence to the page reason state on the first load as well, and FinanceLoadFailed takes a reason prop: it shows the route sentence in place of the generic line, and when the reason is the signed-out sentence it offers a Sign in link (signInPathFor, /login for finance) instead of Try again. A failure with no sentence of its own keeps the generic line. All 25 finance pages that draw the panel pass the state the hook writes to (10 staleNote, 15 loadError). Accounts Payable and Periods draw the stale notice above the panel or line, so it is hidden before the first load and the reason is said once; the Periods line now reads Couldn't load periods: reason. New render test firstLoadReason covers AP, Expenses and Recurring bills, 12 tests (9 when built; the MFA case came with eighth-review point 1): signed out (sentence once, Sign in to /login, no Try again), refused (sentence once, Try again, no Sign in) and a plain failure (generic). FinanceLoadFailed.frame gains a reason test. A new guard in useLoadFailure.test requires every one of the 25 panels to be given the state its hook writes; removing it from Segments fails it. Two old tests encoded the old first-load wording and were updated: the hook test (a first-load refusal now sets the reason; a plain failure still does not) and periodsRetry (the line now carries the route sentence). Twelve mutations, all caught: dropping the first-load reason, setting it from any error, never or always treating the reason as signed out, ignoring the reason in the panel, showing the stale notice on AP or Periods before the first load, and not passing the reason on AP, Expenses, Recurring bills and the Periods line, plus the guard check on Segments.
+
+[OBSERVED] Eighth-review points, 2026-12-24.
+1. Signed out, or owing the authenticator code, a failure line offered Try again, which cannot work. src/lib/http/signedOut.ts gains signInAgainLink: given the line sentence and the page, it returns Sign in (to the sign-in the middleware itself would choose, decideAuthRedirect, with next set to this page) or Enter the code (to the code screen, mfaHold, with next set to this page), or nothing. LoadFailedLine reads its own text, including text inside markup such as the Anomalies strong, and shows that link instead of Try again; FinanceLoadFailed does the same with its reason. Only lines whose own text carries the route sentence get it: the finance pages, the Statements cash flow, Team passwords, Topic groups and Macro notes. Lines with fixed text (about 60, such as the deal board and Competitions) keep Try again; the ninth review covers them through SessionWatch. signedOutBanner now requires the Sign in link and no Try again on all 15 pages signed out, and the Enter the code link at the MFA step, using the real MFA sentence. MacroCallView and the cash-flow test now reach the signed-out state last, since Try again is gone there.
+2. The middleware 401 for a sign-in it could not check now carries unverified: true, and isSignedOut leaves it out, so that sentence ("couldn't be verified") keeps its own words and its Try again, which can work when the check failed only for a moment. middlewareMfaClaimsError checks the body.
+3. The Contractors filing-blocker line and the Opening balances difference line are LoadFailedLine with the banner Try again. The Statements prior period is read on its own (loadPrior, newest read only), its line has Try again that reads only the prior window, and a period switch drops the last comparison and any read still on the way, which matters for All time, where no prior read follows. New render test innerRetry, 7 tests.
+4. The hook test now requires latest to come from useLatestOnly on every guarded page, and allows only comments before the guard in a banner page catch. Replacing latest with an always-true function on Inventory or AP, or putting a setter first in the Payroll catch, now fails it; a setter between two awaits on Segments fails it too.
+AccountWhitespace lost a wrapper div around its failure line, which the announced-errors guard read as a silent line. New unit test signedOut.test (5 tests) and one LoadFailedLine test. Sixteen mutations, all caught: the link in LoadFailedLine and in the panel, reading text inside markup, the code-screen branch, the return path, the unverified exemption and the middleware mark, the two inner-line retries, the two newest-read checks on the prior period, the period-switch reset and its read counter, and the three hook-test shapes.
+Counts in the paragraphs above were taken when each piece was built. With everything merged the hook test has 14 tests, so each of its mutations fails 1 of 14, not 1 of 12 or 1 of 13; the other files keep the counts given.
+
+[OBSERVED] Ninth review, 2026-12-24 (batches C, D, E and F together). The supervisor said NOT READY on one item and the cross-examiner said READY with seven survivors out of 60 mutations; both asked for the same record corrections, made above (point 1 of the eighth-review points no longer says every line gets the link; the panel split is 10 staleNote and 15 loadError; firstLoadReason has 12 tests). What changed:
+
+1. The NOT READY item. On Periods, a first read refused with "You do not have access to this." followed by a retry whose connection dropped read "Couldn't load periods: You do not have access to this. It still did not load." The first-load branch of useLoadFailure now sets the route sentence or "" on every first-load failure ("" is no reason to loadErrorSuffix and FinanceLoadFailed, so the setter type is unchanged). periodsRetry gains the refused-then-dropped case; two hook assertions that encoded the old behavior now expect "".
+2. Signed out on the about 60 lines with fixed text. They read with plain fetch, so their text never carries the signed-out sentence and they keep Try again; about 15 said Reload before, which a signed-out person could use. SessionWatch (src/components/system/SessionWatch.tsx), mounted on every dashboard page and the C.A.R.E phone screen, now watches the tab's own /api/ answers: a signed-out 401 (isSignedOut: not the MFA step, not unverified) asks the auth server once (getUser) whether the session is alive, and only a definite no (401, 403 or a missing session) sends the tab to sign-in, as a sign-out seen in the browser already did. A dropped connection or a live session leaves the tab where it is; many answers at once ask once; another site's 401 and a non-API path ask nothing; unmounting puts the page's fetch back. Six tests; seven mutations, six caught. The survivor drops the `if (data?.user) return` line: a live session comes back with no error, so the status test that follows already keeps the tab, and the line is kept as the plain statement of intent.
+3. The middleware's "couldn't be verified" sentence told the person to sign in again beside a Try again. It is now the constant SIGN_IN_UNVERIFIED in src/lib/http/signedOut.ts, used by the middleware, and signInAgainLink gives it the Sign in link: for a sign-in that is in fact fine, /login?next= sends the person straight back. isSignedOut still keeps it apart, so its own sentence shows.
+4. Banking and Budgets, signed out, read "Sign in again. Try again before importing." The tails now read "Import a statement once they have loaded." and "Add targets once they have loaded."
+5. Survivors now held: the Contractors blocker line Try again reading the year on screen (a test types 2024 and requires every retry read to ask for 2024); LoadFailedLine passing the page query to the Sign in link; the DealBoard activity and trackers-heard newest-only checks, answer and catch (a test lets the newer pipeline land or fail first, then releases the earlier read; the newer read must finish first because its json takes extra turns, which is why the first version of this test held nothing); both Competitions checks (two refreshes on a return to the tab while a competition is live); and the C.A.R.E home returning SUPERSEDED to a Try again pressed while a poll is on its way (the poll is started by hand from a captured interval).
+6. Found by the cross-examiner, existing before this change: when the read for a newly chosen pipeline failed, the board kept the previous pipeline's activity and trackers, so its deals showed empty weeks under a line saying it was shown without them. A failed read now clears them, so the columns go.
+
+Mutations for this round, all caught unless named: the reason kept or always cleared, no link or a signed-out reading for the unverified sentence, the middleware sentence drifting, the blocker retry without its year, the query dropped from the link, the four DealBoard checks, the two Competitions checks, the bare return on the C.A.R.E home, and the two DealBoard clears.
+
+[OBSERVED] Closed on the record, not changed. The stages editor tracker read (DealBoard.tsx, StagesEditor) runs once per editor and its retry button is disabled while a read is on its way, so two of its reads cannot overlap; its newest-only checks are defensive and no test can reach them. Banking: a 500 carrying "Could not load this right now." still reads "Couldn't load this account's transactions: Could not load this right now." because loadErrorSuffix keeps "this right now" on purpose. Statements `await loadPrior` against `void loadPrior` behaves the same, since loadPrior never rejects. The hook guard reads raw source, so commenting out `useLatestOnly()` beside an always-true latest would pass it; eslint then fails on the unused import.
+
+[OBSERVED] Tenth review (supervisor and cross-examiner on round nine, both READY), and what changed after it:
+
+1. Supervisor: a session ended on another device now sends a tab to sign-in within one inbox poll, and the C.A.R.E reply being typed lived only in React state, so it was lost. The reply is now kept in this tab (src/lib/care/keptReplyDraft.ts, sessionStorage, one conversation at a time) and put back only when that conversation opens again, with its note mode; anything but a plain false reads as a note, so a damaged entry never goes to the customer. The commit that switches conversations still holds the previous text against the new id, so that commit is skipped. Signing out clears sessionStorage (clearPersonalBrowserData), and so does a different person signing in (BrowserOwner). A side effect, on purpose: switching away and back now brings an unsent reply back in its own conversation, where before it was dropped. Four render tests and four unit tests.
+2. Supervisor: SessionWatch sent people to a bare /login, which undid the Sign in link that returns to the page. The ended-elsewhere path now uses decideAuthRedirect, so the person comes back to the page and its query (the Sales Coach area keeps its own sign-in). A sign-out seen in this browser outside a check still goes to the bare sign-in, as before. The check itself can sign the tab out (supabase-js removes a dead session before it answers), which fired a second, bare move; a sign-out during a check is now left to the check, which leaves once, back to the page, even when the check cannot decide.
+3. Cross-examiner: the tests used an auth error supabase-js never gives for a revoked session. A test now uses its real shape (AuthSessionMissingError, status 400). Another sends two signed-out answers, the first with the session alive, and requires the second to be checked again.
+4. Cross-examiner, existing before this change: with a Tracker heard filter chosen and the trackers read failed, the board showed no deals, while its line said it was shown without them. The AI-field filter had the same shape, and its control was hidden when no fields were read, so a saved view could empty the board with nothing on screen to clear. A filter on what failed to load is now held but not applied, its option says "(not applied: the trackers did not load)" or the AI fields equivalent, and the AI-field control shows whenever a filter is set. Two render tests.
+5. Count corrections: signedOut.test has 6 tests and innerRetry has 8 after round nine, not 5 and 7. SessionWatch had five reachable survivors, not one; four are now held (the missing-session name, the latch reset, and the two second-move checks through the mid-check test), and the fifth (`if (data?.user) return`) stays equivalent with the real client, as both reviewers found.
+6. Closed on the record, not changed: about 60 failure lines with fixed text still offer Try again when the session owes the authenticator code. It needs a tab opened before a factor existed and an API that later demands the code; SessionWatch leaves the MFA step alone on purpose, since the layout sends that person to the code screen on the next page load.
+
+Mutations for this round: 16 run, 15 caught. The survivor reset the mid-check flag at the start of a check, which the finally already does, so the line was removed. Caught: the page dropped from the redirect, the mid-check sign-out not deferred, no move after it, the latch never reset, the missing-session name, the draft put back in any conversation, the note mode not put back, the switch commit saved, the draft never forgotten, the note default, forgetting another conversation's draft, the failed filters applied, the AI control hidden, the tracker label, and the AI filter left applied. tsc 0, eslint clean, 248 neighbouring test files (1,264 tests) pass before the full check.
+
+[OBSERVED] Eleventh review (cross-examiner on round ten: NOT READY), and what changed after it:
+
+1. Blocking, introduced in round ten: a reply that was sent came back. send() cleared the composer only when the POST answered, and nothing told the kept copy a send was on its way. An agent who sent in A and opened B before the answer, or left the page, found A's sent reply back in A's composer, ready to be sent to the customer a second time. send() now forgets the kept copy for the conversation it sent to as the send starts, and keeps it again only if the send did not land (refused, or the connection dropped), unless another conversation's reply has been kept since. Tests: send, open B, answer, back to A (empty); send, leave the page, answer, return (empty); a refused send keeps the reply; a refused send after typing in B keeps B's.
+2. Found while probing that path, existing before this change: the late answer acted on whatever was on screen. It cleared B's composer and reloaded with the old A, which moved the newest-read marker to A, so A's messages showed under B's header. The success path, and the reload on a "taken" refusal, now act only when the conversation sent to is still open; Send & Resolve opens Resolve only for it. Tests: the B composer keeps its typing and shows B's messages, not A's; Resolve is never offered on the next conversation.
+3. A kept reply could reach the next person on a shared browser. BrowserOwner keeps its tag in localStorage, shared by every tab, while kept drafts live in one tab's sessionStorage. If B signed in in one tab and then used a tab A left open, the browser tag already named B, so nothing was cleared and A's reply, with its note mode, came back to B. BrowserOwner now keeps a tag in each tab too, and a tab last used by someone else clears its sessionStorage; this covers the chat and role-play drafts kept there as well. Two tests.
+4. Low: an AI-fields read that failed after an edit kept the earlier fields, so the filter read as applied while the board ignored it and the old column stayed under a line saying it was shown without them. A failed read now clears fields and cells. A sign-out event after the check has already left made a second, bare move; it now makes none. Tests for both, and for a 400 that is not the missing-session answer (stays), a note chosen after typing (comes back as a note), spaces typed elsewhere (do not replace the kept reply), and a filter on data that did load still applying when the other read failed.
+5. Corrections to the tenth record: "put back only when that conversation opens again" and "only ever returns to the person who wrote it" were false as shipped in round ten (points 1 and 3); both now hold under the tests named.
+
+Mutations for this round: 16 run, 16 caught, after three first survived and their tests were tightened (a refused send overwriting another kept reply; each held filter dropped when only the other read failed): not forgotten at the start of a send, the late answer acting on the screen, not kept again after a refusal, overwriting another kept reply, landed never set, the note mode left out of the keep, blank text kept, the tab owner not cleared, the tab tag never set, the second move, the left flag never set, a 400 accepted, AI fields kept on failure, each filter always held, and Resolve opened for the next conversation. tsc 0, eslint clean, 263 neighbouring test files (1,391 tests) pass before the full check.
+
+[OBSERVED] Twelfth review (supervisor on round ten: NOT READY, run in a browser against a fake auth and data server), and what changed after it:
+
+1. Introduced by this batch: on the phone C.A.R.E screen a typed reply was lost when the session had ended. The tab now left for sign-in within one read, and the phone reply sheet keeps nothing. The Team Chat composer had the same shape. A tab whose page holds a text box with words in it, one that can still be edited, now stays when its session is found ended. It shows a notice at the top, "Your sign-in has ended. Copy anything you typed that is not sent yet, then sign in again", with a link back to this page. With nothing typed it leaves as before. A held tab still follows a sign-out from another tab, to a bare sign-in: that is someone choosing to leave this browser. Tests: text keeps the tab, with the notice and link; empty, blank, read-only and disabled boxes do not; a held tab follows a later sign-out.
+2. Introduced by this batch: a Co-Pilot draft that came back was sent as the agent's own writing. Only the text was kept, so after a switch away and back, or a sign-in, Send carried no aiDraft or aiReasoning. The learning record and the Coach's grading then lost the Co-Pilot's part. The kept reply now keeps the Co-Pilot's draft and reasoning, and they come back with the text. Tests: after a switch and back; after a sign-in, edited first (the edit is sent with the Co-Pilot's original); a refused send keeps it a Co-Pilot draft; a reply written alone comes back with none; a damaged Co-Pilot part reads as none.
+3. Already fixed in round eleven: a kept reply reaching another person through a second tab (both paths named, by the per-tab owner tag) and the AI-field filter label after a failed reload.
+4. Not changed, on the record. Only one conversation's reply is kept at a time, as the tenth record says. The sign-in page gives no reason for the move; the held notice gives one when something was typed. The header comment in SessionWatch that said "No ?next=" now says which path carries it.
+
+Mutations for this round: 11 run, 11 caught. The cases: the held tab ignoring a later sign-out; the held flag never set; the hold disabled; each Co-Pilot field not restored; the Co-Pilot part not kept on typing; not kept again after a refusal; reasoning of the wrong type accepted; an empty original accepted; the Co-Pilot part left out of storage; the Co-Pilot part never read. tsc 0, eslint clean.
+
+[OBSERVED] Thirteenth review (supervisor on rounds eleven and twelve: NOT READY; cross-examiner on rounds eleven and twelve: NOT READY), and what changed after it:
+
+1. Blocking, both reviewers: a sent reply could still come back, as a note or as a customer reply. The kept copy was forgotten as the send started, but the mode buttons, the R and N keys and the Co-Pilot button stay live during a send, and each change kept the reply again. The tests: X1 note toggled; X5 R pressed on a note; X8 Co-Pilot asked again. Each was followed by a switch, the answer and a return. Nothing is kept for the conversation a send is in flight for, and once it lands nothing of it is kept, wherever the agent is. The second guard is equivalent to the first under the current code and is kept as a backstop. Tests X1, X5 and X8 were taken from the cross-examiner. New: X9, a mode change then the tab leaves before any answer; X10, typing after a refused send is kept again.
+2. Blocking, supervisor: a half-filled form of plain inputs (an expense, a bill, a new agent) was thrown away when the session ended. The hold looked only for filled text areas, and it counted boxes the app had filled. It now watches typing: any input or change event on this page holds the tab with the notice. A page with nothing typed leaves as before, and typing on an earlier page does not hold this one. Tests: plain inputs and a changed select hold; app-filled boxes do not; typing on another page does not.
+3. Should-fix, both reviewers: other tabs lost their typing. When one tab finds the session ended, supabase-js removes it and every tab hears "signed out"; every other tab went at once to a bare sign-in. A sign-out the person chose is now marked by prepareSignOut: a time in this browser, fresh for a minute, naming nobody. Only a chosen sign-out sends every tab, held or not, to a bare sign-in at once. Any other sign-out is an ended session: back to this page after sign-in, and a page with typing on it is held. The same person signing in again lifts the notice, and a later ended session is noticed again. Tests for each case, including a mark over a minute old, a damaged mark and a future mark.
+4. High, existing before this batch, cross-examiner: A's messages under B's header. loadDetail took over the pane for whichever conversation a late caller named: take over, the other actions, an upload, a refused send. loadDetail now reads only the conversation on screen, one guard for every caller. The per-caller guard on the refused send was removed. Test X2 (take over, open B, the answer) and X7 (a taken refusal after a switch).
+5. Low, cross-examiner: sign-out's clear also wiped the tab's owner tag, so anything this tab kept afterwards had no owner. An untagged tab reads as fresh, so that copy could reach the next person. The tag now survives the clear. A send that could not reach the server was an unhandled rejection that said nothing; it now says so, and the reply is kept (X4). A refused send after the agent moved on names the conversation it was for.
+6. Not changed, on the record. Only one conversation's reply is kept at a time. An ended session leaves the previous person's screen up, under the notice, until someone acts, as it did before the round-nine check. A chosen sign-out still clears that at once.
+
+Mutations for this round: 22 written. Three first survived: X9 and X10 were added for two of them, and the third showed the per-caller refusal guard was redundant, so it was removed. That leaves 21 that apply, and 20 are caught. The cases: the typing check disabled; each event listener dropped; typing recorded for no page; a held tab ignoring a chosen sign-out; an ended session sent to a bare sign-in; the notice never lifted; left never reset; the same person not recognized; the in-flight skip dropped, never set or never cleared; the landed forget dropped; the loadDetail guard dropped; the catch rethrowing; the note mode lost on a refusal; the mark not set; each freshness bound; the tab tag not kept or kept empty. The one survivor is the landed forget, equivalent to the in-flight skip as point 1 says. tsc 0, eslint clean.
+
+[OBSERVED] Fourteenth review (cross-examiner on round thirteen: NOT READY; supervisor on round thirteen: still running when this was written), and what changed after it:
+
+1. Medium, cross-examiner F1: a reply that was sent could be reported as not sent. After the server took the reply, a thread re-read whose answer was cut off mid-body threw into the send's catch, which said "Couldn't send ... The reply is kept." The agent would send the same reply to the customer twice. The refresh after a send now has its own catch and says "Sent. Couldn't refresh the conversation, so your reply may not show yet." Test: a cut-off re-read after a send that landed gives no "Couldn't send", the sent toast, an empty composer and nothing kept.
+2. Low-medium, cross-examiner F2: "The reply is kept" was said when it was not. The agent sends in A, opens B, asks the Co-Pilot (which keeps B's reply), then the connection drops: A's reply could not be kept, since one reply is kept at a time, but the toast promised it. The toast is now written after the keep and says which happened. When the reply could not be kept it says so, names the conversation, and says to open it and write it again.
+3. Low, cross-examiner finding 6: a refused send after the agent asked the Co-Pilot again during it kept the older reply, not what was on screen. A send that ends with the agent still on its conversation now keeps what the composer holds. If the agent left and came back during the send, the composer is empty, so the reply is put back into it. Tests: the Co-Pilot draft is kept, with its Co-Pilot part; after going to B and back to A, the reply comes back into the composer.
+4. Low-medium, cross-examiner G3: a chosen sign-out was recognized only through the event, and only for a minute. A tab that found out through its own check, or heard late, treated it as an ended session and kept the previous person's screen up with a link back to their page. leave() now checks the mark on every path. The mark lasts until the next sign-in clears it, which happens when any dashboard page opens signed in or the same person signs in. Twelve hours is only the ceiling. Tests: a chosen sign-out found by the tab's own check goes to a bare sign-in; a page opened by the next person clears the mark, and their ended session keeps their typing; a same-person sign-in clears it.
+5. Low, cross-examiner G4: the notice was lifted by the SIGNED_IN that supabase-js emits when a tab comes back into view still holding a token the server refused. Nobody had signed in. The notice now lifts only after the auth server confirms the session. Test: an unconfirmed SIGNED_IN leaves the notice up; the existing lift test now confirms first.
+6. Low, cross-examiner G1/G2: "typed" meant any input or change event on the page, and it was never reset. Ticking a checkbox held the tab, and so did a reply already sent and cleared. Now it counts only text typed into a text box, a text area or an editable region, or a choice made in a list. It counts only while that box is still on the page and still holds something. Tests: a ticked checkbox leaves; a typed-then-cleared reply leaves; a typed box that has left the page leaves; an editable region with text holds; unmounting stops watching typing.
+7. Correction to round thirteen point 6, on the record. Before the round-nine check, an ended session's screen stayed up only until the token ran out, then went to a bare sign-in. A held tab now stays, under the notice, until the person signs in again or acts. That is longer than before. The hold is narrower than in round thirteen: only text still in a box holds it.
+8. The toast wording, and a taken refusal re-reading the thread, are now held by tests adapted from the cross-examiner's F3 and F4 (sendSaysWhatHappened.render.test.tsx, 8 tests).
+
+Mutations for this round: 23 run, 23 caught. One first survived (a box that left the page) because its test had remounted SessionWatch; the test now keeps it mounted. The cases: the refresh failure escaping; no sent toast; always saying kept; the moved-on reply not kept; the on-screen keep not forced, or not a dependency; the reply not put back; always overwriting the composer; the kept wording dropped; the catch never naming the conversation; a drop saying nothing; leave() ignoring the mark; the mount and the same-person sign-in not clearing it; the lift unconfirmed; a checkbox counted; a cleared box counted; a removed box counted; an editable region ignored; the boxes not reset per page; clear doing nothing; the ceiling back to a minute. tsc 0, eslint clean.
+
+[OBSERVED] Fifteenth review (supervisor on round thirteen, in a browser: NOT READY; cross-examiner on round fourteen: running when this was written), and what changed after it:
+
+1. Blocker, supervisor: a sent reply came back after the page reloaded during the send. The agent sends in A, opens B and reloads. The browser cancels the request, the send ends with no answer, and the code treated that as "not sent" and kept the reply. After the reload, opening A put the reply back with Send enabled, though the customer already had it (seen twice in a browser). Root cause: a send with no answer was treated like a refusal. The rule is now: only a refusal from the server keeps a reply or puts it back. No answer at all means it may have been sent. Nothing is kept, the toast says "may have been sent ... check before sending it again", and on the same conversation the thread is read again and the text stays on screen. This also covers a connection that drops after the request went out, and a VersionWatcher reload mid-send. This replaces round fourteen points 2 and 3 for the no-answer case: those kept the reply and said "The reply is kept". Tests: no answer while moved on keeps nothing, and a fresh screen on A afterwards has an empty composer; no answer on the same conversation keeps the text on screen, keeps nothing, says it may have been sent and reads the thread again.
+2. Should-fix, supervisor: in the app, opening a conversation remounts the screen (router.replace), so a send could end in a screen that is gone, and its "put it back" did nothing. A send that ends in a screen no longer on show now acts as moved on. It keeps the reply for its conversation if nothing has been kept since. It then announces this with a window event, and the screen on show takes the reply into an empty composer. A reply typed afresh in the new screen is neither overwritten nor un-kept: the kept copy is replaced only if it is empty, and a landed send forgets the kept copy only if it is the sent text. Tests that really unmount and remount: the refusal puts the reply into the new screen; typing in the new screen stays on screen and stays kept; a landed send leaves the new screen's kept reply alone.
+3. Should-fix, supervisor: the notice's sign-in link opened in the same tab and threw away what was typed. It now opens a new tab and says "Sign in again in a new tab, then come back here. What you typed stays on this page." The supervisor saw in a browser that a sign-in in a second tab lifts the notice once confirmed, with the typed form intact.
+4. Note 6, supervisor: a page opening, or a SIGNED_IN from a tab coming back into view, while a chosen sign-out was on its way could clear the mark for tabs that had not heard yet. The mark is now cleared only by a sign-in that happened after it. The dashboard layout and the phone page pass the session's last sign-in time, and a SIGNED_IN carries it. Tests: a page whose session began before the mark keeps it, and so does one with no time; a SIGNED_IN with an earlier sign-in keeps it and a later one clears it; equal, unreadable or missing times keep it.
+5. Note 7, supervisor: a list choice held the tab forever, even after a save reset the form. A list now counts only while its choice differs from the one it started with. Test: changed and reset lets the tab go; changed and left holds.
+6. Note 5, supervisor: a send refused because the sign-in ended showed the route's words ("Not authenticated."), on the desktop toast and on the phone reply sheet. Both now use the one signed-out sentence. On the phone, no answer says the reply may have been sent. New test file: care/mobile/__tests__/replySheet.render.test.tsx (3 tests).
+7. Not changed, on the record. Only one reply is kept at a time (note 4), as before. With no answer while moved on, a reply that was in fact not sent is now lost, and the toast says to open the conversation and check. That is the price of never sending one twice. A client message id, so that the route ignores a repeat, would let a reply be kept safely; it is a schema and route change and is not in this batch. Note 8 (the composer squeezed at 390px on the C.A.R.E dashboard) existed before this batch and is not changed here.
+
+Mutations for this round: 18 run, 17 caught. The cases: no answer not marked; no answer kept again; the thread not read again; a gone screen treated as on show; no hand-off event, or no listener; a landed send forgetting a fresh reply; an old screen overwriting a fresh kept reply; the route words on sign-out; the link in the same tab; the mount and the SIGNED_IN not clearing; a reset list holding; clearing at an equal time, or always; the phone wording for sign-out and for no answer. The one survivor is the hand-off's guard against a composer that already has text. It is equivalent under the current rules: a remounted screen's typing is always kept, so the old screen sends no hand-off then. It is kept as a backstop. tsc 0, eslint clean.
+
+[OBSERVED] Sixteenth review (cross-examiner on round fourteen: NOT READY, tested on the round-fourteen copy), and what changed after it:
+
+1. F1 (a reply lost when the screen unmounts mid-send, with a false "kept") and F2 (no answer read as "could not be reached", then put back to be sent twice) were already answered by round fifteen points 1 and 2, before this report arrived.
+2. F3, low-medium: after a "taken" refusal, a thread re-read cut off mid-body fell into the send's catch. Under round fifteen's rule that made the reply "may have been sent", so a refused reply was not kept. The server answered, so the re-read now has its own catch. Test X8: one toast with the reason, the reply stays in the composer and is kept.
+3. F5, low: a send that landed cleared the composer even when it held a Co-Pilot draft asked for during the send. The composer is now cleared only while it still holds the sent reply. Test X4.
+4. F4, low: a refused reply put back after coming back to its conversation replaced another conversation's kept reply without a word. One reply is still kept at a time, and it now says "The reply kept for another conversation is no longer kept, because this one is back in the composer." Test X3, done with a refusal (no answer puts nothing back since round fifteen).
+5. F7, low: typing counted only on the page it was typed on, so text in a box that stays across page changes (Ask Jeff, the command palette, in the layout) stopped holding the tab after a page change. Typing is now tied to the box, not the page. A box that left with its page is no longer on it, and is not counted. Tests: text in a layout box still holds after a page change; a box that left with its page does not. These replace "typing on an earlier page does not hold this one".
+6. Test gaps behind the cross-examiner's survivors, now held: a refusal on the same conversation says one thing only (M6); a note put back after a switch comes back as a note (X9, M10); a Co-Pilot reply put back keeps its Co-Pilot part (M11). F6 (the mark cleared inside the sign-out window) was answered by round fifteen point 4.
+
+Mutations for this round: 7 run, 5 caught. The cases: a landed send clearing a new draft; the taken re-read escaping; the put-back saying nothing, or dropping the note mode, or the Co-Pilot part; the hand-off of boxes not pruned; the put-back notice firing for its own conversation. The two survivors are equivalent. The notice's "another conversation" term: with an empty composer, this conversation's kept copy is always empty. Pruning boxes that left the page: they are skipped when checked, so it only frees memory. tsc 0, eslint clean.
+
+[OBSERVED] Seventeenth review (supervisor on rounds fifteen and sixteen: READY with four should-fix items; cross-examiner on round sixteen: seven findings, two medium), and what changed after them:
+
+1. Both reviewers, medium: a gateway error (502 or 504) after the reply was posted said "Couldn't send.", put the reply back and kept it, so it could reach the customer twice. Every refusal the message route makes carries a sentence and comes before the reply is posted. A failure without a sentence (a plain body, or Vercel's timeout body, whose error is an object) is now treated as no answer: "may have been sent", nothing kept or put back, the thread read again. The phone sheet does the same. Tests: R17 gateway timeout with a plain body, R17 with the timeout body, and the phone sheet 504.
+2. Both reviewers, medium: the chosen sign-out mark compared this browser's clock with the server's sign-in time. A fast clock kept the mark past the next sign-in, so a session that later ended threw away what was typed; a slow one cleared it early. The mark now also stores the ended session's own server sign-in time, read from the stored session with no request, and a sign-in clears it only if its server time is later. The browser's clock is kept only for the twelve-hour ceiling, and for a mark made without a server time. Tests: a later server sign-in clears it with the clock ten minutes fast; a page of the same session does not clear it with the clock slow; an unreadable time is not stored; the sign-out stores the session time, and still marks when the session cannot be read.
+3. Supervisor: the "Sign in" link on failure lines (LoadFailedLine, 58 screens, and the finance panel) opened in the same tab and threw away what was typed, next to the notice that says it is kept. Both now open a new tab, with a title that says so; the names stay "Sign in" and "Enter the code". Tests on both.
+4. Supervisor: the app's lists are controlled, and React never sets defaultSelected for those, so a list changed and put back held the tab for good. A list's start is now what it held when it was first focused. Test with a controlled list, focused again before being put back.
+5. Cross-examiner: a Co-Pilot draft that arrived during a send that landed was shown but not kept. The keep runs again once the send has ended. Test R17.
+6. Cross-examiner: a Co-Pilot draft answered in the same batch as a landing send could be cleared, because the composer copy updated a render late. The Co-Pilot answer now updates it at once. The test cannot reproduce the batching in jsdom, so its mutation survives; the line is kept as a guard.
+7. Cross-examiner: a reply refused after a switch said only "Couldn't send", without saying it was kept. It now says "Your reply is kept in that conversation's reply box." when it is. When it is not, and the agent is already back on that conversation with a new reply, it says "Your earlier reply … was not sent and is not kept" instead of "Open it to write it again" (supervisor). Tests updated and added.
+8. Cross-examiner: an earlier reply refused while a newer one was out stayed hidden in the kept slot after the newer one landed, and came back on a later visit. It now comes back into the composer at once, with "An earlier reply in this conversation was not sent, so it is back in the composer." Test R17.
+9. Cross-examiner: the phone sheet lost text typed while a reply was sending. The box is read-only while it sends, and the answer updates the sheet as it is then. Test.
+10. On the record, not changed: a filled search box or a changed filter list also holds the tab when the session ends (a design call; the notice offers a new-tab sign-in, and nothing is lost). One reply is kept at a time. The dead clause in the kept-again check was removed. A test name that said "a minute" now says "twelve hours".
+
+Mutations for this round: 16 run, 14 caught. The cases: the sentence-less failure treated as a refusal; the landed keep not run; the earlier reply not put back; the kept and not-kept wording; the phone box writable while sending; the phone wording for a sentence-less failure; the server time ignored, not stored, or left behind when cleared; the two new-tab links; the list start recorded on every focus, or not used. Survivors: the same-batch Co-Pilot guard (point 6), and the moved-on toast in the back-on-it branch, which is reached only by leaving and coming back on one screen during a taken re-read. tsc 0, eslint clean.
+
+[OBSERVED] Full check 1236 on the seventeenth-review code, exit 0, file contents unchanged across the run (md5 1553b3ee4891c0b4e50a3f56d3a00f7c before and after):
+
+```
+ Test Files  1898 passed | 1 skipped (1899)
+      Tests  13874 passed | 15 skipped (13889)
+check=0
+```
+
+[OBSERVED] Founder report 2026-12-24: signing in from the C.A.R.E extension closed the panel, opened a sign-in tab, and the text in the Formulate box was gone. The founder asked for the same faulty structure to be fixed across the whole system. What changed:
+
+1. C.A.R.E and Sales Coach extensions. Sign-in opens a small window over the page and puts the person back on their tab once connected; it never switches tabs by itself. The toolbar icon hides and shows the panel instead of removing it. Typed text is kept per signed-in person, per page and per tool, so a second tab or a reopened panel gets its own text back and nobody else's. A different person signing in on the same browser clears it from the panel and from storage. A signed-out run keeps the text and offers a Sign in button. An upload refused by an ended sign-in is kept and read again with one press.
+2. Eloguard options page. Re-drawing the accounts list keeps the password fields typed in open forms. That extension is a built bundle with no source in this repository, so the change is in the bundle itself.
+3. The web app. One page-wide record of unsent typing is read both by the sign-in-ended notice and by the update reload. A deploy no longer reloads over a half-written reply: the banner says the update waits, and Reload asks first. Search and filter boxes do not hold it.
+4. Boxes that emptied themselves on a failed request now put the words back: the schedule assistant, the Coach follow-up, the sent-message review, and the C.A.R.E composer (kept per conversation). The Remote Sales signed-out lines link to sign in in a new tab.
+5. The phone app keeps a topic reply typed before an unexpected sign-out, and returns to the same screen after signing in again. A chosen sign-out forgets both.
+
+[OBSERVED] Client request 2026-12-24 (Remote Sales Call Brief "too long and AI", asked for a collapse button):
+
+1. New briefs are written as a short plain note: three to five sentences, under ninety words, no headings, bold, bullets, arrows or dashes. Whatever comes back is cleaned of those marks before it is stored.
+2. The brief shows three lines with Show full brief and Minimize, remembered on this device. A long brief written before this change offers Rewrite it shorter, which writes only the brief again. A failure says so in a sentence and keeps the old brief.
+3. Older briefs read elsewhere (session tools and session detail) are shown with the same cleaning.
+
+[OBSERVED] Eighteenth review (cross-examiner on round seventeen: eleven findings), and what changed after it:
+
+1. Medium: kept extension text had no owner, so the next person on the browser saw it. It is now stored with the signed-in person and given back only to them. Tests in both extensions: a different person signing in clears the box and storage; a fresh panel does not give one person's text to another; the same person keeps theirs.
+2. Medium: after no answer, Send was open again while the thread was read again, so a second press could post the reply twice. Send now stays held until the re-read ends (at most eight seconds). If the thread does not show the reply, sending the same words again asks first: "This reply may already have been sent". Tests for both failure kinds, and for cancel and send again.
+3. A message in the thread counted as this reply landing only if this agent wrote it. Test: a colleague's identical words do not clear the composer.
+4. Words left in a search box held the update forever. Search and filter boxes, and any box inside data-unsent="ignore", no longer count, and the banner says Reload is there. Test.
+5. The trim compare on a finished extension run was fixed, so the kept text clears after a run whose words are the same apart from spaces.
+6. Two tabs overwrote each other's kept text. It is now per page and per tool. Test.
+7. Each panel open added another storage listener. There is now one per page. Test.
+8. On the record: the Eloguard bundle has no source here (point 2 above).
+9. A Coach follow-up that failed stayed in the thread with its error, and asking again showed the question twice and sent the failed exchange as conversation. The question now leaves the thread, the error says it is back in the box, and failed turns are not sent. Tests in both panels.
+10. A second Sign in press opened a second window, and a closed sign-in window was remembered. The open window is now brought forward, and closing it is forgotten. Tests in both extensions.
+11. The message route answered "Couldn't post the message." for a failure that can come after the row was written. It now says it could not confirm the post and marks it, and the composer reads the thread again instead of putting the reply back. Test.
+
+Mutations for this round: 25 run, 25 caught (extension owner and page logic 7, send 7 including the hold on both failure kinds, search box 1, Coach follow-up 4, sign-in window 6). tsc 0, eslint clean. Phone app: 1726 tests, tsc 0, eslint clean.
+
+[OBSERVED] Nineteenth review (supervisor: NOT READY, one blocker and eight further findings; cross-examiner: seven findings and five gaps), and what changed after it:
+
+1. Blocker: the brief cleaner turned "$500–$900" and "Mon–Fri" into "$500, $900" and "Mon, Fri". A dash between numbers, prices, percents, times, months or weekdays now reads "to", in the brief and in Sales Coach replies. Web addresses are left untouched, "#1" is kept, and only the commas the cleaner adds are tidied. The after-pitch page and the CRM export now use the same cleaner. Tests, including the CRM payload.
+2. A reply with no answer was taken as landed by comparing against an empty thread when the thread had never loaded, so the agent's older identical reply cleared the composer as "sent". A reply now counts as landed only against the thread read before Send. Test.
+3. The "may already have been sent" question was one slot for the tab: a reply sent to another customer cleared it, and the same words then went to the first customer again without asking. It is now kept per conversation and per set of words, survives a remounted screen, and is cleared only for the words sent again on purpose. Sign-out and a different person signing in clear it with the rest of the tab. Tests.
+4. The question has two wordings: the thread was read and did not show the reply, or it could not be checked. Tests for both.
+5. The phone reply sheet sent the same words again with one tap after no answer, and showed the route's "could not confirm" refusal as a plain refusal. It now asks first (the next tap reads Send again), shares the record with the desktop inbox, and a sign-in that ended or a plain refusal does not ask. Tests.
+6. Extensions: the page key was fixed when the panel opened, so on a site that changes its address without reloading, text typed on the next conversation was filed under the first. It is now read when the text is typed and when it is given back. Test in both extensions.
+7. Extensions: a save still in flight when a different person signed in wrote the last person's words back. Clearing now waits behind any save in flight, and the C.A.R.E Disconnect button does the same. Tests in both extensions.
+8. Sales Coach extension: kept text came back into the panel while signed out. It now waits for a sign-in that proves it is the same person and comes back then. A different person signing in also drops the last person's waiting upload and the line about it. Tests.
+9. Typing record: a submitted form no longer counts as unsent, a box edited and put back no longer counts, and date and time pickers no longer count. Lists that sort or group the page ("Sort deals", "Group by") no longer count. Lists outside a form still count, because 65 of the 77 files with a list in the app use them for data entry outside a form. The banner and the Update dialog now say the words "may not be sent". Tests.
+10. Phone app: the Coach screen keeps the conversation and guidance, the Report a problem note is kept, and the screen comes back with its query, so a Coach opened for a session returns to that session after signing in again. Tests.
+11. Show full brief and Rewrite it shorter are 44 pixels tall to tap.
+12. Gaps closed with tests: the note flag in the landed match, the re-read giving up after eight seconds, the Eloguard settings redraw (run from the shipped bundle against a page), and every gate in front of the brief-only rewrite.
+13. Extension versions raised (C.A.R.E 0.3.1, Sales Coach 0.1.1) so a reinstall shows the new build.
+14. On the record, not changed: the phone Role Play draft is not kept, because the practice conversation it belongs to is held only on that screen and is gone after a sign-in, so the draft would land in a new conversation. A save made by a button outside any form cannot be seen by the typing record; that box counts until the app clears it, which is why the wording says "may not be sent".
+
+Mutations for this round: 31 run, 28 caught, 3 equivalent. Equivalent, each read: clearing words that were never recorded does nothing (desktop send); clearing a submitted list box that resetting its start already stops counting (typing record); a person check on a waiting restore that the earlier branch already handles (Sales extension). A sign-out guard on the phone sheet first survived, was made reachable with an empty 401 body, and is caught. A generation check in the extension save survived because waiting behind the save already fixes the race, so it was removed. tsc 0, eslint clean on 166 files. Phone app: 1728 tests, tsc 0.
+
+[OBSERVED] Full check 1240 on the nineteenth-review code, exit 0, file contents unchanged across the run (md5 fedcf76f246ee0d411b0dfedab2b0fc5 before and after):
+
+```
+ Test Files  1917 passed | 1 skipped (1918)
+      Tests  14003 passed | 15 skipped (14018)
+check=0
+```
+
+## Round 20 review and fixes (supervisor NOT READY, cross-exam 8 defects)
+
+Supervisor:
+- B1 the range rule changed meaning ("20% — 15 new logos" read as "20% to 15", Mark/Marketing/Decision/Wedding read as months, "Jan 3–Mar 5" lost a range). Fixed in src/lib/text/dashRanges.ts: only a tight dash is a range, months and days are whole words, "2024–25" keeps a hyphen. macroMode.withoutDashes now uses the same helper and leaves "10 - 15" as written.
+- B2 a submitted form stopped counting as unsent, so words put back after a failed send were lost to the next ended sign-in or update. Fixed in src/lib/ui/unsentTyping.ts: submit no longer drops boxes; an emptied box already stops counting.
+- B3 a tapped suggested question with no answer said "back in the box" over an empty box. Fixed in CoachPanelV5 and ReviewSentMessageModal: the box value lives in the panel and the question goes into it.
+- I1 phone Coach kept a stale transcript. Fixed: freshUnlessEdited (mobile/ios-app/src/lib/kept-text.ts).
+- I2 Eloguard manifest 0.3.0 to 0.3.1.
+- I3 wording: "the send was not confirmed" (desktop and phone); Rewrite it shorter says the one signed-out sentence.
+
+Cross-exam:
+- D1 same as B2. D3 same as B1, plus Q1–Q4, FY, yen and A$ ranges.
+- D2 Sales panel: opened signed out, a different person signing in kept what they typed (extension-sales/content.js).
+- D4 plainBrief: a minus written as a dash keeps its sign; a dash at a line start is a list mark; web addresses are set aside before any rule.
+- D5 no identity: the result stays "could not be checked".
+- D6 storage that refuses writes keeps the record in memory, forgotten at sign-out (prepareSignOut).
+- D7 the record says note or reply; a note is asked about as a note.
+- D8 phone Report a problem note is kept per person, not at the signed-out front door, and cleared once shared.
+
+Mutation survivors closed with tests: C.A.R.E record clear on landing and after Send again, mark before the moved-away return, Disconnect queued behind the save, token with no sub, page key at save time, Sales restore gen guard, month and week pickers, colon rule, "--" ranges, the Sunday whole-word rule.
+
+Mutations run on the round-20 fixes: 29 run, 29 caught (dashRanges 6, macroMode 2, unsentTyping 1, CoachPanelV5 1, ReviewSentMessageModal 1, MacroCallView 1, phone kept-text 1, Sales panel 3, C.A.R.E panel 4, ConversationsApp 5, unconfirmedReply 3, prepareSignOut 1). The Sunday whole-word mutant survived the first run and is caught after the new test.
+
+Checks: tsc exit 0; eslint on 179 batch files, 0 problems; phone app npm test 1730 of 1730, tsc exit 0.
+
+Full check 1241 (content md5 5a2d7fe3555cb1ed735d3bbf8ea970cb before and after):
+
+```
+ Test Files  1919 passed | 1 skipped (1920)
+      Tests  14047 passed | 15 skipped (14062)
+check=0
+```
+
+## Round 21 review and fixes (supervisor NOT READY, cross-exam 9 defects)
+
+Supervisor:
+- B1 a panel left open across an extension update said untrue things (Sales: "Sign in"; C.A.R.E: "Couldn't reach C.A.R.E. Check your connection."), its buttons threw, and the toolbar icon only hid and showed it. Fixed in extension-sales/content.js and extension/content.js: the panel checks it can still reach the extension before every action, on every keystroke and every 1.5 seconds; when it cannot, it says "was just updated, so this panel stopped working. What you typed is kept", makes the box read-only, offers a copy of the box, and marks itself stale. The icon replaces a stale panel, or one built by another version, instead of toggling it; the new panel gives back the kept text.
+- B2 a signed-out Coach follow-up said "Not authenticated. Your question is back in the box to ask again." Fixed in CoachPanelV5 and ReviewSentMessageModal with namingSignedOut / isSignedOut: "Your sign-in has ended. Sign in again. Your question is back in the box to ask once you have." The tests now send the route's real body. The same class was swept in the 18 batch files the supervisor named: every failure-path read of a route's answer goes through namingSignedOut (DealBoard, DealBrief, DealAccountContacts, ShareWithColleague, PrivateCallToggle, RepFeaturesPanel, RemoteCompetition, SessionCoachTools, FollowThroughPanel, CourseManager, TrainingManager, ElementResources, AssistantPanel, SessionDetailView, AddAgentDialog, admin ai-cost, admin team-check, after-pitch).
+- I1 bold around a web address left markers: the address match now ends before closing markers and sentence marks.
+- I2 "20% —15" read as a minus and "555–1234" as a range: fixed (minus only after "(", ":", "=" or a word that names a value; a 3-4 digit phone number keeps a hyphen).
+- I3 a Sales panel opened signed out now says kept text comes back after signing in.
+
+Cross-exam:
+- 1 phone Coach: a restored copy blocked the recovered transcript after a relaunch. fillIfEmpty (mobile/ios-app/src/lib/kept-text.ts) records the restored copy as the app's.
+- 2 phone useKeptText kept words inside the state updater; keptSetter keeps them as the setter is called (converted to a phone node test).
+- 3 a tight em dash is a clause dash unless both sides are the same kind (two prices, two percents, two plain numbers when the first is not a year, two months, days or periods); the short-year rule takes only a year and the next one.
+- 4 the Search calls filters form held the page: a form or region labelled Search or Filters is a search region.
+- 5 the may-have-sent record is cleared only once a send lands (desktop and phone).
+- 6 and 7 units and currencies ($1B, 3x, 2hrs, USD 60, ₩), phone numbers, sign-off lines, "U.S., Canada" in the reply cleaner, a "---" rule line, FY2024–25, the placeholder byte, a spaced en dash between two prices.
+- 8 a question put back without a keystroke is counted as unsent (data-unsent="kept").
+- 9 a sign-in heard while kept text is loading is what the loader goes by (both extension panels).
+- The streaming view of a Suggested Response reads a tight en-dash range as "to".
+
+Mutations on the round-21 fixes: 32 run, 30 caught, 2 equivalent. Equivalent, each read: the C.A.R.E run check at the start is backed by the same check in the send failure path; the C.A.R.E render check cannot be reached in a dead panel, which hears no storage changes and gates Disconnect. The year exclusion survived the first run and is caught after a new test.
+
+Checks: tsc exit 0; eslint on the batch files, 0 problems; phone app npm test 1736 of 1736, tsc exit 0.
+
+Full check 1242 (content md5 14f3ba98a7db306c28db411f7b02ef4d before and after):
+
+```
+ Test Files  1924 passed | 1 skipped (1925)
+      Tests  14096 passed | 15 skipped (14111)
+check=0
+```
+
+After check 1242: a panel minimized to its bubble when it finds the extension gone now opens again, so the notice is seen (both panels, a test each, mutations 2 of 2 caught). Full check 1243 covers it.
+
+## Round 22 (supervisor READY with five improvements; cross-exam six defects and seven test gaps)
+
+Full check 1243 on the round-21 batch (before the round-22 fixes) exited 0:
+
+```
+ Test Files  1924 passed | 1 skipped (1925)
+      Tests  14098 passed | 15 skipped (14113)
+check=0
+```
+
+What round 22 changed, and why:
+
+- A minus sign written onto a price is kept: "Net: –$5k" reads "Net: -$5k", not "Net: $5k" (a loss read as a gain). The minus rule now allows a currency sign between the dash and the digit, and the streaming view in the Sales Coach panel reads it the same way.
+- A tight en dash between two percents is a range ("40%–50%" reads "40% to 50%"): "%" takes no word boundary.
+- A seven-digit phone number at the end of a sentence or before a comma keeps its hyphen ("Call me on 555–1234." no longer reads "555 to 1234.").
+- Ticket numbers and same-unit amounts are ranges ("#4521–#4530", "2x—3x"); two different units joined by an em dash stay a clause dash. Mutations on the round-22 fixes: 19 run, 17 caught; the two survivors were code that did nothing (a "#" on the first number, and Ask marking the draft as checked, which the next draft change resets anyway), and both were removed.
+- Sales Coach panel, extension updated while open: the notice goes above what the panel shows instead of replacing it, so a finished Suggested Response stays to copy. It says the box text is kept only when storage holds exactly that text for this page; after a run, or a keystroke the update interrupted, it says to copy it first; an empty box promises nothing. Dead buttons are dimmed.
+- C.A.R.E panel, same case: the finished result's Copy keeps working; the same honest kept wording; the connected dot goes out and Disconnect is removed.
+- Eloguard page script: a page left open across the update finds sendMessage throwing at once; the send helper now reads that as no answer instead of throwing into the warning that called it.
+- Coach follow-ups (panel and sent-message review): once a later question is answered, notes left by earlier unanswered ones leave the thread, so "Your sign-in has ended" no longer reads like a current notice.
+- Coach panel: pressing Ask within 1.5 seconds of typing no longer has the pending automatic check land afterwards, cancel the Ask and reset the thread. Ask cancels the pending check. (Marking the draft as checked was tried and removed: a mutation showed it changed nothing.)
+- Tests added for the gaps the mutations found: a value-word minus ("was –3%"), the "Find a moment" search region, the review box kept mark, a tapped question over typed text, the sign-in that lands while the kept note is decided, and streaming range wording.
+
+Closed on the record: stripAiDashes stripping NUL from its input (survivor M9) is kept but not pinned: the final pass removes any stray NUL too, and the only difference is a NUL placed between a full stop and a real comma, which only a NUL-bearing input produces. Survivors M17 and M27 are equivalent as the cross-exam said (the box is disabled while a follow-up is in flight; fillIfEmpty is reached only with an empty box).
+
+Full check 1244 on rounds 21 and 22 together (198 files) exited 0:
+
+```
+ Test Files  1930 passed | 1 skipped (1931)
+      Tests  14139 passed | 15 skipped (14154)
+check=0
+```
+
+The content md5 of the 198 files was e221d827763e090ea1140cfcd90eda94 before and after the run.
+
+## Round 23 (supervisor NOT READY with three broken items and five improvements; cross-exam eight defects)
+
+What round 23 changed, and why:
+
+- An extension update can close a Co-pilot or Suggested Response stream a moment before the extension reads as gone. Both panels used to fall back to a plain request straight away: billed, sent to the new version, its answer landing nowhere, and its progress line wiping the update notice. A cut stream or request now waits 600 ms and looks again. If the extension has gone, the panel shows the update notice and sends nothing. If it is still there, the plain request runs as before. A request cut by the update no longer says "Couldn't reach the Sales Coach" or "Check your connection" under the update bar.
+- A run the update cut off stops its progress line and says "This run did not finish: the panel stopped working." C.A.R.E also removes its spinner.
+- "What you typed is kept" now compares against what storage holds for this address at the moment of the update. It used to compare against what this panel last wrote. That was wrong after a site changed its address without reloading, and wrong after another tab on the same address saved over it. The panel follows storage changes from other tabs.
+- Eloguard "Leave this page" on a page left open across an update leaves for about:blank when the extension gives no answer, instead of doing nothing.
+- Coach follow-ups (panel and sent-message review): a later failure replaces the earlier failure note on every path: refused, dropped connection, and the review's control-window answer. A follow-up from an earlier analysis, answered or failed, no longer lands in a newer one.
+- Dash cleaner: "40%–50%" and "#4521–#4530" (en, em or a double hyphen) read as ranges, without the false ranges the round-22 rules made. The Sales panel's streaming view reads em-dash ranges the same way as the final text.
+- C.A.R.E: dead buttons are dimmed.
+
+Mutations on the round-23 fixes: two runs, 41 mutations. The first run caught 17 and the second 15. Survivors were closed in one of three ways:
+- Tests added: the progress line text, the percent rule, a plain request failing just before the extension reads as gone, an answer arriving after the panel was retired, an open Co-pilot stream when the update lands, and a dropped connection after a refused follow-up (panel and review). Each new test was run against its mutation and fails on it.
+- Removed as unreachable: the owner check in the kept comparison, and the tick-time stale check in the Sales progress line.
+- Equivalent, closed on the record:
+  - The stale check inside the fallback's delayed step duplicates the alive() guard that both request paths run first. alive() returns false once the panel is stale and retires the panel itself when the extension is gone.
+  - The "start nothing when stale" guard in both progress helpers cannot be reached: every caller checks alive() synchronously just before, with nothing awaited in between.
+  - Both stay as defensive lines.
+
+Closed on the record:
+- A dash at the very start of a line before a price ("—$40") reads as a minus, consistent with "—40".
+- Two amounts in the same unit joined by an em dash ("40k—10k") read as a range by design.
+- "Copy below the fold" in the C.A.R.E panel is unchanged: the Copy button sits on the result's first line, above its text, and stays enabled after an update.
+
+Full check 1245 on rounds 21 to 23 together (204 files) exited 0:
+
+```
+ Test Files  1935 passed | 1 skipped (1936)
+      Tests  14197 passed | 15 skipped (14212)
+check=0
+```
+
+The content md5 of the 204 files was 4be839cbdf4d654fd936835bb0da9708 before and after the run.
+
+## Round 24 (supervisor NOT READY with one broken item and six improvements; cross-exam four defects and eight test gaps)
+
+What round 24 changed, and why:
+
+- The sent-message review ran a new paid analysis every time the chat page re-rendered (every 5 seconds, from the message poll), because the page builds the context object afresh on each render. Each run also wiped the review's follow-up thread. The review now analyzes once per sent message and reads the newest context from a ref. A follow-up from an earlier message no longer lands on a newer one.
+- Sales Suggested Response: a reply the update cut off mid-stream keeps its words, loses the blinking caret, and says "This run did not finish: the panel stopped working. What is shown is only the start of the reply." A piece of text arriving after the panel was retired is ignored. C.A.R.E ignores a late Co-pilot piece the same way.
+- The Sales streaming view's dash cleaner is now a line-for-line copy of the final cleaner (dashRanges.ts and stripAiDashes). The cross-exam found twelve ranges the old live rules read as lists ("$40k–$60k", "3pm–4pm", "Mon–Fri", "Q1—Q2", "10--15", "$40 – $60"). A 34-sentence parity test and the cross-exam's twelve cases now compare the live view with the final text.
+- C.A.R.E: when the panel comes back after an update, a line says which tools kept what was typed earlier on the page and how to get it back. The line goes when a tool opens.
+- The extension connect page says it opens in a small window that closes itself, and that the page you were on keeps what you typed.
+- Coach panel: a follow-up whose answer arrives after the draft was edited, the panel dismissed or a revision accepted used to count as answered, so the question was not put back in the box. Every reset of the panel now retires the follow-up, and its question comes back.
+
+Mutations: the round-24 fixes were mutated in two runs (12 Sales, C.A.R.E and dash-mirror mutations, then 3 review-modal mutations and 1 coach-panel mutation). All were caught except the review's check after reading the answer body, which is equivalent: the generation check after fetch covers the same case.
+The cross-exam ran 55 mutations on the round-23 lines. 42 were caught. It added tests for eight of the survivors: the Sales upload read's settle, gone check and after-answer check, the Sales progress guard while the sign-in is being read, a start message that throws, the C.A.R.E after-answer check and capture settle, and the coach panel's check after reading the answer body. Each was run against its mutation and fails on it. The other five are equivalent.
+
+Corrections to the round-23 record:
+- The "start nothing when stale" guard in the Sales progress helpers can be reached: the Sales panel reads the sign-in before starting progress. A test now retires the panel during that read. The claim stays true for C.A.R.E, where nothing is awaited first.
+- "The streaming view reads em-dash ranges the same way as the final text" was not true until the round-24 mirror.
+- "A run the update cut off says this run did not finish" was not true for a stream that had started writing until round 24.
+
+Closed on the record:
+- The coach panel goes idle only on dismiss, a draft edit or an accept, so the box and thread go away by the user's own action. The typed follow-up question is kept in the box.
+- The Eloguard bundle was edited directly. Its source is outside this repository, so the founder must copy the change into the source.
+- Eloguard "Leave this page" waits behind a running sync before it leaves; the overlay closes at once. Kept for now: the page is left once the sync answers.
+- A stream that drops while the extension is still there sends one plain request after partial text. Kept by design from earlier rounds.
+
+Full check 1246 on rounds 21 to 24 together (213 files) exited 0:
+
+```
+ Test Files  1943 passed | 1 skipped (1944)
+      Tests  14261 passed | 15 skipped (14276)
+check=0
+```
+
+The content md5 of the 213 files was bee0752aeac195250cb5f5988d9d0c7d before and after the run.
+
+## Round 25 supervisor and cross-exam
+
+Supervisor: not ready, two broken and two to improve. Cross-exam: eight defects. Fixed:
+- C.A.R.E: the notice that the panel stopped working now sits right under the open tool box and scrolls into view, so it is seen where the person is typing, not above the fold.
+- Coach panel and sent-message review: a follow-up that got no answer said the question was back in the box even when the person had typed something new. It now says the box keeps what they typed when the box holds new words, and puts the question back only when the box is empty or still holds it.
+- A follow-up answer that arrives after the analysis changed is dropped after the answer body is read, not only after the fetch, so it never lands on a newer analysis (panel and review).
+- The sent-message review resets to loading when the message changes, so an old analysis is never shown for a new message, and a failed analysis has a Try again button.
+- The connect page for Eloguard says it connects the extension by itself and can be closed; the other extensions keep the small-window wording.
+- A "Reading" or "Capturing" line cut off by an update now says it was cut off. The capture line says it may or may not have been saved and to check the conversation in C.A.R.E before capturing again.
+- Disabled buttons in the C.A.R.E panel are dimmed.
+
+Mutations: the supervisor's five mutations on these fixes were all caught. The cross-exam ran 66 mutations: 48 caught, 13 more closed by tests it added, 5 equivalent.
+
+Corrections to the round-23 and round-24 record:
+- "A follow-up from an earlier analysis never lands on a newer one" was not true until round 25, because the check ran only after the fetch.
+- The round-24 review check after the answer body was called equivalent. It was not: round 25 adds it.
+- "Dead buttons are dimmed" was true only for the primary button until round 25.
+- The live dash cleaner is a copy of the final cleaner except for the final trim, which the streaming view leaves out on purpose.
+
+Closed on the record:
+- The Sales download zip is not stale for anyone who installs it: the build step regenerates it from the source on every deploy, and the live zip's content script matches the source at HEAD.
+- The C.A.R.E kept-text line goes when either typing tool opens. Kept: once a box is open the person sees their words.
+
+Full check 1248 on rounds 21 to 25 together (221 files) exited 0:
+
+```
+ Test Files  1951 passed | 1 skipped (1952)
+      Tests  14292 passed | 15 skipped (14307)
+check=0
+```
+
+The content md5 of the 221 files was 49c9f511231cc4b9035a752ab7e16c48 before and after the run.
+
+## Round 26 supervisor and cross-exam
+
+Supervisor: ready, with nothing broken and five things to improve. It loaded the real C.A.R.E and Sales Coach panels in Chromium at 1366x768 and 1280x600 and looked at each screen. All five are done:
+- The sent-message review's retry line is now the shared line: signed out or owing the code, it also offers Sign in or Enter the code in a new tab. The baseline pause has its own line with no Try again, since retrying cannot help while the System learns the team's baseline.
+- C.A.R.E capture: a capture answer that arrives after the panel stopped working keeps the cut-off line and adds no Sign in bar, which could not work from a retired panel. A success that arrives late says the capture was saved before the panel stopped working. A permission check that settles late no longer writes "Capturing…" under the notice.
+- The C.A.R.E general "…" cut-off branch was removed: reading is synchronous there, so a capture is the only line that can be cut off. The round-25 cut-off reading line applies to the Sales panel only.
+- Sales panel: advice left from before the update ("Highlight the thread, or use Upload conversation", "pick a tool") is dimmed under the update notice.
+- A disabled C.A.R.E primary button no longer lightens on hover.
+
+Tests: careCapture.sup26 (the cut-off capture's wording, a late 401, a late refusal, a late success, the notice scrolled into view), salesStale.sup26 (old advice dimmed), and two review cases in supervisor25.chipOverTyped (Sign in beside Try again; no Try again on a pause). Each fix was reverted to check its test: late answer, scroll, dimming, the pause and the shared line were all caught.
+
+Correction to the round-25 record: "the supervisor's five mutations were all caught" was true of those five, but the round-26 supervisor found three more that survived: the capture wording, the scroll into view, and the general "…" branch, which could not run. The first two now have tests and the third was removed.
+
+The jsdom used by the tests does not match `:scope` inside a shadow root, so the Sales dimming walks the output's children instead; Chrome supports both.
+
+Cross-exam round 26: four defects, all fixed.
+- C.A.R.E: in a retired panel the capture checkboxes stayed live, and ticking one turned "Capture selected" back on under the notice; pressing it emptied the selection and said nothing. Every input in a retired panel is now disabled.
+- The sent-message review's Try again stood beside a signed-out sentence with no way to sign in. Fixed with the supervisor's same finding (the shared retry line).
+- Retired panels kept instructions nobody could follow: C.A.R.E's "Read the conversation, then open Formulate to get it back" and Sales's "Typing here now replaces it" in a read-only box. Both lines go when the panel stops working.
+- The connect page promised "what you typed there is still in it" even when a different person signs in, whose panel starts empty by design. It now says that holds for the same person, and that a different person starts with an empty box.
+
+Mutations: the cross-exam ran 57 on the newest lines. 36 of its first 54 were caught; it closed 14 survivors with new tests (careStale.rv26, reviewModal.rv26, coachFollowUp.rv26, salesStale.rv26, page.panelWording.rv26), each failing on its mutation; 8 are equivalent. Reverting each of the four fixes above was caught by those tests and by two new kept-line cases (careKeptLine, salesPanelKeepsTyping).
+
+Corrections to the record:
+- Round 25 "disabled buttons in the C.A.R.E panel are dimmed" was true, but the capture checkboxes could turn a disabled button back on until round 26.
+- Round 25's mutation lines read as "round 25's fixes are mutation-covered" were not true: twelve round-25 lines still survived, all now closed by rv26 tests.
+- Round 24 "the connect page says it opens in a small window that closes itself" was not true for Eloguard until round 25.
+
+Full check 1249 (228 files) exited 1 on one test: errorsAreAnnounced flagged the review's new retry line at ReviewSentMessageModal.tsx:308, because it sat in a red wrapper with no live role. The line inside it does announce itself (LoadFailedLine renders role="alert"), but the wrapper was silent to the check. The red box is now the retry line itself, with no wrapper.
+
+Full check 1250 (the same 228 files, after the fix above), pasted from the log:
+ Test Files  1958 passed | 1 skipped (1959)
+      Tests  14324 passed | 15 skipped (14339)
+check=0
+md5 of the listed files before and after the run: 8606caa1736ad0fde3b32af58fd7680f, the same both times.

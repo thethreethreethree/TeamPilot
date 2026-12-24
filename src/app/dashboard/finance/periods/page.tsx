@@ -9,6 +9,7 @@ import { getJson } from "@/lib/finance/getJson";
 import { sendJson } from "@/lib/http/fetchJson";
 import { useLoadFailure } from "@/lib/finance/useLoadFailure";
 import FinanceStaleNotice from "@/components/finance/FinanceStaleNotice";
+import { loadErrorSuffix } from "@/lib/finance/loadErrorText";
 import LoadFailedLine from "@/components/ui/LoadFailedLine";
 import { useLatestOnly, SUPERSEDED } from "@/lib/hooks/useLatestOnly";
 
@@ -94,7 +95,8 @@ export default function PeriodsPage() {
     <div className="min-h-screen bg-base">
       <TopBar title="Fiscal Periods" subtitle="Open, close, and lock accounting periods" />
       <FinanceNav />
-      <FinanceStaleNotice reason={staleNote} onRetry={() => load()} width="max-w-4xl" />
+      {/* Before the first load the reason belongs to the could-not-load line below; said here too it would show twice. */}
+      <FinanceStaleNotice reason={loadFailed ? null : staleNote} onRetry={() => load()} width="max-w-4xl" />
       <div className="p-4 md:p-6 space-y-6 max-w-4xl mx-auto">
         <p className="text-xs text-muted">
           Entries can only post into an OPEN period. Closing a period freezes it (corrections become
@@ -116,7 +118,7 @@ export default function PeriodsPage() {
         <section className="glass-card p-5">
           <h2 className="text-sm font-semibold text-primary mb-3">Periods</h2>
           {loadFailed ? (
-            <LoadFailedLine onRetry={() => load()}>Couldn&apos;t load periods.</LoadFailedLine>
+            <LoadFailedLine onRetry={() => load()}>Couldn&apos;t load periods{loadErrorSuffix(staleNote, "periods")}.</LoadFailedLine>
           ) : !loaded ? (
             <p className="text-xs text-muted" role="status">Loading periods…</p>
           ) : periods.length === 0 ? (

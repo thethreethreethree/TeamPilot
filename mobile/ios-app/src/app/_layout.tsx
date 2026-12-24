@@ -2,9 +2,9 @@
 // no className resolves and every screen renders unstyled.
 import '@/global.css';
 
-import { useCallback, useEffect } from 'react';
+import { useCallback, useEffect, useRef } from 'react';
 import { View } from 'react-native';
-import { Slot, useRouter, useSegments } from 'expo-router';
+import { Slot, useGlobalSearchParams, usePathname, useRouter, useSegments } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import * as SplashScreen from 'expo-splash-screen';
 import { useFonts } from 'expo-font';
@@ -21,6 +21,8 @@ import {
 import { AuthProvider, useAuth } from '@/lib/auth-context';
 import { PasscodeGate } from '@/components/passcode-gate';
 import { installUncaughtHandlers, startCrashReporting } from '@/lib/crash-init';
+import { forgetKeptText, setKeptTextOwner } from '@/lib/kept-text';
+import { pathWithQuery, rememberWhereEnded, whereAfterSignIn, type EndedAt } from '@/lib/return-after-sign-in';
 
 // Hold the native splash until the fonts are ready, so text never flashes in the
 // system face and then reflows. Module scope: this must run before first paint.
@@ -50,9 +52,41 @@ installUncaughtHandlers();
  * surface and the substance agree rather than the screen being the permission.
  */
 function AuthGate() {
-  const { status } = useAuth();
+  const { status, user, endedUnexpectedly } = useAuth();
   const segments = useSegments();
+  const pathname = usePathname();
+  const params = useGlobalSearchParams();
   const router = useRouter();
+  // A sign-in that ended on its own sends the person to sign in and unmounts the screen they were on. The screen is
+  // remembered here and the words typed on it in kept-text.ts, so the same person signing in again goes back to both
+  // (founder 2026-12-24). Read at the moment it ends: the sign-in screen acknowledges the ending as it opens.
+  const prevStatus = useRef(status);
+  const lastUser = useRef<string | null>(null);
+  const endedAt = useRef<EndedAt>(null);
+
+  useEffect(() => {
+    const was = prevStatus.current;
+    prevStatus.current = status;
+    if (status === 'signedIn' && user?.id) {
+      setKeptTextOwner(user.id);
+      lastUser.current = user.id;
+    }
+    if (status === 'signedOut' && (was === 'signedIn' || was === 'needsCode')) {
+      if (endedUnexpectedly) {
+        endedAt.current = rememberWhereEnded({
+          endedUnexpectedly,
+          // With its query, so a screen opened for one session returns to that session (supervisor round 19).
+          path: pathWithQuery(pathname, params),
+          inAuthGroup: segments[0] === '(auth)',
+          userId: lastUser.current,
+        });
+      } else {
+        // Chosen: the next person on this phone must not inherit the screen or the words.
+        endedAt.current = null;
+        forgetKeptText();
+      }
+    }
+  }, [status, user?.id, endedUnexpectedly, pathname, params, segments]);
 
   useEffect(() => {
     if (status === 'loading') return;
@@ -70,9 +104,11 @@ function AuthGate() {
       // the DYNAMIC route with id="index". It typechecks (it fits `/(app)/${string}`)
       // and then sends every rep who signs in straight into the session screen
       // looking for a session called "index". Seen on a real device, not in a test.
-      router.replace('/(app)/(tabs)');
+      const to = whereAfterSignIn(endedAt.current, user?.id ?? null);
+      endedAt.current = null;
+      router.replace(to as Parameters<typeof router.replace>[0]);
     }
-  }, [status, segments, router]);
+  }, [status, segments, router, user?.id]);
 
   return <Slot />;
 }

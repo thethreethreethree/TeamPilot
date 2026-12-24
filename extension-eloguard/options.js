@@ -1575,6 +1575,14 @@
   function renderAccounts(s2) {
     const done = new Map(s2.secrets.map((x) => [x.platform, x]));
     const gaps = new Set(unverifiedPlatforms().map((p) => p.id));
+    // A redraw keeps what is typed in every open password form (founder 2026-12-24): opening a second account,
+    // cancelling one, or any button that refreshes the page used to wipe the passwords half-typed in the others.
+    const typedInForms = /* @__PURE__ */ new Map();
+    for (const id of openForm) {
+      const a = $(`pw-${id}`), b = $(`pw2-${id}`), m = $(`msg-${id}`);
+      if (a) typedInForms.set(id, { pw: a.value, pw2: b ? b.value : "", msg: m ? m.textContent : "", cls: m ? m.className : "msg" });
+    }
+    const focusedId = document.activeElement && document.activeElement.id && $("acc-grid").contains(document.activeElement) ? document.activeElement.id : null;
     $("acc-grid").innerHTML = ACCOUNTS.map((p) => {
       const sec = done.get(p.id);
       const [mark, color] = BADGE[p.id] ?? [p.name.charAt(0), "#18181b"];
@@ -1601,6 +1609,14 @@
         <p class="msg" id="msg-${p.id}" role="status"></p></form>` : ""}
     </article>`;
     }).join("");
+    for (const [id, kept] of typedInForms) {
+      if (!openForm.has(id)) continue;
+      const a = $(`pw-${id}`), b = $(`pw2-${id}`), m = $(`msg-${id}`);
+      if (a) a.value = kept.pw;
+      if (b) b.value = kept.pw2;
+      if (m) { m.textContent = kept.msg; m.className = kept.cls; }
+    }
+    if (focusedId && $(focusedId)) $(focusedId).focus();
     setCount("accounts", ACCOUNTS.length - done.size, true);
   }
   function renderProtection(s2) {

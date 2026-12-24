@@ -4,7 +4,9 @@ import { expectedValue, MIN_CLOSED, oddsFor, type OddsTable } from "@/lib/coach/
 import { loadTable } from "./DealOdds";
 import { DEAL_TYPES, DEAL_TYPE_WORD, type DealType } from "@/lib/coach/remote/revenue/dealType";
 import { emptyWeeks, heatScale, HEAT_WEEKS, HEAT_WORDS, recentTouches, weekWords, type DealActivity } from "@/lib/coach/remote/revenue/dealActivity";
-import { useEffect, useLayoutEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useState } from "react";
+import LoadFailedLine from "@/components/ui/LoadFailedLine";
+import { SUPERSEDED, useLatestOnly } from "@/lib/hooks/useLatestOnly";
 import Link from "next/link";
 import { AlertCircle, BookOpen, Bookmark, Plus, Settings2, Sparkles, Trash2, X } from "lucide-react";
 import { AiFieldsEditor } from "@/components/remote-sales/AiFieldsEditor";
@@ -18,6 +20,7 @@ import { WarningOutcomes } from "./WarningOutcomes";
 import { CATEGORIES_CHANGED } from "@/lib/hooks/useDealCategories";
 import { CATEGORY_WORD, DEAL_CATEGORIES, DEFAULT_CATEGORY_LIST, shownCategory, type CategoryDef } from "@/lib/coach/remote/revenue/dealCategory";
 import { errorText } from "@/lib/http/errorText";
+import { namingSignedOut } from "@/lib/http/signedOut";
 
 /**
  * Pipeline → Board (revenue Phase 2, 0371; Gong F20.1 deal boards; F20.13 in part — personal saved views, no shipped recipe views). The deals in view, filtered by
@@ -124,6 +127,10 @@ export function DealBoard({
       setAiCells(j.cells ?? {});
       setAiFailed(false);
     } catch {
+      // Shown without them, as the line says (cross-exam round 10): a read after an edit that fails must not leave the
+      // earlier fields' columns, or a field filter that reads as applied while the board ignores it.
+      setAiFields([]);
+      setAiCells({});
       setAiFailed(true);
     }
   };
@@ -135,47 +142,54 @@ export function DealBoard({
   const [heard, setHeard] = useState<Record<string, string[]>>({});
   const [trackerNames, setTrackerNames] = useState<Record<string, string>>({});
   const [trackersFailed, setTrackersFailed] = useState(false);
+  // Each read is the newest or is dropped, so a Try again and a change of pipeline can't land out of order; Try again
+  // on the failure line runs it once more (2026-12-24 sweep: the line had nothing to press).
+  const latestHeard = useLatestOnly();
+  const loadHeard = useCallback(async () => {
+    const isLatest = latestHeard();
+    try {
+      const r = await fetch(`/api/coach/remote/prospects/mentions?status=all${whose === "mine" ? "" : `&repId=${encodeURIComponent(whose)}`}`, { cache: "no-store" });
+      if (!r.ok) throw new Error(String(r.status));
+      const j = (await r.json()) as { heard?: Record<string, string[]>; names?: Record<string, string> };
+      if (!isLatest()) return SUPERSEDED;
+      setHeard(j.heard ?? {});
+      setTrackerNames(j.names ?? {});
+      setTrackersFailed(false);
+    } catch {
+      if (!isLatest()) return SUPERSEDED;
+      // Shown without them, as the line says: no column of another pipeline's trackers (cross-exam round 9).
+      setHeard({});
+      setTrackerNames({});
+      setTrackersFailed(true);
+    }
+  }, [whose, latestHeard]);
   useEffect(() => {
-    let live = true;
-    void (async () => {
-      try {
-        const r = await fetch(`/api/coach/remote/prospects/mentions?status=all${whose === "mine" ? "" : `&repId=${encodeURIComponent(whose)}`}`, { cache: "no-store" });
-        if (!r.ok) throw new Error(String(r.status));
-        const j = (await r.json()) as { heard?: Record<string, string[]>; names?: Record<string, string> };
-        if (!live) return;
-        setHeard(j.heard ?? {});
-        setTrackerNames(j.names ?? {});
-        setTrackersFailed(false);
-      } catch {
-        if (live) setTrackersFailed(true);
-      }
-    })();
-    return () => {
-      live = false;
-    };
-  }, [whose]);
+    void loadHeard();
+  }, [loadHeard]);
   // C-DEAL-06: each deal's activity by week (calls this person may open; logged emails, messages, meetings).
   const [activity, setActivity] = useState<Record<string, DealActivity> | null>(null);
   const [activityFailed, setActivityFailed] = useState(false);
+  const latestActivity = useLatestOnly();
+  const loadActivity = useCallback(async () => {
+    const isLatest = latestActivity();
+    try {
+      const r = await fetch(`/api/coach/remote/prospects/activity${whose === "mine" ? "" : `?repId=${encodeURIComponent(whose)}`}`, { cache: "no-store" });
+      if (!r.ok) throw new Error(String(r.status));
+      const j = (await r.json()) as { activity?: Record<string, DealActivity> };
+      if (!isLatest()) return SUPERSEDED;
+      setActivity(j.activity ?? {});
+      setActivityFailed(false);
+    } catch {
+      if (!isLatest()) return SUPERSEDED;
+      // The line says the board is shown without it, so it is: another pipeline's weeks must not stay on these deals
+      // as empty ones (cross-exam round 9).
+      setActivity(null);
+      setActivityFailed(true);
+    }
+  }, [whose, latestActivity]);
   useEffect(() => {
-    let live = true;
-    void (async () => {
-      try {
-        const r = await fetch(`/api/coach/remote/prospects/activity${whose === "mine" ? "" : `?repId=${encodeURIComponent(whose)}`}`, { cache: "no-store" });
-        if (!r.ok) throw new Error(String(r.status));
-        const j = (await r.json()) as { activity?: Record<string, DealActivity> };
-        if (live) {
-          setActivity(j.activity ?? {});
-          setActivityFailed(false);
-        }
-      } catch {
-        if (live) setActivityFailed(true);
-      }
-    })();
-    return () => {
-      live = false;
-    };
-  }, [whose]);
+    void loadActivity();
+  }, [loadActivity]);
   const trackerList = useMemo(() => Object.entries(trackerNames).sort((a, b) => a[1].localeCompare(b[1])), [trackerNames]);
   const withTrackers = trackerList.length > 0;
   const withCells = useMemo(
@@ -199,7 +213,13 @@ export function DealBoard({
   }, [f.sort, odds]);
   const expectedOf = useMemo(() => (odds ? (d: BoardDeal) => expectedValue(d.amount, oddsFor(odds, dealRisk(d, today, risk0.limits, zone).level)) : undefined), [odds, today, risk0.limits, zone]);
   // C-DEAL-03: sorted once here; grouping keeps this order inside each stage.
-  const shown = useMemo(() => sortDeals(filterDeals(withCells, f, today, risk0.limits, categories, zone), f.sort, expectedOf), [withCells, f, today, risk0.limits, categories, expectedOf, zone]);
+  // A filter on what failed to load is not applied (cross-exam round 9, 2026-12-24): with no trackers or AI values read,
+  // a "heard" or AI-field filter matched no deal and the board went empty while its line said it was shown without them.
+  const applied = useMemo<BoardFilters>(
+    () => ((trackersFailed && f.tracker) || (aiFailed && f.aiField) ? { ...f, ...(trackersFailed ? { tracker: undefined } : {}), ...(aiFailed ? { aiField: undefined } : {}) } : f),
+    [f, trackersFailed, aiFailed],
+  );
+  const shown = useMemo(() => sortDeals(filterDeals(withCells, applied, today, risk0.limits, categories, zone), f.sort, expectedOf), [withCells, applied, f.sort, today, risk0.limits, categories, expectedOf, zone]);
   // C-DEAL-65: each deal's heat against the deals on the board now — the board reads as a heat map of the most active.
   const heatOf = useMemo(() => heatScale(activity ? shown.map((d) => recentTouches(d.activity)) : []), [shown, activity]);
   const catOf = (d: BoardDeal) => shownCategory(categories, d.forecastCategory ? { category: d.forecastCategory, label: d.forecastLabel } : null);
@@ -256,7 +276,7 @@ export function DealBoard({
     try {
       const body = removed ? { name: removed, removed: true } : { name: viewName.trim(), filters: Object.fromEntries(Object.entries(f).filter(([, v]) => v !== undefined && v !== "" && !(Array.isArray(v) && v.length === 0))) };
       const r = await fetch("/api/coach/remote/deal-views", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
-      const j = (await r.json().catch(() => ({}))) as { error?: string };
+      const j = (namingSignedOut(r.status, await r.json().catch(() => ({})))) as { error?: string };
       if (!r.ok) throw new Error(j.error ?? "Couldn't save that view.");
       setViewName("");
       await loadViews();
@@ -307,12 +327,12 @@ export function DealBoard({
           <option value="(none)">No category set</option>
         </select>
         {/* 0470 (C-AI-09): one AI field and what it holds (yes/no, a choice, has a value, no value — never free text). */}
-        {aiFields.length > 0 && (
+        {(aiFields.length > 0 || f.aiField) && (
           <>
             <select aria-label="AI field" value={f.aiField?.id ?? ""} onChange={(e) => { const id = e.currentTarget.value; setF((cur) => ({ ...cur, aiField: id ? { id, value: "(set)" } : undefined })); }} className={field}>
               <option value="">Any AI field</option>
               {aiFields.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}
-              {f.aiField && !aiPicked && <option value={f.aiField.id}>(a field no longer on the list)</option>}
+              {f.aiField && !aiPicked && <option value={f.aiField.id}>{aiFailed ? "(not applied: the AI fields did not load)" : "(a field no longer on the list)"}</option>}
             </select>
             {f.aiField && aiPicked && (
               <select aria-label="AI field value" value={f.aiField.value} onChange={(e) => { const value = e.currentTarget.value; setF((cur) => ({ ...cur, aiField: cur.aiField ? { id: cur.aiField.id, value } : undefined })); }} className={field}>
@@ -334,7 +354,7 @@ export function DealBoard({
           <select aria-label="Tracker heard" value={f.tracker ?? ""} onChange={(e) => set("tracker", e.currentTarget.value)} className={field}>
             <option value="">Any tracker</option>
             {trackerList.map(([id, name]) => <option key={id} value={id}>Heard: {name}</option>)}
-            {f.tracker && !trackerNames[f.tracker] && <option value={f.tracker}>(a tracker not heard on these deals)</option>}
+            {f.tracker && !trackerNames[f.tracker] && <option value={f.tracker}>{trackersFailed ? "(not applied: the trackers did not load)" : "(a tracker not heard on these deals)"}</option>}
           </select>
         )}
         {/* Revenue line 15: an amount range; a deal with no amount isn't in any range (the roll-up still counts them). */}
@@ -397,7 +417,7 @@ export function DealBoard({
 
       <div className="flex flex-wrap items-center gap-2 text-xs">
         <Bookmark className="h-3.5 w-3.5 text-muted" aria-hidden />
-        {viewsFailed ? <span role="alert" className="text-amber-700 dark:text-amber-300">Couldn&apos;t load your saved views.</span> : (views ?? []).length === 0 ? <span className="text-muted">No saved views yet.</span> : null}
+        {viewsFailed ? <LoadFailedLine onRetry={loadViews} className="text-amber-700 dark:text-amber-300">Couldn&apos;t load your saved views.</LoadFailedLine> : (views ?? []).length === 0 ? <span className="text-muted">No saved views yet.</span> : null}
         {(views ?? []).map((v) => (
           <span key={v.name} className="inline-flex items-center gap-1 rounded-full border border-default px-2 py-0.5">
             <button type="button" onClick={() => setF(v.filters)} className="text-primary hover:underline">{v.name}</button>
@@ -430,9 +450,9 @@ export function DealBoard({
       {msg && <p role="status" className="text-xs text-amber-700 dark:text-amber-300">{msg}</p>}
       {editPlaybook && canEditStages && <PlaybookPicker onSaved={() => { setEditPlaybook(false); onStagesSaved(); }} />}
       {editAiFields && canEditStages && <AiFieldsEditor onSaved={() => { setEditAiFields(false); void loadAiFields(); }} />}
-      {aiFailed && <p role="alert" className="text-xs text-amber-700 dark:text-amber-300">Couldn&apos;t load the AI fields; the board is shown without them.</p>}
-      {activityFailed && <p role="alert" className="text-xs text-amber-700 dark:text-amber-300">Couldn&apos;t load the deals&apos; activity; the board is shown without it.</p>}
-      {trackersFailed && <p role="alert" className="text-xs text-amber-700 dark:text-amber-300">Couldn&apos;t load which trackers were heard; the board is shown without them.</p>}
+      {aiFailed && <LoadFailedLine onRetry={loadAiFields} className="text-xs text-amber-700 dark:text-amber-300">Couldn&apos;t load the AI fields; the board is shown without them.</LoadFailedLine>}
+      {activityFailed && <LoadFailedLine onRetry={loadActivity} className="text-xs text-amber-700 dark:text-amber-300">Couldn&apos;t load the deals&apos; activity; the board is shown without it.</LoadFailedLine>}
+      {trackersFailed && <LoadFailedLine onRetry={loadHeard} className="text-xs text-amber-700 dark:text-amber-300">Couldn&apos;t load which trackers were heard; the board is shown without them.</LoadFailedLine>}
       {editLimits && canEditStages && <WarningLimitsEditor onSaved={() => { setEditLimits(false); window.location.reload(); }} />}
       {/* C-DEAL-28: beside the limits, how each warning turned out on closed deals. */}
       {editLimits && canEditStages && <WarningOutcomes />}
@@ -613,7 +633,7 @@ function CategoriesEditor({ categories, onSaved }: { categories: CategoryDef[]; 
         return { id, name: r.name.trim(), maps_to: r.maps_to };
       });
       const res = await fetch("/api/coach/remote/deal-categories", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ categories: out }) });
-      const j = (await res.json().catch(() => ({}))) as { error?: string };
+      const j = (namingSignedOut(res.status, await res.json().catch(() => ({})))) as { error?: string };
       if (!res.ok) throw new Error(j.error ?? "Couldn't save the categories.");
       onSaved();
     } catch (e) {
@@ -670,23 +690,25 @@ function StagesEditor({ stages, onSaved }: { stages: Stage[] | null; onSaved: ()
   // A failed read hides the checklists (they can't be named or edited), so it says so: otherwise every stage reads as
   // having none. The stages' own `requires` stay in `rows` and save unchanged.
   const [trackersFailed, setTrackersFailed] = useState(false);
+  const latestTrackers = useLatestOnly();
+  const loadTrackers = useCallback(async () => {
+    const isLatest = latestTrackers();
+    try {
+      const r = await fetch("/api/coach/remote/trackers", { cache: "no-store" });
+      if (!r.ok) throw new Error(String(r.status));
+      const j = (await r.json()) as { trackers?: Array<{ id: string; name: string; active: boolean; draft?: boolean | null }> };
+      if (!isLatest()) return SUPERSEDED;
+      setTrackers((j.trackers ?? []).filter((t) => t.active && !t.draft).map((t) => ({ id: t.id, name: t.name })));
+      setTrackersFailed(false);
+    } catch {
+      if (!isLatest()) return SUPERSEDED;
+      setTrackers([]);
+      setTrackersFailed(true);
+    }
+  }, [latestTrackers]);
   useEffect(() => {
-    let live = true;
-    fetch("/api/coach/remote/trackers", { cache: "no-store" })
-      .then(async (r) => {
-        if (!r.ok) throw new Error(String(r.status));
-        const j = (await r.json()) as { trackers?: Array<{ id: string; name: string; active: boolean; draft?: boolean | null }> };
-        if (live) setTrackers((j.trackers ?? []).filter((t) => t.active && !t.draft).map((t) => ({ id: t.id, name: t.name })));
-      })
-      .catch(() => {
-        if (!live) return;
-        setTrackers([]);
-        setTrackersFailed(true);
-      });
-    return () => {
-      live = false;
-    };
-  }, []);
+    void loadTrackers();
+  }, [loadTrackers]);
   const trackerName = (id: string) => trackers?.find((t) => t.id === id)?.name ?? "A tracker that is off";
   const setRequires = (i: number, next: string[]) => setRows((cur) => cur.map((x, k) => (k === i ? { ...x, requires: next } : x)));
   const save = async () => {
@@ -694,7 +716,7 @@ function StagesEditor({ stages, onSaved }: { stages: Stage[] | null; onSaved: ()
     setErr(null);
     try {
       const r = await fetch("/api/coach/remote/deal-stages", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ stages: rows.map((x) => ({ name: x.name.trim(), kind: x.kind, ...(x.id ? { id: x.id } : {}), ...(x.kind === "open" && x.stall_days ? { stall_days: x.stall_days } : {}), ...(x.requires?.length ? { requires: x.requires } : {}), ...(x.needs_contract ? { needs_contract: true } : {}) })) }) });
-      const j = (await r.json().catch(() => ({}))) as { error?: string };
+      const j = (namingSignedOut(r.status, await r.json().catch(() => ({})))) as { error?: string };
       if (!r.ok) throw new Error(j.error ?? "Couldn't save the stages.");
       onSaved();
     } catch (e) {
@@ -714,7 +736,7 @@ function StagesEditor({ stages, onSaved }: { stages: Stage[] | null; onSaved: ()
     <div className="space-y-2 rounded-xl border border-default bg-surface p-3 text-xs">
       <p className="font-semibold text-primary">Your company&apos;s deal stages</p>
       <p className="text-secondary">In the order a deal moves through them. Everyone picks from this list on a deal. Renaming a stage keeps its deals in it; a removed stage&apos;s name stays on its deals as it was. A limit on an open stage flags a deal that sits there longer (leave it empty for no limit). A checklist names trackers that must be heard on a deal&apos;s calls before anyone can move it into that stage. From the first stage that needs a contract on, an open deal with none recorded is flagged to its owners.</p>
-      {trackersFailed && <p role="alert" className="text-amber-700 dark:text-amber-300">Couldn&apos;t load your trackers, so stage checklists are hidden. Any checklist already set is kept when you save.</p>}
+      {trackersFailed && <LoadFailedLine onRetry={loadTrackers} className="text-amber-700 dark:text-amber-300">Couldn&apos;t load your trackers, so stage checklists are hidden. Any checklist already set is kept when you save.</LoadFailedLine>}
       <ol className="space-y-1">
         {rows.map((s, i) => (
           <li key={i} className="flex flex-wrap items-center gap-2">
@@ -797,21 +819,29 @@ export function PlaybookPicker({ onSaved }: { onSaved: () => void }) {
   const [customName, setCustomName] = useState("Our playbook");
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
-  useEffect(() => {
-    fetch("/api/coach/remote/playbooks", { cache: "no-store" })
-      .then(async (r) => {
-        if (!r.ok) throw new Error(String(r.status));
-        const j = (await r.json()) as { playbook: PB | null; byType?: Partial<Record<DealType, PB>>; builtIns: Record<string, { name: string; elements: Element[] }> };
-        setFallback(j.playbook);
-        setByType(j.byType ?? {});
-        setBuiltIns(j.builtIns);
-        if (j.playbook?.key === "custom") {
-          setCustom(j.playbook.elements);
-          setCustomName(j.playbook.name);
-        }
-      })
-      .catch(() => setErr("Couldn't load the playbook."));
+  // A failed read says so with Try again, kept apart from a failed save; before this the line under it went on saying
+  // Loading… for good (2026-12-24 sweep).
+  const [loadFailed, setLoadFailed] = useState(false);
+  const loadPlaybook = useCallback(async () => {
+    try {
+      const r = await fetch("/api/coach/remote/playbooks", { cache: "no-store" });
+      if (!r.ok) throw new Error(String(r.status));
+      const j = (await r.json()) as { playbook: PB | null; byType?: Partial<Record<DealType, PB>>; builtIns: Record<string, { name: string; elements: Element[] }> };
+      setFallback(j.playbook);
+      setByType(j.byType ?? {});
+      setBuiltIns(j.builtIns);
+      if (j.playbook?.key === "custom") {
+        setCustom(j.playbook.elements);
+        setCustomName(j.playbook.name);
+      }
+      setLoadFailed(false);
+    } catch {
+      setLoadFailed(true);
+    }
   }, []);
+  useEffect(() => {
+    void loadPlaybook();
+  }, [loadPlaybook]);
   // "Write your own" starts from the chosen type's own custom playbook, else the default's, else blank — so editing a
   // renewal playbook never starts from (and saves over it with) the default's elements.
   const pickType = (t: DealType | "") => {
@@ -826,7 +856,7 @@ export function PlaybookPicker({ onSaved }: { onSaved: () => void }) {
     setErr(null);
     try {
       const r = await fetch("/api/coach/remote/playbooks", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(forType ? { ...body, dealType: forType } : body) });
-      const j = (await r.json().catch(() => ({}))) as { error?: string };
+      const j = (namingSignedOut(r.status, await r.json().catch(() => ({})))) as { error?: string };
       if (!r.ok) throw new Error(j.error ?? "Couldn't save the playbook.");
       onSaved();
     } catch (e) {
@@ -846,7 +876,7 @@ export function PlaybookPicker({ onSaved }: { onSaved: () => void }) {
         </select>
       </div>
       <p className="text-secondary">
-        {fallback === undefined ? "Loading…" : current ? `Now: ${current.name} (${current.elements.map((e) => e.letter).join(" ")}).` : forType ? `None of its own — ${DEAL_TYPE_WORD[forType]} deals use the default${fallback ? ` (${fallback.name})` : ""}.` : "None chosen yet."} Every deal
+        {fallback === undefined ? (loadFailed ? "" : "Loading…") : current ? `Now: ${current.name} (${current.elements.map((e) => e.letter).join(" ")}).` : forType ? `None of its own — ${DEAL_TYPE_WORD[forType]} deals use the default${fallback ? ` (${fallback.name})` : ""}.` : "None chosen yet."} Every deal
         shows one letter per element; the AI reviewer looks for each in the deal&apos;s calls. Changing it starts the letters fresh;
         notes written under the old one stay on record.
       </p>
@@ -881,6 +911,7 @@ export function PlaybookPicker({ onSaved }: { onSaved: () => void }) {
           {!customCheck.ok && custom.some((x) => x.letter || x.name || x.question) && <p className="text-[11px] text-muted">{customCheck.error}</p>}
         </div>
       </details>
+      {loadFailed && <LoadFailedLine onRetry={loadPlaybook} className="text-amber-700 dark:text-amber-300">Couldn&apos;t load the playbook.</LoadFailedLine>}
       {err && <p role="alert" className="text-amber-700 dark:text-amber-300">{err}</p>}
     </div>
   );

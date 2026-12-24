@@ -151,3 +151,35 @@ describe("Competition — the new form pre-fills the viewer's own day", () => {
   });
 });
 
+
+describe("Competition: overlapping refreshes keep the newest (cross-exam round 9)", () => {
+  it("an earlier refresh landing late changes nothing, whether it brings old results or a failure", async () => {
+    const { act } = await import("@testing-library/react");
+    const held: Array<(r: unknown) => void> = [];
+    const plan: Array<"hold" | string> = ["December sprint", "hold", "January sprint", "hold", "February sprint"];
+    let i = 0;
+    const body = (title: string) => ({ ok: true, json: async () => ({ competitions: [{ ...live, title }], isManager: false, names: NAMES, people: [], meId: "me" }) });
+    vi.stubGlobal("fetch", vi.fn(async () => {
+      const step = plan[i++];
+      if (step === "hold") return new Promise((res) => held.push(res));
+      return body(step!);
+    }));
+    const settle = () => act(async () => { await new Promise((r) => setTimeout(r, 20)); });
+    const refresh = () => act(async () => { document.dispatchEvent(new Event("visibilitychange")); });
+    render(<RemoteCompetition />);
+    await screen.findByText("December sprint");
+    await refresh(); // held
+    await refresh(); // January lands
+    await screen.findByText("January sprint");
+    await settle();
+    await act(async () => { held[0]!(body("Old sprint")); await new Promise((r) => setTimeout(r, 20)); });
+    expect(screen.getByText("January sprint")).toBeTruthy();
+    expect(screen.queryByText("Old sprint")).toBeNull();
+    await refresh(); // held
+    await refresh(); // February lands
+    await screen.findByText("February sprint");
+    await settle();
+    await act(async () => { held[1]!({ ok: false, json: async () => ({}) }); await new Promise((r) => setTimeout(r, 20)); });
+    expect(screen.queryByText(/Couldn.t refresh/)).toBeNull();
+  });
+});

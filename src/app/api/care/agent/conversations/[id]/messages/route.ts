@@ -120,8 +120,11 @@ export async function POST(
     coPilotInvoked,
   });
   if (!msg) {
+    // The insert asks for the saved row back in the same request, so a failure here can come after the row was written
+    // (the answer was lost on the way back). Said as "may have", and marked so the agent's screen reads the thread again
+    // instead of putting the reply back to be sent twice (cross-exam round 18).
     return NextResponse.json(
-      { error: "Couldn't post the message." },
+      { error: "Couldn't confirm the message was posted. Check the conversation before sending it again.", mayHaveLanded: true },
       { status: 500 }
     );
   }

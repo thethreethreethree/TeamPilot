@@ -16,7 +16,7 @@ import {
  * reload loop (guard 2) or interrupt a live call (guard 1), so they are locked.
  */
 describe("shouldForceReload — the forced-update decision", () => {
-  const base = { baked: "aaa", live: "bbb", alreadyTriedThisCommit: false, recordingActive: false };
+  const base = { baked: "aaa", live: "bbb", alreadyTriedThisCommit: false, recordingActive: false, unsentTyping: false };
 
   it("reloads when stale, not recording, and not already tried (the force)", () => {
     expect(shouldForceReload(base)).toBe(true);
@@ -40,6 +40,10 @@ describe("shouldForceReload — the forced-update decision", () => {
 
   it("GUARD 2 — does NOT reload if we already reloaded for THIS commit and are still stale (no loop)", () => {
     expect(shouldForceReload({ ...base, alreadyTriedThisCommit: true })).toBe(false);
+  });
+
+  it("does NOT reload while something typed and not sent is on the page (founder 2026-12-24)", () => {
+    expect(shouldForceReload({ ...base, unsentTyping: true })).toBe(false);
   });
 
   it("a NEW deploy after a failed reload IS eligible again (alreadyTried was keyed to the old commit)", () => {

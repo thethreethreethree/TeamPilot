@@ -1987,7 +1987,15 @@ button:focus-visible,textarea:focus-visible{outline:3px solid rgba(202,138,4,.55
   // src/extension/content.ts
   var host = location.hostname;
   var domain = parse(host).domain ?? host;
-  var send = (m) => chrome.runtime.sendMessage(m).catch(() => void 0);
+  // A page left open across an update finds the extension gone: sendMessage then throws at once instead of failing
+  // later, which skipped the .catch and stopped the warning that called it (supervisor round 22). Both read as no answer.
+  var send = (m) => {
+    try {
+      return chrome.runtime.sendMessage(m).catch(() => void 0);
+    } catch {
+      return Promise.resolve(void 0);
+    }
+  };
   var channel = new MessageChannel();
   window.postMessage({ source: "frendz-guard", type: "guard-port" }, "*", [channel.port2]);
   var blocklist = [];
@@ -2020,7 +2028,12 @@ button:focus-visible,textarea:focus-visible{outline:3px solid rgba(202,138,4,.55
       title,
       body,
       severity,
-      onLeave: () => send({ type: "leave", alert: { rule, severity, platform, domain, resolution: "left_page", note: "" } }),
+      // The background takes the tab to a new tab page and answers true. On a page left open across an update nothing
+      // answers, and "Leave this page" only closed the warning, which for a critical block was a quiet way past it
+      // (supervisor round 23): the page then leaves by itself.
+      onLeave: () => send({ type: "leave", alert: { rule, severity, platform, domain, resolution: "left_page", note: "" } }).then((ok) => {
+        if (ok !== true) location.replace("about:blank");
+      }),
       onContinue: severity === "critical" ? void 0 : (reason) => {
         pageBlocked = false;
         overridden.add(rule);

@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import LoadFailedLine from "@/components/ui/LoadFailedLine";
 import { useIsSalesCoachManager } from "@/lib/hooks/useCurrentUserRole";
 
 /**
@@ -16,6 +17,8 @@ export function DealMove({ repId, busy, post }: { repId: string; busy: boolean; 
   const [open, setOpen] = useState(false);
   const [people, setPeople] = useState<Person[] | null>(null);
   const [teamFailed, setTeamFailed] = useState(false);
+  // Try again reads the team once more (2026-12-24 sweep: it said to try again later).
+  const [teamTry, setTeamTry] = useState(0);
   const [to, setTo] = useState("");
   const [done, setDone] = useState<string | null>(null);
   useEffect(() => {
@@ -36,7 +39,7 @@ export function DealMove({ repId, busy, post }: { repId: string; busy: boolean; 
     return () => {
       live = false;
     };
-  }, [open, people]);
+  }, [open, people, teamTry]);
 
   if (!canMove) return null;
   const others = (people ?? []).filter((p) => p.id !== repId);
@@ -62,7 +65,7 @@ export function DealMove({ repId, busy, post }: { repId: string; busy: boolean; 
         <div className="space-y-1 rounded-lg border border-default p-2">
           <p className="text-[11px] text-secondary">Its open to-dos and flow steps go with it. Past calls stay with the rep who made them.</p>
           {teamFailed ? (
-            <p role="alert" className="text-[11px] text-muted">Couldn&apos;t read the team, so there&apos;s no one to pick. Try again later.</p>
+            <LoadFailedLine onRetry={() => { setTeamFailed(false); setTeamTry((n) => n + 1); }} className="text-[11px] text-muted">Couldn&apos;t read the team, so there&apos;s no one to pick.</LoadFailedLine>
           ) : !people ? (
             <p className="text-[11px] text-muted">Loading the team…</p>
           ) : (

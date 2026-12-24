@@ -41,6 +41,8 @@ describe("a claims verification failure", () => {
     state.claimsErr = { message: "Invalid JWT signature" };
     const res = await middleware(req("/api/tasks"));
     expect(res.status).toBe(401);
+    // Marked, so a page keeps "couldn't be verified" instead of saying the sign-in has ended (supervisor round 7).
+    expect(await res.json()).toEqual({ error: "Your sign-in couldn't be verified. Sign in again.", unverified: true });
   });
   it("page: held with 503, never opened", async () => {
     state.claimsErr = { message: "jwks fetch failed" };

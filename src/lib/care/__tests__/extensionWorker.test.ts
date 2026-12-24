@@ -181,7 +181,8 @@ describe("extension CORS architecture invariant", () => {
     expect(code).toContain("===REASONING===");
     // fallback re-runs the proven request path with noStream=true; guards it can't break the working flow
     expect(code).toMatch(/onDisconnect[\s\S]{0,120}fallback/);
-    expect(code).toMatch(/fallback[\s\S]{0,200}runTool\(tool, undefined, true\)/);
+    // (round 23: the fallback first checks the extension is still there, so the call sits a little further down)
+    expect(code).toMatch(/const fallback[\s\S]{0,900}runTool\(tool, undefined, true\)/);
     // honest staged progress (mirrors Sales Coach), C.A.R.E's OWN care phrasing
     expect(code).toContain("function startProgressCare");
     expect(code).toContain("Reading the conversation…");

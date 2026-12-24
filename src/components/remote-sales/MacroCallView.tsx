@@ -1,6 +1,7 @@
 "use client";
 
 import { CallContacts } from "./CallContacts";
+import { isSignedOut, SIGNED_OUT } from "@/lib/http/signedOut";
 import { CallPipelineLink } from "./CallPipelineLink";
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
@@ -14,6 +15,9 @@ import { BaseBySection } from "@/components/sales-coach/PitchDetail";
 import type { StoredPitch } from "@/lib/coach/pitchScore/readPitchScore";
 import LoadFailedLine from "@/components/ui/LoadFailedLine";
 import { useLatestOnly, SUPERSEDED } from "@/lib/hooks/useLatestOnly";
+import { getJson, ServerSaid } from "@/lib/finance/getJson";
+import { loadErrorSuffix } from "@/lib/finance/loadErrorText";
+import { briefWords, LONG_BRIEF_WORDS, plainBrief } from "@/lib/coach/v5/briefText";
 
 /**
  * Remote Sales Macro Mode — one call, three tabs (docs/rss/MACRO-MODE-SPEC.md: "KEEP IT SIMPLE … 3 tabs").
@@ -56,6 +60,9 @@ export function MacroCallView({ sessionId, onFullView, onSeek }: { sessionId: st
   const [tab, setTab] = useState<Tab>("highlights");
   const [b, setB] = useState<BriefRes | null>(null);
   const [failed, setFailed] = useState(false);
+  // The route's own sentence when it refused the read (a signed-out read says to sign in again); null for a bare failure
+  // (supervisor round 5: the notes lines never said why).
+  const [failedReason, setFailedReason] = useState<string | null>(null);
   const [briefing, setBriefing] = useState(false);
 
   // A checklist save, a next-call date and Try again each read the notes again. Only the newest read counts, and a
@@ -64,14 +71,13 @@ export function MacroCallView({ sessionId, onFullView, onSeek }: { sessionId: st
   const load = useCallback(async () => {
     const isLatest = latest();
     try {
-      const r = await fetch(`/api/coach/remote/${encodeURIComponent(sessionId)}/brief`, { cache: "no-store" });
-      if (!r.ok) throw new Error(String(r.status));
-      const next = (await r.json()) as BriefRes;
+      const next = await getJson<BriefRes>(`/api/coach/remote/${encodeURIComponent(sessionId)}/brief`, { cache: "no-store" });
       if (!isLatest()) return SUPERSEDED;
       setB(next);
       setFailed(false);
-    } catch {
+    } catch (e) {
       if (!isLatest()) return SUPERSEDED;
+      setFailedReason(e instanceof ServerSaid ? e.message : null);
       setFailed(true);
     }
   }, [sessionId, latest]);
@@ -112,11 +118,11 @@ export function MacroCallView({ sessionId, onFullView, onSeek }: { sessionId: st
       <div className="space-y-4 p-4" role="tabpanel">
         {failed && b && (
           <LoadFailedLine onRetry={() => load()} className="text-[11px] text-muted">
-            Couldn&apos;t refresh this call&apos;s notes. What is shown is from the last load and may be out of date.
+            {failedReason ? `${failedReason} ` : "Couldn't refresh this call's notes. "}What is shown is from the last load and may be out of date.
           </LoadFailedLine>
         )}
         {failed && !b ? (
-          <LoadFailedLine onRetry={() => load()}>Couldn&apos;t load this call&apos;s notes.</LoadFailedLine>
+          <LoadFailedLine onRetry={() => load()}>Couldn&apos;t load this call&apos;s notes{loadErrorSuffix(failedReason, "this call's notes")}.</LoadFailedLine>
         ) : !b ? (
           <p className="flex items-center gap-2 text-xs text-muted">
             <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden /> Loading…
@@ -198,7 +204,7 @@ function Highlights({ sessionId, b, briefing, onPrepare, onChanged }: { sessionI
         ) : summary === "failed" ? (
           <LoadFailedLine onRetry={() => { setSummary(undefined); setAttempt((n) => n + 1); }}>Couldn&apos;t load the call brief.</LoadFailedLine>
         ) : summary ? (
-          <p className="text-sm leading-relaxed text-primary">{summary}</p>
+          <CallBriefText sessionId={sessionId} text={summary} onRewritten={setSummary} />
         ) : (
           <p className="text-xs text-secondary">The brief appears once the call is transcribed and analyzed.</p>
         )}
@@ -237,6 +243,74 @@ function Highlights({ sessionId, b, briefing, onPrepare, onChanged }: { sessionI
         </>
       )}
       <FollowUp sessionId={sessionId} />
+    </div>
+  );
+}
+
+/**
+ * The call brief, short and plain (founder 2026-12-24, from the client and the referrer: "too long and AI", and "a
+ * collapse button for minimize"). It opens minimized to its first lines, with Show full brief / Minimize, and the
+ * choice is remembered on this browser. A brief written before the shorter prompt is shown without its markup
+ * (plainBrief) and offers Rewrite it shorter, which writes only the brief again.
+ */
+const BRIEF_OPEN_KEY = "elostate.callBrief.open";
+const BRIEF_CLAMP_CHARS = 260;
+function CallBriefText({ sessionId, text, onRewritten }: { sessionId: string; text: string; onRewritten: (s: string) => void }) {
+  const shown = plainBrief(text);
+  const long = shown.length > BRIEF_CLAMP_CHARS || shown.includes("\n");
+  const [open, setOpen] = useState(false);
+  useEffect(() => {
+    try {
+      setOpen(window.localStorage.getItem(BRIEF_OPEN_KEY) === "1");
+    } catch {
+      /* storage unavailable: starts minimized */
+    }
+  }, []);
+  const toggle = () => {
+    const next = !open;
+    setOpen(next);
+    try {
+      window.localStorage.setItem(BRIEF_OPEN_KEY, next ? "1" : "0");
+    } catch {
+      /* not remembered */
+    }
+  };
+  const [rewriting, setRewriting] = useState(false);
+  const [rewriteErr, setRewriteErr] = useState<string | null>(null);
+  const rewrite = async () => {
+    if (rewriting) return;
+    setRewriting(true);
+    setRewriteErr(null);
+    try {
+      const r = await fetch(`/api/coach/sales-session/${encodeURIComponent(sessionId)}/summarize?only=summary`, { method: "POST" });
+      const d = (await r.json().catch(() => null)) as { summary?: string; error?: string } | null;
+      if (r.ok && d?.summary) onRewritten(d.summary);
+      // A sign-in that ended says the one signed-out sentence every screen uses, not the route's "Not authenticated."
+      // (supervisor round 20).
+      else if (isSignedOut(r.status, d)) setRewriteErr(SIGNED_OUT);
+      else setRewriteErr(typeof d?.error === "string" ? d.error : "The brief couldn't be rewritten. Try again in a moment.");
+    } catch {
+      setRewriteErr("The server could not be reached. Try again in a moment.");
+    } finally {
+      setRewriting(false);
+    }
+  };
+  return (
+    <div>
+      <p className={`whitespace-pre-line text-sm leading-relaxed text-primary ${long && !open ? "line-clamp-3" : ""}`}>{shown}</p>
+      <div className="mt-1 flex flex-wrap items-center gap-x-4 text-xs">
+        {long && (
+          <button type="button" onClick={toggle} aria-expanded={open} className="inline-flex min-h-[44px] items-center font-semibold text-brand hover:underline">
+            {open ? "Minimize" : "Show full brief"}
+          </button>
+        )}
+        {briefWords(shown) > LONG_BRIEF_WORDS && (
+          <button type="button" onClick={() => void rewrite()} disabled={rewriting} className="inline-flex min-h-[44px] items-center text-secondary hover:text-primary hover:underline disabled:opacity-60">
+            {rewriting ? "Rewriting…" : "Rewrite it shorter"}
+          </button>
+        )}
+      </div>
+      {rewriteErr && <p role="alert" className="mt-1 text-xs text-red-400">{rewriteErr}</p>}
     </div>
   );
 }

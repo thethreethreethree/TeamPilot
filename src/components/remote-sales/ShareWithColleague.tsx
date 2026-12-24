@@ -1,9 +1,11 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
+import LoadFailedLine from "@/components/ui/LoadFailedLine";
 import { Loader2, Send, Users, X } from "lucide-react";
 import { useCurrentUserId } from "@/lib/hooks/useCurrentUserId";
 import { errorText } from "@/lib/http/errorText";
+import { namingSignedOut } from "@/lib/http/signedOut";
 
 /**
  * Share this call with a colleague, with a note (RSS Phase 15b; Gong F9.10). Anyone who can open the call: pick a
@@ -20,6 +22,8 @@ export function ShareWithColleague({ sessionId, repId }: { sessionId: string; re
   const [open, setOpen] = useState(false);
   const [team, setTeam] = useState<Array<{ id: string; full_name: string | null }>>([]);
   const [teamFailed, setTeamFailed] = useState(false);
+  // Try again reads the team once more without closing the panel (2026-12-24 sweep: it said to close and open it).
+  const [teamTry, setTeamTry] = useState(0);
   const [who, setWho] = useState("");
   const [note, setNote] = useState("");
   const [busy, setBusy] = useState(false);
@@ -49,7 +53,7 @@ export function ShareWithColleague({ sessionId, repId }: { sessionId: string; re
         setTeam(d.members.map((m) => ({ id: m.id, full_name: m.full_name ?? null })));
       })
       .catch(() => setTeamFailed(true));
-  }, [open, team.length]);
+  }, [open, team.length, teamTry]);
 
   if (failed || !shares) return null;
   const already = new Set(shares.map((s) => s.granteeId));
@@ -60,7 +64,7 @@ export function ShareWithColleague({ sessionId, repId }: { sessionId: string; re
     setMsg(null);
     try {
       const r = await fetch(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ granteeId: who, ...(note.trim() ? { note: note.trim() } : {}) }) });
-      const j = (await r.json().catch(() => ({}))) as { error?: string };
+      const j = (namingSignedOut(r.status, await r.json().catch(() => ({})))) as { error?: string };
       if (!r.ok) throw new Error(j.error ?? "Couldn't share the call.");
       setMsg({ ok: true, text: "Shared. They'll see it in their notifications." });
       setWho("");
@@ -77,7 +81,7 @@ export function ShareWithColleague({ sessionId, repId }: { sessionId: string; re
     setMsg(null);
     try {
       const r = await fetch(url, { method: "DELETE", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ grantId }) });
-      const j = (await r.json().catch(() => ({}))) as { error?: string };
+      const j = (namingSignedOut(r.status, await r.json().catch(() => ({})))) as { error?: string };
       if (!r.ok) throw new Error(j.error ?? "Couldn't take the share back.");
       await load();
     } catch (e) {
@@ -108,7 +112,7 @@ export function ShareWithColleague({ sessionId, repId }: { sessionId: string; re
               <option key={m.id} value={m.id}>{m.full_name ?? "Unnamed teammate"}</option>
             ))}
           </select>
-          {teamFailed && <p className="text-xs text-amber-700 dark:text-amber-300" role="alert">Couldn&apos;t load your teammates. Close and open this again to retry.</p>}
+          {teamFailed && <LoadFailedLine onRetry={() => { setTeamFailed(false); setTeamTry((n) => n + 1); }} className="text-xs text-amber-700 dark:text-amber-300">Couldn&apos;t load your teammates.</LoadFailedLine>}
           <label className="block text-[11px] text-muted" htmlFor={`sc-note-${sessionId}`}>Note (optional)</label>
           <textarea id={`sc-note-${sessionId}`} value={note} maxLength={300} rows={2} onChange={(e) => setNote(e.target.value)} placeholder="e.g. Listen to how she handles the price question at 4:10" className="w-full rounded-lg border border-default bg-surface p-2 text-xs text-primary" />
           <div className="flex gap-2">

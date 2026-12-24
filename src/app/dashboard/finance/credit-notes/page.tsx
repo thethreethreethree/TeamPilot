@@ -123,7 +123,7 @@ export default function CreditNotesPage() {
     } else toast.error("Couldn't issue", j?.error ?? "");
   };
 
-  if (loadFailed) return <FinanceLoadFailed feature="Credit Notes" />;
+  if (loadFailed) return <FinanceLoadFailed feature="Credit Notes" reason={staleNote} />;
 
   if (loaded && accountsCount === 0)
     return (

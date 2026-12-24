@@ -161,7 +161,7 @@ export default function OpeningBalancesPage() {
     }
   }
 
-  if (loadFailed) return <FinanceLoadFailed feature="Opening balances" />;
+  if (loadFailed) return <FinanceLoadFailed feature="Opening balances" reason={loadError} />;
 
   return (
     <>
@@ -184,10 +184,11 @@ export default function OpeningBalancesPage() {
         {/* An unresolved OBE balance is the most important thing on this page, so it sits at the top and
             stays there until someone clears it. "Unknown" is never rendered as "clear". */}
         {obeUnknown && (
-          <div role="alert" className="rounded-lg border border-neutral-300 bg-neutral-50 p-3 text-sm text-neutral-700">
+          // Try again reads the page again, as the banner does (supervisor round 7, 2026-12-24).
+          <LoadFailedLine onRetry={() => load().catch(loadFailure)} className="rounded-lg border border-neutral-300 bg-neutral-50 p-3 text-sm text-neutral-700">
             We couldn&apos;t check whether an opening difference is outstanding. That is not the same as
             there being none.
-          </div>
+          </LoadFailedLine>
         )}
         {!obeUnknown && obe != null && Math.abs(obe) > 0.005 && (
           <div className="rounded-lg border border-amber-300 bg-amber-50 p-4 text-sm text-amber-900">

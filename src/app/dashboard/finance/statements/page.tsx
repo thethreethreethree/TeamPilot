@@ -1,7 +1,8 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState, Fragment } from "react";
-import { getJson } from "@/lib/finance/getJson";
+import { getJson, ServerSaid } from "@/lib/finance/getJson";
+import { SUPERSEDED } from "@/lib/hooks/useLatestOnly";
 import TopBar from "@/components/layout/TopBar";
 import FinanceNav from "@/components/finance/FinanceNav";
 import { Loader2, CheckCircle2, AlertTriangle, Download, Printer } from "lucide-react";
@@ -81,28 +82,43 @@ export default function StatementsPage() {
   // report dropped the Income Statement and Balance Sheet to "Deriving" and could replace them with a load error).
   // Only the newest read counts: a new period, or a second Try again, drops an answer still on the way.
   const cfSeq = useRef(0);
+  // The prior period is read on its own too, so its failure line can offer Try again that re-reads only it
+  // (supervisor round 7, 2026-12-24). Only the newest read counts, as for the cash flow.
+  const priorSeq = useRef(0);
+  const loadPrior = useCallback((pqs: string) => {
+    const seq = ++priorSeq.current;
+    return getJson(`/api/finance/statements?${pqs}`).then(
+      (pr) => {
+        if (seq !== priorSeq.current) return SUPERSEDED;
+        setSPrior(pr?.statements ?? null);
+        setPriorFailed(false);
+      },
+      () => {
+        if (seq !== priorSeq.current) return SUPERSEDED;
+        setSPrior(null);
+        setPriorFailed(true);
+      },
+    );
+  }, []);
   const loadCashFlow = useCallback((qs: string) => {
     const seq = ++cfSeq.current;
-    let reason: string | null = null;
-    return fetch(`/api/finance/statements/cash-flow?${qs}`)
-      .then(async (x) => ({ ok: x.ok, status: x.status, j: await x.json() }))
-      .then(({ ok, status, j }) => {
-        if (seq !== cfSeq.current) return;
-        if (j?.error) {
-          reason = String(j.error);
-          throw new Error(reason);
-        }
+    // Read through getJson, so the route's own sentence (and a signed-out read's "sign in again") comes from the one
+    // place that decides it, not from this page reading j.error itself (cross-exam round 7, CLAUDE.md §2.2). A read a
+    // newer one replaced answers SUPERSEDED, so its Try again goes back to idle.
+    return getJson(`/api/finance/statements/cash-flow?${qs}`)
+      .then((j) => {
+        if (seq !== cfSeq.current) return SUPERSEDED;
         // A refused answer with no error field would otherwise be drawn as a statement with no sections.
-        if (!ok || !Array.isArray(j?.sections)) throw new Error(`cash flow ${status}`);
+        if (!Array.isArray(j?.sections)) throw new Error("cash flow answered without sections");
         setCf(j);
         setCfFailed(false);
-        setCfReason(null);
+        // cfReason is read only while cfFailed is true, and every failure sets it afresh, so it needs no clearing here.
       })
-      .catch(() => {
-        if (seq !== cfSeq.current) return;
+      .catch((e: unknown) => {
+        if (seq !== cfSeq.current) return SUPERSEDED;
         setCf(null);
         setCfFailed(true);
-        setCfReason(reason);
+        setCfReason(e instanceof ServerSaid ? e.message : null);
       });
   }, []);
   const [cTo, setCTo] = useState("");
@@ -141,6 +157,10 @@ export default function StatementsPage() {
     setCf(null);
     setCfFailed(false);
     cfSeq.current += 1;
+    // Nor the last range's comparison beside the new figures; its read still on the way is dropped.
+    setSPrior(null);
+    setPriorFailed(false);
+    priorSeq.current += 1;
     // Clicking "This month" then "This year" starts two reads; the one for the period no longer selected is dropped,
     // so the figures always match the period shown (review 2026-12-14).
     let live = true;
@@ -158,16 +178,7 @@ export default function StatementsPage() {
         void loadCashFlow(qs.toString());
         setS(r.statements ?? null);
         // Period-over-period: fetch the prior same-length window when a bounded period is selected.
-        if (prior.from && prior.to) {
-          const pqs = new URLSearchParams({ from: prior.from, to: prior.to });
-          const pr = await getJson(`/api/finance/statements?${pqs.toString()}`).catch(() => null);
-          if (!live) return;
-          setSPrior(pr?.statements ?? null);
-          setPriorFailed(!pr);
-        } else {
-          setSPrior(null);
-          setPriorFailed(false);
-        }
+        if (prior.from && prior.to) await loadPrior(new URLSearchParams({ from: prior.from, to: prior.to }).toString());
       } catch {
         if (!live) return;
         // A load failure must not masquerade as an empty ledger.
@@ -272,10 +283,13 @@ export default function StatementsPage() {
             <IncomeStatement is={s.income_statement} />
             {sPrior && <PeriodComparison cur={s.income_statement} prior={sPrior.income_statement} priorLabel={`${prior.from} → ${prior.to}`} />}
             {priorFailed && (
-              <p className="glass-card p-4 text-xs text-amber-700 dark:text-amber-300" role="alert">
+              <LoadFailedLine
+                onRetry={() => loadPrior(new URLSearchParams({ from: prior.from ?? "", to: prior.to ?? "" }).toString())}
+                className="glass-card p-4 text-xs text-amber-700 dark:text-amber-300"
+              >
                 Couldn&apos;t load the prior period ({prior.from} → {prior.to}), so the period-over-period comparison
                 isn&apos;t shown. The statements above are complete.
-              </p>
+              </LoadFailedLine>
             )}
             <BalanceSheet bs={s.balance_sheet} />
             {cf && <CashFlowStatement cf={cf} />}

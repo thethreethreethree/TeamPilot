@@ -9,14 +9,23 @@ import { ServerSaid } from "@/lib/finance/getJson";
 /**
  * True when the try block re-checks the newest load after its last await (the answer, not the failure), BEFORE it
  * sets anything: a check placed below the setters lets an older answer land and does nothing (cross-exam round 6).
+ * No state is set between two awaits without that check either, and comments are ignored (cross-exam round 7).
  */
 function answerChecked(body: string): boolean {
-  const tryPart = body.split(/\n\s*\} catch/)[0]!;
-  const last = tryPart.lastIndexOf("await ");
-  if (last < 0) return false;
-  const after = tryPart.slice(last);
-  const guard = after.search(/\n\s*if \(!isLatest\(\)\) return SUPERSEDED;/);
-  return guard >= 0 && !/\bset[A-Z]\w*\(|\brefused\(/.test(after.slice(0, guard));
+  // Comments are not code: an "await" or a check written inside one proves nothing (cross-exam round 7).
+  const code = body.replace(/\/\*[\s\S]*?\*\//g, "").replace(/(^|[^:])\/\/[^\n]*/g, "$1");
+  const tryPart = code.split(/\n\s*\} catch/)[0]!;
+  const first = tryPart.indexOf("await ");
+  if (first < 0) return false;
+  // Each stretch from one await to the next may set state only after the newest-load check, and the last stretch
+  // must have that check: a setter between two awaits lets an older answer set it too (cross-exam round 7).
+  const stretches = tryPart.slice(first).split(/(?=\bawait )/);
+  return stretches.every((part, i) => {
+    const guard = part.search(/\n\s*if \(!isLatest\(\)\) return SUPERSEDED;/);
+    const setter = part.search(/\bset[A-Z]\w*\(|\brefused\(/);
+    if (i === stretches.length - 1 && guard < 0) return false;
+    return setter < 0 || (guard >= 0 && guard < setter);
+  });
 }
 function loadBody(src: string): string {
   const i = src.indexOf("const load = useCallback(async () => {");
@@ -31,7 +40,8 @@ describe("useLoadFailure", () => {
     const { result } = renderHook(() => useLoadFailure(false, setLoadError, setLoadFailed));
     result.current();
     expect(setLoadFailed).toHaveBeenCalledWith(true);
-    expect(setLoadError).not.toHaveBeenCalled();
+    // No reason of its own: any earlier one is cleared (supervisor round 9).
+    expect(setLoadError).toHaveBeenCalledWith("");
   });
 
   it("a later load that fails keeps the page and names it possibly out of date", () => {
@@ -52,9 +62,17 @@ describe("useLoadFailure", () => {
     const { result, rerender } = renderHook(({ loaded }) => useLoadFailure(loaded, setLoadError, setLoadFailed), {
       initialProps: { loaded: false },
     });
-    result.current(new ServerSaid("You do not have access to this."));
+    // The first load: a failure with no sentence of its own clears the reason; a refusal hands its sentence to the
+    // panel; a bare failure after the refusal clears it again (supervisor round 9).
+    result.current(new Error("/api/finance/ap/bills answered 500"));
     expect(setLoadFailed).toHaveBeenCalledWith(true);
-    expect(setLoadError).not.toHaveBeenCalled();
+    expect(setLoadError).toHaveBeenLastCalledWith("");
+    result.current(new ServerSaid("You do not have access to this."));
+    expect(setLoadFailed).toHaveBeenCalledTimes(2);
+    expect(setLoadError).toHaveBeenLastCalledWith("You do not have access to this.");
+    result.current(new TypeError("Failed to fetch"));
+    expect(setLoadError).toHaveBeenLastCalledWith("");
+    result.current(new ServerSaid("You do not have access to this."));
     rerender({ loaded: true });
     result.current(new ServerSaid("You do not have access to this."));
     expect(setLoadError).toHaveBeenLastCalledWith(`You do not have access to this. ${KEPT_CLAUSE}`);
@@ -135,6 +153,26 @@ describe("the hook reports into something a person sees", () => {
     expect(odd).toEqual([]);
   });
 
+  it("every could-not-load panel is given the reason the hook sets on a first load (supervisor round 7, 2026-12-24)", async () => {
+    const { readFileSync, readdirSync, existsSync } = await import("node:fs");
+    const root = "src/app/dashboard/finance";
+    const missing: string[] = [];
+    let pages = 0;
+    for (const d of readdirSync(root)) {
+      const p = `${root}/${d}/page.tsx`;
+      if (!existsSync(p)) continue;
+      const src = readFileSync(p, "utf8");
+      const hook = /useLoadFailure\(loaded, set([A-Za-z]+),/.exec(src);
+      if (!hook || !src.includes("<FinanceLoadFailed")) continue;
+      pages += 1;
+      const name = hook[1] ?? "";
+      const state = name.charAt(0).toLowerCase() + name.slice(1);
+      if (!new RegExp(`<FinanceLoadFailed [^>]*reason=\\{${state}\\}`).test(src)) missing.push(`${d}: panel not given ${state}`);
+    }
+    expect(missing).toEqual([]);
+    expect(pages).toBe(25);
+  });
+
   it("every page that reports into the stale notice draws it and clears it on a good load", async () => {
     const { readFileSync, readdirSync, existsSync } = await import("node:fs");
     const root = "src/app/dashboard/finance";
@@ -146,14 +184,18 @@ describe("the hook reports into something a person sees", () => {
       const src = readFileSync(p, "utf8");
       if (!/useLoadFailure\(loaded, setStaleNote,/.test(src)) continue;
       pages += 1;
-      if (!/<FinanceStaleNotice reason=\{staleNote\}/.test(src)) missing.push(`${d}: not drawn`);
+      // A page that draws the notice above its could-not-load panel hides it before the first load, so the reason the
+      // panel now shows is not said twice (supervisor round 7, 2026-12-24).
+      const notice = /<FinanceStaleNotice reason=\{(?:loadFailed \? null : )?staleNote\}/;
+      if (!notice.test(src)) missing.push(`${d}: not drawn`);
       if (!/setStaleNote\(null\)/.test(src)) missing.push(`${d}: never cleared`);
       // Try again on the notice runs the page load again (supervisor 2026-12-24): no whole-page reload needed.
-      if (!/<FinanceStaleNotice reason=\{staleNote\}[^>]*onRetry=\{\(\) => load\(\)\}/.test(src)) missing.push(`${d}: no Try again`);
+      if (!/<FinanceStaleNotice reason=\{(?:loadFailed \? null : )?staleNote\}[^>]*onRetry=\{\(\) => load\(\)\}/.test(src)) missing.push(`${d}: no Try again`);
       // That Try again can overlap a newer refresh, so only the newest load may set data or clear the notice.
       // Read inside the load body only, so a guard elsewhere in the file cannot stand in for it (cross-exam 2026-12-24).
       const body = loadBody(src);
       if (!/^const load = useCallback\(async \(\) => \{\s*const isLatest = latest\(\);/.test(body)) missing.push(`${d}: load does not start by taking its turn`);
+      if (!/const latest = useLatestOnly\(\);/.test(src)) missing.push(`${d}: latest is not useLatestOnly`);
       // Every answer and every failure is checked against the newest load before it is used. The answer's check is
       // looked for in the try block, after its last await, so the check in the catch cannot stand in (cross-exam round 5).
       if (!answerChecked(body)) missing.push(`${d}: an older answer can land last`);
@@ -168,10 +210,14 @@ describe("the hook reports into something a person sees", () => {
     const { readFileSync } = await import("node:fs");
     const missing: string[] = [];
     for (const d of ["collections", "controls", "forecast", "anomalies", "assets", "cards", "cost-per-outcome", "inventory", "opening-balances", "payroll", "reports", "schedules", "segments", "unit-economics"]) {
-      const body = loadBody(readFileSync(`src/app/dashboard/finance/${d}/page.tsx`, "utf8"));
+      const src = readFileSync(`src/app/dashboard/finance/${d}/page.tsx`, "utf8");
+      const body = loadBody(src);
       if (!/^const load = useCallback\(async \(\) => \{\s*const isLatest = (?:latest|newestLoad)\(\);\s*try \{/.test(body)) missing.push(`${d}: not all of the load is guarded`);
+      // The turn-taker is the real one, not a stand-in that always says "newest" (cross-exam round 8).
+      if (!/const (?:latest|newestLoad) = useLatestOnly\(\);/.test(src)) missing.push(`${d}: latest is not useLatestOnly`);
       if (!answerChecked(body)) missing.push(`${d}: an older answer can land last`);
-      if (!/catch \(e\) \{[^}]*if \(isLatest\(\)\) throw e;\s*return SUPERSEDED;\s*\}\s*$/.test(body)) missing.push(`${d}: an older failure can set the banner`);
+      // Only comments may come before the guard in the catch: a setter there would run for an older load (cross-exam round 8).
+      if (!/catch \(e\) \{(?:\s*\/\/[^\n]*)*\s*if \(isLatest\(\)\) throw e;\s*return SUPERSEDED;\s*\}\s*$/.test(body)) missing.push(`${d}: an older failure can set the banner`);
     }
     expect(missing).toEqual([]);
   });

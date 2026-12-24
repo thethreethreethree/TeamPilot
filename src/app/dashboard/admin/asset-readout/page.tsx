@@ -1,11 +1,12 @@
 "use client";
 
+import LoadFailedLine from "@/components/ui/LoadFailedLine";
 import { useCallback, useEffect, useState } from "react";
 import TopBar from "@/components/layout/TopBar";
 import { useCompanyName } from "@/lib/hooks/useCompany";
 import { Loader2, AlertTriangle } from "lucide-react";
 import { LearningHint } from "@/components/learning/LearningHint";
-import { useLatestOnly } from "@/lib/hooks/useLatestOnly";
+import { useLatestOnly, SUPERSEDED } from "@/lib/hooks/useLatestOnly";
 
 type Window = "7d" | "30d" | "60d" | "all";
 
@@ -119,19 +120,19 @@ export default function AssetReadoutPage() {
     setError(null);
     try {
       const res = await fetch(`/api/admin/asset-readout?window=${windowParam}`);
-      if (!isLatest()) return;
+      if (!isLatest()) return SUPERSEDED;
       if (res.ok) {
         const j = await res.json();
-        if (!isLatest()) return;
+        if (!isLatest()) return SUPERSEDED;
         setData(j.readout);
       } else {
         setData(null);
-        setError("Couldn't load the asset readout right now — this is an error, not an empty readout. Try again shortly.");
+        setError("Couldn't load the asset readout right now — this is an error, not an empty readout.");
       }
     } catch {
-      if (!isLatest()) return;
+      if (!isLatest()) return SUPERSEDED;
       setData(null);
-      setError("Couldn't load the asset readout (network error). Try again shortly.");
+      setError("Couldn't load the asset readout (network error).");
     } finally {
       if (isLatest()) setLoading(false);
     }
@@ -151,10 +152,11 @@ export default function AssetReadoutPage() {
         subtitle={`${companyName ?? "Your team"} · §4 readout for the Asset System v1`}
       />
       <div className="flex-1 overflow-y-auto px-4 md:px-8 py-6 max-w-5xl mx-auto w-full">
+        {/* Try again on the line itself (2026-12-24 sweep: it said "Try again shortly" with nothing to press). */}
         {error && (
-          <div role="alert" className="mb-4 rounded-xl border border-red-500/30 bg-red-500/5 p-4">
-            <p className="text-sm text-red-300">{error}</p>
-          </div>
+          <LoadFailedLine onRetry={() => refresh()} className="mb-4 rounded-xl border border-red-500/30 bg-red-500/5 p-4 text-sm text-red-300">
+            {error}
+          </LoadFailedLine>
         )}
         <LearningHint
           as="block"
@@ -189,7 +191,8 @@ export default function AssetReadoutPage() {
             Loading readout…
           </div>
         ) : !data ? (
-          <p role="alert" className="text-sm text-muted">Couldn&apos;t load readout.</p>
+          // The banner above already says why when the read failed; this line is for an answer with no readout in it.
+          error ? null : <LoadFailedLine onRetry={() => refresh()} className="text-sm text-muted">Couldn&apos;t load the readout.</LoadFailedLine>
         ) : (
           <div className="space-y-6">
             {/* §3.4 honest-bound banner — only when the file scan hit the row cap,

@@ -1,6 +1,7 @@
 "use client";
 
 import { Fragment, useEffect, useState } from "react";
+import LoadFailedLine from "@/components/ui/LoadFailedLine";
 import { ChevronDown, UserRound } from "lucide-react";
 import { Collapsible } from "@/components/ui/Collapsible";
 import { MyWorkOn } from "@/components/remote-sales/MyWorkOn";
@@ -46,6 +47,8 @@ export function RemoteProfile() {
   const [period, setPeriod] = useState<Period>("month");
   const [wire, setWire] = useState<Wire | null>(null);
   const [failed, setFailed] = useState(false);
+  // Try again reads the period once more (2026-12-24 sweep: the line said to reload).
+  const [attempt, setAttempt] = useState(0);
   const [openSection, setOpenSection] = useState<string | null>(null);
 
   useEffect(() => {
@@ -59,7 +62,7 @@ export function RemoteProfile() {
     return () => {
       live = false;
     };
-  }, [period]);
+  }, [period, attempt]);
 
   const a = wire?.aggregate;
   const none = !a || a.counted === 0;
@@ -83,7 +86,7 @@ export function RemoteProfile() {
       </div>
 
       {failed ? (
-        <p role="alert" className="rounded-xl border border-default bg-surface p-4 text-xs text-secondary">Couldn&apos;t load your profile. Reload to try again.</p>
+        <LoadFailedLine onRetry={() => setAttempt((n) => n + 1)} className="rounded-xl border border-default bg-surface p-4 text-xs text-secondary">Couldn&apos;t load your profile.</LoadFailedLine>
       ) : !wire ? (
         <p className="rounded-xl border border-default bg-surface p-4 text-xs text-muted">Loading…</p>
       ) : (

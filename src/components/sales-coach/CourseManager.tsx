@@ -1,10 +1,12 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
+import LoadFailedLine from "@/components/ui/LoadFailedLine";
 import { useConfirmDialog } from "@/components/ui/usePromptDialog";
 import { ArrowDown, ArrowUp, BookOpen, Trash2 } from "lucide-react";
 import { dayOf, dueEndOfDay } from "@/lib/coach/remote/dueDay";
 import { useCurrentUserId } from "@/lib/hooks/useCurrentUserId";
+import { namingSignedOut } from "@/lib/http/signedOut";
 
 /**
  * Training courses for managers (2026-11-26, Gong F17.1; migration 0355): write a course as ordered lessons, change it
@@ -125,7 +127,7 @@ export function CourseManager() {
     setDraftErr(null);
     try {
       const r = await fetch("/api/coach/remote/courses/draft", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ source: drafting.source, topic: drafting.topic }) });
-      const j = (await r.json().catch(() => ({}))) as { error?: string; draft?: { title: string; summary: string; steps: Step[]; dropped: number } };
+      const j = (namingSignedOut(r.status, await r.json().catch(() => ({})))) as { error?: string; draft?: { title: string; summary: string; steps: Step[]; dropped: number } };
       if (!r.ok || !j.draft) return setDraftErr(j.error ?? "Couldn't draft a course — try again.");
       // The draft replaces any unsaved new-course draft in this browser: the manager asked for this one.
       dropDraft(null);
@@ -167,13 +169,17 @@ export function CourseManager() {
       setProgressFailed(true);
     }
   }, []);
-  useEffect(() => {
-    void load();
+  const loadMembers = useCallback(() => {
+    setMembersFailed(false);
     fetch("/api/coach/remote/assignable-reps")
       .then((r) => (r.ok ? r.json() : Promise.reject(new Error(String(r.status)))))
       .then((j: { members?: Member[] } | null) => setMembers(j?.members ?? []))
       .catch(() => setMembersFailed(true));
-  }, [load]);
+  }, []);
+  useEffect(() => {
+    void load();
+    loadMembers();
+  }, [load, loadMembers]);
   // Each time the editor opens: a scenario written in Scenarios below since the page loaded is offered too.
   const editorOpen = editing !== null;
   useEffect(() => {
@@ -199,7 +205,7 @@ export function CourseManager() {
     setMsg(null);
     try {
       const r = await fetch(url, { method, headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
-      const j = (await r.json().catch(() => ({}))) as Record<string, unknown>;
+      const j = (namingSignedOut(r.status, await r.json().catch(() => ({})))) as Record<string, unknown>;
       if (!r.ok) {
         setMsg(typeof j.error === "string" ? j.error : "That didn't save.");
         // 502 = part of it saved (the course, not its practice): show what's true now (review 2026-11-26).
@@ -218,7 +224,17 @@ export function CourseManager() {
   };
 
   if (notReady) return <p className="rounded-2xl border border-default bg-surface p-4 text-xs text-muted">{notReady}</p>;
-  if (loadFailed && !courses) return <p role="alert" className="rounded-2xl border border-default bg-surface p-4 text-xs text-muted">Couldn&apos;t load courses. Refresh to try again.</p>;
+  if (loadFailed && !courses)
+    return (
+      <LoadFailedLine
+        onRetry={() => {
+          setLoadFailed(false);
+          void load();
+        }}
+        className="rounded-2xl border border-default bg-surface p-4 text-xs text-muted">
+        Couldn&apos;t load courses.
+      </LoadFailedLine>
+    );
   if (!courses) return null;
   const live = courses.filter((c) => !c.retired);
   const move = (i: number, d: -1 | 1) => {
@@ -405,7 +421,11 @@ export function CourseManager() {
               )}
               {assignFor === c.id && (
                 <div className="mt-2 space-y-2 rounded-lg border border-default p-2" aria-label={`Assign ${c.title}`}>
-                  {membersFailed && <p role="alert" className="text-[11px] text-muted">Couldn&apos;t load your team. Refresh to assign.</p>}
+                  {membersFailed && (
+                    <LoadFailedLine onRetry={loadMembers} className="text-[11px] text-muted">
+                      Couldn&apos;t load your team, so no one can be assigned yet.
+                    </LoadFailedLine>
+                  )}
                   <div className="flex flex-wrap gap-1">
                     {members.filter((m) => m.id !== me).map((m) => (
                       <button key={m.id} type="button" aria-pressed={picked.includes(m.id)} onClick={() => setPicked(picked.includes(m.id) ? picked.filter((x) => x !== m.id) : [...picked, m.id])}
@@ -428,7 +448,7 @@ export function CourseManager() {
       </section>
       <section className="rounded-2xl border border-default bg-surface p-4 space-y-2" aria-label="Course progress">
         <h2 className="text-sm font-semibold text-primary">Course progress</h2>
-        {progressFailed && <p role="alert" className="text-xs text-muted">Couldn&apos;t load your team&apos;s progress. Refresh to try again.</p>}
+        {progressFailed && <LoadFailedLine onRetry={() => load()}>Couldn&apos;t load your team&apos;s progress.</LoadFailedLine>}
         {progress && progress.length === 0 && <p className="text-xs text-muted">No courses assigned yet.</p>}
         {progress && progress.length > 0 && (
           <div className="overflow-x-auto"><table className="w-full text-xs">

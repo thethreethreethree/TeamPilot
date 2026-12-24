@@ -29,7 +29,7 @@ export default async function CareMobilePage() {
   // The phone screen follows the browser session too (SessionWatch, as the dashboard does).
   return (
     <>
-      <SessionWatch userId={user.id} />
+      <SessionWatch userId={user.id} signedInAt={user.last_sign_in_at ?? null} />
       <CareRadialHome />
     </>
   );

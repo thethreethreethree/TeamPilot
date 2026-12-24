@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useConfirmDialog } from "@/components/ui/usePromptDialog";
 import { RefreshCw } from "lucide-react";
+import { hasUnsentTyping, trackTyping } from "@/lib/ui/unsentTyping";
 
 /**
  * VersionWatcher — the structural cure for the recurring "I keep seeing the old version" reports.
@@ -24,6 +25,10 @@ import { RefreshCw } from "lucide-react";
  *      LiveCoachingPanel + CARE useVoiceMode) — interrupting a call would destroy the recording, the exact
  *      failure the capture fix exists to prevent. During a call the banner stays as a manual option; the moment
  *      recording ends ('elostate:recording-ended') — or on the next focus check — the held update is applied.
+ *   1b. NEVER auto-reload while the page holds something typed and not sent (founder 2026-12-24: a reload, like
+ *      a sign-in that ended, threw away a half-written reply). The same record SessionWatch reads (unsentTyping).
+ *      The banner says the update waits; once the box is sent or emptied, the next idle, revisit or checkpoint
+ *      applies it.
  *   2. RELOAD AT MOST ONCE PER DEPLOYED COMMIT (sessionStorage). If we reload and come back STILL stale against
  *      the SAME live commit, the reload didn't take — a persistent commit/env drift (e.g. two Vercel projects
  *      serving different commits) — so we STOP auto-reloading and show the manual banner instead of looping
@@ -46,6 +51,7 @@ const isRecordingActive = () =>
  *   - need both commits (false-positive safety on local/off-Vercel builds)
  *   - already current → nothing to do
  *   - a call is recording → never interrupt it
+ *   - something typed and not sent is on the page → never throw it away
  *   - already reloaded for THIS live commit and still stale → a persistent drift; stop, don't loop
  */
 export function shouldForceReload(args: {
@@ -53,10 +59,13 @@ export function shouldForceReload(args: {
   live: string;
   alreadyTriedThisCommit: boolean;
   recordingActive: boolean;
+  /** Something typed on the page and not yet sent (unsentTyping): a reload would throw it away. */
+  unsentTyping: boolean;
 }): boolean {
   if (!args.baked || !args.live) return false;
   if (args.live === args.baked) return false;
   if (args.recordingActive) return false;
+  if (args.unsentTyping) return false;
   if (args.alreadyTriedThisCommit) return false;
   return true;
 }
@@ -134,6 +143,8 @@ export function VersionWatcher() {
   const [confirm, confirmDialog] = useConfirmDialog();
   const [stale, setStale] = useState(false);
   const [reloading, setReloading] = useState(false);
+  // An automatic update waiting because something typed is on the page: the banner says so.
+  const [heldForTyping, setHeldForTyping] = useState(false);
   const checkingRef = useRef(false);
   const lastCheckRef = useRef(0);
   const reloadTimerRef = useRef<number | null>(null);
@@ -149,9 +160,12 @@ export function VersionWatcher() {
     // unavailable (private mode) → treat as already-tried so we DON'T auto-reload (safe: manual banner remains).
     const storage = safeSessionStorage();
     const alreadyTried = hasTriedCommit(storage, RELOAD_KEY, live);
-    if (!shouldForceReload({ baked: BAKED, live, alreadyTriedThisCommit: alreadyTried, recordingActive: isRecordingActive() })) {
-      return; // held for a recording, already tried, or nothing to do — the banner (manual) stays
+    const typing = hasUnsentTyping();
+    if (!shouldForceReload({ baked: BAKED, live, alreadyTriedThisCommit: alreadyTried, recordingActive: isRecordingActive(), unsentTyping: typing })) {
+      setHeldForTyping(typing && !!live && live !== BAKED);
+      return; // held for a recording or for typing, already tried, or nothing to do — the banner (manual) stays
     }
+    setHeldForTyping(false);
     setReloading(true);
     // A short beat so the "Updating…" banner is visible and any in-flight tap settles.
     reloadTimerRef.current = window.setTimeout(() => {
@@ -162,6 +176,12 @@ export function VersionWatcher() {
       if (isRecordingActive()) {
         reloadTimerRef.current = null; // started recording during the beat — abort, wait for recording-ended
         setReloading(false);
+        return;
+      }
+      if (hasUnsentTyping()) {
+        reloadTimerRef.current = null; // started typing during the beat — abort; the next idle/revisit tries again
+        setReloading(false);
+        setHeldForTyping(true);
         return;
       }
       // Spend the once-per-commit budget ONLY on an ACTUAL reload (audit finding, HIGH). If we wrote it before the
@@ -210,6 +230,9 @@ export function VersionWatcher() {
     },
     [scheduleReload],
   );
+
+  // Record what is typed on the page, so no automatic reload throws it away (unsentTyping).
+  useEffect(() => trackTyping(), []);
 
   useEffect(() => {
     // Initial view → detect + banner only (no auto-reload of the current session).
@@ -290,7 +313,9 @@ export function VersionWatcher() {
       <span>
         {reloading
           ? "Updating to the latest version…"
-          : "A new version of the app is available."}
+          : heldForTyping
+            ? "A new version of the app is ready. Something typed on this page may not be sent yet, so it waits for that. Press Reload when you are ready."
+            : "A new version of the app is available."}
       </span>
       {/* PRIMARY path — tap to update now. Also the ONLY path while a call is recording (the secondary auto-reload
           is held then) or if the once-per-commit loop guard stopped the auto-reload. */}
@@ -306,6 +331,18 @@ export function VersionWatcher() {
             !(await confirm({
               title: "A call is recording",
               description: "Updating now ends the call and loses the recording.",
+              confirmLabel: "Update anyway",
+            }))
+          ) {
+            return;
+          }
+          // The same for something typed and not sent: a reload throws it away.
+          if (
+            !isRecordingActive() &&
+            hasUnsentTyping() &&
+            !(await confirm({
+              title: "Something you typed may not be sent",
+              description: "Updating now reloads the page, and anything typed here that is not sent yet is lost. Send or copy it first.",
               confirmLabel: "Update anyway",
             }))
           ) {

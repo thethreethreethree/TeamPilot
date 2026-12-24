@@ -92,7 +92,7 @@ export default function ProfitabilityPage() {
     else toast.error("Couldn't create", j?.error ?? "");
   };
 
-  if (loadFailed) return <FinanceLoadFailed feature="Profitability" />;
+  if (loadFailed) return <FinanceLoadFailed feature="Profitability" reason={staleNote} />;
 
   if (loaded && accountsCount === 0)
     return (

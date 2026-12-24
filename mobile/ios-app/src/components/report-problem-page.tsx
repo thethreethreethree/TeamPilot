@@ -63,6 +63,7 @@ import {
   versionLine,
 } from '@/lib/crash-log';
 import { clearCrashLog, readCrashLog } from '@/lib/crash-log-store';
+import { useKeptText } from '@/hooks/use-kept-text';
 import { useAuth } from '@/lib/auth-context';
 import { supabase, currentAccessToken } from '@/lib/supabase';
 import { ENV } from '@/lib/env';
@@ -108,7 +109,11 @@ export function ReportProblemPage() {
 
   const { user } = useAuth();
   const [entries, setEntries] = useState<CrashEntry[] | null>(null);
-  const [note, setNote] = useState('');
+  // Kept while the app runs (use-kept-text): a sign-in that ends while this is being written unmounts the in-app
+  // screen, and the note comes back after signing in again (supervisor round 19). Kept per person, and not at all on
+  // the signed-out screen at the front door: that screen is the same component, and whoever picked the phone up
+  // there was shown the last person's note and sent it with their own report (cross-exam round 20).
+  const [note, setNote] = useKeptText(user ? `report-problem:note:${user.id}` : null);
   const [cleared, setCleared] = useState(false);
 
   const load = useCallback(async () => {
@@ -144,12 +149,14 @@ export function ReportProblemPage() {
       userId: user?.id ?? null,
     }, note, check ? reportLines(check) : null);
     try {
-      await Share.share({ message: text });
+      const shared = await Share.share({ message: text });
+      // Sent: the note is done with, and is not offered again next time (cross-exam round 20).
+      if (shared.action === Share.sharedAction) setNote('');
     } catch {
       // The rep dismissed the sheet, or the OS refused it. Neither is an error
       // worth a dialog — nothing was lost and the button is still there.
     }
-  }, [entries, note, user, check]);
+  }, [entries, note, user, check, setNote]);
 
   const clear = useCallback(async () => {
     await clearCrashLog();

@@ -1,9 +1,11 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
+import LoadFailedLine from "@/components/ui/LoadFailedLine";
 import { Coins } from "lucide-react";
 import type { CostGroup, CostReport } from "@/lib/coach/remote/costReport";
 import { useLatestOnly } from "@/lib/hooks/useLatestOnly";
+import { namingSignedOut } from "@/lib/http/signedOut";
 
 /**
  * The vendor AI cost view (RSS Phase 0 step 6, Gong F28.7). Vendor-super-admin only (server layout + API).
@@ -33,7 +35,7 @@ export default function AiCostPage() {
     setError(null);
     try {
       const [r, p] = await Promise.all([fetch(`/api/admin/ai-cost?day=${day}`), fetch("/api/admin/ai-cost/prices")]);
-      const j = await r.json();
+      const j = namingSignedOut(r.status, await r.json());
       if (!isLatest()) return;
       if (!r.ok) {
         setWire(null);
@@ -180,7 +182,7 @@ function PriceForm({
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ provider: provider.trim(), model: model.trim(), unit, usdPerUnit, effectiveFrom: from }),
       });
-      const j = (await r.json().catch(() => ({}))) as { error?: string };
+      const j = (namingSignedOut(r.status, await r.json().catch(() => ({})))) as { error?: string };
       if (!r.ok) {
         setMsg(j.error ?? "Couldn't save the price.");
         return;
@@ -252,9 +254,9 @@ function PriceForm({
       )}
 
       {pricesFailed && (
-        <p className="mt-3 text-xs text-red-300" role="alert">
-          Couldn&apos;t load the prices already entered. Reload the page to see them.
-        </p>
+        <LoadFailedLine onRetry={onSaved} className="mt-3 text-xs text-red-300">
+          Couldn&apos;t load the prices already entered.
+        </LoadFailedLine>
       )}
       {prices.length > 0 && (
         <ul className="mt-3 divide-y divide-default text-xs">

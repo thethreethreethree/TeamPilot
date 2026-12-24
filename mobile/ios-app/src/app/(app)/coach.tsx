@@ -38,6 +38,8 @@ import { useLocalSearchParams } from 'expo-router';
 import * as Clipboard from 'expo-clipboard';
 
 import { coachPost, streamSuggest, suggestOnce } from '@/lib/coach-api';
+import { useKeptText } from '@/hooks/use-kept-text';
+import { fillIfEmpty, freshUnlessEdited, keepText, readKeptText } from '@/lib/kept-text';
 import { getTranscript } from '@/lib/sync/sessions';
 import { readCachedDetail } from '@/lib/sync/session-detail-cache';
 import { conversationForRequest, transcriptForCoach } from '@/lib/coach-prefill';
@@ -80,9 +82,14 @@ export default function CoachScreen() {
   // screen fetches it under the same RLS that let the session screen show it.
   const { sessionId } = useLocalSearchParams<{ sessionId?: string }>();
 
-  const [conversation, setConversation] = useState('');
+  // Kept while the app runs (use-kept-text): a sign-in that ends unmounts this screen, and the rep's pasted
+  // conversation and guidance come back with it after signing in again (supervisor round 19).
+  const keptSlot = sessionId ?? 'scratch';
+  const [conversation, setConversation] = useKeptText(`coach:${keptSlot}:conversation`);
+  // What the app last loaded into the box, so an untouched copy gives way to a fresh transcript (supervisor round 20).
+  const loadedKey = `coach:${keptSlot}:loaded`;
   const [loadingTranscript, setLoadingTranscript] = useState(Boolean(sessionId));
-  const [guidance, setGuidance] = useState('');
+  const [guidance, setGuidance] = useKeptText(`coach:${keptSlot}:guidance`);
   const [reply, setReply] = useState('');
   const [reasoning, setReasoning] = useState<string | null>(null);
   const [intel, setIntel] = useState<string | null>(null);
@@ -136,7 +143,11 @@ export default function CoachScreen() {
       try {
         const segments = await getTranscript(sessionId);
         if (cancelled || !alive.current) return;
-        setConversation(transcriptForCoach(segments));
+        // What the rep edited here (kept across a sign-in) outranks a fresh copy; an untouched copy is replaced.
+        const fresh = transcriptForCoach(segments);
+        const loaded = readKeptText(loadedKey);
+        keepText(loadedKey, fresh);
+        setConversation((c) => freshUnlessEdited(c, loaded, fresh));
       } catch {
         // Offline, or the read failed. The session screen keeps a copy of this
         // transcript on the device, so the rep can still edit it and ask the
@@ -144,7 +155,12 @@ export default function CoachScreen() {
         // conversation they wanted to discuss sitting one screen away.
         try {
           const cached = userId ? await readCachedDetail(userId, sessionId) : null;
-          if (!cancelled && alive.current && cached) setConversation(transcriptForCoach(cached.segments));
+          if (!cancelled && alive.current && cached) {
+            const fresh = transcriptForCoach(cached.segments);
+            const loaded = readKeptText(loadedKey);
+            keepText(loadedKey, fresh);
+            setConversation((c) => freshUnlessEdited(c, loaded, fresh));
+          }
         } catch {
           // The rep can still paste. A failed prefill is not worth an error
           // banner on a screen whose whole point is the text box below it.
@@ -156,7 +172,7 @@ export default function CoachScreen() {
     return () => {
       cancelled = true;
     };
-  }, [sessionId, userId]);
+  }, [sessionId, userId, loadedKey]);
 
   // Bring back the last answer for this session, so backing out to re-read the
   // transcript does not cost the rep a second model call and a second wait.
@@ -178,14 +194,17 @@ export default function CoachScreen() {
       // answer above an empty box — a reply with its question missing. Only into
       // an EMPTY box: a session prefills from its own transcript, which is the
       // fresher source and must not be overwritten.
-      setConversation((c) => c || stored.conversation);
+      // Recorded as the app's copy (for a session), so the transcript arriving after it still replaces it.
+      const current = readKeptText(`coach:${keptSlot}:conversation`);
+      const next = fillIfEmpty(current, stored.conversation, sessionId ? loadedKey : null);
+      setConversation((c) => c || next);
       setRestoredAt(new Date(stored.at));
       setPhase('done');
     })();
     return () => {
       cancelled = true;
     };
-  }, [userId, slot]);
+  }, [userId, slot, keptSlot, sessionId, loadedKey]);
 
   const stop = useCallback(() => {
     abortRef.current?.abort();

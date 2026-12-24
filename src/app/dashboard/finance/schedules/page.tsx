@@ -115,7 +115,7 @@ export default function SchedulesPage() {
     }
   }
 
-  if (loadFailed) return <FinanceLoadFailed feature="Scheduled payments" />;
+  if (loadFailed) return <FinanceLoadFailed feature="Scheduled payments" reason={loadError} />;
 
   const due = rows.filter((r) => r.is_due);
   const dueTotal = due.reduce((s, r) => s + Number(r.amount || 0), 0);

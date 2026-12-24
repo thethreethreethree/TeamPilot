@@ -1,8 +1,11 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import LoadFailedLine from "@/components/ui/LoadFailedLine";
+import { SUPERSEDED } from "@/lib/hooks/useLatestOnly";
 import { Loader2, Trophy } from "lucide-react";
 import { MEASURE_LABEL, LIMITS, type CompetitionMeasure, type CompetitionStatus, type Tally } from "@/lib/coach/remote/competition";
+import { namingSignedOut } from "@/lib/http/signedOut";
 
 /**
  * Online Sales → Competition (Action mode; founder revision 2026-12-13: "team vs team or 1-on-1, a prize, your stats vs
@@ -53,10 +56,15 @@ export function RemoteCompetition() {
       const r = await fetch("/api/coach/remote/competitions");
       if (!r.ok) throw new Error(String(r.status));
       const w = (await r.json()) as Wire;
-      if (mine === seq.current) { setWire(w); setFailed(false); setNow(Date.now()); }
+      if (mine !== seq.current) return SUPERSEDED;
+      setWire(w);
+      setFailed(false);
+      setNow(Date.now());
     } catch {
       // A failed refresh keeps the last results on screen and says so; a failed first load says it couldn't load.
-      if (mine === seq.current) setFailed(true);
+      // Both lines have Try again (2026-12-24 sweep: the first said to reload).
+      if (mine !== seq.current) return SUPERSEDED;
+      setFailed(true);
     }
   }, []);
   useEffect(() => { void load(); }, [load]);
@@ -86,7 +94,7 @@ export function RemoteCompetition() {
   };
 
   if (!wire && !failed) return <p className="flex items-center gap-2 text-xs text-muted"><Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden /> Loading…</p>;
-  if (!wire) return <p role="alert" className="text-xs text-amber-700 dark:text-amber-300">Competitions couldn&apos;t be loaded. Reload to try again.</p>;
+  if (!wire) return <LoadFailedLine onRetry={load} className="text-xs text-amber-700 dark:text-amber-300">Competitions couldn&apos;t be loaded.</LoadFailedLine>;
   if (wire.notReady) return <p className="text-xs text-muted">{wire.notReady}</p>;
 
   const name = (id: string) => wire.names[id] ?? "Name unavailable";
@@ -104,7 +112,7 @@ export function RemoteCompetition() {
           </button>
         )}
       </div>
-      {failed && <p role="alert" className="text-[11px] text-amber-700 dark:text-amber-400">Couldn&apos;t refresh — showing the last results.</p>}
+      {failed && <LoadFailedLine onRetry={load} className="text-[11px] text-amber-700 dark:text-amber-400">Couldn&apos;t refresh, so these are the last results.</LoadFailedLine>}
       {creating && <NewCompetition people={wire.people} onDone={(made) => { setCreating(false); if (made) void load(); }} />}
 
       {active.length === 0 && !creating && (
@@ -224,7 +232,7 @@ function NewCompetition({ people, onDone }: { people: Array<{ id: string; name: 
     }).catch(() => null);
     setBusy(false);
     if (r?.ok) return onDone(true);
-    const body = r ? ((await r.json().catch(() => ({}))) as { error?: string }) : {};
+    const body = r ? ((namingSignedOut(r.status, await r.json().catch(() => ({})))) as { error?: string }) : {};
     setError(body.error ?? "Couldn't set it up.");
   };
 

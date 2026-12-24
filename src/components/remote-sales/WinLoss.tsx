@@ -1,6 +1,7 @@
 "use client";
 
 import { Fragment, useEffect, useState } from "react";
+import LoadFailedLine from "@/components/ui/LoadFailedLine";
 import { byCallCount, byContactCount, byDealSize, byDuration, byLabel, byMention, byPower, MIN_CLOSED, overallWinRate, powerOnDeal, winLossCsv, type Band } from "@/lib/coach/remote/winLoss";
 import type { Rank } from "@/lib/coach/remote/revenue/rank";
 
@@ -37,6 +38,8 @@ export function WinLossBreakdown({ whose, prospects, onOpen, nameOf }: { whose: 
   const all = overallWinRate(ps);
   // What was said on each closed deal's calls — read on demand, through the person's own access (mentions route).
   const [mentions, setMentions] = useState<{ mentions: Record<string, string[]>; withCalls: Set<string> | null } | null | "failed">(null);
+  // Try again shows Loading and reads once more (2026-12-24 sweep: the line had nothing to press).
+  const [attempt, setAttempt] = useState(0);
   const hasClosed = all.won + all.lost > 0;
   // Refetch when the set of closed deals changes (a deal marked won or lost), not on every render.
   const closedKey = ps.filter((p) => p.status !== "open").map((p) => `${p.id}:${p.status}`).sort().join(",");
@@ -54,7 +57,7 @@ export function WinLossBreakdown({ whose, prospects, onOpen, nameOf }: { whose: 
     return () => {
       live = false;
     };
-  }, [whose, hasClosed, closedKey]);
+  }, [whose, hasClosed, closedKey, attempt]);
   // Each row opens its closed deals (F20.10); one open at a time.
   const [opened, setOpened] = useState<string | null>(null);
   const byId = new Map(prospects.map((p) => [p.id, p]));
@@ -140,7 +143,14 @@ export function WinLossBreakdown({ whose, prospects, onOpen, nameOf }: { whose: 
         Download the math (CSV)
       </button>
       {mentions === "failed" ? (
-        <p role="alert" className="text-[11px] text-amber-700 dark:text-amber-300">Couldn&apos;t load what was said on these deals.</p>
+        <LoadFailedLine
+          onRetry={() => {
+            setMentions(null);
+            setAttempt((n) => n + 1);
+          }}
+          className="text-[11px] text-amber-700 dark:text-amber-300">
+          Couldn&apos;t load what was said on these deals.
+        </LoadFailedLine>
       ) : mentions === null ? (
         <p className="text-[11px] text-muted">Loading what was said on these deals…</p>
       ) : (

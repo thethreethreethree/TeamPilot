@@ -17,12 +17,21 @@
 (() => {
   // ── Idempotent mount: the icon toggles the panel instead of stacking copies ──────────────────────────────
   const HOST_ID = "care-ext-overlay-host";
+  // A panel left open across an extension update can no longer reach the extension: Run said "Couldn't reach
+  // C.A.R.E. Check your connection." and the icon only hid and showed it (supervisor round 21). Such a panel, or one
+  // built by an older version, is replaced on the click; what was typed in it is kept in storage and comes back.
+  const runningVersion = (() => {
+    try { return chrome.runtime.getManifest().version || ""; } catch { return ""; }
+  })();
   const existing = document.getElementById(HOST_ID);
   if (existing) {
-    // Already mounted → toggle visibility (icon acts as show/hide). ✕ fully removes; this just hides.
-    const hidden = existing.style.display === "none";
-    existing.style.display = hidden ? "block" : "none";
-    return;
+    if (existing.dataset.version === runningVersion && existing.dataset.stale !== "1") {
+      // Already mounted → toggle visibility (icon acts as show/hide). ✕ fully removes; this just hides.
+      const hidden = existing.style.display === "none";
+      existing.style.display = hidden ? "block" : "none";
+      return;
+    }
+    existing.remove();
   }
 
   let currentSelection = "";
@@ -34,9 +43,126 @@
   // doesn't dead-end (§1.5.1 workflow continuity). Safe default until the first render resolves it.
   let apiBase = "https://elostate.com";
 
+  // ── What the agent types is never thrown away (founder report 2026-12-24) ────────────────────────────────
+  // The Formulate intent and the Coach draft used to live inside the result box, which every outcome redrew: a
+  // run's "Running…", an error, and above all an ended sign-in, which rebuilt the whole panel as the Sign in screen
+  // and rebuilt it again when the sign-in came back. Each tool's text now lives here, outside anything that is
+  // redrawn; the form shows it back, and it is also kept in the extension's own storage (never the page's) until the
+  // tool runs, so closing the panel or reloading the page while signing in loses nothing either. Disconnect clears it.
+  const DRAFTS_KEY = "careToolDrafts";
+  const toolInputs = {};
+  // Kept per person and per page (cross-exam round 18). Stored as { owner, pages: { [page]: { at, tools } } }:
+  //  - owner is the signed-in person (the token's sub). Text is given back only to that person; a different person
+  //    signing in on this browser clears it, so the next rep never sees the last one's words.
+  //  - page is where it was typed, so two tabs on two tickets never overwrite or show each other's text.
+  // Each save reads the store and changes only this page's entry.
+  // Read when the text is typed and when it is given back, never once at load (cross-exam round 19): on a help desk
+  // that changes its address without reloading, a key fixed at load filed text typed on the next ticket under the first.
+  function pageKey() {
+    try { return location.host + location.pathname + location.search + location.hash; } catch { return "page"; }
+  }
+  const MAX_PAGES = 30;
+  function tokenSub(token) {
+    try {
+      const part = String(token || "").split(".")[1];
+      if (!part) return null;
+      const json = JSON.parse(atob(part.replace(/-/g, "+").replace(/_/g, "/")));
+      return typeof json.sub === "string" ? json.sub : null;
+    } catch {
+      return null;
+    }
+  }
+  // The person whose panel this is: set from the token, kept after a sign-in ends (the text is still theirs).
+  let draftOwner = null;
+  // What extension storage holds, as far as this panel can know: read when the panel loads, then kept in step with every
+  // change Chrome reports (this panel's saves, another tab's, a removal). The update notice says "kept" only when the
+  // box matches what it holds for the page's CURRENT address, which is what the new panel gives back: on a help desk the
+  // address changes from one conversation to the next without a reload (cross-exam round 23).
+  let storeMirror = { owner: null, pages: {} };
+  function keptFor(toolKey) {
+    const mine = storeMirror.pages && storeMirror.pages[pageKey()];
+    return mine && mine.tools ? mine.tools[toolKey] : undefined;
+  }
+  function mirrorFrom(v) {
+    storeMirror = v && typeof v === "object" && v.pages && typeof v.pages === "object" ? v : { owner: null, pages: {} };
+  }
+  async function readStore() {
+    try {
+      const got = await chrome.storage.local.get(DRAFTS_KEY);
+      const s = got && got[DRAFTS_KEY];
+      if (s && typeof s === "object" && s.pages && typeof s.pages === "object") return s;
+    } catch {
+      /* storage unavailable */
+    }
+    return { owner: null, pages: {} };
+  }
+  // Counts sign-ins heard while the panel is open. One that lands while the kept text is still loading is what the
+  // loader judges by, so it cannot hand the next person's typing to the last one (cross-exam round 21).
+  let signInsHeard = 0;
+  const draftsLoaded = (async () => {
+    try {
+      let heard = signInsHeard;
+      let [store, token] = await Promise.all([readStore(), getToken()]);
+      while (heard !== signInsHeard) {
+        heard = signInsHeard;
+        [store, token] = await Promise.all([readStore(), getToken()]);
+      }
+      mirrorFrom(store);
+      const sub = tokenSub(token);
+      draftOwner = sub || store.owner || null;
+      // Given back only to the person who typed it. Signed out with nobody to compare: held until a sign-in says who.
+      // A sign-in whose person cannot be read from the token is not proven to be the same person either.
+      if (store.owner && token && store.owner !== sub) {
+        await chrome.storage.local.remove(DRAFTS_KEY);
+        mirrorFrom(null);
+        draftOwner = sub;
+        return;
+      }
+      const mine = store.pages[pageKey()];
+      if (mine && mine.tools && typeof mine.tools === "object") {
+        for (const [k, v] of Object.entries(mine.tools)) {
+          if (typeof v !== "string") continue;
+          if (!(k in toolInputs)) toolInputs[k] = v;
+        }
+      }
+    } catch {
+      /* storage unavailable: the text is still kept for as long as the panel is open */
+    }
+  })();
+  let saving = Promise.resolve();
+  // Saves one tool's text (or forgets it when empty), leaving every other tool and page as stored: another tab on the
+  // same page keeps its own tools (cross-exam round 18).
+  function saveDrafts(key) {
+    const text = typeof toolInputs[key] === "string" ? toolInputs[key] : "";
+    const page = pageKey();
+    // One save at a time from this panel, so a slow read never writes an older value over a newer one.
+    saving = saving.then(async () => {
+      try {
+        const store = await readStore();
+        // Someone else's kept text is never mixed with this person's.
+        const pages = store.owner && draftOwner && store.owner !== draftOwner ? {} : { ...store.pages };
+        const tools = { ...((pages[page] && pages[page].tools) || {}) };
+        if (text.trim()) tools[key] = text;
+        else delete tools[key];
+        if (Object.keys(tools).length) pages[page] = { at: Date.now(), tools };
+        else delete pages[page];
+        const keep = Object.entries(pages).sort((x, y) => (y[1]?.at || 0) - (x[1]?.at || 0)).slice(0, MAX_PAGES);
+        const next = { owner: draftOwner || store.owner || null, pages: Object.fromEntries(keep) };
+        await chrome.storage.local.set({ [DRAFTS_KEY]: next });
+        mirrorFrom(next);
+      } catch {
+        /* storage unavailable: kept in memory only */
+      }
+    });
+    return saving;
+  }
+  // The tools view is built once and then only updated: a sign-in that ends or comes back never rebuilds it.
+  let toolsMounted = false;
+
   // ── Shadow host ──────────────────────────────────────────────────────────────────────────────────────────
   const host = document.createElement("div");
   host.id = HOST_ID;
+  host.dataset.version = runningVersion;
   // Fixed, top-right, above almost everything. The host is a positioning shell; the panel lives in the shadow.
   host.style.cssText =
     "position:fixed;top:16px;right:16px;z-index:2147483646;width:auto;height:auto;margin:0;padding:0;";
@@ -70,11 +196,13 @@
     .consent b { color:#e4e4e7; font-weight:600; }
     .primary { width:100%; border:none; border-radius:10px; background:#FACC15; color:#09090B; font-weight:700;
       font-size:14px; padding:11px; cursor:pointer; transition:background .12s; }
-    .primary:hover { background:#EAB308; }
+    .primary:hover:not(:disabled) { background:#EAB308; }
+    button:disabled { opacity:.5; cursor:default; }
     .primary:disabled { opacity:.5; cursor:default; }
     .ghost { width:100%; margin-top:8px; border:1px solid rgba(255,255,255,0.14); border-radius:10px;
       background:transparent; color:#e4e4e7; font-weight:600; font-size:12.5px; padding:9px; cursor:pointer; }
-    .ghost:hover { background:rgba(255,255,255,0.05); border-color:rgba(255,255,255,0.24); }
+    .ghost:hover:not(:disabled) { background:rgba(255,255,255,0.05); border-color:rgba(255,255,255,0.24); }
+    .ghost:disabled { opacity:.45; cursor:not-allowed; }
     .selinfo { font-size:11px; color:#a1a1aa; margin:10px 2px 4px; line-height:1.45; }
     .grid { display:grid; grid-template-columns:1fr 1fr; gap:8px; margin-top:10px; }
     .tool { text-align:left; border:1px solid rgba(255,255,255,0.09); border-radius:10px; background:rgba(255,255,255,0.02);
@@ -115,6 +243,10 @@
     .link { color:#FACC15; cursor:pointer; text-decoration:none; }
     .link:hover { text-decoration:underline; }
     .hide { display:none !important; }
+    .signbar { margin:0 0 10px; padding:9px 10px; border-radius:9px; font-size:12px; line-height:1.5; color:#fde68a;
+      background:rgba(250,204,21,0.08); border:1px solid rgba(250,204,21,0.25); }
+    .signbar button { margin:6px 0 0; }
+    .toolform { margin-top:12px; }
     .spin { display:inline-block; width:10px; height:10px; border:2px solid rgba(250,204,21,0.3);
       border-top-color:#FACC15; border-radius:50%; animation:cspin .7s linear infinite; vertical-align:middle; margin-right:5px; }
     @keyframes cspin { to { transform:rotate(360deg); } }
@@ -168,6 +300,112 @@
   ["keydown", "keypress", "keyup", "beforeinput", "input", "paste", "cut"].forEach((type) => {
     root.addEventListener(type, (e) => { e.stopPropagation(); });
   });
+
+  // ── The extension was updated under this panel (supervisor round 21) ─────────────────────────────────────
+  // It cannot sign in, run a tool, capture or keep what is typed any more, and it must not say the sign-in ended or
+  // the connection failed. It says what happened, stops taking typing, offers a copy of the box, and marks itself so
+  // the toolbar icon replaces it with a working panel.
+  let stale = false;
+  // The progress timer of the run in flight, so an update can stop it (cross-exam round 23).
+  let stopActiveProgress = null;
+  // How long a cut stream or request waits before deciding the extension is still there (an update clears its id a
+  // moment after it closes the connection).
+  const STALE_SETTLE_MS = 600;
+  function extensionGone() {
+    try { return !chrome.runtime || !chrome.runtime.id; } catch { return true; }
+  }
+  function goStale() {
+    if (stale) return;
+    stale = true;
+    host.dataset.stale = "1";
+    host.style.display = "block";
+    // A minimized panel opens again, so the notice is seen rather than sitting inside a hidden card.
+    if ($("panel")) $("panel").classList.remove("hide");
+    if ($("bubble")) $("bubble").classList.add("hide");
+    root.querySelectorAll("textarea").forEach((t) => { t.readOnly = true; });
+    // The capture checkboxes too: ticking one ran the selection's update, which turned "Capture selected" back on under
+    // the notice (cross-exam round 26). And the kept-text line points at tools that no longer work, so it goes.
+    root.querySelectorAll("input").forEach((i) => { i.disabled = true; });
+    if ($("keptInfo")) $("keptInfo").remove();
+    // Copying a finished result needs no extension, so its Copy keeps working (cross-exam round 22).
+    root.querySelectorAll("button").forEach((b) => {
+      if (!["minBtn", "closeBtn", "bubble", "copyResult"].includes(b.id)) b.disabled = true;
+    });
+    // Nothing here is connected any more: the dot and Disconnect stop looking live (supervisor round 22).
+    if ($("dot")) $("dot").classList.remove("on");
+    if ($("connState")) $("connState").textContent = "";
+    const body = $("body");
+    if (!body) return;
+    const box = $("toolInput");
+    const typed = box ? box.value : "";
+    const toolKey = $("toolForm") ? $("toolForm").dataset.tool : "";
+    // "Kept" only when the box text is what storage holds: after a run it is taken out of storage, and a keystroke the
+    // update interrupted never reached it (cross-exam round 22).
+    const kept = typed.trim() !== "" && !!toolKey && keptFor(toolKey) === typed;
+    // A run the update cut off can never finish: its progress stops and says so, rather than spinning under the notice.
+    if (stopActiveProgress) stopActiveProgress();
+    // A capture still in progress can never finish. It may already have been saved, so it says it may or may not have
+    // been, rather than "Capturing…" forever under the notice (cross-exam round 25). Reading is synchronous here, so a
+    // capture is the only line that can be cut off (supervisor round 26 found the general "…" branch could not run).
+    const selLine = $("selInfo");
+    const selText = selLine ? (selLine.textContent || "").trim() : "";
+    if (selLine && /^Capturing /.test(selText)) selLine.textContent = "The capture was cut off when the panel stopped working, so it may or may not have been saved. Check the conversation in C.A.R.E before capturing it again.";
+    const result = $("result");
+    if (result && result.querySelector(".spin")) {
+      result.querySelectorAll(".spin").forEach((el) => el.remove());
+      const cut = document.createElement("p");
+      cut.className = "muted";
+      cut.textContent = "This run did not finish: the panel stopped working.";
+      result.append(cut);
+    }
+    const bar = document.createElement("div");
+    bar.className = "signbar";
+    bar.id = "staleBar";
+    bar.setAttribute("role", "alert");
+    bar.textContent = !typed.trim()
+      ? "C.A.R.E was just updated, so this panel stopped working. Click the C.A.R.E icon in the toolbar to open the new panel."
+      : kept
+        ? "C.A.R.E was just updated, so this panel stopped working. What you typed is kept: click the C.A.R.E icon in the toolbar to open the new panel."
+        : "C.A.R.E was just updated, so this panel stopped working. What is in the box will not be in the new panel: copy it first, then click the C.A.R.E icon in the toolbar.";
+    if (typed.trim()) {
+      const copy = document.createElement("button");
+      copy.className = "ghost";
+      copy.id = "staleCopy";
+      copy.textContent = "Copy what is in the box";
+      copy.addEventListener("click", async () => {
+        try {
+          await navigator.clipboard.writeText(typed);
+          copy.textContent = "Copied ✓";
+        } catch {
+          copy.textContent = "Select the text and press Ctrl+C";
+        }
+      });
+      bar.append(document.createElement("br"), copy);
+    }
+    const old = $("signBar");
+    if (old) old.remove();
+    // Next to the box the agent is typing in, as the Sales panel does: at the top of the body it sat above the visible
+    // area whenever the panel was scrolled down to the box (supervisor round 25: 1366x768, or a result under the box).
+    const form = $("toolForm");
+    if (form && !form.classList.contains("hide") && form.parentNode === body) body.insertBefore(bar, form.nextSibling);
+    else body.insertBefore(bar, body.firstChild);
+    if (typeof bar.scrollIntoView === "function") bar.scrollIntoView({ block: "nearest" });
+  }
+  // True when the panel can still reach the extension; otherwise it says so and every action stops here.
+  function alive() {
+    if (stale) return false;
+    if (!extensionGone()) return true;
+    goStale();
+    return false;
+  }
+  function askWorker(msg) {
+    if (!alive()) return;
+    try {
+      Promise.resolve(chrome.runtime.sendMessage(msg)).catch(() => { if (extensionGone()) goStale(); });
+    } catch {
+      goStale();
+    }
+  }
 
   // ── Minimize / close ─────────────────────────────────────────────────────────────────────────────────────
   $("minBtn").addEventListener("click", () => {
@@ -230,6 +468,8 @@
   }
   // Honest staged progress (mirrors Sales Coach): cycles the real phases so the wait reads as work, not a hang.
   function startProgressCare(out, label, phases) {
+    // A dead panel starts nothing: it would put a spinner back under the update bar (supervisor round 23).
+    if (stale) return () => {};
     let i = 0;
     const paint = () => {
       out.innerHTML = `<div class="rlabel">${esc(label)}</div><span class="spin"></span>${esc(phases[i % phases.length])}`;
@@ -239,7 +479,12 @@
       i += 1;
       paint();
     }, 1500);
-    return () => clearInterval(timer);
+    const stop = () => {
+      clearInterval(timer);
+      if (stopActiveProgress === stop) stopActiveProgress = null;
+    };
+    stopActiveProgress = stop;
+    return stop;
   }
   // Stream the Co-Pilot reply over a Port, rendering it as it forms; on any failure fall back to the proven
   // non-stream request path (runTool with noStream=true), which renders the result OR the real error honestly.
@@ -270,17 +515,29 @@
       renderResult(out, tool.label, reply || replyBeforeMarkerCare(acc), reasoning ? `<div class="rnote">Move: ${esc(reasoning)}</div>` : "");
       if (onDone) onDone(); // terminal success → release the run latch (the fallback path releases via the request finally)
     };
-    const fallback = () => {
+    // checkFirst: the stream was cut, not refused. An update closes it a moment before the extension reads as gone, so
+    // a plain request sent at once went to the new version, was billed, and its answer had nowhere to land (supervisor
+    // round 23). The panel looks again after a moment, and a dead panel says so instead of asking again.
+    const fallback = (checkFirst) => {
       if (settled) return;
       settled = true;
       cleanup();
-      runTool(tool, undefined, true);
+      const go = () => {
+        if (stale || extensionGone()) {
+          goStale();
+          if (onDone) onDone();
+          return;
+        }
+        runTool(tool, undefined, true);
+      };
+      if (checkFirst) setTimeout(go, STALE_SETTLE_MS);
+      else go();
     };
     port.onDisconnect.addListener(() => {
-      if (!settled) fallback();
+      if (!settled) fallback(true);
     });
     port.onMessage.addListener((m) => {
-      if (settled || !m) return;
+      if (settled || !m || stale) return;
       if (m.type === "delta") {
         acc += m.text || "";
         const shown = replyBeforeMarkerCare(acc);
@@ -299,7 +556,7 @@
     try {
       port.postMessage(start);
     } catch {
-      fallback();
+      fallback(true);
     }
   }
 
@@ -311,7 +568,7 @@
   let careToolBusy = false;
   async function runTool(tool, inputValue, noStream) {
     const out = $("result");
-    if (!out) return;
+    if (!out || !alive()) return;
     const primary = !noStream;
     if (primary) {
       if (careToolBusy) return;
@@ -331,12 +588,16 @@
       if (primary) release();
       return;
     }
-    // Tools that grade/shape the AGENT's OWN words ask for them first (Coach: draft, Formulate: intent).
+    // Tools that grade/shape the AGENT's OWN words ask for them first (Coach: draft, Formulate: intent). The form has
+    // its own section above the result, so the typed text stays on screen through the run and whatever it ends in.
     if (tool.input && inputValue == null) {
-      renderInputForm(out, tool);
+      renderInputForm(tool);
+      out.classList.add("hide");
+      out.innerHTML = "";
       if (primary) release(); // showing the form isn't a run — release so the form's submit can re-enter
       return;
     }
+    if (!tool.input && primary) hideInputForm();
     // Co-Pilot streams the reply as it forms (perceived-speed fix). Falls back to the request path below on any
     // failure, so streaming can never break the working flow. Other tools use the request path directly.
     if (tool.key === "copilot" && !noStream && chrome.runtime && typeof chrome.runtime.connect === "function") {
@@ -357,9 +618,14 @@
       if (tool.key === "copilot") msg.lastSpeaker = currentLastSpeaker;
       resp = await chrome.runtime.sendMessage(msg);
     } catch {
+      // The extension can still read as present at the moment an update cuts the request: look again before saying
+      // to check the connection, which would be untrue advice under the update bar (supervisor round 23).
+      if (!extensionGone()) await new Promise((r) => setTimeout(r, STALE_SETTLE_MS));
+      if (stale || extensionGone()) return goStale();
       out.innerHTML = `<div class="rlabel">${esc(tool.label)}</div>Couldn't reach C.A.R.E. Check your connection.`;
       return;
     }
+    if (stale) return;
     if (!resp) {
       out.innerHTML = `<div class="rlabel">${esc(tool.label)}</div>Couldn't reach C.A.R.E.`;
       return;
@@ -367,9 +633,11 @@
 
     const { status, data = {} } = resp;
     if (status === 401) {
-      // The worker already tried a silent refresh and cleared the session if it truly expired.
-      out.innerHTML = `<div class="rlabel">${esc(tool.label)}</div>Your session expired. Click Sign in to reconnect.`;
-      setTimeout(render, 600);
+      // The worker already tried a silent refresh and cleared the session if it truly expired. Said here, with a Sign
+      // in that opens its own small window; the panel is NOT rebuilt, so what was typed stays where it is.
+      out.innerHTML = `<div class="rlabel">${esc(tool.label)}</div>${esc(signedOutLine(tool))}`;
+      out.dataset.signedOut = "1";
+      showSignInBar();
       return;
     }
     if (status === 402) {
@@ -416,27 +684,91 @@
     } else {
       renderResult(out, tool.label, data.summary || data.result || JSON.stringify(data, null, 2));
     }
+    // Ran: the text stays in the form for another try, but is no longer kept past a reload.
+    if (tool.input && String(toolInputs[tool.key] || "").trim() === String(inputValue || "").trim()) {
+      const kept = toolInputs[tool.key];
+      delete toolInputs[tool.key];
+      saveDrafts(tool.key);
+      toolInputs[tool.key] = kept;
+    }
     } finally {
       release();
     }
   }
 
-  // Input form for tools that need the agent's own words. Run is disabled logic is simple: empty → refocus.
-  function renderInputForm(out, tool) {
+  // Input form for tools that need the agent's own words, in its own section (#toolForm) that no result, error or
+  // sign-in redraws. It shows back whatever was typed for this tool before; every keystroke is kept (toolInputs).
+  // Run is disabled logic is simple: empty → refocus.
+  function renderInputForm(tool) {
+    const form = $("toolForm");
+    if (!form) return;
+    if ($("keptInfo")) $("keptInfo").remove();
     const inp = tool.input;
-    out.innerHTML =
-      `<div class="rlabel">${esc(tool.label)}</div>` +
-      `<label class="ilabel">${esc(inp.label)}</label>` +
-      `<textarea class="tinput" id="toolInput" rows="4" maxlength="${Number(inp.max) || 8000}" placeholder="${esc(inp.placeholder)}"></textarea>` +
-      `<button class="primary" id="toolRun">Run ${esc(tool.label)}</button>`;
-    const ta = out.querySelector("#toolInput");
-    const runBtn = out.querySelector("#toolRun");
+    if (form.dataset.tool !== tool.key) {
+      form.innerHTML =
+        `<div class="rlabel">${esc(tool.label)}</div>` +
+        `<label class="ilabel">${esc(inp.label)}</label>` +
+        `<textarea class="tinput" id="toolInput" rows="4" maxlength="${Number(inp.max) || 8000}" placeholder="${esc(inp.placeholder)}"></textarea>` +
+        `<button class="primary" id="toolRun">Run ${esc(tool.label)}</button>`;
+      form.dataset.tool = tool.key;
+      const ta = form.querySelector("#toolInput");
+      const runBtn = form.querySelector("#toolRun");
+      if (ta) {
+        ta.value = toolInputs[tool.key] || "";
+        ta.addEventListener("input", () => {
+          if (!alive()) return;
+          toolInputs[tool.key] = ta.value;
+          saveDrafts(tool.key);
+        });
+      }
+      if (runBtn) runBtn.addEventListener("click", () => {
+        const v = ((ta && ta.value) || "").trim();
+        if (!v) { if (ta) ta.focus(); return; }
+        toolInputs[tool.key] = ta.value;
+        runTool(tool, v);
+      });
+    }
+    form.classList.remove("hide");
+    const ta = form.querySelector("#toolInput");
     if (ta) ta.focus();
-    if (runBtn) runBtn.addEventListener("click", () => {
-      const v = ((ta && ta.value) || "").trim();
-      if (!v) { if (ta) ta.focus(); return; }
-      runTool(tool, v);
-    });
+  }
+  // Another tool was picked: the form steps aside, and its text stays kept for when that tool is opened again.
+  function hideInputForm() {
+    const form = $("toolForm");
+    if (!form) return;
+    form.classList.add("hide");
+    form.innerHTML = "";
+    delete form.dataset.tool;
+  }
+
+  // ── Signed out while working: say so in place, never rebuild ─────────────────────────────────────────────
+  function signedOutLine(tool) {
+    return tool && tool.input
+      ? "Your sign-in has ended. Sign in above — it opens in a small window, and what you typed stays here. Then press Run again."
+      : "Your sign-in has ended. Sign in above — it opens in a small window, and this panel stays as it is. Then run the tool again.";
+  }
+  function showSignInBar() {
+    if ($("signBar")) return;
+    const body = $("body");
+    if (!body) return;
+    const bar = document.createElement("div");
+    bar.className = "signbar";
+    bar.id = "signBar";
+    bar.setAttribute("role", "status");
+    bar.innerHTML =
+      `Your sign-in has ended. What you typed and read here stays as it is.` +
+      `<br><button class="primary" id="signBarBtn">Sign in (opens a small window)</button>`;
+    body.insertBefore(bar, body.firstChild);
+    bar.querySelector("#signBarBtn").addEventListener("click", () => askWorker({ type: "open-connect" }));
+  }
+  function signedBackIn() {
+    const bar = $("signBar");
+    if (bar) bar.remove();
+    const out = $("result");
+    if (out && out.dataset.signedOut === "1") {
+      delete out.dataset.signedOut;
+      out.innerHTML = `<div class="rlabel">Signed in</div>You're signed in again. ${$("toolForm") && !$("toolForm").classList.contains("hide") ? "Press Run to try it again." : "Pick the tool again."}`;
+    }
   }
 
   // Render a plain-text result with a Copy button (the copy is `copyText`); `extraHtml` is appended as an
@@ -631,6 +963,7 @@
   }
 
   async function captureRcd() {
+    if (!alive()) return;
     const info = $("selInfo");
     const say = (t) => { if (info) info.textContent = t; };
 
@@ -689,7 +1022,7 @@
         if (box) box.style.display = "block";
         const btn = $("capEnableImg");
         if (btn) btn.addEventListener("click", () => {
-          chrome.runtime.sendMessage({ type: "care-open-image-permission" });
+          askWorker({ type: "care-open-image-permission" });
           btn.textContent = "Approve in the new tab, then re-capture";
           btn.disabled = true;
         });
@@ -714,6 +1047,7 @@
   }
 
   async function doCapture(messages, adapter) {
+    if (!alive()) return;
     const info = $("selInfo");
     const say = (t) => { if (info) info.textContent = t; };
 
@@ -738,6 +1072,9 @@
       } catch {
         imgPerm = false;
       }
+      // The panel stopped working while the permission was read (supervisor round 26): nothing was sent, and the notice
+      // already says so. Saying "Capturing…" now would sit under it for ever.
+      if (stale) return;
     }
 
     // Build the ingest payload (text + per-message attribution + media METADATA). The media URL is
@@ -779,7 +1116,24 @@
     try {
       resp = await chrome.runtime.sendMessage({ type: "care-rcd-ingest", payload });
     } catch {
+      if (!extensionGone()) await new Promise((r) => setTimeout(r, STALE_SETTLE_MS));
+      if (stale || extensionGone()) return goStale();
       say("Couldn't reach C.A.R.E to save the capture.");
+      return;
+    }
+    if (stale) {
+      // The answer came after the panel stopped working (supervisor round 26). A saved capture says so. Anything else
+      // keeps the cut-off line, which already says to check C.A.R.E before capturing again; no Sign in bar, which cannot
+      // work from a retired panel.
+      if (resp && resp.status >= 200 && resp.status < 300) {
+        say(`Captured ${payloadMessages.length} message(s) before the panel stopped working. Open the C.A.R.E app to view it.`);
+      }
+      return;
+    }
+    if (resp && resp.status === 401) {
+      // Signed out: say so with the Sign in bar, without rebuilding the panel; the thread is still on the page to capture.
+      say("Your sign-in has ended, so nothing was saved. Sign in above (a small window opens), then press Capture again.");
+      showSignInBar();
       return;
     }
     if (!resp || resp.status < 200 || resp.status >= 300) {
@@ -834,6 +1188,15 @@
   }
 
   // ── Views ────────────────────────────────────────────────────────────────────────────────────────────────
+  // Text kept from before (an update, a reload, a sign-in) comes back only when its tool is opened, and a tool opens only
+  // after a conversation is read: the panel says it is there and how to get it, rather than looking empty (supervisor
+  // round 24). Gone once a tool form is opened.
+  function keptLine() {
+    const names = CARE_TOOLS.filter((t) => t.input && typeof toolInputs[t.key] === "string" && toolInputs[t.key].trim()).map((t) => t.label);
+    if (!names.length) return "";
+    const list = names.length === 1 ? names[0] : `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}`;
+    return `<div class="selinfo" id="keptInfo">What you typed earlier on this page is kept. Read the conversation, then open ${esc(list)} to get it back.</div>`;
+  }
   function toolsView() {
     const grid = CARE_TOOLS.map((t, i) => {
       const soon = t.endpoint ? "" : `<span class="soon">SOON</span>`;
@@ -852,7 +1215,9 @@
       ${adapterBtn}
       <button class="ghost" id="captureBtn">Capture conversation → C.A.R.E</button>
       <div class="selinfo" id="selInfo">${adapter ? `Click above to read the open ${esc(adapter.label)}, or highlight part of it.` : "Highlight a conversation on the page, then click above."}</div>
+      ${keptLine()}
       <div class="grid">${grid}</div>
+      <div class="toolform hide" id="toolForm"></div>
       <div class="result hide" id="result"></div>`;
     if (adapter) $("readAdapterBtn").addEventListener("click", () => readAdapter(adapter));
     // Capture stores the full thread (text + media) to the C.A.R.E app (RCD). mousedown+preventDefault so a
@@ -880,38 +1245,83 @@
     $("body").innerHTML = `
       <div class="consent">Sign in with your C.A.R.E account to use the tools on this page. The extension needs a
         paid plan or an active trial.</div>
-      <button class="primary" id="signInBtn">Sign in</button>
-      <div class="selinfo">After you sign in, this panel connects automatically — come back to this tab.</div>`;
+      <button class="primary" id="signInBtn">Sign in (opens a small window)</button>
+      <div class="selinfo">Sign in there and this panel connects by itself; the window closes and you are back here.</div>`;
     $("signInBtn").addEventListener("click", () => {
       // Content scripts can't open tabs; ask the background worker to open the one-click connect page.
-      chrome.runtime.sendMessage({ type: "open-connect" });
+      askWorker({ type: "open-connect" });
     });
   }
 
+  // Header always follows the sign-in; the body is built once. An ended sign-in adds a bar above the tools and a
+  // returning one removes it — neither redraws the tools, the read conversation or anything typed (2026-12-24).
   async function render() {
     const base = await getApiBase();
     apiBase = base;
     $("apiLabel").textContent = base.replace(/^https?:\/\//, "");
     const token = await getToken();
+    await draftsLoaded;
+    // A token that cannot be read because the extension is gone is not an ended sign-in.
+    if (!token && extensionGone()) return goStale();
     if (token) {
       $("dot").classList.add("on");
       $("connState").innerHTML = `<span class="link" id="dcBtn">Disconnect</span>`;
-      toolsView();
+      if (!toolsMounted) {
+        toolsView();
+        toolsMounted = true;
+      } else {
+        signedBackIn();
+      }
       $("dcBtn").addEventListener("click", async () => {
+        if (!alive()) return;
+        // Disconnect is chosen: back to the Sign in screen, and the kept tool text goes with the session.
+        toolsMounted = false;
+        for (const k of Object.keys(toolInputs)) delete toolInputs[k];
+        // Queued behind any save still in flight, so that save cannot write the text back after it was removed.
+        saving = saving.then(() => chrome.storage.local.remove([DRAFTS_KEY])).catch(() => {});
+        await saving;
         await chrome.storage.local.remove(["careToken", "careRefreshToken"]);
         render();
       });
     } else {
       $("dot").classList.remove("on");
       $("connState").textContent = "Not connected";
-      connectView();
+      if (toolsMounted) showSignInBar();
+      else connectView();
     }
   }
 
   // Re-render if the token lands while the panel is open (e.g. the connect tab hands off in the background).
-  chrome.storage.onChanged.addListener((changes, area) => {
-    if (area === "local" && changes.careToken) render();
-  });
+  // One listener per page, however many times the panel is opened and closed (cross-exam round 18).
+  const onStorage = (changes, area) => {
+    if (area === "local" && changes[DRAFTS_KEY]) mirrorFrom(changes[DRAFTS_KEY].newValue);
+    if (area !== "local" || !changes.careToken) return;
+    if (!document.getElementById(HOST_ID)) return;
+    signInsHeard += 1;
+    const next = changes.careToken.newValue;
+    const sub = tokenSub(next);
+    if (next && draftOwner && sub !== draftOwner) {
+      // A different person signed in on this browser: nothing of the last person's stays on screen or in storage,
+      // not their typed text, not the conversation the panel read for them, not their results.
+      for (const k of Object.keys(toolInputs)) delete toolInputs[k];
+      // Queued behind any save still in flight (cross-exam round 19), so that save cannot write the words back after.
+      saving = saving.then(() => chrome.storage.local.remove(DRAFTS_KEY)).catch(() => {});
+      toolsMounted = false;
+    }
+    if (sub) draftOwner = sub;
+    render();
+  };
+  if (window.__careStorageListener) {
+    try { chrome.storage.onChanged.removeListener(window.__careStorageListener); } catch { /* already gone */ }
+  }
+  window.__careStorageListener = onStorage;
+  chrome.storage.onChanged.addListener(onStorage);
+
+  // Noticed within a moment even when nothing is pressed, so the agent is told before typing more into a dead panel.
+  const staleWatch = setInterval(() => {
+    if (!host.isConnected) return clearInterval(staleWatch);
+    if (!alive()) clearInterval(staleWatch);
+  }, 1500);
 
   render();
 })();

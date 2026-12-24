@@ -24,6 +24,7 @@ import { DeckCard } from "@/components/sales-coach/ui/deck";
 import { LoadingButton } from "@/components/sales-coach/ui/LoadingButton";
 import { SessionRecordingUpload } from "@/components/sales-coach/SessionRecordingUpload";
 import { BlankReadRecovery } from "@/components/sales-coach/BlankReadRecovery";
+import { plainBrief } from "@/lib/coach/v5/briefText";
 import { conversationDurationSeconds } from "@/lib/coach/conversationDuration";
 import { afterPitchNeedsHeal } from "@/lib/coach/v5/afterPitchHeal";
 import {
@@ -55,6 +56,7 @@ import {
 } from "@/lib/coach/v5/outcomeLabels";
 import { CONTEXT_LABEL, isRemoteContext, micHearsRepOnly, type SalesContext } from "@/lib/coach/sessionContext";
 import { errorText } from "@/lib/http/errorText";
+import { namingSignedOut } from "@/lib/http/signedOut";
 
 /**
  * After Pitch Summary — the rep's private "between doors" debrief (AMD-006
@@ -249,7 +251,7 @@ export default function AfterPitchPage() {
         });
         // A refused result used to look saved for a moment and then simply not be there (review 2026-12-15).
         if (res.ok) setSession((await res.json()).session);
-        else toast.error("The result wasn't saved", ((await res.json().catch(() => ({}))) as { error?: string }).error ?? "Try again.");
+        else toast.error("The result wasn't saved", ((namingSignedOut(res.status, await res.json().catch(() => ({})))) as { error?: string }).error ?? "Try again.");
       } catch {
         toast.error("The result wasn't saved", "Couldn't reach the server. Try again.");
       } finally {
@@ -317,7 +319,7 @@ export default function AfterPitchPage() {
       const res = await fetch(`/api/coach/sales-session/${id}/auto-recover`, {
         method: "POST",
       });
-      const d = (await res.json().catch(() => ({}))) as { status?: string };
+      const d = (namingSignedOut(res.status, await res.json().catch(() => ({})))) as { status?: string };
       if (res.ok && d.status === "recovered") {
         // The corrected two-sided transcript is saved (the server after() regenerates the other artifacts);
         // rebuild + display the After-Pitch read from it. Mirrors the manual recovery's onRecovered.
@@ -369,7 +371,7 @@ export default function AfterPitchPage() {
         isVideoSession = micHearsRepOnly(s?.context);
       }
       if (sumRes && sumRes.ok)
-        setWhatHappened((await sumRes.json()).summary ?? null);
+        { const sum = (await sumRes.json()).summary; setWhatHappened(typeof sum === "string" && sum.trim() ? plainBrief(sum) : null); }
       let existing: Summary | null = null;
       if (apRes && apRes.ok) {
         const d = await apRes.json();
@@ -494,7 +496,7 @@ export default function AfterPitchPage() {
         }),
       });
       if (!res.ok) {
-        const b = (await res.json().catch(() => null)) as { error?: string } | null;
+        const b = (namingSignedOut(res.status, await res.json().catch(() => null))) as { error?: string } | null;
         throw new Error(b?.error ?? "Couldn't start the next door.");
       }
       const { session: next } = await res.json();

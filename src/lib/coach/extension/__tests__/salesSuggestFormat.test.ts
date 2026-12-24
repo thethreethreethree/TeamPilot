@@ -106,4 +106,9 @@ describe("stripAiDashes — deterministic no-em-dash guarantee (founder 'make su
     expect(stripAiDashes("Option A — Option B — Option C")).toBe("Option A, Option B, Option C");
     expect(stripAiDashes("A win-win — trust me, you'll love it.")).toBe("A win-win, trust me, you'll love it.");
   });
+
+  it("a range between numbers, prices, months or days reads as 'to', never a comma (supervisor round 19)", () => {
+    expect(stripAiDashes("Plans run $40–$60 a seat for 10—15 seats, Jan–Mar, Mon–Fri.")).toBe("Plans run $40 to $60 a seat for 10 to 15 seats, Jan to Mar, Mon to Fri.");
+    expect(stripAiDashes("No em dash here — just a pause.")).toBe("No em dash here, just a pause.");
+  });
 });

@@ -1,9 +1,11 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import LoadFailedLine from "@/components/ui/LoadFailedLine";
 import { CalendarCheck, Loader2 } from "lucide-react";
 import { useBusyLatch } from "@/lib/hooks/useSubmitLatch";
 import { useRemoteConfined } from "@/components/remote-sales/RemoteConfined";
+import { namingSignedOut } from "@/lib/http/signedOut";
 
 /**
  * Follow-through on a finished phone/video call (RSS Phase 6, Gong F26.4 + F25.11).
@@ -34,6 +36,8 @@ export function FollowThroughPanel({ sessionId, onSeek }: { sessionId: string; o
   // A failed read (5xx / network) is said, not hidden: a vanished panel reads as "no callbacks on this call"
   // (review 2026-12-14). 401/404 stay silent — those are the page's own states, already shown elsewhere.
   const [readFailed, setReadFailed] = useState(false);
+  // Try again asks once more (2026-12-24 sweep: the line said to reload).
+  const [attempt, setAttempt] = useState(0);
   const url = `/api/coach/remote/${encodeURIComponent(sessionId)}/follow-through`;
 
   useEffect(() => {
@@ -48,9 +52,19 @@ export function FollowThroughPanel({ sessionId, onSeek }: { sessionId: string; o
     return () => {
       live = false;
     };
-  }, [url]);
+  }, [url, attempt]);
 
-  if (!wire) return readFailed ? <p role="alert" className="text-xs text-muted">Couldn&apos;t load this call&apos;s follow-through. Reload to try again.</p> : null;
+  if (!wire)
+    return readFailed ? (
+      <LoadFailedLine
+        onRetry={() => {
+          setReadFailed(false);
+          setAttempt((n) => n + 1);
+        }}
+        className="text-xs text-muted">
+        Couldn&apos;t load this call&apos;s follow-through.
+      </LoadFailedLine>
+    ) : null;
   if (!wire.available) return <p className="text-xs text-muted">{wire.reason}</p>;
   if (!wire.remote) return null;
 
@@ -59,7 +73,7 @@ export function FollowThroughPanel({ sessionId, onSeek }: { sessionId: string; o
     setErr(null);
     try {
       const r = await fetch(url, { method: "POST" });
-      const j = (await r.json().catch(() => ({}))) as Wire & { error?: string };
+      const j = (namingSignedOut(r.status, await r.json().catch(() => ({})))) as Wire & { error?: string };
       if (!r.ok) setErr(j.error ?? "Couldn't read the call.");
       else setWire(j);
     } finally {
@@ -74,7 +88,7 @@ export function FollowThroughPanel({ sessionId, onSeek }: { sessionId: string; o
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ followThroughId: wire.read.id, index }),
     }).catch(() => null);
-    const j = r ? ((await r.json().catch(() => ({}))) as { taskId?: string; error?: string }) : {};
+    const j = r ? ((namingSignedOut(r.status, await r.json().catch(() => ({})))) as { taskId?: string; error?: string }) : {};
     if (!r?.ok || !j.taskId) {
       setErr(j.error ?? "Couldn't create the task.");
       // Made but not linked (review 2026-12-21): the row shows its task rather than offering Add again.

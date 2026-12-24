@@ -185,7 +185,7 @@ export default function InventoryPage() {
     post({ action: "adjust", itemId: item.id, qtyDelta: Number((r.delta ?? "").trim()), reason: (r.reason ?? "").trim() }, "Adjustment posted");
   }
 
-  if (loadFailed) return <FinanceLoadFailed feature="Inventory" />;
+  if (loadFailed) return <FinanceLoadFailed feature="Inventory" reason={loadError} />;
 
   const totalValue = items.reduce((s, i) => s + Number(i.qty_on_hand) * Number(i.avg_cost), 0);
   const recentShrink = shrinkage[0];

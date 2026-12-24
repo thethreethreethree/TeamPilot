@@ -182,7 +182,7 @@ export default function ReportsPage() {
     URL.revokeObjectURL(url); // release the blob URL — click() has already fired the download
   }
 
-  if (loadFailed) return <FinanceLoadFailed feature="Reports" />;
+  if (loadFailed) return <FinanceLoadFailed feature="Reports" reason={loadError} />;
 
   const total = (rows ?? []).reduce((s, r) => s + Number(r.amount || 0), 0);
 

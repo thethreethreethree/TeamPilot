@@ -1,9 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { clearPersonalBrowserData } from "@/lib/auth/prepareSignOut";
-
-const OWNER_KEY = "elostate.browserOwner.v1";
+import { clearPersonalBrowserData, BROWSER_OWNER_KEY as OWNER_KEY } from "@/lib/auth/prepareSignOut";
 
 /** A short, non-reversible tag for an account id: enough to tell two people apart, never the id itself. */
 export function ownerTag(userId: string): string {
@@ -28,6 +26,18 @@ export function checkBrowserOwner(userId: string): void {
     const prev = window.localStorage.getItem(OWNER_KEY);
     if (prev !== null && prev !== tag) clearPersonalBrowserData();
     if (prev !== tag) window.localStorage.setItem(OWNER_KEY, tag);
+  } catch {
+    /* storage disabled — nothing was kept */
+  }
+  // Each tab keeps its own owner too (cross-exam round 10, 2026-12-24). sessionStorage belongs to one tab, and the
+  // browser-wide tag above can already name the new person by the time they reach a tab the previous person left open
+  // (they signed in in another tab first), so that tab's kept drafts — a C.A.R.E reply, a chat message — would reach
+  // them. A tab last used by someone else forgets what it kept.
+  try {
+    const tag = ownerTag(userId);
+    const tabPrev = window.sessionStorage.getItem(OWNER_KEY);
+    if (tabPrev !== null && tabPrev !== tag) window.sessionStorage.clear();
+    if (tabPrev !== tag) window.sessionStorage.setItem(OWNER_KEY, tag);
   } catch {
     /* storage disabled — nothing was kept */
   }

@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import LoadFailedLine from "@/components/ui/LoadFailedLine";
 import type { Whitespace } from "@/lib/coach/remote/revenue/whitespace";
 
 /**
@@ -17,6 +18,8 @@ const ROWS: Array<{ key: "bought" | "open" | "tried" | "untried"; word: string; 
 export function AccountWhitespace({ accountId }: { accountId: string }) {
   const [w, setW] = useState<Whitespace | null>(null);
   const [failed, setFailed] = useState(false);
+  // Try again reads once more; it says Loading while it reads (2026-12-24 sweep: the line had no way back).
+  const [attempt, setAttempt] = useState(0);
   useEffect(() => {
     let live = true;
     fetch(`/api/coach/remote/accounts/${accountId}/whitespace`, { cache: "no-store" })
@@ -30,13 +33,13 @@ export function AccountWhitespace({ accountId }: { accountId: string }) {
     return () => {
       live = false;
     };
-  }, [accountId]);
+  }, [accountId, attempt]);
 
   return (
     <section aria-label="Whitespace" className="rounded-xl border border-default bg-surface p-4">
       <h3 className="text-sm font-semibold text-primary">Whitespace</h3>
       {failed ? (
-        <p role="alert" className="mt-2 text-xs text-secondary">Couldn&apos;t read this account&apos;s product lines.</p>
+        <LoadFailedLine onRetry={() => { setFailed(false); setAttempt((n) => n + 1); }} className="mt-2 text-xs text-secondary">Couldn&apos;t read this account&apos;s product lines.</LoadFailedLine>
       ) : !w ? (
         <p className="mt-2 text-xs text-muted">Loading…</p>
       ) : w.catalog === 0 ? (

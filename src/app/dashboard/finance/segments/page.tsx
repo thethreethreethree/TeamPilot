@@ -94,7 +94,7 @@ export default function SegmentsPage() {
     load().catch(loadFailure);
   }, [load, loadFailure]);
 
-  if (loadFailed) return <FinanceLoadFailed feature="Segment profitability" />;
+  if (loadFailed) return <FinanceLoadFailed feature="Segment profitability" reason={loadError} />;
 
   // The customers who look profitable on contribution and are NOT, once they carry their overhead. This is
   // the finding the page exists to produce.

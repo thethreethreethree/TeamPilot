@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import LoadFailedLine from "@/components/ui/LoadFailedLine";
 import Link from "next/link";
 import { AlertTriangle } from "lucide-react";
 import { withTeam } from "@/lib/coach/remote/teamQuery";
@@ -20,6 +21,9 @@ export function SkippedCalls({ team }: { team?: string }) {
   const [wire, setWire] = useState<Wire | null>(null);
   const [state, setState] = useState<"loading" | "ok" | "failed" | "hidden">("loading");
   const [showAll, setShowAll] = useState(false);
+  // Try again reads the same period once more. The line used to say to pick a period, and picking the one already
+  // chosen did nothing (2026-12-24 sweep).
+  const [attempt, setAttempt] = useState(0);
 
   useEffect(() => {
     let live = true;
@@ -36,7 +40,7 @@ export function SkippedCalls({ team }: { team?: string }) {
     return () => {
       live = false;
     };
-  }, [days, team]);
+  }, [days, team, attempt]);
 
   if (state === "hidden") return null;
   const calls = wire?.calls ?? [];
@@ -56,7 +60,7 @@ export function SkippedCalls({ team }: { team?: string }) {
         </div>
       </div>
       {state === "loading" && <p className="mt-1 text-xs text-muted">Loading…</p>}
-      {state === "failed" && <p className="mt-1 text-xs text-secondary" role="alert">Couldn&apos;t load the calls that weren&apos;t processed. Pick a period to try again.</p>}
+      {state === "failed" && <LoadFailedLine onRetry={() => setAttempt((n) => n + 1)} className="mt-1 text-xs text-secondary">Couldn&apos;t load the calls that weren&apos;t processed.</LoadFailedLine>}
       {state === "ok" && wire && (
         wire.total === 0 ? (
           <p className="mt-1 text-xs text-secondary">Every phone and video call in the last {wire.days} days was processed.</p>

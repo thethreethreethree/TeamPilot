@@ -44,13 +44,19 @@ describe("RemoteCallPanel stats states", () => {
     await waitFor(() => expect(screen.queryByRole("alert")).toBeNull());
     expect(screen.getAllByText(/your avg/).length).toBeGreaterThan(0);
   });
-  it("signed out or refused says what can help, with no Try again (supervisor 2026-12-21)", async () => {
-    serve(() => ({ ok: false, status: 401 }));
+  it("signed out says the one sentence, signs in in a new tab, and keeps Try again; refused says what can help", async () => {
+    let status = 401;
+    serve(() => (status === 401 ? { ok: false, status: 401 } : { ok: true, body: WIRE }));
     render(<RemoteCallPanel sessionId="s1" simple />);
-    expect((await screen.findByRole("alert")).textContent).toContain("Sign in again");
-    expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
-    // The advice is a link that comes back to this page after signing in.
-    expect(screen.getByRole("link", { name: "Sign in again" }).getAttribute("href")).toBe(`/sales-coach/login?next=${encodeURIComponent(window.location.pathname + window.location.search)}`);
+    expect((await screen.findByRole("alert")).textContent).toContain("Your sign-in has ended. Sign in again.");
+    // A new tab (founder 2026-12-24), so this page and what is typed on it stay; it comes back to this page.
+    const link = screen.getByRole("link", { name: "Sign in" });
+    expect(link.getAttribute("href")).toBe(`/sales-coach/login?next=${encodeURIComponent(window.location.pathname + window.location.search)}`);
+    expect(link.getAttribute("target")).toBe("_blank");
+    // Signed in there: Try again here loads the call.
+    status = 200;
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+    await waitFor(() => expect(screen.queryByRole("alert")).toBeNull());
     cleanup();
     serve(() => ({ ok: false, status: 404 }));
     render(<RemoteCallPanel sessionId="s1" simple />);

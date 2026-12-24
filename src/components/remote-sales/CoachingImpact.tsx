@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import LoadFailedLine from "@/components/ui/LoadFailedLine";
 import { Loader2, TrendingUp } from "lucide-react";
 import { withTeam } from "@/lib/coach/remote/teamQuery";
 import { MIN_CLOSED } from "@/lib/coach/remote/winLoss";
@@ -25,6 +26,8 @@ export function sideText(s: Side): string {
 export function CoachingImpact({ team }: { team?: string } = {}) {
   const [data, setData] = useState<Resp | null>(null);
   const [state, setState] = useState<"loading" | "hidden" | "failed" | "ok">("loading");
+  // Try again runs the read once more; it says Loading while it reads (2026-12-24 sweep: the line said to reload).
+  const [attempt, setAttempt] = useState(0);
 
   useEffect(() => {
     let live = true;
@@ -41,7 +44,7 @@ export function CoachingImpact({ team }: { team?: string } = {}) {
     return () => {
       live = false;
     };
-  }, [team]);
+  }, [team, attempt]);
 
   if (state === "hidden") return null;
   return (
@@ -50,7 +53,7 @@ export function CoachingImpact({ team }: { team?: string } = {}) {
       {state === "loading" ? (
         <p className="flex items-center gap-1 text-xs text-muted"><Loader2 className="h-3 w-3 animate-spin" aria-hidden /> Loading…</p>
       ) : state === "failed" || !data ? (
-        <p role="alert" className="text-xs text-amber-700 dark:text-amber-300">Couldn&apos;t read the deals and coaching behind this. Reload to try again.</p>
+        <LoadFailedLine onRetry={() => setAttempt((n) => n + 1)} className="text-xs text-amber-700 dark:text-amber-300">Couldn&apos;t read the deals and coaching behind this.</LoadFailedLine>
       ) : data.reps.length === 0 ? (
         <p className="text-xs text-muted">No deals closed on your team in the last year yet.</p>
       ) : (

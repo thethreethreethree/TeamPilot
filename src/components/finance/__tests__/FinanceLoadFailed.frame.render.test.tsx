@@ -37,4 +37,23 @@ describe("FinanceLoadFailed", () => {
     fireEvent.click(screen.getByRole("button", { name: "Try again" }));
     expect(reload).toHaveBeenCalledTimes(1);
   });
+  it("a refusal's own sentence replaces the generic line; signed out, Sign in sits beside Try again (supervisor rounds 7 and 17)", () => {
+    render(<FinanceLoadFailed feature="Tax" reason="You do not have access to this." />);
+    expect(screen.getByRole("alert").textContent).toContain("You do not have access to this.");
+    expect(screen.getByRole("alert").textContent).not.toContain("Its data did not arrive");
+    expect(screen.getByRole("button", { name: "Try again" })).toBeTruthy();
+    cleanup();
+    window.history.pushState({}, "", "/dashboard/finance/tax");
+    render(<FinanceLoadFailed feature="Tax" reason="Your sign-in has ended. Sign in again." />);
+    const link = screen.getByRole("link", { name: "Sign in" });
+    expect(link.getAttribute("href")).toBe("/login?next=%2Fdashboard%2Ffinance%2Ftax");
+    // The whole page is this card, so the sign-in comes back here in the same tab; Try again stays (round 17).
+    expect(link.getAttribute("target")).toBeNull();
+    expect(screen.getByRole("button", { name: "Try again" })).toBeTruthy();
+    cleanup();
+    // Inside a page that may hold typing (framed={false}, Accounts Payable): a new tab.
+    render(<FinanceLoadFailed feature="Tax" framed={false} reason="Your sign-in has ended. Sign in again." />);
+    expect(screen.getByRole("link", { name: "Sign in" }).getAttribute("target")).toBe("_blank");
+    expect(screen.getByRole("button", { name: "Try again" })).toBeTruthy();
+  });
 });

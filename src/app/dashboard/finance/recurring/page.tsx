@@ -116,7 +116,7 @@ export default function RecurringPage() {
     } else toast.error(`Couldn't ${action}`, j?.error ?? "");
   };
 
-  if (loadFailed) return <FinanceLoadFailed feature="Recurring Bills" />;
+  if (loadFailed) return <FinanceLoadFailed feature="Recurring Bills" reason={staleNote} />;
 
   if (loaded && accounts.length === 0)
     return (

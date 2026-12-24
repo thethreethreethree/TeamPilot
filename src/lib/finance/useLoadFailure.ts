@@ -25,8 +25,14 @@ export function useLoadFailure(
   // Given the error, a refresh the route refused in its own words says those words, then that what is shown may be old.
   return useCallback(
     (e?: unknown) => {
-      if (!loadedRef.current) setLoadFailed(true);
-      else if (e instanceof ServerSaid && e.message.trim()) setLoadError(`${e.message.trim().replace(/\.+$/, "")}. ${KEPT_CLAUSE}`);
+      if (!loadedRef.current) {
+        // The first load has nothing to keep, so the full panel shows; a refusal in the route's own words (signed out,
+        // no access) is handed to it as the reason, instead of only "Couldn't load" (supervisor round 7, 2026-12-24).
+        // Any other failure clears it: a retry in place (Periods) that then drops the connection must not repeat the
+        // earlier refusal as its reason (supervisor round 9). "" is "no reason" to loadErrorSuffix and FinanceLoadFailed.
+        setLoadError(e instanceof ServerSaid && e.message.trim() ? e.message.trim() : "");
+        setLoadFailed(true);
+      } else if (e instanceof ServerSaid && e.message.trim()) setLoadError(`${e.message.trim().replace(/\.+$/, "")}. ${KEPT_CLAUSE}`);
       else setLoadError(REFRESH_FAILED);
     },
     [setLoadError, setLoadFailed],

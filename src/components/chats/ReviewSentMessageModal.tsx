@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { BookOpen, Loader2, MessageCircle, Send } from "lucide-react";
 import Modal from "@/components/ui/Modal";
 import { LearningHint } from "@/components/learning/LearningHint";
@@ -11,6 +11,8 @@ import type {
   CoachFollowUpResponse,
 } from "@/lib/coach/v5/types";
 import { errorText } from "@/lib/http/errorText";
+import { isSignedOut, namingSignedOut, SIGNED_OUT } from "@/lib/http/signedOut";
+import LoadFailedLine from "@/components/ui/LoadFailedLine";
 
 /**
  * ReviewSentMessageModal — Coach v5.0 retrospective coaching surface.
@@ -35,12 +37,27 @@ import { errorText } from "@/lib/http/errorText";
 
 type Turn =
   | { role: "user"; content: string }
-  | { role: "coach"; content: string };
+  | { role: "coach"; content: string; failed?: true };
+
+// Said under a follow-up the Coach could not answer: the question itself leaves the thread and goes back in the box, so
+// asking again neither shows it twice nor sends the failed exchange as part of the conversation (cross-exam round 18).
+// Once a later question is answered, the notes left by earlier unanswered ones ("Your sign-in has ended…") have done
+// their job, and kept above the answer they read like a current notice (supervisor round 22).
+const withoutFailed = (turns: Turn[]): Turn[] => turns.filter((t) => !(t.role === "coach" && t.failed));
+const NOT_ANSWERED = "Your question is back in the box to ask again.";
+// Asking again cannot work until the person has signed in, so a signed-out answer says that instead (supervisor round 21).
+const NOT_ANSWERED_SIGNED_OUT = `${SIGNED_OUT} Your question is back in the box to ask once you have.`;
+// When the box already holds other words (the person's own, or something typed since), the question does not go back over
+// them, so the note says only what is true (supervisor round 25).
+const NOT_ANSWERED_KEPT = "Your question did not get an answer: ask it again. The box keeps what you had typed.";
+const NOT_ANSWERED_SIGNED_OUT_KEPT = `${SIGNED_OUT} Ask your question again once you have; the box keeps what you had typed.`;
 
 type PanelState =
   | { kind: "loading" }
   | { kind: "ready"; analysis: CoachAnalysisResponse; turns: Turn[]; followingUp: boolean; latestStarters: string[] }
-  | { kind: "error"; message: string };
+  | { kind: "error"; message: string }
+  // The §3.4 baseline pause: it lasts the control period, so a Try again cannot help (supervisor round 26).
+  | { kind: "paused" };
 
 export function ReviewSentMessageModal({
   sentMessage,
@@ -52,15 +69,54 @@ export function ReviewSentMessageModal({
   onClose: () => void;
 }) {
   const [state, setState] = useState<PanelState>({ kind: "loading" });
+  // The follow-up box lives here so a suggested question the Coach could not answer goes back into it too (supervisor
+  // round 20): before, only a typed question came back, and a tapped one left the box empty under "back in the box".
+  const [ask, setAsk] = useState("");
+  // The review analyzes once per sent message (round 24), so a failed analysis needs its own way to run again: before, it
+  // stayed failed until the review was closed and opened again (supervisor round 25).
+  const [analysisTry, setAnalysisTry] = useState(0);
+  // A different message (an edit reaching the open review through the page poll) shows loading at once: the old analysis
+  // and its thread stayed on screen while the new one ran, and a follow-up asked there was written over it (cross-exam
+  // round 25). Adjusted during render, React's pattern for state that follows a prop.
+  const [shownFor, setShownFor] = useState(sentMessage);
+  if (shownFor !== sentMessage) {
+    setShownFor(sentMessage);
+    setState({ kind: "loading" });
+  }
+  const retryAnalysis = () => {
+    setState({ kind: "loading" });
+    setAnalysisTry((n) => n + 1);
+  };
+  // What the box holds when a follow-up fails decides what its note may promise (supervisor round 25).
+  const askRef = useRef(ask);
+  useEffect(() => {
+    askRef.current = ask;
+  });
+  const askQuestion = (q: string) =>
+    void sendFollowUp(q).then((answered) => {
+      if (!answered) setAsk((cur) => (cur.trim() ? cur : q));
+    });
+
+  // The chat page builds contextPayload afresh on every render, and it re-renders on its 5-second refresh. Keyed on the
+  // payload, the analysis re-ran (a paid call, and a Coach memory event) every refresh and wiped the follow-up thread
+  // (supervisor round 24). The analysis now runs once per reviewed message; the payload is read from a ref, kept current
+  // by the effect below (effects run in order, so the analysis sees this render's payload).
+  const payloadRef = useRef(contextPayload);
+  useEffect(() => {
+    payloadRef.current = contextPayload;
+  });
+  // Each analysis gets a number: a follow-up asked under an earlier one does not land in a newer thread.
+  const analysisGenRef = useRef(0);
 
   useEffect(() => {
     const controller = new AbortController();
+    analysisGenRef.current += 1;
 
     const request: CoachAnalysisRequest = {
       mode: "review_sent",
       draft: sentMessage,
       contextType: "chat_message",
-      contextPayload,
+      contextPayload: payloadRef.current,
     };
 
     void (async () => {
@@ -73,7 +129,7 @@ export function ReviewSentMessageModal({
         });
         if (controller.signal.aborted) return;
         if (!res.ok) {
-          const errBody = (await res.json().catch(() => null)) as { error?: string } | null;
+          const errBody = namingSignedOut(res.status, await res.json().catch(() => null)) as { error?: string } | null;
           setState({
             kind: "error",
             message: errBody?.error ?? "Coach unavailable",
@@ -85,11 +141,12 @@ export function ReviewSentMessageModal({
           suppressed?: boolean;
         };
         if (controller.signal.aborted) return;
-        if (data.suppressed || !data.response) {
-          setState({
-            kind: "error",
-            message: "Coach guidance is paused while the System learns your team's baseline.",
-          });
+        if (data.suppressed) {
+          setState({ kind: "paused" });
+          return;
+        }
+        if (!data.response) {
+          setState({ kind: "error", message: "Coach unavailable" });
           return;
         }
         setState({
@@ -109,16 +166,23 @@ export function ReviewSentMessageModal({
     })();
 
     return () => controller.abort();
-  }, [sentMessage, contextPayload]);
+  }, [sentMessage, analysisTry]);
 
-  const sendFollowUp = async (userQuestion: string) => {
-    if (state.kind !== "ready") return;
+  // Resolves true when the Coach answered, false when it did not (the box puts the question back: ReviewInput).
+  const sendFollowUp = async (userQuestion: string): Promise<boolean> => {
+    if (state.kind !== "ready") return false;
     const question = userQuestion.trim();
-    if (!question) return;
+    if (!question) return false;
+    const backInBox = () => {
+      const cur = askRef.current.trim();
+      return !cur || cur === question;
+    };
 
     const userTurn: Turn = { role: "user", content: question };
     const turnsWithUser = [...state.turns, userTurn];
     setState({ ...state, turns: turnsWithUser, followingUp: true });
+    const gen = analysisGenRef.current;
+    const superseded = () => analysisGenRef.current !== gen;
 
     try {
       const res = await fetch("/api/coach/v5/followup", {
@@ -127,30 +191,37 @@ export function ReviewSentMessageModal({
         body: JSON.stringify({
           draft: sentMessage,
           contextType: "chat_message",
-          contextPayload,
-          priorTurns: turnsWithUser.map((t) => ({ role: t.role, content: t.content })),
+          contextPayload: payloadRef.current,
+          priorTurns: turnsWithUser.filter((t) => !(t.role === "coach" && t.failed)).map((t) => ({ role: t.role, content: t.content })),
           userQuestion: question,
         }),
       });
+      if (superseded()) return false;
 
       if (!res.ok) {
-        const errBody = (await res.json().catch(() => null)) as { error?: string } | null;
+        const errBody = namingSignedOut(res.status, await res.json().catch(() => null)) as { error?: string } | null;
+        // The failure body can arrive after a newer analysis landed: its note belongs to the old one (cross-exam round 25).
+        if (superseded()) return false;
         const errorTurn: Turn = {
           role: "coach",
-          content: errBody?.error ?? "Coach unavailable",
+          content: isSignedOut(res.status, errBody)
+            ? (backInBox() ? NOT_ANSWERED_SIGNED_OUT : NOT_ANSWERED_SIGNED_OUT_KEPT)
+            : `${(errBody?.error ?? "Coach unavailable").replace(/[.!?]\s*$/, "")}. ${backInBox() ? NOT_ANSWERED : NOT_ANSWERED_KEPT}`,
+          failed: true,
         };
         setState((curr) =>
           curr.kind === "ready"
-            ? { ...curr, turns: [...turnsWithUser, errorTurn], followingUp: false }
+            ? { ...curr, turns: [...withoutFailed(curr.turns.filter((t) => t !== userTurn)), errorTurn], followingUp: false }
             : curr
         );
-        return;
+        return false;
       }
 
       const data = (await res.json()) as {
         response?: CoachFollowUpResponse;
         suppressed?: boolean;
       };
+      if (superseded()) return false;
 
       if (data.suppressed || !data.response) {
         setState((curr) =>
@@ -158,7 +229,7 @@ export function ReviewSentMessageModal({
             ? {
                 ...curr,
                 turns: [
-                  ...turnsWithUser,
+                  ...withoutFailed(turnsWithUser),
                   {
                     role: "coach",
                     content: "Coach is in §3.4 control window — guidance temporarily suppressed.",
@@ -168,7 +239,7 @@ export function ReviewSentMessageModal({
               }
             : curr
         );
-        return;
+        return true;
       }
 
       const coachTurn: Turn = { role: "coach", content: data.response.reply };
@@ -176,22 +247,26 @@ export function ReviewSentMessageModal({
         curr.kind === "ready"
           ? {
               ...curr,
-              turns: [...turnsWithUser, coachTurn],
+              turns: [...withoutFailed(turnsWithUser), coachTurn],
               followingUp: false,
               latestStarters: data.response!.conversationStarters,
             }
           : curr
       );
+      return true;
     } catch (err) {
+      if (superseded()) return false;
       const errorTurn: Turn = {
         role: "coach",
-        content: errorText(err, "Follow-up call failed"),
+        content: `${errorText(err, "Follow-up call failed").replace(/[.!?]\s*$/, "")}. ${backInBox() ? NOT_ANSWERED : NOT_ANSWERED_KEPT}`,
+        failed: true,
       };
       setState((curr) =>
         curr.kind === "ready"
-          ? { ...curr, turns: [...turnsWithUser, errorTurn], followingUp: false }
+          ? { ...curr, turns: [...withoutFailed(curr.turns.filter((t) => t !== userTurn)), errorTurn], followingUp: false }
           : curr
       );
+      return false;
     }
   };
 
@@ -228,9 +303,21 @@ export function ReviewSentMessageModal({
         )}
 
         {state.kind === "error" && (
-          <div role="alert" className="rounded-lg border border-red-500/20 bg-red-500/[0.04] px-3 py-2">
-            <p className="text-xs text-red-300/80">{state.message}</p>
-          </div>
+          // The shared line (supervisor round 26): signed out or owing the code, it also offers the way back in a new
+          // tab, as every other retry line in the app does. Try again sets the review loading, so this line goes.
+          // The box itself is the alert (LoadFailedLine renders role="alert"), so there is no silent wrapper around it.
+          <LoadFailedLine
+            onRetry={retryAnalysis}
+            className="rounded-lg border border-red-500/20 bg-red-500/[0.04] px-3 py-2 text-xs text-red-300/80"
+          >
+            {state.message}
+          </LoadFailedLine>
+        )}
+
+        {state.kind === "paused" && (
+          <p role="status" className="rounded-lg border border-default px-3 py-2 text-xs text-muted">
+            Coach guidance is paused while the System learns your team&apos;s baseline.
+          </p>
         )}
 
         {state.kind === "ready" && (
@@ -336,7 +423,7 @@ export function ReviewSentMessageModal({
                     <button
                       key={i}
                       type="button"
-                      onClick={() => void sendFollowUp(q)}
+                      onClick={() => askQuestion(q)}
                       className="text-[11px] text-left text-secondary hover:text-primary bg-surface hover:bg-ember-400/[0.08] border border-default rounded-full px-2.5 py-1 transition-colors"
                     >
                       {q}
@@ -358,7 +445,9 @@ export function ReviewSentMessageModal({
             >
             <ReviewInput
               disabled={state.followingUp}
-              onSend={(q) => void sendFollowUp(q)}
+              value={ask}
+            onChange={setAsk}
+            onSend={sendFollowUp}
             />
             </LearningHint>
           </>
@@ -380,22 +469,32 @@ export function ReviewSentMessageModal({
 
 function ReviewInput({
   disabled,
+  value,
+  onChange: setValue,
   onSend,
 }: {
   disabled: boolean;
-  onSend: (question: string) => void;
+  value: string;
+  onChange: (next: string | ((cur: string) => string)) => void;
+  onSend: (question: string) => Promise<boolean>;
 }) {
-  const [value, setValue] = useState("");
+  // A question the Coach did not answer comes back into the box (founder 2026-12-24): an empty box also let a sign-in
+  // that ended take the page with it.
   const submit = () => {
     const trimmed = value.trim();
     if (!trimmed || disabled) return;
-    onSend(trimmed);
     setValue("");
+    void onSend(trimmed).then((answered) => {
+      if (!answered) setValue((cur) => (cur.trim() ? cur : trimmed));
+    });
   };
   return (
     <div className="pt-2 flex items-center gap-1.5">
       <input
         type="text"
+        // The question can come back here with no keystroke (a send that failed), so the box tells the page's
+        // unsent-typing record itself (cross-exam round 21).
+        data-unsent="kept"
         value={value}
         onChange={(e) => setValue(e.target.value)}
         onKeyDown={(e) => {

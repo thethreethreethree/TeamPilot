@@ -18,9 +18,10 @@ import { isSignedOut, SIGNED_OUT } from "@/lib/http/signedOut";
 export { isSignedOut, SIGNED_OUT };
 
 // Untyped by default, exactly as the `r.json()` it replaces was — pages keep their own types downstream.
+// `init` is passed on only when given (a caller that must never read a cached answer passes { cache: "no-store" }).
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
-export async function getJson<T = any>(url: string): Promise<T> {
-  const r = await fetch(url);
+export async function getJson<T = any>(url: string, init?: RequestInit): Promise<T> {
+  const r = await (init ? fetch(url, init) : fetch(url));
   const body = (await r.json().catch(() => null)) as (T & { error?: unknown }) | null;
   if (!r.ok || !body || (typeof body === "object" && "error" in body && body.error)) {
     if (isSignedOut(r.status, body)) throw new ServerSaid(SIGNED_OUT);

@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import LoadFailedLine from "@/components/ui/LoadFailedLine";
 import { gradeSkill } from "@/lib/coach/v5/skillGrade";
 
 /**
@@ -31,6 +32,8 @@ export function RepSkillGrades({ agentId }: { agentId: string }) {
   const [phases, setPhases] = useState<PhaseRow[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(false);
+  // Try again reads once more (2026-12-24 sweep: the line said to reopen the panel).
+  const [attempt, setAttempt] = useState(0);
   useEffect(() => {
     let cancelled = false;
     setLoading(true);
@@ -52,7 +55,7 @@ export function RepSkillGrades({ agentId }: { agentId: string }) {
     return () => {
       cancelled = true;
     };
-  }, [agentId]);
+  }, [agentId, attempt]);
 
   const graded = (skills ?? []).map((s) => ({ ...s, grade: gradeSkill(s.score) }));
   const scored = graded.filter((g) => g.grade.letter !== null);
@@ -64,7 +67,7 @@ export function RepSkillGrades({ agentId }: { agentId: string }) {
       {loading ? (
         <p className="text-[11px] text-muted">Loading skill scores…</p>
       ) : error ? (
-        <p role="alert" className="text-[11px] text-muted">Couldn&apos;t load skill scores — reopen to retry.</p>
+        <LoadFailedLine onRetry={() => setAttempt((n) => n + 1)} className="text-[11px] text-muted">Couldn&apos;t load skill scores.</LoadFailedLine>
       ) : scored.length === 0 ? (
         <p className="text-[11px] text-muted">Not enough recorded sessions yet for skill scores.</p>
       ) : (

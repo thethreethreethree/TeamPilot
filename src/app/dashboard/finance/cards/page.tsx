@@ -150,7 +150,7 @@ export default function CardsPage() {
     }
   }
 
-  if (loadFailed) return <FinanceLoadFailed feature="Corporate cards" />;
+  if (loadFailed) return <FinanceLoadFailed feature="Corporate cards" reason={loadError} />;
 
   const totalUnmatched = cards.reduce((s, c) => s + Number(c.unmatched_total || 0), 0);
   const totalUnmatchedCount = cards.reduce((s, c) => s + Number(c.unmatched_count || 0), 0);

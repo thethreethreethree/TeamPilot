@@ -156,7 +156,7 @@ export default function TaxPage() {
     else toast.error(`Couldn't ${action} the year`, j?.error ?? "");
   };
 
-  if (loadFailed) return <FinanceLoadFailed feature="Tax" />;
+  if (loadFailed) return <FinanceLoadFailed feature="Tax" reason={staleNote} />;
 
   if (loaded && accountsCount === 0)
     return (

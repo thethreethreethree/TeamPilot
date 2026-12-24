@@ -75,6 +75,8 @@ export default async function DashboardLayout({
   let moduleLocked = false;
   // Who is signed in, for BrowserOwner: a different person on this browser clears the previous person's drafts.
   let signedInId: string | null = null;
+  // When this person last signed in: a chosen sign-out marked before it is spent (SessionWatch).
+  let signedInAt: string | null = null;
   if (supabaseEnabled) {
     const supabase = await createClient();
     const {
@@ -86,6 +88,7 @@ export default async function DashboardLayout({
       redirect("/login");
     }
     signedInId = user.id;
+    signedInAt = user.last_sign_in_at ?? null;
 
     // Even with a session, the user might not have completed onboarding
     // (just signed up, no company yet). Redirect them through the flow.
@@ -177,7 +180,7 @@ export default async function DashboardLayout({
                 keeps the route static. This boundary covers every /dashboard/** page, including those whose
                 useSearchParams lives in a nested component and so isn't obvious at the page level. */}
             <BrowserOwner userId={signedInId} />
-            <SessionWatch userId={signedInId} />
+            <SessionWatch userId={signedInId} signedInAt={signedInAt} />
             <Suspense fallback={null}>{children}</Suspense>
           </main>
           {!moduleLocked && <CommandPalette />}

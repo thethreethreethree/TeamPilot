@@ -244,9 +244,10 @@ export default function ApPage() {
     <div className="min-h-screen bg-base">
       <TopBar title="Accounts Payable" subtitle="Vendors, bills, approvals & payments" />
       <FinanceNav />
-      <FinanceStaleNotice reason={staleNote} onRetry={() => load()} />
+      {/* Before the first load the reason belongs to the could-not-load panel below; said here too it would show twice. */}
+      <FinanceStaleNotice reason={loadFailed ? null : staleNote} onRetry={() => load()} />
       {loadFailed ? (
-        <FinanceLoadFailed feature="Accounts Payable" framed={false} />
+        <FinanceLoadFailed feature="Accounts Payable" reason={staleNote} framed={false} />
       ) : loaded && accounts.length === 0 ? (
         <FinanceNotSetUp feature="Accounts Payable" />
       ) : !loaded ? (

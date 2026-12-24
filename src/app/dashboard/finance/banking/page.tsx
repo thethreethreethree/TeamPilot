@@ -11,7 +11,8 @@ import { useToast } from "@/components/ui/toast";
 import { Plus, Upload, Wand2, Landmark } from "lucide-react";
 import { accountsFrom } from "@/lib/finance/accountsFrom";
 import FinanceLoadFailed from "@/components/finance/FinanceLoadFailed";
-import { getJson } from "@/lib/finance/getJson";
+import { getJson, ServerSaid } from "@/lib/finance/getJson";
+import { loadErrorSuffix } from "@/lib/finance/loadErrorText";
 import { sendJson } from "@/lib/http/fetchJson";
 import { useLoadFailure } from "@/lib/finance/useLoadFailure";
 import FinanceStaleNotice from "@/components/finance/FinanceStaleNotice";
@@ -43,6 +44,8 @@ export default function BankingPage() {
   const [banks, setBanks] = useState<BankAccount[]>([]);
   const [txns, setTxns] = useState<Txn[]>([]);
   const [txnLoadFailed, setTxnLoadFailed] = useState(false);
+  // The route's own sentence when it refused the read; null for a bare failure (supervisor round 6).
+  const [txnReason, setTxnReason] = useState<string | null>(null);
   // True from the moment a different account is picked until its lines answer, so the old account's lines are
   // never shown under the new account's name and an empty list is never read as "nothing imported yet".
   const [txnsLoading, setTxnsLoading] = useState(false);
@@ -101,9 +104,14 @@ export default function BankingPage() {
     const seq = ++txnsSeq.current;
     // A failed read is not "no transactions imported yet": that empty state invites a second import of the
     // same statement. Say the lines couldn't be loaded instead.
-    const r = await getJson(`/api/finance/bank/accounts/${bankId}/transactions`).catch(() => null);
+    let reason: string | null = null;
+    const r = await getJson(`/api/finance/bank/accounts/${bankId}/transactions`).catch((e: unknown) => {
+      reason = e instanceof ServerSaid ? e.message : null;
+      return null;
+    });
     if (txnsFor.current !== bankId || seq !== txnsSeq.current) return SUPERSEDED;
     setTxnsLoading(false);
+    setTxnReason(r ? null : reason);
     if (!r || !Array.isArray(r.transactions)) {
       // A refresh after an import or a match keeps the lines on screen under a lasting notice; a switch has already
       // cleared them, so there the failure is said in place of the list (cross-examination 2026-12-24).
@@ -273,7 +281,7 @@ export default function BankingPage() {
     else toast.error("Couldn't ignore");
   });
 
-  if (loadFailed) return <FinanceLoadFailed feature="Banking" />;
+  if (loadFailed) return <FinanceLoadFailed feature="Banking" reason={staleNote} />;
 
   if (loaded && accounts.length === 0)
     return (
@@ -392,15 +400,16 @@ export default function BankingPage() {
             )}
             {txnLoadFailed && txns.length > 0 && !txnsLoading && (
               <LoadFailedLine onRetry={() => loadTxns(sel)} className="mb-2 text-xs text-amber-700 dark:text-amber-300">
-                The last refresh of these transactions did not finish. What is shown is from the last load and may be out
-                of date.
+                {txnReason ? `${txnReason} ` : "The last refresh of these transactions did not finish. "}What is shown is from the
+                last load and may be out of date.
               </LoadFailedLine>
             )}
             {txnsLoading ? (
               <p role="status" className="text-xs text-muted">Loading this account&apos;s transactions…</p>
             ) : txnLoadFailed && txns.length === 0 ? (
               <LoadFailedLine onRetry={() => { setTxnsLoading(true); void loadTxns(sel); }} className="text-xs text-red-500">
-                Couldn&apos;t load this account&apos;s transactions. Try again before importing.
+                Couldn&apos;t load this account&apos;s transactions{loadErrorSuffix(txnReason, "this account's transactions")}. Import a
+                statement once they have loaded.
               </LoadFailedLine>
             ) : txns.length === 0 ? (
               <p className="text-xs text-muted">No transactions imported yet. Import a CSV statement to start.</p>

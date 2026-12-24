@@ -317,13 +317,14 @@ chrome.runtime.onConnect.addListener((port) => {
   });
 });
 
-chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
+chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   // The on-page panel can't open tabs itself. When its "Sign in" button asks, open the one-click connect page.
   if (message?.type === "open-connect") {
+    // Sign-in opens in its own small window over the page and closes itself once connected (founder report
+    // 2026-12-24, same fix as the C.A.R.E extension): a new tab took the rep off the page the panel lives on.
     chrome.storage.local.get("apiBase", ({ apiBase }) => {
       const base = apiBase || "https://elostate.com";
-      chrome.tabs.create({ url: `${base}/extension/connect?ext=${chrome.runtime.id}&product=sales` });
-      sendResponse?.({ ok: true });
+      void openConnectWindow(`${base}/extension/connect?ext=${chrome.runtime.id}&product=sales`, sender?.tab).then(() => sendResponse?.({ ok: true }));
     });
     return true; // async
   }
@@ -381,6 +382,93 @@ chrome.storage.onChanged.addListener((changes, area) => {
 // Connect handoff: the app's /extension/connect page (only origins in externally_connectable.matches can
 // reach this) sends the rep's session token after they click "Sign in". Message type is DISTINCT
 // ("sales-connect") so the same connect page can serve both extensions by product.
+// The sign-in window and the tab that asked for it. Kept in session storage, because the worker can be stopped while
+// the agent signs in.
+const CONNECT_KEY = "salesConnectWindow";
+async function openConnectWindow(url, fromTab) {
+  // Distinct names on purpose: the sign-in window is closed later, the agent's own window and tab are returned to.
+  const from = fromTab && typeof fromTab.id === "number" ? { fromTabId: fromTab.id } : {};
+  // Already open (a second press, or another tab asking): brought to the front instead of a second window, and it now
+  // returns to the tab that asked last (cross-exam round 18).
+  if (await focusOpenConnect(from)) return;
+  try {
+    const win = await chrome.windows.create({ url, type: "popup", width: 480, height: 720, focused: true });
+    await rememberConnect({ connectWindowId: win && typeof win.id === "number" ? win.id : null, ...from });
+  } catch {
+    // No popup windows here: a tab next to the page instead, and the agent is brought back once connected.
+    const tab = await chrome.tabs
+      .create({ url, ...(typeof from.fromTabId === "number" ? { openerTabId: from.fromTabId } : {}) })
+      .catch(() => null);
+    await rememberConnect({ connectTabId: tab && typeof tab.id === "number" ? tab.id : null, ...from });
+  }
+}
+async function readConnect() {
+  try {
+    const area = chrome.storage.session || chrome.storage.local;
+    return (await area.get(CONNECT_KEY))[CONNECT_KEY] || null;
+  } catch {
+    return null;
+  }
+}
+async function focusOpenConnect(from) {
+  const open = await readConnect();
+  if (!open) return false;
+  if (typeof open.connectWindowId === "number") {
+    const w = await chrome.windows.get(open.connectWindowId).catch(() => null);
+    if (!w) return false;
+    await chrome.windows.update(open.connectWindowId, { focused: true }).catch(() => {});
+  } else if (typeof open.connectTabId === "number") {
+    const t = await chrome.tabs.get(open.connectTabId).catch(() => null);
+    if (!t) return false;
+    await chrome.tabs.update(open.connectTabId, { active: true }).catch(() => {});
+    if (typeof t.windowId === "number") await chrome.windows.update(t.windowId, { focused: true }).catch(() => {});
+  } else {
+    return false;
+  }
+  await rememberConnect({ ...open, ...from });
+  return true;
+}
+// Closed without signing in: forgotten, so the next press opens a fresh window, and a later sign-in never acts on the
+// old one (cross-exam round 18).
+async function forgetConnectIf(match) {
+  const open = await readConnect();
+  if (!open || !match(open)) return;
+  try {
+    await (chrome.storage.session || chrome.storage.local).remove(CONNECT_KEY);
+  } catch {
+    /* nothing kept to forget */
+  }
+}
+chrome.windows?.onRemoved?.addListener((id) => void forgetConnectIf((v) => v.connectWindowId === id));
+chrome.tabs?.onRemoved?.addListener((id) => void forgetConnectIf((v) => v.connectTabId === id));
+async function rememberConnect(v) {
+  try {
+    await (chrome.storage.session || chrome.storage.local).set({ [CONNECT_KEY]: v });
+  } catch {
+    /* not kept: the window simply stays open for the agent to close */
+  }
+}
+// Connected: close the sign-in window (or tab) and put the agent back on the tab they were working in. Only ids this
+// worker opened itself are ever closed.
+async function finishConnect() {
+  const area = chrome.storage.session || chrome.storage.local;
+  let v = null;
+  try {
+    v = (await area.get(CONNECT_KEY))[CONNECT_KEY] || null;
+    await area.remove(CONNECT_KEY);
+  } catch {
+    return;
+  }
+  if (!v) return;
+  if (typeof v.connectWindowId === "number") await chrome.windows.remove(v.connectWindowId).catch(() => {});
+  if (typeof v.connectTabId === "number") await chrome.tabs.remove(v.connectTabId).catch(() => {});
+  if (typeof v.fromTabId === "number") {
+    await chrome.tabs.update(v.fromTabId, { active: true }).catch(() => {});
+    const t = await chrome.tabs.get(v.fromTabId).catch(() => null);
+    if (t && typeof t.windowId === "number") await chrome.windows.update(t.windowId, { focused: true }).catch(() => {});
+  }
+}
+
 chrome.runtime.onMessageExternal.addListener((message, _sender, sendResponse) => {
   if (!message || message.type !== "sales-connect" || typeof message.token !== "string") {
     sendResponse?.({ ok: false, error: "bad message" });
@@ -396,6 +484,8 @@ chrome.runtime.onMessageExternal.addListener((message, _sender, sendResponse) =>
     chrome.action.setBadgeText({ text: "✓" });
     chrome.action.setBadgeBackgroundColor({ color: "#16a34a" });
     sendResponse?.({ ok: true });
+    // After the answer, so the connect page hears "connected" before its window closes.
+    setTimeout(() => void finishConnect(), 600);
   });
   return true; // async sendResponse
 });

@@ -18,7 +18,7 @@ afterEach(() => cleanup());
 const bar = (teamFailed: boolean, team: Array<{ id: string; fullName: string; role: string | null; isSupportAgent: boolean }> = []) =>
   render(
     <BulkActionBar count={2} team={team} teamFailed={teamFailed} currentUserId="u1" viewKey={"mine" as never} acting={false}
-      onClear={() => {}} onArchive={() => {}} onReopen={() => {}} onAssign={() => {}} />,
+      onClear={() => {}} onArchive={() => {}} onReopen={() => {}} onAssign={() => {}} onRetryTeam={async () => {}} />,
   );
 
 describe("Bulk bar — Assign when the team didn't load", () => {

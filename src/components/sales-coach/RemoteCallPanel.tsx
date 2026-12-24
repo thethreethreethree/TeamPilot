@@ -10,6 +10,7 @@ import { downloadClip } from "@/lib/coach/remote/downloadClipClient";
 import { downloadFile } from "@/lib/http/downloadFile";
 import { useIsSalesCoachManager } from "@/lib/hooks/useCurrentUserRole";
 import { useCallMediaSession } from "@/lib/hooks/useCallMediaSession";
+import { NEW_TAB_TITLE, SIGNED_OUT } from "@/lib/http/signedOut";
 
 /**
  * The phone/video call panel on the session page (RSS Phase 2; docs/rss/docs/06-UI-SPEC.md §2-4; Gong F9.2,
@@ -406,16 +407,23 @@ export function RemoteCallPanel({
         <section role="alert" className="rounded-2xl border border-default bg-base p-4 text-xs text-secondary">
           {statsFailed === 401 ? (
             <>
-              You&apos;re signed out.{" "}
-              {/* A link back to this call after signing in (supervisor 2026-12-21): the advice alone left a rep on a phone
-                  to work out how. A full page load, so the new session is read fresh. */}
+              {SIGNED_OUT}{" "}
+              {/* A new tab (founder 2026-12-24), so this call page and anything typed on it (a note, a comment) stay;
+                  Try again beside it loads the recording once signed in there. Before, it left the page in the same tab. */}
               <a
                 href={`/sales-coach/login?next=${encodeURIComponent(typeof window === "undefined" ? "/dashboard" : window.location.pathname + window.location.search)}`}
+                target="_blank"
+                rel="noopener"
+                title={NEW_TAB_TITLE}
                 className="text-brand underline underline-offset-2"
               >
-                Sign in again
-              </a>{" "}
-              to load this call&apos;s recording and stats.
+                Sign in
+              </a>
+              , then{" "}
+              <button type="button" onClick={() => { setStatsFailed(null); setStatsRead((n) => n + 1); }} className="font-semibold text-primary hover:underline">
+                Try again
+              </button>
+              .
             </>
           ) : (
             "This call's recording and stats aren't available to you."

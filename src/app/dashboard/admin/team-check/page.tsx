@@ -1,5 +1,6 @@
 "use client";
 
+import LoadFailedLine from "@/components/ui/LoadFailedLine";
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import {
@@ -18,6 +19,7 @@ import { useToast } from "@/components/ui/toast";
 import { useCompanyName } from "@/lib/hooks/useCompany";
 import { errorText } from "@/lib/http/errorText";
 import { useDialog } from "@/components/ui/useDialog";
+import { namingSignedOut } from "@/lib/http/signedOut";
 
 /**
  * /dashboard/admin/team-check — Pillar 2 admin digest.
@@ -73,7 +75,7 @@ export default function TeamCheckPage() {
     setError("");
     try {
       const res = await fetch("/api/admin/team-check");
-      const data = await res.json();
+      const data = namingSignedOut(res.status, await res.json());
       if (!res.ok) throw new Error(data.error ?? "Couldn't load digest.");
       setRows(data.rows ?? []);
       setStaleDays(data.staleDays ?? 4);
@@ -111,7 +113,7 @@ export default function TeamCheckPage() {
 
         {!loading && error && (
           <div className="glass-card p-4 border border-red-500/30 bg-red-500/5">
-            <p role="alert" className="text-sm text-primary mb-1">Couldn&apos;t load digest.</p>
+            <LoadFailedLine onRetry={() => load()} className="text-sm text-primary mb-1">Couldn&apos;t load the digest.</LoadFailedLine>
             <p className="text-xs text-secondary">{error}</p>
           </div>
         )}
@@ -298,7 +300,7 @@ function NudgeModal({
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ taskId: row.taskId, body }),
       });
-      const data = await res.json();
+      const data = namingSignedOut(res.status, await res.json());
       if (!res.ok) throw new Error(data.error ?? "Send failed.");
       onSent();
     } catch (err) {

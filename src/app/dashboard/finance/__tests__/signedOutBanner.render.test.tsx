@@ -57,12 +57,16 @@ describe.each(pages)("$name", ({ Page }) => {
     render(<Page />);
     expect((await screen.findAllByText(/Your sign-in has ended\. Sign in again\./)).length).toBeGreaterThan(0);
     expect(document.body.textContent).not.toMatch(/Not authenticated/);
+    // The banner offers Sign in, with Try again beside it for after (supervisor rounds 7 and 17, 2026-12-24).
+    expect(screen.getAllByRole("link", { name: "Sign in" }).length).toBeGreaterThan(0);
+    expect(screen.getAllByRole("button", { name: "Try again" }).length).toBeGreaterThan(0);
   });
 
   it("the MFA step keeps its own sentence", async () => {
-    respond(401, { error: "Enter your authenticator code to continue.", mfa: true });
+    respond(401, { error: "Enter the code from your authenticator app to continue.", mfa: true });
     render(<Page />);
-    expect((await screen.findAllByText(/Enter your authenticator code to continue\./)).length).toBeGreaterThan(0);
+    expect((await screen.findAllByText(/Enter the code from your authenticator app to continue\./)).length).toBeGreaterThan(0);
     expect(document.body.textContent).not.toMatch(/sign-in has ended/);
+    expect(screen.getAllByRole("link", { name: "Enter the code" }).length).toBeGreaterThan(0);
   });
 });

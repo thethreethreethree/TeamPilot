@@ -1,9 +1,11 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
+import LoadFailedLine from "@/components/ui/LoadFailedLine";
 import { Loader2, UserPlus, X, KeyRound, Mail, User, Copy, Check } from "lucide-react";
 import { siteUrl } from "@/lib/siteUrl";
 import { useDialog } from "@/components/ui/useDialog";
+import { namingSignedOut } from "@/lib/http/signedOut";
 
 /**
  * Streamlined "Add agent" (2026-08-21). Two paths, no manual invite link:
@@ -44,22 +46,25 @@ export function AddAgentDialog({
   const [invite, setInvite] = useState<{ email: string; url: string } | null>(null);
   const [copied, setCopied] = useState(false);
 
+  // Load team passwords (for the "new user" path picker). Try again on its failure line runs this alone, keeping what
+  // the admin typed (2026-12-24 sweep: it said to close and open the dialog, which cleared the form).
+  const loadPasswords = useCallback(async () => {
+    const res = await fetch("/api/team/passwords").catch(() => null);
+    // An unreadable body is a failed read too, so the line comes back instead of the retry throwing.
+    const d = res && res.ok ? ((namingSignedOut(res.status, await res.json().catch(() => null))) as { passwords?: TeamPassword[] } | null) : null;
+    if (d) {
+      const list: TeamPassword[] = d.passwords ?? [];
+      setPasswords(list);
+      setTeamPasswordId(list[0]?.id ?? "");
+      setPasswordsFailed(false);
+    } else setPasswordsFailed(true);
+  }, []);
   useEffect(() => {
     if (!open) return;
     setEmail(""); setFullName(""); setError(null); setMode("existing"); setCoachRole("staff"); setPasswordsFailed(false);
     setInvite(null); setCopied(false);
-    // Load team passwords (for the "new user" path picker).
-    void (async () => {
-      const res = await fetch("/api/team/passwords").catch(() => null);
-      if (res && res.ok) {
-        const d = await res.json();
-        const list: TeamPassword[] = d.passwords ?? [];
-        setPasswords(list);
-        setTeamPasswordId(list[0]?.id ?? "");
-        setPasswordsFailed(false);
-      } else setPasswordsFailed(true);
-    })();
-  }, [open]);
+    void loadPasswords();
+  }, [open, loadPasswords]);
 
   const dialogRef = useDialog(onClose, open);
   if (!open) return null;
@@ -78,8 +83,8 @@ export function AddAgentDialog({
       const res = await fetch("/api/team/add-member", {
         method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload),
       });
-      if (!res.ok) { const j = await res.json().catch(() => null); setError(j?.error ?? "Couldn't add that member."); return; }
-      const d = await res.json().catch(() => null);
+      if (!res.ok) { const j = namingSignedOut(res.status, await res.json().catch(() => null)); setError(j?.error ?? "Couldn't add that member."); return; }
+      const d = namingSignedOut(res.status, await res.json().catch(() => null));
       if (d?.mode === "invited" && typeof d.code === "string") {
         setInvite({ email: addr, url: `${siteUrl()}/invite/${d.code}` });
         return;
@@ -176,7 +181,7 @@ export function AddAgentDialog({
             <div>
               <label className="block text-[11px] font-medium text-secondary mb-1">Team password (their first login)</label>
               {passwordsFailed ? (
-                <p role="alert" className="text-[11px] text-muted py-2">Couldn&apos;t load the team passwords. Close and open this again to retry.</p>
+                <LoadFailedLine onRetry={loadPasswords} className="text-[11px] text-muted py-2">Couldn&apos;t load the team passwords.</LoadFailedLine>
               ) : passwords === null ? (
                 <div className="flex items-center gap-2 text-[11px] text-muted py-2"><Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden /> Loading…</div>
               ) : passwords.length === 0 ? (

@@ -1,8 +1,10 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import LoadFailedLine from "@/components/ui/LoadFailedLine";
 import { Eye, Loader2, Lock } from "lucide-react";
 import { errorText } from "@/lib/http/errorText";
+import { namingSignedOut } from "@/lib/http/signedOut";
 
 /**
  * Make this call private (RSS Phase 15c, 0418/0419; Gong F9.19). The call's rep can make it private — then only they,
@@ -19,6 +21,8 @@ export function PrivateCallToggle({ sessionId }: { sessionId: string }) {
   const [err, setErr] = useState<string | null>(null);
   // A failed read hid the whole section, so nobody could tell whether the call was private (review 2026-12-17).
   const [readFailed, setReadFailed] = useState(false);
+  // Try again checks once more (2026-12-24 sweep: the line said to reload the page).
+  const [attempt, setAttempt] = useState(0);
 
   useEffect(() => {
     let live = true;
@@ -33,13 +37,18 @@ export function PrivateCallToggle({ sessionId }: { sessionId: string }) {
     return () => {
       live = false;
     };
-  }, [url]);
+  }, [url, attempt]);
 
   if (!wire && readFailed) {
     return (
-      <p role="status" className="text-[11px] text-muted">
-        Couldn&apos;t check whether this call is private. Reload the page to try again.
-      </p>
+      <LoadFailedLine
+        onRetry={() => {
+          setReadFailed(false);
+          setAttempt((n) => n + 1);
+        }}
+        className="text-[11px] text-muted">
+        Couldn&apos;t check whether this call is private.
+      </LoadFailedLine>
     );
   }
   if (!wire || !wire.available) return null;
@@ -50,7 +59,7 @@ export function PrivateCallToggle({ sessionId }: { sessionId: string }) {
     setErr(null);
     try {
       const r = await fetch(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ private: to }) });
-      const j = (await r.json().catch(() => ({}))) as { error?: string };
+      const j = (namingSignedOut(r.status, await r.json().catch(() => ({})))) as { error?: string };
       if (!r.ok) throw new Error(j.error ?? "Couldn't change that.");
       setWire({ ...wire, private: to });
       setConfirming(false);

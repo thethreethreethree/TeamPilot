@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import LoadFailedLine from "@/components/ui/LoadFailedLine";
 import { SECTIONS } from "@/lib/coach/pitchScore/rubric";
 import type { PeriodAggregate } from "@/lib/coach/pitchScore/aggregate";
 import { myPriorities, type WorkOn } from "@/lib/coach/remote/profile";
@@ -65,6 +66,8 @@ export function MyWorkOn({ aggregate, note }: { aggregate: PeriodAggregate; note
 /** The same section, reading the last 30 days itself (Coaching's Recordings). A failed read says so. */
 export function MyWorkOnLoader() {
   const [aggregate, setAggregate] = useState<PeriodAggregate | null | undefined>(undefined);
+  // Try again shows Loading and reads once more (2026-12-24 sweep: the line said to reload).
+  const [attempt, setAttempt] = useState(0);
   useEffect(() => {
     let live = true;
     fetch("/api/coach/sales-session/pitch-score/breakdown?period=month&module=remote_sales", { cache: "no-store" })
@@ -74,13 +77,18 @@ export function MyWorkOnLoader() {
     return () => {
       live = false;
     };
-  }, []);
+  }, [attempt]);
   if (aggregate === undefined) return <p className="rounded-lg border border-default bg-surface p-4 text-xs text-muted">Loading what you need to work on…</p>;
   if (aggregate === null)
     return (
-      <p role="alert" className="rounded-lg border border-default bg-surface p-4 text-xs text-amber-700 dark:text-amber-300">
-        Couldn&apos;t load what you need to work on. Reload to try again.
-      </p>
+      <LoadFailedLine
+        onRetry={() => {
+          setAggregate(undefined);
+          setAttempt((n) => n + 1);
+        }}
+        className="rounded-lg border border-default bg-surface p-4 text-xs text-amber-700 dark:text-amber-300">
+        Couldn&apos;t load what you need to work on.
+      </LoadFailedLine>
     );
   return <MyWorkOn aggregate={aggregate} note="From your scored calls · last 30 days" />;
 }

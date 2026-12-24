@@ -51,4 +51,32 @@ describe("LoadFailedLine", () => {
     expect(screen.queryByText(/still did not load/)).toBeNull();
     expect((screen.getByRole("button", { name: "Try again" }) as HTMLButtonElement).disabled).toBe(false);
   });
+  it("signed out, or owing the code, the line offers the way back in a new tab, and Try again beside it (supervisor rounds 7 and 17)", () => {
+    window.history.pushState({}, "", "/dashboard/finance/cards");
+    const reason = "Your sign-in has ended. Sign in again.";
+    render(<LoadFailedLine onRetry={vi.fn()}>Could not load your cards{`: ${reason}`}</LoadFailedLine>);
+    const link = screen.getByRole("link", { name: "Sign in" });
+    expect(link.getAttribute("href")).toBe("/login?next=%2Fdashboard%2Ffinance%2Fcards");
+    // A new tab, so the page this line sits on keeps what was typed (supervisor round 15).
+    expect(link.getAttribute("target")).toBe("_blank");
+    expect(link.getAttribute("title")).toMatch(/new tab, so this page keeps what you typed/);
+    // Back from signing in there, Try again loads the panel (round 17: the link alone was a dead end).
+    expect(screen.getByRole("button", { name: "Try again" })).toBeTruthy();
+    cleanup();
+    render(<LoadFailedLine onRetry={vi.fn()}>Enter the code from your authenticator app to continue.</LoadFailedLine>);
+    expect(screen.getByRole("link", { name: "Enter the code" }).getAttribute("href")).toBe("/login/verify?next=%2Fdashboard%2Ffinance%2Fcards");
+    cleanup();
+    render(<LoadFailedLine onRetry={vi.fn()}>Could not load your cards: You do not have access to this.</LoadFailedLine>);
+    expect(screen.getByRole("button", { name: "Try again" })).toBeTruthy();
+    expect(screen.queryByRole("link")).toBeNull();
+  });
+
+  it("the way back keeps the page's query, so signing in returns to the same view (cross-exam round 9)", () => {
+    window.history.pushState({}, "", "/dashboard/finance/reports?tab=aging&y=2030");
+    render(<LoadFailedLine onRetry={vi.fn()}>Could not load the report: Your sign-in has ended. Sign in again.</LoadFailedLine>);
+    expect(screen.getByRole("link", { name: "Sign in" }).getAttribute("href")).toBe(
+      "/login?next=%2Fdashboard%2Ffinance%2Freports%3Ftab%3Daging%26y%3D2030",
+    );
+    window.history.pushState({}, "", "/dashboard/finance/cards");
+  });
 });

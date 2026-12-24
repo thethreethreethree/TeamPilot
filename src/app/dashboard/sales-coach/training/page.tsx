@@ -1,5 +1,6 @@
 "use client";
 
+import LoadFailedLine from "@/components/ui/LoadFailedLine";
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { GraduationCap, Dumbbell, TrendingUp, TrendingDown, Minus, BookOpen, Loader2, Lightbulb, AlertTriangle, Quote } from "lucide-react";
@@ -128,7 +129,7 @@ function MyPractice({ practice }: { practice?: RepPracticeSummary }) {
 
 // A short coaching guide for one skill, generated from the company's methodology (founder 2026-08-27). Read alongside
 // the live practice. Honest "couldn't load" state; never a fabricated guide (§3.4).
-function MaterialPanel({ material, loading }: { material: CoachingMaterial | null | undefined; loading: boolean }) {
+function MaterialPanel({ material, loading, onRetry }: { material: CoachingMaterial | null | undefined; loading: boolean; onRetry: () => Promise<unknown> }) {
   if (loading) {
     return (
       <p className="text-[11px] text-muted flex items-center gap-2 mt-2">
@@ -138,7 +139,7 @@ function MaterialPanel({ material, loading }: { material: CoachingMaterial | nul
     );
   }
   if (material === null) {
-    return <p role="alert" className="text-[11px] text-muted mt-2">Couldn&apos;t load a guide right now — try again in a moment.</p>;
+    return <LoadFailedLine onRetry={onRetry} className="text-[11px] text-muted mt-2">Couldn&apos;t load a guide right now.</LoadFailedLine>;
   }
   if (!material) return null;
   return (
@@ -173,12 +174,9 @@ function FocusItem({ text, practiceable }: { text: string; practiceable: boolean
   const [material, setMaterial] = useState<CoachingMaterial | null | undefined>(undefined);
   const [loading, setLoading] = useState(false);
 
-  const toggleLearn = useCallback(async () => {
-    const next = !open;
-    setOpen(next);
-    // Fetch on first open (undefined) OR retry after a failed load (null) — so the "try again" the error text promises
-    // actually works on reopen. A successfully-loaded guide (an object) is kept, not refetched.
-    if (next && (material === undefined || material === null) && !loading) {
+  // Try again on the guide's failure line asks once more, as reopening it does (2026-12-24 sweep: the line said only
+  // to try again in a moment).
+  const fetchMaterial = useCallback(async () => {
       setLoading(true);
       try {
         const res = await fetch("/api/coach/sales-session/coaching-material", {
@@ -193,8 +191,13 @@ function FocusItem({ text, practiceable }: { text: string; practiceable: boolean
       } finally {
         setLoading(false);
       }
-    }
-  }, [open, material, loading, text]);
+  }, [text]);
+  const toggleLearn = useCallback(async () => {
+    const next = !open;
+    setOpen(next);
+    // Fetch on first open (undefined) OR retry after a failed load (null). A loaded guide (an object) is kept.
+    if (next && (material === undefined || material === null) && !loading) await fetchMaterial();
+  }, [open, material, loading, fetchMaterial]);
 
   if (!practiceable) return <li className="text-secondary">{text}</li>;
   return (
@@ -222,7 +225,7 @@ function FocusItem({ text, practiceable }: { text: string; practiceable: boolean
           </Link>
         </span>
       </div>
-      {open && <MaterialPanel material={material} loading={loading} />}
+      {open && <MaterialPanel material={material} loading={loading} onRetry={fetchMaterial} />}
     </li>
   );
 }
@@ -288,6 +291,7 @@ export default function TrainingPage() {
         else {
           setTeam(((d.team ?? []) as RepTraining[]).filter((r) => r.growthAreas?.length || r.strategies?.length || r.dissectCount));
           setTeamPractice((d.teamPractice as TeamPracticeSummary | undefined) ?? null);
+          setError(false);
           setMode("manager");
         }
         return;
@@ -303,6 +307,7 @@ export default function TrainingPage() {
         if (d.degraded) fail();
         else {
           setMine(d as Mine);
+          setError(false);
           setMode("rep");
         }
       } else {
@@ -329,8 +334,9 @@ export default function TrainingPage() {
         </div>
       </header>
 
+      {/* Try again reads once more; the line stays up until a read lands (2026-12-24 sweep: it said only to refresh). */}
       {error && (
-        <p role="alert" className="text-[11px] text-muted">Couldn't load training right now — please refresh.</p>
+        <LoadFailedLine onRetry={load} className="text-[11px] text-muted">Couldn&apos;t load training right now.</LoadFailedLine>
       )}
 
       {mode === "loading" && <p className="text-[11px] text-muted">Loading…</p>}

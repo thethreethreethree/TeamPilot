@@ -7,6 +7,8 @@ import { useDialog } from "@/components/ui/useDialog";
 import { sendJson } from "@/lib/http/fetchJson";
 import LoadFailedLine from "@/components/ui/LoadFailedLine";
 import { useLatestOnly, SUPERSEDED } from "@/lib/hooks/useLatestOnly";
+import { getJson, ServerSaid } from "@/lib/finance/getJson";
+import { loadErrorSuffix } from "@/lib/finance/loadErrorText";
 
 /**
  * Team passwords management (2026-08-21). Create/view/change/delete the titled shared credentials an admin hands
@@ -28,19 +30,30 @@ export function TeamPasswordsDialog({ open, onClose }: { open: boolean; onClose:
   // Deleting asks first, on the row itself (audit 2026-12-15): it was one click on a small bin next to Copy, and a
   // deleted team password can't be brought back from here.
   const [confirmDelete, setConfirmDelete] = useState<string | null>(null);
+  // The route's own sentence when it refused the read (getJson: a signed-out read says to sign in again); null for a
+  // bare failure (supervisor round 5: the lines never said why).
+  const [loadReason, setLoadReason] = useState<string | null>(null);
 
   // Only the newest read counts (cross-exam 2026-12-24): a Try again or a reload after a delete can overlap, and a
   // slower, older answer must neither put back a list from before the change nor clear the failure line.
   const latest = useLatestOnly();
   const load = useCallback(async () => {
     const isLatest = latest();
-    const res = await fetch("/api/team/passwords").catch(() => null);
-    const body = res && res.ok ? await res.json().catch(() => null) : null;
+    let body: { passwords?: TeamPassword[] } | null = null;
+    let reason: string | null = null;
+    try {
+      body = await getJson<{ passwords?: TeamPassword[] }>("/api/team/passwords");
+    } catch (e) {
+      reason = e instanceof ServerSaid ? e.message : null;
+    }
     if (!isLatest()) return SUPERSEDED;
     if (body) {
       setList(body.passwords ?? []);
       setLoadFailed(false);
-    } else setLoadFailed(true);
+    } else {
+      setLoadReason(reason);
+      setLoadFailed(true);
+    }
   }, [latest]);
 
   useEffect(() => {
@@ -152,10 +165,10 @@ export function TeamPasswordsDialog({ open, onClose }: { open: boolean; onClose:
         {/* List. A reload that fails after a create or delete keeps the list it last read and says so (2026-12-24);
             only a first read that fails replaces it. */}
         {loadFailed && list !== null && (
-          <LoadFailedLine onRetry={() => load()} className="text-[11px] text-muted pb-2">Couldn&apos;t refresh the list. What is shown is from the last load and may be out of date.</LoadFailedLine>
+          <LoadFailedLine onRetry={() => load()} className="text-[11px] text-muted pb-2">{loadReason ? `${loadReason} ` : "Couldn't refresh the list. "}What is shown is from the last load and may be out of date.</LoadFailedLine>
         )}
         {loadFailed && list === null ? (
-          <LoadFailedLine onRetry={() => load()} className="justify-center text-[11px] text-muted py-6">Couldn&apos;t load the team passwords.</LoadFailedLine>
+          <LoadFailedLine onRetry={() => load()} className="justify-center text-[11px] text-muted py-6">Couldn&apos;t load the team passwords{loadErrorSuffix(loadReason, "the team passwords")}.</LoadFailedLine>
         ) : list === null ? (
           <div className="flex items-center gap-2 text-[11px] text-muted py-6 justify-center"><Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden /> Loading…</div>
         ) : list.length === 0 ? (

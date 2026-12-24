@@ -155,7 +155,7 @@ export default function ContractorsPage() {
     URL.revokeObjectURL(url); // release the blob URL — click() has already fired the download
   }
 
-  if (loadFailed) return <FinanceLoadFailed feature="Contractors" />;
+  if (loadFailed) return <FinanceLoadFailed feature="Contractors" reason={loadError} />;
 
   const reportable = rows.filter((r) => r.meets_threshold);
   const total = reportable.reduce((s, r) => s + Number(r.total_paid || 0), 0);
@@ -180,9 +180,10 @@ export default function ContractorsPage() {
 
         {/* BLOCKERS FIRST. The number is the easy part; the missing taxpayer ID is what ruins the filing. */}
         {blockersUnknown && (
-          <div role="alert" className="rounded-lg border border-neutral-300 bg-neutral-50 p-3 text-sm text-neutral-700">
+          // Try again reads the page again for the year on screen, as the banner does (supervisor round 7, 2026-12-24).
+          <LoadFailedLine onRetry={() => load(shownYear.current ?? undefined).catch(loadFailure)} className="rounded-lg border border-neutral-300 bg-neutral-50 p-3 text-sm text-neutral-700">
             We couldn&apos;t check for filing blockers. That is not the same as there being none.
-          </div>
+          </LoadFailedLine>
         )}
         {!blockersUnknown && blockers && blockers.length > 0 && (
           <div className="rounded-lg border border-red-300 bg-red-50 p-4 text-sm text-red-800">

@@ -11,15 +11,26 @@
 (function () {
   const HOST_ID = "sales-coach-ext-overlay-host";
 
-  // Toggle: a second toolbar click removes the panel.
+  // Toggle: a second toolbar click hides or shows the panel. It used to remove it, which threw away the read
+  // conversation and anything typed (founder report 2026-12-24); ✕ still removes it, and the typed text is kept.
+  // A panel left open across an extension update can no longer reach the extension: its buttons throw and it reads
+  // every sign-in as ended (supervisor round 21). Such a panel, or one built by an older version, is replaced on the
+  // click instead of toggled; what was typed in it is kept in storage and comes back in the new one.
+  const runningVersion = (() => {
+    try { return chrome.runtime.getManifest().version || ""; } catch { return ""; }
+  })();
   const existing = document.getElementById(HOST_ID);
   if (existing) {
+    if (existing.dataset.version === runningVersion && existing.dataset.stale !== "1") {
+      existing.style.display = existing.style.display === "none" ? "" : "none";
+      return;
+    }
     existing.remove();
-    return;
   }
 
   const host = document.createElement("div");
   host.id = HOST_ID;
+  host.dataset.version = runningVersion;
   host.style.cssText =
     "position:fixed;top:16px;right:16px;z-index:2147483647;width:360px;max-width:calc(100vw - 32px);";
   // Closed shadow root: the host page can't read the panel's contents.
@@ -40,6 +51,108 @@
     });
   });
 
+  // ── The extension was updated under this panel (supervisor round 21) ─────────────────────────────────────
+  // It cannot sign in, run a tool or keep what is typed any more, and it must not say the sign-in ended or the
+  // connection failed. It says what happened, stops taking typing, offers a copy of the box, and marks itself so the
+  // toolbar icon replaces it with a working panel.
+  let stale = false;
+  // The progress timer of the run in flight, so an update can stop it (cross-exam round 23).
+  let stopActiveProgress = null;
+  // How long a cut stream or request waits before deciding the extension is still there (an update clears its id a
+  // moment after it closes the connection).
+  const STALE_SETTLE_MS = 600;
+  function extensionGone() {
+    try { return !chrome.runtime || !chrome.runtime.id; } catch { return true; }
+  }
+  function goStale() {
+    if (stale) return;
+    stale = true;
+    host.dataset.stale = "1";
+    host.style.display = "";
+    // A minimized panel opens again, so the notice is seen rather than sitting inside a hidden card.
+    const card = root.getElementById("sc-panel");
+    const bubble = root.getElementById("sc-bubble");
+    if (card) card.classList.remove("sc-hide");
+    if (bubble) bubble.classList.add("sc-hide");
+    root.querySelectorAll("textarea").forEach((t) => { t.readOnly = true; });
+    // "Typing here now replaces it" is untrue in a read-only box (cross-exam round 26): the kept note goes.
+    const keptNote = root.getElementById("sc-keptnote");
+    if (keptNote) keptNote.remove();
+    root.querySelectorAll("button.sc-tool, button.sc-run, #sc-upload, #sc-restart").forEach((b) => { b.disabled = true; });
+    const box = root.getElementById("sc-inval");
+    const typed = box ? box.value : "";
+    const toolKey = box && box.parentElement ? box.parentElement.dataset.tool : "";
+    // "Kept" only when the box text is what storage holds for this page: after a run it is taken out of storage, and a
+    // keystroke the update interrupted never reached it (cross-exam round 22).
+    const kept = typed.trim() !== "" && !!toolKey && keptFor(toolKey) === typed;
+    const out = root.getElementById("sc-out");
+    if (!out) return;
+    // A run the update cut off can never finish: its progress line stops repainting (which used to wipe this notice
+    // 1.5 seconds later) and says so (cross-exam round 23). A reply already written stays.
+    if (stopActiveProgress) stopActiveProgress();
+    // A read still in progress ("Reading “chat.txt”…") can never finish either: it says so (cross-exam round 25).
+    const readLine = root.getElementById("sc-selinfo");
+    if (readLine && /…$/.test((readLine.textContent || "").trim())) readLine.textContent = "Reading was cut off: the panel stopped working.";
+    out.querySelectorAll(".sc-prog").forEach((p) => {
+      p.className = "sc-muted sc-stopped";
+      p.textContent = "This run did not finish: the panel stopped working.";
+    });
+    // A reply cut off while it was being written keeps the words it has, loses its blinking caret, and says it is only
+    // the start (supervisor round 24: it went on blinking as if more were coming).
+    out.querySelectorAll(".sc-caret").forEach((c) => {
+      const reply = c.parentElement;
+      c.remove();
+      if (reply && !(reply.nextElementSibling && reply.nextElementSibling.classList.contains("sc-cut"))) {
+        const cut = document.createElement("p");
+        cut.className = "sc-muted sc-cut";
+        cut.textContent = "This run did not finish: the panel stopped working. What is shown is only the start of the reply.";
+        reply.after(cut);
+      }
+    });
+    // Advice left from before ("Highlight the thread, or use Upload conversation", "pick a tool") points at buttons
+    // that no longer work: it is dimmed, so the notice is what reads (supervisor round 26).
+    Array.from(out.children)
+      .filter((el) => el.matches("p.sc-muted:not(.sc-cut):not(.sc-stopped)"))
+      .forEach((p) => p.classList.add("sc-moot"));
+    const said = !typed.trim()
+      ? "The Sales Coach was just updated, so this panel stopped working. Click the Sales Coach icon in the toolbar to open the new panel."
+      : kept
+        ? "The Sales Coach was just updated, so this panel stopped working. What you typed is kept: click the Sales Coach icon in the toolbar to open the new panel."
+        : "The Sales Coach was just updated, so this panel stopped working. What is in the box will not be in the new panel: copy it first, then click the Sales Coach icon in the toolbar.";
+    // Above what the panel already shows, never in place of it: a finished reply the rep has not copied yet stays to
+    // copy (cross-exam round 22; getting it back would cost another run).
+    const notice = document.createElement("div");
+    notice.id = "sc-stalenote";
+    notice.innerHTML =
+      `<p class="sc-err" role="alert">${said}</p>` +
+      (typed.trim() ? `<button class="sc-copy" id="sc-copy-typed">Copy what is in the box</button>` : "");
+    out.prepend(notice);
+    const copy = root.getElementById("sc-copy-typed");
+    if (copy) copy.addEventListener("click", async () => {
+      try {
+        await navigator.clipboard.writeText(typed);
+        copy.textContent = "Copied ✓";
+      } catch {
+        copy.textContent = "Select the text and press Ctrl+C";
+      }
+    });
+  }
+  // True when the panel can still reach the extension; otherwise it says so and every action stops here.
+  function alive() {
+    if (stale) return false;
+    if (!extensionGone()) return true;
+    goStale();
+    return false;
+  }
+  function openConnect() {
+    if (!alive()) return;
+    try {
+      Promise.resolve(chrome.runtime.sendMessage({ type: "open-connect" })).catch(() => { if (extensionGone()) goStale(); });
+    } catch {
+      goStale();
+    }
+  }
+
   // Working text for the tools + who spoke last (drives the co-pilot reply/follow-up mode).
   let currentSelection = "";
   let lastSpeaker = null; // "agent" | "customer" | null(unknown)
@@ -47,6 +160,137 @@
   // running (so there's no manual "Capture" button — capture is automatic + fresh), but MUST NOT clobber an
   // upload with the page content, so the re-capture is skipped while this is set.
   let capturedFromUpload = false;
+
+  // ── What the rep types is never thrown away (founder report 2026-12-24) ──────────────────────────────────
+  // Each tool's text (Suggested Response guidance, the Coach draft, the Formulate intent) lives here, outside the
+  // input area that switching tools rebuilt, and in the extension's own storage (never the page's) until the tool
+  // runs, so closing the panel or reloading the page while signing in loses nothing.
+  const DRAFTS_KEY = "salesToolDrafts";
+  const toolInputs = {};
+  // Kept per person and per page, one tool at a time (cross-exam round 18; the same store as the C.A.R.E panel):
+  // stored as { owner, pages: { [page]: { at, tools } } }. Given back only to the person who typed it; a different
+  // person signing in on this browser clears it. Two tabs never overwrite or show each other's text.
+  // Read when the text is typed and when it is given back, never once at load (cross-exam round 19): on a site that
+  // changes its address without reloading (Gmail, a CRM) a key fixed at load filed text typed on the next conversation
+  // under the first one.
+  function pageKey() {
+    try { return location.host + location.pathname + location.search + location.hash; } catch { return "page"; }
+  }
+  const MAX_PAGES = 30;
+  function tokenSub(token) {
+    try {
+      const part = String(token || "").split(".")[1];
+      if (!part) return null;
+      const json = JSON.parse(atob(part.replace(/-/g, "+").replace(/_/g, "/")));
+      return typeof json.sub === "string" ? json.sub : null;
+    } catch {
+      return null;
+    }
+  }
+  let draftOwner = null;
+  // Moves on whenever a different person signs in, so a restore that was waiting for a sign-in never gives the last
+  // person's words to the next one.
+  let ownerGen = 0;
+  // Opened while signed out: what was kept is not shown until a sign-in proves it is the same person (supervisor
+  // round 19). Given back the moment that sign-in arrives.
+  let restorePending = false;
+  // What extension storage holds, as far as this panel can know: read when the panel loads, then kept in step with every
+  // change Chrome reports (this panel's saves, another tab's, a removal). The update notice says "kept" only when the
+  // box matches what it holds for the page's CURRENT address, which is what the new panel gives back: Gmail and most
+  // CRMs change the address from one conversation to the next without a reload (cross-exam round 23).
+  let storeMirror = { owner: null, pages: {} };
+  function keptFor(toolKey) {
+    const mine = storeMirror.pages && storeMirror.pages[pageKey()];
+    return mine && mine.tools ? mine.tools[toolKey] : undefined;
+  }
+  function mirrorFrom(v) {
+    storeMirror = v && typeof v === "object" && v.pages && typeof v.pages === "object" ? v : { owner: null, pages: {} };
+  }
+  function restoreKept(store) {
+    const mine = store.pages[pageKey()];
+    if (mine && mine.tools && typeof mine.tools === "object") {
+      for (const [k, v] of Object.entries(mine.tools)) {
+        if (typeof v !== "string") continue;
+        if (!(k in toolInputs)) toolInputs[k] = v;
+      }
+    }
+  }
+  async function readStore() {
+    try {
+      const got = await chrome.storage.local.get(DRAFTS_KEY);
+      const s = got && got[DRAFTS_KEY];
+      if (s && typeof s === "object" && s.pages && typeof s.pages === "object") return s;
+    } catch {
+      /* storage unavailable */
+    }
+    return { owner: null, pages: {} };
+  }
+  // Counts sign-ins heard while the panel is open. One that lands while the kept text is still loading is what the
+  // loader judges by, so it cannot hand the next person's typing to the last one (cross-exam round 21).
+  let signInsHeard = 0;
+  const draftsLoaded = (async () => {
+    try {
+      let heard = signInsHeard;
+      let token = typeof getToken === "function" ? await getToken() : null;
+      const store = await readStore();
+      while (heard !== signInsHeard) {
+        heard = signInsHeard;
+        token = typeof getToken === "function" ? await getToken() : null;
+      }
+      mirrorFrom(store);
+      const sub = tokenSub(token);
+      draftOwner = sub || store.owner || null;
+      // A sign-in whose person cannot be read from the token is not proven to be the same person either.
+      if (store.owner && token && store.owner !== sub) {
+        await chrome.storage.local.remove(DRAFTS_KEY);
+        mirrorFrom(null);
+        draftOwner = sub;
+        return;
+      }
+      if (!token) {
+        restorePending = true;
+        return;
+      }
+      restoreKept(store);
+    } catch {
+      /* storage unavailable: kept for as long as the panel is open */
+    }
+  })();
+  let saving = Promise.resolve();
+  function saveDrafts(key) {
+    const text = typeof toolInputs[key] === "string" ? toolInputs[key] : "";
+    const page = pageKey();
+    saving = saving.then(async () => {
+      try {
+        const store = await readStore();
+        const pages = store.owner && draftOwner && store.owner !== draftOwner ? {} : { ...store.pages };
+        const tools = { ...((pages[page] && pages[page].tools) || {}) };
+        if (text.trim()) tools[key] = text;
+        else delete tools[key];
+        if (Object.keys(tools).length) pages[page] = { at: Date.now(), tools };
+        else delete pages[page];
+        const keep = Object.entries(pages).sort((x, y) => (y[1]?.at || 0) - (x[1]?.at || 0)).slice(0, MAX_PAGES);
+        const next = { owner: draftOwner || store.owner || null, pages: Object.fromEntries(keep) };
+        await chrome.storage.local.set({ [DRAFTS_KEY]: next });
+        mirrorFrom(next);
+      } catch {
+        /* kept in memory only */
+      }
+    });
+    return saving;
+  }
+  // An upload refused because the sign-in ended: kept, so it can be read again after signing in without choosing the
+  // file again.
+  let pendingUpload = null;
+  const SIGN_IN_LABEL = "Sign in (opens a small window)";
+  // Ran: the text stays in the box for another try, but is no longer kept past a reload.
+  function ranWith(tool, inputValue) {
+    if (!tool || !tool.input || !toolInputs[tool.key] || toolInputs[tool.key].trim() !== String(inputValue || "").trim()) return;
+    const kept = toolInputs[tool.key];
+    delete toolInputs[tool.key];
+    saveDrafts(tool.key);
+    toolInputs[tool.key] = kept;
+  }
   // MANUAL escape hatch: the page text selection captured at the instant the rep presses a tool button. A click
   // deselects page text, so we snapshot on mousedown (which fires first). If the rep had highlighted something,
   // the tool coaches THAT exact text instead of auto-capturing — the recourse when auto grabs the wrong thing.
@@ -134,6 +378,7 @@
     });
   }
   async function handleUpload(ev) {
+    if (!alive()) return;
     const input = ev.target;
     const file = input && input.files && input.files[0];
     const info = root.getElementById("sc-selinfo");
@@ -152,26 +397,52 @@
       input.value = "";
       return;
     }
+    input.value = ""; // let the rep re-upload the same file if needed
+    await extractUpload({ filename: file.name, mime: file.type, b64 });
+  }
+
+  async function extractUpload(upload) {
+    if (!alive()) return;
+    const info = root.getElementById("sc-selinfo");
     let resp;
     try {
       resp = await chrome.runtime.sendMessage({
         type: "sales-extract",
         endpoint: "/api/coach/extension/extract",
-        filename: file.name,
-        mime: file.type,
-        b64,
+        filename: upload.filename,
+        mime: upload.mime,
+        b64: upload.b64,
       });
     } catch {
+      // Looked at again after a moment: an update cuts the request before the extension reads as gone (round 23).
+      if (!extensionGone()) await new Promise((r) => setTimeout(r, STALE_SETTLE_MS));
+      if (stale || extensionGone()) return goStale();
       if (info) info.textContent = "Couldn't reach the Sales Coach to read that file.";
-      input.value = "";
       return;
     }
-    input.value = ""; // let the rep re-upload the same file if needed
+    if (stale) return;
     if (resp && resp.status === 401) {
-      if (info) info.textContent = "Your session expired — sign in again, then re-upload.";
-      chrome.runtime.sendMessage({ type: "open-connect" });
+      // Kept: after signing in, one press reads the same file again. Nothing opens by itself.
+      pendingUpload = upload;
+      if (info) {
+        info.textContent = `Your sign-in has ended, so “${upload.filename}” was not read yet. Sign in, then read it again — no need to choose it again. `;
+        const signIn = document.createElement("button");
+        signIn.className = "sc-run";
+        signIn.textContent = SIGN_IN_LABEL;
+        signIn.addEventListener("click", openConnect);
+        const again = document.createElement("button");
+        again.className = "sc-run";
+        again.textContent = `Read “${upload.filename}” again`;
+        again.addEventListener("click", () => {
+          const p = pendingUpload;
+          pendingUpload = null;
+          if (p) void extractUpload(p);
+        });
+        info.append(signIn, " ", again);
+      }
       return;
     }
+    pendingUpload = null;
     if (!resp || resp.status < 200 || resp.status >= 300 || !resp.data || !resp.data.text) {
       if (info) info.textContent = (resp && resp.data && resp.data.error) || "Couldn't read that file.";
       return;
@@ -258,14 +529,76 @@
 
   // Progressive dash cleanup so no em/en dash flashes while streaming (the server sanitizes the FINAL reply via
   // stripAiDashes; must stay in sync with it). Targets only the AI-tell dashes — a normal hyphen is left alone.
+  // A tight en dash between two amounts ("$40–$60", "10–15") is a range and reads as "to" here too, so the forming
+  // reply does not show two prices until the final, fully cleaned one replaces it (cross-exam round 21).
+  // The same reading as the final cleaner for what shows mid-stream: a tight en dash between amounts is a range, and a
+  // dash onto an amount after a value word is a minus sign, so "Net: –$5k" never flashes as a gain (round 22).
+  // Round 23: the same phone rules and currency signs as the final cleaner (src/lib/text/dashRanges.ts), so "555–1234"
+  // never streams as "555 to 1234" and "Net: –₩5000" never as a gain; a percent is a range only onto a percent, and a
+  // ticket number only onto a ticket number.
+  // The streaming view's dash cleaner is a line-for-line mirror of src/lib/text/dashRanges.ts + stripAiDashes
+  // (src/lib/coach/extension/salesSuggestFormat.ts), so a reply reads the same while it forms as when it lands. It was a
+  // hand-picked subset and drifted three rounds running (supervisor round 24: "9am–5pm, Mon–Fri" showed as
+  // "9am, 5pm, Mon, Fri" until the final text replaced it). A parity test runs a corpus through both; keep them in step.
+  const LD_CUR = String.raw`(?:[A-Z]{1,2}\$|[$€£¥₹₩₽₺₦])`;
+  const LD_NUM = String.raw`${LD_CUR}?\d[\d,.]*(?:\s?(?:k|K|m|M|bn|am|pm|AM|PM)\b|[A-Za-z]{1,3}\b)?`;
+  const LD_NEXT_AMOUNT = String.raw`(?:[A-Z]{1,3}\s?)?${LD_CUR}?\d`;
+  const LD_PRICE = String.raw`${LD_CUR}\d[\d,.]*(?:\s?(?:k|K|m|M|bn)\b|[A-Za-z]{1,3}\b)?`;
+  const LD_PERIOD = String.raw`(?:[QH][1-4]|FY\d{2,4})\b`;
+  const LD_MONTH = String.raw`(?:Jan|January|Feb|February|Mar|March|Apr|April|May|Jun|June|Jul|July|Aug|August|Sep|Sept|September|Oct|October|Nov|November|Dec|December)\b\.?`;
+  const LD_DAY = String.raw`(?:Mon|Monday|Tue|Tues|Tuesday|Wed|Wednesday|Thu|Thur|Thurs|Thursday|Fri|Friday|Sat|Saturday|Sun|Sunday)\b\.?`;
+  const LD_EN = String.raw`(?:–|-{2,})`;
+  const LD_ANY = String.raw`(?:[—–]|-{2,})`;
+  const LD_PHONE = /(?<![\d–—-])(\d{3})[–—](\d{3})[–—](\d{4})(?![\d–—-])/g;
+  const LD_LOCAL_PHONE = /(?<![\d–—.,$-])(\d{3})[–—](\d{4})(?![\d–—%-]|[.,]\d)/g;
+  const LD_SHORT_YEAR = /(?<!\d)((?:19|20)(\d\d))–(\d\d)(?![\d%]|[,.]\d)/g;
+  const LD_RANGES = [
+    new RegExp(`(${LD_NUM})${LD_EN}(?=${LD_NEXT_AMOUNT}|${LD_MONTH})`, "g"),
+    new RegExp(`(\\d[\\d,.]*\\s?%)${LD_EN}(?=\\d[\\d,.]*\\s?%)`, "g"),
+    new RegExp(`(#\\d+)${LD_ANY}(?=#\\d)`, "g"),
+    new RegExp(`(${LD_PRICE})—(?=${LD_CUR}\\d)`, "g"),
+    /(\d[\d,.]*\s?%)—(?=\d[\d,.]*\s?%)/g,
+    /(?<![\d.,%$])(?!(?:19|20)\d\d—)(\d[\d,.]*)—(?=\d[\d,.]*(?![\d,.%]|\s?%))/g,
+    /(?<![\d.,%$])(\d[\d,.]*([A-Za-z]{1,3}))—(?=\d[\d,.]*\2\b)/g,
+    new RegExp(`(${LD_PRICE})[ \\t]+–[ \\t]+(?=${LD_CUR}\\d)`, "g"),
+    new RegExp(`\\b(${LD_PERIOD})${LD_ANY}(?=${LD_PERIOD})`, "g"),
+    new RegExp(`\\b(${LD_MONTH})${LD_ANY}(?=${LD_MONTH})`, "g"),
+    new RegExp(`\\b(${LD_DAY})${LD_ANY}(?=${LD_DAY})`, "g"),
+  ];
+  const LD_MINUS = new RegExp(
+    String.raw`(^|[(:=][ \t]?|\b(?:to|by|from|of|at|is|was|were|are|hit|reached|minus|down)[ \t])[—–](?=${LD_CUR}?\d)`,
+    "gim"
+  );
+  const LD_SWAP = "\u0000";
+  const LD_SIGN_OFF = /^([ \t]*)(?:[—–]|-{2,})[ \t]*([A-Z][\w'.-]*(?:[ \t]+[A-Z][\w'.-]*){0,2})[ \t]*$/gm;
   function stripDashesLive(text) {
-    return text.replace(/\s*-{2,}\s*/g, ", ").replace(/\s*[—–]\s*/g, ", ");
+    if (!text) return text;
+    let out = text
+      .replace(/\u0000/g, "")
+      .replace(LD_SIGN_OFF, "$1$2")
+      .replace(LD_PHONE, "$1-$2-$3")
+      .replace(LD_LOCAL_PHONE, "$1-$2")
+      .replace(LD_SHORT_YEAR, (m, year, yy, next) => ((Number(yy) + 1) % 100 === Number(next) ? `${year}-${next}` : m));
+    for (const re of LD_RANGES) out = out.replace(re, "$1 to ");
+    return out
+      .replace(/^([ \t]*)[—–][ \t]+/gm, "$1• ")
+      .replace(LD_MINUS, "$1-")
+      .replace(/\s*-{2,}\s*/g, `${LD_SWAP}, `)
+      .replace(/\s*[—–]\s*/g, `${LD_SWAP}, `)
+      .replace(new RegExp(`([.!?])\\s*${LD_SWAP},\\s*`, "g"), "$1 ")
+      .replace(new RegExp(`,\\s*${LD_SWAP},\\s*`, "g"), ", ")
+      .replace(new RegExp(`${LD_SWAP},\\s*([.!?,])`, "g"), "$1")
+      .replace(new RegExp(LD_SWAP, "g"), "")
+      .replace(/[ \t]{2,}/g, " ");
   }
+
 
   // Honest staged progress: cycles the REAL phases while the model works, so the wait reads as active work,
   // not a frozen screen (founder 2026-08-09 — the fix for "it takes a long time" without touching quality).
   // Returns stop(). Shared by the streaming and the request paths.
   function startProgress(el, phases) {
+    // A dead panel starts nothing: its first paint would wipe the update notice (supervisor round 23).
+    if (stale) return () => {};
     let i = 0;
     const paint = () => {
       el.innerHTML = `<p class="sc-muted sc-prog">${esc(phases[i % phases.length])}</p>`;
@@ -275,7 +608,12 @@
       i += 1;
       paint();
     }, 1500);
-    return () => clearInterval(timer);
+    const stop = () => {
+      clearInterval(timer);
+      if (stopActiveProgress === stop) stopActiveProgress = null;
+    };
+    stopActiveProgress = stop;
+    return stop;
   }
 
   // One run at a time. runTool is async (it awaits getToken before doing anything) and the Run button is never
@@ -285,6 +623,7 @@
   // clicks pass the check. Every terminal path calls release().
   let toolBusy = false;
   async function runTool(tool, inputValue) {
+    if (!alive()) return;
     if (toolBusy) return;
     toolBusy = true;
     const release = () => {
@@ -292,16 +631,22 @@
     };
     const out = root.getElementById("sc-out");
     const token = typeof getToken === "function" ? await getToken() : null;
+    if (!token && extensionGone()) {
+      release();
+      return goStale();
+    }
     if (!token) {
       // Signed-out state: an explicit Sign-in button (not just text) so the rep can (re)connect if the connect
       // tab was closed or the handoff failed — the auto-open below covers the happy path, the button the retry.
       // The one-line explanation names what sign-in is for (transparency for a conversation-reading tool).
+      // Nothing opens by itself any more (founder report 2026-12-24: being switched to another tab mid-work); the
+      // button opens a small window that closes itself once signed in, and what was typed stays in the panel.
       out.innerHTML =
-        `<p class="sc-muted">Sign in with your account to coach the conversation on this page — after you sign in, come back to this tab.</p>` +
-        `<button class="sc-run" id="sc-signin">Sign in</button>`;
+        `<p class="sc-muted">Sign in with your account to coach the conversation on this page. What you typed stays here; press ${esc(tool.label)} again once you are signed in.</p>` +
+        `<button class="sc-run" id="sc-signin">${esc(SIGN_IN_LABEL)}</button>`;
+      out.dataset.signedOut = "1";
       const signinBtn = root.getElementById("sc-signin");
-      if (signinBtn) signinBtn.addEventListener("click", () => chrome.runtime.sendMessage({ type: "open-connect" }));
-      chrome.runtime.sendMessage({ type: "open-connect" });
+      if (signinBtn) signinBtn.addEventListener("click", openConnect);
       release();
       return;
     }
@@ -357,22 +702,35 @@
       cleanup();
       const data = { reply: reply || replyBeforeMarker(acc), reasoning: reasoning || "" };
       out.innerHTML = renderResult(tool.key, data);
+      ranWith(tool, inputValue);
       wireCopy(out, copyTextFor(tool.key, data));
       if (onDone) onDone(); // terminal success → release the run latch
     };
-    const fallback = () => {
+    // checkFirst: the stream was cut, not refused. An update closes it a moment before the extension reads as gone, so
+    // a plain request sent at once went to the new version, was billed, and its answer had nowhere to land (supervisor
+    // round 23). The panel looks again after a moment, and a dead panel says so instead of asking again.
+    const fallback = (checkFirst) => {
       if (settled) return;
       settled = true;
       cleanup();
-      // Hand the latch to the request path — it releases when IT settles, so the latch stays held across the
-      // whole stream→fallback→request chain (never released early, so a mid-fallback re-click still can't race).
-      runToolRequest(tool, inputValue, out, onDone); // proven path renders the result or the real error
+      const go = () => {
+        if (stale || extensionGone()) {
+          goStale();
+          if (onDone) onDone();
+          return;
+        }
+        // Hand the latch to the request path — it releases when IT settles, so the latch stays held across the
+        // whole stream→fallback→request chain (never released early, so a mid-fallback re-click still can't race).
+        runToolRequest(tool, inputValue, out, onDone); // proven path renders the result or the real error
+      };
+      if (checkFirst) setTimeout(go, STALE_SETTLE_MS);
+      else go();
     };
     port.onDisconnect.addListener(() => {
-      if (!settled) fallback();
+      if (!settled) fallback(true);
     });
     port.onMessage.addListener((m) => {
-      if (settled || !m) return;
+      if (settled || !m || stale) return;
       if (m.type === "delta") {
         if (!started) started = true;
         acc += m.text || "";
@@ -396,7 +754,7 @@
     try {
       port.postMessage(start);
     } catch {
-      fallback();
+      fallback(true);
     }
   }
 
@@ -406,6 +764,7 @@
     // try/finally guarantees the run latch releases on EVERY exit (network catch, 402/401/non-2xx, success),
     // so a failed request never wedges the panel into a permanent "busy" that ignores the next click.
     try {
+      if (!alive()) return;
       const stopProgress = startProgress(
         out,
         tool.key === "suggested"
@@ -420,10 +779,15 @@
         resp = await chrome.runtime.sendMessage(msg);
       } catch {
         stopProgress();
+        // The extension can still read as present at the moment an update cuts the request: look again before saying
+        // the connection failed, which would be untrue advice under the update notice.
+        if (!extensionGone()) await new Promise((r) => setTimeout(r, STALE_SETTLE_MS));
+        if (stale || extensionGone()) return goStale();
         out.innerHTML = `<p class="sc-err">Couldn't reach the Sales Coach. Try again.</p>`;
         return;
       }
       stopProgress();
+      if (stale) return;
       if (resp && resp.status === 402) {
         out.innerHTML = `<p class="sc-err">${esc(resp.data?.error || "Your plan doesn't include the Sales Coach extension.")}</p>`;
         return;
@@ -432,10 +796,11 @@
         // Session expired AND the worker's silent refresh failed (it cleared the token). "Try again" wouldn't
         // help — the rep needs to re-authenticate, so say that and give the button, not a generic error.
         out.innerHTML =
-          `<p class="sc-muted">Your session expired. Sign in again to keep coaching.</p>` +
-          `<button class="sc-run" id="sc-signin">Sign in</button>`;
+          `<p class="sc-muted">Your sign-in has ended. Sign in again to keep coaching — what you typed stays here; press ${esc(tool.label)} again once you are signed in.</p>` +
+          `<button class="sc-run" id="sc-signin">${esc(SIGN_IN_LABEL)}</button>`;
+        out.dataset.signedOut = "1";
         const signinBtn = root.getElementById("sc-signin");
-        if (signinBtn) signinBtn.addEventListener("click", () => chrome.runtime.sendMessage({ type: "open-connect" }));
+        if (signinBtn) signinBtn.addEventListener("click", openConnect);
         return;
       }
       if (resp && resp.status === 0 && resp.data?.error === "network") {
@@ -461,6 +826,7 @@
         return;
       }
       out.innerHTML = renderResult(tool.key, resp.data);
+      ranWith(tool, inputValue);
       wireCopy(out, copyTextFor(tool.key, resp.data));
     } finally {
       if (onDone) onDone();
@@ -493,6 +859,7 @@
       .sc-row { display:flex; flex-wrap:wrap; gap:6px; margin-bottom:8px; }
       .sc-tool { cursor:pointer; font-size:12px; font-weight:600; color:#09090b; background:#f59e0b; border:none; border-radius:8px; padding:6px 9px; }
       .sc-tool:hover { background:#fbbf24; }
+      .sc-tool:disabled, .sc-run:disabled, #sc-upload:disabled, #sc-restart:disabled { opacity:.45; cursor:not-allowed; }
       .sc-cap { cursor:pointer; font-size:12px; color:#e7e7ea; background:transparent; border:1px solid #3a3a42; border-radius:8px; padding:6px 9px; }
       .sc-selinfo { font-size:11px; color:#9a9aa2; margin:4px 0 8px; }
       textarea.sc-in { width:100%; box-sizing:border-box; min-height:64px; background:#141418; color:#e7e7ea; border:1px solid #2a2a30; border-radius:8px; padding:8px; font:inherit; font-size:12px; margin-bottom:6px; }
@@ -506,7 +873,7 @@
       .sc-copy:hover { color:#fafafa; border-color:#3a3a42; }
       .sc-q { font-style:italic; color:#c9c9cf; border-left:2px solid #3a3a42; padding-left:8px; }
       .sc-rev { background:#141418; border:1px solid #2a2a30; border-radius:8px; padding:8px; white-space:pre-wrap; }
-      .sc-muted { color:#9a9aa2; } .sc-err { color:#fca5a5; }
+      .sc-muted { color:#9a9aa2; } .sc-err { color:#fca5a5; } .sc-moot { opacity:.45; }
       .sc-prog::after { content:""; animation:sc-dots 1.4s steps(4,end) infinite; }
       @keyframes sc-dots { 0%{content:"";} 25%{content:".";} 50%{content:"..";} 75%{content:"...";} 100%{content:"";} }
       .sc-caret { color:#f59e0b; animation:sc-blink 1s step-start infinite; }
@@ -541,6 +908,7 @@
   // executeScript re-inject) because host_permissions only covers elostate.com — a re-inject on the rep's CRM/
   // email tab would depend on activeTab surviving a message-triggered call, which isn't reliable.
   root.getElementById("sc-restart").addEventListener("click", async () => {
+    if (!alive()) return;
     const out = root.getElementById("sc-out");
     // A tool is mid-run (audit finding): restarting now would race the live stream on #sc-out and show a false
     // "pick a tool" while the run's toolBusy latch is still set (the next click would be silently ignored). Don't
@@ -551,13 +919,15 @@
     }
     if (out) out.innerHTML = `<p class="sc-muted sc-prog">Refreshing</p>`;
     const token = typeof getToken === "function" ? await getToken() : null;
+    if (!token && extensionGone()) return goStale();
     if (!token) {
       if (out) {
         out.innerHTML =
-          `<p class="sc-muted">You're signed out. Click Sign in, finish signing in in the tab that opens, then hit ↻ again — no need to close the panel.</p>` +
-          `<button class="sc-run" id="sc-signin-refresh">Sign in</button>`;
+          `<p class="sc-muted">You're signed out. Sign in in the small window that opens; it closes itself and this panel picks it up — no need to close the panel.</p>` +
+          `<button class="sc-run" id="sc-signin-refresh">${esc(SIGN_IN_LABEL)}</button>`;
+        out.dataset.signedOut = "1";
         const b = root.getElementById("sc-signin-refresh");
-        if (b) b.addEventListener("click", () => chrome.runtime.sendMessage({ type: "open-connect" }));
+        if (b) b.addEventListener("click", openConnect);
       }
       return;
     }
@@ -630,15 +1000,44 @@
   // straight on the captured conversation.
   root.querySelectorAll(".sc-tool").forEach((btn) => {
     btn.addEventListener("click", () => {
+      if (!alive()) return;
       const tool = tools[Number(btn.dataset.i)];
       const wrap = root.getElementById("sc-inputwrap");
       if (tool.input) {
+        // The same tool again: its box is already there with what was typed, so it is left alone.
+        if (wrap.dataset.tool === tool.key && root.getElementById("sc-inval")) {
+          root.getElementById("sc-inval").focus();
+          return;
+        }
         wrap.innerHTML = `
           <textarea class="sc-in" id="sc-inval" maxlength="${Number(tool.input.max) || 8000}"
             placeholder="${esc(tool.input.placeholder || "")}"></textarea>
           <button class="sc-run" id="sc-run">${esc(tool.label)}</button>`;
+        wrap.dataset.tool = tool.key;
         const inval = root.getElementById("sc-inval");
-        if (inval) inval.focus(); // auto-focus so the rep types immediately, no extra click (C.A.R.E parity)
+        if (inval) {
+          // What was typed for this tool before (switching tools used to wipe it).
+          inval.value = toolInputs[tool.key] || "";
+          inval.addEventListener("input", () => {
+            if (!alive()) return;
+            toolInputs[tool.key] = inval.value;
+            saveDrafts(tool.key);
+          });
+          inval.focus(); // auto-focus so the rep types immediately, no extra click (C.A.R.E parity)
+          // Opened signed out: text kept from earlier is held back until a sign-in proves it is the same person, so
+          // the box looks empty. Said, so nobody thinks it was lost (supervisor round 21).
+          if (restorePending) {
+            void readStore().then((store) => {
+              const kept = store.pages[pageKey()] && store.pages[pageKey()].tools && store.pages[pageKey()].tools[tool.key];
+              if (!restorePending || !kept || wrap.dataset.tool !== tool.key || root.getElementById("sc-keptnote")) return;
+              const note = document.createElement("p");
+              note.className = "sc-selinfo";
+              note.id = "sc-keptnote";
+              note.textContent = "Text kept from earlier on this page comes back after you sign in. Typing here now replaces it.";
+              inval.insertAdjacentElement("afterend", note);
+            });
+          }
+        }
         root.getElementById("sc-run").addEventListener("click", () => {
           // A REQUIRED-input tool must not fire on empty (the server would 400 on the missing field → confusing
           // "something went wrong") — refocus instead. An OPTIONAL input (Suggested Response's guidance) IS
@@ -649,12 +1048,95 @@
           runTool(tool, v);
         });
       } else {
+        // The box steps aside; its text stays kept for when that tool is opened again.
         wrap.innerHTML = "";
+        delete wrap.dataset.tool;
         runTool(tool);
       }
     });
   });
 
+  // Signed in again while the panel is open (the small window handed it over): the sign-in line says so, nothing else
+  // on the panel changes.
+  // One listener per page, however many times the panel is opened and closed (cross-exam round 18).
+  const onStorage = (changes, area) => {
+    if (area === "local" && changes[DRAFTS_KEY]) mirrorFrom(changes[DRAFTS_KEY].newValue);
+    if (area !== "local" || !changes.salesCoachToken || !changes.salesCoachToken.newValue) return;
+    if (!host.isConnected) return;
+    signInsHeard += 1;
+    // Signed in: the note about held-back text has done its job, whoever signed in.
+    const keptNote = root.getElementById("sc-keptnote");
+    if (keptNote) keptNote.remove();
+    const sub = tokenSub(changes.salesCoachToken.newValue);
+    const out = root.getElementById("sc-out");
+    if (draftOwner && sub !== draftOwner && restorePending) {
+      // Opened signed out, so the last person's kept text was never put on the panel: everything here was typed (or
+      // dropped in) by the person who just signed in, and stays (cross-exam round 20). Only the last person's kept
+      // text leaves storage; what is on the panel is kept again under the new owner.
+      ownerGen += 1;
+      restorePending = false;
+      draftOwner = sub;
+      saving = saving.then(() => chrome.storage.local.remove(DRAFTS_KEY)).catch(() => {});
+      for (const k of Object.keys(toolInputs)) saveDrafts(k);
+      if (out && out.dataset.signedOut === "1") {
+        delete out.dataset.signedOut;
+        out.innerHTML = `<p class="sc-muted">You're signed in — pick the tool again; what you typed is still here.</p>`;
+      }
+      return;
+    }
+    if (draftOwner && sub !== draftOwner) {
+      // A different person signed in on this browser: the last person's typed text and results leave the panel and
+      // storage.
+      for (const k of Object.keys(toolInputs)) delete toolInputs[k];
+      // Queued behind any save still in flight (cross-exam round 19), so that save cannot write the words back after.
+      ownerGen += 1;
+      restorePending = false;
+      saving = saving.then(() => chrome.storage.local.remove(DRAFTS_KEY)).catch(() => {});
+      const box = root.getElementById("sc-inval");
+      if (box) box.value = "";
+      // A file the last person uploaded, and the line about it, leave too; the page is read again in its place.
+      pendingUpload = null;
+      const info = root.getElementById("sc-selinfo");
+      if (info) info.textContent = "";
+      if (capturedFromUpload) captureConversation();
+      if (out) {
+        delete out.dataset.signedOut;
+        out.innerHTML = `<p class="sc-muted">Signed in. Pick a tool to start.</p>`;
+      }
+      draftOwner = sub;
+      return;
+    }
+    if (sub) draftOwner = sub;
+    if (restorePending) {
+      restorePending = false;
+      const gen = ownerGen;
+      void readStore().then((store) => {
+        if (gen !== ownerGen || (store.owner && store.owner !== sub)) return;
+        restoreKept(store);
+        const box = root.getElementById("sc-inval");
+        const wrap = root.getElementById("sc-inputwrap");
+        const key = wrap && wrap.dataset.tool;
+        if (box && key && !box.value && typeof toolInputs[key] === "string") box.value = toolInputs[key];
+      });
+    }
+    if (out && out.dataset.signedOut === "1") {
+      delete out.dataset.signedOut;
+      out.innerHTML = `<p class="sc-muted">You're signed in again — pick the tool again; what you typed is still here.</p>`;
+    }
+  };
+  if (window.__salesStorageListener) {
+    try { chrome.storage.onChanged.removeListener(window.__salesStorageListener); } catch { /* already gone */ }
+  }
+  window.__salesStorageListener = onStorage;
+  chrome.storage.onChanged.addListener(onStorage);
+
+  // Noticed within a moment even when nothing is pressed, so the rep is told before typing more into a dead panel.
+  const staleWatch = setInterval(() => {
+    if (!host.isConnected) return clearInterval(staleWatch);
+    if (!alive()) clearInterval(staleWatch);
+  }, 1500);
+
   // Auto-capture once on open (best-effort; the rep can re-capture after selecting).
+  void draftsLoaded;
   captureConversation();
 })();

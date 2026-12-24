@@ -42,4 +42,12 @@ describe("getJson", () => {
     await expect(getJson("/x")).rejects.toThrow("Enter the code from your authenticator app to continue.");
   });
 
+  it("passes a request option on only when one is given", async () => {
+    fetchMock.mockResolvedValue({ ok: true, status: 200, json: async () => ({ groups: [] }) });
+    await getJson("/a");
+    await getJson("/b", { cache: "no-store" });
+    expect(fetchMock.mock.calls[0]).toEqual(["/a"]);
+    expect(fetchMock.mock.calls[1]).toEqual(["/b", { cache: "no-store" }]);
+  });
+
 });

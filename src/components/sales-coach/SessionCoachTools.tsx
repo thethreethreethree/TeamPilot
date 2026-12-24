@@ -3,6 +3,8 @@
 import { PromptLibrary } from "@/components/remote-sales/PromptLibrary";
 import { CALL_QUICK_START } from "@/lib/coach/remote/promptLibrary";
 import { useCallback, useEffect, useRef, useState } from "react";
+import LoadFailedLine from "@/components/ui/LoadFailedLine";
+import { SUPERSEDED, useLatestOnly } from "@/lib/hooks/useLatestOnly";
 import {
   FileText,
   MessageCircleQuestion,
@@ -21,6 +23,8 @@ import {
   type SalesIntel,
 } from "@/components/sales-coach/PivotAndScores";
 import { errorText } from "@/lib/http/errorText";
+import { plainBrief } from "@/lib/coach/v5/briefText";
+import { namingSignedOut } from "@/lib/http/signedOut";
 
 /**
  * SessionCoachTools — C.A.R.E features applied to a Live Sales Coach
@@ -205,26 +209,34 @@ function DissectPanel({ sessionId }: { sessionId: string }) {
   const [loaded, setLoaded] = useState(false);
   const [readFailed, setReadFailed] = useState(false);
 
+  // A failed read of a saved dissect is said (2026-11-23), not shown as "run a dissect". Try again reads the stored
+  // one again, at no cost (2026-12-24 sweep: the line said to refresh). Only the newest read lands, and running a
+  // dissect drops a read still on its way, so an older stored one can't replace the fresh run.
+  const latestRead = useLatestOnly();
+  const readSaved = useCallback(async () => {
+    const isLatest = latestRead();
+    try {
+      const r = await fetch(`/api/coach/sales-session/dissect?sessionId=${sessionId}`);
+      if (!r.ok) throw new Error(String(r.status));
+      const d = await r.json();
+      if (!isLatest()) return SUPERSEDED;
+      if (d?.dissect) setDissect(d.dissect as DissectView);
+      setReadFailed(false);
+    } catch {
+      if (!isLatest()) return SUPERSEDED;
+      setReadFailed(true);
+    } finally {
+      if (isLatest()) setLoaded(true);
+    }
+  }, [sessionId, latestRead]);
   useEffect(() => {
-    let alive = true;
-    fetch(`/api/coach/sales-session/dissect?sessionId=${sessionId}`)
-      .then((r) => (r.ok ? r.json() : Promise.reject(new Error(String(r.status)))))
-      .then((d) => {
-        if (alive && d?.dissect) setDissect(d.dissect as DissectView);
-      })
-      // A failed read of a saved dissect is said (2026-11-23), not shown as "run a dissect".
-      .catch(() => alive && setReadFailed(true))
-      .finally(() => {
-        if (alive) setLoaded(true);
-      });
-    return () => {
-      alive = false;
-    };
-  }, [sessionId]);
+    void readSaved();
+  }, [readSaved]);
 
   const run = async () => {
     if (runningRef.current) return;
     runningRef.current = true;
+    latestRead();
     setLoading(true);
     setError(null);
     try {
@@ -234,7 +246,7 @@ function DissectPanel({ sessionId }: { sessionId: string }) {
         body: JSON.stringify({ sessionId }),
       });
       if (!res.ok) {
-        const b = await res.json().catch(() => null);
+        const b = namingSignedOut(res.status, await res.json().catch(() => null));
         throw new Error(b?.error ?? "Failed.");
       }
       const d = await res.json();
@@ -272,7 +284,7 @@ function DissectPanel({ sessionId }: { sessionId: string }) {
       {error && <p role="alert" className="text-xs text-amber-300">{error}</p>}
 
       {readFailed && !hasContent && !loading && !error && (
-        <p role="alert" className="text-[11px] text-muted">Couldn&apos;t load this call&apos;s saved dissect. Refresh, or run it again.</p>
+        <LoadFailedLine onRetry={readSaved} className="text-[11px] text-muted">Couldn&apos;t load this call&apos;s saved dissect. You can also run it again.</LoadFailedLine>
       )}
       {!hasContent && loaded && !readFailed && !loading && !error && (
         <p className="text-[11px] text-muted">
@@ -395,7 +407,7 @@ function SummarizePanel({ sessionId }: { sessionId: string }) {
       const res = await fetch(`/api/coach/sales-session/${sessionId}/summarize`, {
         method: "POST",
       });
-      const d = await res.json();
+      const d = namingSignedOut(res.status, await res.json());
       if (!res.ok) throw new Error(d.error ?? `HTTP ${res.status}`);
       apply(d);
     } catch (e) {
@@ -489,7 +501,7 @@ function SummarizePanel({ sessionId }: { sessionId: string }) {
       )}
       {summary && (
         <p className="text-xs text-secondary leading-relaxed whitespace-pre-wrap">
-          {summary}
+          {plainBrief(summary)}
         </p>
       )}
       {/* A null summary after a completed run is ALWAYS a model failure/timeout here — the route 400s an empty
@@ -546,19 +558,25 @@ function AskCoachPanel({ sessionId, onSeek }: { sessionId: string; onSeek?: (sec
   const [saved, setSaved] = useState<SavedChat[]>([]);
   const [savedFailed, setSavedFailed] = useState(false);
 
+  // Earlier questions that can't be loaded are said, not shown as none (2026-11-23), with Try again (2026-12-24).
+  const latestSaved = useLatestOnly();
+  const loadSaved = useCallback(async () => {
+    const isLatest = latestSaved();
+    try {
+      const r = await fetch(`/api/coach/remote/ask?sessionId=${encodeURIComponent(sessionId)}`);
+      if (!r.ok) throw new Error(String(r.status));
+      const j = (await r.json()) as { available?: boolean; chats?: SavedChat[] } | null;
+      if (!isLatest()) return SUPERSEDED;
+      if (j?.available) setSaved(j.chats ?? []);
+      setSavedFailed(false);
+    } catch {
+      if (!isLatest()) return SUPERSEDED;
+      setSavedFailed(true);
+    }
+  }, [sessionId, latestSaved]);
   useEffect(() => {
-    let live = true;
-    fetch(`/api/coach/remote/ask?sessionId=${encodeURIComponent(sessionId)}`)
-      .then((r) => (r.ok ? r.json() : Promise.reject(new Error(String(r.status)))))
-      .then((j: { available?: boolean; chats?: SavedChat[] } | null) => {
-        if (live && j?.available) setSaved(j.chats ?? []);
-      })
-      // Earlier questions that can't be loaded are said, not shown as none (2026-11-23).
-      .catch(() => live && setSavedFailed(true));
-    return () => {
-      live = false;
-    };
-  }, [sessionId]);
+    void loadSaved();
+  }, [loadSaved]);
 
   const ask = async (override?: string) => {
     const q = (override ?? question).trim();
@@ -571,7 +589,7 @@ function AskCoachPanel({ sessionId, onSeek }: { sessionId: string; onSeek?: (sec
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ question: q, ...(chatId ? { chatId } : {}) }),
       });
-      const d = (await res.json()) as { answer?: string | null; chatId?: string | null; citations?: Citation[]; suppressed?: boolean; error?: string };
+      const d = namingSignedOut(res.status, await res.json()) as { answer?: string | null; chatId?: string | null; citations?: Citation[]; suppressed?: boolean; error?: string };
       if (!res.ok) throw new Error(d.error ?? `HTTP ${res.status}`);
       setTurns((t) => [
         ...t,
@@ -649,7 +667,7 @@ function AskCoachPanel({ sessionId, onSeek }: { sessionId: string; onSeek?: (sec
         </button>
       )}
       {savedFailed && turns.length === 0 && (
-        <p role="alert" className="text-[11px] text-muted">Couldn&apos;t load your earlier questions on this call.</p>
+        <LoadFailedLine onRetry={loadSaved} className="text-[11px] text-muted">Couldn&apos;t load your earlier questions on this call.</LoadFailedLine>
       )}
       {saved.length > 0 && turns.length === 0 && (
         <div className="mt-3 border-t border-default pt-2">

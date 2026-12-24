@@ -179,9 +179,16 @@ describe("follow-up drafts carry no dashes (Action Mode edits 2026-12-15)", () =
     const { withoutDashes } = await import("../macroMode");
     expect(withoutDashes("Good talking today — send me the model.")).toBe("Good talking today, send me the model.");
     expect(withoutDashes("I'll check it – then follow up")).toBe("I'll check it, then follow up");
+    // "--" between words is a pause too (cross-exam round 21: this rule had no test).
+    expect(withoutDashes("Call me -- tomorrow works")).toBe("Call me, tomorrow works");
     expect(withoutDashes("Call me 9–5 or $80—$100")).toBe("Call me 9 to 5 or $80 to $100");
     expect(withoutDashes("A pick-and-choose follow-up - easy")).toBe("A pick-and-choose follow-up, easy");
     expect(withoutDashes("Thanks —.")).toBe("Thanks.");
+    // Supervisor round 20: the shared range rule, so a month range stays a range and a clause dash is a comma.
+    expect(withoutDashes("We can start Jan–Mar.")).toBe("We can start Jan to Mar.");
+    expect(withoutDashes("Revenue grew 20% — 15 new logos.")).toBe("Revenue grew 20%, 15 new logos.");
+    expect(withoutDashes("Spoke with Mark — 30 seats.")).toBe("Spoke with Mark, 30 seats.");
+    expect(withoutDashes("Plan for 10 - 15 seats")).toBe("Plan for 10 - 15 seats");
   });
   it("parseFollowUp strips them from the body and the subject", async () => {
     const { parseFollowUp } = await import("../macroMode");

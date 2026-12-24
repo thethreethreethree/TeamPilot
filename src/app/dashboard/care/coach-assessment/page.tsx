@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
+import LoadFailedLine from "@/components/ui/LoadFailedLine";
 import {
   Loader2,
   Lock,
@@ -96,9 +97,10 @@ export default function CareCoachAssessmentPage() {
         ) : state === "degraded" ? (
           <div className="rounded-xl border border-amber-400/30 bg-amber-400/5 p-4 flex items-center gap-3">
             <TriangleAlert className="w-4 h-4 text-amber-700 dark:text-amber-300 shrink-0" aria-hidden />
-            <p role="alert" className="text-xs text-amber-700 dark:text-amber-300">
-              Couldn&apos;t load the assessment right now — this is an error, not an empty team. Try again shortly.
-            </p>
+            {/* Try again reads once more (2026-12-24 sweep: it said to try again shortly, with nothing to press). */}
+            <LoadFailedLine onRetry={load} className="text-xs text-amber-700 dark:text-amber-300">
+              Couldn&apos;t load the assessment right now. This is an error, not an empty team.
+            </LoadFailedLine>
           </div>
         ) : state === "forbidden" ? (
           <div className="rounded-2xl border border-white/[0.07] bg-white/[0.02] p-5">

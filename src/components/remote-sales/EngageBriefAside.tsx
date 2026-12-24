@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import LoadFailedLine from "@/components/ui/LoadFailedLine";
 import Link from "next/link";
 import { Loader2 } from "lucide-react";
 
@@ -16,6 +17,8 @@ type State = { status: "loading" } | { status: "failed" } | { status: "none" } |
 
 export function EngageBriefAside({ prospectId, dealName, onUse }: { prospectId: string; dealName: string | null; onUse?: (text: string) => void }) {
   const [st, setSt] = useState<State>({ status: "loading" });
+  // Try again reads once more in place; the link to the deal stays for asking there (2026-12-24 sweep).
+  const [attempt, setAttempt] = useState(0);
   useEffect(() => {
     let live = true;
     (async () => {
@@ -33,13 +36,13 @@ export function EngageBriefAside({ prospectId, dealName, onUse }: { prospectId: 
     return () => {
       live = false;
     };
-  }, [prospectId]);
+  }, [prospectId, attempt]);
   const dealLink = <Link href={`/dashboard/remote-sales/pipeline?p=${prospectId}`} className="text-brand hover:underline">{dealName ?? "the deal"}</Link>;
   return (
     <aside aria-label="Call brief" className="mt-2 space-y-2 rounded-lg border border-default bg-base p-2 text-[11px]">
       <p className="font-semibold text-primary">Call brief</p>
       {st.status === "loading" && <p className="inline-flex items-center gap-1 text-muted"><Loader2 className="h-3 w-3 animate-spin" aria-hidden /> Reading the deal brief…</p>}
-      {st.status === "failed" && <p role="alert" className="text-amber-700 dark:text-amber-300">Couldn&apos;t read this deal&apos;s brief. Open {dealLink} to see its calls.</p>}
+      {st.status === "failed" && <LoadFailedLine onRetry={() => { setSt({ status: "loading" }); setAttempt((n) => n + 1); }} className="text-amber-700 dark:text-amber-300">Couldn&apos;t read this deal&apos;s brief. Open {dealLink} to see its calls.</LoadFailedLine>}
       {st.status === "none" && <p className="text-muted">No brief on {dealLink} yet. Write one on the deal to see its calls&apos; next steps here.</p>}
       {st.status === "ok" && (
         <>

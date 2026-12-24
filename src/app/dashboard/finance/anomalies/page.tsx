@@ -82,7 +82,7 @@ export default function AnomaliesPage() {
     load().catch(loadFailure);
   }, [load, loadFailure]);
 
-  if (loadFailed) return <FinanceLoadFailed feature="Spend anomalies" />;
+  if (loadFailed) return <FinanceLoadFailed feature="Spend anomalies" reason={loadError} />;
 
   return (
     <>

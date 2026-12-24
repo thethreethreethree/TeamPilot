@@ -253,6 +253,14 @@ doc_integrity:
     "read_at": "2026-12-24T05:45:09Z",
     "why_it_governs": "A failed read held in state is not the same fact as a person seeing it: each finance page has a first-load branch, a kept-figures notice branch and a retry branch, and the failure or its reason reaching one of them proves nothing about the others.",
     "how_this_build_will_embody_it": "Each branch has a render test that reads the words on screen: the first-load line, the notice over kept figures, Trying while a retry runs, and It still did not load after a second failure, and the controls page keeps its live-error versus live-empty split for delegations."
+  },
+  {
+    "id": "A11",
+    "source_file": "ThinkerThinker.md",
+    "line_range": "275-292",
+    "read_at": "2026-12-24T15:11:50Z",
+    "why_it_governs": "The shorter call summary is written by the model about a rep, and a shorter brief tempts a one-line verdict on how the rep did; the rule is that the System surfaces what was said and done on the call and leaves the judgment of the rep to the people reading it.",
+    "how_this_build_will_embody_it": "The summary prompt in salesSummary.ts asks for three to five plain sentences under 90 words: who the customer is and what they need, the facts they gave, any objection, and what was agreed or the next step, and never for a grade or a verdict on the rep; the comment there points back to this asset."
   }
 ]
 ```

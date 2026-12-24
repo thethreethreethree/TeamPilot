@@ -9,7 +9,8 @@ import { useToast } from "@/components/ui/toast";
 import { Plus, TrendingDown } from "lucide-react";
 import { accountsFrom } from "@/lib/finance/accountsFrom";
 import FinanceLoadFailed from "@/components/finance/FinanceLoadFailed";
-import { getJson } from "@/lib/finance/getJson";
+import { getJson, ServerSaid } from "@/lib/finance/getJson";
+import { loadErrorSuffix } from "@/lib/finance/loadErrorText";
 import { sendJson } from "@/lib/http/fetchJson";
 import { useLoadFailure } from "@/lib/finance/useLoadFailure";
 import FinanceStaleNotice from "@/components/finance/FinanceStaleNotice";
@@ -37,6 +38,9 @@ export default function BudgetsPage() {
   // The lines for the picked budget could not be read. Said in place of the list, never drawn as "no lines yet",
   // which would invite entering the same targets a second time.
   const [linesFailed, setLinesFailed] = useState(false);
+  // The route's own sentence when it refused the read ("You do not have access to this."); null for a bare failure
+  // (supervisor round 6: a refused refresh said only that it did not finish).
+  const [linesReason, setLinesReason] = useState<string | null>(null);
   // The company's variance threshold as stored (null until read); `pctDraft` is what the field shows while editing.
   const [alertPct, setAlertPct] = useState<number | null>(null);
   const [pctDraft, setPctDraft] = useState("");
@@ -92,9 +96,10 @@ export default function BudgetsPage() {
       setLinesLoading(false);
       setLinesFailed(false);
       setLines(r.lines ?? []);
-    } catch {
+    } catch (e) {
       if (seq !== linesSeq.current) return SUPERSEDED;
       setLinesLoading(false);
+      setLinesReason(e instanceof ServerSaid ? e.message : null);
       // A refresh after saving a line keeps the lines already shown under a lasting notice; a first read says so in
       // place of the list. No toast: it said "Couldn't load this budget" over a budget that was on screen (supervisor
       // 2026-12-24), beside the notice that replaced it.
@@ -179,7 +184,7 @@ export default function BudgetsPage() {
     else toast.error("Couldn't save line", j?.error ?? "");
   };
 
-  if (loadFailed) return <FinanceLoadFailed feature="Budgeting" />;
+  if (loadFailed) return <FinanceLoadFailed feature="Budgeting" reason={staleNote} />;
 
   if (loaded && accounts.length === 0)
     return (
@@ -284,14 +289,14 @@ export default function BudgetsPage() {
                 onRetry={() => loadLines(sel)}
                 className="mb-2 text-xs text-amber-700 dark:text-amber-300"
               >
-                The last refresh of these lines did not finish. What is shown is from the last load and may be out of date.
+                {linesReason ? `${linesReason} ` : "The last refresh of these lines did not finish. "}What is shown is from the last load and may be out of date.
               </LoadFailedLine>
             )}
             {linesLoading ? (
               <p role="status" className="text-xs text-muted">Loading this budget&apos;s lines…</p>
             ) : linesFailed && lines.length === 0 ? (
               <LoadFailedLine onRetry={() => { setLinesFailed(false); setLinesLoading(true); void loadLines(sel); }} className="text-xs text-red-500">
-                Couldn&apos;t load this budget&apos;s lines. Try again before adding targets.
+                Couldn&apos;t load this budget&apos;s lines{loadErrorSuffix(linesReason, "this budget's lines")}. Add targets once they have loaded.
               </LoadFailedLine>
             ) : lines.length === 0 ? (
               <p className="text-xs text-muted">No budget lines yet. Add a target above; actuals fill in from posted, tagged entries.</p>

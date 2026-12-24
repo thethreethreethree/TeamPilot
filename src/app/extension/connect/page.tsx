@@ -54,6 +54,14 @@ export default function ExtensionConnectPage() {
   const [eloguardAccess, setEloguardAccess] = useState<"checking" | "allowed" | "refused" | "failed">("checking");
   const productLabel = isEloguard ? "Eloguard" : isSales ? "Sales Coach" : "C.A.R.E";
 
+  // Back here after signing in WITH the extension's id (founder report 2026-12-24): the link used to return to a bare
+  // /extension/connect?product=…, without ?ext, so nothing could be handed to the extension and the person was left
+  // with the copy-paste fallback after signing in. The whole query string comes back.
+  const [loginHref, setLoginHref] = useState("/login?next=%2Fextension%2Fconnect");
+  useEffect(() => {
+    setLoginHref(`/login?next=${encodeURIComponent(`/extension/connect${window.location.search}`)}`);
+  }, []);
+
   useEffect(() => {
     // Read the product up front so the labels + the login-return path reflect it even before the session resolves.
     const productParam = new URLSearchParams(window.location.search).get("product") || "care";
@@ -164,8 +172,11 @@ export default function ExtensionConnectPage() {
         <h1 className="text-2xl md:text-3xl font-bold text-primary leading-tight mb-2">Connect the extension</h1>
         <p className="text-sm text-secondary mb-8 leading-relaxed">
           When you open this page from the extension&apos;s <strong className="text-primary">Sign in</strong>{" "}
-          button, it connects automatically — you can close this tab and use the panel. If it didn&apos;t connect,
-          the token below is a manual fallback.
+          {/* Eloguard opens this page in a normal tab and has no panel or typed text (cross-exam round 25). */}
+          {isEloguard
+            ? "button, it connects the extension by itself. "
+            : "button, it opens in a small window that connects and closes itself; the page you were on keeps what you typed, as long as the same person signs in. "}
+          If it didn&apos;t connect, the token below is a manual fallback.
         </p>
 
         {panel === "loading" && <p className="text-sm text-muted">Checking your session…</p>}
@@ -174,13 +185,7 @@ export default function ExtensionConnectPage() {
           <div className="glass-card p-6">
             <p className="text-sm text-secondary mb-4">You&apos;re not signed in. Sign in first, then come back here.</p>
             <a
-              href={
-                isEloguard
-                  ? "/login?next=%2Fextension%2Fconnect%3Fproduct%3Deloguard"
-                  : isSales
-                    ? "/login?next=%2Fextension%2Fconnect%3Fproduct%3Dsales"
-                    : "/login?next=%2Fextension%2Fconnect"
-              }
+              href={loginHref}
               className="inline-flex items-center gap-2 bg-ember-400 hover:bg-ember-500 text-[#09090B] font-semibold px-5 py-2.5 rounded-lg transition-colors text-sm"
             >
               Sign in
@@ -194,8 +199,9 @@ export default function ExtensionConnectPage() {
               <span className="inline-block w-2.5 h-2.5 rounded-full bg-emerald-500" /> Connected
             </p>
             <p className="text-sm text-secondary leading-relaxed">
-              The {productLabel} extension is signed in. You can close this tab and start using the tools —
-              highlight a conversation and run a tool from the panel.
+              {isEloguard
+                ? `The ${productLabel} extension is signed in. You can close this tab.`
+                : `The ${productLabel} extension is signed in. If this window is still open, close it and go back to the panel. If you signed in as the same person as before, what you typed there is still in it (a different person starts with an empty box). Highlight a conversation and run a tool.`}
             </p>
           </div>
         )}

@@ -19,7 +19,7 @@ function load(): {
 } {
   const marker = CONTENT.match(/const REASONING_MARKER = "([^"]+)";/);
   const reply = CONTENT.match(/function replyBeforeMarker\(text\) \{[\s\S]*?\n {2}\}/);
-  const strip = CONTENT.match(/function stripDashesLive\(text\) \{[\s\S]*?\n {2}\}/);
+  const strip = CONTENT.match(/const LD_CUR[\s\S]*?function stripDashesLive\(text\) \{[\s\S]*?\n {2}\}/);
   if (!marker || !reply || !strip) throw new Error("could not extract the streaming-render helpers from content.js");
   const src = `const REASONING_MARKER = "${marker[1]}";\n${reply[0]}\n${strip[0]}\nreturn { replyBeforeMarker, stripDashesLive };`;
   // eslint-disable-next-line @typescript-eslint/no-implied-eval, no-new-func
