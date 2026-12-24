@@ -7,6 +7,7 @@ import FinanceLoadFailed from "@/components/finance/FinanceLoadFailed";
 import { formatMoney } from "@/lib/finance/format";
 import { ShieldAlert, CheckCircle2 } from "lucide-react";
 import { loadErrorSuffix } from "@/lib/finance/loadErrorText";
+import { useLoadFailure } from "@/lib/finance/useLoadFailure";
 
 /**
  * Spend anomalies.
@@ -47,6 +48,8 @@ export default function AnomaliesPage() {
   const [rows, setRows] = useState<Anomaly[]>([]);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [loaded, setLoaded] = useState(false);
+  // A load that fails after the first keeps what is on screen under the banner (useLoadFailure).
+  const loadFailure = useLoadFailure(loaded, setLoadError, setLoadFailed);
 
   const load = useCallback(async () => {
     const res = await fetch("/api/finance/anomalies");
@@ -61,8 +64,8 @@ export default function AnomaliesPage() {
   }, []);
 
   useEffect(() => {
-    load().catch(() => setLoadFailed(true));
-  }, [load]);
+    load().catch(loadFailure);
+  }, [load, loadFailure]);
 
   if (loadFailed) return <FinanceLoadFailed feature="Spend anomalies" />;
 

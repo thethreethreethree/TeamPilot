@@ -92,7 +92,7 @@ export async function fetchJson<T = unknown>(
       // Either way the caller can't use it — surface it as a failure, not empty data.
       throw new FetchJsonError(
         res.status,
-        res.ok ? "Response was not valid JSON" : `Request failed (${res.status})`
+        res.ok ? UNREADABLE : refusedSentence(res.status)
       );
     }
   }
@@ -100,7 +100,7 @@ export async function fetchJson<T = unknown>(
   if (!res.ok) {
     throw new FetchJsonError(
       res.status,
-      extractErrorMessage(body) ?? `Request failed (${res.status})`,
+      extractErrorMessage(body) ?? refusedSentence(res.status),
       body
     );
   }
@@ -114,6 +114,24 @@ export async function fetchJson<T = unknown>(
 }
 
 /**
+ * What a person reads when the server refused a request without saying why. "Request failed (502)" named a status code
+ * nobody can act on, and banners repeated it ("Could not load payroll: Request failed (502).") — review 2026-12-24.
+ * Each sentence says what happened and whether trying again can help.
+ */
+function refusedSentence(status: number): string {
+  if (status === 401) return "You are signed out. Sign in again, then retry.";
+  if (status === 403) return "You do not have access to this.";
+  if (status === 404) return "This could not be found.";
+  if (status === 408 || status === 504) return "The server took too long to answer. Try again in a moment.";
+  if (status === 413) return "That is too large to send.";
+  if (status === 429) return "Too many requests at once. Try again in a moment.";
+  if (status >= 500) return "The server had a problem. Try again in a moment.";
+  return "The server refused this request.";
+}
+/** A 2xx whose body is not JSON: the answer arrived but cannot be used. */
+const UNREADABLE = "The server sent an answer that could not be read. Try again in a moment.";
+
+/**
  * The JSON of a read, for pages that branch on `j.error`: a refused answer whose body names no error (a gateway's
  * {"message": …}, an empty object) is given one, so it reaches the page's error branch instead of reading as an empty
  * list. A 2xx body comes back unchanged; a body that isn't JSON still rejects, as `res.json()` did.
@@ -122,7 +140,7 @@ export async function fetchJson<T = unknown>(
 export async function jsonNamingRefusal(res: Response): Promise<any> {
   const body: unknown = await res.json();
   if (res.ok || extractErrorMessage(body)) return body;
-  return { ...(body && typeof body === "object" && !Array.isArray(body) ? body : {}), error: `Request failed (${res.status})` };
+  return { ...(body && typeof body === "object" && !Array.isArray(body) ? body : {}), error: refusedSentence(res.status) };
 }
 
 /**

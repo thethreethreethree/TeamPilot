@@ -12,6 +12,7 @@ import { accountsFrom } from "@/lib/finance/accountsFrom";
 import { sendJson, jsonNamingRefusal } from "@/lib/http/fetchJson";
 import { useBusyLatch } from "@/lib/hooks/useSubmitLatch";
 import { loadErrorSuffix } from "@/lib/finance/loadErrorText";
+import { useLoadFailure } from "@/lib/finance/useLoadFailure";
 
 /**
  * Fixed asset register (0166).
@@ -56,6 +57,8 @@ export default function AssetsPage() {
   const [periods, setPeriods] = useState<Period[]>([]);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [loaded, setLoaded] = useState(false);
+  // A load that fails after the first keeps what is on screen under the banner (useLoadFailure).
+  const loadFailure = useLoadFailure(loaded, setLoadError, setLoadFailed);
   const [busy, setBusy] = useState<string | null>(null);
 
   const [name, setName] = useState("");
@@ -86,8 +89,8 @@ export default function AssetsPage() {
   }, []);
 
   useEffect(() => {
-    load().catch(() => setLoadFailed(true));
-  }, [load]);
+    load().catch(loadFailure);
+  }, [load, loadFailure]);
 
   const openPeriod = periods[0];
 
@@ -123,7 +126,7 @@ export default function AssetsPage() {
     setSalvage("");
     setLife("");
     toast.success("Asset registered");
-    void load().catch(() => setLoadFailed(true));
+    void load().catch(loadFailure);
   }
 
   async function act(id: string, action: "depreciate" | "dispose", proceeds?: number) {
@@ -152,7 +155,7 @@ export default function AssetsPage() {
           ? "Dr Depreciation Expense / Cr Accumulated Depreciation. Running it again for the same month posts nothing."
           : "Cost and accumulated depreciation removed; gain or loss booked.",
       );
-      void load().catch(() => setLoadFailed(true));
+      void load().catch(loadFailure);
     } finally {
       setBusy(null);
     }

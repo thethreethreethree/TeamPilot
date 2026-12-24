@@ -10,6 +10,7 @@ import { CreditCard, Upload, Wand2, Plus } from "lucide-react";
 import { sendJson } from "@/lib/http/fetchJson";
 import { useBusyLatch } from "@/lib/hooks/useSubmitLatch";
 import { loadErrorSuffix } from "@/lib/finance/loadErrorText";
+import { useLoadFailure } from "@/lib/finance/useLoadFailure";
 
 /**
  * Corporate cards — reconciling card charges against expense claims.
@@ -47,6 +48,8 @@ export default function CardsPage() {
   const [cards, setCards] = useState<Card[]>([]);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [loaded, setLoaded] = useState(false);
+  // A load that fails after the first keeps what is on screen under the banner (useLoadFailure).
+  const loadFailure = useLoadFailure(loaded, setLoadError, setLoadFailed);
   const [label, setLabel] = useState("");
   const [last4, setLast4] = useState("");
   const [busy, setBusy] = useState<string | null>(null);
@@ -68,8 +71,8 @@ export default function CardsPage() {
   }, []);
 
   useEffect(() => {
-    load().catch(() => setLoadFailed(true));
-  }, [load]);
+    load().catch(loadFailure);
+  }, [load, loadFailure]);
 
   async function addCard() {
     if (!label.trim()) return toast.error("Give the card a name.");
@@ -83,7 +86,7 @@ export default function CardsPage() {
     setLabel("");
     setLast4("");
     toast.success("Card registered");
-    void load().catch(() => setLoadFailed(true));
+    void load().catch(loadFailure);
   }
 
   async function importStatement(cardId: string, file: File) {
@@ -107,7 +110,7 @@ export default function CardsPage() {
       // No transaction id = no repeat check: a second import of the same file would add these again.
       if (j.unchecked) bits.push(`${j.unchecked} with no transaction id (a second import would repeat them)`);
       toast.success("Statement imported", bits.join(" · "));
-      void load().catch(() => setLoadFailed(true));
+      void load().catch(loadFailure);
     } finally {
       setBusy(null);
     }
@@ -126,7 +129,7 @@ export default function CardsPage() {
       } else {
         toast.success(`${j.matched} charge${j.matched === 1 ? "" : "s"} matched to claims`);
       }
-      void load().catch(() => setLoadFailed(true));
+      void load().catch(loadFailure);
     } finally {
       setBusy(null);
     }

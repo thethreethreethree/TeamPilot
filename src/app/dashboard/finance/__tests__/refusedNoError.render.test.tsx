@@ -59,6 +59,6 @@ describe.each(multiRead)("$name (several reads)", ({ Page }) => {
   it("refused answers with no error field show the load error, not an empty setup", async () => {
     respond(502, { message: "Bad gateway" });
     render(<Page />);
-    expect(await screen.findByText(/Request failed \(502\)/)).toBeTruthy();
+    expect(await screen.findByText(/The server had a problem\. Try again in a moment/)).toBeTruthy();
   });
 });

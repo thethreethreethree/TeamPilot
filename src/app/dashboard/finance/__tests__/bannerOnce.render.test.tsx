@@ -71,6 +71,6 @@ describe("a page that reads several lists names the read that failed", () => {
   it("Payroll, when only the periods read is refused with no error field", async () => {
     oneFails("/api/finance/periods", 502, { message: "Bad gateway" });
     render(<PayrollPage />);
-    await waitFor(() => expect(document.body.textContent).toContain("Could not load payroll: Request failed (502)."));
+    await waitFor(() => expect(document.body.textContent).toContain("Could not load payroll: The server had a problem. Try again in a moment."));
   });
 });

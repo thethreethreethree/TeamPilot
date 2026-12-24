@@ -10,6 +10,7 @@ import { PhoneCall, Mail, AlertTriangle } from "lucide-react";
 import { sendJson } from "@/lib/http/fetchJson";
 import { useBusyLatch } from "@/lib/hooks/useSubmitLatch";
 import { loadErrorSuffix } from "@/lib/finance/loadErrorText";
+import { useLoadFailure } from "@/lib/finance/useLoadFailure";
 
 /**
  * Collections — chasing what customers owe.
@@ -62,6 +63,8 @@ export default function CollectionsPage() {
   const [pLabel, setPLabel] = useState("");
   const [loadError, setLoadError] = useState<string | null>(null);
   const [loaded, setLoaded] = useState(false);
+  // A load that fails after the first keeps what is on screen under the banner (useLoadFailure).
+  const loadFailure = useLoadFailure(loaded, setLoadError, setLoadFailed);
   const [busy, setBusy] = useState<string | null>(null);
 
   const load = useCallback(async () => {
@@ -83,8 +86,8 @@ export default function CollectionsPage() {
   }, []);
 
   useEffect(() => {
-    load().catch(() => setLoadFailed(true));
-  }, [load]);
+    load().catch(loadFailure);
+  }, [load, loadFailure]);
 
   async function record(inv: Row, channel: "email" | "phone") {
     setBusy(inv.invoice_id);
@@ -100,7 +103,7 @@ export default function CollectionsPage() {
       const j = res.j;
       if (!res.ok) return toast.error(j.error ?? "Could not record the action.");
       toast.success("Chase recorded", "This is a permanent record — it cannot be edited or deleted.");
-      void load().catch(() => setLoadFailed(true));
+      void load().catch(loadFailure);
     } finally {
       setBusy(null);
     }
@@ -173,7 +176,7 @@ export default function CollectionsPage() {
                   onClick={() => void latch.run(async () => {
                     const res = await sendJson(`/api/finance/ar/dunning?id=${p.id}`, { method: "DELETE" });
                     if (!res.ok) return void toast.error("Could not remove that step.");
-                    await load().catch(() => setLoadFailed(true));
+                    await load().catch(loadFailure);
                   })}
                   disabled={latch.busy}
                   className="text-xs text-muted hover:text-red-600 disabled:opacity-50"
@@ -214,7 +217,7 @@ export default function CollectionsPage() {
                 if (!res.ok) return toast.error(j.error ?? "Could not add that step.");
                 setPLabel("");
                 toast.success("Step added", "Invoices past this point are now flagged for a chase.");
-                void load().catch(() => setLoadFailed(true));
+                void load().catch(loadFailure);
               })} disabled={latch.busy}
               className="rounded-md bg-neutral-900 px-3 py-1.5 text-sm text-white disabled:opacity-50"
             >

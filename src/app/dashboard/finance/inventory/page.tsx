@@ -11,6 +11,7 @@ import { Package, AlertTriangle, Plus } from "lucide-react";
 import { sendJson } from "@/lib/http/fetchJson";
 import { inventoryRequestBody, type InventoryAction } from "@/lib/finance/inventoryRequest";
 import { loadErrorSuffix } from "@/lib/finance/loadErrorText";
+import { useLoadFailure } from "@/lib/finance/useLoadFailure";
 
 /**
  * Inventory — weighted average, perpetual.
@@ -57,6 +58,8 @@ export default function InventoryPage() {
   const [ledgerDay, setLedgerDay] = useState<string | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [loaded, setLoaded] = useState(false);
+  // A load that fails after the first keeps what is on screen under the banner (useLoadFailure).
+  const loadFailure = useLoadFailure(loaded, setLoadError, setLoadFailed);
   const [busy, setBusy] = useState(false);
 
   const [sku, setSku] = useState("");
@@ -82,8 +85,8 @@ export default function InventoryPage() {
   }, []);
 
   useEffect(() => {
-    load().catch(() => setLoadFailed(true));
-  }, [load]);
+    load().catch(loadFailure);
+  }, [load, loadFailure]);
 
   // A refresh after the first load keeps the page and what the person has typed (cross-examination 2026-12-24): a
   // failure says so in the banner over the last good data, instead of replacing the page with the failure screen.

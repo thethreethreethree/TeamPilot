@@ -14,6 +14,7 @@ import { Users, Plus } from "lucide-react";
 import { sendJson, jsonNamingRefusal } from "@/lib/http/fetchJson";
 import { useBusyLatch } from "@/lib/hooks/useSubmitLatch";
 import { loadErrorSuffix } from "@/lib/finance/loadErrorText";
+import { useLoadFailure } from "@/lib/finance/useLoadFailure";
 
 /**
  * Payroll (0167) — record what your provider computed, post it to the ledger.
@@ -60,6 +61,8 @@ export default function PayrollPage() {
   const [periods, setPeriods] = useState<Period[]>([]);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [loaded, setLoaded] = useState(false);
+  // A load that fails after the first keeps what is on screen under the banner (useLoadFailure).
+  const loadFailure = useLoadFailure(loaded, setLoadError, setLoadFailed);
   const [busy, setBusy] = useState<string | null>(null);
 
   const [gross, setGross] = useState("");
@@ -86,8 +89,8 @@ export default function PayrollPage() {
   }, []);
 
   useEffect(() => {
-    load().catch(() => setLoadFailed(true));
-  }, [load]);
+    load().catch(loadFailure);
+  }, [load, loadFailure]);
 
   // The payroll entry is dated `payDate` (used as entry_date by fin_post_payroll_run) and GL views aggregate
   // by entry_date, so it must post to the period that CONTAINS payDate — not periods[0] (the most-recent open
@@ -132,7 +135,7 @@ export default function PayrollPage() {
     setWh("");
     setEtax("");
     toast.success("Payroll run recorded", "Post it to put it in the ledger.");
-    void load().catch(() => setLoadFailed(true));
+    void load().catch(loadFailure);
   }
 
   async function post(id: string) {
@@ -149,7 +152,7 @@ export default function PayrollPage() {
       // accountant needs. Don't replace it with something generic.
       if (!res.ok) return toast.error(j.error ?? "Could not post payroll.");
       toast.success("Payroll posted", "Salary + employer cost expensed; net pay and taxes now show as owed.");
-      void load().catch(() => setLoadFailed(true));
+      void load().catch(loadFailure);
     } finally {
       setBusy(null);
     }

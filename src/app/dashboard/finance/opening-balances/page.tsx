@@ -13,6 +13,7 @@ import { Upload, AlertTriangle, CheckCircle2 } from "lucide-react";
 import { accountsFrom } from "@/lib/finance/accountsFrom";
 import { sendJson, jsonNamingRefusal } from "@/lib/http/fetchJson";
 import { loadErrorSuffix } from "@/lib/finance/loadErrorText";
+import { useLoadFailure } from "@/lib/finance/useLoadFailure";
 
 /**
  * Opening balances — bringing the old books in.
@@ -57,6 +58,8 @@ export default function OpeningBalancesPage() {
   const [obeUnknown, setObeUnknown] = useState(false);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [loaded, setLoaded] = useState(false);
+  // A load that fails after the first keeps what is on screen under the banner (useLoadFailure).
+  const loadFailure = useLoadFailure(loaded, setLoadError, setLoadFailed);
   const [busy, setBusy] = useState(false);
 
   const [raw, setRaw] = useState("");
@@ -85,8 +88,8 @@ export default function OpeningBalancesPage() {
   }, []);
 
   useEffect(() => {
-    load().catch(() => setLoadFailed(true));
-  }, [load]);
+    load().catch(loadFailure);
+  }, [load, loadFailure]);
 
   const parsed = parseTrialBalance(raw, accounts);
   const debits = parsed.lines.reduce((s, l) => s + l.debit, 0);
@@ -120,7 +123,7 @@ export default function OpeningBalancesPage() {
       if (!res.ok) return toast.error(j.error ?? "Could not stage the import.");
       setRaw("");
       toast.success("Trial balance staged", "Review it below, then post it to the ledger.");
-      void load().catch(() => setLoadFailed(true));
+      void load().catch(loadFailure);
     } finally {
       setBusy(false);
     }
@@ -138,7 +141,7 @@ export default function OpeningBalancesPage() {
       const j = res.j;
       if (!res.ok) return toast.error(j.error ?? "Could not post opening balances.");
       toast.success("Opening balances posted", "Your books now start where the old ones ended.");
-      void load().catch(() => setLoadFailed(true));
+      void load().catch(loadFailure);
     } finally {
       setBusy(false);
     }

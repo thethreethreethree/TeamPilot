@@ -84,7 +84,9 @@ describe("Finance reports — a double-click saves once", () => {
 
 
 describe("Finance reports — a refresh after a save that fails is said (review 2026-12-15)", () => {
-  it("the save lands but the list can't be re-read: the page says it couldn't load instead of keeping the old list", async () => {
+  // 2026-12-24: the list stays on screen and the banner says it may be out of date, instead of the whole page turning
+  // into the could-not-load panel. What 2026-12-15 forbade, keeping the old list WITHOUT a word, is still refused.
+  it("the save lands but the list can't be re-read: the page says so above the list it last loaded", async () => {
     let gets = 0;
     vi.stubGlobal(
       "fetch",
@@ -97,6 +99,7 @@ describe("Finance reports — a refresh after a save that fails is said (review 
     );
     await clickSave();
     // By its words: the schedule section has its own alert, and this test is about the page's.
-    expect(await screen.findByText(/Couldn.t load/)).toBeTruthy();
+    expect(await screen.findByText(/Could not load reports: check your connection\. What is shown is from the last load and may be out of date/)).toBeTruthy();
+    expect(screen.getByPlaceholderText("Monthly burn")).toBeTruthy();
   });
 });

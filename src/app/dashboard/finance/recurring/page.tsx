@@ -11,6 +11,7 @@ import { accountsFrom } from "@/lib/finance/accountsFrom";
 import FinanceLoadFailed from "@/components/finance/FinanceLoadFailed";
 import { getJson } from "@/lib/finance/getJson";
 import { sendJson } from "@/lib/http/fetchJson";
+import { TOAST_SAYS_IT, useLoadFailure } from "@/lib/finance/useLoadFailure";
 
 type Vendor = { id: string; name: string };
 type Account = { id: string; code: string; name: string; type: string };
@@ -33,6 +34,8 @@ export default function RecurringPage() {
   const [loaded, setLoaded] = useState(false);
   // A failed load is "couldn't load", not "not set up" (2026-11-23; see accountsFrom / FinanceLoadFailed).
   const [loadFailed, setLoadFailed] = useState(false);
+  // A load that fails after the first keeps the page; the catch's toast says so (useLoadFailure).
+  const loadFailure = useLoadFailure(loaded, TOAST_SAYS_IT, setLoadFailed);
   const [templates, setTemplates] = useState<Template[]>([]);
   const [busy, setBusy] = useState(false);
 
@@ -48,12 +51,12 @@ export default function RecurringPage() {
       setAccounts(accountsFrom(a));
       setTemplates(t.templates ?? []);
     } catch {
-      toast.error("Couldn't load recurring bills", "Check your connection and refresh.");
-      setLoadFailed(true);
+      toast.error("Couldn't load recurring bills", "Check your connection and refresh. Anything already on screen is from the last load.");
+      loadFailure();
     } finally {
       setLoaded(true);
     }
-  }, [toast]);
+  }, [toast, loadFailure]);
   useEffect(() => {
     void load();
   }, [load]);

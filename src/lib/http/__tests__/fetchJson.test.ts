@@ -46,7 +46,7 @@ describe("fetchJson", () => {
     stubFetch(async () => resp(502, "<html>Bad Gateway</html>"));
     await expect(fetchJson("/api/x")).rejects.toMatchObject({
       status: 502,
-      message: "Request failed (502)",
+      message: "The server had a problem. Try again in a moment.",
     });
   });
 
@@ -97,11 +97,11 @@ describe("fetchJson", () => {
     expect((err as FetchJsonError).message).toBe("network error while reading body");
   });
 
-  it("throws 'not valid JSON' on a 2xx with a malformed body", async () => {
+  it("says the answer could not be read on a 2xx with a malformed body", async () => {
     stubFetch(async () => resp(200, "{not json"));
     await expect(fetchJson("/api/x")).rejects.toMatchObject({
       status: 200,
-      message: "Response was not valid JSON",
+      message: "The server sent an answer that could not be read. Try again in a moment.",
     });
   });
 });
@@ -140,12 +140,44 @@ describe("jsonNamingRefusal — a refused read always names an error", () => {
   });
 
   it("a refused answer with no error is given one, keeping its other fields", async () => {
-    expect(await jsonNamingRefusal(res(502, JSON.stringify({ message: "Bad gateway" })))).toEqual({ message: "Bad gateway", error: "Request failed (502)" });
-    expect(await jsonNamingRefusal(res(503, JSON.stringify([])))).toEqual({ error: "Request failed (503)" });
-    expect(await jsonNamingRefusal(res(500, JSON.stringify({ error: "  " })))).toEqual({ error: "Request failed (500)" });
+    expect(await jsonNamingRefusal(res(502, JSON.stringify({ message: "Bad gateway" })))).toEqual({ message: "Bad gateway", error: "The server had a problem. Try again in a moment." });
+    expect(await jsonNamingRefusal(res(503, JSON.stringify([])))).toEqual({ error: "The server had a problem. Try again in a moment." });
+    expect(await jsonNamingRefusal(res(500, JSON.stringify({ error: "  " })))).toEqual({ error: "The server had a problem. Try again in a moment." });
   });
 
   it("a body that isn't JSON still rejects, as res.json() did", async () => {
     await expect(jsonNamingRefusal(res(504, "<html>timeout</html>"))).rejects.toThrow();
   });
 });
+
+describe("a refusal with no sentence of its own", () => {
+  const refused = (status: number, body = "{}") => new Response(body, { status, headers: { "content-type": "application/json" } });
+  it.each([
+    [401, "You are signed out. Sign in again, then retry."],
+    [403, "You do not have access to this."],
+    [404, "This could not be found."],
+    [408, "The server took too long to answer. Try again in a moment."],
+    [504, "The server took too long to answer. Try again in a moment."],
+    [413, "That is too large to send."],
+    [429, "Too many requests at once. Try again in a moment."],
+    [500, "The server had a problem. Try again in a moment."],
+    [502, "The server had a problem. Try again in a moment."],
+    [409, "The server refused this request."],
+  ])("%i reads as a sentence, never a status code", async (status, sentence) => {
+    expect((await jsonNamingRefusal(refused(status))).error).toBe(sentence);
+    vi.stubGlobal("fetch", vi.fn(async () => refused(status)));
+    await expect(fetchJson("/x")).rejects.toMatchObject({ status, message: sentence });
+    vi.stubGlobal("fetch", vi.fn(async () => refused(status, "<html>gateway</html>")));
+    await expect(fetchJson("/x")).rejects.toMatchObject({ status, message: sentence });
+    vi.unstubAllGlobals();
+  });
+  it("a server sentence is kept as it is", async () => {
+    expect((await jsonNamingRefusal(refused(502, JSON.stringify({ error: "Could not load payroll runs." })))).error).toBe("Could not load payroll runs.");
+  });
+  it("an answer that is not JSON says it could not be read", async () => {
+    vi.stubGlobal("fetch", vi.fn(async () => new Response("<html>ok</html>", { status: 200 })));
+    await expect(fetchJson("/x")).rejects.toMatchObject({ message: "The server sent an answer that could not be read. Try again in a moment." });
+    vi.unstubAllGlobals();
+  });
+});
+

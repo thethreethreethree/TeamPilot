@@ -13,6 +13,7 @@ import { accountsFrom } from "@/lib/finance/accountsFrom";
 import { sendJson, jsonNamingRefusal } from "@/lib/http/fetchJson";
 import { useBusyLatch } from "@/lib/hooks/useSubmitLatch";
 import { loadErrorSuffix } from "@/lib/finance/loadErrorText";
+import { useLoadFailure } from "@/lib/finance/useLoadFailure";
 
 /**
  * Finance controls — the ceilings the company sets on its own spending.
@@ -66,6 +67,8 @@ export default function FinanceControlsPage() {
   const [perDiem, setPerDiem] = useState<PerDiemRate[]>([]);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [loaded, setLoaded] = useState(false);
+  // A load that fails after the first keeps what is on screen under the banner (useLoadFailure).
+  const loadFailure = useLoadFailure(loaded, setLoadError, setLoadFailed);
 
   // new-policy form
   const [pCategory, setPCategory] = useState("");
@@ -146,8 +149,8 @@ export default function FinanceControlsPage() {
   }, []);
 
   useEffect(() => {
-    load().catch(() => setLoadFailed(true));
-  }, [load]);
+    load().catch(loadFailure);
+  }, [load, loadFailure]);
 
   async function addPolicy() {
     const max = pMax.trim() ? parseMoneyInput(pMax) : undefined;
@@ -175,7 +178,7 @@ export default function FinanceControlsPage() {
     setPReceiptAbove("");
     setPDisallowed(false);
     toast.success("Policy saved", "It applies to expenses dated from today.");
-    void load().catch(() => setLoadFailed(true));
+    void load().catch(loadFailure);
   }
 
   async function addRate(kind: "mileage" | "per_diem") {
@@ -196,7 +199,7 @@ export default function FinanceControlsPage() {
     setMRate("");
     setDRate("");
     toast.success("Rate saved", "Claims dated from today use it. Earlier claims keep their old rate.");
-    void load().catch(() => setLoadFailed(true));
+    void load().catch(loadFailure);
   }
 
   /**
@@ -228,7 +231,7 @@ export default function FinanceControlsPage() {
     setGUntil("");
     setGReason("");
     toast.success("Cover arranged", "They can approve in your name, up to your limit, until the end date — and no longer.");
-    void load().catch(() => setLoadFailed(true));
+    void load().catch(loadFailure);
   }
 
   async function revoke(id: string) {
@@ -240,7 +243,7 @@ export default function FinanceControlsPage() {
     const j = res.j;
     if (!res.ok) return toast.error(j.error ?? "Could not revoke.");
     toast.success("Revoked", "Their borrowed authority ended immediately.");
-    void load().catch(() => setLoadFailed(true));
+    void load().catch(loadFailure);
   }
 
   if (loadFailed) return <FinanceLoadFailed feature="Finance controls" />;
@@ -535,7 +538,7 @@ export default function FinanceControlsPage() {
                           const j = res.j;
                           if (!res.ok) return toast.error(j.error ?? "Could not update the account.");
                           toast.success("Updated", "Break-even and overhead sharing will re-compute.");
-                          void load().catch(() => setLoadFailed(true));
+                          void load().catch(loadFailure);
                         }}
                         className="rounded-md border border-neutral-300 px-2 py-1 text-xs"
                       >
@@ -729,7 +732,7 @@ export default function FinanceControlsPage() {
                     if (!res.ok) return toast.error(j.error ?? "Could not save the rate.");
                     setFxRate("");
                     toast.success("Rate saved", "It applies from today. Earlier transactions keep their own rate.");
-                    void load().catch(() => setLoadFailed(true));
+                    void load().catch(loadFailure);
                   })} disabled={latch.busy}
                   className="rounded-md bg-neutral-900 px-3 py-1.5 text-sm text-white disabled:opacity-50"
                 >

@@ -18,7 +18,8 @@ describe("finance refreshes after an action", () => {
       const f = join(root, d, "page.tsx");
       if (!existsSync(f)) continue;
       const code = readFileSync(f, "utf8");
-      if (!/load\(\)\.catch\(\(\) => setLoadFailed\(true\)\)/.test(code)) continue;
+      // useLoadFailure (2026-12-24) is the same first-load handler: `load().catch(loadFailure)`.
+      if (!/load\(\)\.catch\((?:\(\) => setLoadFailed\(true\)|loadFailure)\)/.test(code)) continue;
       pages++;
       code.split("\n").forEach((l, i) => {
         if (/^\s+(await |void )?load\(\);\s*$/.test(l)) offenders.push(`${d}/page.tsx:${i + 1}`);

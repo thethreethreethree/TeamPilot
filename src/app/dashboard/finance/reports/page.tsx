@@ -12,6 +12,7 @@ import { sendJson } from "@/lib/http/fetchJson";
 import { useBusyLatch } from "@/lib/hooks/useSubmitLatch";
 import ReportSchedules from "@/components/finance/ReportSchedules";
 import { loadErrorSuffix } from "@/lib/finance/loadErrorText";
+import { useLoadFailure } from "@/lib/finance/useLoadFailure";
 
 /**
  * Custom reports.
@@ -77,6 +78,8 @@ export default function ReportsPage() {
   // The saved list says "Nothing saved yet." only after a read succeeded (supervisor class, 2026-12-24): before it, or
   // under a failed first read, that line would claim there are no reports. The builder stays usable either way.
   const [loaded, setLoaded] = useState(false);
+  // A load that fails after the first keeps what is on screen under the banner (useLoadFailure).
+  const loadFailure = useLoadFailure(loaded, setLoadError, setLoadFailed);
 
   const [name, setName] = useState("");
   const [measure, setMeasure] = useState("net");
@@ -97,8 +100,8 @@ export default function ReportsPage() {
   }, []);
 
   useEffect(() => {
-    load().catch(() => setLoadFailed(true));
-  }, [load]);
+    load().catch(loadFailure);
+  }, [load, loadFailure]);
 
   async function run(r: Report) {
     setActive(r);
@@ -131,7 +134,7 @@ export default function ReportsPage() {
     if (!res.ok) return toast.error(j.error ?? "Could not save the report.");
     setName("");
     toast.success("Report saved", "It stays up to date — the period is worked out each time you open it.");
-    void load().catch(() => setLoadFailed(true));
+    void load().catch(loadFailure);
   }
 
   async function remove(id: string) {
@@ -146,7 +149,7 @@ export default function ReportsPage() {
       setActive(null);
       setRows(null);
     }
-    void load().catch(() => setLoadFailed(true));
+    void load().catch(loadFailure);
   }
 
   function exportCsv() {

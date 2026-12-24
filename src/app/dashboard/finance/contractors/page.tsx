@@ -11,6 +11,7 @@ import { toCsv } from "@/lib/export/toCsv";
 import { sendJson } from "@/lib/http/fetchJson";
 import { useLatestOnly } from "@/lib/hooks/useLatestOnly";
 import { loadErrorSuffix } from "@/lib/finance/loadErrorText";
+import { useLoadFailure } from "@/lib/finance/useLoadFailure";
 
 /**
  * Contractors / 1099.
@@ -55,6 +56,8 @@ export default function ContractorsPage() {
   const [vendors, setVendors] = useState<Vendor[]>([]);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [loaded, setLoaded] = useState(false);
+  // A load that fails after the first keeps what is on screen under the banner (useLoadFailure).
+  const loadFailure = useLoadFailure(loaded, setLoadError, setLoadFailed);
   // The Tax year box keeps its own text (audit 2026-12-15). It used to be bound to `year`, which only changed when
   // the server answered, so each keystroke asked for a partial year ("2", "20"), got "Invalid year." and the box
   // snapped back. Typing a year was impossible. Now a read starts only for a whole year the API accepts
@@ -92,8 +95,8 @@ export default function ContractorsPage() {
   }
 
   useEffect(() => {
-    load().catch(() => setLoadFailed(true));
-  }, [load]);
+    load().catch(loadFailure);
+  }, [load, loadFailure]);
 
   async function mark(vendorId: string, is1099: boolean) {
     const res = await sendJson("/api/finance/contractors", {

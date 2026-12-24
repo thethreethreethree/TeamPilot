@@ -9,6 +9,7 @@ import { useToast } from "@/components/ui/toast";
 import { CalendarClock, AlertTriangle, X } from "lucide-react";
 import { sendJson } from "@/lib/http/fetchJson";
 import { loadErrorSuffix } from "@/lib/finance/loadErrorText";
+import { useLoadFailure } from "@/lib/finance/useLoadFailure";
 
 /**
  * Scheduled payments — what we have committed to pay, and when.
@@ -49,6 +50,8 @@ export default function SchedulesPage() {
   const [rows, setRows] = useState<Row[]>([]);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [loaded, setLoaded] = useState(false);
+  // A load that fails after the first keeps what is on screen under the banner (useLoadFailure).
+  const loadFailure = useLoadFailure(loaded, setLoadError, setLoadFailed);
   const [busy, setBusy] = useState<string | null>(null);
 
   const load = useCallback(async () => {
@@ -68,8 +71,8 @@ export default function SchedulesPage() {
   }, []);
 
   useEffect(() => {
-    load().catch(() => setLoadFailed(true));
-  }, [load]);
+    load().catch(loadFailure);
+  }, [load, loadFailure]);
 
   async function act(id: string, action: "execute" | "cancel") {
     setBusy(id);
@@ -91,7 +94,7 @@ export default function SchedulesPage() {
       } else {
         toast.success("Schedule cancelled");
       }
-      void load().catch(() => setLoadFailed(true));
+      void load().catch(loadFailure);
     } finally {
       setBusy(null);
     }

@@ -7,6 +7,7 @@ import FinanceLoadFailed from "@/components/finance/FinanceLoadFailed";
 import { formatMoney } from "@/lib/finance/format";
 import { AlertTriangle, TrendingDown } from "lucide-react";
 import { loadErrorSuffix } from "@/lib/finance/loadErrorText";
+import { useLoadFailure } from "@/lib/finance/useLoadFailure";
 
 /**
  * Cash forecast.
@@ -49,6 +50,8 @@ export default function ForecastPage() {
   const [commitments, setCommitments] = useState<Commitment[]>([]);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [loaded, setLoaded] = useState(false);
+  // A load that fails after the first keeps what is on screen under the banner (useLoadFailure).
+  const loadFailure = useLoadFailure(loaded, setLoadError, setLoadFailed);
   const [gapFailed, setGapFailed] = useState(false);
   const [commitmentsCapped, setCommitmentsCapped] = useState(false);
 
@@ -69,8 +72,8 @@ export default function ForecastPage() {
   }, []);
 
   useEffect(() => {
-    load().catch(() => setLoadFailed(true));
-  }, [load]);
+    load().catch(loadFailure);
+  }, [load, loadFailure]);
 
   if (loadFailed) return <FinanceLoadFailed feature="Cash forecast" />;
 

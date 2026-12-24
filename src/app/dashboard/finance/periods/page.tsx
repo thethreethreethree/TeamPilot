@@ -7,6 +7,7 @@ import { useToast } from "@/components/ui/toast";
 import { Plus, Lock, LockOpen, CheckCircle2 } from "lucide-react";
 import { getJson } from "@/lib/finance/getJson";
 import { sendJson } from "@/lib/http/fetchJson";
+import { TOAST_SAYS_IT, useLoadFailure } from "@/lib/finance/useLoadFailure";
 
 type Period = { id: string; name: string; start_date: string; end_date: string; status: string };
 
@@ -17,6 +18,8 @@ export default function PeriodsPage() {
   const [busy, setBusy] = useState(false);
   // A failed load is "couldn't load", not "No periods yet — initialize finance" (2026-11-23).
   const [loadFailed, setLoadFailed] = useState(false);
+  // A load that fails after the first keeps the page; the catch's toast says so (useLoadFailure).
+  const loadFailure = useLoadFailure(loaded, TOAST_SAYS_IT, setLoadFailed);
 
   const load = useCallback(async () => {
     try {
@@ -25,10 +28,10 @@ export default function PeriodsPage() {
       setLoadFailed(false);
       setLoaded(true);
     } catch {
-      setLoadFailed(true);
-      toast.error("Couldn't load periods", "Check your connection and refresh.");
+      loadFailure();
+      toast.error("Couldn't load periods", "Check your connection and refresh. Anything already on screen is from the last load.");
     }
-  }, [toast]);
+  }, [toast, loadFailure]);
   useEffect(() => {
     void load();
   }, [load]);

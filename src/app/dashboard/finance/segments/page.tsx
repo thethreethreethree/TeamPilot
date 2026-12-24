@@ -7,6 +7,7 @@ import FinanceLoadFailed from "@/components/finance/FinanceLoadFailed";
 import { formatMoney } from "@/lib/finance/format";
 import { Users, Moon } from "lucide-react";
 import { loadErrorSuffix } from "@/lib/finance/loadErrorText";
+import { useLoadFailure } from "@/lib/finance/useLoadFailure";
 
 /**
  * Net profitability by segment + idle resources.
@@ -56,6 +57,8 @@ export default function SegmentsPage() {
   const [depr, setDepr] = useState<Depr[]>([]);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [loaded, setLoaded] = useState(false);
+  // A load that fails after the first keeps what is on screen under the banner (useLoadFailure).
+  const loadFailure = useLoadFailure(loaded, setLoadError, setLoadFailed);
 
   const load = useCallback(async () => {
     const res = await fetch("/api/finance/segments");
@@ -73,8 +76,8 @@ export default function SegmentsPage() {
   }, []);
 
   useEffect(() => {
-    load().catch(() => setLoadFailed(true));
-  }, [load]);
+    load().catch(loadFailure);
+  }, [load, loadFailure]);
 
   if (loadFailed) return <FinanceLoadFailed feature="Segment profitability" />;
 
