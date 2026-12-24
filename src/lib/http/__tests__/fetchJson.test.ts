@@ -153,7 +153,7 @@ describe("jsonNamingRefusal — a refused read always names an error", () => {
 describe("a refusal with no sentence of its own", () => {
   const refused = (status: number, body = "{}") => new Response(body, { status, headers: { "content-type": "application/json" } });
   it.each([
-    [401, "You are signed out. Sign in again, then retry."],
+    [401, "Your sign-in has ended. Sign in again."],
     [403, "You do not have access to this."],
     [404, "This could not be found."],
     [408, "The server took too long to answer. Try again in a moment."],
@@ -181,3 +181,32 @@ describe("a refusal with no sentence of its own", () => {
   });
 });
 
+
+describe("a signed-out answer says so in one sentence, whatever the route wrote (supervisor round 7, 2026-12-24)", () => {
+  const answer = (status: number, body: unknown) => new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
+  const SIGNED_OUT = "Your sign-in has ended. Sign in again.";
+  const MFA = { error: "Enter your authenticator code to continue.", mfa: true };
+  afterEach(() => vi.unstubAllGlobals());
+
+  it("jsonNamingRefusal: the route's 401 sentence is replaced; the MFA step keeps its own", async () => {
+    expect((await jsonNamingRefusal(answer(401, { error: "Not authenticated." }))).error).toBe(SIGNED_OUT);
+    expect((await jsonNamingRefusal(answer(401, MFA))).error).toBe(MFA.error);
+    expect((await jsonNamingRefusal(answer(403, { error: "Not allowed here." }))).error).toBe("Not allowed here.");
+  });
+
+  it("sendJson: a write refused for a signed-out person says so; the MFA step and other refusals keep their words", async () => {
+    vi.stubGlobal("fetch", vi.fn(async () => answer(401, { error: "Not authenticated." })));
+    expect((await sendJson("/x")).j.error).toBe(SIGNED_OUT);
+    vi.stubGlobal("fetch", vi.fn(async () => answer(401, MFA)));
+    expect((await sendJson("/x")).j).toMatchObject(MFA);
+    vi.stubGlobal("fetch", vi.fn(async () => answer(409, { error: "Already closed." })));
+    expect((await sendJson("/x")).j.error).toBe("Already closed.");
+  });
+
+  it("fetchJson: the thrown message is the one sentence; the MFA step keeps its own", async () => {
+    vi.stubGlobal("fetch", vi.fn(async () => answer(401, { error: "Not authenticated." })));
+    await expect(fetchJson("/x")).rejects.toMatchObject({ status: 401, message: SIGNED_OUT });
+    vi.stubGlobal("fetch", vi.fn(async () => answer(401, MFA)));
+    await expect(fetchJson("/x")).rejects.toMatchObject({ status: 401, message: MFA.error });
+  });
+});

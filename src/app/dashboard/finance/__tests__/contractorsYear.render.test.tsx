@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { describe, it, expect, vi, afterEach } from "vitest";
-import { render, screen, cleanup, fireEvent, waitFor } from "@testing-library/react";
+import { render, screen, cleanup, fireEvent, waitFor, within } from "@testing-library/react";
 
 /**
  * Audit 2026-12-15: the 1099 Tax year box was bound to the loaded year and read on every keystroke, so typing "2025"
@@ -84,20 +84,44 @@ describe("Contractors failure banner", () => {
     vi.stubGlobal("fetch", vi.fn(async () => ({ ok: false, status: 500, json: async () => ({ error: "Could not load the 1099 worksheet." }) })));
     render(<ContractorsPage />);
     const alert = await screen.findByRole("alert");
-    expect(alert.textContent?.trim()).toBe("Could not load the 1099 worksheet.");
+    expect(alert.firstElementChild?.textContent?.trim()).toBe("Could not load the 1099 worksheet.");
   });
 
   it("the page's own fallback (an answer with no error text) is said once too", async () => {
     vi.stubGlobal("fetch", vi.fn(async () => ({ ok: false, status: 502, json: async () => ({}) })));
     render(<ContractorsPage />);
     const alert = await screen.findByRole("alert");
-    expect(alert.textContent?.trim()).toBe("Could not load the 1099 worksheet.");
+    expect(alert.firstElementChild?.textContent?.trim()).toBe("Could not load the 1099 worksheet.");
   });
 
   it("keeps a different reason after the sentence", async () => {
     vi.stubGlobal("fetch", vi.fn(async () => ({ ok: false, status: 400, json: async () => ({ error: "Invalid year." }) })));
     render(<ContractorsPage />);
     const alert = await screen.findByRole("alert");
-    expect(alert.textContent?.trim()).toBe("Could not load the 1099 worksheet: Invalid year.");
+    expect(alert.firstElementChild?.textContent?.trim()).toBe("Could not load the 1099 worksheet: Invalid year.");
+  });
+
+  it("Try again after a refused year switch reads the year on screen again, not the default year (2026-12-24)", async () => {
+    const urls: string[] = [];
+    vi.stubGlobal("fetch", vi.fn(async (u: string) => {
+      urls.push(String(u));
+      const m = /year=(\d+)/.exec(String(u));
+      const y = m ? Number(m[1]) : 2026;
+      if (y === 2024) return { ok: false, status: 403, json: async () => ({ error: "Only finance staff can see 2024." }) };
+      return { ok: true, status: 200, json: async () => ({ year: y, rows: [], blockers: [], vendors: [] }) };
+    }));
+    render(<ContractorsPage />);
+    const box = (await screen.findByLabelText("Tax year")) as HTMLInputElement;
+    await waitFor(() => expect(box.value).toBe("2026"));
+    fireEvent.change(box, { target: { value: "2025" } });
+    await waitFor(() => expect(urls.some((u) => u.includes("year=2025"))).toBe(true));
+    fireEvent.change(box, { target: { value: "2024" } });
+    const alert = await screen.findByRole("alert");
+    await waitFor(() => expect(box.value).toBe("2025"));
+    const before = urls.length;
+    fireEvent.click(within(alert).getByRole("button", { name: "Try again" }));
+    await waitFor(() => expect(urls.length).toBe(before + 1));
+    expect(urls[urls.length - 1]).toContain("year=2025");
+    await waitFor(() => expect(screen.queryByRole("alert")).toBeNull());
   });
 });

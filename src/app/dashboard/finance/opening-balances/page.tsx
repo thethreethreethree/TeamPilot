@@ -14,6 +14,8 @@ import { accountsFrom } from "@/lib/finance/accountsFrom";
 import { sendJson, jsonNamingRefusal } from "@/lib/http/fetchJson";
 import { loadErrorSuffix } from "@/lib/finance/loadErrorText";
 import { useLoadFailure, useRefusedLoad } from "@/lib/finance/useLoadFailure";
+import LoadFailedLine from "@/components/ui/LoadFailedLine";
+import { useLatestOnly, SUPERSEDED } from "@/lib/hooks/useLatestOnly";
 
 /**
  * Opening balances — bringing the old books in.
@@ -67,26 +69,37 @@ export default function OpeningBalancesPage() {
   const [asOf, setAsOf] = useCompanyDayField();
   const [source, setSource] = useState("");
 
+  // Only the newest load counts: the banner's Try again can overlap a refresh after an action, and an older answer must
+  // neither set its data nor clear the banner over data that may be out of date.
+  const latest = useLatestOnly();
   const load = useCallback(async () => {
-    const [a, p, o] = await Promise.all([
-      fetch("/api/finance/accounts").then(jsonNamingRefusal),
-      fetch("/api/finance/periods").then(jsonNamingRefusal),
-      fetch("/api/finance/opening-balances").then(jsonNamingRefusal),
-    ]);
-    // The accounts and periods lists feed the parser and the period picker: an error there would parse every line as an
-    // unknown account and offer no period (review 2026-12-14).
-    if (o.error || a.error || p.error) {
-      refused(o.error || a.error || p.error);
-      return;
+    const isLatest = latest();
+    try {
+      const [a, p, o] = await Promise.all([
+        fetch("/api/finance/accounts").then(jsonNamingRefusal),
+        fetch("/api/finance/periods").then(jsonNamingRefusal),
+        fetch("/api/finance/opening-balances").then(jsonNamingRefusal),
+      ]);
+      if (!isLatest()) return SUPERSEDED;
+      // The accounts and periods lists feed the parser and the period picker: an error there would parse every line as an
+      // unknown account and offer no period (review 2026-12-14).
+      if (o.error || a.error || p.error) {
+        refused(o.error || a.error || p.error);
+        return;
+      }
+      setLoadError(null);
+      setLoaded(true);
+      setAccounts(accountsFrom(a));
+      setPeriods((p.periods ?? []).filter((x: Period) => x.status === "open"));
+      setBatches(o.batches ?? []);
+      setObe(o.imbalance ?? null);
+      setObeUnknown(Boolean(o.imbalanceUnknown));
+    } catch (e) {
+      // A failure of a read a newer one has replaced is not this page's state.
+      if (isLatest()) throw e;
+      return SUPERSEDED;
     }
-    setLoadError(null);
-    setLoaded(true);
-    setAccounts(accountsFrom(a));
-    setPeriods((p.periods ?? []).filter((x: Period) => x.status === "open"));
-    setBatches(o.batches ?? []);
-    setObe(o.imbalance ?? null);
-    setObeUnknown(Boolean(o.imbalanceUnknown));
-  }, [refused]);
+  }, [refused, latest]);
 
   useEffect(() => {
     load().catch(loadFailure);
@@ -156,9 +169,9 @@ export default function OpeningBalancesPage() {
       <FinanceNav />
       <main className="mx-auto max-w-5xl px-4 py-6 space-y-6">
         {loadError && (
-          <div role="alert" className="rounded-lg border border-red-300 bg-red-50 p-4 text-sm text-red-800">
+          <LoadFailedLine onRetry={() => load().catch(loadFailure)} className="rounded-lg border border-red-300 bg-red-50 p-4 text-sm text-red-800">
             Could not load opening balances{loadErrorSuffix(loadError, "opening balances")}.
-          </div>
+          </LoadFailedLine>
         )}
 
         {/* Figures and empty states wait for the first load that succeeds: before it, a $0.00 total or an empty list would

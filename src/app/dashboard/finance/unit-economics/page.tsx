@@ -8,6 +8,9 @@ import { formatMoney } from "@/lib/finance/format";
 import { AlertTriangle, Target } from "lucide-react";
 import { loadErrorSuffix } from "@/lib/finance/loadErrorText";
 import { useLoadFailure, useRefusedLoad } from "@/lib/finance/useLoadFailure";
+import LoadFailedLine from "@/components/ui/LoadFailedLine";
+import { useLatestOnly, SUPERSEDED } from "@/lib/hooks/useLatestOnly";
+import { namingSignedOut } from "@/lib/http/signedOut";
 
 /**
  * Unit economics & break-even.
@@ -61,18 +64,29 @@ export default function UnitEconomicsPage() {
   const loadFailure = useLoadFailure(loaded, setLoadError, setLoadFailed);
   const refused = useRefusedLoad(loaded, setLoadError);
 
+  // Only the newest load counts: the banner's Try again can overlap a refresh after an action, and an older answer must
+  // neither set its data nor clear the banner over data that may be out of date.
+  const newestLoad = useLatestOnly();
   const load = useCallback(async () => {
-    const res = await fetch("/api/finance/unit-economics");
-    const j = await res.json();
-    if (!res.ok || j.error) {
-      refused(j.error ?? "Could not load.");
-      return;
+    const isLatest = newestLoad();
+    try {
+      const res = await fetch("/api/finance/unit-economics");
+      const j = namingSignedOut(res.status, await res.json());
+      if (!isLatest()) return SUPERSEDED;
+      if (!res.ok || j.error) {
+        refused(j.error ?? "Could not load.");
+        return;
+      }
+      setLoadError(null);
+      setMonths(j.months ?? []);
+      setProjects(j.projects ?? []);
+      setLoaded(true);
+    } catch (e) {
+      // A failure of a read a newer one has replaced is not this page's state.
+      if (isLatest()) throw e;
+      return SUPERSEDED;
     }
-    setLoadError(null);
-    setMonths(j.months ?? []);
-    setProjects(j.projects ?? []);
-    setLoaded(true);
-  }, [refused]);
+  }, [refused, newestLoad]);
 
   useEffect(() => {
     load().catch(loadFailure);
@@ -89,9 +103,9 @@ export default function UnitEconomicsPage() {
       <FinanceNav />
       <main className="mx-auto max-w-5xl px-4 py-6 space-y-6">
         {loadError && (
-          <div role="alert" className="rounded-lg border border-red-300 bg-red-50 p-4 text-sm text-red-800">
+          <LoadFailedLine onRetry={() => load().catch(loadFailure)} className="rounded-lg border border-red-300 bg-red-50 p-4 text-sm text-red-800">
             Could not load unit economics{loadErrorSuffix(loadError, "unit economics")}.
-          </div>
+          </LoadFailedLine>
         )}
         {/* Data shows only after a load succeeded: before it, or after a failed one, an empty list would claim there is
             nothing (review 2026-12-17). */}

@@ -13,18 +13,9 @@
  */
 export class ServerSaid extends Error {}
 
-/** What a signed-out read says, whatever sentence the route put on its 401. */
-export const SIGNED_OUT = "Your sign-in has ended. Sign in again.";
-
-/**
- * Whether an answer means the person is signed out: a 401 that is not the MFA step. The routes answer a signed-out read
- * "Not authenticated." and the pages offered Try again beside it, which cannot work (supervisor round 6, 2026-12-24).
- * The middleware's MFA 401 (`mfa: true`) asks for the authenticator code and keeps its own sentence. The one place
- * this is decided: getJson and the Integrity page both branch on it.
- */
-export function isSignedOut(status: number, body: unknown): boolean {
-  return status === 401 && !(body && typeof body === "object" && (body as { mfa?: unknown }).mfa);
-}
+// The signed-out decision lives in lib/http so jsonNamingRefusal and getJson share it; re-exported for the pages.
+import { isSignedOut, SIGNED_OUT } from "@/lib/http/signedOut";
+export { isSignedOut, SIGNED_OUT };
 
 // Untyped by default, exactly as the `r.json()` it replaces was — pages keep their own types downstream.
 // eslint-disable-next-line @typescript-eslint/no-explicit-any

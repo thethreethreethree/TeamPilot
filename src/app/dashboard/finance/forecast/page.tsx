@@ -10,6 +10,7 @@ import { loadErrorSuffix } from "@/lib/finance/loadErrorText";
 import { useLoadFailure, useRefusedLoad } from "@/lib/finance/useLoadFailure";
 import LoadFailedLine from "@/components/ui/LoadFailedLine";
 import { useLatestOnly, SUPERSEDED } from "@/lib/hooks/useLatestOnly";
+import { namingSignedOut } from "@/lib/http/signedOut";
 
 /**
  * Cash forecast.
@@ -65,7 +66,7 @@ export default function ForecastPage() {
     const isLatest = latest();
     try {
       const res = await fetch("/api/finance/forecast?days=90");
-      const j = await res.json();
+      const j = namingSignedOut(res.status, await res.json());
       if (!isLatest()) return SUPERSEDED;
       if (!res.ok || j.error) {
         refused(j.error ?? "Could not build the forecast.");
@@ -104,9 +105,9 @@ export default function ForecastPage() {
       <FinanceNav />
       <main className="mx-auto max-w-5xl px-4 py-6 space-y-6">
         {loadError && (
-          <div role="alert" className="rounded-lg border border-red-300 bg-red-50 p-4 text-sm text-red-800">
+          <LoadFailedLine onRetry={() => load().catch(loadFailure)} className="rounded-lg border border-red-300 bg-red-50 p-4 text-sm text-red-800">
             Could not build the forecast{loadErrorSuffix(loadError, "the forecast")}.
-          </div>
+          </LoadFailedLine>
         )}
 
         {/* Figures and empty states wait for the first load that succeeds: before it, a $0.00 total or an empty list would

@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { describe, it, expect, vi, afterEach } from "vitest";
-import { render, screen, cleanup, fireEvent, waitFor } from "@testing-library/react";
+import { render, screen, cleanup, fireEvent, waitFor, within } from "@testing-library/react";
 
 /** Collections ladder (review 2026-12-17): a double click on Remove sends one delete, not two. */
 vi.mock("@/components/layout/TopBar", () => ({ default: () => null }));
@@ -53,7 +53,10 @@ describe("Collections: a ladder that never loaded stays said when its Try again 
     await waitFor(() => expect(reads).toBe(2));
     await screen.findByText(/may be out of date/);
     expect(screen.getByText(/Couldn.t load your escalation ladder/)).toBeTruthy();
-    expect(screen.getByRole("button", { name: "Try again" })).toBeTruthy();
+    // The ladder line keeps its own Try again, and the page banner now has one too.
+    const ladder = screen.getByText(/Couldn.t load your escalation ladder/).closest('[role="alert"]') as HTMLElement;
+    expect(within(ladder).getByRole("button", { name: "Try again" })).toBeTruthy();
+    expect(screen.getAllByRole("button", { name: "Try again" })).toHaveLength(2);
     expect(screen.queryByText(/Nothing is being chased/)).toBeNull();
   });
 });

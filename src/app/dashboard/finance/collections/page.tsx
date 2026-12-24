@@ -8,6 +8,7 @@ import { formatMoney } from "@/lib/finance/format";
 import { useToast } from "@/components/ui/toast";
 import { PhoneCall, Mail, AlertTriangle } from "lucide-react";
 import { sendJson } from "@/lib/http/fetchJson";
+import { namingSignedOut } from "@/lib/http/signedOut";
 import { useBusyLatch } from "@/lib/hooks/useSubmitLatch";
 import { loadErrorSuffix } from "@/lib/finance/loadErrorText";
 import { useLoadFailure, useRefusedLoad } from "@/lib/finance/useLoadFailure";
@@ -77,7 +78,7 @@ export default function CollectionsPage() {
     const isLatest = latest();
     try {
       const res = await fetch("/api/finance/ar/dunning");
-      const j = await res.json();
+      const j = namingSignedOut(res.status, await res.json());
       if (!isLatest()) return SUPERSEDED;
       // An empty collections list is a CLAIM: "nobody owes us anything late." If the read actually failed,
       // that claim is false and dangerously reassuring — so a failure is never rendered as an empty list.
@@ -136,10 +137,10 @@ export default function CollectionsPage() {
       <FinanceNav />
       <main className="mx-auto max-w-6xl px-4 py-6 space-y-6">
         {loadError && (
-          <div role="alert" className="rounded-lg border border-red-300 bg-red-50 p-4 text-sm text-red-800">
+          <LoadFailedLine onRetry={() => load().catch(loadFailure)} className="rounded-lg border border-red-300 bg-red-50 p-4 text-sm text-red-800">
             Could not load the collections worklist{loadErrorSuffix(loadError, "the collections worklist")}. This is <strong>not</strong> the same as
             nobody owing you anything.
-          </div>
+          </LoadFailedLine>
         )}
 
         {/* Data shows only after a load succeeded: before it, or after a failed one, an empty list or a $0.00 total would

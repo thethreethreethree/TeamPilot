@@ -15,6 +15,8 @@ import { sendJson, jsonNamingRefusal } from "@/lib/http/fetchJson";
 import { useBusyLatch } from "@/lib/hooks/useSubmitLatch";
 import { loadErrorSuffix } from "@/lib/finance/loadErrorText";
 import { useLoadFailure, useRefusedLoad } from "@/lib/finance/useLoadFailure";
+import LoadFailedLine from "@/components/ui/LoadFailedLine";
+import { useLatestOnly, SUPERSEDED } from "@/lib/hooks/useLatestOnly";
 
 /**
  * Payroll (0167) — record what your provider computed, post it to the ledger.
@@ -72,22 +74,33 @@ export default function PayrollPage() {
   const [etax, setEtax] = useState("");
   const [payDate, setPayDate] = useCompanyDayField();
 
+  // Only the newest load counts: the banner's Try again can overlap a refresh after an action, and an older answer must
+  // neither set its data nor clear the banner over data that may be out of date.
+  const latest = useLatestOnly();
   const load = useCallback(async () => {
-    const [r, p] = await Promise.all([
-      fetch("/api/finance/payroll").then(jsonNamingRefusal),
-      fetch("/api/finance/periods").then(jsonNamingRefusal),
-    ]);
-    // A failed periods read would leave no open period, and the post button would say "No open period for this
-    // pay date" — a false instruction to go open one. It is a load failure (review 2026-12-14).
-    if (r.error || p.error || !Array.isArray(p.periods)) {
-      refused(r.error || p.error || "Couldn't load the accounting periods.");
-      return;
+    const isLatest = latest();
+    try {
+      const [r, p] = await Promise.all([
+        fetch("/api/finance/payroll").then(jsonNamingRefusal),
+        fetch("/api/finance/periods").then(jsonNamingRefusal),
+      ]);
+      if (!isLatest()) return SUPERSEDED;
+      // A failed periods read would leave no open period, and the post button would say "No open period for this
+      // pay date" — a false instruction to go open one. It is a load failure (review 2026-12-14).
+      if (r.error || p.error || !Array.isArray(p.periods)) {
+        refused(r.error || p.error || "Couldn't load the accounting periods.");
+        return;
+      }
+      setLoadError(null);
+      setLoaded(true);
+      setRuns(r.runs ?? []);
+      setPeriods(p.periods.filter((x: Period) => x.status === "open"));
+    } catch (e) {
+      // A failure of a read a newer one has replaced is not this page's state.
+      if (isLatest()) throw e;
+      return SUPERSEDED;
     }
-    setLoadError(null);
-    setLoaded(true);
-    setRuns(r.runs ?? []);
-    setPeriods(p.periods.filter((x: Period) => x.status === "open"));
-  }, [refused]);
+  }, [refused, latest]);
 
   useEffect(() => {
     load().catch(loadFailure);
@@ -174,9 +187,9 @@ export default function PayrollPage() {
       <FinanceNav />
       <main className="mx-auto max-w-6xl px-4 py-6 space-y-6">
         {loadError && (
-          <div role="alert" className="rounded-lg border border-red-300 bg-red-50 p-4 text-sm text-red-800">
+          <LoadFailedLine onRetry={() => load().catch(loadFailure)} className="rounded-lg border border-red-300 bg-red-50 p-4 text-sm text-red-800">
             Could not load payroll{loadErrorSuffix(loadError, "payroll")}.
-          </div>
+          </LoadFailedLine>
         )}
 
         {/* Figures and empty states wait for the first load that succeeds: before it, a $0.00 total or an empty list would

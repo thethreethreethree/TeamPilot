@@ -8,8 +8,11 @@ import { formatMoney } from "@/lib/finance/format";
 import { useToast } from "@/components/ui/toast";
 import { CalendarClock, AlertTriangle, X } from "lucide-react";
 import { sendJson } from "@/lib/http/fetchJson";
+import { namingSignedOut } from "@/lib/http/signedOut";
 import { loadErrorSuffix } from "@/lib/finance/loadErrorText";
 import { useLoadFailure, useRefusedLoad } from "@/lib/finance/useLoadFailure";
+import LoadFailedLine from "@/components/ui/LoadFailedLine";
+import { useLatestOnly, SUPERSEDED } from "@/lib/hooks/useLatestOnly";
 
 /**
  * Scheduled payments — what we have committed to pay, and when.
@@ -55,21 +58,32 @@ export default function SchedulesPage() {
   const refused = useRefusedLoad(loaded, setLoadError);
   const [busy, setBusy] = useState<string | null>(null);
 
+  // Only the newest load counts: the banner's Try again can overlap a refresh after an action, and an older answer must
+  // neither set its data nor clear the banner over data that may be out of date.
+  const latest = useLatestOnly();
   const load = useCallback(async () => {
-    const res = await fetch("/api/finance/ap/schedules");
-    const j = await res.json();
-    // "Nothing scheduled" and "we could not read the schedule" are different facts, and an AP clerk can
-    // only safely act on one of them.
-    if (j.error) {
-      refused(j.error);
-      return;
+    const isLatest = latest();
+    try {
+      const res = await fetch("/api/finance/ap/schedules");
+      const j = namingSignedOut(res.status, await res.json());
+      if (!isLatest()) return SUPERSEDED;
+      // "Nothing scheduled" and "we could not read the schedule" are different facts, and an AP clerk can
+      // only safely act on one of them.
+      if (j.error) {
+        refused(j.error);
+        return;
+      }
+      // A refused answer that names no error (a gateway's {"message": …}) is a failed load, not an empty list.
+      if (!res.ok) throw new Error(`load ${res.status}`);
+      setLoadError(null);
+      setLoaded(true);
+      setRows(j.schedules ?? []);
+    } catch (e) {
+      // A failure of a read a newer one has replaced is not this page's state.
+      if (isLatest()) throw e;
+      return SUPERSEDED;
     }
-    // A refused answer that names no error (a gateway's {"message": …}) is a failed load, not an empty list.
-    if (!res.ok) throw new Error(`load ${res.status}`);
-    setLoadError(null);
-    setLoaded(true);
-    setRows(j.schedules ?? []);
-  }, [refused]);
+  }, [refused, latest]);
 
   useEffect(() => {
     load().catch(loadFailure);
@@ -114,10 +128,10 @@ export default function SchedulesPage() {
       <FinanceNav />
       <main className="mx-auto max-w-6xl px-4 py-6 space-y-6">
         {loadError && (
-          <div role="alert" className="rounded-lg border border-red-300 bg-red-50 p-4 text-sm text-red-800">
+          <LoadFailedLine onRetry={() => load().catch(loadFailure)} className="rounded-lg border border-red-300 bg-red-50 p-4 text-sm text-red-800">
             Could not load scheduled payments{loadErrorSuffix(loadError, "scheduled payments")}. This is <strong>not</strong> the same as having
             none scheduled.
-          </div>
+          </LoadFailedLine>
         )}
 
         {/* Figures and empty states wait for the first load that succeeds: before it, a $0.00 total or an empty list would

@@ -167,9 +167,9 @@ describe("the hook reports into something a person sees", () => {
   it("the banner pages whose failure lines have Try again keep only the newest load (supervisor 2026-12-24)", async () => {
     const { readFileSync } = await import("node:fs");
     const missing: string[] = [];
-    for (const d of ["collections", "controls", "forecast"]) {
+    for (const d of ["collections", "controls", "forecast", "anomalies", "assets", "cards", "cost-per-outcome", "inventory", "opening-balances", "payroll", "reports", "schedules", "segments", "unit-economics"]) {
       const body = loadBody(readFileSync(`src/app/dashboard/finance/${d}/page.tsx`, "utf8"));
-      if (!/^const load = useCallback\(async \(\) => \{\s*const isLatest = latest\(\);\s*try \{/.test(body)) missing.push(`${d}: not all of the load is guarded`);
+      if (!/^const load = useCallback\(async \(\) => \{\s*const isLatest = (?:latest|newestLoad)\(\);\s*try \{/.test(body)) missing.push(`${d}: not all of the load is guarded`);
       if (!answerChecked(body)) missing.push(`${d}: an older answer can land last`);
       if (!/catch \(e\) \{[^}]*if \(isLatest\(\)\) throw e;\s*return SUPERSEDED;\s*\}\s*$/.test(body)) missing.push(`${d}: an older failure can set the banner`);
     }
@@ -196,5 +196,24 @@ describe("every finance page goes through useLoadFailure", () => {
     }
     expect(offenders).toEqual([]);
     expect(users).toBeGreaterThanOrEqual(26);
+  });
+
+  it("every page banner that says the page could not load offers Try again, which runs the page load (2026-12-24)", async () => {
+    const { readFileSync, readdirSync, existsSync } = await import("node:fs");
+    const root = "src/app/dashboard/finance";
+    const missing: string[] = [];
+    let pages = 0;
+    for (const d of readdirSync(root)) {
+      const p = `${root}/${d}/page.tsx`;
+      if (!existsSync(p)) continue;
+      const src = readFileSync(p, "utf8");
+      if (!/useLoadFailure\(loaded, setLoadError,/.test(src)) continue;
+      pages += 1;
+      const banner = /\{loadError && \(\s*<(\w+)([^\n]*)/.exec(src);
+      if (!banner) missing.push(`${d}: no banner`);
+      else if (banner[1] !== "LoadFailedLine" || !/onRetry=\{\(\) => load\([^)]*\)\.catch\(loadFailure\)\}/.test(banner[2]!)) missing.push(`${d}: banner without Try again`);
+    }
+    expect(missing).toEqual([]);
+    expect(pages).toBe(15);
   });
 });

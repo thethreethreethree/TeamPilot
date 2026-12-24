@@ -13,6 +13,8 @@ import { sendJson, jsonNamingRefusal } from "@/lib/http/fetchJson";
 import { useBusyLatch } from "@/lib/hooks/useSubmitLatch";
 import { loadErrorSuffix } from "@/lib/finance/loadErrorText";
 import { useLoadFailure, useRefusedLoad } from "@/lib/finance/useLoadFailure";
+import LoadFailedLine from "@/components/ui/LoadFailedLine";
+import { useLatestOnly, SUPERSEDED } from "@/lib/hooks/useLatestOnly";
 
 /**
  * Fixed asset register (0166).
@@ -68,26 +70,37 @@ export default function AssetsPage() {
   const [salvage, setSalvage] = useState("");
   const [life, setLife] = useState("");
 
+  // Only the newest load counts: the banner's Try again can overlap a refresh after an action, and an older answer must
+  // neither set its data nor clear the banner over data that may be out of date.
+  const latest = useLatestOnly();
   const load = useCallback(async () => {
-    const [a, ac, pe] = await Promise.all([
-      fetch("/api/finance/assets").then(jsonNamingRefusal),
-      fetch("/api/finance/accounts").then(jsonNamingRefusal),
-      fetch("/api/finance/periods").then(jsonNamingRefusal),
-    ]);
-    // "No assets" and "we could not read your assets" are different claims — only one means the company
-    // owns nothing.
-    // A failed periods read would show the "No open period" banner — a false instruction to go open one
-    // (review 2026-12-14). It is a load failure.
-    if (a.error || pe.error || !Array.isArray(pe.periods)) {
-      refused(a.error || pe.error || "Couldn't load the accounting periods.");
-      return;
+    const isLatest = latest();
+    try {
+      const [a, ac, pe] = await Promise.all([
+        fetch("/api/finance/assets").then(jsonNamingRefusal),
+        fetch("/api/finance/accounts").then(jsonNamingRefusal),
+        fetch("/api/finance/periods").then(jsonNamingRefusal),
+      ]);
+      if (!isLatest()) return SUPERSEDED;
+      // "No assets" and "we could not read your assets" are different claims — only one means the company
+      // owns nothing.
+      // A failed periods read would show the "No open period" banner — a false instruction to go open one
+      // (review 2026-12-14). It is a load failure.
+      if (a.error || pe.error || !Array.isArray(pe.periods)) {
+        refused(a.error || pe.error || "Couldn't load the accounting periods.");
+        return;
+      }
+      setLoadError(null);
+      setAssets(a.assets ?? []);
+      setAccounts(accountsFrom(ac));
+      setPeriods(pe.periods.filter((p: Period) => p.status === "open"));
+      setLoaded(true);
+    } catch (e) {
+      // A failure of a read a newer one has replaced is not this page's state.
+      if (isLatest()) throw e;
+      return SUPERSEDED;
     }
-    setLoadError(null);
-    setAssets(a.assets ?? []);
-    setAccounts(accountsFrom(ac));
-    setPeriods(pe.periods.filter((p: Period) => p.status === "open"));
-    setLoaded(true);
-  }, [refused]);
+  }, [refused, latest]);
 
   useEffect(() => {
     load().catch(loadFailure);
@@ -173,10 +186,10 @@ export default function AssetsPage() {
       <FinanceNav />
       <main className="mx-auto max-w-6xl px-4 py-6 space-y-6">
         {loadError && (
-          <div role="alert" className="rounded-lg border border-red-300 bg-red-50 p-4 text-sm text-red-800">
+          <LoadFailedLine onRetry={() => load().catch(loadFailure)} className="rounded-lg border border-red-300 bg-red-50 p-4 text-sm text-red-800">
             Could not load the asset register{loadErrorSuffix(loadError, "the asset register")}. This is <strong>not</strong> the same as owning
             nothing.
-          </div>
+          </LoadFailedLine>
         )}
 
         {!openPeriod && assets.length > 0 && (

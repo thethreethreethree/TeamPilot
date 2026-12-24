@@ -8,6 +8,9 @@ import { formatMoney } from "@/lib/finance/format";
 import { ShieldAlert, CheckCircle2 } from "lucide-react";
 import { loadErrorSuffix } from "@/lib/finance/loadErrorText";
 import { useLoadFailure, useRefusedLoad } from "@/lib/finance/useLoadFailure";
+import LoadFailedLine from "@/components/ui/LoadFailedLine";
+import { useLatestOnly, SUPERSEDED } from "@/lib/hooks/useLatestOnly";
+import { namingSignedOut } from "@/lib/http/signedOut";
 
 /**
  * Spend anomalies.
@@ -52,17 +55,28 @@ export default function AnomaliesPage() {
   const loadFailure = useLoadFailure(loaded, setLoadError, setLoadFailed);
   const refused = useRefusedLoad(loaded, setLoadError);
 
+  // Only the newest load counts: the banner's Try again can overlap a refresh after an action, and an older answer must
+  // neither set its data nor clear the banner over data that may be out of date.
+  const latest = useLatestOnly();
   const load = useCallback(async () => {
-    const res = await fetch("/api/finance/anomalies");
-    const j = await res.json();
-    if (!res.ok || j.error) {
-      refused(j.error ?? "Could not check for anomalies.");
-      return;
+    const isLatest = latest();
+    try {
+      const res = await fetch("/api/finance/anomalies");
+      const j = namingSignedOut(res.status, await res.json());
+      if (!isLatest()) return SUPERSEDED;
+      if (!res.ok || j.error) {
+        refused(j.error ?? "Could not check for anomalies.");
+        return;
+      }
+      setLoadError(null);
+      setRows(j.anomalies ?? []);
+      setLoaded(true);
+    } catch (e) {
+      // A failure of a read a newer one has replaced is not this page's state.
+      if (isLatest()) throw e;
+      return SUPERSEDED;
     }
-    setLoadError(null);
-    setRows(j.anomalies ?? []);
-    setLoaded(true);
-  }, [refused]);
+  }, [refused, latest]);
 
   useEffect(() => {
     load().catch(loadFailure);
@@ -79,10 +93,10 @@ export default function AnomaliesPage() {
             screen is read as "we looked and everything is fine" — which is the exact opposite of the truth
             when the query failed. */}
         {loadError && (
-          <div role="alert" className="rounded-lg border border-red-300 bg-red-50 p-4 text-sm text-red-800">
+          <LoadFailedLine onRetry={() => load().catch(loadFailure)} className="rounded-lg border border-red-300 bg-red-50 p-4 text-sm text-red-800">
             <strong>We could not check for anomalies{loadErrorSuffix(loadError, "anomalies")}.</strong> This is <em>not</em> the same as
             finding none — do not read this page as an all-clear.
-          </div>
+          </LoadFailedLine>
         )}
 
         <div>

@@ -23,6 +23,8 @@
  * (founder-scoped) decision; this file deliberately does not assume them.
  */
 
+import { isSignedOut, namingSignedOut, SIGNED_OUT } from "./signedOut";
+
 export class FetchJsonError extends Error {
   /** HTTP status of the failed response. 0 = network/transport error (no HTTP response). */
   readonly status: number;
@@ -100,7 +102,7 @@ export async function fetchJson<T = unknown>(
   if (!res.ok) {
     throw new FetchJsonError(
       res.status,
-      extractErrorMessage(body) ?? refusedSentence(res.status),
+      isSignedOut(res.status, body) ? SIGNED_OUT : extractErrorMessage(body) ?? refusedSentence(res.status),
       body
     );
   }
@@ -119,7 +121,7 @@ export async function fetchJson<T = unknown>(
  * Each sentence says what happened and whether trying again can help.
  */
 function refusedSentence(status: number): string {
-  if (status === 401) return "You are signed out. Sign in again, then retry.";
+  if (status === 401) return SIGNED_OUT;
   if (status === 403) return "You do not have access to this.";
   if (status === 404) return "This could not be found.";
   if (status === 408 || status === 504) return "The server took too long to answer. Try again in a moment.";
@@ -139,6 +141,8 @@ const UNREADABLE = "The server sent an answer that could not be read. Try again 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- a drop-in for res.json(), whose callers read their own shape
 export async function jsonNamingRefusal(res: Response): Promise<any> {
   const body: unknown = await res.json();
+  // A signed-out read says so in one sentence, whatever the route wrote ("Not authenticated."); the MFA 401 keeps its own.
+  if (isSignedOut(res.status, body)) return namingSignedOut(res.status, body);
   if (res.ok || extractErrorMessage(body)) return body;
   return { ...(body && typeof body === "object" && !Array.isArray(body) ? body : {}), error: refusedSentence(res.status) };
 }
@@ -180,5 +184,6 @@ export async function sendJson(input: RequestInfo | URL, init?: RequestInit): Pr
     j = {};
   }
   if (!j || typeof j !== "object") j = {};
-  return { ok: res.ok, status: res.status, j };
+  // A signed-out answer says so in the one sentence every finance read uses; the MFA 401 keeps its own words.
+  return { ok: res.ok, status: res.status, j: namingSignedOut(res.status, j) };
 }

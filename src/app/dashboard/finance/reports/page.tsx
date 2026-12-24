@@ -9,10 +9,13 @@ import { useToast } from "@/components/ui/toast";
 import { BarChart3, Play, Trash2, Download } from "lucide-react";
 import { toCsv } from "@/lib/export/toCsv";
 import { sendJson } from "@/lib/http/fetchJson";
+import { namingSignedOut } from "@/lib/http/signedOut";
 import { useBusyLatch } from "@/lib/hooks/useSubmitLatch";
 import ReportSchedules from "@/components/finance/ReportSchedules";
 import { loadErrorSuffix } from "@/lib/finance/loadErrorText";
 import { useLoadFailure, useRefusedLoad } from "@/lib/finance/useLoadFailure";
+import LoadFailedLine from "@/components/ui/LoadFailedLine";
+import { useLatestOnly, SUPERSEDED } from "@/lib/hooks/useLatestOnly";
 
 /**
  * Custom reports.
@@ -88,17 +91,28 @@ export default function ReportsPage() {
   const [period, setPeriod] = useState("this_month");
   const [accountType, setAccountType] = useState("");
 
+  // Only the newest load counts: the banner's Try again can overlap a refresh after an action, and an older answer must
+  // neither set its data nor clear the banner over data that may be out of date.
+  const latest = useLatestOnly();
   const load = useCallback(async () => {
-    const res = await fetch("/api/finance/reports");
-    const j = await res.json();
-    if (!res.ok || j.error) {
-      refused(j.error ?? "Could not load reports.");
-      return;
+    const isLatest = latest();
+    try {
+      const res = await fetch("/api/finance/reports");
+      const j = namingSignedOut(res.status, await res.json());
+      if (!isLatest()) return SUPERSEDED;
+      if (!res.ok || j.error) {
+        refused(j.error ?? "Could not load reports.");
+        return;
+      }
+      setLoadError(null);
+      setLoaded(true);
+      setReports(j.reports ?? []);
+    } catch (e) {
+      // A failure of a read a newer one has replaced is not this page's state.
+      if (isLatest()) throw e;
+      return SUPERSEDED;
     }
-    setLoadError(null);
-    setLoaded(true);
-    setReports(j.reports ?? []);
-  }, [refused]);
+  }, [refused, latest]);
 
   useEffect(() => {
     load().catch(loadFailure);
@@ -178,9 +192,9 @@ export default function ReportsPage() {
       <FinanceNav />
       <main className="mx-auto max-w-5xl px-4 py-6 space-y-6">
         {loadError && (
-          <div role="alert" className="rounded-lg border border-red-300 bg-red-50 p-4 text-sm text-red-800">
+          <LoadFailedLine onRetry={() => load().catch(loadFailure)} className="rounded-lg border border-red-300 bg-red-50 p-4 text-sm text-red-800">
             Could not load reports{loadErrorSuffix(loadError, "reports")}.
-          </div>
+          </LoadFailedLine>
         )}
 
         {/* The builder reads as a sentence. It is not a query form, because there is no query. */}

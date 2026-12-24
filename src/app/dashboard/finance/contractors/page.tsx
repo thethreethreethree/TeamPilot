@@ -9,9 +9,11 @@ import { useToast } from "@/components/ui/toast";
 import { HardHat, AlertTriangle, Download } from "lucide-react";
 import { toCsv } from "@/lib/export/toCsv";
 import { sendJson } from "@/lib/http/fetchJson";
-import { useLatestOnly } from "@/lib/hooks/useLatestOnly";
+import { namingSignedOut } from "@/lib/http/signedOut";
+import { useLatestOnly, SUPERSEDED } from "@/lib/hooks/useLatestOnly";
 import { loadErrorSuffix } from "@/lib/finance/loadErrorText";
 import { useLoadFailure, useRefusedLoad } from "@/lib/finance/useLoadFailure";
+import LoadFailedLine from "@/components/ui/LoadFailedLine";
 
 /**
  * Contractors / 1099.
@@ -79,13 +81,13 @@ export default function ContractorsPage() {
     let j: Awaited<ReturnType<Response["json"]>>;
     try {
       res = await fetch(`/api/finance/contractors${y ? `?year=${y}` : ""}`);
-      j = await res.json();
+      j = namingSignedOut(res.status, await res.json());
     } catch (e) {
       // A read the clerk has already moved past says nothing about the year now on screen (supervisor review 2026-12-24).
-      if (!isLatest()) return;
+      if (!isLatest()) return SUPERSEDED;
       throw e;
     }
-    if (!isLatest()) return;
+    if (!isLatest()) return SUPERSEDED;
     if (!res.ok || j.error) {
       if (y !== undefined) backToShownYear();
       refused(j.error ?? "Could not load.");
@@ -164,10 +166,10 @@ export default function ContractorsPage() {
       <FinanceNav />
       <main className="mx-auto max-w-5xl px-4 py-6 space-y-6">
         {loadError && (
-          <div role="alert" className="rounded-lg border border-red-300 bg-red-50 p-4 text-sm text-red-800">
+          <LoadFailedLine onRetry={() => load(shownYear.current ?? undefined).catch(loadFailure)} className="rounded-lg border border-red-300 bg-red-50 p-4 text-sm text-red-800">
             {/* The route's own sentence is often this one, so it is said once (supervisor 2026-12-24). */}
             Could not load the 1099 worksheet{loadErrorSuffix(loadError, "the 1099 worksheet")}.
-          </div>
+          </LoadFailedLine>
         )}
 
         {/* Figures and empty states wait for the first load that succeeds: before it, a $0.00 total or an empty list would
