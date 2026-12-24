@@ -14,7 +14,7 @@ import {
 } from "@/lib/finance/statements";
 import { formatMoney } from "@/lib/finance/format";
 import { priorRange } from "@/lib/finance/dateRange";
-import { useCompanyToday } from "@/lib/finance/useCompanyDay";
+import { useCompanyTodayAnswer } from "@/lib/finance/useCompanyDay";
 
 type GlLine = { entry_no: number; entry_date: string; description: string; debit: number; credit: number };
 
@@ -66,8 +66,21 @@ export default function StatementsPage() {
   // The cash-flow statement failed to load (2026-11-23): said, rather than the page quietly showing one statement fewer.
   const [cfFailed, setCfFailed] = useState(false);
   const [cTo, setCTo] = useState("");
-  const companyToday = useCompanyToday();
-  const { from, to } = rangeFor(period, cFrom, cTo, companyToday);
+  const { day: companyToday, answered: dayAnswered } = useCompanyTodayAnswer();
+  // The day a period button was pressed on. The range stays on it until another button is pressed (supervisor
+  // 2026-12-24): a report open on "This month" used to swap to a mostly empty new month at the company's midnight,
+  // under someone reading, printing or exporting it.
+  // A press before the company day has answered fixes nothing yet: the range follows the day until the answer
+  // comes, then stays on it (cross-examination 2026-12-24).
+  const [pressedOn, setPressedOn] = useState<string | null>(null);
+  const [pinOnAnswer, setPinOnAnswer] = useState(false);
+  useEffect(() => {
+    if (pinOnAnswer && dayAnswered) {
+      setPressedOn(companyToday);
+      setPinOnAnswer(false);
+    }
+  }, [pinOnAnswer, dayAnswered, companyToday]);
+  const { from, to } = rangeFor(period, cFrom, cTo, pressedOn ?? companyToday);
   const prior = priorRange(from, to);
   // A custom range that ends before it starts holds no day: say so instead of reading it (which would show an empty
   // Income Statement for a period that cannot exist, or "No data — initialize finance").
@@ -151,7 +164,11 @@ export default function StatementsPage() {
           ] as { k: Period; label: string }[]).map((opt) => (
             <button
               key={opt.k}
-              onClick={() => setPeriod(opt.k)}
+              onClick={() => {
+                setPeriod(opt.k);
+                setPressedOn(dayAnswered ? companyToday : null);
+                setPinOnAnswer(!dayAnswered);
+              }}
               className={`text-xs px-3 py-1.5 rounded-lg border transition-colors ${
                 period === opt.k ? "border-brand text-primary bg-brand/10" : "border-default text-muted hover:text-secondary"
               }`}

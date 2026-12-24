@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { describe, it, expect, vi, afterEach, beforeEach } from "vitest";
-import { render, screen, waitFor, cleanup, fireEvent } from "@testing-library/react";
+import { render, screen, waitFor, cleanup, fireEvent, act } from "@testing-library/react";
 import { resetCompanyDayCache } from "@/lib/finance/useCompanyDay";
 
 /**
@@ -68,6 +68,47 @@ describe("Statements — the period buttons use the company day", () => {
     await waitFor(() => expect(urls).toContain("/api/finance/today"));
     fireEvent.click(await screen.findByText("This year"));
     await waitFor(() => expect(read("2031-01-01", "2031-12-31")).toBe(true));
+  });
+
+  it("an open report stays on the month it was asked for past the company midnight, until the button is pressed again", async () => {
+    Object.defineProperty(document, "visibilityState", { configurable: true, get: () => "visible" });
+    let day = "2031-03-31";
+    stub(null);
+    const base = (globalThis.fetch as ReturnType<typeof vi.fn>).getMockImplementation() as (url: string, init?: RequestInit) => Promise<unknown>;
+    (globalThis.fetch as ReturnType<typeof vi.fn>).mockImplementation(async (url: string, init?: RequestInit) =>
+      url === "/api/finance/today" ? (urls.push(url), { ok: true, status: 200, json: async () => ({ today: day }) }) : base(url, init),
+    );
+    render(<StatementsPage />);
+    await waitFor(() => expect(urls).toContain("/api/finance/today"));
+    fireEvent.click(await screen.findByText("This month"));
+    await waitFor(() => expect(read("2031-03-01", "2031-03-31")).toBe(true));
+    day = "2031-04-01";
+    resetCompanyDayCache();
+    const asked = urls.filter((u) => u === "/api/finance/today").length;
+    document.dispatchEvent(new Event("visibilitychange"));
+    await waitFor(() => expect(urls.filter((u) => u === "/api/finance/today").length).toBe(asked + 1));
+    await new Promise((r) => setTimeout(r, 50));
+    expect(read("2031-04-01", "2031-04-30")).toBe(false);
+    fireEvent.click(screen.getByText("This month"));
+    await waitFor(() => expect(read("2031-04-01", "2031-04-30")).toBe(true));
+  });
+
+  it("a press before the company day answers waits for it, then keeps that month", async () => {
+    let release: (v: unknown) => void = () => {};
+    urls = [];
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url: string) => {
+        urls.push(url);
+        if (url === "/api/finance/today") return new Promise((r) => (release = r));
+        if (url.includes("cash-flow")) return { ok: false, status: 500, json: async () => ({ error: "Couldn't load." }) };
+        return { ok: true, status: 200, json: async () => (url.includes("/api/finance/statements") ? { statements: empty } : {}) };
+      }),
+    );
+    render(<StatementsPage />);
+    fireEvent.click(await screen.findByText("This month"));
+    await act(async () => release({ ok: true, status: 200, json: async () => ({ today: "2031-03-15" }) }));
+    await waitFor(() => expect(read("2031-03-01", "2031-03-31")).toBe(true));
   });
 
   it("a failed company day read keeps the browser month", async () => {

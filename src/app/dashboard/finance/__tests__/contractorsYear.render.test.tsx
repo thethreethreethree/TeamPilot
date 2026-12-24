@@ -45,4 +45,17 @@ describe("Contractors tax year box", () => {
     expect(screen.queryByText(/Invalid year/)).toBeNull();
     expect(box.value).toBe("2025");
   });
+
+  it("starts with no year until the server answers, so the first draw matches the server render", async () => {
+    let answer: (v: unknown) => void = () => {};
+    vi.stubGlobal("fetch", vi.fn(() => new Promise((r) => (answer = r))));
+    render(<ContractorsPage />);
+    const box = (await screen.findByLabelText("Tax year")) as HTMLInputElement;
+    expect(box.value).toBe("");
+    expect(screen.queryByText(new RegExp(String(new Date().getFullYear())))).toBeNull();
+    expect(screen.getByText(/Reportable contractor payments · the tax year/)).toBeTruthy();
+    answer({ ok: true, status: 200, json: async () => ({ year: 2019, rows: [], blockers: [], vendors: [] }) });
+    await waitFor(() => expect(box.value).toBe("2019"));
+    expect(screen.getByText(/Reportable contractor payments · 2019/)).toBeTruthy();
+  });
 });

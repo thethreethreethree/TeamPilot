@@ -36,7 +36,12 @@ export async function GET() {
   // "Today" is the company's day, asked of the database (2026-12-24): since 0583 the posting functions date the entry
   // fin_company_today, not the UTC current_date this used to mirror, so a company ahead of UTC was offered last
   // month's period for the first hours of the 1st, and 0530's containment check then refused the posting.
-  const companyId = await getCurrentCompanyId();
+  // A failed profile read only costs the day the open period is chosen for (the UTC day, as before); the reads below
+  // say for themselves whether they worked (supervisor 2026-12-24, as in the contractors route).
+  const companyId = await getCurrentCompanyId().catch((e: unknown) => {
+    console.error("[finance/inventory] company read for the period day failed:", e instanceof Error ? e.message : e);
+    return null;
+  });
   const today = companyId ? await companyFinanceToday(sb, companyId, "finance/inventory") : new Date().toISOString().slice(0, 10);
   const [items, check, shrink, missingCogs, periods] = await Promise.all([
     sb.from("fin_inventory_items").select("id, sku, name, qty_on_hand, avg_cost, is_active").order("sku"),
@@ -66,6 +71,9 @@ export async function GET() {
     // Invoices that sold stock without posting its cost. Empty is the healthy state; any row is a margin lie.
     missingCogs: missingCogs.data ?? [],
     openPeriodId: periods.data?.[0]?.id ?? null,
+    // The day the open period was chosen for, so the page can name it when there is none: for a user away from the
+    // company zone "today" is not the day they see on their own clock.
+    today,
   });
 }
 

@@ -52,6 +52,8 @@ export default function InventoryPage() {
   const [shrinkage, setShrinkage] = useState<Shrink[]>([]);
   const [missingCogs, setMissingCogs] = useState<MissingCogs[]>([]);
   const [periodId, setPeriodId] = useState<string | null>(null);
+  // The company's day the open period was chosen for (the ledger dates inventory entries on it).
+  const [ledgerDay, setLedgerDay] = useState<string | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
@@ -73,6 +75,7 @@ export default function InventoryPage() {
     setShrinkage(j.shrinkage ?? []);
     setMissingCogs(j.missingCogs ?? []);
     setPeriodId(j.openPeriodId ?? null);
+    setLedgerDay(typeof j.today === "string" ? j.today : null);
   }, []);
 
   useEffect(() => {
@@ -100,7 +103,10 @@ export default function InventoryPage() {
   async function post(action: InventoryAction, ok: string): Promise<boolean> {
     const req = inventoryRequestBody(action, periodId);
     if ("needsPeriod" in req) {
-      toast.error("No open period for today", "Inventory posts to the ledger dated today, so today's date must fall in an open period. Open or create the current period in Finance → Periods, then try again.");
+      toast.error(
+        ledgerDay ? `No open period holds ${ledgerDay}` : "No open period for today",
+        `Inventory posts to the ledger dated on the company's day${ledgerDay ? `, which is ${ledgerDay}` : ""}, so that date must fall in an open period. Open or create the matching period in Finance → Periods, then try again.`,
+      );
       return false;
     }
     setBusy(true);

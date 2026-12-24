@@ -246,7 +246,10 @@ export default function OnboardingPage() {
           email: r.email.trim().toLowerCase(),
           role: r.role,
         }))
-        .filter((r) => r.email.length > 0 && r.email.includes("@"));
+        .filter((r) => r.email.length > 0 && r.email.includes("@"))
+        // The same email entered twice is one invite, with the first role (cross-examination 2026-12-24): the second
+        // used to come back 409 and read as failed, and now a 409 is not listed, so it would vanish without a word.
+        .filter((r, i, all) => all.findIndex((o) => o.email === r.email) === i);
       const failedEmails: string[] = [];
       if (validInvites.length > 0) {
         // Sequential, not parallel: the POST /api/team handler has
@@ -268,7 +271,10 @@ export default function OnboardingPage() {
             // Per the existing A14 comment we DO NOT claim
             // success we didn't deliver — now we track failures
             // and surface them.
-            if (!inviteRes.ok) {
+            // A 409 says the person already has a pending invitation or is already a member: what the invite was for.
+            // A wizard tab finished after setup gets the existing company back and sends its invites again, and those
+            // used to be listed as invites that "didn't land" (2026-12-24).
+            if (!inviteRes.ok && inviteRes.status !== 409) {
               failedEmails.push(invite.email);
             }
           } catch {

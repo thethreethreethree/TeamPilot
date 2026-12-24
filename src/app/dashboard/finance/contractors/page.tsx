@@ -45,7 +45,9 @@ export default function ContractorsPage() {
   const toast = useToast();
   // A failed load is "couldn't load", not "not set up" (2026-11-23; see FinanceLoadFailed).
   const [loadFailed, setLoadFailed] = useState(false);
-  const [year, setYear] = useState<number>(new Date().getFullYear());
+  // The year is the server's answer (the company's filing year, 2026-12-24). It starts empty rather than on the browser
+  // clock: the page is first drawn on the server, and the two years differ on the morning of January 1 in some zones.
+  const [year, setYear] = useState<number | null>(null);
   const [rows, setRows] = useState<Row[]>([]);
   const [blockers, setBlockers] = useState<Blocker[] | null>([]);
   const [blockersUnknown, setBlockersUnknown] = useState(false);
@@ -55,7 +57,8 @@ export default function ContractorsPage() {
   // the server answered, so each keystroke asked for a partial year ("2", "20"), got "Invalid year." and the box
   // snapped back. Typing a year was impossible. Now a read starts only for a whole year the API accepts
   // (2000 to 2100, as in the route), and only the newest answer is shown.
-  const [yearText, setYearText] = useState<string>(String(new Date().getFullYear()));
+  const [yearText, setYearText] = useState<string>("");
+  const yearLabel = year ?? "the tax year";
   const begin = useLatestOnly();
 
   const load = useCallback(async (y?: number) => {
@@ -96,7 +99,7 @@ export default function ContractorsPage() {
     const j = res.j;
     if (!res.ok) return toast.error(j.error ?? "Could not update the vendor.");
     toast.success(is1099 ? "Marked as a 1099 contractor" : "No longer 1099-reportable");
-    load(year).catch(() => setLoadError("Check your connection and try again"));
+    load(year ?? undefined).catch(() => setLoadError("Check your connection and try again"));
   }
 
   function exportCsv() {
@@ -117,7 +120,7 @@ export default function ContractorsPage() {
     const url = URL.createObjectURL(blob);
     const a = document.createElement("a");
     a.href = url;
-    a.download = `1099-worksheet-${year}.csv`;
+    a.download = `1099-worksheet-${year ?? "current"}.csv`;
     a.click();
     URL.revokeObjectURL(url); // release the blob URL — click() has already fired the download
   }
@@ -173,13 +176,13 @@ export default function ContractorsPage() {
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div>
               <div className="text-xs uppercase tracking-wide text-neutral-500">
-                Reportable contractor payments · {year}
+                Reportable contractor payments · {yearLabel}
               </div>
               <div className="mt-1 text-3xl font-bold tabular-nums">{formatMoney(total)}</div>
               <p className="mt-1 text-sm text-neutral-600">
                 Across {reportable.length} {reportable.length === 1 ? "contractor" : "contractors"} at or
                 above the reporting threshold. This is <strong>cash actually paid</strong> during{" "}
-                {year} — not what was billed. A bill dated December and paid in January belongs on next
+                {yearLabel} — not what was billed. A bill dated December and paid in January belongs on next
                 year&apos;s form.
               </p>
             </div>
@@ -214,7 +217,7 @@ export default function ContractorsPage() {
                 <th className="px-3 py-2">Contractor</th>
                 <th className="px-3 py-2">Taxpayer ID</th>
                 <th className="px-3 py-2 text-right">Payments</th>
-                <th className="px-3 py-2 text-right">Paid in {year}</th>
+                <th className="px-3 py-2 text-right">Paid in {yearLabel}</th>
                 <th className="px-3 py-2">Reportable</th>
               </tr>
             </thead>
@@ -223,7 +226,7 @@ export default function ContractorsPage() {
                 <tr>
                   <td colSpan={5} className="px-3 py-10 text-center text-sm text-neutral-500">
                     <HardHat className="mx-auto mb-2 text-neutral-400" size={20} />
-                    No contractor payments in {year}. Mark a vendor as a contractor below if one is missing.
+                    No contractor payments in {yearLabel}. Mark a vendor as a contractor below if one is missing.
                   </td>
                 </tr>
               )}

@@ -72,12 +72,24 @@ const REASK_MS = 10 * 60_000;
  * Controls page left open overnight otherwise kept showing yesterday's delegations as live.
  */
 export function useCompanyToday(): string {
+  return useCompanyTodayAnswer().day;
+}
+
+/**
+ * The same day, plus whether it is the server's answer yet (`answered` false while it is still the browser day). A page
+ * that fixes a range on the day a button was pressed waits for the answer (cross-examination 2026-12-24).
+ */
+export function useCompanyTodayAnswer(): { day: string; answered: boolean } {
   const [day, setDay] = useState(todayIso);
+  const [answered, setAnswered] = useState(false);
   useEffect(() => {
     let live = true;
     const ask = () => {
       void fetchCompanyDay().then((d) => {
-        if (live && d) setDay(d);
+        if (live && d) {
+          setDay(d);
+          setAnswered(true);
+        }
       });
     };
     ask();
@@ -95,5 +107,5 @@ export function useCompanyToday(): string {
       window.clearInterval(timer);
     };
   }, []);
-  return day;
+  return { day, answered };
 }

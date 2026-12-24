@@ -252,3 +252,64 @@ describe("the last step says which time zone launch will set (2026-12-24)", () =
     }
   });
 });
+
+describe("team invites from the wizard (2026-12-24)", () => {
+  function launchWithInvites(emails: string[]) {
+    render(<OnboardingPage />);
+    const go = () => fireEvent.click(screen.getByRole("button", { name: /Continue|Launch ELOSTATE/ }));
+    fireEvent.change(screen.getByPlaceholderText("Acme Corp"), { target: { value: "Acme" } });
+    go();
+    fireEvent.click(screen.getByRole("button", { name: "Technology" }));
+    fireEvent.click(screen.getByRole("button", { name: "1-10" }));
+    fireEvent.click(screen.getByRole("button", { name: "Growth" }));
+    go();
+    fireEvent.click(screen.getByRole("button", { name: /Improve team execution/ }));
+    go();
+    fireEvent.change(screen.getByPlaceholderText("Your name"), { target: { value: "Ana" } });
+    go();
+    go();
+    for (const email of emails) {
+      fireEvent.click(screen.getByRole("button", { name: /Add a teammate|Add another/ }));
+      const boxes = screen.getAllByPlaceholderText("teammate@company.com");
+      fireEvent.change(boxes[boxes.length - 1]!, { target: { value: email } });
+    }
+    go();
+  }
+  const answers = (byEmail: Record<string, number>) =>
+    fetchMock.mockImplementation(async (url: string, init?: RequestInit) => {
+      if (url === "/api/team") {
+        const { email } = JSON.parse(String(init?.body)) as { email: string };
+        return new Response("{}", { status: byEmail[email] ?? 200 });
+      }
+      return new Response("{}", { status: 200 });
+    });
+
+  it("an invite that already exists (409) is not reported as failed", async () => {
+    st.rpc = { data: "c1", error: null };
+    answers({ "bo@acme.com": 409, "cy@acme.com": 409 });
+    launchWithInvites(["bo@acme.com", "cy@acme.com"]);
+    await vi.waitFor(() => expect(st.push).toHaveBeenCalledWith("/dashboard"));
+  });
+
+  it("a refusal that is not a 409 (400, 403) is still listed", async () => {
+    st.rpc = { data: "c1", error: null };
+    answers({ "bo@acme.com": 400, "cy@acme.com": 403 });
+    launchWithInvites(["bo@acme.com", "cy@acme.com"]);
+    await vi.waitFor(() => expect(st.push).toHaveBeenCalledWith("/dashboard/team?inviteFailed=bo%40acme.com%2Ccy%40acme.com"));
+  });
+
+  it("the same email entered twice is sent once", async () => {
+    st.rpc = { data: "c1", error: null };
+    answers({});
+    launchWithInvites(["bo@acme.com", "BO@acme.com "]);
+    await vi.waitFor(() => expect(st.push).toHaveBeenCalledWith("/dashboard"));
+    expect(fetchMock.mock.calls.filter((c) => c[0] === "/api/team")).toHaveLength(1);
+  });
+
+  it("an invite that really failed is still listed on the team page", async () => {
+    st.rpc = { data: "c1", error: null };
+    answers({ "bo@acme.com": 409, "cy@acme.com": 500 });
+    launchWithInvites(["bo@acme.com", "cy@acme.com"]);
+    await vi.waitFor(() => expect(st.push).toHaveBeenCalledWith("/dashboard/team?inviteFailed=cy%40acme.com"));
+  });
+});
