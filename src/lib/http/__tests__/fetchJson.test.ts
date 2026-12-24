@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, afterEach } from "vitest";
-import { fetchJson, FetchJsonError, sendJson, UNREACHABLE } from "../fetchJson";
+import { fetchJson, FetchJsonError, jsonNamingRefusal, sendJson, UNREACHABLE } from "../fetchJson";
 
 /**
  * fetchJson turns every detectable failure into a typed throw, so a caller can
@@ -125,5 +125,27 @@ describe("sendJson — never throws, so a write always reaches its failure branc
     vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify({ id: "a" }), { status: 200 })));
     expect(await sendJson("/x", { method: "POST" })).toEqual({ ok: true, status: 200, j: { id: "a" } });
     vi.unstubAllGlobals();
+  });
+});
+
+describe("jsonNamingRefusal — a refused read always names an error", () => {
+  const res = (status: number, body: string) => new Response(body, { status, headers: { "Content-Type": "application/json" } });
+
+  it("a 2xx body comes back unchanged", async () => {
+    expect(await jsonNamingRefusal(res(200, JSON.stringify({ roles: [1] })))).toEqual({ roles: [1] });
+  });
+
+  it("a refused answer keeps the route's own error", async () => {
+    expect(await jsonNamingRefusal(res(500, JSON.stringify({ error: "Could not load roles." })))).toEqual({ error: "Could not load roles." });
+  });
+
+  it("a refused answer with no error is given one, keeping its other fields", async () => {
+    expect(await jsonNamingRefusal(res(502, JSON.stringify({ message: "Bad gateway" })))).toEqual({ message: "Bad gateway", error: "Request failed (502)" });
+    expect(await jsonNamingRefusal(res(503, JSON.stringify([])))).toEqual({ error: "Request failed (503)" });
+    expect(await jsonNamingRefusal(res(500, JSON.stringify({ error: "  " })))).toEqual({ error: "Request failed (500)" });
+  });
+
+  it("a body that isn't JSON still rejects, as res.json() did", async () => {
+    await expect(jsonNamingRefusal(res(504, "<html>timeout</html>"))).rejects.toThrow();
   });
 });

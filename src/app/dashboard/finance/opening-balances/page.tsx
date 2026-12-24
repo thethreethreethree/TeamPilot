@@ -11,7 +11,8 @@ import { parseTrialBalance, tbImbalance } from "@/lib/finance/trialBalance";
 import { useToast } from "@/components/ui/toast";
 import { Upload, AlertTriangle, CheckCircle2 } from "lucide-react";
 import { accountsFrom } from "@/lib/finance/accountsFrom";
-import { sendJson } from "@/lib/http/fetchJson";
+import { sendJson, jsonNamingRefusal } from "@/lib/http/fetchJson";
+import { loadErrorSuffix } from "@/lib/finance/loadErrorText";
 
 /**
  * Opening balances — bringing the old books in.
@@ -55,6 +56,7 @@ export default function OpeningBalancesPage() {
   const [obe, setObe] = useState<number | null>(null);
   const [obeUnknown, setObeUnknown] = useState(false);
   const [loadError, setLoadError] = useState<string | null>(null);
+  const [loaded, setLoaded] = useState(false);
   const [busy, setBusy] = useState(false);
 
   const [raw, setRaw] = useState("");
@@ -63,9 +65,9 @@ export default function OpeningBalancesPage() {
 
   const load = useCallback(async () => {
     const [a, p, o] = await Promise.all([
-      fetch("/api/finance/accounts").then((x) => x.json()),
-      fetch("/api/finance/periods").then((x) => x.json()),
-      fetch("/api/finance/opening-balances").then((x) => x.json()),
+      fetch("/api/finance/accounts").then(jsonNamingRefusal),
+      fetch("/api/finance/periods").then(jsonNamingRefusal),
+      fetch("/api/finance/opening-balances").then(jsonNamingRefusal),
     ]);
     // The accounts and periods lists feed the parser and the period picker: an error there would parse every line as an
     // unknown account and offer no period (review 2026-12-14).
@@ -74,6 +76,7 @@ export default function OpeningBalancesPage() {
       return;
     }
     setLoadError(null);
+    setLoaded(true);
     setAccounts(accountsFrom(a));
     setPeriods((p.periods ?? []).filter((x: Period) => x.status === "open"));
     setBatches(o.batches ?? []);
@@ -150,9 +153,16 @@ export default function OpeningBalancesPage() {
       <main className="mx-auto max-w-5xl px-4 py-6 space-y-6">
         {loadError && (
           <div role="alert" className="rounded-lg border border-red-300 bg-red-50 p-4 text-sm text-red-800">
-            Could not load opening balances: {loadError}.
+            Could not load opening balances{loadErrorSuffix(loadError, "opening balances")}.
           </div>
         )}
+
+        {/* Figures and empty states wait for the first load that succeeds: before it, a $0.00 total or an empty list would
+            claim there is nothing (supervisor review 2026-12-24). A later refresh the route refuses with its own reason (a
+            bad tax year, say) keeps what was last loaded under the banner; one that cannot be read at all shows the full
+            could-not-load panel, as before. */}
+        {loaded ? (
+        <>
 
         {/* An unresolved OBE balance is the most important thing on this page, so it sits at the top and
             stays there until someone clears it. "Unknown" is never rendered as "clear". */}
@@ -345,6 +355,10 @@ export default function OpeningBalancesPage() {
             </tbody>
           </table>
         </section>
+        </>
+        ) : (
+          !loadError && <p className="text-sm text-neutral-500" role="status">Loading opening balances…</p>
+        )}
       </main>
     </>
   );

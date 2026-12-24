@@ -50,11 +50,13 @@ describe("Contractors tax year box", () => {
     let answer: (v: unknown) => void = () => {};
     vi.stubGlobal("fetch", vi.fn(() => new Promise((r) => (answer = r))));
     render(<ContractorsPage />);
-    const box = (await screen.findByLabelText("Tax year")) as HTMLInputElement;
-    expect(box.value).toBe("");
+    // Before the answer the page says it is loading: no year of the client's clock, no $0.00 total, no box to fill.
+    expect((await screen.findByRole("status")).textContent).toMatch(/Loading the 1099 worksheet/);
     expect(screen.queryByText(new RegExp(String(new Date().getFullYear())))).toBeNull();
-    expect(screen.getByText(/Reportable contractor payments · the tax year/)).toBeTruthy();
+    expect(screen.queryByText("$0.00")).toBeNull();
+    expect(screen.queryByLabelText("Tax year")).toBeNull();
     answer({ ok: true, status: 200, json: async () => ({ year: 2019, rows: [], blockers: [], vendors: [] }) });
+    const box = (await screen.findByLabelText("Tax year")) as HTMLInputElement;
     await waitFor(() => expect(box.value).toBe("2019"));
     expect(screen.getByText(/Reportable contractor payments · 2019/)).toBeTruthy();
   });

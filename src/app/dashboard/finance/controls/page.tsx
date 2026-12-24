@@ -10,8 +10,9 @@ import { formatMoney, parseMoneyInput } from "@/lib/finance/format";
 import { useToast } from "@/components/ui/toast";
 import { ShieldCheck, Plus, Gauge, Ban, UserCheck, Split } from "lucide-react";
 import { accountsFrom } from "@/lib/finance/accountsFrom";
-import { sendJson } from "@/lib/http/fetchJson";
+import { sendJson, jsonNamingRefusal } from "@/lib/http/fetchJson";
 import { useBusyLatch } from "@/lib/hooks/useSubmitLatch";
+import { loadErrorSuffix } from "@/lib/finance/loadErrorText";
 
 /**
  * Finance controls — the ceilings the company sets on its own spending.
@@ -64,6 +65,7 @@ export default function FinanceControlsPage() {
   const [mileage, setMileage] = useState<MileageRate[]>([]);
   const [perDiem, setPerDiem] = useState<PerDiemRate[]>([]);
   const [loadError, setLoadError] = useState<string | null>(null);
+  const [loaded, setLoaded] = useState(false);
 
   // new-policy form
   const [pCategory, setPCategory] = useState("");
@@ -107,13 +109,13 @@ export default function FinanceControlsPage() {
 
   const load = useCallback(async () => {
     const [r, p, rt, dg, tm, ac] = await Promise.all([
-      fetch("/api/finance/roles").then((x) => x.json()),
-      fetch("/api/finance/expense-policies").then((x) => x.json()),
-      fetch("/api/finance/rates").then((x) => x.json()),
-      fetch("/api/finance/delegations").then((x) => x.json()).catch(() => ({ error: "unreadable" })),
+      fetch("/api/finance/roles").then(jsonNamingRefusal),
+      fetch("/api/finance/expense-policies").then(jsonNamingRefusal),
+      fetch("/api/finance/rates").then(jsonNamingRefusal),
+      fetch("/api/finance/delegations").then(jsonNamingRefusal).catch(() => ({ error: "unreadable" })),
       // Side reads: a non-JSON failure here must not take the whole controls page down with it.
-      fetch("/api/team").then((x) => x.json()).catch(() => ({ error: "unreadable" })),
-      fetch("/api/finance/accounts").then((x) => x.json()),
+      fetch("/api/team").then(jsonNamingRefusal).catch(() => ({ error: "unreadable" })),
+      fetch("/api/finance/accounts").then(jsonNamingRefusal),
     ]);
     // A failed read must NOT render as "nothing is configured" — that reads as an unpoliced company and
     // invites a controller to add a duplicate control. Say we could not load it.
@@ -127,6 +129,7 @@ export default function FinanceControlsPage() {
       return;
     }
     setLoadError(null);
+    setLoaded(true);
     setRoles(r.roles ?? []);
     setPolicies(p.policies ?? []);
     setMileage(rt.mileage ?? []);
@@ -258,10 +261,17 @@ export default function FinanceControlsPage() {
       <main className="mx-auto max-w-5xl px-4 py-6 space-y-8">
         {loadError && (
           <div role="alert" className="rounded-lg border border-red-300 bg-red-50 p-4 text-sm text-red-800">
-            Could not load your controls: {loadError}. This is <strong>not</strong> the same as having none
+            Could not load your controls{loadErrorSuffix(loadError, "your controls")}. This is <strong>not</strong> the same as having none
             configured — do not add duplicates until this loads.
           </div>
         )}
+
+        {/* Figures and empty states wait for the first load that succeeds: before it, a $0.00 total or an empty list would
+            claim there is nothing (supervisor review 2026-12-24). A later refresh the route refuses with its own reason (a
+            bad tax year, say) keeps what was last loaded under the banner; one that cannot be read at all shows the full
+            could-not-load panel, as before. */}
+        {loaded ? (
+        <>
 
         {/* ── Spend limits ─────────────────────────────────────────── */}
         <section>
@@ -775,6 +785,10 @@ export default function FinanceControlsPage() {
             </div>
           </div>
         </section>
+        </>
+        ) : (
+          !loadError && <p className="text-sm text-neutral-500" role="status">Loading your controls…</p>
+        )}
       </main>
     </>
   );

@@ -24,7 +24,8 @@ export async function GET() {
   // A failed read is an error, never an empty answer (2026-11-23): `{ periods: … }` here read as "none".
   if (error) {
     console.error(`[finance/periods] read failed: ${error.message}`);
-    return NextResponse.json({ error: "Could not load this right now." }, { status: 500 });
+    // Named, because Payroll, Assets and Opening balances print this reason after their own sentence (supervisor 2026-12-24).
+    return NextResponse.json({ error: "Could not load the accounting periods." }, { status: 500 });
   }
   return NextResponse.json({ periods: data });
 }

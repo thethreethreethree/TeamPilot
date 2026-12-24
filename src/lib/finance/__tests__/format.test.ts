@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { formatMoney, computeLineTax, parseMoneyInput } from "@/lib/finance/format";
+import { formatMoney, formatMoneyCompact, formatLedgerDifference, computeLineTax, parseMoneyInput } from "@/lib/finance/format";
 
 describe("formatMoney", () => {
   it("always shows exactly two decimals", () => {
@@ -15,6 +15,15 @@ describe("formatMoney", () => {
 
   it("handles negatives", () => {
     expect(formatMoney(-1234.5)).toBe("$-1,234.50");
+  });
+
+  it("shows under half a cent as zero, never a signed zero", () => {
+    expect(formatMoney(0.1 + 0.2 - 0.3)).toBe("$0.00");
+    expect(formatMoney(-(0.1 + 0.2 - 0.3))).toBe("$0.00");
+    expect(formatMoney(-0.0001)).toBe("$0.00");
+    expect(formatMoney(-0.004)).toBe("$0.00");
+    expect(formatMoney(-0.005)).toBe("$-0.01"); // half a cent still rounds away, as before
+    expect(formatMoney(-0.01)).toBe("$-0.01");
   });
 
   it("renders nullish / non-finite as $0.00, never $NaN", () => {
@@ -99,5 +108,53 @@ describe("computeLineTax (bill/invoice line tax auto-calc)", () => {
     expect(computeLineTax(100, 7.125)).toBe("7.13"); // true 7.125 → half-up 7.13
     expect(computeLineTax(1000, 8.375)).toBe("83.75"); // true 83.75
     expect(computeLineTax(49.99, 9.225)).toBe("4.61"); // true 4.6116… → 4.61
+  });
+});
+
+describe("formatMoneyCompact (the finance hub)", () => {
+  it("writes millions, thousands and dollars as before", () => {
+    expect(formatMoneyCompact(1_234_567)).toBe("$1.23M");
+    expect(formatMoneyCompact(45_600)).toBe("$45.6K");
+    expect(formatMoneyCompact(12.34)).toBe("$12.34");
+    expect(formatMoneyCompact(-2_500)).toBe("-$2.5K");
+    expect(formatMoneyCompact(-12.34)).toBe("-$12.34");
+  });
+
+  it("shows under half a cent as zero with no sign, and nonsense as zero", () => {
+    expect(formatMoneyCompact(-0.0001)).toBe("$0.00");
+    expect(formatMoneyCompact(-(0.1 + 0.2 - 0.3))).toBe("$0.00");
+    expect(formatMoneyCompact(-0.004)).toBe("$0.00");
+    expect(formatMoneyCompact(-0.005)).toBe("-$0.01");
+    expect(formatMoneyCompact(NaN)).toBe("$0.00");
+    expect(formatMoneyCompact(null)).toBe("$0.00");
+  });
+
+  it("a value that rounds up to the next unit is written in that unit", () => {
+    expect(formatMoneyCompact(999.996)).toBe("$1.0K");
+    expect(formatMoneyCompact(999.99)).toBe("$999.99");
+    expect(formatMoneyCompact(999_960)).toBe("$1.00M");
+    expect(formatMoneyCompact(999_940)).toBe("$999.9K");
+    expect(formatMoneyCompact(-999_960)).toBe("-$1.00M");
+  });
+});
+
+describe("formatLedgerDifference (the books-integrity alarm)", () => {
+  it("a sub-cent difference is written to four places, so the alarm never reads $0.00", () => {
+    expect(formatLedgerDifference(0.004)).toBe("$0.0040");
+    expect(formatLedgerDifference(-0.0001)).toBe("$-0.0001");
+    expect(formatLedgerDifference(0.0049)).toBe("$0.0049");
+  });
+  it("a cent or more reads as money", () => {
+    expect(formatLedgerDifference(0.005)).toBe("$0.01");
+    expect(formatLedgerDifference(-1234.5)).toBe("$-1,234.50");
+  });
+  it("below a ten-thousandth reads as zero with no sign", () => {
+    expect(formatLedgerDifference(-0.00001)).toBe("$0.0000");
+    expect(formatLedgerDifference(1e-9)).toBe("$0.0000");
+    expect(formatLedgerDifference(-0.00005)).toBe("$-0.0001");
+  });
+  it("zero and nonsense read $0.00", () => {
+    expect(formatLedgerDifference(0)).toBe("$0.00");
+    expect(formatLedgerDifference(NaN)).toBe("$0.00");
   });
 });

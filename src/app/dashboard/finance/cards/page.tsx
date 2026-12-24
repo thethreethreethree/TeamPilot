@@ -9,6 +9,7 @@ import { useToast } from "@/components/ui/toast";
 import { CreditCard, Upload, Wand2, Plus } from "lucide-react";
 import { sendJson } from "@/lib/http/fetchJson";
 import { useBusyLatch } from "@/lib/hooks/useSubmitLatch";
+import { loadErrorSuffix } from "@/lib/finance/loadErrorText";
 
 /**
  * Corporate cards — reconciling card charges against expense claims.
@@ -45,19 +46,24 @@ export default function CardsPage() {
   const [loadFailed, setLoadFailed] = useState(false);
   const [cards, setCards] = useState<Card[]>([]);
   const [loadError, setLoadError] = useState<string | null>(null);
+  const [loaded, setLoaded] = useState(false);
   const [label, setLabel] = useState("");
   const [last4, setLast4] = useState("");
   const [busy, setBusy] = useState<string | null>(null);
 
   const load = useCallback(async () => {
-    const j = await fetch("/api/finance/cards").then((x) => x.json());
+    const res = await fetch("/api/finance/cards");
+    const j = await res.json();
     // "No cards" and "we could not read your cards" are different facts. Only one of them means the
     // company has no card exposure — so a read failure is never rendered as an empty, reassuring list.
     if (j.error) {
       setLoadError(j.error);
       return;
     }
+    // A refused answer that names no error (a gateway's {"message": …}) is a failed load, not an empty list.
+    if (!res.ok) throw new Error(`load ${res.status}`);
     setLoadError(null);
+    setLoaded(true);
     setCards(j.cards ?? []);
   }, []);
 
@@ -138,9 +144,16 @@ export default function CardsPage() {
       <main className="mx-auto max-w-5xl px-4 py-6 space-y-6">
         {loadError && (
           <div role="alert" className="rounded-lg border border-red-300 bg-red-50 p-4 text-sm text-red-800">
-            Could not load your cards: {loadError}. This is <strong>not</strong> the same as having none.
+            Could not load your cards{loadErrorSuffix(loadError, "your cards")}. This is <strong>not</strong> the same as having none.
           </div>
         )}
+
+        {/* Figures and empty states wait for the first load that succeeds: before it, a $0.00 total or an empty list would
+            claim there is nothing (supervisor review 2026-12-24). A later refresh the route refuses with its own reason (a
+            bad tax year, say) keeps what was last loaded under the banner; one that cannot be read at all shows the full
+            could-not-load panel, as before. */}
+        {loaded ? (
+        <>
 
         {/* The headline is the unaccounted-for money, not a completion percentage. */}
         <section className="rounded-lg border border-neutral-200 p-4">
@@ -254,6 +267,10 @@ export default function CardsPage() {
             </div>
           ))}
         </section>
+        </>
+        ) : (
+          !loadError && <p className="text-sm text-neutral-500" role="status">Loading your cards…</p>
+        )}
       </main>
     </>
   );

@@ -6,6 +6,7 @@ import FinanceNav from "@/components/finance/FinanceNav";
 import FinanceLoadFailed from "@/components/finance/FinanceLoadFailed";
 import { formatMoney } from "@/lib/finance/format";
 import { AlertTriangle, Target } from "lucide-react";
+import { loadErrorSuffix } from "@/lib/finance/loadErrorText";
 
 /**
  * Unit economics & break-even.
@@ -85,7 +86,7 @@ export default function UnitEconomicsPage() {
       <main className="mx-auto max-w-5xl px-4 py-6 space-y-6">
         {loadError && (
           <div role="alert" className="rounded-lg border border-red-300 bg-red-50 p-4 text-sm text-red-800">
-            Could not load unit economics: {loadError}.
+            Could not load unit economics{loadErrorSuffix(loadError, "unit economics")}.
           </div>
         )}
         {/* Data shows only after a load succeeded: before it, or after a failed one, an empty list would claim there is

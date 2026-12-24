@@ -11,8 +11,9 @@ import { formatMoney, parseMoneyInput } from "@/lib/finance/format";
 import { findOpenPeriodContaining } from "@/lib/finance/periodSelection";
 import { useToast } from "@/components/ui/toast";
 import { Users, Plus } from "lucide-react";
-import { sendJson } from "@/lib/http/fetchJson";
+import { sendJson, jsonNamingRefusal } from "@/lib/http/fetchJson";
 import { useBusyLatch } from "@/lib/hooks/useSubmitLatch";
+import { loadErrorSuffix } from "@/lib/finance/loadErrorText";
 
 /**
  * Payroll (0167) — record what your provider computed, post it to the ledger.
@@ -58,6 +59,7 @@ export default function PayrollPage() {
   const [runs, setRuns] = useState<Run[]>([]);
   const [periods, setPeriods] = useState<Period[]>([]);
   const [loadError, setLoadError] = useState<string | null>(null);
+  const [loaded, setLoaded] = useState(false);
   const [busy, setBusy] = useState<string | null>(null);
 
   const [gross, setGross] = useState("");
@@ -68,8 +70,8 @@ export default function PayrollPage() {
 
   const load = useCallback(async () => {
     const [r, p] = await Promise.all([
-      fetch("/api/finance/payroll").then((x) => x.json()),
-      fetch("/api/finance/periods").then((x) => x.json()),
+      fetch("/api/finance/payroll").then(jsonNamingRefusal),
+      fetch("/api/finance/periods").then(jsonNamingRefusal),
     ]);
     // A failed periods read would leave no open period, and the post button would say "No open period for this
     // pay date" — a false instruction to go open one. It is a load failure (review 2026-12-14).
@@ -78,6 +80,7 @@ export default function PayrollPage() {
       return;
     }
     setLoadError(null);
+    setLoaded(true);
     setRuns(r.runs ?? []);
     setPeriods(p.periods.filter((x: Period) => x.status === "open"));
   }, []);
@@ -168,9 +171,16 @@ export default function PayrollPage() {
       <main className="mx-auto max-w-6xl px-4 py-6 space-y-6">
         {loadError && (
           <div role="alert" className="rounded-lg border border-red-300 bg-red-50 p-4 text-sm text-red-800">
-            Could not load payroll: {loadError}.
+            Could not load payroll{loadErrorSuffix(loadError, "payroll")}.
           </div>
         )}
+
+        {/* Figures and empty states wait for the first load that succeeds: before it, a $0.00 total or an empty list would
+            claim there is nothing (supervisor review 2026-12-24). A later refresh the route refuses with its own reason (a
+            bad tax year, say) keeps what was last loaded under the banner; one that cannot be read at all shows the full
+            could-not-load panel, as before. */}
+        {loaded ? (
+        <>
 
         <div className="rounded-lg border border-neutral-200 p-4">
           <div className="text-xs uppercase tracking-wide text-neutral-500">
@@ -292,6 +302,10 @@ export default function PayrollPage() {
             </tbody>
           </table>
         </section>
+        </>
+        ) : (
+          !loadError && <p className="text-sm text-neutral-500" role="status">Loading payroll…</p>
+        )}
       </main>
     </>
   );

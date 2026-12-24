@@ -9,6 +9,7 @@ import { useToast } from "@/components/ui/toast";
 import { PhoneCall, Mail, AlertTriangle } from "lucide-react";
 import { sendJson } from "@/lib/http/fetchJson";
 import { useBusyLatch } from "@/lib/hooks/useSubmitLatch";
+import { loadErrorSuffix } from "@/lib/finance/loadErrorText";
 
 /**
  * Collections — chasing what customers owe.
@@ -64,13 +65,16 @@ export default function CollectionsPage() {
   const [busy, setBusy] = useState<string | null>(null);
 
   const load = useCallback(async () => {
-    const j = await fetch("/api/finance/ar/dunning").then((x) => x.json());
+    const res = await fetch("/api/finance/ar/dunning");
+    const j = await res.json();
     // An empty collections list is a CLAIM: "nobody owes us anything late." If the read actually failed,
     // that claim is false and dangerously reassuring — so a failure is never rendered as an empty list.
     if (j.error) {
       setLoadError(j.error);
       return;
     }
+    // A refused answer that names no error (a gateway's {"message": …}) is a failed load, not an empty list.
+    if (!res.ok) throw new Error(`load ${res.status}`);
     setLoadError(null);
     setRows(j.worklist ?? []);
     setPolicies(j.policies ?? []);
@@ -116,7 +120,7 @@ export default function CollectionsPage() {
       <main className="mx-auto max-w-6xl px-4 py-6 space-y-6">
         {loadError && (
           <div role="alert" className="rounded-lg border border-red-300 bg-red-50 p-4 text-sm text-red-800">
-            Could not load the collections worklist: {loadError}. This is <strong>not</strong> the same as
+            Could not load the collections worklist{loadErrorSuffix(loadError, "the collections worklist")}. This is <strong>not</strong> the same as
             nobody owing you anything.
           </div>
         )}

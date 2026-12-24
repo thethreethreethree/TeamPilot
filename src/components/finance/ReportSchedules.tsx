@@ -39,7 +39,9 @@ function failureText(f: Failure): string {
   return "Not sent: the notification could not be delivered.";
 }
 
-export default function ReportSchedules({ reports }: { reports: SavedReport[] }) {
+// reportsLoaded: whether the saved reports were read. Until they are, "Save a report above first" would claim there are
+// none (cross-examination 2026-12-24), so that line waits for the read.
+export default function ReportSchedules({ reports, reportsLoaded = true }: { reports: SavedReport[]; reportsLoaded?: boolean }) {
   const toast = useToast();
   const latch = useBusyLatch();
   const [schedules, setSchedules] = useState<Schedule[]>([]);
@@ -126,7 +128,7 @@ export default function ReportSchedules({ reports }: { reports: SavedReport[] })
         </div>
       )}
 
-      {reports.length === 0 ? (
+      {!reportsLoaded ? null : reports.length === 0 ? (
         <p className="mt-3 text-sm text-neutral-500">Save a report above first, then schedule it here.</p>
       ) : (
         <div className="mt-3 flex flex-wrap items-end gap-2 text-sm">

@@ -10,6 +10,7 @@ import { HardHat, AlertTriangle, Download } from "lucide-react";
 import { toCsv } from "@/lib/export/toCsv";
 import { sendJson } from "@/lib/http/fetchJson";
 import { useLatestOnly } from "@/lib/hooks/useLatestOnly";
+import { loadErrorSuffix } from "@/lib/finance/loadErrorText";
 
 /**
  * Contractors / 1099.
@@ -41,14 +42,6 @@ type Row = {
 type Blocker = { vendor_id: string; vendor_name: string; total_paid: number; problem: string };
 type Vendor = { id: string; name: string; is_1099: boolean; tax_id: string | null };
 
-/** The reason after "Could not load the 1099 worksheet", without repeating those words or the full stop. */
-function loadReason(error: string): string {
-  return error
-    .replace(/^Could not load(?: the 1099 worksheet)?\b\s*[.:]?\s*/i, "")
-    .replace(/\.+$/, "")
-    .trim();
-}
-
 export default function ContractorsPage() {
   const toast = useToast();
   // A failed load is "couldn't load", not "not set up" (2026-11-23; see FinanceLoadFailed).
@@ -61,6 +54,7 @@ export default function ContractorsPage() {
   const [blockersUnknown, setBlockersUnknown] = useState(false);
   const [vendors, setVendors] = useState<Vendor[]>([]);
   const [loadError, setLoadError] = useState<string | null>(null);
+  const [loaded, setLoaded] = useState(false);
   // The Tax year box keeps its own text (audit 2026-12-15). It used to be bound to `year`, which only changed when
   // the server answered, so each keystroke asked for a partial year ("2", "20"), got "Invalid year." and the box
   // snapped back. Typing a year was impossible. Now a read starts only for a whole year the API accepts
@@ -79,8 +73,11 @@ export default function ContractorsPage() {
       return;
     }
     setLoadError(null);
-    setYear(j.year);
-    if (y === undefined) setYearText(String(j.year));
+    setLoaded(true);
+    // Demo mode answers without a year: the box stays empty rather than reading "undefined".
+    const answered = typeof j.year === "number" ? j.year : null;
+    setYear(answered);
+    if (y === undefined) setYearText(answered === null ? "" : String(answered));
     setRows(j.rows ?? []);
     setBlockers(j.blockers);
     setBlockersUnknown(Boolean(j.blockersUnknown));
@@ -146,9 +143,15 @@ export default function ContractorsPage() {
         {loadError && (
           <div role="alert" className="rounded-lg border border-red-300 bg-red-50 p-4 text-sm text-red-800">
             {/* The route's own sentence is often this one, so it is said once (supervisor 2026-12-24). */}
-            Could not load the 1099 worksheet{loadReason(loadError) ? `: ${loadReason(loadError)}` : ""}.
+            Could not load the 1099 worksheet{loadErrorSuffix(loadError, "the 1099 worksheet")}.
           </div>
         )}
+
+        {/* Figures and empty states wait for the first load that succeeds: before it, a $0.00 total or an empty list would
+            claim there is nothing (supervisor review 2026-12-24). A year switch or a reload that fails later keeps what was
+            last loaded under the banner, still labelled with its own year. */}
+        {loaded ? (
+        <>
 
         {/* BLOCKERS FIRST. The number is the easy part; the missing taxpayer ID is what ruins the filing. */}
         {blockersUnknown && (
@@ -302,6 +305,10 @@ export default function ContractorsPage() {
             ))}
           </ul>
         </section>
+        </>
+        ) : (
+          !loadError && <p className="text-sm text-neutral-500" role="status">Loading the 1099 worksheet…</p>
+        )}
       </main>
     </>
   );

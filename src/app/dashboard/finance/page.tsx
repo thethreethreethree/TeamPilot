@@ -15,16 +15,10 @@ import {
   Landmark,
 } from "lucide-react";
 import { sendJson } from "@/lib/http/fetchJson";
+import { formatLedgerDifference, formatMoney, formatMoneyCompact } from "@/lib/finance/format";
 
 // Money arrives already-aggregated from SQL (decision #3 — no JS money math). We only FORMAT here.
-const fmtMoney = (n: number) => {
-  const v = Number(n) || 0;
-  const abs = Math.abs(v);
-  const sign = v < 0 ? "-" : "";
-  if (abs >= 1_000_000) return `${sign}$${(abs / 1_000_000).toFixed(2)}M`;
-  if (abs >= 1_000) return `${sign}$${(abs / 1_000).toFixed(1)}K`;
-  return `${sign}$${abs.toFixed(2)}`;
-};
+const fmtMoney = formatMoneyCompact;
 
 type ExpenseRow = { code: string; name: string; amount: number };
 type Summary = {
@@ -267,9 +261,9 @@ function WiredDashboard({ s }: { s: Summary }) {
             <div className="flex items-start gap-2 text-sm text-red-400">
               <AlertTriangle className="w-5 h-5 shrink-0" />
               <div>
-                <p className="font-medium">OFF by {fmtMoney(s.trial_balance.difference)}</p>
+                <p className="font-medium">OFF by {formatLedgerDifference(s.trial_balance.difference)}</p>
                 <p className="text-xs text-secondary mt-1">
-                  Debits {fmtMoney(s.trial_balance.debits)} ≠ credits {fmtMoney(s.trial_balance.credits)}.
+                  Debits {formatMoney(s.trial_balance.debits)} ≠ credits {formatMoney(s.trial_balance.credits)}.
                   This is a data-integrity alarm — investigate before trusting any figure.
                 </p>
               </div>

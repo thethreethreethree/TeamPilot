@@ -6,6 +6,7 @@ import FinanceNav from "@/components/finance/FinanceNav";
 import FinanceLoadFailed from "@/components/finance/FinanceLoadFailed";
 import { formatMoney } from "@/lib/finance/format";
 import { Target, RotateCcw } from "lucide-react";
+import { loadErrorSuffix } from "@/lib/finance/loadErrorText";
 
 /**
  * Cost per outcome.
@@ -81,7 +82,7 @@ export default function CostPerOutcomePage() {
       <main className="mx-auto max-w-4xl px-4 py-6 space-y-6">
         {loadError && (
           <div role="alert" className="rounded-lg border border-red-300 bg-red-50 p-4 text-sm text-red-800">
-            Could not load cost per outcome: {loadError}.
+            Could not load cost per outcome{loadErrorSuffix(loadError, "cost per outcome")}.
           </div>
         )}
         {/* Data shows only after a load succeeded: before it, or after a failed one, an empty list would claim there is

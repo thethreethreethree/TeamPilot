@@ -6,6 +6,7 @@ import FinanceNav from "@/components/finance/FinanceNav";
 import FinanceLoadFailed from "@/components/finance/FinanceLoadFailed";
 import { formatMoney } from "@/lib/finance/format";
 import { AlertTriangle, TrendingDown } from "lucide-react";
+import { loadErrorSuffix } from "@/lib/finance/loadErrorText";
 
 /**
  * Cash forecast.
@@ -47,6 +48,7 @@ export default function ForecastPage() {
   const [gap, setGap] = useState<Gap | null>(null);
   const [commitments, setCommitments] = useState<Commitment[]>([]);
   const [loadError, setLoadError] = useState<string | null>(null);
+  const [loaded, setLoaded] = useState(false);
   const [gapFailed, setGapFailed] = useState(false);
   const [commitmentsCapped, setCommitmentsCapped] = useState(false);
 
@@ -58,6 +60,7 @@ export default function ForecastPage() {
       return;
     }
     setLoadError(null);
+    setLoaded(true);
     setDays(j.days ?? []);
     setGap(j.gap ?? null);
     setCommitments(j.commitments ?? []);
@@ -85,9 +88,16 @@ export default function ForecastPage() {
       <main className="mx-auto max-w-5xl px-4 py-6 space-y-6">
         {loadError && (
           <div role="alert" className="rounded-lg border border-red-300 bg-red-50 p-4 text-sm text-red-800">
-            Could not build the forecast: {loadError}.
+            Could not build the forecast{loadErrorSuffix(loadError, "the forecast")}.
           </div>
         )}
+
+        {/* Figures and empty states wait for the first load that succeeds: before it, a $0.00 total or an empty list would
+            claim there is nothing (supervisor review 2026-12-24). A later refresh the route refuses with its own reason (a
+            bad tax year, say) keeps what was last loaded under the banner; one that cannot be read at all shows the full
+            could-not-load panel, as before. */}
+        {loaded ? (
+        <>
 
         {/* THE ONE QUESTION, ANSWERED FIRST. */}
         {firstNegative ? (
@@ -226,6 +236,10 @@ export default function ForecastPage() {
             </p>
           )}
         </section>
+        </>
+        ) : (
+          !loadError && <p className="text-sm text-neutral-500" role="status">Loading the forecast…</p>
+        )}
       </main>
     </>
   );

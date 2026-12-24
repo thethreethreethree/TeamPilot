@@ -9,8 +9,9 @@ import { useToast } from "@/components/ui/toast";
 import { usePromptDialog } from "@/components/ui/usePromptDialog";
 import { Boxes, Plus } from "lucide-react";
 import { accountsFrom } from "@/lib/finance/accountsFrom";
-import { sendJson } from "@/lib/http/fetchJson";
+import { sendJson, jsonNamingRefusal } from "@/lib/http/fetchJson";
 import { useBusyLatch } from "@/lib/hooks/useSubmitLatch";
+import { loadErrorSuffix } from "@/lib/finance/loadErrorText";
 
 /**
  * Fixed asset register (0166).
@@ -65,9 +66,9 @@ export default function AssetsPage() {
 
   const load = useCallback(async () => {
     const [a, ac, pe] = await Promise.all([
-      fetch("/api/finance/assets").then((x) => x.json()),
-      fetch("/api/finance/accounts").then((x) => x.json()),
-      fetch("/api/finance/periods").then((x) => x.json()),
+      fetch("/api/finance/assets").then(jsonNamingRefusal),
+      fetch("/api/finance/accounts").then(jsonNamingRefusal),
+      fetch("/api/finance/periods").then(jsonNamingRefusal),
     ]);
     // "No assets" and "we could not read your assets" are different claims — only one means the company
     // owns nothing.
@@ -169,7 +170,7 @@ export default function AssetsPage() {
       <main className="mx-auto max-w-6xl px-4 py-6 space-y-6">
         {loadError && (
           <div role="alert" className="rounded-lg border border-red-300 bg-red-50 p-4 text-sm text-red-800">
-            Could not load the asset register: {loadError}. This is <strong>not</strong> the same as owning
+            Could not load the asset register{loadErrorSuffix(loadError, "the asset register")}. This is <strong>not</strong> the same as owning
             nothing.
           </div>
         )}

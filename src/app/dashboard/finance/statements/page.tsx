@@ -96,6 +96,8 @@ export default function StatementsPage() {
     }
     setLoading(true);
     setLoadError(false);
+    // The last range's cash flow is not left beside the new period while its own answer is on the way (review 2026-12-24).
+    setCf(null);
     // Clicking "This month" then "This year" starts two reads; the one for the period no longer selected is dropped,
     // so the figures always match the period shown (review 2026-12-14).
     let live = true;
@@ -110,13 +112,18 @@ export default function StatementsPage() {
         if (!live) return;
         if (r.error) throw new Error(r.error);
         setCfFailed(false);
-        fetch(`/api/finance/statements/cash-flow`)
-          .then((x) => x.json())
-          .then((j) => {
-            if (j.error) throw new Error(j.error);
+        // The same range as the Income Statement (supervisor 2026-12-24: it used to be all time under "This month").
+        fetch(`/api/finance/statements/cash-flow?${qs.toString()}`)
+          .then(async (x) => ({ ok: x.ok, status: x.status, j: await x.json() }))
+          .then(({ ok, status, j }) => {
+            if (!live) return;
+            if (j?.error) throw new Error(j.error);
+            // A refused answer with no error field would otherwise be drawn as a statement with no sections.
+            if (!ok || !Array.isArray(j?.sections)) throw new Error(`cash flow ${status}`);
             setCf(j);
           })
           .catch(() => {
+            if (!live) return;
             setCf(null);
             setCfFailed(true);
           });
@@ -478,7 +485,16 @@ type CashFlow = {
   netChange: number;
   hasUnclassified: boolean;
   unclassifiedAmount: number;
+  /** What the figures cover, as the route answered it: null is every posted entry. */
+  range?: { from: string | null; to: string | null } | null;
 };
+
+/** The card says which days it adds up, from the route's own answer, so all-time figures never pass for a month. */
+function cashFlowCovers(range: CashFlow["range"]): string {
+  if (!range || (!range.from && !range.to)) return "All time: every posted entry";
+  if (range.from && range.to) return `${range.from} → ${range.to}`;
+  return range.from ? `From ${range.from}` : `Up to ${range.to}`;
+}
 
 const CF_LABEL: Record<string, string> = {
   operating: "Operating — money from running the business",
@@ -491,6 +507,7 @@ function CashFlowStatement({ cf }: { cf: CashFlow }) {
   return (
     <div className="glass-card p-6">
       <h2 className="text-sm font-semibold text-primary mb-1">Cash Flow Statement</h2>
+      <p className="text-xs font-medium text-secondary mb-1">{cashFlowCovers(cf.range)}</p>
       <p className="text-xs text-muted mb-4">
         Derived from actual movements through your bank accounts. Transfers between your own accounts are
         excluded — they move money without changing what the company has.
@@ -510,7 +527,7 @@ function CashFlowStatement({ cf }: { cf: CashFlow }) {
           {cf.sections.map((sec) => (
             <tr
               key={sec.section}
-              className={`border-b border-default/50 ${sec.section === "unclassified" && sec.netAmount !== 0 ? "text-amber-300" : ""}`}
+              className={`border-b border-default/50 ${sec.section === "unclassified" && cf.hasUnclassified ? "text-amber-300" : ""}`}
             >
               <td className="py-2 pr-3 text-secondary">{CF_LABEL[sec.section] ?? sec.section}</td>
               <td className="py-2 text-right font-mono tabular-nums">{m(sec.netAmount)}</td>

@@ -11,6 +11,7 @@ import { toCsv } from "@/lib/export/toCsv";
 import { sendJson } from "@/lib/http/fetchJson";
 import { useBusyLatch } from "@/lib/hooks/useSubmitLatch";
 import ReportSchedules from "@/components/finance/ReportSchedules";
+import { loadErrorSuffix } from "@/lib/finance/loadErrorText";
 
 /**
  * Custom reports.
@@ -73,6 +74,9 @@ export default function ReportsPage() {
   const [rows, setRows] = useState<Row[] | null>(null);
   const [active, setActive] = useState<Report | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
+  // The saved list says "Nothing saved yet." only after a read succeeded (supervisor class, 2026-12-24): before it, or
+  // under a failed first read, that line would claim there are no reports. The builder stays usable either way.
+  const [loaded, setLoaded] = useState(false);
 
   const [name, setName] = useState("");
   const [measure, setMeasure] = useState("net");
@@ -88,6 +92,7 @@ export default function ReportsPage() {
       return;
     }
     setLoadError(null);
+    setLoaded(true);
     setReports(j.reports ?? []);
   }, []);
 
@@ -170,7 +175,7 @@ export default function ReportsPage() {
       <main className="mx-auto max-w-5xl px-4 py-6 space-y-6">
         {loadError && (
           <div role="alert" className="rounded-lg border border-red-300 bg-red-50 p-4 text-sm text-red-800">
-            Could not load reports: {loadError}.
+            Could not load reports{loadErrorSuffix(loadError, "reports")}.
           </div>
         )}
 
@@ -229,8 +234,10 @@ export default function ReportsPage() {
           <div className="md:col-span-1">
             <div className="text-xs uppercase tracking-wide text-neutral-500">Saved</div>
             <ul className="mt-2 space-y-1">
-              {reports.length === 0 && (
-                <li className="text-sm text-neutral-500">Nothing saved yet.</li>
+              {!loaded ? (
+                !loadError && <li className="text-sm text-neutral-500" role="status">Loading saved reports…</li>
+              ) : (
+                reports.length === 0 && <li className="text-sm text-neutral-500">Nothing saved yet.</li>
               )}
               {reports.map((r) => (
                 <li key={r.id} className="flex items-center justify-between gap-2 text-sm">
@@ -295,7 +302,7 @@ export default function ReportsPage() {
           </div>
         </section>
 
-        <ReportSchedules reports={reports} />
+        <ReportSchedules reports={reports} reportsLoaded={loaded} />
       </main>
     </>
   );

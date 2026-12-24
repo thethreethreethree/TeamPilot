@@ -10,10 +10,42 @@
  */
 export function formatMoney(n: number | null | undefined): string {
   const v = Number(n);
-  return `$${(Number.isFinite(v) ? v : 0).toLocaleString(undefined, {
+  // Under half a cent shows as zero, never "$-0.00": a float leftover (0.1 + 0.2 - 0.3 = 5.5e-17, or minus it) or a
+  // sub-cent ledger remainder would otherwise print a signed zero, which reads as money owed on a statement that balances.
+  const shown = Number.isFinite(v) && Math.abs(v) >= 0.005 ? v : 0;
+  return `$${shown.toLocaleString(undefined, {
     minimumFractionDigits: 2,
     maximumFractionDigits: 2,
   })}`;
+}
+
+/**
+ * The finance hub's short money: $1.23M, $45.6K, $12.34. Under half a cent is zero with no sign (a sub-cent ledger
+ * remainder printed "-$0.00"), and a value that would round up to the next unit is written in it ($999,960 is
+ * "$1.00M", not "$1000.0K"). Presentation only, like formatMoney.
+ */
+export function formatMoneyCompact(n: number | null | undefined): string {
+  const v = Number(n);
+  const shown = Number.isFinite(v) && Math.abs(v) >= 0.005 ? v : 0;
+  const abs = Math.abs(shown);
+  const sign = shown < 0 ? "-" : "";
+  if (abs >= 999_950) return `${sign}$${(abs / 1_000_000).toFixed(2)}M`;
+  if (abs >= 999.995) return `${sign}$${(abs / 1_000).toFixed(1)}K`;
+  return `${sign}$${abs.toFixed(2)}`;
+}
+
+/**
+ * The amount a ledger check is off by. The books-integrity alarm fires on any difference at all (debits !== credits),
+ * and the ledger keeps four decimals (numeric(19,4)), so a difference under half a cent is written to four places:
+ * "OFF by $0.0040", never "OFF by $0.00" (cross-examination 2026-12-24). A cent or more reads as formatMoney.
+ */
+export function formatLedgerDifference(n: number | null | undefined): string {
+  const v = Number(n);
+  if (!Number.isFinite(v) || v === 0) return formatMoney(0);
+  if (Math.abs(v) >= 0.005) return formatMoney(v);
+  // Below a ten-thousandth it is written as zero, with no sign ("$-0.0000" would be a signed zero, cross-examination).
+  if (Math.abs(v) < 0.00005) return "$0.0000";
+  return `$${v < 0 ? "-" : ""}${Math.abs(v).toFixed(4)}`;
 }
 
 /**

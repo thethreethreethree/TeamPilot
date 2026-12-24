@@ -114,6 +114,18 @@ export async function fetchJson<T = unknown>(
 }
 
 /**
+ * The JSON of a read, for pages that branch on `j.error`: a refused answer whose body names no error (a gateway's
+ * {"message": …}, an empty object) is given one, so it reaches the page's error branch instead of reading as an empty
+ * list. A 2xx body comes back unchanged; a body that isn't JSON still rejects, as `res.json()` did.
+ */
+// eslint-disable-next-line @typescript-eslint/no-explicit-any -- a drop-in for res.json(), whose callers read their own shape
+export async function jsonNamingRefusal(res: Response): Promise<any> {
+  const body: unknown = await res.json();
+  if (res.ok || extractErrorMessage(body)) return body;
+  return { ...(body && typeof body === "object" && !Array.isArray(body) ? body : {}), error: `Request failed (${res.status})` };
+}
+
+/**
  * sendJson — the same honesty for a WRITE whose caller branches on `ok` and reads `j.error`.
  *
  * The finance pages wrote `const res = await fetch(...); const j = await res.json(); if (!res.ok) toast(j.error)`.

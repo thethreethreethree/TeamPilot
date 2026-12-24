@@ -8,6 +8,7 @@ import { formatMoney } from "@/lib/finance/format";
 import { useToast } from "@/components/ui/toast";
 import { CalendarClock, AlertTriangle, X } from "lucide-react";
 import { sendJson } from "@/lib/http/fetchJson";
+import { loadErrorSuffix } from "@/lib/finance/loadErrorText";
 
 /**
  * Scheduled payments — what we have committed to pay, and when.
@@ -47,17 +48,22 @@ export default function SchedulesPage() {
   const [loadFailed, setLoadFailed] = useState(false);
   const [rows, setRows] = useState<Row[]>([]);
   const [loadError, setLoadError] = useState<string | null>(null);
+  const [loaded, setLoaded] = useState(false);
   const [busy, setBusy] = useState<string | null>(null);
 
   const load = useCallback(async () => {
-    const j = await fetch("/api/finance/ap/schedules").then((x) => x.json());
+    const res = await fetch("/api/finance/ap/schedules");
+    const j = await res.json();
     // "Nothing scheduled" and "we could not read the schedule" are different facts, and an AP clerk can
     // only safely act on one of them.
     if (j.error) {
       setLoadError(j.error);
       return;
     }
+    // A refused answer that names no error (a gateway's {"message": …}) is a failed load, not an empty list.
+    if (!res.ok) throw new Error(`load ${res.status}`);
     setLoadError(null);
+    setLoaded(true);
     setRows(j.schedules ?? []);
   }, []);
 
@@ -105,10 +111,17 @@ export default function SchedulesPage() {
       <main className="mx-auto max-w-6xl px-4 py-6 space-y-6">
         {loadError && (
           <div role="alert" className="rounded-lg border border-red-300 bg-red-50 p-4 text-sm text-red-800">
-            Could not load scheduled payments: {loadError}. This is <strong>not</strong> the same as having
+            Could not load scheduled payments{loadErrorSuffix(loadError, "scheduled payments")}. This is <strong>not</strong> the same as having
             none scheduled.
           </div>
         )}
+
+        {/* Figures and empty states wait for the first load that succeeds: before it, a $0.00 total or an empty list would
+            claim there is nothing (supervisor review 2026-12-24). A later refresh the route refuses with its own reason (a
+            bad tax year, say) keeps what was last loaded under the banner; one that cannot be read at all shows the full
+            could-not-load panel, as before. */}
+        {loaded ? (
+        <>
 
         <section className="grid gap-4 sm:grid-cols-2">
           <div className="rounded-lg border border-neutral-200 p-4">
@@ -205,6 +218,10 @@ export default function SchedulesPage() {
           <strong>not</strong> move money — you make the transfer at your bank, and this is the book entry
           for it.
         </p>
+        </>
+        ) : (
+          !loadError && <p className="text-sm text-neutral-500" role="status">Loading scheduled payments…</p>
+        )}
       </main>
     </>
   );

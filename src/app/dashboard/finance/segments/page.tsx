@@ -6,6 +6,7 @@ import FinanceNav from "@/components/finance/FinanceNav";
 import FinanceLoadFailed from "@/components/finance/FinanceLoadFailed";
 import { formatMoney } from "@/lib/finance/format";
 import { Users, Moon } from "lucide-react";
+import { loadErrorSuffix } from "@/lib/finance/loadErrorText";
 
 /**
  * Net profitability by segment + idle resources.
@@ -54,6 +55,7 @@ export default function SegmentsPage() {
   const [idle, setIdle] = useState<Idle[]>([]);
   const [depr, setDepr] = useState<Depr[]>([]);
   const [loadError, setLoadError] = useState<string | null>(null);
+  const [loaded, setLoaded] = useState(false);
 
   const load = useCallback(async () => {
     const res = await fetch("/api/finance/segments");
@@ -63,6 +65,7 @@ export default function SegmentsPage() {
       return;
     }
     setLoadError(null);
+    setLoaded(true);
     setCustomers(j.customers ?? []);
     setCostCenters(j.costCenters ?? []);
     setIdle(j.idle ?? []);
@@ -142,9 +145,16 @@ export default function SegmentsPage() {
       <main className="mx-auto max-w-5xl px-4 py-6 space-y-6">
         {loadError && (
           <div role="alert" className="rounded-lg border border-red-300 bg-red-50 p-4 text-sm text-red-800">
-            Could not load segment profitability: {loadError}.
+            Could not load segment profitability{loadErrorSuffix(loadError, "segment profitability")}.
           </div>
         )}
+
+        {/* Figures and empty states wait for the first load that succeeds: before it, a $0.00 total or an empty list would
+            claim there is nothing (supervisor review 2026-12-24). A later refresh the route refuses with its own reason (a
+            bad tax year, say) keeps what was last loaded under the banner; one that cannot be read at all shows the full
+            could-not-load panel, as before. */}
+        {loaded ? (
+        <>
 
         {/* THE FINDING. A customer profitable on contribution and unprofitable once loaded is invisible on
             every other page in this product — and is usually a large customer, because large customers
@@ -212,6 +222,10 @@ export default function SegmentsPage() {
             </p>
           )}
         </section>
+        </>
+        ) : (
+          !loadError && <p className="text-sm text-neutral-500" role="status">Loading segment profitability…</p>
+        )}
       </main>
     </>
   );

@@ -33,6 +33,7 @@ import {
   type CrmSubscription,
 } from "@/lib/crm/types";
 import { sendJson } from "@/lib/http/fetchJson";
+import { billingPeriodLabel } from "@/lib/crm/billingPeriod";
 
 type Detail = {
   account: CrmAccount;
@@ -1142,8 +1143,7 @@ function SubscriptionTab({
                     {inv.invoiceNumber}
                   </p>
                   <p className="text-muted font-mono text-[10px]">
-                    {new Date(inv.periodStart).toLocaleDateString()} →{" "}
-                    {new Date(inv.periodEnd).toLocaleDateString()}
+                    {billingPeriodLabel(inv.periodStart, inv.periodEnd)}
                   </p>
                 </div>
                 <div className="text-right">

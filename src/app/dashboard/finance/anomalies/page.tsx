@@ -6,6 +6,7 @@ import FinanceNav from "@/components/finance/FinanceNav";
 import FinanceLoadFailed from "@/components/finance/FinanceLoadFailed";
 import { formatMoney } from "@/lib/finance/format";
 import { ShieldAlert, CheckCircle2 } from "lucide-react";
+import { loadErrorSuffix } from "@/lib/finance/loadErrorText";
 
 /**
  * Spend anomalies.
@@ -75,7 +76,7 @@ export default function AnomaliesPage() {
             when the query failed. */}
         {loadError && (
           <div role="alert" className="rounded-lg border border-red-300 bg-red-50 p-4 text-sm text-red-800">
-            <strong>We could not check for anomalies.</strong> {loadError}. This is <em>not</em> the same as
+            <strong>We could not check for anomalies{loadErrorSuffix(loadError, "anomalies")}.</strong> This is <em>not</em> the same as
             finding none — do not read this page as an all-clear.
           </div>
         )}

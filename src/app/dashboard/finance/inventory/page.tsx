@@ -10,6 +10,7 @@ import { usePromptDialog } from "@/components/ui/usePromptDialog";
 import { Package, AlertTriangle, Plus } from "lucide-react";
 import { sendJson } from "@/lib/http/fetchJson";
 import { inventoryRequestBody, type InventoryAction } from "@/lib/finance/inventoryRequest";
+import { loadErrorSuffix } from "@/lib/finance/loadErrorText";
 
 /**
  * Inventory — weighted average, perpetual.
@@ -55,6 +56,7 @@ export default function InventoryPage() {
   // The company's day the open period was chosen for (the ledger dates inventory entries on it).
   const [ledgerDay, setLedgerDay] = useState<string | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
+  const [loaded, setLoaded] = useState(false);
   const [busy, setBusy] = useState(false);
 
   const [sku, setSku] = useState("");
@@ -70,6 +72,7 @@ export default function InventoryPage() {
       return;
     }
     setLoadError(null);
+    setLoaded(true);
     setItems(j.items ?? []);
     setDiscrepancies(j.discrepancies ?? []);
     setShrinkage(j.shrinkage ?? []);
@@ -175,9 +178,15 @@ export default function InventoryPage() {
       <main className="mx-auto max-w-5xl px-4 py-6 space-y-6">
         {loadError && (
           <div role="alert" className="rounded-lg border border-red-300 bg-red-50 p-4 text-sm text-red-800">
-            Could not load inventory: {loadError}.
+            Could not load inventory{loadErrorSuffix(loadError, "inventory")}.
           </div>
         )}
+
+        {/* Figures and empty states wait for the first load that succeeds: before it, a $0.00 total or an empty list would
+            claim there is nothing (supervisor review 2026-12-24). A refresh that fails later, for any reason, keeps what was
+            last loaded under the banner (refresh() below). */}
+        {loaded ? (
+        <>
 
         {/* The stated quantity disagreeing with the movement history means something wrote to the item
             directly, bypassing the locked RPCs. The movements are what actually happened. */}
@@ -400,6 +409,10 @@ export default function InventoryPage() {
           sale is costed at that average. Selling more than you hold is <strong>refused</strong> — we will
           not post a negative stock level or invent a cost for goods that never existed.
         </p>
+        </>
+        ) : (
+          !loadError && <p className="text-sm text-neutral-500" role="status">Loading inventory…</p>
+        )}
       </main>
     </>
   );

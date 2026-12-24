@@ -72,12 +72,13 @@ export default function KpiStrip() {
 
   useEffect(() => {
     fetch("/api/finance/kpis")
-      .then((r) => r.json())
-      .then((j) => {
+      .then(async (r) => ({ ok: r.ok, j: await r.json() }))
+      .then(({ ok, j }) => {
         // A failed load must never render as a strip of zeroes — "we couldn't load your KPIs" and "you
-        // have no revenue, no cash and no receivables" are wildly different claims.
-        if (j.error) return setErr(true);
-        setK(j.kpis ?? null);
+        // have no revenue, no cash and no receivables" are wildly different claims. A refused answer counts as
+        // failed even when its body names no error (a gateway's {"message": …}), so it can't read as "no activity".
+        if (!ok || j?.error) return setErr(true);
+        setK(j?.kpis ?? null);
       })
       .catch(() => setErr(true));
   }, []);
