@@ -41,6 +41,14 @@ type Row = {
 type Blocker = { vendor_id: string; vendor_name: string; total_paid: number; problem: string };
 type Vendor = { id: string; name: string; is_1099: boolean; tax_id: string | null };
 
+/** The reason after "Could not load the 1099 worksheet", without repeating those words or the full stop. */
+function loadReason(error: string): string {
+  return error
+    .replace(/^Could not load(?: the 1099 worksheet)?\b\s*[.:]?\s*/i, "")
+    .replace(/\.+$/, "")
+    .trim();
+}
+
 export default function ContractorsPage() {
   const toast = useToast();
   // A failed load is "couldn't load", not "not set up" (2026-11-23; see FinanceLoadFailed).
@@ -137,7 +145,8 @@ export default function ContractorsPage() {
       <main className="mx-auto max-w-5xl px-4 py-6 space-y-6">
         {loadError && (
           <div role="alert" className="rounded-lg border border-red-300 bg-red-50 p-4 text-sm text-red-800">
-            Could not load the 1099 worksheet: {loadError}.
+            {/* The route's own sentence is often this one, so it is said once (supervisor 2026-12-24). */}
+            Could not load the 1099 worksheet{loadReason(loadError) ? `: ${loadReason(loadError)}` : ""}.
           </div>
         )}
 

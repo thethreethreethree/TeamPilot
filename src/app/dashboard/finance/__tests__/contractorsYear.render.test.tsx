@@ -59,3 +59,26 @@ describe("Contractors tax year box", () => {
     expect(screen.getByText(/Reportable contractor payments · 2019/)).toBeTruthy();
   });
 });
+
+describe("Contractors failure banner", () => {
+  it("says its sentence once when the route answers with the same words", async () => {
+    vi.stubGlobal("fetch", vi.fn(async () => ({ ok: false, status: 500, json: async () => ({ error: "Could not load the 1099 worksheet." }) })));
+    render(<ContractorsPage />);
+    const alert = await screen.findByRole("alert");
+    expect(alert.textContent?.trim()).toBe("Could not load the 1099 worksheet.");
+  });
+
+  it("the page's own fallback (an answer with no error text) is said once too", async () => {
+    vi.stubGlobal("fetch", vi.fn(async () => ({ ok: false, status: 502, json: async () => ({}) })));
+    render(<ContractorsPage />);
+    const alert = await screen.findByRole("alert");
+    expect(alert.textContent?.trim()).toBe("Could not load the 1099 worksheet.");
+  });
+
+  it("keeps a different reason after the sentence", async () => {
+    vi.stubGlobal("fetch", vi.fn(async () => ({ ok: false, status: 400, json: async () => ({ error: "Invalid year." }) })));
+    render(<ContractorsPage />);
+    const alert = await screen.findByRole("alert");
+    expect(alert.textContent?.trim()).toBe("Could not load the 1099 worksheet: Invalid year.");
+  });
+});

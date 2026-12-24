@@ -53,12 +53,24 @@ describe("GET /api/finance/inventory — the period day", () => {
     expect(st.periodDay).toEqual(["2031-01-01"]);
   });
 
-  it("a failed company read uses the UTC day and still answers", async () => {
+  it("a failed company read chooses the period for the UTC day, still answers, and names no day", async () => {
     vi.spyOn(console, "error").mockImplementation(() => {});
     st.throws = true;
     const res = await GET();
     expect(res.status).toBe(200);
-    expect((await res.json()).today).toBe(new Date().toISOString().slice(0, 10));
+    expect((await res.json()).today).toBeNull();
+    expect(st.periodDay).toEqual([new Date().toISOString().slice(0, 10)]);
     expect(rpc).not.toHaveBeenCalled();
+  });
+
+  it("a failed or empty company day read names no day either", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    for (const answer of [{ data: null, error: { message: "timeout" } }, { data: "not a day", error: null }]) {
+      rpc.mockResolvedValueOnce(answer);
+      st.periodDay = [];
+      const j = await (await GET()).json();
+      expect(j.today).toBeNull();
+      expect(st.periodDay).toEqual([new Date().toISOString().slice(0, 10)]);
+    }
   });
 });

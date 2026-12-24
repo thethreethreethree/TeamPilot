@@ -6,7 +6,7 @@ import { readBody } from "@/lib/api/validate";
 import { finDbError } from "@/lib/finance/dbErrorResponse";
 import { NonNegativeMoney } from "@/lib/finance/money";
 import { getCurrentCompanyId } from "@/lib/supabase/auth-helpers";
-import { companyFinanceToday } from "@/lib/finance/companyToday";
+import { readCompanyFinanceDay } from "@/lib/finance/companyToday";
 
 /**
  * Inventory & COGS (0180) — weighted average, perpetual (founder-confirmed).
@@ -42,7 +42,10 @@ export async function GET() {
     console.error("[finance/inventory] company read for the period day failed:", e instanceof Error ? e.message : e);
     return null;
   });
-  const today = companyId ? await companyFinanceToday(sb, companyId, "finance/inventory") : new Date().toISOString().slice(0, 10);
+  // The day goes back to the page only when it is the company's (supervisor 2026-12-24): on a failed read the period is
+  // still chosen for the UTC day, but the page must not name that day as the company's.
+  const companyDay = companyId ? await readCompanyFinanceDay(sb, companyId, "finance/inventory") : null;
+  const today = companyDay ?? new Date().toISOString().slice(0, 10);
   const [items, check, shrink, missingCogs, periods] = await Promise.all([
     sb.from("fin_inventory_items").select("id, sku, name, qty_on_hand, avg_cost, is_active").order("sku"),
     sb.from("fin_inventory_check").select("item_id, sku, discrepancy, stated_value"),
@@ -71,9 +74,9 @@ export async function GET() {
     // Invoices that sold stock without posting its cost. Empty is the healthy state; any row is a margin lie.
     missingCogs: missingCogs.data ?? [],
     openPeriodId: periods.data?.[0]?.id ?? null,
-    // The day the open period was chosen for, so the page can name it when there is none: for a user away from the
-    // company zone "today" is not the day they see on their own clock.
-    today,
+    // The company day, so the page can name it when no period holds it: for a user away from the company zone "today"
+    // is not the day on their own clock. Null when it could not be read (the period was then chosen for the UTC day).
+    today: companyDay,
   });
 }
 
