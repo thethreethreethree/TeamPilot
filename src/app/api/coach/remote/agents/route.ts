@@ -87,7 +87,12 @@ export async function GET(req: NextRequest) {
         const id = quiet[next++]!;
         const { data, error } = await db.from("agent_runs").select(RUN_COLS).eq("agent_id", id).order("id", { ascending: false }).limit(RUNS_SHOWN);
         if (error) quietFailed = error.message;
-        else for (const r of (data ?? []) as Run[]) if (!seen.has(r.id)) (seen.add(r.id), more.push(r));
+        else
+          for (const r of (data ?? []) as Run[]) {
+            if (seen.has(r.id)) continue;
+            seen.add(r.id);
+            more.push(r);
+          }
       }
     }),
   );

@@ -1,0 +1,79 @@
+"use client";
+
+import { useCallback, useEffect, useRef, useState } from "react";
+import { todayIso } from "@/lib/finance/dateRange";
+
+/**
+ * A date field that starts on the company's finance day (supervisor 2026-12-24). It shows the browser day at once and
+ * moves to the company day when /api/finance/today answers, unless the person has already changed the field. A user
+ * away from the company zone would otherwise start a day off from the day the ledger uses.
+ *
+ * One request per page, shared by every field (the AP page has a schedule date on each bill row). A failed read keeps
+ * the browser day, which is what these fields showed before.
+ */
+const ISO = /^\d{4}-\d{2}-\d{2}$/;
+let shared: { at: number; day: Promise<string | null> } | null = null;
+// Short, so a page opened just after the company's midnight does not start on yesterday for long.
+const FRESH_MS = 60_000;
+
+export function fetchCompanyDay(): Promise<string | null> {
+  if (shared && Date.now() - shared.at < FRESH_MS) return shared.day;
+  const day = fetch("/api/finance/today")
+    .then(async (r) => {
+      if (!r.ok) {
+        console.warn(`[finance] company day read failed: ${r.status}`);
+        return null;
+      }
+      const j = (await r.json()) as { today?: unknown };
+      return typeof j.today === "string" && ISO.test(j.today) ? j.today : null;
+    })
+    .catch((e: unknown) => {
+      console.warn("[finance] company day read failed:", e);
+      return null;
+    });
+  shared = { at: Date.now(), day };
+  // A failed read is not kept, so the next field asks again.
+  void day.then((d) => {
+    if (d === null && shared?.day === day) shared = null;
+  });
+  return day;
+}
+
+/** For tests: forget the shared answer. */
+export function resetCompanyDayCache(): void {
+  shared = null;
+}
+
+export function useCompanyDayField(): [string, (value: string) => void] {
+  const [value, setValue] = useState(todayIso);
+  const touched = useRef(false);
+  useEffect(() => {
+    let live = true;
+    void fetchCompanyDay().then((d) => {
+      if (live && d && !touched.current) setValue(d);
+    });
+    return () => {
+      live = false;
+    };
+  }, []);
+  const set = useCallback((v: string) => {
+    touched.current = true;
+    setValue(v);
+  }, []);
+  return [value, set];
+}
+
+/** The company's finance day for display logic (which delegation is live): the browser day until the server answers. */
+export function useCompanyToday(): string {
+  const [day, setDay] = useState(todayIso);
+  useEffect(() => {
+    let live = true;
+    void fetchCompanyDay().then((d) => {
+      if (live && d) setDay(d);
+    });
+    return () => {
+      live = false;
+    };
+  }, []);
+  return day;
+}

@@ -1,4 +1,5 @@
 import { releasePushOnSignOut } from "@/lib/notifications/releasePushOnSignOut";
+import { resetCompanyDayCache } from "@/lib/finance/useCompanyDay";
 
 /**
  * What this browser keeps for the signed-in person and must not hand to the next one (review 2026-12-15). These are
@@ -18,6 +19,8 @@ export const PERSONAL_PREFIXES = ["execos.dialogue.v1.", "teampilot:course-draft
 
 export function clearPersonalBrowserData(): void {
   if (typeof window === "undefined") return;
+  // The company day finance pages share is the signed-in person's company's; the next person may have another zone.
+  resetCompanyDayCache();
   try {
     const ls = window.localStorage;
     const doomed: string[] = [...PERSONAL_KEYS];

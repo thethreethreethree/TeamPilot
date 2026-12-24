@@ -6,7 +6,7 @@ import TopBar from "@/components/layout/TopBar";
 import FinanceNav from "@/components/finance/FinanceNav";
 import FinanceNotSetUp from "@/components/finance/FinanceNotSetUp";
 import { formatMoney, computeLineTax, parseMoneyInput } from "@/lib/finance/format";
-import { todayIso } from "@/lib/finance/dateRange";
+import { useCompanyDayField } from "@/lib/finance/useCompanyDay";
 import { useToast } from "@/components/ui/toast";
 import { Plus, CheckCircle2, DollarSign, CalendarClock } from "lucide-react";
 import { accountsFrom } from "@/lib/finance/accountsFrom";
@@ -509,7 +509,7 @@ function PayButton({ defaultAmount, onPay, disabled }: { defaultAmount: number; 
 // clerk cannot quietly over-commit a bill across several instructions.
 function ScheduleButton({ defaultAmount, onSchedule, disabled }: { defaultAmount: number; onSchedule: (amount: number, date: string) => void; disabled: boolean }) {
   const [amt, setAmt] = useState(defaultAmount > 0 ? defaultAmount.toFixed(2) : "");
-  const [date, setDate] = useState(todayIso());
+  const [date, setDate] = useCompanyDayField();
   return (
     <span className="inline-flex items-center gap-1">
       <input aria-label="Amount" value={amt} onChange={(e) => setAmt(e.target.value)} inputMode="decimal" placeholder="Amt" className="w-16 bg-surface rounded px-1.5 py-1 text-xs text-primary border border-default" />

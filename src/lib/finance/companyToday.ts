@@ -10,11 +10,21 @@ import type { SupabaseClient } from "@supabase/supabase-js";
  * better than refusing the request, and the posting functions still date and check the entry themselves.
  */
 export async function companyFinanceToday(db: SupabaseClient, companyId: string, label: string): Promise<string> {
-  const utc = new Date().toISOString().slice(0, 10);
+  return (await readCompanyFinanceDay(db, companyId, label)) ?? new Date().toISOString().slice(0, 10);
+}
+
+/**
+ * The same read with no fallback: null when the database did not answer with a day. For a caller that has a better
+ * fallback than the UTC day — a finance page keeps the browser day, which is right for a user in the company's zone
+ * (cross-examination 2026-12-24).
+ */
+export async function readCompanyFinanceDay(db: SupabaseClient, companyId: string, label: string): Promise<string | null> {
   const { data, error } = await db.rpc("fin_company_today", { p_company: companyId });
   if (error) {
     console.error(`[${label}] company day read failed company=${companyId}: ${error.message}`);
-    return utc;
+    return null;
   }
-  return typeof data === "string" && /^\d{4}-\d{2}-\d{2}$/.test(data) ? data : utc;
+  if (typeof data === "string" && /^\d{4}-\d{2}-\d{2}$/.test(data)) return data;
+  console.error(`[${label}] company day read gave no day company=${companyId}`);
+  return null;
 }

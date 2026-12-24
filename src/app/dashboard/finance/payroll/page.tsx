@@ -1,10 +1,9 @@
 "use client";
 
 import { useEffect, useState, useCallback } from "react";
-// todayIso() = the user's LOCAL calendar day. new Date().toISOString() is UTC, so an
-// evening user west of UTC would default this record's date to TOMORROW — and payroll
-// posts by entry_date into an accounting PERIOD, so that silently books it next month.
-import { todayIso } from "@/lib/finance/dateRange";
+// The pay date starts on the company's finance day, the day the ledger dates entries by. Payroll posts by entry_date
+// into an accounting PERIOD, so a default a day off near month end would book the run in the wrong month.
+import { useCompanyDayField } from "@/lib/finance/useCompanyDay";
 import TopBar from "@/components/layout/TopBar";
 import FinanceNav from "@/components/finance/FinanceNav";
 import FinanceLoadFailed from "@/components/finance/FinanceLoadFailed";
@@ -65,7 +64,7 @@ export default function PayrollPage() {
   const [net, setNet] = useState("");
   const [wh, setWh] = useState("");
   const [etax, setEtax] = useState("");
-  const [payDate, setPayDate] = useState(todayIso());
+  const [payDate, setPayDate] = useCompanyDayField();
 
   const load = useCallback(async () => {
     const [r, p] = await Promise.all([

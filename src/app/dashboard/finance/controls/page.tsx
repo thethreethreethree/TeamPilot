@@ -1,9 +1,8 @@
 "use client";
 
 import { useEffect, useState, useCallback } from "react";
-// LOCAL calendar day — new Date().toISOString() is UTC, dating the record a day ahead
-// for an evening user west of UTC. Feeds period grace-window + rate effective-from dates.
-import { todayIso } from "@/lib/finance/dateRange";
+// Date fields and the live-delegation badge use the company's finance day, the one the database judges by (0583).
+import { useCompanyDayField, useCompanyToday } from "@/lib/finance/useCompanyDay";
 import TopBar from "@/components/layout/TopBar";
 import FinanceNav from "@/components/finance/FinanceNav";
 import FinanceLoadFailed from "@/components/finance/FinanceLoadFailed";
@@ -54,8 +53,6 @@ type Member = { id: string; full_name: string | null };
 type Account = { id: string; code: string; name: string; type: string; cost_type: string };
 type Fx = { id: string; from_currency: string; to_currency: string; rate: number; as_of_date: string };
 
-const today = todayIso;
-
 export default function FinanceControlsPage() {
   // A create runs once: a double-click no longer makes two (2026-12-15).
   const latch = useBusyLatch();
@@ -102,7 +99,9 @@ export default function FinanceControlsPage() {
   const [fxTo, setFxTo] = useState("");
   const [fxRate, setFxRate] = useState("");
   const [gTo, setGTo] = useState("");
-  const [gFrom, setGFrom] = useState(today());
+  const [gFrom, setGFrom] = useCompanyDayField();
+  // Whether a delegation is live is judged on the company day, as the database judges it.
+  const companyToday = useCompanyToday();
   const [gUntil, setGUntil] = useState("");
   const [gReason, setGReason] = useState("");
 
@@ -244,7 +243,7 @@ export default function FinanceControlsPage() {
   if (loadFailed) return <FinanceLoadFailed feature="Finance controls" />;
 
   const nameOf = (id: string) => members.find((m) => m.id === id)?.full_name ?? `${id.slice(0, 8)}…`;
-  const t = today();
+  const t = companyToday;
   const isLive = (d: Delegation) => !d.revoked_at && d.starts_on <= t && d.ends_on >= t;
   const liveCount = delegations.filter(isLive).length;
 

@@ -1,9 +1,8 @@
 "use client";
 
 import { useEffect, useState, useCallback } from "react";
-// LOCAL calendar day — new Date().toISOString() is UTC, dating the record a day ahead
-// for an evening user west of UTC. (Same fix pos/ap/ar already use.)
-import { todayIso } from "@/lib/finance/dateRange";
+// The as-of date starts on the company's finance day, the one the ledger dates entries by (0583).
+import { useCompanyDayField } from "@/lib/finance/useCompanyDay";
 import TopBar from "@/components/layout/TopBar";
 import FinanceNav from "@/components/finance/FinanceNav";
 import FinanceLoadFailed from "@/components/finance/FinanceLoadFailed";
@@ -46,8 +45,6 @@ type Batch = {
   summary: Summary | null;
 };
 
-const today = todayIso;
-
 export default function OpeningBalancesPage() {
   const toast = useToast();
   // A failed load is "couldn't load", not "not set up" (2026-11-23; see FinanceLoadFailed).
@@ -61,7 +58,7 @@ export default function OpeningBalancesPage() {
   const [busy, setBusy] = useState(false);
 
   const [raw, setRaw] = useState("");
-  const [asOf, setAsOf] = useState(today());
+  const [asOf, setAsOf] = useCompanyDayField();
   const [source, setSource] = useState("");
 
   const load = useCallback(async () => {

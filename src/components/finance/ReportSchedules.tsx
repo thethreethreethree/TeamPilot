@@ -5,7 +5,7 @@ import { BellRing, Pause, Play, Trash2 } from "lucide-react";
 import { useToast } from "@/components/ui/toast";
 import { sendJson } from "@/lib/http/fetchJson";
 import { useBusyLatch } from "@/lib/hooks/useSubmitLatch";
-import { todayIso } from "@/lib/finance/dateRange";
+import { useCompanyDayField } from "@/lib/finance/useCompanyDay";
 
 /**
  * Scheduled delivery of a saved report (0172). The route, the nightly job (deliver-cron) and the database rules were
@@ -53,7 +53,7 @@ export default function ReportSchedules({ reports }: { reports: SavedReport[] })
   const [reportId, setReportId] = useState("");
   const [recipientId, setRecipientId] = useState("");
   const [cadence, setCadence] = useState<Cadence>("monthly");
-  const [firstOn, setFirstOn] = useState(todayIso());
+  const [firstOn, setFirstOn] = useCompanyDayField();
 
   const load = useCallback(async () => {
     const [s, r, t] = await Promise.all([

@@ -8,6 +8,8 @@ import { readFileSync } from "node:fs";
  */
 const release = vi.hoisted(() => vi.fn(async () => {}));
 vi.mock("@/lib/notifications/releasePushOnSignOut", () => ({ releasePushOnSignOut: release }));
+const resetDay = vi.hoisted(() => vi.fn());
+vi.mock("@/lib/finance/useCompanyDay", () => ({ resetCompanyDayCache: resetDay }));
 import { clearPersonalBrowserData, prepareSignOut, PERSONAL_KEYS, PERSONAL_PREFIXES } from "../prepareSignOut";
 
 beforeEach(() => {
@@ -31,6 +33,11 @@ describe("clearPersonalBrowserData", () => {
     clearPersonalBrowserData();
     expect(Object.keys(localStorage).sort()).toEqual(["elostate-sidebar-collapsed", "execos.theme.v1"]);
     expect(sessionStorage.length).toBe(0);
+  });
+  it("forgets the company day finance pages share, so the next person gets their own company's", () => {
+    resetDay.mockClear();
+    clearPersonalBrowserData();
+    expect(resetDay).toHaveBeenCalledTimes(1);
   });
   it("prepareSignOut releases push first, then clears", async () => {
     localStorage.setItem("execos.diagnosis.run.v1", "{}");
