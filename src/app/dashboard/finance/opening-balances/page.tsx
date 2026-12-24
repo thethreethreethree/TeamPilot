@@ -13,7 +13,7 @@ import { Upload, AlertTriangle, CheckCircle2 } from "lucide-react";
 import { accountsFrom } from "@/lib/finance/accountsFrom";
 import { sendJson, jsonNamingRefusal } from "@/lib/http/fetchJson";
 import { loadErrorSuffix } from "@/lib/finance/loadErrorText";
-import { useLoadFailure } from "@/lib/finance/useLoadFailure";
+import { useLoadFailure, useRefusedLoad } from "@/lib/finance/useLoadFailure";
 
 /**
  * Opening balances — bringing the old books in.
@@ -60,6 +60,7 @@ export default function OpeningBalancesPage() {
   const [loaded, setLoaded] = useState(false);
   // A load that fails after the first keeps what is on screen under the banner (useLoadFailure).
   const loadFailure = useLoadFailure(loaded, setLoadError, setLoadFailed);
+  const refused = useRefusedLoad(loaded, setLoadError);
   const [busy, setBusy] = useState(false);
 
   const [raw, setRaw] = useState("");
@@ -75,7 +76,7 @@ export default function OpeningBalancesPage() {
     // The accounts and periods lists feed the parser and the period picker: an error there would parse every line as an
     // unknown account and offer no period (review 2026-12-14).
     if (o.error || a.error || p.error) {
-      setLoadError(o.error || a.error || p.error);
+      refused(o.error || a.error || p.error);
       return;
     }
     setLoadError(null);
@@ -85,7 +86,7 @@ export default function OpeningBalancesPage() {
     setBatches(o.batches ?? []);
     setObe(o.imbalance ?? null);
     setObeUnknown(Boolean(o.imbalanceUnknown));
-  }, []);
+  }, [refused]);
 
   useEffect(() => {
     load().catch(loadFailure);

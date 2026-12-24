@@ -53,10 +53,41 @@ describe("Budgets — an earlier budget's late lines do not overwrite the chosen
     fireEvent.click(screen.getByText(/Plan B/));
     await waitFor(() => expect(held.length).toBe(2));
     expect(held[1]!.url).toContain("/b2");
+    // While Plan B's lines are on their way, the list says so instead of claiming Plan B has none.
+    expect(screen.getByText(/Loading this budget's lines/i)).toBeTruthy();
+    expect(screen.queryByText(/No budget lines yet/i)).toBeNull();
     await act(async () => held[1]!.release({ lines: [line("Plan B line")] }));
     await screen.findByText("Plan B line");
     await act(async () => held[0]!.release({ lines: [line("Plan A line")] }));
     expect(screen.queryByText("Plan A line")).toBeNull();
     expect(screen.getByText("Plan B line")).toBeTruthy();
+  });
+
+  it("a failed read says so with Try again, never 'No budget lines yet', and Try again loads the lines", async () => {
+    let fail = true;
+    vi.stubGlobal(
+      "fetch",
+      vi.fn((url: string) => {
+        if (/\/api\/finance\/budgets\/b1/.test(url)) {
+          return Promise.resolve(fail
+            ? { ok: false, status: 500, json: async () => ({ error: "boom" }) }
+            : ok({ lines: [line("Recovered line")] }));
+        }
+        if (url.includes("/api/finance/budgets")) {
+          return Promise.resolve(ok({ budgets: [{ id: "b1", name: "Plan A", fiscal_year: 2026, granularity: "quarter", status: "draft" }] }));
+        }
+        if (url.includes("/api/finance/accounts")) return Promise.resolve(ok({ accounts: [{ id: "a1", code: "6000", name: "Rent", type: "expense" }] }));
+        if (url.includes("/api/finance/dimensions")) return Promise.resolve(ok({ costCenters: [] }));
+        return Promise.resolve(ok({ runway: null }));
+      }),
+    );
+    render(<BudgetsPage />);
+    fireEvent.click(await screen.findByText(/Plan A/));
+    await screen.findByText(/Couldn't load this budget's lines/i);
+    expect(screen.queryByText(/No budget lines yet/i)).toBeNull();
+    fail = false;
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+    await screen.findByText("Recovered line");
+    expect(screen.queryByText(/Couldn't load this budget's lines/i)).toBeNull();
   });
 });

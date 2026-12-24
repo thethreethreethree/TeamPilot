@@ -449,7 +449,7 @@ export function FileDropzone({
           </>
         )}
         {error && (
-          <p className="text-xs text-red-300 mt-1">
+          <p role="alert" className="text-xs text-red-300 mt-1">
             {error}
             <button
               type="button"

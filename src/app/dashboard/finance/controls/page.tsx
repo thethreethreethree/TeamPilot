@@ -13,7 +13,7 @@ import { accountsFrom } from "@/lib/finance/accountsFrom";
 import { sendJson, jsonNamingRefusal } from "@/lib/http/fetchJson";
 import { useBusyLatch } from "@/lib/hooks/useSubmitLatch";
 import { loadErrorSuffix } from "@/lib/finance/loadErrorText";
-import { useLoadFailure } from "@/lib/finance/useLoadFailure";
+import { useLoadFailure, useRefusedLoad } from "@/lib/finance/useLoadFailure";
 
 /**
  * Finance controls — the ceilings the company sets on its own spending.
@@ -69,6 +69,7 @@ export default function FinanceControlsPage() {
   const [loaded, setLoaded] = useState(false);
   // A load that fails after the first keeps what is on screen under the banner (useLoadFailure).
   const loadFailure = useLoadFailure(loaded, setLoadError, setLoadFailed);
+  const refused = useRefusedLoad(loaded, setLoadError);
 
   // new-policy form
   const [pCategory, setPCategory] = useState("");
@@ -128,7 +129,7 @@ export default function FinanceControlsPage() {
     // blank the WHOLE page — hiding the working approval-limit, policy and rate sections — the moment 0168
     // lags behind. §A14 + the migration-coupling lesson: a newer feature's read must not hide the core.
     if (r.error || p.error || rt.error) {
-      setLoadError(r.error || p.error || rt.error);
+      refused(r.error || p.error || rt.error);
       return;
     }
     setLoadError(null);
@@ -146,7 +147,7 @@ export default function FinanceControlsPage() {
     setMembersFailed(Boolean(tm.error) || !Array.isArray(tm.members));
     setMembers(Array.isArray(tm.members) ? tm.members : []);
     setAccounts(accountsFrom(ac).filter((a: Account) => a.type === "expense"));
-  }, []);
+  }, [refused]);
 
   useEffect(() => {
     load().catch(loadFailure);

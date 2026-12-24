@@ -1,19 +1,16 @@
 import { useCallback, useEffect, useRef } from "react";
+import { KEPT_CLAUSE } from "./loadErrorText";
 
 /** The banner reason for a refresh that could not be read: what is on screen stays, and is named as possibly old. */
-export const REFRESH_FAILED = "check your connection. What is shown is from the last load and may be out of date";
-
-/**
- * For a page with no banner, whose catch already toasts "Couldn't load …": a later failed load keeps the page, and that
- * toast is what says so. Module-level, so the callback the hook returns stays stable across renders.
- */
-export const TOAST_SAYS_IT = (): void => {};
+// Cause-neutral: a dropped connection, a server error and an unreadable answer all land here (cross-examination
+// 2026-12-24 found "check your connection" shown for a 5xx).
+export const REFRESH_FAILED = `the last refresh did not finish. ${KEPT_CLAUSE}`;
 
 /**
  * What a finance page does when a load throws. The FIRST load has nothing to show, so it hands over to the full
  * could-not-load panel, as before. A LATER one (the refresh after a save, a period or year switch) used to do the same,
  * wiping figures that were on screen a second earlier and the toast that had just confirmed the save. It now keeps them
- * under the page's banner, which says they may be out of date (finance review 2026-12-24).
+ * under the page's banner (or FinanceStaleNotice on a page without one), which says they may be out of date (finance review 2026-12-24).
  */
 export function useLoadFailure(
   loaded: boolean,
@@ -28,4 +25,24 @@ export function useLoadFailure(
     if (loadedRef.current) setLoadError(REFRESH_FAILED);
     else setLoadFailed(true);
   }, [setLoadError, setLoadFailed]);
+}
+
+/**
+ * What a banner page does when the server ANSWERS a load with a refusal (its own sentence: signed out, no access, a
+ * bad year). On the first load the sentence is the whole story. Once figures are on screen they stay, so the sentence
+ * gains the same "may be out of date" clause a failed refresh gets; before, a refused refresh left last load's
+ * figures under "You do not have access to this." with nothing saying they were old (supervisor review 2026-12-24).
+ */
+export function useRefusedLoad(loaded: boolean, setLoadError: (reason: string) => void): (reason: string) => void {
+  const loadedRef = useRef(loaded);
+  useEffect(() => {
+    loadedRef.current = loaded;
+  }, [loaded]);
+  return useCallback(
+    (reason: string) => {
+      const said = reason.trim().replace(/\.+$/, "");
+      setLoadError(loadedRef.current ? `${said}. ${KEPT_CLAUSE}` : reason);
+    },
+    [setLoadError],
+  );
 }

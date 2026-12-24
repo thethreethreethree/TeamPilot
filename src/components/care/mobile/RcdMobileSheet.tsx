@@ -82,7 +82,7 @@ export default function RcdMobileSheet({ onClose }: { onClose: () => void }) {
               <Loader2 className="w-3.5 h-3.5 animate-spin" /> Loading…
             </p>
           ) : listError ? (
-            <div className="text-xs text-white/50 leading-relaxed">
+            <div role="alert" className="text-xs text-white/50 leading-relaxed">
               <p>Couldn&apos;t load your captures — a temporary error (your session may have expired), not a
               sign they&apos;re missing.</p>
               <button type="button" onClick={() => void loadList()} className="mt-2 underline text-white/70">
@@ -114,7 +114,7 @@ export default function RcdMobileSheet({ onClose }: { onClose: () => void }) {
             <Loader2 className="w-3.5 h-3.5 animate-spin" /> Loading…
           </p>
         ) : detailError ? (
-          <div className="text-xs text-white/50">
+          <div role="alert" className="text-xs text-white/50">
             <p>Couldn&apos;t load this capture — a temporary error, not empty content.</p>
             <button
               type="button"

@@ -145,7 +145,7 @@ export function TopicGroups({ module, onChanged }: { module: "remote_sales" | "s
             <input value={form.name} maxLength={80} onChange={(e) => setForm({ ...form, name: e.target.value })} className="mt-0.5 block w-full rounded border border-default bg-surface px-2 py-1 text-sm normal-case tracking-normal text-primary" />
           </label>
           {form.failed ? (
-            <p className="mt-2 text-xs text-muted">Couldn&apos;t load the topics. Try again.</p>
+            <p role="alert" className="mt-2 text-xs text-muted">Couldn&apos;t load the topics. Try again.</p>
           ) : !form.candidates ? (
             <p className="mt-2 flex items-center gap-2 text-xs text-muted"><Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden /> Loading topics…</p>
           ) : form.candidates.length < 2 ? (
@@ -176,7 +176,7 @@ export function TopicGroups({ module, onChanged }: { module: "remote_sales" | "s
               </ul>
             </>
           )}
-          {form.error && <p className="mt-1 text-xs text-amber-700 dark:text-amber-300">{form.error}</p>}
+          {form.error && <p role="alert" className="mt-1 text-xs text-amber-700 dark:text-amber-300">{form.error}</p>}
           <div className="mt-2 flex gap-2">
             <button type="button" disabled={form.saving || form.picked.size < 2 || !form.name.trim()} onClick={() => void saveForm()} className="rounded-lg bg-brand px-2.5 py-1 text-xs font-semibold text-white disabled:opacity-50">
               {form.saving ? "Saving…" : "Save group"}

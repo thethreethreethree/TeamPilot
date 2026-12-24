@@ -12,7 +12,7 @@ import { accountsFrom } from "@/lib/finance/accountsFrom";
 import { sendJson, jsonNamingRefusal } from "@/lib/http/fetchJson";
 import { useBusyLatch } from "@/lib/hooks/useSubmitLatch";
 import { loadErrorSuffix } from "@/lib/finance/loadErrorText";
-import { useLoadFailure } from "@/lib/finance/useLoadFailure";
+import { useLoadFailure, useRefusedLoad } from "@/lib/finance/useLoadFailure";
 
 /**
  * Fixed asset register (0166).
@@ -59,6 +59,7 @@ export default function AssetsPage() {
   const [loaded, setLoaded] = useState(false);
   // A load that fails after the first keeps what is on screen under the banner (useLoadFailure).
   const loadFailure = useLoadFailure(loaded, setLoadError, setLoadFailed);
+  const refused = useRefusedLoad(loaded, setLoadError);
   const [busy, setBusy] = useState<string | null>(null);
 
   const [name, setName] = useState("");
@@ -78,7 +79,7 @@ export default function AssetsPage() {
     // A failed periods read would show the "No open period" banner — a false instruction to go open one
     // (review 2026-12-14). It is a load failure.
     if (a.error || pe.error || !Array.isArray(pe.periods)) {
-      setLoadError(a.error || pe.error || "Couldn't load the accounting periods.");
+      refused(a.error || pe.error || "Couldn't load the accounting periods.");
       return;
     }
     setLoadError(null);
@@ -86,7 +87,7 @@ export default function AssetsPage() {
     setAccounts(accountsFrom(ac));
     setPeriods(pe.periods.filter((p: Period) => p.status === "open"));
     setLoaded(true);
-  }, []);
+  }, [refused]);
 
   useEffect(() => {
     load().catch(loadFailure);

@@ -75,3 +75,15 @@ describe("the forecast route's own sentence", () => {
     expect(loadErrorSuffix("Couldn't load the bank feed \u2014 try later.", "the forecast")).toBe(": Couldn't load the bank feed \u2014 try later");
   });
 });
+
+describe("the kept-figures clause", () => {
+  const KEPT = "What is shown is from the last load and may be out of date";
+  it("is judged apart from the reason, then put back", () => {
+    expect(loadErrorSuffix(`Could not load inventory. ${KEPT}`, "inventory")).toBe(`. ${KEPT}`);
+    expect(loadErrorSuffix(`You do not have access to this. ${KEPT}`, "payroll")).toBe(`: You do not have access to this. ${KEPT}`);
+    expect(loadErrorSuffix(`the last refresh did not finish. ${KEPT}`, "payroll")).toBe(`: the last refresh did not finish. ${KEPT}`);
+  });
+  it("without the clause nothing changes", () => {
+    expect(loadErrorSuffix("You do not have access to this.", "payroll")).toBe(": You do not have access to this");
+  });
+});

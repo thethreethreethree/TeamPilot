@@ -19,7 +19,8 @@ afterEach(() => {
   vi.clearAllMocks();
 });
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
-const card = { id: "c1", label: "Ops Amex", last4: "4321", unmatched_count: 0, unmatched_total: 0 };
+// card_id, as the route answers and the page keys on (supervisor review 2026-12-24 found `id` here).
+const card = { card_id: "c1", label: "Ops Amex", last4: "4321", unmatched_count: 0, unmatched_total: 0 };
 
 describe("Corporate cards", () => {
   it("a refresh that fails after a save keeps the cards and says they may be out of date", async () => {
@@ -38,6 +39,49 @@ describe("Corporate cards", () => {
     expect(alert.textContent).toContain("may be out of date");
     expect(screen.getAllByText(/Ops Amex/).length).toBeGreaterThan(0);
     await waitFor(() => expect(toastApi.success).toHaveBeenCalledWith("Card registered"));
+  });
+
+  it("a refresh that works after a failed one clears the banner", async () => {
+    let reads = 0;
+    vi.stubGlobal("fetch", vi.fn(async (_u: string, init?: RequestInit) => {
+      if (init?.method === "POST") return json({ card: { id: "c2" } }, 201);
+      reads += 1;
+      if (reads === 2) throw new TypeError("Failed to fetch");
+      return json({ cards: [card] });
+    }));
+    render(<CardsPage />);
+    expect(await screen.findByText(/Ops Amex/)).toBeTruthy();
+    fireEvent.change(screen.getByPlaceholderText("Ops Amex"), { target: { value: "Travel Visa" } });
+    fireEvent.click(screen.getByRole("button", { name: /Register card/ }));
+    expect(await screen.findByText(/may be out of date/)).toBeTruthy();
+    fireEvent.change(screen.getByPlaceholderText("Ops Amex"), { target: { value: "Fuel card" } });
+    fireEvent.click(screen.getByRole("button", { name: /Register card/ }));
+    await waitFor(() => expect(screen.queryByText(/may be out of date/)).toBeNull());
+  });
+
+  it("a refresh the server refuses keeps the cards and says they may be out of date", async () => {
+    let reads = 0;
+    vi.stubGlobal("fetch", vi.fn(async (_u: string, init?: RequestInit) => {
+      if (init?.method === "POST") return json({ card: { id: "c2" } }, 201);
+      reads += 1;
+      if (reads === 1) return json({ cards: [card] });
+      return json({ error: "You do not have access to this." }, 403);
+    }));
+    render(<CardsPage />);
+    expect(await screen.findByText(/Ops Amex/)).toBeTruthy();
+    fireEvent.change(screen.getByPlaceholderText("Ops Amex"), { target: { value: "Travel Visa" } });
+    fireEvent.click(screen.getByRole("button", { name: /Register card/ }));
+    const alert = await screen.findByRole("alert");
+    expect(alert.textContent).toContain("You do not have access to this. What is shown is from the last load and may be out of date.");
+    expect(screen.getAllByText(/Ops Amex/).length).toBeGreaterThan(0);
+  });
+
+  it("a first load the server refuses says only its sentence", async () => {
+    vi.stubGlobal("fetch", vi.fn(async () => json({ error: "You do not have access to this." }, 403)));
+    render(<CardsPage />);
+    const alert = await screen.findByRole("alert");
+    expect(alert.textContent).toContain("You do not have access to this");
+    expect(alert.textContent).not.toContain("may be out of date");
   });
 
   it("a first load that fails still shows the could-not-load panel", async () => {

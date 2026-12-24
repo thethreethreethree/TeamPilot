@@ -1661,7 +1661,8 @@ function TrendStrip({ trend }: { trend?: Array<{ at: string; open: number; value
     <div className="mt-2">
       <p className="text-[11px] text-secondary">
         Open pipeline over 8 weeks: {money(first.value)} → <span className="font-semibold text-primary">{money(last.value)}</span>{" "}
-        <span className={delta < 0 ? "text-amber-700 dark:text-amber-300" : "text-emerald-700 dark:text-emerald-300"}>({signedWholeDollars(delta)})</span>
+        {/* Under half a dollar reads $0, so it is coloured as no change rather than as a gain or a loss. */}
+        <span className={Math.abs(delta) < 0.5 ? "text-muted" : delta < 0 ? "text-amber-700 dark:text-amber-300" : "text-emerald-700 dark:text-emerald-300"}>({signedWholeDollars(delta)})</span>
       </p>
       <ol aria-label="Open pipeline value by week" className="mt-1 flex h-10 items-end gap-1">
         {trend.map((t) => (

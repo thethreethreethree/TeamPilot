@@ -7,7 +7,7 @@ import FinanceLoadFailed from "@/components/finance/FinanceLoadFailed";
 import { formatMoney } from "@/lib/finance/format";
 import { AlertTriangle, Target } from "lucide-react";
 import { loadErrorSuffix } from "@/lib/finance/loadErrorText";
-import { useLoadFailure } from "@/lib/finance/useLoadFailure";
+import { useLoadFailure, useRefusedLoad } from "@/lib/finance/useLoadFailure";
 
 /**
  * Unit economics & break-even.
@@ -59,19 +59,20 @@ export default function UnitEconomicsPage() {
   const [loaded, setLoaded] = useState(false);
   // A load that fails after the first keeps what is on screen under the banner (useLoadFailure).
   const loadFailure = useLoadFailure(loaded, setLoadError, setLoadFailed);
+  const refused = useRefusedLoad(loaded, setLoadError);
 
   const load = useCallback(async () => {
     const res = await fetch("/api/finance/unit-economics");
     const j = await res.json();
     if (!res.ok || j.error) {
-      setLoadError(j.error ?? "Could not load.");
+      refused(j.error ?? "Could not load.");
       return;
     }
     setLoadError(null);
     setMonths(j.months ?? []);
     setProjects(j.projects ?? []);
     setLoaded(true);
-  }, []);
+  }, [refused]);
 
   useEffect(() => {
     load().catch(loadFailure);

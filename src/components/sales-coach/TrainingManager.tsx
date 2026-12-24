@@ -154,20 +154,33 @@ export function TrainingManager() {
   };
 
   if (notReady) return <p className="text-xs text-muted">{notReady}</p>;
-  if (loadFailed)
+  // Only a first load that fails replaces the manager. A reload that fails after a save keeps what is on screen and
+  // says so above it, instead of wiping the list the manager was just working in (review 2026-12-24).
+  if (loadFailed && !scenarios)
     return (
       <p role="alert" className="rounded-2xl border border-default bg-surface p-4 text-xs text-muted">
         Couldn&apos;t load training.{" "}
         <button type="button" onClick={() => void load()} className="underline">Try again</button>
       </p>
     );
-  if (!scenarios) return <Loader2 className="h-4 w-4 animate-spin text-muted" aria-hidden />;
+  if (!scenarios)
+    return (
+      <p role="status" className="flex items-center gap-2 text-xs text-muted">
+        <Loader2 className="h-4 w-4 animate-spin" aria-hidden /> Loading training…
+      </p>
+    );
   const set = (k: keyof typeof form) => (e: { target: { value: string } }) => setForm({ ...form, [k]: e.target.value });
   const active = scenarios.filter((s) => !s.retired_at);
 
   return (
     <div className="space-y-4">
       {msg && <p className="text-xs text-secondary" role="status">{msg}</p>}
+      {loadFailed && (
+        <p role="alert" className="rounded-2xl border border-default bg-surface p-3 text-xs text-muted">
+          Couldn&apos;t refresh training. What is shown is from the last load and may be out of date.{" "}
+          <button type="button" onClick={() => void load()} className="underline">Try again</button>
+        </p>
+      )}
 
       <section className="rounded-2xl border border-default bg-surface p-4 space-y-2" aria-label="New scenario">
         <h2 className="flex items-center gap-1.5 text-sm font-semibold text-primary"><ClipboardList className="h-4 w-4 text-brand" aria-hidden /> New practice scenario</h2>

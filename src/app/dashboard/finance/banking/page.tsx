@@ -13,7 +13,8 @@ import { accountsFrom } from "@/lib/finance/accountsFrom";
 import FinanceLoadFailed from "@/components/finance/FinanceLoadFailed";
 import { getJson } from "@/lib/finance/getJson";
 import { sendJson } from "@/lib/http/fetchJson";
-import { TOAST_SAYS_IT, useLoadFailure } from "@/lib/finance/useLoadFailure";
+import { useLoadFailure } from "@/lib/finance/useLoadFailure";
+import FinanceStaleNotice from "@/components/finance/FinanceStaleNotice";
 
 type Account = { id: string; code: string; name: string; type: string };
 type BankAccount = {
@@ -40,6 +41,9 @@ export default function BankingPage() {
   const [banks, setBanks] = useState<BankAccount[]>([]);
   const [txns, setTxns] = useState<Txn[]>([]);
   const [txnLoadFailed, setTxnLoadFailed] = useState(false);
+  // True from the moment a different account is picked until its lines answer, so the old account's lines are
+  // never shown under the new account's name and an empty list is never read as "nothing imported yet".
+  const [txnsLoading, setTxnsLoading] = useState(false);
   // Honest-truncation disclosure (§3.4): the register shows the most recent 1,000 lines; if the account has more,
   // say so rather than silently hiding older history. `total` is the exact count from the API's head-count.
   const [txnTrunc, setTxnTrunc] = useState<{ truncated: boolean; total: number | null }>({
@@ -53,8 +57,9 @@ export default function BankingPage() {
   const [loaded, setLoaded] = useState(false);
   // A failed load is "couldn't load", not "not set up" (2026-11-23; see accountsFrom / FinanceLoadFailed).
   const [loadFailed, setLoadFailed] = useState(false);
-  // A load that fails after the first keeps the page; the catch's toast says so (useLoadFailure).
-  const loadFailure = useLoadFailure(loaded, TOAST_SAYS_IT, setLoadFailed);
+  // A load that fails after the first keeps the page and says so in a lasting notice (useLoadFailure).
+  const [staleNote, setStaleNote] = useState<string | null>(null);
+  const loadFailure = useLoadFailure(loaded, setStaleNote, setLoadFailed);
 
   const load = useCallback(async () => {
     try {
@@ -65,13 +70,13 @@ export default function BankingPage() {
       ]);
       setAccounts(accountsFrom(a));
       setBanks(b.accounts ?? []);
+      setStaleNote(null);
     } catch {
-      toast.error("Couldn't load banking", "Check your connection and refresh. Anything already on screen is from the last load.");
       loadFailure();
     } finally {
       setLoaded(true);
     }
-  }, [toast, loadFailure]);
+  }, [loadFailure]);
   useEffect(() => {
     void load();
   }, [load]);
@@ -85,6 +90,7 @@ export default function BankingPage() {
     // same statement. Say the lines couldn't be loaded instead.
     const r = await getJson(`/api/finance/bank/accounts/${bankId}/transactions`).catch(() => null);
     if (txnsFor.current !== bankId) return;
+    setTxnsLoading(false);
     if (!r || !Array.isArray(r.transactions)) {
       setTxnLoadFailed(true);
       setTxns([]);
@@ -96,8 +102,14 @@ export default function BankingPage() {
     setTxnTrunc({ truncated: !!r.truncated, total: typeof r.total === "number" ? r.total : null });
   }, []);
   useEffect(() => {
-    if (sel) void loadTxns(sel);
-    else {
+    if (sel) {
+      setTxns([]);
+      setTxnLoadFailed(false);
+      setTxnTrunc({ truncated: false, total: 0 });
+      setTxnsLoading(true);
+      void loadTxns(sel);
+    } else {
+      setTxnsLoading(false);
       txnsFor.current = null;
       setTxns([]);
       setTxnTrunc({ truncated: false, total: 0 });
@@ -271,6 +283,7 @@ export default function BankingPage() {
     <div className="min-h-screen bg-base">
       <TopBar title="Banking & Reconciliation" subtitle="Bank accounts, statement import, reconcile to the ledger" />
       <FinanceNav />
+      <FinanceStaleNotice reason={staleNote} />
       <div className="p-4 md:p-6 space-y-6 max-w-5xl mx-auto">
         <p className="text-xs text-muted">
           The ledger stays the source of truth. Import a bank/card statement (CSV), then auto-match its
@@ -356,7 +369,9 @@ export default function BankingPage() {
                 )}
               </p>
             )}
-            {txnLoadFailed ? (
+            {txnsLoading ? (
+              <p role="status" className="text-xs text-muted">Loading this account&apos;s transactions…</p>
+            ) : txnLoadFailed ? (
               <p role="alert" className="text-xs text-red-500">
                 Couldn&apos;t load this account&apos;s transactions. Refresh to try again before importing.
               </p>

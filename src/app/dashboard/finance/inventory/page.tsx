@@ -11,7 +11,7 @@ import { Package, AlertTriangle, Plus } from "lucide-react";
 import { sendJson } from "@/lib/http/fetchJson";
 import { inventoryRequestBody, type InventoryAction } from "@/lib/finance/inventoryRequest";
 import { loadErrorSuffix } from "@/lib/finance/loadErrorText";
-import { useLoadFailure } from "@/lib/finance/useLoadFailure";
+import { useLoadFailure, useRefusedLoad } from "@/lib/finance/useLoadFailure";
 
 /**
  * Inventory — weighted average, perpetual.
@@ -60,6 +60,7 @@ export default function InventoryPage() {
   const [loaded, setLoaded] = useState(false);
   // A load that fails after the first keeps what is on screen under the banner (useLoadFailure).
   const loadFailure = useLoadFailure(loaded, setLoadError, setLoadFailed);
+  const refused = useRefusedLoad(loaded, setLoadError);
   const [busy, setBusy] = useState(false);
 
   const [sku, setSku] = useState("");
@@ -71,7 +72,7 @@ export default function InventoryPage() {
     const res = await fetch("/api/finance/inventory");
     const j = await res.json();
     if (!res.ok || j.error) {
-      setLoadError(j.error ?? "Could not load inventory.");
+      refused(j.error ?? "Could not load inventory.");
       return;
     }
     setLoadError(null);
@@ -82,7 +83,7 @@ export default function InventoryPage() {
     setMissingCogs(j.missingCogs ?? []);
     setPeriodId(j.openPeriodId ?? null);
     setLedgerDay(typeof j.today === "string" ? j.today : null);
-  }, []);
+  }, [refused]);
 
   useEffect(() => {
     load().catch(loadFailure);
@@ -90,9 +91,11 @@ export default function InventoryPage() {
 
   // A refresh after the first load keeps the page and what the person has typed (cross-examination 2026-12-24): a
   // failure says so in the banner over the last good data, instead of replacing the page with the failure screen.
+  // Through useLoadFailure, so a refresh that fails before the first load ever answered shows the full panel instead
+  // of claiming there is a "last loaded" view (cross-examination 2026-12-24).
   const refresh = useCallback(() => {
-    load().catch(() => setLoadError("the server didn't answer, so this shows what was last loaded. Reload the page to try again"));
-  }, [load]);
+    load().catch(loadFailure);
+  }, [load, loadFailure]);
 
   // The open period is the one holding today, read when the page loads. A tab left open past midnight would still
   // offer yesterday's period, and the ledger refuses an entry dated outside it (supervisor 2026-12-24). So coming back

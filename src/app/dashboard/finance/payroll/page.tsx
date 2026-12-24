@@ -14,7 +14,7 @@ import { Users, Plus } from "lucide-react";
 import { sendJson, jsonNamingRefusal } from "@/lib/http/fetchJson";
 import { useBusyLatch } from "@/lib/hooks/useSubmitLatch";
 import { loadErrorSuffix } from "@/lib/finance/loadErrorText";
-import { useLoadFailure } from "@/lib/finance/useLoadFailure";
+import { useLoadFailure, useRefusedLoad } from "@/lib/finance/useLoadFailure";
 
 /**
  * Payroll (0167) — record what your provider computed, post it to the ledger.
@@ -63,6 +63,7 @@ export default function PayrollPage() {
   const [loaded, setLoaded] = useState(false);
   // A load that fails after the first keeps what is on screen under the banner (useLoadFailure).
   const loadFailure = useLoadFailure(loaded, setLoadError, setLoadFailed);
+  const refused = useRefusedLoad(loaded, setLoadError);
   const [busy, setBusy] = useState<string | null>(null);
 
   const [gross, setGross] = useState("");
@@ -79,14 +80,14 @@ export default function PayrollPage() {
     // A failed periods read would leave no open period, and the post button would say "No open period for this
     // pay date" — a false instruction to go open one. It is a load failure (review 2026-12-14).
     if (r.error || p.error || !Array.isArray(p.periods)) {
-      setLoadError(r.error || p.error || "Couldn't load the accounting periods.");
+      refused(r.error || p.error || "Couldn't load the accounting periods.");
       return;
     }
     setLoadError(null);
     setLoaded(true);
     setRuns(r.runs ?? []);
     setPeriods(p.periods.filter((x: Period) => x.status === "open"));
-  }, []);
+  }, [refused]);
 
   useEffect(() => {
     load().catch(loadFailure);

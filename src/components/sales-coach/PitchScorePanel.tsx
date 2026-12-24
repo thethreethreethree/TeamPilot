@@ -426,7 +426,7 @@ function DisputeSheet({
               className="mt-3 w-full rounded-xl border border-default bg-surface p-3 text-sm text-primary"
             />
             {result === "failed" && (
-              <p className="mt-2 text-[11px] text-amber-700 dark:text-amber-400">
+              <p role="alert" className="mt-2 text-[11px] text-amber-700 dark:text-amber-400">
                 That didn&apos;t send. Nothing was recorded — please try again.
               </p>
             )}

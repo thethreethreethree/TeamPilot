@@ -12,7 +12,7 @@ import { sendJson } from "@/lib/http/fetchJson";
 import { useBusyLatch } from "@/lib/hooks/useSubmitLatch";
 import ReportSchedules from "@/components/finance/ReportSchedules";
 import { loadErrorSuffix } from "@/lib/finance/loadErrorText";
-import { useLoadFailure } from "@/lib/finance/useLoadFailure";
+import { useLoadFailure, useRefusedLoad } from "@/lib/finance/useLoadFailure";
 
 /**
  * Custom reports.
@@ -80,6 +80,7 @@ export default function ReportsPage() {
   const [loaded, setLoaded] = useState(false);
   // A load that fails after the first keeps what is on screen under the banner (useLoadFailure).
   const loadFailure = useLoadFailure(loaded, setLoadError, setLoadFailed);
+  const refused = useRefusedLoad(loaded, setLoadError);
 
   const [name, setName] = useState("");
   const [measure, setMeasure] = useState("net");
@@ -91,13 +92,13 @@ export default function ReportsPage() {
     const res = await fetch("/api/finance/reports");
     const j = await res.json();
     if (!res.ok || j.error) {
-      setLoadError(j.error ?? "Could not load reports.");
+      refused(j.error ?? "Could not load reports.");
       return;
     }
     setLoadError(null);
     setLoaded(true);
     setReports(j.reports ?? []);
-  }, []);
+  }, [refused]);
 
   useEffect(() => {
     load().catch(loadFailure);

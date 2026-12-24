@@ -32,11 +32,22 @@ function files(dir: string, out: string[] = []): string[] {
   return out;
 }
 
-const attrNames = (a: ts.JsxAttributes) => a.properties.map((p) => (ts.isJsxAttribute(p) ? p.name.getText() : "..."));
-const announces = (a: ts.JsxAttributes) => {
-  const n = attrNames(a);
-  return n.includes("role") || n.includes("aria-live") || n.includes("...");
-};
+/**
+ * Only a live region is heard when it changes: role alert, status or log, or aria-live. Any role at all used to count, so
+ * a failure line inside role="dialog" (team passwords) or a role="list" passed while a screen reader stayed silent
+ * (2026-12-24). A role given as an expression, or a spread, is trusted as before.
+ */
+const LIVE_ROLE = /^(alert|status|log)$/;
+const announces = (a: ts.JsxAttributes) =>
+  a.properties.some((p) => {
+    if (!ts.isJsxAttribute(p)) return true;
+    const name = p.name.getText();
+    if (name === "aria-live") return true;
+    if (name !== "role") return false;
+    const v = p.initializer;
+    if (v && ts.isStringLiteral(v)) return LIVE_ROLE.test(v.text);
+    return true;
+  });
 
 export function silentErrors(source: string, file = "x.tsx"): number[] {
   const sf = ts.createSourceFile(file, source, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
@@ -105,6 +116,9 @@ describe("an error that appears is announced", () => {
     expect(silentErrors(`function A() { if (failed) return <p className="x">Couldn&apos;t load the forecast.</p>; return null; }`)).toEqual([1]);
     expect(silentErrors(`function A() { if (failed) return <p role="status">Couldn&apos;t load.</p>; return null; }`)).toEqual([]);
     expect(silentErrors(`const a = <div role="alert"><span>Couldn't read it</span></div>;`)).toEqual([]);
+    // A dialog or a list is not a live region (2026-12-24).
+    expect(silentErrors(`const a = <div role="dialog"><p className="x">Couldn&apos;t load the team passwords.</p></div>;`)).toEqual([1]);
+    expect(silentErrors(`const a = <div>{error && <p role="note">{error}</p>}</div>;`)).toEqual([1]);
     expect(silentErrors(`const a = <p>Could not be clearer</p>;`)).toEqual([]);
     // "We couldn't…" is the same failure said in the first person (supervisor 2026-12-21: EloguardDownload slipped past).
     expect(silentErrors(`const a = <div>{unknown && <p className="x">We couldn&apos;t check access just now.</p>}</div>;`)).toEqual([1]);

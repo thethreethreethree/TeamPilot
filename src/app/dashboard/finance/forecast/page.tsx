@@ -7,7 +7,7 @@ import FinanceLoadFailed from "@/components/finance/FinanceLoadFailed";
 import { formatMoney } from "@/lib/finance/format";
 import { AlertTriangle, TrendingDown } from "lucide-react";
 import { loadErrorSuffix } from "@/lib/finance/loadErrorText";
-import { useLoadFailure } from "@/lib/finance/useLoadFailure";
+import { useLoadFailure, useRefusedLoad } from "@/lib/finance/useLoadFailure";
 
 /**
  * Cash forecast.
@@ -52,6 +52,7 @@ export default function ForecastPage() {
   const [loaded, setLoaded] = useState(false);
   // A load that fails after the first keeps what is on screen under the banner (useLoadFailure).
   const loadFailure = useLoadFailure(loaded, setLoadError, setLoadFailed);
+  const refused = useRefusedLoad(loaded, setLoadError);
   const [gapFailed, setGapFailed] = useState(false);
   const [commitmentsCapped, setCommitmentsCapped] = useState(false);
 
@@ -59,7 +60,7 @@ export default function ForecastPage() {
     const res = await fetch("/api/finance/forecast?days=90");
     const j = await res.json();
     if (!res.ok || j.error) {
-      setLoadError(j.error ?? "Could not build the forecast.");
+      refused(j.error ?? "Could not build the forecast.");
       return;
     }
     setLoadError(null);
@@ -69,7 +70,7 @@ export default function ForecastPage() {
     setCommitments(j.commitments ?? []);
     setGapFailed(!!j.gapFailed);
     setCommitmentsCapped(!!j.commitmentsCapped);
-  }, []);
+  }, [refused]);
 
   useEffect(() => {
     load().catch(loadFailure);

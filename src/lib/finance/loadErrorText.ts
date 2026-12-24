@@ -14,6 +14,13 @@
  *   ("Couldn't load the accounting periods.", "payroll")          → ": Couldn't load the accounting periods"
  *   ("Invalid year.", "the 1099 worksheet")                       → ": Invalid year"
  */
+/**
+ * Added after the reason when a page that already shows figures could not refresh them: the figures stay, and this
+ * says they may be old (supervisor review 2026-12-24). loadErrorSuffix judges the reason without it, then puts it back.
+ */
+export const KEPT_CLAUSE = "What is shown is from the last load and may be out of date";
+const KEPT_TAIL = new RegExp(`\\.?\\s*${KEPT_CLAUSE}\\.?$`);
+
 const RESTATED = /^(?:could not|couldn['\u2019]t) (?:load|compute|read|build|check(?: for)?)\b\s*([^.:\u2014]*?)\s*(?:right now\s*)?(?:[:\u2014]\s*([\s\S]*))?$/i;
 const FILLER = new Set(["the", "your", "this", "these", "our", "a", "an", "of", "for"]);
 
@@ -27,7 +34,16 @@ const words = (s: string) =>
     .map((w) => w.replace(/(?:ed|es|e|s|d)$/, ""));
 
 export function loadErrorSuffix(error: string | null | undefined, subject = ""): string {
-  const reason = trimDots(error ?? "");
+  const raw = error ?? "";
+  if (KEPT_TAIL.test(raw)) {
+    const head = reasonSuffix(raw.replace(KEPT_TAIL, ""), subject);
+    return `${head}. ${KEPT_CLAUSE}`;
+  }
+  return reasonSuffix(raw, subject);
+}
+
+function reasonSuffix(error: string, subject: string): string {
+  const reason = trimDots(error);
   if (!reason) return "";
   const m = reason.match(RESTATED);
   if (!m) return `: ${reason}`;

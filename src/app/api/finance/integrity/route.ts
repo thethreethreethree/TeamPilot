@@ -25,6 +25,14 @@ export async function GET() {
   // destroy.
   if (error) {
     console.error("[finance/integrity] check could not run:", error);
+    // The function refuses a caller without a finance role (0178/0583). That is not a server fault, and "see server
+    // logs" was advice nobody in that seat can follow (supervisor 2026-12-24): say who can run it.
+    if (/not authorized to run the integrity check/i.test(error.message ?? "")) {
+      return NextResponse.json(
+        { error: "Your role can't run it. Ask a finance admin or an account admin to run it, or to give you a finance role." },
+        { status: 403 },
+      );
+    }
     return NextResponse.json(
       { error: "The integrity check could not run (see server logs). This is NOT a pass." },
       { status: 500 },

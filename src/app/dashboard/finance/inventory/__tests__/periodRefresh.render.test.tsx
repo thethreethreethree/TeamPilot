@@ -88,7 +88,7 @@ describe("the inventory period", () => {
     st.down = true;
     setVisibility("visible");
     document.dispatchEvent(new Event("visibilitychange"));
-    expect((await screen.findByRole("alert")).textContent).toMatch(/shows what was last loaded/);
+    expect((await screen.findByRole("alert")).textContent).toMatch(/the last refresh did not finish\. What is shown is from the last load and may be out of date/);
     expect(screen.getByText("Widget")).toBeTruthy();
     expect((screen.getByLabelText("Quantity") as HTMLInputElement).value).toBe("7");
   });

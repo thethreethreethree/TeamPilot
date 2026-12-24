@@ -102,7 +102,7 @@ export function MacroCallView({ sessionId, onFullView, onSeek }: { sessionId: st
       </div>
       <div className="space-y-4 p-4" role="tabpanel">
         {failed ? (
-          <p className="text-xs text-muted">Couldn&apos;t load this call&apos;s notes. Refresh to try again.</p>
+          <p role="alert" className="text-xs text-muted">Couldn&apos;t load this call&apos;s notes. Refresh to try again.</p>
         ) : !b ? (
           <p className="flex items-center gap-2 text-xs text-muted">
             <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden /> Loading…

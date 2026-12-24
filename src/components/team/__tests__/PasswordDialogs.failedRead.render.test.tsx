@@ -54,6 +54,20 @@ describe("team passwords: a failed delete or copy says so", () => {
     expect((await screen.findByRole("alert")).textContent).toMatch(/Couldn't delete that team password\. It's still active/);
     expect(await screen.findByText("Door team")).toBeTruthy();
   });
+  it("a refused delete whose reload also fails keeps the list and says it may be out of date (2026-12-24)", async () => {
+    let reads = 0;
+    vi.stubGlobal("fetch", vi.fn((_u: string, init?: RequestInit) => {
+      if (init?.method === "DELETE") return res(false, {});
+      reads += 1;
+      return reads === 1 ? res(true, { passwords: [PW] }) : res(false, {});
+    }));
+    render(<TeamPasswordsDialog open onClose={() => {}} />);
+    fireEvent.click(await screen.findByTitle("Delete"));
+    fireEvent.click(screen.getByRole("button", { name: "Delete" }));
+    expect(await screen.findByText(/Couldn.t refresh the list\. What is shown is from the last load/)).toBeTruthy();
+    expect(screen.getByText(/It's still active/)).toBeTruthy();
+    expect(screen.queryByText(/Couldn.t load the team passwords/)).toBeNull();
+  });
   it("a blocked clipboard says to copy by hand", async () => {
     vi.stubGlobal("fetch", vi.fn(() => res(true, { passwords: [PW] })));
     vi.stubGlobal("navigator", { clipboard: { writeText: () => Promise.reject(new Error("blocked")) } });

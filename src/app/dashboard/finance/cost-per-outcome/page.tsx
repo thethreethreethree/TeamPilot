@@ -7,7 +7,7 @@ import FinanceLoadFailed from "@/components/finance/FinanceLoadFailed";
 import { formatMoney } from "@/lib/finance/format";
 import { Target, RotateCcw } from "lucide-react";
 import { loadErrorSuffix } from "@/lib/finance/loadErrorText";
-import { useLoadFailure } from "@/lib/finance/useLoadFailure";
+import { useLoadFailure, useRefusedLoad } from "@/lib/finance/useLoadFailure";
 
 /**
  * Cost per outcome.
@@ -53,12 +53,13 @@ export default function CostPerOutcomePage() {
   const [loaded, setLoaded] = useState(false);
   // A load that fails after the first keeps what is on screen under the banner (useLoadFailure).
   const loadFailure = useLoadFailure(loaded, setLoadError, setLoadFailed);
+  const refused = useRefusedLoad(loaded, setLoadError);
 
   const load = useCallback(async () => {
     const res = await fetch("/api/finance/cost-per-outcome");
     const j = await res.json();
     if (!res.ok || j.error) {
-      setLoadError(j.error ?? "Could not load.");
+      refused(j.error ?? "Could not load.");
       return;
     }
     setLoadError(null);
@@ -66,7 +67,7 @@ export default function CostPerOutcomePage() {
     setCov(j.coverage ?? null);
     setProblems(j.problems ?? []);
     setLoaded(true);
-  }, []);
+  }, [refused]);
 
   useEffect(() => {
     load().catch(loadFailure);

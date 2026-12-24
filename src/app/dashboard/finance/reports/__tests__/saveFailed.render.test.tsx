@@ -99,7 +99,7 @@ describe("Finance reports — a refresh after a save that fails is said (review 
     );
     await clickSave();
     // By its words: the schedule section has its own alert, and this test is about the page's.
-    expect(await screen.findByText(/Could not load reports: check your connection\. What is shown is from the last load and may be out of date/)).toBeTruthy();
+    expect(await screen.findByText(/Could not load reports: the last refresh did not finish\. What is shown is from the last load and may be out of date/)).toBeTruthy();
     expect(screen.getByPlaceholderText("Monthly burn")).toBeTruthy();
   });
 });

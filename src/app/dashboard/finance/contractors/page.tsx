@@ -11,7 +11,7 @@ import { toCsv } from "@/lib/export/toCsv";
 import { sendJson } from "@/lib/http/fetchJson";
 import { useLatestOnly } from "@/lib/hooks/useLatestOnly";
 import { loadErrorSuffix } from "@/lib/finance/loadErrorText";
-import { useLoadFailure } from "@/lib/finance/useLoadFailure";
+import { useLoadFailure, useRefusedLoad } from "@/lib/finance/useLoadFailure";
 
 /**
  * Contractors / 1099.
@@ -58,6 +58,7 @@ export default function ContractorsPage() {
   const [loaded, setLoaded] = useState(false);
   // A load that fails after the first keeps what is on screen under the banner (useLoadFailure).
   const loadFailure = useLoadFailure(loaded, setLoadError, setLoadFailed);
+  const refused = useRefusedLoad(loaded, setLoadError);
   // The Tax year box keeps its own text (audit 2026-12-15). It used to be bound to `year`, which only changed when
   // the server answered, so each keystroke asked for a partial year ("2", "20"), got "Invalid year." and the box
   // snapped back. Typing a year was impossible. Now a read starts only for a whole year the API accepts
@@ -68,11 +69,19 @@ export default function ContractorsPage() {
 
   const load = useCallback(async (y?: number) => {
     const isLatest = begin();
-    const res = await fetch(`/api/finance/contractors${y ? `?year=${y}` : ""}`);
-    const j = await res.json();
+    let res: Response;
+    let j: Awaited<ReturnType<Response["json"]>>;
+    try {
+      res = await fetch(`/api/finance/contractors${y ? `?year=${y}` : ""}`);
+      j = await res.json();
+    } catch (e) {
+      // A read the clerk has already moved past says nothing about the year now on screen (supervisor review 2026-12-24).
+      if (!isLatest()) return;
+      throw e;
+    }
     if (!isLatest()) return;
     if (!res.ok || j.error) {
-      setLoadError(j.error ?? "Could not load.");
+      refused(j.error ?? "Could not load.");
       return;
     }
     setLoadError(null);
@@ -85,13 +94,17 @@ export default function ContractorsPage() {
     setBlockers(j.blockers);
     setBlockersUnknown(Boolean(j.blockersUnknown));
     setVendors(j.vendors ?? []);
-  }, [begin]);
+  }, [begin, refused]);
 
   function pickYear(text: string) {
     setYearText(text);
     const y = Number(text);
     if (!/^\d{4}$/.test(text) || y < 2000 || y > 2100) return;
-    load(y).catch(() => setLoadError("Check your connection and try again"));
+    // The box goes back to the year whose rows are still shown, so it never reads 2024 over 2025's figures.
+    load(y).catch(() => {
+      setYearText(year === null ? "" : String(year));
+      loadFailure();
+    });
   }
 
   useEffect(() => {
@@ -107,7 +120,7 @@ export default function ContractorsPage() {
     const j = res.j;
     if (!res.ok) return toast.error(j.error ?? "Could not update the vendor.");
     toast.success(is1099 ? "Marked as a 1099 contractor" : "No longer 1099-reportable");
-    load(year ?? undefined).catch(() => setLoadError("Check your connection and try again"));
+    load(year ?? undefined).catch(loadFailure);
   }
 
   function exportCsv() {

@@ -7,7 +7,8 @@ import { useToast } from "@/components/ui/toast";
 import { Plus, Lock, LockOpen, CheckCircle2 } from "lucide-react";
 import { getJson } from "@/lib/finance/getJson";
 import { sendJson } from "@/lib/http/fetchJson";
-import { TOAST_SAYS_IT, useLoadFailure } from "@/lib/finance/useLoadFailure";
+import { useLoadFailure } from "@/lib/finance/useLoadFailure";
+import FinanceStaleNotice from "@/components/finance/FinanceStaleNotice";
 
 type Period = { id: string; name: string; start_date: string; end_date: string; status: string };
 
@@ -18,8 +19,9 @@ export default function PeriodsPage() {
   const [busy, setBusy] = useState(false);
   // A failed load is "couldn't load", not "No periods yet — initialize finance" (2026-11-23).
   const [loadFailed, setLoadFailed] = useState(false);
-  // A load that fails after the first keeps the page; the catch's toast says so (useLoadFailure).
-  const loadFailure = useLoadFailure(loaded, TOAST_SAYS_IT, setLoadFailed);
+  // A load that fails after the first keeps the page and says so in a lasting notice (useLoadFailure).
+  const [staleNote, setStaleNote] = useState<string | null>(null);
+  const loadFailure = useLoadFailure(loaded, setStaleNote, setLoadFailed);
 
   const load = useCallback(async () => {
     try {
@@ -27,11 +29,11 @@ export default function PeriodsPage() {
       setPeriods(r.periods ?? []);
       setLoadFailed(false);
       setLoaded(true);
+      setStaleNote(null);
     } catch {
       loadFailure();
-      toast.error("Couldn't load periods", "Check your connection and refresh. Anything already on screen is from the last load.");
     }
-  }, [toast, loadFailure]);
+  }, [loadFailure]);
   useEffect(() => {
     void load();
   }, [load]);
@@ -84,6 +86,7 @@ export default function PeriodsPage() {
     <div className="min-h-screen bg-base">
       <TopBar title="Fiscal Periods" subtitle="Open, close, and lock accounting periods" />
       <FinanceNav />
+      <FinanceStaleNotice reason={staleNote} />
       <div className="p-4 md:p-6 space-y-6 max-w-4xl mx-auto">
         <p className="text-xs text-muted">
           Entries can only post into an OPEN period. Closing a period freezes it (corrections become

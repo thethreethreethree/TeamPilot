@@ -10,7 +10,7 @@ import { CreditCard, Upload, Wand2, Plus } from "lucide-react";
 import { sendJson } from "@/lib/http/fetchJson";
 import { useBusyLatch } from "@/lib/hooks/useSubmitLatch";
 import { loadErrorSuffix } from "@/lib/finance/loadErrorText";
-import { useLoadFailure } from "@/lib/finance/useLoadFailure";
+import { useLoadFailure, useRefusedLoad } from "@/lib/finance/useLoadFailure";
 
 /**
  * Corporate cards — reconciling card charges against expense claims.
@@ -50,6 +50,7 @@ export default function CardsPage() {
   const [loaded, setLoaded] = useState(false);
   // A load that fails after the first keeps what is on screen under the banner (useLoadFailure).
   const loadFailure = useLoadFailure(loaded, setLoadError, setLoadFailed);
+  const refused = useRefusedLoad(loaded, setLoadError);
   const [label, setLabel] = useState("");
   const [last4, setLast4] = useState("");
   const [busy, setBusy] = useState<string | null>(null);
@@ -60,7 +61,7 @@ export default function CardsPage() {
     // "No cards" and "we could not read your cards" are different facts. Only one of them means the
     // company has no card exposure — so a read failure is never rendered as an empty, reassuring list.
     if (j.error) {
-      setLoadError(j.error);
+      refused(j.error);
       return;
     }
     // A refused answer that names no error (a gateway's {"message": …}) is a failed load, not an empty list.
@@ -68,7 +69,7 @@ export default function CardsPage() {
     setLoadError(null);
     setLoaded(true);
     setCards(j.cards ?? []);
-  }, []);
+  }, [refused]);
 
   useEffect(() => {
     load().catch(loadFailure);

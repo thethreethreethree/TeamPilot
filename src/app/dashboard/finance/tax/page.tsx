@@ -12,7 +12,8 @@ import FinanceLoadFailed from "@/components/finance/FinanceLoadFailed";
 import { getJson } from "@/lib/finance/getJson";
 import { sendJson } from "@/lib/http/fetchJson";
 import { useConfirmDialog } from "@/components/ui/usePromptDialog";
-import { TOAST_SAYS_IT, useLoadFailure } from "@/lib/finance/useLoadFailure";
+import { useLoadFailure } from "@/lib/finance/useLoadFailure";
+import FinanceStaleNotice from "@/components/finance/FinanceStaleNotice";
 
 type TaxCode = { id: string; code: string; name: string; jurisdiction: string | null; rate_pct: number; kind: string; direction: string; is_active: boolean };
 type TaxReport = { rows: { jurisdiction: string; output_tax: number; input_tax: number; net_tax: number }[]; total_output: number; total_input: number; total_net: number };
@@ -24,12 +25,17 @@ export default function TaxPage() {
   const [codes, setCodes] = useState<TaxCode[]>([]);
   const [report, setReport] = useState<TaxReport | null>(null);
   const [reportFailed, setReportFailed] = useState(false);
+  // The report has its own read, apart from the page's first load. Until it answers for the range on screen the panel
+  // says it is loading: "No tax in this period" before the answer, or the last range's figures under the new dates,
+  // would each claim something nobody had read yet (supervisor 2026-12-24).
+  const [reportLoading, setReportLoading] = useState(true);
   const [busy, setBusy] = useState(false);
   const [loaded, setLoaded] = useState(false);
   // A failed load is "couldn't load", not "not set up" (2026-11-23; see accountsFrom / FinanceLoadFailed).
   const [loadFailed, setLoadFailed] = useState(false);
-  // A load that fails after the first keeps the page; the catch's toast says so (useLoadFailure).
-  const loadFailure = useLoadFailure(loaded, TOAST_SAYS_IT, setLoadFailed);
+  // A load that fails after the first keeps the page and says so in a lasting notice (useLoadFailure).
+  const [staleNote, setStaleNote] = useState<string | null>(null);
+  const loadFailure = useLoadFailure(loaded, setStaleNote, setLoadFailed);
 
   const year = new Date().getFullYear();
   const [from, setFrom] = useState(`${year}-01-01`);
@@ -44,13 +50,13 @@ export default function TaxPage() {
       ]);
       setAccountsCount(accountsFrom(ac).length);
       setCodes(tc.taxCodes ?? []);
+      setStaleNote(null);
     } catch {
-      toast.error("Couldn't load tax data", "Check your connection and refresh. Anything already on screen is from the last load.");
       loadFailure();
     } finally {
       setLoaded(true);
     }
-  }, [toast, loadFailure]);
+  }, [loadFailure]);
   useEffect(() => { void load(); }, [load]);
 
   // Each date edit starts a read; only the newest may land, or a slower answer for the old range sits under the new one.
@@ -62,8 +68,11 @@ export default function TaxPage() {
     if (to && from && to < from) {
       setReport(null);
       setReportFailed(false);
+      setReportLoading(false);
       return;
     }
+    setReportLoading(true);
+    setReportFailed(false);
     const qs = new URLSearchParams();
     if (from) qs.set("from", from);
     if (to) qs.set("to", to);
@@ -73,10 +82,12 @@ export default function TaxPage() {
       if (seq !== reportSeq.current) return;
       setReport(r.report ?? null);
       setReportFailed(false);
+      setReportLoading(false);
     } catch {
       if (seq !== reportSeq.current) return;
       setReport(null);
       setReportFailed(true);
+      setReportLoading(false);
     }
   }, [from, to]);
   useEffect(() => { void loadReport(); }, [loadReport]);
@@ -156,6 +167,7 @@ export default function TaxPage() {
     <div className="min-h-screen bg-base">
       <TopBar title="Tax & Compliance" subtitle="Tax codes, liability report, year-end close" />
       <FinanceNav />
+      <FinanceStaleNotice reason={staleNote} />
       <div className="p-4 md:p-6 space-y-6 max-w-5xl mx-auto">
         {/* Tax liability / filing report */}
         <section className="glass-card p-5">
@@ -177,6 +189,8 @@ export default function TaxPage() {
             <p role="alert" className="mt-3 text-sm text-amber-700 dark:text-amber-300">The To date is before the From date. Pick a To date on or after the From date.</p>
           ) : reportFailed ? (
             <p role="alert" className="mt-3 text-sm text-amber-700 dark:text-amber-300">Couldn&apos;t load the tax report. Try again in a moment.</p>
+          ) : reportLoading ? (
+            <p role="status" className="text-xs text-muted">Loading the tax report…</p>
           ) : !report || report.rows.length === 0 ? (
             <p className="text-xs text-muted">No tax in this period. Output tax comes from issued invoices, input tax from approved bills.</p>
           ) : (

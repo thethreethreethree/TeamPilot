@@ -9,7 +9,7 @@ import { useToast } from "@/components/ui/toast";
 import { CalendarClock, AlertTriangle, X } from "lucide-react";
 import { sendJson } from "@/lib/http/fetchJson";
 import { loadErrorSuffix } from "@/lib/finance/loadErrorText";
-import { useLoadFailure } from "@/lib/finance/useLoadFailure";
+import { useLoadFailure, useRefusedLoad } from "@/lib/finance/useLoadFailure";
 
 /**
  * Scheduled payments — what we have committed to pay, and when.
@@ -52,6 +52,7 @@ export default function SchedulesPage() {
   const [loaded, setLoaded] = useState(false);
   // A load that fails after the first keeps what is on screen under the banner (useLoadFailure).
   const loadFailure = useLoadFailure(loaded, setLoadError, setLoadFailed);
+  const refused = useRefusedLoad(loaded, setLoadError);
   const [busy, setBusy] = useState<string | null>(null);
 
   const load = useCallback(async () => {
@@ -60,7 +61,7 @@ export default function SchedulesPage() {
     // "Nothing scheduled" and "we could not read the schedule" are different facts, and an AP clerk can
     // only safely act on one of them.
     if (j.error) {
-      setLoadError(j.error);
+      refused(j.error);
       return;
     }
     // A refused answer that names no error (a gateway's {"message": …}) is a failed load, not an empty list.
@@ -68,7 +69,7 @@ export default function SchedulesPage() {
     setLoadError(null);
     setLoaded(true);
     setRows(j.schedules ?? []);
-  }, []);
+  }, [refused]);
 
   useEffect(() => {
     load().catch(loadFailure);

@@ -176,7 +176,7 @@ export function AddAgentDialog({
             <div>
               <label className="block text-[11px] font-medium text-secondary mb-1">Team password (their first login)</label>
               {passwordsFailed ? (
-                <p className="text-[11px] text-muted py-2">Couldn&apos;t load the team passwords. Close and open this again to retry.</p>
+                <p role="alert" className="text-[11px] text-muted py-2">Couldn&apos;t load the team passwords. Close and open this again to retry.</p>
               ) : passwords === null ? (
                 <div className="flex items-center gap-2 text-[11px] text-muted py-2"><Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden /> Loading…</div>
               ) : passwords.length === 0 ? (

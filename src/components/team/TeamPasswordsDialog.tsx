@@ -123,9 +123,13 @@ export function TeamPasswordsDialog({ open, onClose }: { open: boolean; onClose:
           {error && <p role="alert" className="text-[11px] text-rose-400">{error}</p>}
         </form>
 
-        {/* List */}
-        {loadFailed ? (
-          <p className="text-[11px] text-muted py-6 text-center">Couldn&apos;t load the team passwords. Close and open this again to retry.</p>
+        {/* List. A reload that fails after a create or delete keeps the list it last read and says so (2026-12-24);
+            only a first read that fails replaces it. */}
+        {loadFailed && list !== null && (
+          <p role="alert" className="text-[11px] text-muted pb-2">Couldn&apos;t refresh the list. What is shown is from the last load and may be out of date.</p>
+        )}
+        {loadFailed && list === null ? (
+          <p role="alert" className="text-[11px] text-muted py-6 text-center">Couldn&apos;t load the team passwords. Close and open this again to retry.</p>
         ) : list === null ? (
           <div className="flex items-center gap-2 text-[11px] text-muted py-6 justify-center"><Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden /> Loading…</div>
         ) : list.length === 0 ? (

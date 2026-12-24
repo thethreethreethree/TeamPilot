@@ -11,7 +11,8 @@ import { accountsFrom } from "@/lib/finance/accountsFrom";
 import FinanceLoadFailed from "@/components/finance/FinanceLoadFailed";
 import { getJson } from "@/lib/finance/getJson";
 import { sendJson } from "@/lib/http/fetchJson";
-import { TOAST_SAYS_IT, useLoadFailure } from "@/lib/finance/useLoadFailure";
+import { useLoadFailure } from "@/lib/finance/useLoadFailure";
+import FinanceStaleNotice from "@/components/finance/FinanceStaleNotice";
 
 type Account = { id: string; code: string; name: string; type: string };
 type Dim = { id: string; code: string; name: string };
@@ -28,6 +29,12 @@ export default function BudgetsPage() {
   const [budgets, setBudgets] = useState<Budget[]>([]);
   const [sel, setSel] = useState<string | null>(null);
   const [lines, setLines] = useState<VarRow[]>([]);
+  // From picking a budget until its lines answer, the list says it is loading, so another budget's lines never
+  // sit under this one's name and "No budget lines yet" is never shown for lines that simply have not arrived.
+  const [linesLoading, setLinesLoading] = useState(false);
+  // The lines for the picked budget could not be read. Said in place of the list, never drawn as "no lines yet",
+  // which would invite entering the same targets a second time.
+  const [linesFailed, setLinesFailed] = useState(false);
   // The company's variance threshold as stored (null until read); `pctDraft` is what the field shows while editing.
   const [alertPct, setAlertPct] = useState<number | null>(null);
   const [pctDraft, setPctDraft] = useState("");
@@ -37,8 +44,9 @@ export default function BudgetsPage() {
   const [loaded, setLoaded] = useState(false);
   // A failed load is "couldn't load", not "not set up" (2026-11-23; see accountsFrom / FinanceLoadFailed).
   const [loadFailed, setLoadFailed] = useState(false);
-  // A load that fails after the first keeps the page; the catch's toast says so (useLoadFailure).
-  const loadFailure = useLoadFailure(loaded, TOAST_SAYS_IT, setLoadFailed);
+  // A load that fails after the first keeps the page and says so in a lasting notice (useLoadFailure).
+  const [staleNote, setStaleNote] = useState<string | null>(null);
+  const loadFailure = useLoadFailure(loaded, setStaleNote, setLoadFailed);
 
   const load = useCallback(async () => {
     try {
@@ -56,13 +64,13 @@ export default function BudgetsPage() {
       setAlertPct(stored);
       setPctDraft(stored == null ? "" : String(stored));
       setRunway(rw.runway ?? null);
+      setStaleNote(null);
     } catch {
-      toast.error("Couldn't load budgets", "Check your connection and refresh. Anything already on screen is from the last load.");
       loadFailure();
     } finally {
       setLoaded(true);
     }
-  }, [toast, loadFailure]);
+  }, [loadFailure]);
   useEffect(() => { void load(); }, [load]);
 
   // Switching budgets starts a read; only the newest may land, or one budget's lines show under another's name.
@@ -73,16 +81,26 @@ export default function BudgetsPage() {
     try {
       const r = await getJson(`/api/finance/budgets/${id}`);
       if (seq !== linesSeq.current) return;
+      setLinesLoading(false);
+      setLinesFailed(false);
       setLines(r.lines ?? []);
     } catch {
       if (seq !== linesSeq.current) return;
-      setLines([]);
+      setLinesLoading(false);
+      // A refresh after saving a line keeps the lines already shown; the toast says this read did not finish.
+      setLinesFailed(true);
       toast.error("Couldn't load this budget", "Try again in a moment.");
     }
   }, [toast]);
   useEffect(() => {
-    if (sel) void loadLines(sel);
-    else {
+    if (sel) {
+      setLines([]);
+      setLinesFailed(false);
+      setLinesLoading(true);
+      void loadLines(sel);
+    } else {
+      setLinesLoading(false);
+      setLinesFailed(false);
       linesSeq.current++; // a read still in flight for the last budget must not land after the selection is cleared
       setLines([]);
     }
@@ -178,6 +196,7 @@ export default function BudgetsPage() {
     <div className="min-h-screen bg-base">
       <TopBar title="Budgeting & Forecasting" subtitle="Budgets, variance, and runway" />
       <FinanceNav />
+      <FinanceStaleNotice reason={staleNote} />
       <div className="p-4 md:p-6 space-y-6 max-w-5xl mx-auto">
         {/* Runway */}
         <section className="glass-card p-5">
@@ -249,7 +268,20 @@ export default function BudgetsPage() {
               <input aria-label="Budget amount" value={lAmt} onChange={(e) => setLAmt(e.target.value)} inputMode="decimal" placeholder="Budget amount" className="bg-surface rounded-lg px-2 py-2 text-sm text-primary border border-default" />
               <button onClick={addLine} disabled={busy} className="inline-flex items-center justify-center gap-1 px-3 py-2 rounded-lg bg-brand text-black text-sm font-medium disabled:opacity-60"><Plus className="w-4 h-4" /> Save line</button>
             </div>
-            {lines.length === 0 ? (
+            {linesLoading ? (
+              <p role="status" className="text-xs text-muted">Loading this budget&apos;s lines…</p>
+            ) : linesFailed && lines.length === 0 ? (
+              <div role="alert" className="text-xs text-red-500 flex flex-wrap items-center gap-2">
+                <span>Couldn&apos;t load this budget&apos;s lines. Try again before adding targets.</span>
+                <button
+                  type="button"
+                  onClick={() => { setLinesFailed(false); setLinesLoading(true); void loadLines(sel); }}
+                  className="px-2 py-1 rounded-lg border border-default text-secondary hover:text-primary"
+                >
+                  Try again
+                </button>
+              </div>
+            ) : lines.length === 0 ? (
               <p className="text-xs text-muted">No budget lines yet. Add a target above; actuals fill in from posted, tagged entries.</p>
             ) : (
               <div className="overflow-x-auto"><table className="w-full text-sm">

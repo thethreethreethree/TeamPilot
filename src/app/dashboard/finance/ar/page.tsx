@@ -12,7 +12,8 @@ import { accountsFrom } from "@/lib/finance/accountsFrom";
 import FinanceLoadFailed from "@/components/finance/FinanceLoadFailed";
 import { getJson } from "@/lib/finance/getJson";
 import { sendJson } from "@/lib/http/fetchJson";
-import { TOAST_SAYS_IT, useLoadFailure } from "@/lib/finance/useLoadFailure";
+import { useLoadFailure } from "@/lib/finance/useLoadFailure";
+import FinanceStaleNotice from "@/components/finance/FinanceStaleNotice";
 
 type Customer = { id: string; name: string };
 type Account = { id: string; code: string; name: string; type: string };
@@ -44,8 +45,9 @@ export default function ArPage() {
   const [loaded, setLoaded] = useState(false);
   // A failed load is "couldn't load", not "not set up" (2026-11-23; see accountsFrom / FinanceLoadFailed).
   const [loadFailed, setLoadFailed] = useState(false);
-  // A load that fails after the first keeps the page; the catch's toast says so (useLoadFailure).
-  const loadFailure = useLoadFailure(loaded, TOAST_SAYS_IT, setLoadFailed);
+  // A load that fails after the first keeps the page and says so in a lasting notice (useLoadFailure).
+  const [staleNote, setStaleNote] = useState<string | null>(null);
+  const loadFailure = useLoadFailure(loaded, setStaleNote, setLoadFailed);
   const [invoices, setInvoices] = useState<Invoice[]>([]);
   const [aging, setAging] = useState<Aging | null>(null);
   const [overdue, setOverdue] = useState<Overdue[]>([]);
@@ -94,13 +96,13 @@ export default function ArPage() {
       setProjects(dim.projects ?? []);
       setTaxCodes((tx.taxCodes ?? []).filter((t: TaxCode) => t.direction === "output"));
       setStock((inv.items ?? []).filter((it: StockItem & { is_active: boolean }) => it.is_active));
+      setStaleNote(null);
     } catch {
-      toast.error("Couldn't load receivables", "Check your connection and refresh. Anything already on screen is from the last load.");
       loadFailure();
     } finally {
       setLoaded(true);
     }
-  }, [toast, loadFailure]);
+  }, [loadFailure]);
   useEffect(() => {
     void load();
   }, [load]);
@@ -224,6 +226,7 @@ export default function ArPage() {
     <div className="min-h-screen bg-base">
       <TopBar title="Accounts Receivable" subtitle="Customers, invoices & receipts" />
       <FinanceNav />
+      <FinanceStaleNotice reason={staleNote} />
       <div className="p-4 md:p-6 space-y-6 max-w-5xl mx-auto">
         <p className="text-xs text-muted">
           Issuing an invoice posts Dr Accounts Receivable / Cr Revenue; recording a payment posts Dr

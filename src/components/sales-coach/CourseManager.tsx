@@ -314,7 +314,7 @@ export function CourseManager() {
                         {k === "lesson" ? "Lesson" : k === "practice" ? "Practice" : "Quiz"}
                       </button>
                     ))}
-                    {scenariosFailed && <span className="text-muted">Couldn&apos;t load your practice scenarios. Reopen the editor to try again.</span>}
+                    {scenariosFailed && <span role="alert" className="text-muted">Couldn&apos;t load your practice scenarios. Reopen the editor to try again.</span>}
                     {!scenariosFailed && scenarios.length === 0 && <span className="text-muted">Write a practice scenario below to add practice steps.</span>}
                   </div>
                   {s.kind === "practice" && (

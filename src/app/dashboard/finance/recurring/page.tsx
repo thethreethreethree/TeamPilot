@@ -11,7 +11,8 @@ import { accountsFrom } from "@/lib/finance/accountsFrom";
 import FinanceLoadFailed from "@/components/finance/FinanceLoadFailed";
 import { getJson } from "@/lib/finance/getJson";
 import { sendJson } from "@/lib/http/fetchJson";
-import { TOAST_SAYS_IT, useLoadFailure } from "@/lib/finance/useLoadFailure";
+import { useLoadFailure } from "@/lib/finance/useLoadFailure";
+import FinanceStaleNotice from "@/components/finance/FinanceStaleNotice";
 
 type Vendor = { id: string; name: string };
 type Account = { id: string; code: string; name: string; type: string };
@@ -34,8 +35,9 @@ export default function RecurringPage() {
   const [loaded, setLoaded] = useState(false);
   // A failed load is "couldn't load", not "not set up" (2026-11-23; see accountsFrom / FinanceLoadFailed).
   const [loadFailed, setLoadFailed] = useState(false);
-  // A load that fails after the first keeps the page; the catch's toast says so (useLoadFailure).
-  const loadFailure = useLoadFailure(loaded, TOAST_SAYS_IT, setLoadFailed);
+  // A load that fails after the first keeps the page and says so in a lasting notice (useLoadFailure).
+  const [staleNote, setStaleNote] = useState<string | null>(null);
+  const loadFailure = useLoadFailure(loaded, setStaleNote, setLoadFailed);
   const [templates, setTemplates] = useState<Template[]>([]);
   const [busy, setBusy] = useState(false);
 
@@ -50,13 +52,13 @@ export default function RecurringPage() {
       setVendors(v.vendors ?? []);
       setAccounts(accountsFrom(a));
       setTemplates(t.templates ?? []);
+      setStaleNote(null);
     } catch {
-      toast.error("Couldn't load recurring bills", "Check your connection and refresh. Anything already on screen is from the last load.");
       loadFailure();
     } finally {
       setLoaded(true);
     }
-  }, [toast, loadFailure]);
+  }, [loadFailure]);
   useEffect(() => {
     void load();
   }, [load]);
@@ -133,6 +135,7 @@ export default function RecurringPage() {
     <div className="min-h-screen bg-base">
       <TopBar title="Recurring Bills" subtitle="Rent, subscriptions, utilities — templates that generate bills" />
       <FinanceNav />
+      <FinanceStaleNotice reason={staleNote} />
       <div className="p-4 md:p-6 space-y-6 max-w-5xl mx-auto">
         <p className="text-xs text-muted">
           A template generates a <strong>draft bill</strong> each period (then approve → post → pay on
