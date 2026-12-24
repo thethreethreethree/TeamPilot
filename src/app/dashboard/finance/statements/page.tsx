@@ -14,6 +14,7 @@ import {
 } from "@/lib/finance/statements";
 import { formatMoney } from "@/lib/finance/format";
 import { priorRange } from "@/lib/finance/dateRange";
+import { useCompanyToday } from "@/lib/finance/useCompanyDay";
 
 type GlLine = { entry_no: number; entry_date: string; description: string; debit: number; credit: number };
 
@@ -32,12 +33,12 @@ function downloadCsv(s: Statements) {
 type Period = "all" | "month" | "quarter" | "year" | "custom";
 
 // P&L covers [from,to]; the Balance Sheet + Trial Balance are as-of `to`. Empty strings = all-time.
-function rangeFor(period: Period, cFrom: string, cTo: string): { from: string; to: string } {
+// "This month" is the company's month, the one the ledger dates entries in (0583), not the browser's.
+function rangeFor(period: Period, cFrom: string, cTo: string, today: string): { from: string; to: string } {
   if (period === "all") return { from: "", to: "" };
   if (period === "custom") return { from: cFrom, to: cTo };
-  const now = new Date();
-  const y = now.getFullYear();
-  const m = now.getMonth();
+  const y = Number(today.slice(0, 4));
+  const m = Number(today.slice(5, 7)) - 1;
   const iso = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
   if (period === "month") return { from: iso(new Date(y, m, 1)), to: iso(new Date(y, m + 1, 0)) };
   if (period === "quarter") {
@@ -65,7 +66,8 @@ export default function StatementsPage() {
   // The cash-flow statement failed to load (2026-11-23): said, rather than the page quietly showing one statement fewer.
   const [cfFailed, setCfFailed] = useState(false);
   const [cTo, setCTo] = useState("");
-  const { from, to } = rangeFor(period, cFrom, cTo);
+  const companyToday = useCompanyToday();
+  const { from, to } = rangeFor(period, cFrom, cTo, companyToday);
   const prior = priorRange(from, to);
   // A custom range that ends before it starts holds no day: say so instead of reading it (which would show an empty
   // Income Statement for a period that cannot exist, or "No data — initialize finance").

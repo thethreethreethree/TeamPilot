@@ -4,6 +4,8 @@ import { createClient } from "@/lib/supabase/server";
 import { supabaseEnabled } from "@/lib/supabase/config";
 import { readBody } from "@/lib/api/validate";
 import { finDbError, finNothingChanged } from "@/lib/finance/dbErrorResponse";
+import { getCurrentCompanyId } from "@/lib/supabase/auth-helpers";
+import { companyFinanceToday } from "@/lib/finance/companyToday";
 
 /**
  * Contractor / 1099 reporting (0170).
@@ -16,6 +18,17 @@ import { finDbError, finNothingChanged } from "@/lib/finance/dbErrorResponse";
  * total would be a second thing to be wrong, and the wrong one would be the one on the tax form.
  */
 
+async function defaultTaxYear(sb: Awaited<ReturnType<typeof createClient>>): Promise<number> {
+  // A failed profile read only costs the default (the UTC day, as before); it must not refuse the worksheet.
+  const companyId = await getCurrentCompanyId().catch((e: unknown) => {
+    console.error("[finance/contractors] company read for the default year failed:", e instanceof Error ? e.message : e);
+    return null;
+  });
+  const today = companyId ? await companyFinanceToday(sb, companyId, "finance/contractors") : new Date().toISOString().slice(0, 10);
+  const y = Number(today.slice(0, 4));
+  return today.slice(5, 7) === "01" ? y - 1 : y;
+}
+
 export async function GET(req: NextRequest) {
   if (!supabaseEnabled) return NextResponse.json({ rows: [], blockers: [] });
   const sb = await createClient();
@@ -24,10 +37,10 @@ export async function GET(req: NextRequest) {
 
   const url = new URL(req.url);
   // Default to the year that is actually being filed: 1099s for year Y are filed in early Y+1, so in
-  // January the user almost always wants LAST year, not this one.
-  const now = new Date();
-  const defaultYear = now.getMonth() === 0 ? now.getFullYear() - 1 : now.getFullYear();
-  const year = Number(url.searchParams.get("year") ?? defaultYear);
+  // January the user almost always wants LAST year, not this one. January is the company's January (the ledger's
+  // day, 0583), not the server clock's, which is UTC and turns the month hours early for a company west of it.
+  const sent = url.searchParams.get("year");
+  const year = Number(sent ?? (await defaultTaxYear(sb)));
   if (!Number.isInteger(year) || year < 2000 || year > 2100) {
     return NextResponse.json({ error: "Invalid year." }, { status: 400 });
   }

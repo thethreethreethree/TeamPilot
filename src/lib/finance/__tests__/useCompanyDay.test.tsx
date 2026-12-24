@@ -71,6 +71,60 @@ describe("useCompanyDayField", () => {
     expect(fetchMock).toHaveBeenCalledTimes(1);
   });
 
+  it("useCompanyToday moves to the new day on a page left open past the company midnight", async () => {
+    fetchMock.mockResolvedValueOnce(answer("2030-01-02"));
+    const { result } = renderHook(() => useCompanyToday());
+    await waitFor(() => expect(result.current).toBe("2030-01-02"));
+    fetchMock.mockResolvedValueOnce(answer("2030-01-03"));
+    resetCompanyDayCache();
+    await act(async () => {
+      document.dispatchEvent(new Event("visibilitychange"));
+    });
+    await waitFor(() => expect(result.current).toBe("2030-01-03"));
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+
+  it("useCompanyToday also asks again on a timer while the tab stays open", async () => {
+    // The ten-minute timer is captured rather than faked: waitFor itself polls on timers.
+    const real = window.setInterval.bind(window);
+    let tick: (() => void) | null = null;
+    vi.spyOn(window, "setInterval").mockImplementation(((fn: () => void, ms?: number) => {
+      if (ms === 10 * 60_000) {
+        tick = fn;
+        return 0;
+      }
+      return real(fn, ms);
+    }) as typeof window.setInterval);
+    fetchMock.mockResolvedValueOnce(answer("2030-01-02"));
+    const { result } = renderHook(() => useCompanyToday());
+    await waitFor(() => expect(result.current).toBe("2030-01-02"));
+    expect(tick).not.toBeNull();
+    fetchMock.mockResolvedValueOnce(answer("2030-01-03"));
+    resetCompanyDayCache();
+    await act(async () => {
+      tick!();
+    });
+    await waitFor(() => expect(result.current).toBe("2030-01-03"));
+  });
+
+  it("useCompanyToday does not ask when the tab is hidden, and stops asking once unmounted", async () => {
+    const setVis = (v: string) => Object.defineProperty(document, "visibilityState", { configurable: true, get: () => v });
+    fetchMock.mockResolvedValue(answer("2030-01-02"));
+    const { result, unmount } = renderHook(() => useCompanyToday());
+    await waitFor(() => expect(result.current).toBe("2030-01-02"));
+    resetCompanyDayCache();
+    setVis("hidden");
+    await act(async () => {
+      document.dispatchEvent(new Event("visibilitychange"));
+    });
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    setVis("visible");
+    unmount();
+    resetCompanyDayCache();
+    document.dispatchEvent(new Event("visibilitychange"));
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
   it("useCompanyToday follows the company day once it is known", async () => {
     fetchMock.mockResolvedValue(answer("2030-01-02"));
     const { result } = renderHook(() => useCompanyToday());

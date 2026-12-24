@@ -63,16 +63,36 @@ export function useCompanyDayField(): [string, (value: string) => void] {
   return [value, set];
 }
 
-/** The company's finance day for display logic (which delegation is live): the browser day until the server answers. */
+// How often an open page asks again, so a page left open past the company's midnight moves to the new day.
+const REASK_MS = 10 * 60_000;
+
+/**
+ * The company's finance day for display logic (which delegation is live): the browser day until the server answers.
+ * It asks again when the tab comes back into view and every ten minutes while open (supervisor 2026-12-24): a
+ * Controls page left open overnight otherwise kept showing yesterday's delegations as live.
+ */
 export function useCompanyToday(): string {
   const [day, setDay] = useState(todayIso);
   useEffect(() => {
     let live = true;
-    void fetchCompanyDay().then((d) => {
-      if (live && d) setDay(d);
-    });
+    const ask = () => {
+      void fetchCompanyDay().then((d) => {
+        if (live && d) setDay(d);
+      });
+    };
+    ask();
+    const onVisible = () => {
+      if (document.visibilityState === "visible") ask();
+    };
+    document.addEventListener("visibilitychange", onVisible);
+    // A hidden tab waits: coming back into view asks anyway.
+    const timer = window.setInterval(() => {
+      if (document.visibilityState !== "hidden") ask();
+    }, REASK_MS);
     return () => {
       live = false;
+      document.removeEventListener("visibilitychange", onVisible);
+      window.clearInterval(timer);
     };
   }, []);
   return day;
