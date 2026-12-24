@@ -4,6 +4,7 @@ import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { Plus } from "lucide-react";
 import { errorText } from "@/lib/http/errorText";
+import { wholeDollars } from "@/lib/format/wholeDollars";
 
 /**
  * Which prospect a phone/video call belongs to, on EVERY remote call page (2026-11-23). The call's rep adds it to one of
@@ -13,7 +14,7 @@ import { errorText } from "@/lib/http/errorText";
  */
 type Res = { remote: boolean; live?: boolean; isOwner?: boolean; label?: string | null; prospect?: { id: string; name: string | null; status: string; stage?: string | null; amount?: number | null; closeDate?: string | null } | null; options?: Array<{ id: string; name: string; organization: string | null }>; suggested?: { id: string; why: Array<"name" | "next_call"> } | null };
 
-const money = (n: number) => new Intl.NumberFormat(undefined, { style: "currency", currency: "USD", maximumFractionDigits: 0 }).format(n);
+const money = wholeDollars;
 
 /** Why a deal is suggested, in the rep's words (C-PLAT-17). */
 const WHY: Record<"name" | "next_call", string> = { name: "the call's name matches the deal", next_call: "the deal's next call was booked for this day" };

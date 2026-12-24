@@ -22,31 +22,44 @@ import { ShieldCheck, XCircle, CheckCircle2, RefreshCw } from "lucide-react";
 
 type Check = { check_name: string; passed: boolean; detail: string };
 
+const RERUN_HINT = "Check your connection and re-run it.";
+/** The route's failure is the database refusing the check, which a re-run rarely cures; the reason is in its logs. */
+const SERVER_HINT = "The server logged the reason. If a re-run fails the same way, that reason needs fixing first.";
+
 export default function IntegrityPage() {
   const toast = useToast();
   const [checks, setChecks] = useState<Check[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
-  const run = useCallback(async () => {
+  // Resolves true only when the checks actually ran. A dropped connection or an answer that is not JSON is caught here,
+  // so Re-run never leaves the last results on screen as if they were fresh, and never toasts "complete" over a failure
+  // (finance review 2026-12-24).
+  const run = useCallback(async (): Promise<boolean> => {
     setBusy(true);
     try {
       const res = await fetch("/api/finance/integrity");
-      const j = await res.json();
-      if (!res.ok || j.error) {
+      const j = await res.json().catch(() => null);
+      if (!res.ok || !j || j.error || !Array.isArray(j.checks)) {
         setChecks(null);
-        setError(j.error ?? "The integrity check could not run.");
-        return;
+        setError(typeof j?.error === "string" ? j.error : RERUN_HINT);
+        return false;
       }
       setError(null);
-      setChecks(j.checks ?? []);
+      setChecks(j.checks);
+      // An empty list ran nothing: it is said on the page below and never toasted as complete.
+      return j.checks.length > 0;
+    } catch {
+      setChecks(null);
+      setError(RERUN_HINT);
+      return false;
     } finally {
       setBusy(false);
     }
   }, []);
 
   useEffect(() => {
-    run().catch(() => setError("The integrity check could not run."));
+    void run();
   }, [run]);
 
   const failed = (checks ?? []).filter((c) => !c.passed);
@@ -70,7 +83,9 @@ export default function IntegrityPage() {
           </div>
           <button
             onClick={() => {
-              run().then(() => toast.success("Integrity check complete"));
+              void run().then((ran) => {
+                if (ran) toast.success("Integrity check complete");
+              });
             }}
             disabled={busy}
             className="inline-flex shrink-0 items-center gap-1 rounded-md border border-neutral-300 px-3 py-1.5 text-sm disabled:opacity-40"
@@ -82,11 +97,19 @@ export default function IntegrityPage() {
         {/* A check that could not RUN is not a check that PASSED. Rendered as loudly as a failure. */}
         {error && (
           <div role="alert" className="rounded-lg border border-red-300 bg-red-50 p-4 text-sm text-red-800">
-            <strong>The integrity check could not run.</strong> {error}
+            <strong>The integrity check could not run.</strong>{" "}
+            {/* The route's own sentence restates the heading, so it is not said twice (supervisor 2026-12-24). */}
+            {/^the integrity check could not run/i.test(error) ? SERVER_HINT : error}
             <p className="mt-1">
               This is <strong>not</strong> a pass. An unverified ledger is not a healthy ledger — it is an
               unknown one.
             </p>
+          </div>
+        )}
+
+        {checks != null && checks.length === 0 && (
+          <div role="alert" className="rounded-lg border border-red-300 bg-red-50 p-4 text-sm text-red-800">
+            <strong>The check ran but returned no checks, so nothing was verified.</strong> This is <strong>not</strong> a pass.
           </div>
         )}
 

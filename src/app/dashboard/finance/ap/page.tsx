@@ -236,6 +236,9 @@ export default function ApPage() {
         <FinanceLoadFailed feature="Accounts Payable" />
       ) : loaded && accounts.length === 0 ? (
         <FinanceNotSetUp feature="Accounts Payable" />
+      ) : !loaded ? (
+        // Until the first answer: drawn early, its empty lists would claim there is nothing here (finance review 2026-12-24).
+        <p role="status" className="p-4 md:p-6 max-w-5xl mx-auto text-xs text-muted">Loading Accounts Payable…</p>
       ) : (
       <div className="p-4 md:p-6 space-y-6 max-w-5xl mx-auto">
         <p className="text-xs text-muted">

@@ -54,6 +54,7 @@ import { stageFunnel, type CategoryWeek, type CreatedWeek, type Waterfall } from
 import { errorText } from "@/lib/http/errorText";
 import { useLatestOnly } from "@/lib/hooks/useLatestOnly";
 import { typedAmount, NOT_AN_AMOUNT } from "@/lib/format/typedAmount";
+import { signedWholeDollars, wholeDollars } from "@/lib/format/wholeDollars";
 
 /**
  * Remote Sales → Pipeline (Macro Mode, docs/rss/MACRO-MODE-SPEC.md, 0303) — ELOSTATE's own simple CRM, so a rep does
@@ -108,7 +109,7 @@ type Totals = Record<"open" | "won" | "lost", { count: number; amount: number }>
 
 /** "15:00" → the viewer's own clock format, e.g. "3:00 PM" (0325). */
 const clock = (hm: string) => new Date(`2000-01-01T${hm}:00`).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" });
-const money = (n: number) => new Intl.NumberFormat(undefined, { style: "currency", currency: "USD", maximumFractionDigits: 0 }).format(n);
+const money = wholeDollars;
 const today = () => {
   const d = new Date();
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
@@ -1638,7 +1639,7 @@ function ValueWaterfall({ w, week }: { w?: Waterfall; week: 0 | 1 }) {
             )}
           </span>
           <span className={`w-24 shrink-0 text-right tabular-nums ${r.total ? "font-semibold text-primary" : "text-secondary"}`}>
-            {r.total ? money(r.delta) : `${r.delta < 0 ? "−" : "+"}${money(Math.abs(r.delta))}`}
+            {r.total ? money(r.delta) : signedWholeDollars(r.delta)}
           </span>
         </li>
       ))}
@@ -1660,7 +1661,7 @@ function TrendStrip({ trend }: { trend?: Array<{ at: string; open: number; value
     <div className="mt-2">
       <p className="text-[11px] text-secondary">
         Open pipeline over 8 weeks: {money(first.value)} → <span className="font-semibold text-primary">{money(last.value)}</span>{" "}
-        <span className={delta < 0 ? "text-amber-700 dark:text-amber-300" : "text-emerald-700 dark:text-emerald-300"}>({delta < 0 ? "−" : "+"}{money(Math.abs(delta))})</span>
+        <span className={delta < 0 ? "text-amber-700 dark:text-amber-300" : "text-emerald-700 dark:text-emerald-300"}>({signedWholeDollars(delta)})</span>
       </p>
       <ol aria-label="Open pipeline value by week" className="mt-1 flex h-10 items-end gap-1">
         {trend.map((t) => (

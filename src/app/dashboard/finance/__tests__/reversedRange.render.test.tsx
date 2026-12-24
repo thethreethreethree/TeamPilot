@@ -31,7 +31,8 @@ describe("Finance date ranges that end before they start", () => {
     }));
     render(<TaxPage />);
     const year = new Date().getFullYear();
-    fireEvent.change(screen.getByLabelText("To"), { target: { value: `${year - 1}-06-30` } });
+    // The page shows "Loading tax…" until its first read answers, so the range fields appear after it.
+    fireEvent.change(await screen.findByLabelText("To"), { target: { value: `${year - 1}-06-30` } });
     expect(await screen.findByText(/To date is before the From date/)).toBeTruthy();
     expect(screen.queryByText(/No tax in this period/)).toBeNull();
     expect(urls.some((u) => u.includes(`to=${year - 1}-06-30`))).toBe(false);

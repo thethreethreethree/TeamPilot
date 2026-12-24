@@ -7,13 +7,14 @@ import { LEVEL_WORD } from "@/lib/coach/remote/revenue/dealOdds";
 import type { FDeal } from "@/lib/coach/remote/revenue/forecast";
 import { suggestedForecast } from "@/lib/coach/remote/revenue/suggestedForecast";
 import { loadTable } from "./DealOdds";
+import { wholeDollars } from "@/lib/format/wholeDollars";
 
 /**
  * Suggested forecast (Gong gap C-FCST-21), under the forecast board: closed won plus each open deal closing this quarter
  * at how often this team's closed deals at its warning level were won. A reference beside the person's own Commit —
  * never filled in for them (§3.3). With too little history for any deal's level, it says so instead of a number.
  */
-const money = (n: number) => new Intl.NumberFormat(undefined, { style: "currency", currency: "USD", maximumFractionDigits: 0 }).format(n);
+const money = wholeDollars;
 
 export function SuggestedForecast({ deals, categories, period, judge, who }: { deals: FDeal[]; categories: Record<string, string>; period: string; judge: (d: FDeal) => RiskLevel; who: Array<{ label: string; userId?: string }> }) {
   const [table, setTable] = useState<OddsTable | null>(null);

@@ -2,6 +2,7 @@
 
 import { change, quarterReview, WIN_RATE_MIN, type QuarterNumbers } from "@/lib/coach/remote/revenue/quarterReview";
 import type { FDeal } from "@/lib/coach/remote/revenue/forecast";
+import { wholeDollars } from "@/lib/format/wholeDollars";
 
 /**
  * Quarter in review (Gong gap C-DASH-06): this quarter beside the one before and the same quarter a year ago, for a
@@ -12,7 +13,7 @@ import type { FDeal } from "@/lib/coach/remote/revenue/forecast";
  * Rules are in quarterReview.ts. Changes are said with a sign and in words (up / down), never by colour alone, and
  * never coloured good or bad: a longer cycle or a smaller average deal is a fact for the reader to weigh.
  */
-const money = (n: number) => new Intl.NumberFormat(undefined, { style: "currency", currency: "USD", maximumFractionDigits: 0 }).format(n);
+const money = wholeDollars;
 const label = (p: string) => p.replace("-", " ");
 
 type Line = { name: string; value: (q: QuarterNumbers) => string; num: (q: QuarterNumbers) => number | null; points?: boolean };

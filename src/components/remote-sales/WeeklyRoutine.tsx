@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import { CheckCircle2, Circle, HelpCircle, ListChecks } from "lucide-react";
 import { routineProgress, routineSteps, type Count, type StepKey } from "@/lib/coach/remote/routine";
 import { withTeam } from "@/lib/coach/remote/teamQuery";
+import { wholeDollars } from "@/lib/format/wholeDollars";
 
 /**
  * "This week's coaching" (2026-11-23, routine.ts; ledger F16.12): the manager's routine, built from what is waiting
@@ -22,7 +23,7 @@ async function read(url: string, pick: (j: unknown) => number): Promise<Count | 
   }
 }
 
-const money = (n: number) => new Intl.NumberFormat(undefined, { style: "currency", currency: "USD", maximumFractionDigits: 0 }).format(n);
+const money = wholeDollars;
 /** C-DEAL-76: the deals step, in the routine's own shape — a count, a place to act, the biggest named. */
 function dealStep(f: { count: number; amount: number; top: Array<{ name: string | null; amount: number | null }> } | null) {
   if (f === null) return { key: "deals", label: "Review the deals at risk", detail: "Couldn't check right now.", state: "unknown" as const, count: null, href: "/dashboard/remote-sales/pipeline" };

@@ -4,13 +4,14 @@ import { useState } from "react";
 import type { FDeal } from "@/lib/coach/remote/revenue/forecast";
 import { CATEGORY_WORD } from "@/lib/coach/remote/revenue/dealCategory";
 import { pct, scenarioBuckets, scenarios, SCENARIO_BUCKETS, type ScenarioBucket } from "@/lib/coach/remote/revenue/forecastScenarios";
+import { wholeDollars } from "@/lib/format/wholeDollars";
 
 /**
  * Forecast scenarios (Gong gap C-FCST-12), under the forecast board: what the quarter lands at if only the Commit deals
  * close (Low), if the Best case deals close too (High), and at the percent of each category the person types (What if).
  * Nothing typed here is stored or submitted — it is a planning view beside the person's own Commit (§3.3).
  */
-const money = (n: number) => new Intl.NumberFormat(undefined, { style: "currency", currency: "USD", maximumFractionDigits: 0 }).format(n);
+const money = wholeDollars;
 const WORD: Record<ScenarioBucket, string> = { commit: CATEGORY_WORD.commit, best_case: CATEGORY_WORD.best_case, pipeline: CATEGORY_WORD.pipeline, none: "Not categorized" };
 const START: Record<ScenarioBucket, number> = { commit: 100, best_case: 0, pipeline: 0, none: 0 };
 

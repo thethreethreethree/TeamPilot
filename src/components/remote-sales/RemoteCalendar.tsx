@@ -6,6 +6,7 @@ import { CalendarClock, ChevronLeft, ChevronRight, Loader2, PhoneCall } from "lu
 import { addDays, weekStart, type CalendarDay, type DealFacts } from "@/lib/coach/remote/calendar";
 import { DEFAULT_CATEGORY_LIST, shownCategory, type CategoryDef } from "@/lib/coach/remote/revenue/dealCategory";
 import { useLatestOnly } from "@/lib/hooks/useLatestOnly";
+import { wholeDollars } from "@/lib/format/wholeDollars";
 
 /**
  * Remote Sales → Pipeline → Calendar (2026-11-23; Gong's Activity Calendar). One week of customer calls: booked (an
@@ -19,7 +20,7 @@ const localToday = () => {
 };
 const dayLabel = (day: string) => new Date(`${day}T12:00:00`).toLocaleDateString(undefined, { weekday: "short", month: "short", day: "numeric" });
 const timeLabel = (iso: string) => new Date(iso).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" });
-const money = (n: number) => new Intl.NumberFormat(undefined, { style: "currency", currency: "USD", maximumFractionDigits: 0 }).format(n);
+const money = wholeDollars;
 /** C-CI-86: the deal behind an entry in one line — stage, amount, forecast category (the company's name for it). */
 export function dealLine(d: DealFacts | null | undefined, categories: CategoryDef[]): string | null {
   if (!d) return null;

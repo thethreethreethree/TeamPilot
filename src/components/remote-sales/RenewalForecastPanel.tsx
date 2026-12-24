@@ -2,12 +2,13 @@
 
 import type { FDeal } from "@/lib/coach/remote/revenue/forecast";
 import { renewalForecast } from "@/lib/coach/remote/revenue/renewalForecast";
+import { wholeDollars } from "@/lib/format/wholeDollars";
 
 /**
  * Renewals in the quarter on the forecast board (Gong gap C-FCST-17): what renewed, what churned, what is still open,
  * and the retention rate so far and at most. Shown only once some deal on the board is typed as a renewal.
  */
-const money = (n: number) => new Intl.NumberFormat(undefined, { style: "currency", currency: "USD", maximumFractionDigits: 0 }).format(n);
+const money = wholeDollars;
 const pct = (x: number | null) => (x === null ? "—" : `${Math.round(x * 100)}%`);
 
 export function RenewalForecastPanel({ deals, period, today }: { deals: FDeal[]; period: string; today: string }) {

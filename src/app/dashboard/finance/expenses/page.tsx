@@ -135,6 +135,17 @@ export default function ExpensesPage() {
       </div>
     );
 
+  // Until the first answer the page says it is loading: drawn early, its empty lists and zero totals would claim there
+  // is nothing here for the moment before the data lands (finance review 2026-12-24).
+  if (!loaded)
+    return (
+      <div className="min-h-screen bg-base">
+        <TopBar title="Expenses" subtitle="Employee expense reports & reimbursement" />
+        <FinanceNav />
+        <p role="status" className="p-4 md:p-6 max-w-5xl mx-auto text-xs text-muted">Loading Expenses…</p>
+      </div>
+    );
+
   return (
     <div className="min-h-screen bg-base">
       <TopBar title="Expenses" subtitle="Employee expense reports & reimbursement" />

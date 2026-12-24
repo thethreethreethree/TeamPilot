@@ -2,13 +2,14 @@
 
 import { useEffect, useState } from "react";
 import { coverage, dealCategories, metrics, periodOf, scopeTarget, type FDeal, type TargetRow } from "@/lib/coach/remote/revenue/forecast";
+import { wholeDollars } from "@/lib/format/wholeDollars";
 
 /**
  * The quarter at a glance on the deal board (Gong deal-board tiles; gap C-DEAL-75): closed won against the target, the
  * share reached, and pipeline coverage — the same numbers as the Forecast view (metrics, coverage, scopeTarget), for the
  * pipeline on screen: yours, your team's, or one rep's. Read only; the target is set on the Forecast view.
  */
-const money = (n: number) => new Intl.NumberFormat(undefined, { style: "currency", currency: "USD", maximumFractionDigits: 0 }).format(n);
+const money = wholeDollars;
 
 type Forecast = { viewerId: string; targets: TargetRow[] };
 

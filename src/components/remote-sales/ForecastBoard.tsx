@@ -19,6 +19,7 @@ import { useRiskLimits } from "@/lib/hooks/useRiskLimits";
 import { errorText } from "@/lib/http/errorText";
 import { useLatestOnly } from "@/lib/hooks/useLatestOnly";
 import { typedAmount, NOT_AN_AMOUNT } from "@/lib/format/typedAmount";
+import { wholeDollars } from "@/lib/format/wholeDollars";
 
 /**
  * Pipeline → Forecast → the board (revenue Phase 6, 0376; Gong M22). One row per person in view — you, or your team —
@@ -29,7 +30,7 @@ import { typedAmount, NOT_AN_AMOUNT } from "@/lib/format/typedAmount";
  * Revenue Phase 13a (Gong F22.9, F23.7): each person's pace against a straight line to their target, the board as CSV,
  * and attainment (closed won ÷ target) over the last four quarters.
  */
-const money = (n: number) => new Intl.NumberFormat(undefined, { style: "currency", currency: "USD", maximumFractionDigits: 0 }).format(n);
+const money = wholeDollars;
 // Gong's green / pink / red, in the brand's warm palette (docs/BRAND.md: no red or green), each with a word so the
 // colour is never the only signal.
 const BAND = { green: "bg-brand/20 text-primary", pink: "bg-amber-500/15 text-amber-700 dark:text-amber-300", red: "border border-amber-500/40 text-amber-700 dark:text-amber-300" } as const;
@@ -282,7 +283,7 @@ export function ForecastBoard({ deals, people, isManager, nameOf, today, timeZon
                       const pc = pace(m.closedWon, t, period, today);
                       return pc && pc.dayOf < pc.days ? (
                         <span className="block text-[10px] text-muted" title={`Day ${pc.dayOf} of ${pc.days}: a straight line to the target would be at ${money(pc.expected)} today`}>
-                          {pc.ahead ? `${money(pc.gap)} ahead of pace` : `${money(-pc.gap)} behind pace`}
+                          {Math.abs(pc.gap) < 0.5 ? "on pace" : pc.ahead ? `${money(pc.gap)} ahead of pace` : `${money(-pc.gap)} behind pace`}
                         </span>
                       ) : null;
                     })()}
@@ -532,7 +533,7 @@ function SubmissionDetail({ own, sub, moved, m, target, dealName }: {
           <p>Submitted {new Date(sub.createdAt).toLocaleString()} with {behind(sub)} open deal{behind(sub) === 1 ? "" : "s"} behind it{sub.deals?.length ? `${(sub.dealsTotal ?? 0) > sub.deals.length ? `, the ${sub.deals.length} largest listed` : ""}: ${names(sub.deals.map((d) => d.id))}` : ""}.</p>
           {moved ? (
             <p>
-              Since {new Date(moved.since).toLocaleDateString()}: {moved.change === 0 ? "no change" : `${moved.change > 0 ? "up" : "down"} ${money(Math.abs(moved.change))}`}
+              Since {new Date(moved.since).toLocaleDateString()}: {Math.abs(moved.change) < 0.5 ? "no change" : `${moved.change > 0 ? "up" : "down"} ${money(Math.abs(moved.change))}`}
               {moved.added.length ? `; in: ${names(moved.added)}` : ""}{moved.dropped.length ? `; out: ${names(moved.dropped)}` : ""}.
             </p>
           ) : null}

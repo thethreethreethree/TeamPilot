@@ -4,6 +4,7 @@ import { DEFAULT_CATEGORY_LIST, shownCategory, type CategoryDef, type DealCatego
 import Link from "next/link";
 import type { RiskLevel } from "@/lib/coach/remote/dealRisk";
 import { keyDeals, type FDeal } from "@/lib/coach/remote/revenue/forecast";
+import { wholeDollars } from "@/lib/format/wholeDollars";
 
 /**
  * Key deals (Gong forecast "Key deals"; gap C-FCST-22), under the forecast board: the quarter's largest open deals, with
@@ -11,7 +12,7 @@ import { keyDeals, type FDeal } from "@/lib/coach/remote/revenue/forecast";
  * only (§3.3): it names the deals; the forecast stays the people's call. Nothing shows when no priced deal closes in the
  * quarter.
  */
-const money = (n: number) => new Intl.NumberFormat(undefined, { style: "currency", currency: "USD", maximumFractionDigits: 0 }).format(n);
+const money = wholeDollars;
 const RISK_WORD: Partial<Record<RiskLevel, string>> = { at_risk: "At risk", watch: "Watch" };
 
 export function KeyDeals({ deals, categories, categoryList = DEFAULT_CATEGORY_LIST, period, today, judge, nameOf }: { deals: FDeal[]; categories: Record<string, string>; /** The company's own category names (0462), as the deal board shows them. */ categoryList?: CategoryDef[]; period: string; today: string; judge: (d: FDeal) => RiskLevel; nameOf: (id: string) => string | null }) {

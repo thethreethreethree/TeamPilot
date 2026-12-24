@@ -4,6 +4,7 @@ import { Fragment, useEffect, useState } from "react";
 import Link from "next/link";
 import { Loader2 } from "lucide-react";
 import { MIN_CLOSED_FOR_RATE } from "@/lib/coach/remote/adoption";
+import { wholeDollars } from "@/lib/format/wholeDollars";
 
 /**
  * Every tracked message on one board (2026-11-23; ledger F18.1): its share of calls since it started listening, its
@@ -25,7 +26,7 @@ type Row = {
 type Team = { id: string; name: string };
 /** C-ENAB-32: a deal named on the By deal view (only deals the reader can see). */
 type DealInfo = { name: string | null; amount: number | null; closeDate: string | null; stage: string | null; status: string };
-const money = (n: number) => new Intl.NumberFormat(undefined, { style: "currency", currency: "USD", maximumFractionDigits: 0 }).format(n);
+const money = wholeDollars;
 const pct = (r: number | null) => (r === null ? "—" : `${Math.round(r * 100)}%`);
 
 export function AdoptionBoard({ onOpen, canManage = false }: { onOpen: (trackerId: string) => void; canManage?: boolean }) {
