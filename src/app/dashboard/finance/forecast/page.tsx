@@ -8,6 +8,8 @@ import { formatMoney } from "@/lib/finance/format";
 import { AlertTriangle, TrendingDown } from "lucide-react";
 import { loadErrorSuffix } from "@/lib/finance/loadErrorText";
 import { useLoadFailure, useRefusedLoad } from "@/lib/finance/useLoadFailure";
+import LoadFailedLine from "@/components/ui/LoadFailedLine";
+import { useLatestOnly, SUPERSEDED } from "@/lib/hooks/useLatestOnly";
 
 /**
  * Cash forecast.
@@ -56,21 +58,32 @@ export default function ForecastPage() {
   const [gapFailed, setGapFailed] = useState(false);
   const [commitmentsCapped, setCommitmentsCapped] = useState(false);
 
+  // Only the newest load counts (supervisor 2026-12-24): a Try again that lands after a newer refresh neither sets
+  // its older data nor clears the notice over data that may be out of date.
+  const latest = useLatestOnly();
   const load = useCallback(async () => {
-    const res = await fetch("/api/finance/forecast?days=90");
-    const j = await res.json();
-    if (!res.ok || j.error) {
-      refused(j.error ?? "Could not build the forecast.");
-      return;
+    const isLatest = latest();
+    try {
+      const res = await fetch("/api/finance/forecast?days=90");
+      const j = await res.json();
+      if (!isLatest()) return SUPERSEDED;
+      if (!res.ok || j.error) {
+        refused(j.error ?? "Could not build the forecast.");
+        return;
+      }
+      setLoadError(null);
+      setLoaded(true);
+      setDays(j.days ?? []);
+      setGap(j.gap ?? null);
+      setCommitments(j.commitments ?? []);
+      setGapFailed(!!j.gapFailed);
+      setCommitmentsCapped(!!j.commitmentsCapped);
+    } catch (e) {
+      // A failure of a read a newer one has replaced is not this page's state.
+      if (isLatest()) throw e;
+      return SUPERSEDED;
     }
-    setLoadError(null);
-    setLoaded(true);
-    setDays(j.days ?? []);
-    setGap(j.gap ?? null);
-    setCommitments(j.commitments ?? []);
-    setGapFailed(!!j.gapFailed);
-    setCommitmentsCapped(!!j.commitmentsCapped);
-  }, [refused]);
+  }, [refused, latest]);
 
   useEffect(() => {
     load().catch(loadFailure);
@@ -97,9 +110,9 @@ export default function ForecastPage() {
         )}
 
         {/* Figures and empty states wait for the first load that succeeds: before it, a $0.00 total or an empty list would
-            claim there is nothing (supervisor review 2026-12-24). A later refresh the route refuses with its own reason (a
-            bad tax year, say) keeps what was last loaded under the banner; one that cannot be read at all shows the full
-            could-not-load panel, as before. */}
+            claim there is nothing (supervisor review 2026-12-24). A later refresh that fails or is refused keeps what was last
+            loaded under the banner, which says it may be out of date (useLoadFailure, useRefusedLoad); only a FIRST load
+            that fails shows the full could-not-load panel. */}
         {loaded ? (
         <>
 
@@ -138,10 +151,10 @@ export default function ForecastPage() {
 
         {/* WHAT THE FORECAST DOES NOT KNOW — stated, never padded with a trend. */}
         {gapFailed && (
-          <p role="alert" className="rounded-lg border border-amber-300 p-4 text-sm text-amber-800">
-            Couldn&apos;t work out how much you still need from business you haven&apos;t invoiced. Refresh to try
-            again; the forecast below is not affected.
-          </p>
+          <LoadFailedLine onRetry={() => load().catch(loadFailure)} className="rounded-lg border border-amber-300 p-4 text-sm text-amber-800">
+            Couldn&apos;t work out how much you still need from business you haven&apos;t invoiced. The forecast below
+            is not affected.
+          </LoadFailedLine>
         )}
         {gap && (
           <div

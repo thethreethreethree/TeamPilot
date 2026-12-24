@@ -20,7 +20,9 @@ export default function FinanceLoadFailed({ feature, framed = true }: { feature:
     <div className="p-4 md:p-6 max-w-5xl mx-auto">
       <section className="glass-card p-6 text-center" role="alert">
         <h2 className="text-sm font-semibold text-primary mb-2">Couldn&apos;t load {feature}</h2>
-        <p className="text-xs text-muted">Something went wrong reaching the server.</p>
+        {/* Cause-neutral: the server may have answered with its own refusal, so "reaching the server" was not always true
+            (supervisor 2026-12-24). */}
+        <p className="text-xs text-muted">Its data did not arrive, so nothing is shown instead of figures that could be wrong.</p>
         <button
           type="button"
           onClick={() => window.location.reload()}

@@ -13,6 +13,7 @@ import { getJson } from "@/lib/finance/getJson";
 import { sendJson } from "@/lib/http/fetchJson";
 import { useLoadFailure } from "@/lib/finance/useLoadFailure";
 import FinanceStaleNotice from "@/components/finance/FinanceStaleNotice";
+import { useLatestOnly, SUPERSEDED } from "@/lib/hooks/useLatestOnly";
 
 type Customer = { id: string; name: string };
 type ProjRow = { project_id: string; code: string; name: string; status: string; budget: number | null; revenue: number; direct_cost: number; total_cost: number; allocated_overhead: number | null; loaded_margin: number | null };
@@ -41,7 +42,11 @@ export default function ProfitabilityPage() {
   const [staleNote, setStaleNote] = useState<string | null>(null);
   const loadFailure = useLoadFailure(loaded, setStaleNote, setLoadFailed);
 
+  // Only the newest load counts (supervisor 2026-12-24): a Try again that lands after a newer refresh neither sets
+  // its older data nor clears the notice over data that may be out of date.
+  const latest = useLatestOnly();
   const load = useCallback(async () => {
+    const isLatest = latest();
     try {
       setLoadFailed(false);
       const [ac, prof, cu] = await Promise.all([
@@ -49,6 +54,7 @@ export default function ProfitabilityPage() {
         getJson("/api/finance/profitability"),
         getJson("/api/finance/ar/customers"),
       ]);
+      if (!isLatest()) return SUPERSEDED;
       setAccountsCount(accountsFrom(ac).length);
       setProjects(prof.projects ?? []);
       setUnallocated(Number(prof.unallocatedOverhead ?? 0));
@@ -56,12 +62,13 @@ export default function ProfitabilityPage() {
       setCustProfit(prof.customers ?? []);
       setCustomers(cu.customers ?? []);
       setStaleNote(null);
-    } catch {
-      loadFailure();
+    } catch (e) {
+      if (!isLatest()) return SUPERSEDED;
+      loadFailure(e);
     } finally {
-      setLoaded(true);
+      if (isLatest()) setLoaded(true);
     }
-  }, [loadFailure]);
+  }, [loadFailure, latest]);
   useEffect(() => {
     void load();
   }, [load]);
@@ -111,7 +118,7 @@ export default function ProfitabilityPage() {
     <div className="min-h-screen bg-base">
       <TopBar title="Cost & Profitability" subtitle="Cost centers, projects, and margin by dimension" />
       <FinanceNav />
-      <FinanceStaleNotice reason={staleNote} />
+      <FinanceStaleNotice reason={staleNote} onRetry={() => load()} />
       <div className="p-4 md:p-6 space-y-6 max-w-5xl mx-auto">
         <p className="text-xs text-muted">
           Tag bill / invoice / expense lines with a <strong>cost center</strong> or <strong>project</strong>,

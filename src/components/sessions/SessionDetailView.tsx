@@ -625,7 +625,7 @@ export function SessionDetailView({ module }: { module: SessionModule }) {
               <MeetingDebrief key={`debrief-${id}`} sessionId={id} />
             </div>
             <div className="min-w-0 lg:order-1">
-              <MacroCallView sessionId={id} onFullView={() => setFullView(true)} onSeek={seekTo} />
+              <MacroCallView key={id} sessionId={id} onFullView={() => setFullView(true)} onSeek={seekTo} />
               {/* Founder edits 2026-11-30 (E2): the transcript comes with the feedback, after the call — not during it. */}
               <div className="mt-4">
                 <SessionTranscript sessionId={id} startedAt={audioBaseIso(session.startedAt, session.audioStartedAt)} onSeek={seekTo} speakerNames featureRequests lineComments />

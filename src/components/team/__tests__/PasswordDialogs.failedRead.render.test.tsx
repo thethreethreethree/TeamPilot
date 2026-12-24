@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { describe, it, expect, vi, afterEach } from "vitest";
-import { render, screen, cleanup, fireEvent } from "@testing-library/react";
+import { render, screen, cleanup, fireEvent, waitFor } from "@testing-library/react";
 import { TeamPasswordsDialog } from "../TeamPasswordsDialog";
 import { AddAgentDialog } from "../AddAgentDialog";
 
@@ -25,6 +25,16 @@ describe("team password dialogs on a failed read", () => {
     render(<TeamPasswordsDialog open onClose={() => {}} />);
     expect(await screen.findByText(/No team passwords yet/)).toBeTruthy();
   });
+  it("Team passwords: a failed first read offers Try again, which shows the list when it reads (2026-12-24)", async () => {
+    let reads = 0;
+    vi.stubGlobal("fetch", vi.fn(() => (++reads === 1 ? res(false, {}) : res(true, { passwords: [] }))));
+    render(<TeamPasswordsDialog open onClose={() => {}} />);
+    await screen.findByText(/Couldn.t load the team passwords/);
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+    expect(await screen.findByText(/No team passwords yet/)).toBeTruthy();
+    expect(screen.queryByText(/Couldn.t load the team passwords/)).toBeNull();
+  });
+
   it("Add user → new user: a failure is not 'create one first'", async () => {
     vi.stubGlobal("fetch", vi.fn(() => res(false, {})));
     render(<AddAgentDialog open onClose={() => {}} onAdded={() => {}} />);
@@ -67,6 +77,8 @@ describe("team passwords: a failed delete or copy says so", () => {
     expect(await screen.findByText(/Couldn.t refresh the list\. What is shown is from the last load/)).toBeTruthy();
     expect(screen.getByText(/It's still active/)).toBeTruthy();
     expect(screen.queryByText(/Couldn.t load the team passwords/)).toBeNull();
+    // The password the server refused to delete is still listed.
+    expect(screen.getByText(PW.title)).toBeTruthy();
   });
   it("a blocked clipboard says to copy by hand", async () => {
     vi.stubGlobal("fetch", vi.fn(() => res(true, { passwords: [PW] })));
@@ -102,5 +114,141 @@ describe("Add agent: a blocked copy of the invitation link says so", () => {
     fireEvent.click(screen.getByTitle("Delete"));
     fireEvent.click(screen.getByRole("button", { name: "Delete" }));
     expect(f.mock.calls.filter(([, i]) => i?.method === "DELETE")).toHaveLength(1);
+  });
+});
+
+describe("team passwords: a refused delete puts the row back at its place (cross-exam 2026-12-24)", () => {
+  it("the middle of three comes back in the middle, even when the reload fails", async () => {
+    const rows = ["Alpha team", "Bravo team", "Charlie team"].map((title, i) => ({ id: `p${i}`, title, secret: `Zz9!synthetic-${i}`, created_at: "2026-12-01" }));
+    let reads = 0;
+    vi.stubGlobal("fetch", vi.fn((_u: string, init?: RequestInit) => {
+      if (init?.method === "DELETE") return res(false, {});
+      reads += 1;
+      return reads === 1 ? res(true, { passwords: rows }) : res(false, {});
+    }));
+    render(<TeamPasswordsDialog open onClose={() => {}} />);
+    await screen.findByText("Charlie team");
+    fireEvent.click(screen.getAllByTitle("Delete")[1]!);
+    fireEvent.click(screen.getByRole("button", { name: "Delete" }));
+    await screen.findByText(/It's still active/);
+    await screen.findByText(/Couldn.t refresh the list/);
+    const text = document.body.textContent ?? "";
+    const at = rows.map((r) => text.indexOf(r.title));
+    expect(at.every((n) => n >= 0)).toBe(true);
+    expect(at[0]! < at[1]! && at[1]! < at[2]!).toBe(true);
+  });
+
+  it("Team passwords: an older reload that lands after a newer one does not take back a password just created (cross-exam 2026-12-24)", async () => {
+    const PW = { id: "p1", title: "Door team", secret: "Zz9!synthetic-pass", created_at: "2026-12-01" };
+    const NEW = { id: "p2", title: "Night team", secret: "Yy8!synthetic-pass", created_at: "2026-12-24" };
+    let server = [PW];
+    let reads = 0;
+    const held: Array<() => void> = [];
+    vi.stubGlobal("fetch", vi.fn((_u: string, init?: RequestInit) => {
+      if (init?.method === "DELETE") return res(false, {});
+      if (init?.method === "POST") { server = [PW, NEW]; return res(true, { ok: true }); }
+      reads += 1;
+      const snapshot = server.slice();
+      // The reload after the refused delete is slow; it answers with the list as it was when it was asked.
+      if (reads === 2) return new Promise((r) => held.push(() => r({ ok: true, status: 200, json: () => Promise.resolve({ passwords: snapshot }) })));
+      return res(true, { passwords: snapshot });
+    }));
+    render(<TeamPasswordsDialog open onClose={() => {}} />);
+    fireEvent.click(await screen.findByTitle("Delete"));
+    fireEvent.click(screen.getByRole("button", { name: "Delete" }));
+    await waitFor(() => expect(held.length).toBe(1));
+    fireEvent.change(screen.getByLabelText("Title"), { target: { value: NEW.title } });
+    fireEvent.change(screen.getByLabelText("Password"), { target: { value: NEW.secret } });
+    fireEvent.click(screen.getByRole("button", { name: "Create" }));
+    expect(await screen.findByText(NEW.title)).toBeTruthy();
+    held.forEach((go) => go());
+    await new Promise((r) => setTimeout(r, 20));
+    expect(screen.getByText(NEW.title)).toBeTruthy();
+  });
+  it("Team passwords: a deleted row does not come back from a read that started before the delete (cross-exam round 5)", async () => {
+    const A = { id: "p1", title: "Door team", secret: "Zz9!synthetic-pass", created_at: "2026-12-01" };
+    const B = { id: "p2", title: "Night team", secret: "Yy8!synthetic-pass", created_at: "2026-12-02" };
+    let server = [A, B];
+    let reads = 0;
+    const held: Array<() => void> = [];
+    vi.stubGlobal("fetch", vi.fn((_u: string, init?: RequestInit) => {
+      if (init?.method === "DELETE") {
+        const { id } = JSON.parse(String(init.body)) as { id: string };
+        if (id === "p1") return res(false, {});
+        server = server.filter((p) => p.id !== id);
+        return res(true, { ok: true });
+      }
+      reads += 1;
+      const snapshot = server.slice();
+      if (reads === 2) return res(false, {});
+      if (reads === 3) return new Promise((r) => held.push(() => r({ ok: true, status: 200, json: () => Promise.resolve({ passwords: snapshot }) })));
+      return res(true, { passwords: snapshot });
+    }));
+    render(<TeamPasswordsDialog open onClose={() => {}} />);
+    await screen.findByText(B.title);
+    fireEvent.click(screen.getAllByTitle("Delete")[0]!);
+    fireEvent.click(screen.getByRole("button", { name: "Delete" }));
+    await screen.findByText(/Couldn.t refresh the list/);
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+    await waitFor(() => expect(held.length).toBe(1));
+    fireEvent.click(screen.getAllByTitle("Delete")[1]!);
+    fireEvent.click(screen.getByRole("button", { name: "Delete" }));
+    await waitFor(() => expect(screen.queryByText(B.title)).toBeNull());
+    held.forEach((go) => go());
+    await new Promise((r) => setTimeout(r, 20));
+    expect(screen.queryByText(B.title)).toBeNull();
+    expect(screen.getByText(A.title)).toBeTruthy();
+  });
+  it("Team passwords: an older read that lands while the delete is still out cannot keep the row, even if the next read fails (cross-exam round 6)", async () => {
+    const A = { id: "p1", title: "Door team", secret: "Zz9!synthetic-pass", created_at: "2026-12-01" };
+    const B = { id: "p2", title: "Night team", secret: "Yy8!synthetic-pass", created_at: "2026-12-02" };
+    let reads = 0;
+    const heldRead: Array<() => void> = [];
+    const heldDelete: Array<() => void> = [];
+    vi.stubGlobal("fetch", vi.fn((_u: string, init?: RequestInit) => {
+      if (init?.method === "DELETE") {
+        const { id } = JSON.parse(String(init.body)) as { id: string };
+        if (id === "p1") return res(false, {});
+        return new Promise((r) => heldDelete.push(() => r({ ok: true, status: 200, json: () => Promise.resolve({ ok: true }) })));
+      }
+      reads += 1;
+      if (reads === 2 || reads >= 4) return res(false, {});
+      if (reads === 3) return new Promise((r) => heldRead.push(() => r({ ok: true, status: 200, json: () => Promise.resolve({ passwords: [A, B] }) })));
+      return res(true, { passwords: [A, B] });
+    }));
+    render(<TeamPasswordsDialog open onClose={() => {}} />);
+    await screen.findByText(B.title);
+    fireEvent.click(screen.getAllByTitle("Delete")[0]!);
+    fireEvent.click(screen.getByRole("button", { name: "Delete" }));
+    await screen.findByText(/Couldn.t refresh the list/);
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+    await waitFor(() => expect(heldRead.length).toBe(1));
+    fireEvent.click(screen.getAllByTitle("Delete")[1]!);
+    fireEvent.click(screen.getByRole("button", { name: "Delete" }));
+    await waitFor(() => expect(heldDelete.length).toBe(1));
+    heldRead.forEach((go) => go());
+    await screen.findByText(B.title);
+    heldDelete.forEach((go) => go());
+    await waitFor(() => expect(reads).toBe(4));
+    await new Promise((r) => setTimeout(r, 20));
+    expect(screen.queryByText(B.title)).toBeNull();
+    expect(screen.getByText(A.title)).toBeTruthy();
+  });
+  it("Team passwords: Try again on the refresh line reads again and clears it when the read lands", async () => {
+    const PW = { id: "p1", title: "Door team", secret: "Zz9!synthetic-pass", created_at: "2026-12-01" };
+    let reads = 0;
+    vi.stubGlobal("fetch", vi.fn((_u: string, init?: RequestInit) => {
+      if (init?.method === "DELETE") return res(false, {});
+      reads += 1;
+      return reads === 2 ? res(false, {}) : res(true, { passwords: [PW] });
+    }));
+    render(<TeamPasswordsDialog open onClose={() => {}} />);
+    fireEvent.click(await screen.findByTitle("Delete"));
+    fireEvent.click(screen.getByRole("button", { name: "Delete" }));
+    await screen.findByText(/Couldn.t refresh the list/);
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+    await waitFor(() => expect(screen.queryByText(/Couldn.t refresh the list/)).toBeNull());
+    expect(reads).toBe(3);
+    expect(screen.getByText(PW.title)).toBeTruthy();
   });
 });

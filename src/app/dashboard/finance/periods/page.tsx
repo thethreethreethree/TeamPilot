@@ -9,6 +9,8 @@ import { getJson } from "@/lib/finance/getJson";
 import { sendJson } from "@/lib/http/fetchJson";
 import { useLoadFailure } from "@/lib/finance/useLoadFailure";
 import FinanceStaleNotice from "@/components/finance/FinanceStaleNotice";
+import LoadFailedLine from "@/components/ui/LoadFailedLine";
+import { useLatestOnly, SUPERSEDED } from "@/lib/hooks/useLatestOnly";
 
 type Period = { id: string; name: string; start_date: string; end_date: string; status: string };
 
@@ -23,17 +25,23 @@ export default function PeriodsPage() {
   const [staleNote, setStaleNote] = useState<string | null>(null);
   const loadFailure = useLoadFailure(loaded, setStaleNote, setLoadFailed);
 
+  // Only the newest load counts (supervisor 2026-12-24): a Try again that lands after a newer refresh neither sets
+  // its older data nor clears the notice over data that may be out of date.
+  const latest = useLatestOnly();
   const load = useCallback(async () => {
+    const isLatest = latest();
     try {
       const r = await getJson("/api/finance/periods");
+      if (!isLatest()) return SUPERSEDED;
       setPeriods(r.periods ?? []);
       setLoadFailed(false);
       setLoaded(true);
       setStaleNote(null);
-    } catch {
-      loadFailure();
+    } catch (e) {
+      if (!isLatest()) return SUPERSEDED;
+      loadFailure(e);
     }
-  }, [loadFailure]);
+  }, [loadFailure, latest]);
   useEffect(() => {
     void load();
   }, [load]);
@@ -86,7 +94,7 @@ export default function PeriodsPage() {
     <div className="min-h-screen bg-base">
       <TopBar title="Fiscal Periods" subtitle="Open, close, and lock accounting periods" />
       <FinanceNav />
-      <FinanceStaleNotice reason={staleNote} />
+      <FinanceStaleNotice reason={staleNote} onRetry={() => load()} width="max-w-4xl" />
       <div className="p-4 md:p-6 space-y-6 max-w-4xl mx-auto">
         <p className="text-xs text-muted">
           Entries can only post into an OPEN period. Closing a period freezes it (corrections become
@@ -108,7 +116,7 @@ export default function PeriodsPage() {
         <section className="glass-card p-5">
           <h2 className="text-sm font-semibold text-primary mb-3">Periods</h2>
           {loadFailed ? (
-            <p role="alert" className="text-xs text-muted">Couldn&apos;t load periods. Refresh to try again.</p>
+            <LoadFailedLine onRetry={() => load()}>Couldn&apos;t load periods.</LoadFailedLine>
           ) : !loaded ? (
             <p className="text-xs text-muted" role="status">Loading periods…</p>
           ) : periods.length === 0 ? (

@@ -3479,6 +3479,8 @@ Full record: `docs/closures/2026-07-27-care-extension-audit-remediation.md`.
 >   reconciles a credit note against. Caveat that this is genuinely jurisdictional — if your tax advisor names a
 >   different rule for your regime, that overrides me; the point is the code needs ONE rule stated, and
 >   proportional is the safe default. (Lean, with explicit deference to your jurisdiction's advisor.)
+>   *Resolved 2026-12-24: migration 0573 nets issued credit-note tax in the credit-date period, split across the
+>   invoice's jurisdictions in proportion, and the Tax page now says output tax is net of it.*
 > - **`blocker_reason` when Blocked** — the CREATE-path half is now FIXED (`1f75685`: POST 400s a Blocked
 >   create with no reason; board modal already has the field). REMAINING (your UX call): the DETAIL-PAGE
 >   transition to Blocked has no reason field — decide how to collect it (small modal vs inline field), then

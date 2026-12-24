@@ -14,6 +14,7 @@ import { getJson } from "@/lib/finance/getJson";
 import { sendJson } from "@/lib/http/fetchJson";
 import { useLoadFailure } from "@/lib/finance/useLoadFailure";
 import FinanceStaleNotice from "@/components/finance/FinanceStaleNotice";
+import { useLatestOnly, SUPERSEDED } from "@/lib/hooks/useLatestOnly";
 
 type Customer = { id: string; name: string };
 type Account = { id: string; code: string; name: string; type: string };
@@ -74,7 +75,11 @@ export default function ArPage() {
     }
   };
 
+  // Only the newest load counts (supervisor 2026-12-24): a Try again that lands after a newer refresh neither sets
+  // its older data nor clears the notice over data that may be out of date.
+  const latest = useLatestOnly();
   const load = useCallback(async () => {
+    const isLatest = latest();
     try {
       setLoadFailed(false);
       const [c, a, i, g, o, dim, tx, inv] = await Promise.all([
@@ -87,6 +92,7 @@ export default function ArPage() {
         getJson("/api/finance/tax-codes"),
         getJson("/api/finance/inventory"),
       ]);
+      if (!isLatest()) return SUPERSEDED;
       setCustomers(c.customers ?? []);
       setAccounts(accountsFrom(a));
       setInvoices(i.invoices ?? []);
@@ -97,12 +103,13 @@ export default function ArPage() {
       setTaxCodes((tx.taxCodes ?? []).filter((t: TaxCode) => t.direction === "output"));
       setStock((inv.items ?? []).filter((it: StockItem & { is_active: boolean }) => it.is_active));
       setStaleNote(null);
-    } catch {
-      loadFailure();
+    } catch (e) {
+      if (!isLatest()) return SUPERSEDED;
+      loadFailure(e);
     } finally {
-      setLoaded(true);
+      if (isLatest()) setLoaded(true);
     }
-  }, [loadFailure]);
+  }, [loadFailure, latest]);
   useEffect(() => {
     void load();
   }, [load]);
@@ -226,7 +233,7 @@ export default function ArPage() {
     <div className="min-h-screen bg-base">
       <TopBar title="Accounts Receivable" subtitle="Customers, invoices & receipts" />
       <FinanceNav />
-      <FinanceStaleNotice reason={staleNote} />
+      <FinanceStaleNotice reason={staleNote} onRetry={() => load()} />
       <div className="p-4 md:p-6 space-y-6 max-w-5xl mx-auto">
         <p className="text-xs text-muted">
           Issuing an invoice posts Dr Accounts Receivable / Cr Revenue; recording a payment posts Dr

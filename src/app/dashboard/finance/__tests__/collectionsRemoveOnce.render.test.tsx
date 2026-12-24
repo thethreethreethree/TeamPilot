@@ -38,3 +38,22 @@ describe("Collections — remove a ladder step", () => {
     expect(error).not.toHaveBeenCalled();
   });
 });
+
+describe("Collections: a ladder that never loaded stays said when its Try again fails (supervisor 2026-12-24)", () => {
+  it("the line and its Try again stay under the page banner", async () => {
+    let reads = 0;
+    vi.stubGlobal("fetch", vi.fn(async () => {
+      reads += 1;
+      if (reads === 1) return new Response(JSON.stringify({ worklist: [], policies: [], policiesFailed: true }), { status: 200 });
+      throw new TypeError("Failed to fetch");
+    }));
+    render(<CollectionsPage />);
+    await screen.findByText(/Couldn.t load your escalation ladder/);
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+    await waitFor(() => expect(reads).toBe(2));
+    await screen.findByText(/may be out of date/);
+    expect(screen.getByText(/Couldn.t load your escalation ladder/)).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Try again" })).toBeTruthy();
+    expect(screen.queryByText(/Nothing is being chased/)).toBeNull();
+  });
+});

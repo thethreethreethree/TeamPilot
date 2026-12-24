@@ -14,7 +14,7 @@ describe("formatMoney", () => {
   });
 
   it("handles negatives", () => {
-    expect(formatMoney(-1234.5)).toBe("$-1,234.50");
+    expect(formatMoney(-1234.5)).toBe("-$1,234.50");
   });
 
   it("shows under half a cent as zero, never a signed zero", () => {
@@ -22,8 +22,8 @@ describe("formatMoney", () => {
     expect(formatMoney(-(0.1 + 0.2 - 0.3))).toBe("$0.00");
     expect(formatMoney(-0.0001)).toBe("$0.00");
     expect(formatMoney(-0.004)).toBe("$0.00");
-    expect(formatMoney(-0.005)).toBe("$-0.01"); // half a cent still rounds away, as before
-    expect(formatMoney(-0.01)).toBe("$-0.01");
+    expect(formatMoney(-0.005)).toBe("-$0.01"); // half a cent still rounds away, as before
+    expect(formatMoney(-0.01)).toBe("-$0.01");
   });
 
   it("renders nullish / non-finite as $0.00, never $NaN", () => {
@@ -141,17 +141,17 @@ describe("formatMoneyCompact (the finance hub)", () => {
 describe("formatLedgerDifference (the books-integrity alarm)", () => {
   it("a sub-cent difference is written to four places, so the alarm never reads $0.00", () => {
     expect(formatLedgerDifference(0.004)).toBe("$0.0040");
-    expect(formatLedgerDifference(-0.0001)).toBe("$-0.0001");
+    expect(formatLedgerDifference(-0.0001)).toBe("-$0.0001");
     expect(formatLedgerDifference(0.0049)).toBe("$0.0049");
   });
   it("a cent or more reads as money", () => {
     expect(formatLedgerDifference(0.005)).toBe("$0.01");
-    expect(formatLedgerDifference(-1234.5)).toBe("$-1,234.50");
+    expect(formatLedgerDifference(-1234.5)).toBe("-$1,234.50");
   });
   it("below a ten-thousandth reads as zero with no sign", () => {
     expect(formatLedgerDifference(-0.00001)).toBe("$0.0000");
     expect(formatLedgerDifference(1e-9)).toBe("$0.0000");
-    expect(formatLedgerDifference(-0.00005)).toBe("$-0.0001");
+    expect(formatLedgerDifference(-0.00005)).toBe("-$0.0001");
   });
   it("zero and nonsense read $0.00", () => {
     expect(formatLedgerDifference(0)).toBe("$0.00");

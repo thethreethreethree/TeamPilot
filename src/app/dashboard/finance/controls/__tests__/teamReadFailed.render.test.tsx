@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { describe, it, expect, vi, afterEach } from "vitest";
-import { render, screen, waitFor, cleanup } from "@testing-library/react";
+import { render, screen, waitFor, cleanup, fireEvent } from "@testing-library/react";
 
 /**
  * The team list is a side read on Finance controls (review 2026-12-14): its failure must not blank the page, and the
@@ -56,5 +56,36 @@ describe("Finance controls — a failed team read", () => {
     render(<ControlsPage />);
     await waitFor(() => expect(screen.getByText("Casey Colleague")).toBeTruthy());
     expect(screen.queryByText(/Couldn't load your team/i)).toBeNull();
+  });
+});
+
+describe("Finance controls: Try again on a failed team read (cross-exam 2026-12-24)", () => {
+  it("reads the team again, and the button is not part of the picker's label", async () => {
+    let teamReads = 0;
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url: string) => {
+        const ok = (b: unknown) => ({ ok: true, status: 200, json: async () => b });
+        if (url.includes("/api/team")) {
+          teamReads += 1;
+          return teamReads === 1 ? { ok: false, status: 500, json: async () => ({ error: "boom" }) } : ok({ members: [{ id: "m1", full_name: "Casey Colleague" }] });
+        }
+        if (url.includes("roles")) return ok({ roles: [] });
+        if (url.includes("expense-policies")) return ok({ policies: [] });
+        if (url.includes("rates")) return ok({ mileage: [], perDiem: [], fx: [] });
+        if (url.includes("delegations")) return ok({ delegations: [] });
+        if (url.includes("accounts")) return ok({ accounts: [] });
+        return ok({});
+      }),
+    );
+    render(<ControlsPage />);
+    const line = await screen.findByText(/no colleague can be chosen/i);
+    expect(line.closest("label")).toBeNull();
+    const retry = line.closest('[role="alert"]')!.querySelector("button")!;
+    expect(retry.closest("label")).toBeNull();
+    fireEvent.click(retry);
+    expect(await screen.findByText("Casey Colleague")).toBeTruthy();
+    expect(teamReads).toBe(2);
+    await waitFor(() => expect(screen.queryByText(/no colleague can be chosen/i)).toBeNull());
   });
 });

@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef } from "react";
 import { KEPT_CLAUSE } from "./loadErrorText";
+import { ServerSaid } from "./getJson";
 
 /** The banner reason for a refresh that could not be read: what is on screen stays, and is named as possibly old. */
 // Cause-neutral: a dropped connection, a server error and an unreadable answer all land here (cross-examination
@@ -16,15 +17,20 @@ export function useLoadFailure(
   loaded: boolean,
   setLoadError: (reason: string) => void,
   setLoadFailed: (failed: boolean) => void,
-): () => void {
+): (e?: unknown) => void {
   const loadedRef = useRef(loaded);
   useEffect(() => {
     loadedRef.current = loaded;
   }, [loaded]);
-  return useCallback(() => {
-    if (loadedRef.current) setLoadError(REFRESH_FAILED);
-    else setLoadFailed(true);
-  }, [setLoadError, setLoadFailed]);
+  // Given the error, a refresh the route refused in its own words says those words, then that what is shown may be old.
+  return useCallback(
+    (e?: unknown) => {
+      if (!loadedRef.current) setLoadFailed(true);
+      else if (e instanceof ServerSaid && e.message.trim()) setLoadError(`${e.message.trim().replace(/\.+$/, "")}. ${KEPT_CLAUSE}`);
+      else setLoadError(REFRESH_FAILED);
+    },
+    [setLoadError, setLoadFailed],
+  );
 }
 
 /**

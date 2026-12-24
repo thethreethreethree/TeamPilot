@@ -15,6 +15,7 @@ import { getJson } from "@/lib/finance/getJson";
 import { sendJson } from "@/lib/http/fetchJson";
 import { useLoadFailure } from "@/lib/finance/useLoadFailure";
 import FinanceStaleNotice from "@/components/finance/FinanceStaleNotice";
+import { useLatestOnly, SUPERSEDED } from "@/lib/hooks/useLatestOnly";
 
 type Vendor = { id: string; name: string };
 type Account = { id: string; code: string; name: string; type: string };
@@ -77,7 +78,11 @@ export default function ApPage() {
     }
   };
 
+  // Only the newest load counts (supervisor 2026-12-24): a Try again that lands after a newer refresh neither sets
+  // its older data nor clears the notice over data that may be out of date.
+  const latest = useLatestOnly();
   const load = useCallback(async () => {
+    const isLatest = latest();
     try {
       setLoadFailed(false);
       const [v, a, b, g, d, dim, tx] = await Promise.all([
@@ -89,6 +94,7 @@ export default function ApPage() {
         getJson("/api/finance/dimensions"),
         getJson("/api/finance/tax-codes"),
       ]);
+      if (!isLatest()) return SUPERSEDED;
       setVendors(v.vendors ?? []);
       setAccounts(accountsFrom(a));
       setBills(b.bills ?? []);
@@ -99,12 +105,13 @@ export default function ApPage() {
       setProblems(dim.problems ?? []);
       setTaxCodes((tx.taxCodes ?? []).filter((t: TaxCode) => t.direction === "input"));
       setStaleNote(null);
-    } catch {
-      loadFailure();
+    } catch (e) {
+      if (!isLatest()) return SUPERSEDED;
+      loadFailure(e);
     } finally {
-      setLoaded(true);
+      if (isLatest()) setLoaded(true);
     }
-  }, [loadFailure]);
+  }, [loadFailure, latest]);
   useEffect(() => {
     void load();
   }, [load]);
@@ -237,7 +244,7 @@ export default function ApPage() {
     <div className="min-h-screen bg-base">
       <TopBar title="Accounts Payable" subtitle="Vendors, bills, approvals & payments" />
       <FinanceNav />
-      <FinanceStaleNotice reason={staleNote} />
+      <FinanceStaleNotice reason={staleNote} onRetry={() => load()} />
       {loadFailed ? (
         <FinanceLoadFailed feature="Accounts Payable" framed={false} />
       ) : loaded && accounts.length === 0 ? (

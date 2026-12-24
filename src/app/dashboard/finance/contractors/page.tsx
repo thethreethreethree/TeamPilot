@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState, useCallback } from "react";
+import { useEffect, useState, useCallback, useRef } from "react";
 import TopBar from "@/components/layout/TopBar";
 import FinanceNav from "@/components/finance/FinanceNav";
 import FinanceLoadFailed from "@/components/finance/FinanceLoadFailed";
@@ -66,6 +66,12 @@ export default function ContractorsPage() {
   const [yearText, setYearText] = useState<string>("");
   const yearLabel = year ?? "the tax year";
   const begin = useLatestOnly();
+  // The year whose rows are on screen. A year switch that fails or is refused puts the box back to it, so the box never
+  // reads 2024 over 2025's figures (supervisor and cross-examination 2026-12-24).
+  const shownYear = useRef<number | null>(null);
+  const backToShownYear = useCallback(() => {
+    setYearText(shownYear.current === null ? "" : String(shownYear.current));
+  }, []);
 
   const load = useCallback(async (y?: number) => {
     const isLatest = begin();
@@ -81,6 +87,7 @@ export default function ContractorsPage() {
     }
     if (!isLatest()) return;
     if (!res.ok || j.error) {
+      if (y !== undefined) backToShownYear();
       refused(j.error ?? "Could not load.");
       return;
     }
@@ -89,20 +96,20 @@ export default function ContractorsPage() {
     // Demo mode answers without a year: the box stays empty rather than reading "undefined".
     const answered = typeof j.year === "number" ? j.year : null;
     setYear(answered);
+    shownYear.current = answered;
     if (y === undefined) setYearText(answered === null ? "" : String(answered));
     setRows(j.rows ?? []);
     setBlockers(j.blockers);
     setBlockersUnknown(Boolean(j.blockersUnknown));
     setVendors(j.vendors ?? []);
-  }, [begin, refused]);
+  }, [begin, refused, backToShownYear]);
 
   function pickYear(text: string) {
     setYearText(text);
     const y = Number(text);
     if (!/^\d{4}$/.test(text) || y < 2000 || y > 2100) return;
-    // The box goes back to the year whose rows are still shown, so it never reads 2024 over 2025's figures.
     load(y).catch(() => {
-      setYearText(year === null ? "" : String(year));
+      backToShownYear();
       loadFailure();
     });
   }

@@ -12,6 +12,8 @@ import { errorText } from "@/lib/http/errorText";
 import { Collapsible } from "@/components/ui/Collapsible";
 import { BaseBySection } from "@/components/sales-coach/PitchDetail";
 import type { StoredPitch } from "@/lib/coach/pitchScore/readPitchScore";
+import LoadFailedLine from "@/components/ui/LoadFailedLine";
+import { useLatestOnly, SUPERSEDED } from "@/lib/hooks/useLatestOnly";
 
 /**
  * Remote Sales Macro Mode — one call, three tabs (docs/rss/MACRO-MODE-SPEC.md: "KEEP IT SIMPLE … 3 tabs").
@@ -56,16 +58,23 @@ export function MacroCallView({ sessionId, onFullView, onSeek }: { sessionId: st
   const [failed, setFailed] = useState(false);
   const [briefing, setBriefing] = useState(false);
 
+  // A checklist save, a next-call date and Try again each read the notes again. Only the newest read counts, and a
+  // reload that fails keeps the notes on screen with a line saying they may be out of date (supervisor 2026-12-24).
+  const latest = useLatestOnly();
   const load = useCallback(async () => {
+    const isLatest = latest();
     try {
       const r = await fetch(`/api/coach/remote/${encodeURIComponent(sessionId)}/brief`, { cache: "no-store" });
       if (!r.ok) throw new Error(String(r.status));
-      setB((await r.json()) as BriefRes);
+      const next = (await r.json()) as BriefRes;
+      if (!isLatest()) return SUPERSEDED;
+      setB(next);
       setFailed(false);
     } catch {
+      if (!isLatest()) return SUPERSEDED;
       setFailed(true);
     }
-  }, [sessionId]);
+  }, [sessionId, latest]);
   useEffect(() => {
     void load();
   }, [load]);
@@ -101,8 +110,13 @@ export function MacroCallView({ sessionId, onFullView, onSeek }: { sessionId: st
         ))}
       </div>
       <div className="space-y-4 p-4" role="tabpanel">
-        {failed ? (
-          <p role="alert" className="text-xs text-muted">Couldn&apos;t load this call&apos;s notes. Refresh to try again.</p>
+        {failed && b && (
+          <LoadFailedLine onRetry={() => load()} className="text-[11px] text-muted">
+            Couldn&apos;t refresh this call&apos;s notes. What is shown is from the last load and may be out of date.
+          </LoadFailedLine>
+        )}
+        {failed && !b ? (
+          <LoadFailedLine onRetry={() => load()}>Couldn&apos;t load this call&apos;s notes.</LoadFailedLine>
         ) : !b ? (
           <p className="flex items-center gap-2 text-xs text-muted">
             <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden /> Loading…
@@ -159,6 +173,8 @@ function Highlights({ sessionId, b, briefing, onPrepare, onChanged }: { sessionI
   // "failed" is its own state (2026-11-23): each route answers "none yet" with 200 + null and an error with a non-200,
   // so a failed read is never shown as "not ready yet".
   const [summary, setSummary] = useState<string | null | undefined | "failed">(undefined);
+  // Bumped by Try again: the brief is read again.
+  const [attempt, setAttempt] = useState(0);
   useEffect(() => {
     let live = true;
     fetch(`/api/coach/sales-session/${encodeURIComponent(sessionId)}/summarize`, { cache: "no-store" })
@@ -168,7 +184,7 @@ function Highlights({ sessionId, b, briefing, onPrepare, onChanged }: { sessionI
     return () => {
       live = false;
     };
-  }, [sessionId]);
+  }, [sessionId, attempt]);
 
   return (
     <div className="space-y-4">
@@ -180,7 +196,7 @@ function Highlights({ sessionId, b, briefing, onPrepare, onChanged }: { sessionI
         {summary === undefined ? (
           <p className="text-xs text-muted">Loading…</p>
         ) : summary === "failed" ? (
-          <p role="alert" className="text-xs text-muted">Couldn&apos;t load the call brief. Refresh to try again.</p>
+          <LoadFailedLine onRetry={() => { setSummary(undefined); setAttempt((n) => n + 1); }}>Couldn&apos;t load the call brief.</LoadFailedLine>
         ) : summary ? (
           <p className="text-sm leading-relaxed text-primary">{summary}</p>
         ) : (
@@ -341,6 +357,20 @@ function Coaching({ sessionId, isOwner, onSeek }: { sessionId: string; isOwner: 
   // A call started as one the rubric does not cover (0565): never scored, so no "appears once scored" promise.
   const [rubricOff, setRubricOff] = useState(false);
   const [review, setReview] = useState<Review | null | undefined | "failed">(undefined);
+  // Try again reads again only the part that failed (cross-exam 2026-12-24): re-reading a review that loaded could
+  // turn it into "Couldn't load", and could land after "Prepare my coaching" stored a new one.
+  const [scoreAttempt, setScoreAttempt] = useState(0);
+  const [reviewAttempt, setReviewAttempt] = useState(0);
+  const retry = () => {
+    if (score === "failed") {
+      setScore(undefined);
+      setScoreAttempt((n) => n + 1);
+    }
+    if (review === "failed") {
+      setReview(undefined);
+      setReviewAttempt((n) => n + 1);
+    }
+  };
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
   useEffect(() => {
@@ -353,14 +383,22 @@ function Coaching({ sessionId, isOwner, onSeek }: { sessionId: string; isOwner: 
         setScore(d.pitch ?? null);
       })
       .catch(() => live && setScore("failed"));
-    fetch(`/api/coach/sales-session/review?sessionId=${encodeURIComponent(sessionId)}`, { cache: "no-store" })
-      .then((r) => (r.ok ? r.json() : Promise.reject(new Error(String(r.status)))))
-      .then((d: { review?: Review | null }) => live && setReview(d.review ?? null))
-      .catch(() => live && setReview("failed"));
     return () => {
       live = false;
     };
-  }, [sessionId]);
+  }, [sessionId, scoreAttempt]);
+  useEffect(() => {
+    let live = true;
+    // A review already on screen (one "Prepare my coaching" just stored) is never replaced by an empty or failed read.
+    const has = (r: Review | null | undefined | "failed"): r is Review => !!r && r !== "failed";
+    fetch(`/api/coach/sales-session/review?sessionId=${encodeURIComponent(sessionId)}`, { cache: "no-store" })
+      .then((r) => (r.ok ? r.json() : Promise.reject(new Error(String(r.status)))))
+      .then((d: { review?: Review | null }) => live && setReview((cur) => (d.review ? d.review : has(cur) ? cur : null)))
+      .catch(() => live && setReview((cur) => (has(cur) ? cur : "failed")));
+    return () => {
+      live = false;
+    };
+  }, [sessionId, reviewAttempt]);
   const generate = async () => {
     setBusy(true);
     setErr(null);
@@ -388,7 +426,7 @@ function Coaching({ sessionId, isOwner, onSeek }: { sessionId: string; isOwner: 
       {score === undefined ? (
         <p className="text-xs text-muted">Loading…</p>
       ) : score === "failed" ? (
-        <p role="alert" className="text-xs text-muted">Couldn&apos;t load the score. Refresh to try again.</p>
+        <LoadFailedLine onRetry={retry}>Couldn&apos;t load the score.</LoadFailedLine>
       ) : score === null && rubricOff ? (
         <p role="status" className="text-xs text-secondary">
           Not scored. This call was started as one the rubric doesn&apos;t cover, like a first intro, so it earns no points. The coaching below is based on what was said.
@@ -419,7 +457,7 @@ function Coaching({ sessionId, isOwner, onSeek }: { sessionId: string; isOwner: 
       {review === undefined ? (
         <p className="text-xs text-muted">Loading…</p>
       ) : review === "failed" ? (
-        <p role="alert" className="text-xs text-muted">Couldn&apos;t load your coaching. Refresh to try again.</p>
+        <LoadFailedLine onRetry={retry}>Couldn&apos;t load your coaching.</LoadFailedLine>
       ) : !review && !isOwner ? (
         <p className="rounded-lg border border-dashed border-default p-3 text-xs text-secondary">The rep hasn&apos;t prepared their coaching for this call yet.</p>
       ) : !review ? (

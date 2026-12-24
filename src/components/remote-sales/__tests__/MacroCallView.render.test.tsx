@@ -277,3 +277,93 @@ describe("Send to CRM (0330 — the PDF's CRM integration, via the company's web
     await waitFor(() => expect((screen.getByRole("button", { name: "Send to CRM" }) as HTMLButtonElement).disabled).toBe(false));
   });
 });
+
+describe("MacroCallView Coaching: Try again re-reads only what failed (cross-exam 2026-12-24)", () => {
+  it("a failed score is read again; the review that loaded is not read again", async () => {
+    let scoreReads = 0;
+    let reviewReads = 0;
+    const base = fetchMock.getMockImplementation()!;
+    fetchMock.mockImplementation((url: string, init?: { method?: string }) => {
+      if (url.includes("pitch-score")) {
+        scoreReads += 1;
+        if (scoreReads === 1) return json({ error: "boom" }, false);
+      }
+      if (url.includes("/review?")) reviewReads += 1;
+      return base(url, init);
+    });
+    render(<MacroCallView sessionId="s1" onFullView={() => {}} />);
+    await screen.findByText("Needs it live before March");
+    fireEvent.click(screen.getByRole("tab", { name: "Coaching" }));
+    await screen.findByText(/couldn.t load the score/i);
+    const reviewsBefore = reviewReads;
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Score and this call's skills" }));
+    expect(await screen.findByLabelText("Score 82 out of 100")).toBeTruthy();
+    expect(screen.queryByText(/couldn.t load the score/i)).toBeNull();
+    expect(scoreReads).toBe(2);
+    expect(reviewReads).toBe(reviewsBefore);
+  });
+
+  it("a reload after a next-call date that fails keeps the notes and says they may be out of date (supervisor 2026-12-24)", async () => {
+    brief = { ...BRIEF, prospect: { id: "pr1", name: "Betty", nextCallDate: null } } as unknown as typeof BRIEF;
+    const base = fetchMock.getMockImplementation()!;
+    fetchMock.mockImplementation((url: string, init?: { method?: string }) => {
+      if (url.includes("/prospects/pr1") && init?.method === "POST") {
+        failing = ["/brief"];
+        return json({ ok: true });
+      }
+      return base(url, init);
+    });
+    render(<MacroCallView sessionId="s1" onFullView={() => {}} />);
+    fireEvent.click(await screen.findByRole("tab", { name: "Next Meeting" }));
+    const date = (await screen.findByText(/Next call with Betty/)).querySelector("input") as HTMLInputElement;
+    fireEvent.change(date, { target: { value: "2027-01-05" } });
+    expect(await screen.findByText(/Couldn.t refresh this call.s notes\. What is shown is from the last load/)).toBeTruthy();
+    expect(screen.getByText(/Next call with Betty/)).toBeTruthy();
+    expect(screen.queryByText(/Couldn.t load this call.s notes/)).toBeNull();
+    failing = [];
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+    await waitFor(() => expect(screen.queryByText(/Couldn.t refresh this call.s notes/)).toBeNull());
+  });
+
+  // Two next-call dates in a row start two reloads; the first is held and lands last (cross-exam round 5).
+  const overlap = async (late: "answer" | "fail") => {
+    brief = { ...BRIEF, prospect: { id: "pr1", name: "Betty", nextCallDate: null } } as unknown as typeof BRIEF;
+    const base = fetchMock.getMockImplementation()!;
+    let reads = 0;
+    let release: (() => void) | null = null;
+    fetchMock.mockImplementation((url: string, init?: { method?: string }) => {
+      if (url.includes("/prospects/pr1") && init?.method === "POST") return json({ ok: true });
+      if (url.endsWith("/brief") && !init?.method) {
+        reads += 1;
+        if (reads === 2) {
+          const stale = { ...brief, brief: { ...BRIEF.brief, keyPoints: [{ text: "Stale point", seq: 2 }] } };
+          return new Promise((r) => { release = () => r(late === "answer" ? { ok: true, status: 200, json: () => Promise.resolve(stale) } : { ok: false, status: 500, json: () => Promise.resolve({}) }); });
+        }
+        if (reads >= 3) return json({ ...brief, brief: { ...BRIEF.brief, keyPoints: [{ text: "Fresh point", seq: 2 }] } });
+      }
+      return base(url, init);
+    });
+    render(<MacroCallView sessionId="s1" onFullView={() => {}} />);
+    fireEvent.click(await screen.findByRole("tab", { name: "Next Meeting" }));
+    const date = (await screen.findByText(/Next call with Betty/)).querySelector("input") as HTMLInputElement;
+    fireEvent.change(date, { target: { value: "2027-01-05" } });
+    await waitFor(() => expect(release).not.toBeNull());
+    fireEvent.change(date, { target: { value: "2027-01-06" } });
+    await waitFor(() => expect(reads).toBe(3));
+    await new Promise((r) => setTimeout(r, 20));
+    release!();
+    await new Promise((r) => setTimeout(r, 20));
+    fireEvent.click(screen.getByRole("tab", { name: "Highlights" }));
+  };
+  it("an older notes reload that answers last does not replace the newer notes", async () => {
+    await overlap("answer");
+    expect(await screen.findByText(/Fresh point/)).toBeTruthy();
+    expect(screen.queryByText(/Stale point/)).toBeNull();
+  });
+  it("an older notes reload that fails last puts no refresh line over the newer notes", async () => {
+    await overlap("fail");
+    expect(await screen.findByText(/Fresh point/)).toBeTruthy();
+    expect(screen.queryByText(/Couldn.t refresh this call.s notes/)).toBeNull();
+  });
+});

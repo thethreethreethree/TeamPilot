@@ -4,6 +4,7 @@ import { useEffect, useState, useCallback } from "react";
 import TopBar from "@/components/layout/TopBar";
 import FinanceNav from "@/components/finance/FinanceNav";
 import { useToast } from "@/components/ui/toast";
+import { isSignedOut } from "@/lib/finance/getJson";
 import { ShieldCheck, XCircle, CheckCircle2, RefreshCw } from "lucide-react";
 
 /**
@@ -22,7 +23,16 @@ import { ShieldCheck, XCircle, CheckCircle2, RefreshCw } from "lucide-react";
 
 type Check = { check_name: string; passed: boolean; detail: string };
 
+/** No answer at all reached the page: the only case where the connection is the likely cause. */
 const RERUN_HINT = "Check your connection and re-run it.";
+/** A server error with no sentence of its own, such as a gateway page (cross-examination 2026-12-24: it was blamed on
+ *  the connection). */
+const SERVER_DOWN_HINT = "The server had a problem. Re-run it in a moment.";
+/** A refusal with no sentence of its own (cross-exam 2026-12-24: a 401 or 403 read as "the server had a problem"). */
+const SIGNED_OUT_HINT = "Your sign-in has ended. Sign in again, then re-run it.";
+const REFUSED_HINT = "The server refused to run it for this account.";
+/** An answer that arrived but could not be read as a list of checks. */
+const UNREADABLE_HINT = "The server sent an answer that could not be read. Re-run it in a moment.";
 /** The route's failure is the database refusing the check, which a re-run rarely cures; the reason is in its logs. */
 const SERVER_HINT = "The server logged the reason. If a re-run fails the same way, that reason needs fixing first.";
 
@@ -42,7 +52,14 @@ export default function IntegrityPage() {
       const j = await res.json().catch(() => null);
       if (!res.ok || !j || j.error || !Array.isArray(j.checks)) {
         setChecks(null);
-        setError(typeof j?.error === "string" ? j.error : RERUN_HINT);
+        setError(
+          // Signed out first: the routes' own 401 sentence ("Not authenticated.") says nothing about what to do.
+          isSignedOut(res.status, j) ? SIGNED_OUT_HINT
+          : typeof j?.error === "string" ? j.error
+          : res.ok ? UNREADABLE_HINT
+          : res.status >= 400 && res.status < 500 ? REFUSED_HINT
+          : SERVER_DOWN_HINT,
+        );
         return false;
       }
       setError(null);

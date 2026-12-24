@@ -14,6 +14,7 @@ import { getJson } from "@/lib/finance/getJson";
 import { sendJson } from "@/lib/http/fetchJson";
 import { useLoadFailure } from "@/lib/finance/useLoadFailure";
 import FinanceStaleNotice from "@/components/finance/FinanceStaleNotice";
+import { useLatestOnly, SUPERSEDED } from "@/lib/hooks/useLatestOnly";
 
 type Account = { id: string; code: string; name: string; type: string };
 type Report = {
@@ -44,7 +45,11 @@ export default function ExpensesPage() {
   const [reports, setReports] = useState<Report[]>([]);
   const [busy, setBusy] = useState(false);
 
+  // Only the newest load counts (supervisor 2026-12-24): a Try again that lands after a newer refresh neither sets
+  // its older data nor clears the notice over data that may be out of date.
+  const latest = useLatestOnly();
   const load = useCallback(async () => {
+    const isLatest = latest();
     try {
       setLoadFailed(false);
       const [a, r, dim] = await Promise.all([
@@ -52,18 +57,20 @@ export default function ExpensesPage() {
         getJson("/api/finance/expenses/reports"),
         getJson("/api/finance/dimensions"),
       ]);
+      if (!isLatest()) return SUPERSEDED;
       setAccounts(accountsFrom(a));
       setReports(r.reports ?? []);
       setCostCenters(dim.costCenters ?? []);
       setProjects(dim.projects ?? []);
       setProblems(dim.problems ?? []);
       setStaleNote(null);
-    } catch {
-      loadFailure();
+    } catch (e) {
+      if (!isLatest()) return SUPERSEDED;
+      loadFailure(e);
     } finally {
-      setLoaded(true);
+      if (isLatest()) setLoaded(true);
     }
-  }, [loadFailure]);
+  }, [loadFailure, latest]);
   useEffect(() => {
     void load();
   }, [load]);
@@ -155,7 +162,7 @@ export default function ExpensesPage() {
     <div className="min-h-screen bg-base">
       <TopBar title="Expenses" subtitle="Employee expense reports & reimbursement" />
       <FinanceNav />
-      <FinanceStaleNotice reason={staleNote} />
+      <FinanceStaleNotice reason={staleNote} onRetry={() => load()} />
       <div className="p-4 md:p-6 space-y-6 max-w-5xl mx-auto">
         <p className="text-xs text-muted">
           Submitting a report and approving it (by a DIFFERENT finance user — you can&apos;t approve

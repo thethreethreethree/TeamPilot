@@ -62,6 +62,23 @@ describe("Contractors tax year box", () => {
   });
 });
 
+describe("Contractors year switch that does not land", () => {
+  for (const [how, answer] of [
+    ["refused by the server", () => Promise.resolve({ ok: false, status: 500, json: async () => ({ error: "Could not load the 1099 worksheet." }) })],
+    ["unreachable", () => Promise.reject(new TypeError("Failed to fetch"))],
+  ] as const) {
+    it(`${how}: the box goes back to the year whose rows are shown`, async () => {
+      vi.stubGlobal("fetch", vi.fn((u: string) => (/year=2024/.test(String(u)) ? answer() : Promise.resolve({ ok: true, status: 200, json: async () => ({ year: 2025, rows: [], blockers: [], vendors: [] }) }))));
+      render(<ContractorsPage />);
+      const box = (await screen.findByLabelText("Tax year")) as HTMLInputElement;
+      await waitFor(() => expect(box.value).toBe("2025"));
+      fireEvent.change(box, { target: { value: "2024" } });
+      await waitFor(() => expect(box.value).toBe("2025"));
+      expect((await screen.findByRole("alert")).textContent).toContain("may be out of date");
+    });
+  }
+});
+
 describe("Contractors failure banner", () => {
   it("says its sentence once when the route answers with the same words", async () => {
     vi.stubGlobal("fetch", vi.fn(async () => ({ ok: false, status: 500, json: async () => ({ error: "Could not load the 1099 worksheet." }) })));

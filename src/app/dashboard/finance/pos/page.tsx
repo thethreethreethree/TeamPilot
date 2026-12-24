@@ -13,6 +13,7 @@ import { getJson } from "@/lib/finance/getJson";
 import { sendJson } from "@/lib/http/fetchJson";
 import { useLoadFailure } from "@/lib/finance/useLoadFailure";
 import FinanceStaleNotice from "@/components/finance/FinanceStaleNotice";
+import { useLatestOnly, SUPERSEDED } from "@/lib/hooks/useLatestOnly";
 
 type Vendor = { id: string; name: string };
 type Account = { id: string; code: string; name: string; type: string };
@@ -31,7 +32,11 @@ export default function PosPage() {
   const [pos, setPos] = useState<PO[]>([]);
   const [busy, setBusy] = useState(false);
 
+  // Only the newest load counts (supervisor 2026-12-24): a Try again that lands after a newer refresh neither sets
+  // its older data nor clears the notice over data that may be out of date.
+  const latest = useLatestOnly();
   const load = useCallback(async () => {
+    const isLatest = latest();
     try {
       setLoadFailed(false);
       const [v, a, p] = await Promise.all([
@@ -39,16 +44,18 @@ export default function PosPage() {
         getJson("/api/finance/accounts"),
         getJson("/api/finance/ap/pos"),
       ]);
+      if (!isLatest()) return SUPERSEDED;
       setVendors(v.vendors ?? []);
       setAccounts(accountsFrom(a));
       setPos(p.pos ?? []);
       setStaleNote(null);
-    } catch {
-      loadFailure();
+    } catch (e) {
+      if (!isLatest()) return SUPERSEDED;
+      loadFailure(e);
     } finally {
-      setLoaded(true);
+      if (isLatest()) setLoaded(true);
     }
-  }, [loadFailure]);
+  }, [loadFailure, latest]);
   useEffect(() => {
     void load();
   }, [load]);
@@ -128,7 +135,7 @@ export default function PosPage() {
     <div className="min-h-screen bg-base">
       <TopBar title="Purchase Orders" subtitle="Commitments to buy — convert to a bill when received" />
       <FinanceNav />
-      <FinanceStaleNotice reason={staleNote} />
+      <FinanceStaleNotice reason={staleNote} onRetry={() => load()} />
       <div className="p-4 md:p-6 space-y-6 max-w-5xl mx-auto">
         <p className="text-xs text-muted">
           A PO is a commitment — it does <strong>not</strong> post to the ledger. Converting a PO

@@ -13,7 +13,9 @@ export function formatMoney(n: number | null | undefined): string {
   // Under half a cent shows as zero, never "$-0.00": a float leftover (0.1 + 0.2 - 0.3 = 5.5e-17, or minus it) or a
   // sub-cent ledger remainder would otherwise print a signed zero, which reads as money owed on a statement that balances.
   const shown = Number.isFinite(v) && Math.abs(v) >= 0.005 ? v : 0;
-  return `$${shown.toLocaleString(undefined, {
+  // The sign goes before the dollar sign ("-$50.00"), as formatMoneyCompact writes it; "$-50.00" sat beside it in the same
+  // tables (supervisor 2026-12-24).
+  return `${shown < 0 ? "-" : ""}$${Math.abs(shown).toLocaleString(undefined, {
     minimumFractionDigits: 2,
     maximumFractionDigits: 2,
   })}`;
@@ -45,7 +47,7 @@ export function formatLedgerDifference(n: number | null | undefined): string {
   if (Math.abs(v) >= 0.005) return formatMoney(v);
   // Below a ten-thousandth it is written as zero, with no sign ("$-0.0000" would be a signed zero, cross-examination).
   if (Math.abs(v) < 0.00005) return "$0.0000";
-  return `$${v < 0 ? "-" : ""}${Math.abs(v).toFixed(4)}`;
+  return `${v < 0 ? "-" : ""}$${Math.abs(v).toFixed(4)}`;
 }
 
 /**

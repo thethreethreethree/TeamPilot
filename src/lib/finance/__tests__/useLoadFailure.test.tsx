@@ -2,7 +2,27 @@
 import { describe, it, expect, vi } from "vitest";
 import { renderHook } from "@testing-library/react";
 import { REFRESH_FAILED, useLoadFailure, useRefusedLoad } from "@/lib/finance/useLoadFailure";
-import { loadErrorSuffix } from "@/lib/finance/loadErrorText";
+import { KEPT_CLAUSE, loadErrorSuffix } from "@/lib/finance/loadErrorText";
+import { ServerSaid } from "@/lib/finance/getJson";
+
+/** The page's load function, from its declaration to its dependency list. */
+/**
+ * True when the try block re-checks the newest load after its last await (the answer, not the failure), BEFORE it
+ * sets anything: a check placed below the setters lets an older answer land and does nothing (cross-exam round 6).
+ */
+function answerChecked(body: string): boolean {
+  const tryPart = body.split(/\n\s*\} catch/)[0]!;
+  const last = tryPart.lastIndexOf("await ");
+  if (last < 0) return false;
+  const after = tryPart.slice(last);
+  const guard = after.search(/\n\s*if \(!isLatest\(\)\) return SUPERSEDED;/);
+  return guard >= 0 && !/\bset[A-Z]\w*\(|\brefused\(/.test(after.slice(0, guard));
+}
+function loadBody(src: string): string {
+  const i = src.indexOf("const load = useCallback(async () => {");
+  if (i < 0) return "";
+  return src.slice(i, src.indexOf("}, [", i)).trimEnd();
+}
 
 describe("useLoadFailure", () => {
   it("a first load that fails hands over to the could-not-load panel", () => {
@@ -24,6 +44,24 @@ describe("useLoadFailure", () => {
     result.current();
     expect(setLoadError).toHaveBeenCalledWith(REFRESH_FAILED);
     expect(setLoadFailed).not.toHaveBeenCalled();
+  });
+
+  it("a later load the route refused in its own words says those words; any other failure stays generic (cross-exam 2026-12-24)", () => {
+    const setLoadError = vi.fn();
+    const setLoadFailed = vi.fn();
+    const { result, rerender } = renderHook(({ loaded }) => useLoadFailure(loaded, setLoadError, setLoadFailed), {
+      initialProps: { loaded: false },
+    });
+    result.current(new ServerSaid("You do not have access to this."));
+    expect(setLoadFailed).toHaveBeenCalledWith(true);
+    expect(setLoadError).not.toHaveBeenCalled();
+    rerender({ loaded: true });
+    result.current(new ServerSaid("You do not have access to this."));
+    expect(setLoadError).toHaveBeenLastCalledWith(`You do not have access to this. ${KEPT_CLAUSE}`);
+    result.current(new Error("/api/finance/ap/bills answered 500"));
+    expect(setLoadError).toHaveBeenLastCalledWith(REFRESH_FAILED);
+    result.current(new TypeError("Failed to fetch"));
+    expect(setLoadError).toHaveBeenLastCalledWith(REFRESH_FAILED);
   });
 
   it("returns the same callback on every render, so pages can list it as a dependency without re-running loads", () => {
@@ -65,6 +103,8 @@ describe("useRefusedLoad", () => {
 });
 
 describe("every banner page answers a refusal through useRefusedLoad", () => {
+  // Any banner value built from an answer's error goes through refused(): j.error, String(j.error), r.error || p.error …
+  // (cross-examination 2026-12-24: the first version knew only the shapes (j|r|o|a).error).
   it("no banner page sets a server refusal straight into its banner", async () => {
     const { readFileSync, readdirSync, existsSync } = await import("node:fs");
     const root = "src/app/dashboard/finance";
@@ -74,9 +114,66 @@ describe("every banner page answers a refusal through useRefusedLoad", () => {
       if (!existsSync(p)) continue;
       const src = readFileSync(p, "utf8");
       if (!/useLoadFailure\(loaded, setLoadError,/.test(src)) continue;
-      if (/setLoadError\(\s*(?:j|r|o|a)\.error/.test(src)) raw.push(d);
+      if (/setLoadError\([^;\n]*\berror\b/.test(src)) raw.push(d);
     }
     expect(raw).toEqual([]);
+  });
+});
+
+describe("the hook reports into something a person sees", () => {
+  it("every useLoadFailure call reports into the page banner or the stale notice, never a named or inline no-op", async () => {
+    const { readFileSync, readdirSync, existsSync } = await import("node:fs");
+    const root = "src/app/dashboard/finance";
+    const odd: string[] = [];
+    for (const d of readdirSync(root)) {
+      const p = `${root}/${d}/page.tsx`;
+      if (!existsSync(p)) continue;
+      for (const m of readFileSync(p, "utf8").matchAll(/useLoadFailure\(([^)]*)\)/g)) {
+        if (!/^\s*loaded,\s*(setLoadError|setStaleNote),\s*setLoadFailed\s*$/.test(m[1]!)) odd.push(`${d}: ${m[1]}`);
+      }
+    }
+    expect(odd).toEqual([]);
+  });
+
+  it("every page that reports into the stale notice draws it and clears it on a good load", async () => {
+    const { readFileSync, readdirSync, existsSync } = await import("node:fs");
+    const root = "src/app/dashboard/finance";
+    const missing: string[] = [];
+    let pages = 0;
+    for (const d of readdirSync(root)) {
+      const p = `${root}/${d}/page.tsx`;
+      if (!existsSync(p)) continue;
+      const src = readFileSync(p, "utf8");
+      if (!/useLoadFailure\(loaded, setStaleNote,/.test(src)) continue;
+      pages += 1;
+      if (!/<FinanceStaleNotice reason=\{staleNote\}/.test(src)) missing.push(`${d}: not drawn`);
+      if (!/setStaleNote\(null\)/.test(src)) missing.push(`${d}: never cleared`);
+      // Try again on the notice runs the page load again (supervisor 2026-12-24): no whole-page reload needed.
+      if (!/<FinanceStaleNotice reason=\{staleNote\}[^>]*onRetry=\{\(\) => load\(\)\}/.test(src)) missing.push(`${d}: no Try again`);
+      // That Try again can overlap a newer refresh, so only the newest load may set data or clear the notice.
+      // Read inside the load body only, so a guard elsewhere in the file cannot stand in for it (cross-exam 2026-12-24).
+      const body = loadBody(src);
+      if (!/^const load = useCallback\(async \(\) => \{\s*const isLatest = latest\(\);/.test(body)) missing.push(`${d}: load does not start by taking its turn`);
+      // Every answer and every failure is checked against the newest load before it is used. The answer's check is
+      // looked for in the try block, after its last await, so the check in the catch cannot stand in (cross-exam round 5).
+      if (!answerChecked(body)) missing.push(`${d}: an older answer can land last`);
+      if (!/catch \(e\) \{\s*if \(!isLatest\(\)\) return SUPERSEDED;\s*loadFailure\(e\);/.test(body)) missing.push(`${d}: an older failure can set the notice`);
+      if (/finally \{(?!\s*if \(isLatest\(\)\))/.test(body)) missing.push(`${d}: finally runs for an older load`);
+    }
+    expect(missing).toEqual([]);
+    expect(pages).toBe(11);
+  });
+
+  it("the banner pages whose failure lines have Try again keep only the newest load (supervisor 2026-12-24)", async () => {
+    const { readFileSync } = await import("node:fs");
+    const missing: string[] = [];
+    for (const d of ["collections", "controls", "forecast"]) {
+      const body = loadBody(readFileSync(`src/app/dashboard/finance/${d}/page.tsx`, "utf8"));
+      if (!/^const load = useCallback\(async \(\) => \{\s*const isLatest = latest\(\);\s*try \{/.test(body)) missing.push(`${d}: not all of the load is guarded`);
+      if (!answerChecked(body)) missing.push(`${d}: an older answer can land last`);
+      if (!/catch \(e\) \{[^}]*if \(isLatest\(\)\) throw e;\s*return SUPERSEDED;\s*\}\s*$/.test(body)) missing.push(`${d}: an older failure can set the banner`);
+    }
+    expect(missing).toEqual([]);
   });
 });
 

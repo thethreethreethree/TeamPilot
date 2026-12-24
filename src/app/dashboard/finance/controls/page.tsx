@@ -14,6 +14,8 @@ import { sendJson, jsonNamingRefusal } from "@/lib/http/fetchJson";
 import { useBusyLatch } from "@/lib/hooks/useSubmitLatch";
 import { loadErrorSuffix } from "@/lib/finance/loadErrorText";
 import { useLoadFailure, useRefusedLoad } from "@/lib/finance/useLoadFailure";
+import LoadFailedLine from "@/components/ui/LoadFailedLine";
+import { useLatestOnly, SUPERSEDED } from "@/lib/hooks/useLatestOnly";
 
 /**
  * Finance controls — the ceilings the company sets on its own spending.
@@ -111,43 +113,54 @@ export default function FinanceControlsPage() {
   const [gUntil, setGUntil] = useState("");
   const [gReason, setGReason] = useState("");
 
+  // Only the newest load counts (supervisor 2026-12-24): a Try again that lands after a newer refresh neither sets
+  // its older data nor clears the notice over data that may be out of date.
+  const latest = useLatestOnly();
   const load = useCallback(async () => {
-    const [r, p, rt, dg, tm, ac] = await Promise.all([
-      fetch("/api/finance/roles").then(jsonNamingRefusal),
-      fetch("/api/finance/expense-policies").then(jsonNamingRefusal),
-      fetch("/api/finance/rates").then(jsonNamingRefusal),
-      fetch("/api/finance/delegations").then(jsonNamingRefusal).catch(() => ({ error: "unreadable" })),
-      // Side reads: a non-JSON failure here must not take the whole controls page down with it.
-      fetch("/api/team").then(jsonNamingRefusal).catch(() => ({ error: "unreadable" })),
-      fetch("/api/finance/accounts").then(jsonNamingRefusal),
-    ]);
-    // A failed read must NOT render as "nothing is configured" — that reads as an unpoliced company and
-    // invites a controller to add a duplicate control. Say we could not load it.
-    //
-    // Delegations (migration 0168) is deliberately NOT in this fatal gate: it is a newer feature that may be
-    // unmigrated even when the core controls (roles / policy / rates) are applied. Coupling it here would
-    // blank the WHOLE page — hiding the working approval-limit, policy and rate sections — the moment 0168
-    // lags behind. §A14 + the migration-coupling lesson: a newer feature's read must not hide the core.
-    if (r.error || p.error || rt.error) {
-      refused(r.error || p.error || rt.error);
-      return;
+    const isLatest = latest();
+    try {
+      const [r, p, rt, dg, tm, ac] = await Promise.all([
+        fetch("/api/finance/roles").then(jsonNamingRefusal),
+        fetch("/api/finance/expense-policies").then(jsonNamingRefusal),
+        fetch("/api/finance/rates").then(jsonNamingRefusal),
+        fetch("/api/finance/delegations").then(jsonNamingRefusal).catch(() => ({ error: "unreadable" })),
+        // Side reads: a non-JSON failure here must not take the whole controls page down with it.
+        fetch("/api/team").then(jsonNamingRefusal).catch(() => ({ error: "unreadable" })),
+        fetch("/api/finance/accounts").then(jsonNamingRefusal),
+      ]);
+      if (!isLatest()) return SUPERSEDED;
+      // A failed read must NOT render as "nothing is configured" — that reads as an unpoliced company and
+      // invites a controller to add a duplicate control. Say we could not load it.
+      //
+      // Delegations (migration 0168) is deliberately NOT in this fatal gate: it is a newer feature that may be
+      // unmigrated even when the core controls (roles / policy / rates) are applied. Coupling it here would
+      // blank the WHOLE page — hiding the working approval-limit, policy and rate sections — the moment 0168
+      // lags behind. §A14 + the migration-coupling lesson: a newer feature's read must not hide the core.
+      if (r.error || p.error || rt.error) {
+        refused(r.error || p.error || rt.error);
+        return;
+      }
+      setLoadError(null);
+      setLoaded(true);
+      setRoles(r.roles ?? []);
+      setPolicies(p.policies ?? []);
+      setMileage(rt.mileage ?? []);
+      setPerDiem(rt.perDiem ?? []);
+      setFx(rt.fx ?? []);
+      setFxFailed(Boolean(rt.fxFailed));
+      // §A14 live-error vs live-empty: if delegations errored (table missing / 0168 unapplied) we HIDE the
+      // section rather than show "nobody has delegated" — the latter falsely implies the feature is live+empty.
+      setDgUnavailable(Boolean(dg.error));
+      setDelegations(dg.error ? [] : (dg.delegations ?? []));
+      setMembersFailed(Boolean(tm.error) || !Array.isArray(tm.members));
+      setMembers(Array.isArray(tm.members) ? tm.members : []);
+      setAccounts(accountsFrom(ac).filter((a: Account) => a.type === "expense"));
+    } catch (e) {
+      // A failure of a read a newer one has replaced is not this page's state.
+      if (isLatest()) throw e;
+      return SUPERSEDED;
     }
-    setLoadError(null);
-    setLoaded(true);
-    setRoles(r.roles ?? []);
-    setPolicies(p.policies ?? []);
-    setMileage(rt.mileage ?? []);
-    setPerDiem(rt.perDiem ?? []);
-    setFx(rt.fx ?? []);
-    setFxFailed(Boolean(rt.fxFailed));
-    // §A14 live-error vs live-empty: if delegations errored (table missing / 0168 unapplied) we HIDE the
-    // section rather than show "nobody has delegated" — the latter falsely implies the feature is live+empty.
-    setDgUnavailable(Boolean(dg.error));
-    setDelegations(dg.error ? [] : (dg.delegations ?? []));
-    setMembersFailed(Boolean(tm.error) || !Array.isArray(tm.members));
-    setMembers(Array.isArray(tm.members) ? tm.members : []);
-    setAccounts(accountsFrom(ac).filter((a: Account) => a.type === "expense"));
-  }, [refused]);
+  }, [refused, latest]);
 
   useEffect(() => {
     load().catch(loadFailure);
@@ -271,9 +284,9 @@ export default function FinanceControlsPage() {
         )}
 
         {/* Figures and empty states wait for the first load that succeeds: before it, a $0.00 total or an empty list would
-            claim there is nothing (supervisor review 2026-12-24). A later refresh the route refuses with its own reason (a
-            bad tax year, say) keeps what was last loaded under the banner; one that cannot be read at all shows the full
-            could-not-load panel, as before. */}
+            claim there is nothing (supervisor review 2026-12-24). A later refresh that fails or is refused keeps what was last
+            loaded under the banner, which says it may be out of date (useLoadFailure, useRefusedLoad); only a FIRST load
+            that fails shows the full could-not-load panel. */}
         {loaded ? (
         <>
 
@@ -373,12 +386,14 @@ export default function FinanceControlsPage() {
                   </option>
                 ))}
               </select>
-              {membersFailed && (
-                <span role="alert" className="mt-1 block text-[11px] text-red-600">
-                  Couldn&apos;t load your team. Refresh to choose a colleague.
-                </span>
-              )}
             </label>
+            {/* Outside the label (cross-exam 2026-12-24): its Try again button would otherwise join the picker's name.
+                order-last and basis-full put it on its own line under the row. */}
+            {membersFailed && (
+              <LoadFailedLine onRetry={() => load().catch(loadFailure)} className="order-last basis-full text-[11px] text-red-600">
+                Couldn&apos;t load your team, so no colleague can be chosen.
+              </LoadFailedLine>
+            )}
             <label className="text-xs text-neutral-600">
               From
               <input
@@ -700,9 +715,9 @@ export default function FinanceControlsPage() {
             <div className="sm:col-span-2">
               <div className="text-xs font-medium text-neutral-700">Exchange rates</div>
               {fxFailed && (
-                <p role="alert" className="mt-1 text-xs text-amber-800">
-                  Couldn&apos;t load your exchange rates just now. Refresh to try again before adding one.
-                </p>
+                <LoadFailedLine onRetry={() => load().catch(loadFailure)} className="mt-1 text-xs text-amber-800">
+                  Couldn&apos;t load your exchange rates just now. Try again before adding one.
+                </LoadFailedLine>
               )}
               {!fxFailed && fx.length === 0 && (
                 <p className="mt-1 text-xs text-amber-800">

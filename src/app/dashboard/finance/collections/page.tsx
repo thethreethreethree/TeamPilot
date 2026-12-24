@@ -11,6 +11,8 @@ import { sendJson } from "@/lib/http/fetchJson";
 import { useBusyLatch } from "@/lib/hooks/useSubmitLatch";
 import { loadErrorSuffix } from "@/lib/finance/loadErrorText";
 import { useLoadFailure, useRefusedLoad } from "@/lib/finance/useLoadFailure";
+import LoadFailedLine from "@/components/ui/LoadFailedLine";
+import { useLatestOnly, SUPERSEDED } from "@/lib/hooks/useLatestOnly";
 
 /**
  * Collections — chasing what customers owe.
@@ -68,23 +70,34 @@ export default function CollectionsPage() {
   const refused = useRefusedLoad(loaded, setLoadError);
   const [busy, setBusy] = useState<string | null>(null);
 
+  // Only the newest load counts (supervisor 2026-12-24): a Try again that lands after a newer refresh neither sets
+  // its older data nor clears the notice over data that may be out of date.
+  const latest = useLatestOnly();
   const load = useCallback(async () => {
-    const res = await fetch("/api/finance/ar/dunning");
-    const j = await res.json();
-    // An empty collections list is a CLAIM: "nobody owes us anything late." If the read actually failed,
-    // that claim is false and dangerously reassuring — so a failure is never rendered as an empty list.
-    if (j.error) {
-      refused(j.error);
-      return;
+    const isLatest = latest();
+    try {
+      const res = await fetch("/api/finance/ar/dunning");
+      const j = await res.json();
+      if (!isLatest()) return SUPERSEDED;
+      // An empty collections list is a CLAIM: "nobody owes us anything late." If the read actually failed,
+      // that claim is false and dangerously reassuring — so a failure is never rendered as an empty list.
+      if (j.error) {
+        refused(j.error);
+        return;
+      }
+      // A refused answer that names no error (a gateway's {"message": …}) is a failed load, not an empty list.
+      if (!res.ok) throw new Error(`load ${res.status}`);
+      setLoadError(null);
+      setRows(j.worklist ?? []);
+      setPolicies(j.policies ?? []);
+      setPoliciesFailed(!!j.policiesFailed);
+      setLoaded(true);
+    } catch (e) {
+      // A failure of a read a newer one has replaced is not this page's state.
+      if (isLatest()) throw e;
+      return SUPERSEDED;
     }
-    // A refused answer that names no error (a gateway's {"message": …}) is a failed load, not an empty list.
-    if (!res.ok) throw new Error(`load ${res.status}`);
-    setLoadError(null);
-    setRows(j.worklist ?? []);
-    setPolicies(j.policies ?? []);
-    setPoliciesFailed(!!j.policiesFailed);
-    setLoaded(true);
-  }, [refused]);
+  }, [refused, latest]);
 
   useEffect(() => {
     load().catch(loadFailure);
@@ -138,11 +151,13 @@ export default function CollectionsPage() {
         {/* THE HONEST EMPTY STATE. An empty collections list with no ladder does not mean "nobody is late"
             — it means NOTHING IS BEING CHASED, and the page says which. A page that stayed silent here
             would look healthy while the company quietly stopped collecting its own money. */}
-        {!loadError && policiesFailed && (
-          <div role="alert" className="rounded-lg border border-amber-300 bg-amber-50 p-4 text-sm text-amber-900">
-            Couldn&apos;t load your escalation ladder just now, so the stages below may be missing. Refresh to try again
-            before adding a step.
-          </div>
+        {/* Said even under the page banner (supervisor 2026-12-24): the ladder was never loaded, so "what is shown is
+            from the last load" is not true of it, and without this line an empty ladder with Add step ready showed. */}
+        {policiesFailed && (
+          <LoadFailedLine onRetry={() => load().catch(loadFailure)} className="rounded-lg border border-amber-300 bg-amber-50 p-4 text-sm text-amber-900">
+            Couldn&apos;t load your escalation ladder just now, so the stages below may be missing. Try again before
+            adding a step.
+          </LoadFailedLine>
         )}
         {!loadError && !policiesFailed && policies.length === 0 && (
           <div className="rounded-lg border border-amber-300 bg-amber-50 p-4 text-sm text-amber-900">

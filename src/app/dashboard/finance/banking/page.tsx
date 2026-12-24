@@ -15,6 +15,8 @@ import { getJson } from "@/lib/finance/getJson";
 import { sendJson } from "@/lib/http/fetchJson";
 import { useLoadFailure } from "@/lib/finance/useLoadFailure";
 import FinanceStaleNotice from "@/components/finance/FinanceStaleNotice";
+import LoadFailedLine from "@/components/ui/LoadFailedLine";
+import { useLatestOnly, SUPERSEDED } from "@/lib/hooks/useLatestOnly";
 
 type Account = { id: string; code: string; name: string; type: string };
 type BankAccount = {
@@ -61,22 +63,28 @@ export default function BankingPage() {
   const [staleNote, setStaleNote] = useState<string | null>(null);
   const loadFailure = useLoadFailure(loaded, setStaleNote, setLoadFailed);
 
+  // Only the newest load counts (supervisor 2026-12-24): a Try again that lands after a newer refresh neither sets
+  // its older data nor clears the notice over data that may be out of date.
+  const latest = useLatestOnly();
   const load = useCallback(async () => {
+    const isLatest = latest();
     try {
       setLoadFailed(false);
       const [a, b] = await Promise.all([
         getJson("/api/finance/accounts"),
         getJson("/api/finance/bank/accounts"),
       ]);
+      if (!isLatest()) return SUPERSEDED;
       setAccounts(accountsFrom(a));
       setBanks(b.accounts ?? []);
       setStaleNote(null);
-    } catch {
-      loadFailure();
+    } catch (e) {
+      if (!isLatest()) return SUPERSEDED;
+      loadFailure(e);
     } finally {
-      setLoaded(true);
+      if (isLatest()) setLoaded(true);
     }
-  }, [loadFailure]);
+  }, [loadFailure, latest]);
   useEffect(() => {
     void load();
   }, [load]);
@@ -84,24 +92,37 @@ export default function BankingPage() {
   // The account whose lines were asked for last. A slower answer for an account the clerk already clicked away from
   // is dropped, so one account's lines never show under another's name (review 2026-12-14).
   const txnsFor = useRef<string | null>(null);
+  // Two refreshes of the SAME account can overlap (a match, then another): only the newest answer counts, so an older
+  // failure never puts the out-of-date notice over newer lines, and an older success never replaces them (cross-exam
+  // 2026-12-24; Budgets guards its lines the same way with linesSeq).
+  const txnsSeq = useRef(0);
   const loadTxns = useCallback(async (bankId: string) => {
     txnsFor.current = bankId;
+    const seq = ++txnsSeq.current;
     // A failed read is not "no transactions imported yet": that empty state invites a second import of the
     // same statement. Say the lines couldn't be loaded instead.
     const r = await getJson(`/api/finance/bank/accounts/${bankId}/transactions`).catch(() => null);
-    if (txnsFor.current !== bankId) return;
+    if (txnsFor.current !== bankId || seq !== txnsSeq.current) return SUPERSEDED;
     setTxnsLoading(false);
     if (!r || !Array.isArray(r.transactions)) {
+      // A refresh after an import or a match keeps the lines on screen under a lasting notice; a switch has already
+      // cleared them, so there the failure is said in place of the list (cross-examination 2026-12-24).
       setTxnLoadFailed(true);
-      setTxns([]);
-      setTxnTrunc({ truncated: false, total: null });
       return;
     }
     setTxnLoadFailed(false);
     setTxns(r.transactions);
     setTxnTrunc({ truncated: !!r.truncated, total: typeof r.total === "number" ? r.total : null });
   }, []);
+  // The account on screen now. An import, a match or an entry finishes after the clerk may have clicked another
+  // account; its refresh reads that account's lines only if it is still the one shown, or it would put them under the
+  // other account's name (supervisor 2026-12-24).
+  const shownBank = useRef<string | null>(null);
+  const refreshTxns = useCallback((bankId: string) => {
+    if (shownBank.current === bankId) void loadTxns(bankId);
+  }, [loadTxns]);
   useEffect(() => {
+    shownBank.current = sel;
     if (sel) {
       setTxns([]);
       setTxnLoadFailed(false);
@@ -181,7 +202,7 @@ export default function BankingPage() {
         );
       }
       void load();
-      void loadTxns(bankId);
+      refreshTxns(bankId);
     } else toast.error("Import failed", j?.error ?? "");
   });
 
@@ -193,7 +214,7 @@ export default function BankingPage() {
     if (res.ok) {
       toast.success(`Auto-matched ${j.matched} transaction${j.matched === 1 ? "" : "s"}`, "Equal amount, within ±3 days, single candidate.");
       void load();
-      void loadTxns(bankId);
+      refreshTxns(bankId);
     } else toast.error("Auto-match failed", j?.error ?? "");
   });
 
@@ -237,7 +258,7 @@ export default function BankingPage() {
       return next;
     });
     void load();
-    void loadTxns(bankId);
+    refreshTxns(bankId);
   });
 
   const ignore = (txnId: string, bankId: string) => runLatched(async () => {
@@ -248,7 +269,7 @@ export default function BankingPage() {
       body: JSON.stringify({ action: "ignore" }),
     });
     setBusy(false);
-    if (res.ok) { void load(); void loadTxns(bankId); }
+    if (res.ok) { void load(); refreshTxns(bankId); }
     else toast.error("Couldn't ignore");
   });
 
@@ -283,7 +304,7 @@ export default function BankingPage() {
     <div className="min-h-screen bg-base">
       <TopBar title="Banking & Reconciliation" subtitle="Bank accounts, statement import, reconcile to the ledger" />
       <FinanceNav />
-      <FinanceStaleNotice reason={staleNote} />
+      <FinanceStaleNotice reason={staleNote} onRetry={() => load()} />
       <div className="p-4 md:p-6 space-y-6 max-w-5xl mx-auto">
         <p className="text-xs text-muted">
           The ledger stays the source of truth. Import a bank/card statement (CSV), then auto-match its
@@ -369,12 +390,18 @@ export default function BankingPage() {
                 )}
               </p>
             )}
+            {txnLoadFailed && txns.length > 0 && !txnsLoading && (
+              <LoadFailedLine onRetry={() => loadTxns(sel)} className="mb-2 text-xs text-amber-700 dark:text-amber-300">
+                The last refresh of these transactions did not finish. What is shown is from the last load and may be out
+                of date.
+              </LoadFailedLine>
+            )}
             {txnsLoading ? (
               <p role="status" className="text-xs text-muted">Loading this account&apos;s transactions…</p>
-            ) : txnLoadFailed ? (
-              <p role="alert" className="text-xs text-red-500">
-                Couldn&apos;t load this account&apos;s transactions. Refresh to try again before importing.
-              </p>
+            ) : txnLoadFailed && txns.length === 0 ? (
+              <LoadFailedLine onRetry={() => { setTxnsLoading(true); void loadTxns(sel); }} className="text-xs text-red-500">
+                Couldn&apos;t load this account&apos;s transactions. Try again before importing.
+              </LoadFailedLine>
             ) : txns.length === 0 ? (
               <p className="text-xs text-muted">No transactions imported yet. Import a CSV statement to start.</p>
             ) : (

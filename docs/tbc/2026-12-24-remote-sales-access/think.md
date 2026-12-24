@@ -245,6 +245,14 @@ doc_integrity:
     "read_at": "2026-12-23T23:42:39Z",
     "why_it_governs": "The company day is one concept used across modules: Remote Sales, the schedule, finance and onboarding each read the company zone, and fixing it in one creation path while another, or the finance routes, still used UTC is the same-name-different-behavior failure.",
     "how_this_build_will_embody_it": "Both company creation paths save the owner zone, the database refuses a zone any module could misread, and finance routes that chose a day from UTC were swept and moved to the database company day."
+  },
+  {
+    "id": "A14",
+    "source_file": "ThinkerThinker.md",
+    "line_range": "335-358",
+    "read_at": "2026-12-24T05:45:09Z",
+    "why_it_governs": "A failed read held in state is not the same fact as a person seeing it: each finance page has a first-load branch, a kept-figures notice branch and a retry branch, and the failure or its reason reaching one of them proves nothing about the others.",
+    "how_this_build_will_embody_it": "Each branch has a render test that reads the words on screen: the first-load line, the notice over kept figures, Trying while a retry runs, and It still did not load after a second failure, and the controls page keeps its live-error versus live-empty split for delegations."
   }
 ]
 ```

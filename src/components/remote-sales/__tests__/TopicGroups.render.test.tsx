@@ -91,3 +91,92 @@ describe("TopicGroups", () => {
     expect(posts[0]).toEqual({ module: "remote_sales", name: "Price", members: ["Pricing", "monthly price", "hbo"], source: "manager", replaces: "g1" });
   });
 });
+
+describe("TopicGroups: Try again (cross-exam 2026-12-24)", () => {
+  it("topics that failed to load read again and the typed group name is kept", async () => {
+    let candidateReads = 0;
+    vi.stubGlobal("fetch", vi.fn((url: string) => {
+      if (url.includes("candidates=1")) {
+        candidateReads += 1;
+        return candidateReads === 1 ? json({}, 500) : json({ candidates: [{ name: "pricing", calls: 9 }, { name: "monthly price", calls: 4 }] });
+      }
+      return json({ canManage: true, groups: [] });
+    }));
+    render(<TopicGroups module="remote_sales" onChanged={() => {}} />);
+    fireEvent.click(await screen.findByRole("button", { name: /Make a group/ }));
+    await screen.findByText("Couldn't load the topics.");
+    fireEvent.change(screen.getByLabelText(/Group name/), { target: { value: "Price talk" } });
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+    expect(await screen.findByLabelText("Find a topic")).toBeTruthy();
+    expect(candidateReads).toBe(2);
+    expect((screen.getByLabelText(/Group name/) as HTMLInputElement).value).toBe("Price talk");
+  });
+
+  it("a group list that failed to load reads again", async () => {
+    let reads = 0;
+    vi.stubGlobal("fetch", vi.fn(() => (++reads === 1 ? json({}, 500) : json({ canManage: true, groups: [] }))));
+    render(<TopicGroups module="remote_sales" onChanged={() => {}} />);
+    await screen.findByText("Couldn't load the topic groups.");
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+    expect(await screen.findByRole("button", { name: /Make a group/ })).toBeTruthy();
+    await waitFor(() => expect(screen.queryByText("Couldn't load the topic groups.")).toBeNull());
+  });
+
+  it("an older reload that lands after a newer one does not bring back a group just ungrouped (cross-exam 2026-12-24)", async () => {
+    const g = (id: string, name: string) => ({ id, name, members: [`${name} a`, `${name} b`], source: "manager" });
+    let server = [g("g1", "price"), g("g2", "tv")];
+    let reads = 0;
+    const held: Array<() => void> = [];
+    vi.stubGlobal("fetch", vi.fn((url: string, init?: { method?: string }) => {
+      if (init?.method === "DELETE") { const id = new URL(url, "http://x").searchParams.get("id"); server = server.filter((x) => x.id !== id); return json({ ok: true }); }
+      reads += 1;
+      const snapshot = server.slice();
+      if (reads === 2) return new Promise((r) => held.push(() => r({ ok: true, status: 200, json: () => Promise.resolve({ canManage: true, groups: snapshot }) })));
+      return json({ canManage: true, groups: snapshot });
+    }));
+    render(<TopicGroups module="remote_sales" onChanged={() => {}} />);
+    await screen.findByText("tv");
+    fireEvent.click(screen.getAllByRole("button", { name: "Ungroup" })[0]!);
+    await waitFor(() => expect(held.length).toBe(1));
+    fireEvent.click(screen.getAllByRole("button", { name: "Ungroup" })[1]!);
+    await waitFor(() => expect(screen.queryByText("tv")).toBeNull());
+    held.forEach((go) => go());
+    await new Promise((r) => setTimeout(r, 20));
+    expect(screen.queryByText("tv")).toBeNull();
+  });
+  it("an older reload that fails after a newer one landed puts no refresh notice over the newer groups (cross-exam round 5)", async () => {
+    const g = (id: string, name: string) => ({ id, name, members: [`${name} a`, `${name} b`], source: "manager" });
+    let server = [g("g1", "price"), g("g2", "tv")];
+    let reads = 0;
+    const held: Array<() => void> = [];
+    vi.stubGlobal("fetch", vi.fn((url: string, init?: { method?: string }) => {
+      if (init?.method === "DELETE") { const id = new URL(url, "http://x").searchParams.get("id"); server = server.filter((x) => x.id !== id); return json({ ok: true }); }
+      reads += 1;
+      if (reads === 2) return new Promise((r) => held.push(() => r({ ok: false, status: 500, json: () => Promise.resolve({}) })));
+      return json({ canManage: true, groups: server.slice() });
+    }));
+    render(<TopicGroups module="remote_sales" onChanged={() => {}} />);
+    await screen.findByText("tv");
+    fireEvent.click(screen.getAllByRole("button", { name: "Ungroup" })[0]!);
+    await waitFor(() => expect(held.length).toBe(1));
+    fireEvent.click(screen.getAllByRole("button", { name: "Ungroup" })[1]!);
+    await waitFor(() => expect(screen.queryByText("tv")).toBeNull());
+    held.forEach((go) => go());
+    await new Promise((r) => setTimeout(r, 20));
+    expect(screen.queryByText(/Couldn't refresh the topic groups/)).toBeNull();
+  });
+  it("a refresh that fails keeps the groups and says they may be out of date", async () => {
+    let reads = 0;
+    vi.stubGlobal("fetch", vi.fn((_url: string, init?: { method?: string }) => {
+      if (init?.method === "DELETE") return json({ ok: true });
+      reads += 1;
+      return reads === 1 ? json({ canManage: true, groups: [{ id: "g1", name: "price", members: ["pricing", "monthly price"], source: "manager" }, { id: "g2", name: "tv", members: ["hbo", "hbo add-on"], source: "manager" }] }) : json({}, 500);
+    }));
+    render(<TopicGroups module="remote_sales" onChanged={() => {}} />);
+    await screen.findByText("tv");
+    fireEvent.click(screen.getAllByRole("button", { name: "Ungroup" })[0]!);
+    expect(await screen.findByText(/Couldn't refresh the topic groups\. What is shown is from the last load/)).toBeTruthy();
+    expect(screen.getByText("tv")).toBeTruthy();
+    expect(screen.queryByText("Couldn't load the topic groups.")).toBeNull();
+  });
+});

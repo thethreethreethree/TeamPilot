@@ -1,10 +1,12 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { Loader2, KeyRound, X, Plus, Trash2, Copy, Check } from "lucide-react";
 import { validateStrongPassword, PASSWORD_POLICY_TEXT } from "@/lib/auth/passwordPolicy";
 import { useDialog } from "@/components/ui/useDialog";
 import { sendJson } from "@/lib/http/fetchJson";
+import LoadFailedLine from "@/components/ui/LoadFailedLine";
+import { useLatestOnly, SUPERSEDED } from "@/lib/hooks/useLatestOnly";
 
 /**
  * Team passwords management (2026-08-21). Create/view/change/delete the titled shared credentials an admin hands
@@ -27,19 +29,25 @@ export function TeamPasswordsDialog({ open, onClose }: { open: boolean; onClose:
   // deleted team password can't be brought back from here.
   const [confirmDelete, setConfirmDelete] = useState<string | null>(null);
 
-  const load = async () => {
+  // Only the newest read counts (cross-exam 2026-12-24): a Try again or a reload after a delete can overlap, and a
+  // slower, older answer must neither put back a list from before the change nor clear the failure line.
+  const latest = useLatestOnly();
+  const load = useCallback(async () => {
+    const isLatest = latest();
     const res = await fetch("/api/team/passwords").catch(() => null);
-    if (res && res.ok) {
-      setList((await res.json()).passwords ?? []);
+    const body = res && res.ok ? await res.json().catch(() => null) : null;
+    if (!isLatest()) return SUPERSEDED;
+    if (body) {
+      setList(body.passwords ?? []);
       setLoadFailed(false);
     } else setLoadFailed(true);
-  };
+  }, [latest]);
 
   useEffect(() => {
     if (!open) return;
     setTitle(""); setSecret(""); setError(null); setList(null); setLoadFailed(false);
     void load();
-  }, [open]);
+  }, [open, load]);
 
   const dialogRef = useDialog(onClose, open);
   if (!open) return null;
@@ -68,14 +76,32 @@ export function TeamPasswordsDialog({ open, onClose }: { open: boolean; onClose:
   const remove = async (id: string) => {
     setConfirmDelete(null);
     setError(null);
+    const at = (list ?? []).findIndex((p) => p.id === id);
+    const removed = at >= 0 ? list![at] : null;
     setList((l) => (l ?? []).filter((p) => p.id !== id));
     const res = await sendJson("/api/team/passwords", {
       method: "DELETE", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ id }),
     });
     if (!res.ok) {
+      // The row goes back where it was before the reload is asked for. If that reload fails, the kept list is said to be
+      // "from the last load", so it must not be missing a password the server just refused to delete (cross-examination
+      // 2026-12-24).
+      if (removed) {
+        setList((l) => {
+          if (!l || l.some((p) => p.id === id)) return l;
+          const next = [...l];
+          next.splice(Math.min(at, next.length), 0, removed);
+          return next;
+        });
+      }
       setError(res.j.error ?? "Couldn't delete that team password. It's still active.");
       void load();
+      return;
     }
+    // A read that started before the delete committed (a Try again, say) can answer with the row still in it. Take the
+    // row out again and read once more, so that older answer is the one dropped (cross-exam round 5).
+    setList((l) => (l ? l.filter((p) => p.id !== id) : l));
+    void load();
   };
 
   // A blocked clipboard used to do nothing at all; the admin then pasted whatever was on it before.
@@ -126,10 +152,10 @@ export function TeamPasswordsDialog({ open, onClose }: { open: boolean; onClose:
         {/* List. A reload that fails after a create or delete keeps the list it last read and says so (2026-12-24);
             only a first read that fails replaces it. */}
         {loadFailed && list !== null && (
-          <p role="alert" className="text-[11px] text-muted pb-2">Couldn&apos;t refresh the list. What is shown is from the last load and may be out of date.</p>
+          <LoadFailedLine onRetry={() => load()} className="text-[11px] text-muted pb-2">Couldn&apos;t refresh the list. What is shown is from the last load and may be out of date.</LoadFailedLine>
         )}
         {loadFailed && list === null ? (
-          <p role="alert" className="text-[11px] text-muted py-6 text-center">Couldn&apos;t load the team passwords. Close and open this again to retry.</p>
+          <LoadFailedLine onRetry={() => load()} className="justify-center text-[11px] text-muted py-6">Couldn&apos;t load the team passwords.</LoadFailedLine>
         ) : list === null ? (
           <div className="flex items-center gap-2 text-[11px] text-muted py-6 justify-center"><Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden /> Loading…</div>
         ) : list.length === 0 ? (

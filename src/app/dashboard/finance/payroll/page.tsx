@@ -180,9 +180,9 @@ export default function PayrollPage() {
         )}
 
         {/* Figures and empty states wait for the first load that succeeds: before it, a $0.00 total or an empty list would
-            claim there is nothing (supervisor review 2026-12-24). A later refresh the route refuses with its own reason (a
-            bad tax year, say) keeps what was last loaded under the banner; one that cannot be read at all shows the full
-            could-not-load panel, as before. */}
+            claim there is nothing (supervisor review 2026-12-24). A later refresh that fails or is refused keeps what was last
+            loaded under the banner, which says it may be out of date (useLoadFailure, useRefusedLoad); only a FIRST load
+            that fails shows the full could-not-load panel. */}
         {loaded ? (
         <>
 

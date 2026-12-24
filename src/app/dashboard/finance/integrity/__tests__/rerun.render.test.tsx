@@ -72,4 +72,51 @@ describe("Ledger integrity", () => {
     await waitFor(() => expect((screen.getByRole("button", { name: /Re-run/ }) as HTMLButtonElement).disabled).toBe(false));
     expect(toastApi.success).not.toHaveBeenCalled();
   });
+
+  it("a checks field that is not a list is a failure, never toasted complete (cross-examination 2026-12-24)", async () => {
+    vi.stubGlobal("fetch", vi.fn(async () => ok({ checks: {} })));
+    render(<IntegrityPage />);
+    const alert = await screen.findByRole("alert");
+    expect(alert.textContent).toContain("The integrity check could not run.");
+    expect(alert.textContent).toContain("could not be read");
+    fireEvent.click(screen.getByRole("button", { name: /Re-run/ }));
+    await waitFor(() => expect((screen.getByRole("button", { name: /Re-run/ }) as HTMLButtonElement).disabled).toBe(false));
+    expect(toastApi.success).not.toHaveBeenCalled();
+  });
+
+  it("a gateway error page is the server, not the connection", async () => {
+    vi.stubGlobal("fetch", vi.fn(async () => ({ ok: false, status: 504, json: async () => { throw new SyntaxError("Unexpected token <"); } })));
+    render(<IntegrityPage />);
+    const alert = await screen.findByRole("alert");
+    expect(alert.textContent).toContain("The server had a problem");
+    expect(alert.textContent).not.toContain("connection");
+  });
+
+  it("a refusal with no sentence of its own says it was refused, not that the server had a problem (cross-exam 2026-12-24)", async () => {
+    vi.stubGlobal("fetch", vi.fn(async () => ({ ok: false, status: 401, json: async () => { throw new SyntaxError("Unexpected end"); } })));
+    render(<IntegrityPage />);
+    const signedOut = await screen.findByRole("alert");
+    expect(signedOut.textContent).toContain("Your sign-in has ended");
+    expect(signedOut.textContent).not.toContain("server had a problem");
+    cleanup();
+    vi.stubGlobal("fetch", vi.fn(async () => ({ ok: false, status: 403, json: async () => ({}) })));
+    render(<IntegrityPage />);
+    const refused = await screen.findByRole("alert");
+    expect(refused.textContent).toContain("refused to run it for this account");
+    expect(refused.textContent).not.toContain("server had a problem");
+  });
+
+  it("a 401 with the route's own sentence still says to sign in again; the MFA step keeps its sentence (supervisor round 6)", async () => {
+    vi.stubGlobal("fetch", vi.fn(async () => ({ ok: false, status: 401, json: async () => ({ error: "Not authenticated." }) })));
+    render(<IntegrityPage />);
+    const signedOut = await screen.findByRole("alert");
+    expect(signedOut.textContent).toContain("Your sign-in has ended");
+    expect(signedOut.textContent).not.toContain("Not authenticated");
+    cleanup();
+    vi.stubGlobal("fetch", vi.fn(async () => ({ ok: false, status: 401, json: async () => ({ error: "Enter the code from your authenticator app to continue.", mfa: true }) })));
+    render(<IntegrityPage />);
+    const mfa = await screen.findByRole("alert");
+    expect(mfa.textContent).toContain("Enter the code from your authenticator app");
+    expect(mfa.textContent).not.toContain("sign-in has ended");
+  });
 });

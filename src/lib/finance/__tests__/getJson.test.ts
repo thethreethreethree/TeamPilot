@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
-import { getJson } from "../getJson";
+import { getJson, ServerSaid, SIGNED_OUT } from "../getJson";
 
 /** 2026-11-23: a finance read that failed must not reach the page as data. */
 const fetchMock = vi.fn();
@@ -23,4 +23,23 @@ describe("getJson", () => {
     fetchMock.mockResolvedValueOnce({ ok: true, status: 200, json: async () => { throw new SyntaxError("<html>"); } });
     await expect(getJson("/x")).rejects.toThrow(/answered 200/);
   });
+  it("marks a failure the route explained in its own sentence, and only that one", async () => {
+    fetchMock.mockResolvedValueOnce({ ok: false, status: 403, json: async () => ({ error: "You do not have access to this." }) });
+    await expect(getJson("/x")).rejects.toBeInstanceOf(ServerSaid);
+    fetchMock.mockResolvedValueOnce({ ok: false, status: 502, json: async () => ({}) });
+    const bare = await getJson("/x").catch((e: unknown) => e);
+    expect(bare).toBeInstanceOf(Error);
+    expect(bare).not.toBeInstanceOf(ServerSaid);
+  });
+  it("a signed-out read says to sign in again whatever the route said, but the MFA step keeps its sentence (supervisor round 6)", async () => {
+    fetchMock.mockResolvedValueOnce({ ok: false, status: 401, json: async () => ({ error: "Not authenticated." }) });
+    const out = await getJson("/x").catch((e: unknown) => e);
+    expect(out).toBeInstanceOf(ServerSaid);
+    expect((out as Error).message).toBe(SIGNED_OUT);
+    fetchMock.mockResolvedValueOnce({ ok: false, status: 401, json: async () => { throw new SyntaxError("<html>"); } });
+    await expect(getJson("/x")).rejects.toThrow(SIGNED_OUT);
+    fetchMock.mockResolvedValueOnce({ ok: false, status: 401, json: async () => ({ error: "Enter the code from your authenticator app to continue.", mfa: true }) });
+    await expect(getJson("/x")).rejects.toThrow("Enter the code from your authenticator app to continue.");
+  });
+
 });

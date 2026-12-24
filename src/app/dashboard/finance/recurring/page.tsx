@@ -13,6 +13,7 @@ import { getJson } from "@/lib/finance/getJson";
 import { sendJson } from "@/lib/http/fetchJson";
 import { useLoadFailure } from "@/lib/finance/useLoadFailure";
 import FinanceStaleNotice from "@/components/finance/FinanceStaleNotice";
+import { useLatestOnly, SUPERSEDED } from "@/lib/hooks/useLatestOnly";
 
 type Vendor = { id: string; name: string };
 type Account = { id: string; code: string; name: string; type: string };
@@ -41,7 +42,11 @@ export default function RecurringPage() {
   const [templates, setTemplates] = useState<Template[]>([]);
   const [busy, setBusy] = useState(false);
 
+  // Only the newest load counts (supervisor 2026-12-24): a Try again that lands after a newer refresh neither sets
+  // its older data nor clears the notice over data that may be out of date.
+  const latest = useLatestOnly();
   const load = useCallback(async () => {
+    const isLatest = latest();
     try {
       setLoadFailed(false);
       const [v, a, t] = await Promise.all([
@@ -49,16 +54,18 @@ export default function RecurringPage() {
         getJson("/api/finance/accounts"),
         getJson("/api/finance/ap/recurring"),
       ]);
+      if (!isLatest()) return SUPERSEDED;
       setVendors(v.vendors ?? []);
       setAccounts(accountsFrom(a));
       setTemplates(t.templates ?? []);
       setStaleNote(null);
-    } catch {
-      loadFailure();
+    } catch (e) {
+      if (!isLatest()) return SUPERSEDED;
+      loadFailure(e);
     } finally {
-      setLoaded(true);
+      if (isLatest()) setLoaded(true);
     }
-  }, [loadFailure]);
+  }, [loadFailure, latest]);
   useEffect(() => {
     void load();
   }, [load]);
@@ -135,7 +142,7 @@ export default function RecurringPage() {
     <div className="min-h-screen bg-base">
       <TopBar title="Recurring Bills" subtitle="Rent, subscriptions, utilities — templates that generate bills" />
       <FinanceNav />
-      <FinanceStaleNotice reason={staleNote} />
+      <FinanceStaleNotice reason={staleNote} onRetry={() => load()} />
       <div className="p-4 md:p-6 space-y-6 max-w-5xl mx-auto">
         <p className="text-xs text-muted">
           A template generates a <strong>draft bill</strong> each period (then approve → post → pay on

@@ -13,6 +13,8 @@ import { getJson } from "@/lib/finance/getJson";
 import { sendJson } from "@/lib/http/fetchJson";
 import { useLoadFailure } from "@/lib/finance/useLoadFailure";
 import FinanceStaleNotice from "@/components/finance/FinanceStaleNotice";
+import LoadFailedLine from "@/components/ui/LoadFailedLine";
+import { useLatestOnly, SUPERSEDED } from "@/lib/hooks/useLatestOnly";
 
 type Account = { id: string; code: string; name: string; type: string };
 type Dim = { id: string; code: string; name: string };
@@ -48,7 +50,11 @@ export default function BudgetsPage() {
   const [staleNote, setStaleNote] = useState<string | null>(null);
   const loadFailure = useLoadFailure(loaded, setStaleNote, setLoadFailed);
 
+  // Only the newest load counts (supervisor 2026-12-24): a Try again that lands after a newer refresh neither sets
+  // its older data nor clears the notice over data that may be out of date.
+  const latest = useLatestOnly();
   const load = useCallback(async () => {
+    const isLatest = latest();
     try {
       setLoadFailed(false);
       const [a, dim, b, rw] = await Promise.all([
@@ -57,6 +63,7 @@ export default function BudgetsPage() {
         getJson("/api/finance/budgets"),
         getJson("/api/finance/runway"),
       ]);
+      if (!isLatest()) return SUPERSEDED;
       setAccounts(accountsFrom(a));
       setCostCenters(dim.costCenters ?? []);
       setBudgets(b.budgets ?? []);
@@ -65,12 +72,13 @@ export default function BudgetsPage() {
       setPctDraft(stored == null ? "" : String(stored));
       setRunway(rw.runway ?? null);
       setStaleNote(null);
-    } catch {
-      loadFailure();
+    } catch (e) {
+      if (!isLatest()) return SUPERSEDED;
+      loadFailure(e);
     } finally {
-      setLoaded(true);
+      if (isLatest()) setLoaded(true);
     }
-  }, [loadFailure]);
+  }, [loadFailure, latest]);
   useEffect(() => { void load(); }, [load]);
 
   // Switching budgets starts a read; only the newest may land, or one budget's lines show under another's name.
@@ -80,18 +88,19 @@ export default function BudgetsPage() {
     // getJson throws on a non-2xx: a failed read is said, never drawn as a budget with no lines (review 2026-12-14).
     try {
       const r = await getJson(`/api/finance/budgets/${id}`);
-      if (seq !== linesSeq.current) return;
+      if (seq !== linesSeq.current) return SUPERSEDED;
       setLinesLoading(false);
       setLinesFailed(false);
       setLines(r.lines ?? []);
     } catch {
-      if (seq !== linesSeq.current) return;
+      if (seq !== linesSeq.current) return SUPERSEDED;
       setLinesLoading(false);
-      // A refresh after saving a line keeps the lines already shown; the toast says this read did not finish.
+      // A refresh after saving a line keeps the lines already shown under a lasting notice; a first read says so in
+      // place of the list. No toast: it said "Couldn't load this budget" over a budget that was on screen (supervisor
+      // 2026-12-24), beside the notice that replaced it.
       setLinesFailed(true);
-      toast.error("Couldn't load this budget", "Try again in a moment.");
     }
-  }, [toast]);
+  }, []);
   useEffect(() => {
     if (sel) {
       setLines([]);
@@ -196,7 +205,7 @@ export default function BudgetsPage() {
     <div className="min-h-screen bg-base">
       <TopBar title="Budgeting & Forecasting" subtitle="Budgets, variance, and runway" />
       <FinanceNav />
-      <FinanceStaleNotice reason={staleNote} />
+      <FinanceStaleNotice reason={staleNote} onRetry={() => load()} />
       <div className="p-4 md:p-6 space-y-6 max-w-5xl mx-auto">
         {/* Runway */}
         <section className="glass-card p-5">
@@ -268,19 +277,22 @@ export default function BudgetsPage() {
               <input aria-label="Budget amount" value={lAmt} onChange={(e) => setLAmt(e.target.value)} inputMode="decimal" placeholder="Budget amount" className="bg-surface rounded-lg px-2 py-2 text-sm text-primary border border-default" />
               <button onClick={addLine} disabled={busy} className="inline-flex items-center justify-center gap-1 px-3 py-2 rounded-lg bg-brand text-black text-sm font-medium disabled:opacity-60"><Plus className="w-4 h-4" /> Save line</button>
             </div>
+            {/* A refresh after saving a line that fails keeps the lines shown; this stays until a read succeeds, where the
+                toast it replaced faded in six seconds (cross-examination 2026-12-24). */}
+            {linesFailed && lines.length > 0 && !linesLoading && (
+              <LoadFailedLine
+                onRetry={() => loadLines(sel)}
+                className="mb-2 text-xs text-amber-700 dark:text-amber-300"
+              >
+                The last refresh of these lines did not finish. What is shown is from the last load and may be out of date.
+              </LoadFailedLine>
+            )}
             {linesLoading ? (
               <p role="status" className="text-xs text-muted">Loading this budget&apos;s lines…</p>
             ) : linesFailed && lines.length === 0 ? (
-              <div role="alert" className="text-xs text-red-500 flex flex-wrap items-center gap-2">
-                <span>Couldn&apos;t load this budget&apos;s lines. Try again before adding targets.</span>
-                <button
-                  type="button"
-                  onClick={() => { setLinesFailed(false); setLinesLoading(true); void loadLines(sel); }}
-                  className="px-2 py-1 rounded-lg border border-default text-secondary hover:text-primary"
-                >
-                  Try again
-                </button>
-              </div>
+              <LoadFailedLine onRetry={() => { setLinesFailed(false); setLinesLoading(true); void loadLines(sel); }} className="text-xs text-red-500">
+                Couldn&apos;t load this budget&apos;s lines. Try again before adding targets.
+              </LoadFailedLine>
             ) : lines.length === 0 ? (
               <p className="text-xs text-muted">No budget lines yet. Add a target above; actuals fill in from posted, tagged entries.</p>
             ) : (

@@ -4,6 +4,8 @@ import { useCallback, useEffect, useState } from "react";
 import { Loader2, Plus, Sparkles } from "lucide-react";
 import { topicKey } from "@/lib/coach/remote/market";
 import { errorText } from "@/lib/http/errorText";
+import LoadFailedLine from "@/components/ui/LoadFailedLine";
+import { useLatestOnly, SUPERSEDED } from "@/lib/hooks/useLatestOnly";
 
 /**
  * Topic groups on Market (2026-11-23, 0319; founder picker "AI suggests, manager OKs"). Managers see the groups in use
@@ -27,23 +29,41 @@ export function TopicGroups({ module, onChanged }: { module: "remote_sales" | "s
   const [note, setNote] = useState<string | null>(null);
   const [form, setForm] = useState<Form | null>(null);
 
+  // Only the newest read counts (cross-exam 2026-12-24): a save, an ungroup and a Try again each reload, and a slower,
+  // older answer must neither bring back groups from before the change nor clear the failure line.
+  const latest = useLatestOnly();
   const load = useCallback(async () => {
+    const isLatest = latest();
     try {
       const r = await fetch("/api/coach/remote/market/topic-groups", { cache: "no-store" });
       if (!r.ok) throw new Error(String(r.status));
       const j = (await r.json()) as { canManage: boolean; groups: Group[] };
+      if (!isLatest()) return SUPERSEDED;
       setCanManage(j.canManage);
       setGroups(j.groups);
       setLoadFailed(false);
     } catch {
+      if (!isLatest()) return SUPERSEDED;
       setLoadFailed(true);
     }
-  }, []);
+  }, [latest]);
   useEffect(() => {
     void load();
   }, [load]);
 
-  if (!canManage) return null;
+  // Who may manage groups is known only from a read that succeeds, so a failed FIRST read is said here, before that
+  // check: otherwise a manager saw no section and no reason (supervisor 2026-12-24). Someone who cannot manage sees
+  // the section go once Try again answers.
+  if (!canManage) {
+    if (!loadFailed || groups !== null) return null;
+    return (
+      <section aria-label="Topic groups" className="rounded-xl border border-default bg-surface p-3">
+        <LoadFailedLine onRetry={() => load()} className="text-xs text-muted">
+          Couldn&apos;t load the topic groups.
+        </LoadFailedLine>
+      </section>
+    );
+  }
 
   const suggest = async () => {
     setAsking(true);
@@ -79,9 +99,8 @@ export function TopicGroups({ module, onChanged }: { module: "remote_sales" | "s
     }
   };
 
-  const openForm = async (g: Group | null) => {
-    const f: Form = { editing: g?.id ?? null, name: g?.name ?? "", picked: new Set(), candidates: null, filter: "" };
-    setForm(f);
+  // Reads the topics to pick from. Try again calls it with the open form, so a typed group name is kept.
+  const loadCandidates = async (g: Group | null, f: Form) => {
     try {
       const q = new URLSearchParams({ candidates: "1", module, ...(g ? { editing: g.id } : {}) });
       const r = await fetch(`/api/coach/remote/market/topic-groups?${q}`, { cache: "no-store" });
@@ -93,6 +112,12 @@ export function TopicGroups({ module, onChanged }: { module: "remote_sales" | "s
     } catch {
       setForm((x) => (x && x.editing === f.editing ? { ...x, failed: true } : x));
     }
+  };
+
+  const openForm = async (g: Group | null) => {
+    const f: Form = { editing: g?.id ?? null, name: g?.name ?? "", picked: new Set(), candidates: null, filter: "" };
+    setForm(f);
+    await loadCandidates(g, f);
   };
 
   const saveForm = async () => {
@@ -145,7 +170,16 @@ export function TopicGroups({ module, onChanged }: { module: "remote_sales" | "s
             <input value={form.name} maxLength={80} onChange={(e) => setForm({ ...form, name: e.target.value })} className="mt-0.5 block w-full rounded border border-default bg-surface px-2 py-1 text-sm normal-case tracking-normal text-primary" />
           </label>
           {form.failed ? (
-            <p role="alert" className="mt-2 text-xs text-muted">Couldn&apos;t load the topics. Try again.</p>
+            <LoadFailedLine
+              onRetry={() => {
+                const again = { ...form, failed: false };
+                setForm(again);
+                void loadCandidates(groups?.find((x) => x.id === form.editing) ?? null, again);
+              }}
+              className="mt-2 text-xs text-muted"
+            >
+              Couldn&apos;t load the topics.
+            </LoadFailedLine>
           ) : !form.candidates ? (
             <p className="mt-2 flex items-center gap-2 text-xs text-muted"><Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden /> Loading topics…</p>
           ) : form.candidates.length < 2 ? (
@@ -189,7 +223,13 @@ export function TopicGroups({ module, onChanged }: { module: "remote_sales" | "s
         </div>
       )}
 
-      {loadFailed && <p role="alert" className="mt-2 text-xs text-muted">Couldn&apos;t load the topic groups. Refresh to try again.</p>}
+      {loadFailed && (
+        <LoadFailedLine onRetry={() => load()} className="mt-2 text-xs text-muted">
+          {groups === null
+            ? "Couldn't load the topic groups."
+            : "Couldn't refresh the topic groups. What is shown is from the last load and may be out of date."}
+        </LoadFailedLine>
+      )}
       {note && <p className="mt-2 text-xs text-secondary">{note}</p>}
 
       {drafts && drafts.length > 0 && (

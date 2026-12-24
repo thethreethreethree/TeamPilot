@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState, Fragment } from "react";
+import { useCallback, useEffect, useRef, useState, Fragment } from "react";
 import { getJson } from "@/lib/finance/getJson";
 import TopBar from "@/components/layout/TopBar";
 import FinanceNav from "@/components/finance/FinanceNav";
@@ -15,6 +15,8 @@ import {
 import { formatMoney } from "@/lib/finance/format";
 import { priorRange } from "@/lib/finance/dateRange";
 import { useCompanyTodayAnswer } from "@/lib/finance/useCompanyDay";
+import LoadFailedLine from "@/components/ui/LoadFailedLine";
+import { loadErrorSuffix } from "@/lib/finance/loadErrorText";
 
 type GlLine = { entry_no: number; entry_date: string; description: string; debit: number; credit: number };
 
@@ -48,6 +50,14 @@ function rangeFor(period: Period, cFrom: string, cTo: string, today: string): { 
   return { from: iso(new Date(y, 0, 1)), to: iso(new Date(y, 11, 31)) }; // year
 }
 
+/** The query a period's reads share: the same from and to the Income Statement uses. */
+function rangeQuery(from: string, to: string): string {
+  const qs = new URLSearchParams();
+  if (from) qs.set("from", from);
+  if (to) qs.set("to", to);
+  return qs.toString();
+}
+
 export default function StatementsPage() {
   const [s, setS] = useState<Statements | null>(null);
   const [sPrior, setSPrior] = useState<Statements | null>(null);
@@ -65,6 +75,36 @@ export default function StatementsPage() {
   const [cf, setCf] = useState<CashFlow | null>(null);
   // The cash-flow statement failed to load (2026-11-23): said, rather than the page quietly showing one statement fewer.
   const [cfFailed, setCfFailed] = useState(false);
+  // The route's own sentence for a refused read ("You do not have access …"), said after ours (supervisor 2026-12-24).
+  const [cfReason, setCfReason] = useState<string | null>(null);
+  // The cash flow is read on its own, so its Try again re-reads only it (cross-exam 2026-12-24: re-running the whole
+  // report dropped the Income Statement and Balance Sheet to "Deriving" and could replace them with a load error).
+  // Only the newest read counts: a new period, or a second Try again, drops an answer still on the way.
+  const cfSeq = useRef(0);
+  const loadCashFlow = useCallback((qs: string) => {
+    const seq = ++cfSeq.current;
+    let reason: string | null = null;
+    return fetch(`/api/finance/statements/cash-flow?${qs}`)
+      .then(async (x) => ({ ok: x.ok, status: x.status, j: await x.json() }))
+      .then(({ ok, status, j }) => {
+        if (seq !== cfSeq.current) return;
+        if (j?.error) {
+          reason = String(j.error);
+          throw new Error(reason);
+        }
+        // A refused answer with no error field would otherwise be drawn as a statement with no sections.
+        if (!ok || !Array.isArray(j?.sections)) throw new Error(`cash flow ${status}`);
+        setCf(j);
+        setCfFailed(false);
+        setCfReason(null);
+      })
+      .catch(() => {
+        if (seq !== cfSeq.current) return;
+        setCf(null);
+        setCfFailed(true);
+        setCfReason(reason);
+      });
+  }, []);
   const [cTo, setCTo] = useState("");
   const { day: companyToday, answered: dayAnswered } = useCompanyTodayAnswer();
   // The day a period button was pressed on. The range stays on it until another button is pressed (supervisor
@@ -96,8 +136,11 @@ export default function StatementsPage() {
     }
     setLoading(true);
     setLoadError(false);
-    // The last range's cash flow is not left beside the new period while its own answer is on the way (review 2026-12-24).
+    // The last range's cash flow is not left beside the new period while its own answer is on the way (review 2026-12-24),
+    // and an answer for that range still on the way is dropped.
     setCf(null);
+    setCfFailed(false);
+    cfSeq.current += 1;
     // Clicking "This month" then "This year" starts two reads; the one for the period no longer selected is dropped,
     // so the figures always match the period shown (review 2026-12-14).
     let live = true;
@@ -111,22 +154,8 @@ export default function StatementsPage() {
         const r = await res.json();
         if (!live) return;
         if (r.error) throw new Error(r.error);
-        setCfFailed(false);
         // The same range as the Income Statement (supervisor 2026-12-24: it used to be all time under "This month").
-        fetch(`/api/finance/statements/cash-flow?${qs.toString()}`)
-          .then(async (x) => ({ ok: x.ok, status: x.status, j: await x.json() }))
-          .then(({ ok, status, j }) => {
-            if (!live) return;
-            if (j?.error) throw new Error(j.error);
-            // A refused answer with no error field would otherwise be drawn as a statement with no sections.
-            if (!ok || !Array.isArray(j?.sections)) throw new Error(`cash flow ${status}`);
-            setCf(j);
-          })
-          .catch(() => {
-            if (!live) return;
-            setCf(null);
-            setCfFailed(true);
-          });
+        void loadCashFlow(qs.toString());
         setS(r.statements ?? null);
         // Period-over-period: fetch the prior same-length window when a bounded period is selected.
         if (prior.from && prior.to) {
@@ -250,10 +279,11 @@ export default function StatementsPage() {
             )}
             <BalanceSheet bs={s.balance_sheet} />
             {cf && <CashFlowStatement cf={cf} />}
+            {!cf && !cfFailed && <p role="status" className="glass-card p-4 text-xs text-muted">Loading the cash-flow statement…</p>}
             {cfFailed && (
-              <p className="glass-card p-4 text-xs text-amber-700 dark:text-amber-300" role="alert">
-                Couldn&apos;t load the cash-flow statement. Refresh to try again.
-              </p>
+              <LoadFailedLine onRetry={() => loadCashFlow(rangeQuery(from, to))} className="glass-card p-4 text-xs text-amber-700 dark:text-amber-300">
+                Couldn&apos;t load the cash-flow statement{loadErrorSuffix(cfReason, "the cash-flow statement")}.
+              </LoadFailedLine>
             )}
             <TrialBalance tb={s.trial_balance} />
           </>

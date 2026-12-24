@@ -13,6 +13,7 @@ import { getJson } from "@/lib/finance/getJson";
 import { sendJson } from "@/lib/http/fetchJson";
 import { useLoadFailure } from "@/lib/finance/useLoadFailure";
 import FinanceStaleNotice from "@/components/finance/FinanceStaleNotice";
+import { useLatestOnly, SUPERSEDED } from "@/lib/hooks/useLatestOnly";
 
 type Customer = { id: string; name: string };
 type Invoice = { id: string; invoice_number: string; customer_id: string; status: string };
@@ -42,7 +43,11 @@ export default function CreditNotesPage() {
   const [staleNote, setStaleNote] = useState<string | null>(null);
   const loadFailure = useLoadFailure(loaded, setStaleNote, setLoadFailed);
 
+  // Only the newest load counts (supervisor 2026-12-24): a Try again that lands after a newer refresh neither sets
+  // its older data nor clears the notice over data that may be out of date.
+  const latest = useLatestOnly();
   const load = useCallback(async () => {
+    const isLatest = latest();
     try {
       setLoadFailed(false);
       const [cu, inv, cn, ac] = await Promise.all([
@@ -51,17 +56,19 @@ export default function CreditNotesPage() {
         getJson("/api/finance/ar/credit-notes"),
         getJson("/api/finance/accounts"),
       ]);
+      if (!isLatest()) return SUPERSEDED;
       setCustomers(cu.customers ?? []);
       setInvoices(inv.invoices ?? []);
       setNotes(cn.creditNotes ?? []);
       setAccountsCount(accountsFrom(ac).length);
       setStaleNote(null);
-    } catch {
-      loadFailure();
+    } catch (e) {
+      if (!isLatest()) return SUPERSEDED;
+      loadFailure(e);
     } finally {
-      setLoaded(true);
+      if (isLatest()) setLoaded(true);
     }
-  }, [loadFailure]);
+  }, [loadFailure, latest]);
   useEffect(() => {
     void load();
   }, [load]);
@@ -142,7 +149,7 @@ export default function CreditNotesPage() {
     <div className="min-h-screen bg-base">
       <TopBar title="Credit Notes" subtitle="Reduce an issued invoice — returns, over-billing, allowances" />
       <FinanceNav />
-      <FinanceStaleNotice reason={staleNote} />
+      <FinanceStaleNotice reason={staleNote} onRetry={() => load()} />
       <div className="p-4 md:p-6 space-y-6 max-w-5xl mx-auto">
         <p className="text-xs text-muted">
           A credit note reduces what a customer owes on an <strong>issued</strong> invoice. Issuing it

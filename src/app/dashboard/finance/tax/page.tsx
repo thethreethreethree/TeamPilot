@@ -9,11 +9,14 @@ import { useToast } from "@/components/ui/toast";
 import { Plus, Lock } from "lucide-react";
 import { accountsFrom } from "@/lib/finance/accountsFrom";
 import FinanceLoadFailed from "@/components/finance/FinanceLoadFailed";
-import { getJson } from "@/lib/finance/getJson";
+import { getJson, ServerSaid } from "@/lib/finance/getJson";
 import { sendJson } from "@/lib/http/fetchJson";
 import { useConfirmDialog } from "@/components/ui/usePromptDialog";
 import { useLoadFailure } from "@/lib/finance/useLoadFailure";
 import FinanceStaleNotice from "@/components/finance/FinanceStaleNotice";
+import { useLatestOnly, SUPERSEDED } from "@/lib/hooks/useLatestOnly";
+import LoadFailedLine from "@/components/ui/LoadFailedLine";
+import { loadErrorSuffix } from "@/lib/finance/loadErrorText";
 
 type TaxCode = { id: string; code: string; name: string; jurisdiction: string | null; rate_pct: number; kind: string; direction: string; is_active: boolean };
 type TaxReport = { rows: { jurisdiction: string; output_tax: number; input_tax: number; net_tax: number }[]; total_output: number; total_input: number; total_net: number };
@@ -25,6 +28,9 @@ export default function TaxPage() {
   const [codes, setCodes] = useState<TaxCode[]>([]);
   const [report, setReport] = useState<TaxReport | null>(null);
   const [reportFailed, setReportFailed] = useState(false);
+  // The route's own sentence for a refused read, said after ours (cross-exam round 5, as Statements does). A network
+  // failure or a bare status carries no sentence, so nothing is added for those.
+  const [reportReason, setReportReason] = useState<string | null>(null);
   // The report has its own read, apart from the page's first load. Until it answers for the range on screen the panel
   // says it is loading: "No tax in this period" before the answer, or the last range's figures under the new dates,
   // would each claim something nobody had read yet (supervisor 2026-12-24).
@@ -41,22 +47,28 @@ export default function TaxPage() {
   const [from, setFrom] = useState(`${year}-01-01`);
   const [to, setTo] = useState(`${year}-12-31`);
 
+  // Only the newest load counts (supervisor 2026-12-24): a Try again that lands after a newer refresh neither sets
+  // its older data nor clears the notice over data that may be out of date.
+  const latest = useLatestOnly();
   const load = useCallback(async () => {
+    const isLatest = latest();
     try {
       setLoadFailed(false);
       const [ac, tc] = await Promise.all([
         getJson("/api/finance/accounts"),
         getJson("/api/finance/tax-codes"),
       ]);
+      if (!isLatest()) return SUPERSEDED;
       setAccountsCount(accountsFrom(ac).length);
       setCodes(tc.taxCodes ?? []);
       setStaleNote(null);
-    } catch {
-      loadFailure();
+    } catch (e) {
+      if (!isLatest()) return SUPERSEDED;
+      loadFailure(e);
     } finally {
-      setLoaded(true);
+      if (isLatest()) setLoaded(true);
     }
-  }, [loadFailure]);
+  }, [loadFailure, latest]);
   useEffect(() => { void load(); }, [load]);
 
   // Each date edit starts a read; only the newest may land, or a slower answer for the old range sits under the new one.
@@ -82,11 +94,14 @@ export default function TaxPage() {
       if (seq !== reportSeq.current) return;
       setReport(r.report ?? null);
       setReportFailed(false);
+      setReportReason(null);
       setReportLoading(false);
-    } catch {
+    } catch (e) {
       if (seq !== reportSeq.current) return;
       setReport(null);
       setReportFailed(true);
+      // getJson marks the route's own sentence; only that is shown (CLAUDE.md §2.2: the verdict, not a re-derivation).
+      setReportReason(e instanceof ServerSaid ? e.message : null);
       setReportLoading(false);
     }
   }, [from, to]);
@@ -167,7 +182,7 @@ export default function TaxPage() {
     <div className="min-h-screen bg-base">
       <TopBar title="Tax & Compliance" subtitle="Tax codes, liability report, year-end close" />
       <FinanceNav />
-      <FinanceStaleNotice reason={staleNote} />
+      <FinanceStaleNotice reason={staleNote} onRetry={() => load()} />
       <div className="p-4 md:p-6 space-y-6 max-w-5xl mx-auto">
         {/* Tax liability / filing report */}
         <section className="glass-card p-5">
@@ -179,16 +194,13 @@ export default function TaxPage() {
               <input aria-label="To" type="date" value={to} min={from || undefined} onChange={(e) => setTo(e.target.value)} className="bg-surface rounded px-2 py-1 text-primary border border-default" />
             </span>
           </div>
-          <p className="text-xs text-amber-500/90 mb-3">
-            Output tax here is gross — it does <strong>not</strong> yet net out tax reversed by issued
-            credit notes. If you&apos;ve credited invoices in this period, this figure overstates the tax
-            owed (the ledger&apos;s Taxes Payable is correct; this report isn&apos;t netted yet). Netting
-            is pending a decision on how to attribute a credit note&apos;s tax to a jurisdiction.
+          <p className="text-xs text-muted mb-3">
+            Output tax is net of the tax given back by issued credit notes, counted in the period of the credit date.
           </p>
           {reversed ? (
             <p role="alert" className="mt-3 text-sm text-amber-700 dark:text-amber-300">The To date is before the From date. Pick a To date on or after the From date.</p>
           ) : reportFailed ? (
-            <p role="alert" className="mt-3 text-sm text-amber-700 dark:text-amber-300">Couldn&apos;t load the tax report. Try again in a moment.</p>
+            <LoadFailedLine onRetry={() => { void loadReport(); }} className="mt-3 text-sm text-amber-700 dark:text-amber-300">Couldn&apos;t load the tax report{loadErrorSuffix(reportReason, "the tax report")}.</LoadFailedLine>
           ) : reportLoading ? (
             <p role="status" className="text-xs text-muted">Loading the tax report…</p>
           ) : !report || report.rows.length === 0 ? (
