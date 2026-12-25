@@ -72,7 +72,7 @@ describe.each(WIDGETS)("$name: a held box (cross-exam round 34)", (w) => {
     await waitFor(() => expect(box().value).toBe(A));
     expect(st.posts).toEqual([A]);
     expect(sendBtn(w).disabled).toBe(true);
-    expect(screen.getByRole("alert").textContent).toMatch(/may have been sent\. Check the conversation, then change it to send it again\./);
+    expect(screen.getByRole("alert").textContent).toMatch(/may have posted, and the conversation could not be read to check\. Send waits until Try again reads it, so it is not sent twice\./);
   });
 
   it("Enter in the held box sends nothing more", async () => {
@@ -105,7 +105,7 @@ describe.each(WIDGETS)("$name: a held box (cross-exam round 34)", (w) => {
 // with no reason. It now hides only while the unsent line itself is on screen.
 describe("site chat widget: the held line beside another error (cross-exam round 35)", () => {
   const w = WIDGETS[0]!;
-  const HELD = "This message may have posted. Check the conversation, then change it to send it again.";
+  const HELD = "The server did not answer, so this message may have posted, and the conversation could not be read to check. Send waits until Try again reads it, so it is not sent twice.";
   it("an upload refused while held: the refusal shows and the held line still says why Send is off", async () => {
     const st = serve(w, ["drop"]);
     const base = vi.mocked(fetch).getMockImplementation()!;
@@ -117,12 +117,12 @@ describe("site chat widget: the held line beside another error (cross-exam round
     fireEvent.click(sendBtn(w));
     await waitFor(() => expect(box().value).toBe(A));
     expect(st.posts).toEqual([A]);
-    // While the unsent line itself shows, it is not said twice.
-    expect(screen.queryByText(HELD)).toBeNull();
+    // Said once, on the held line with its Try again (sweep 2026-12-25).
+    expect(screen.getAllByText(HELD)).toHaveLength(1);
     const file = document.querySelector('input[type="file"]') as HTMLInputElement;
     fireEvent.change(file, { target: { files: [new File(["x"], "a.exe", { type: "application/octet-stream" })] } });
-    expect((await screen.findByRole("alert")).textContent).toBe("That file type isn't allowed.");
-    expect(screen.getByText(HELD).getAttribute("role")).toBe("status");
+    expect((await screen.findByText("That file type isn't allowed.")).getAttribute("role")).toBe("alert");
+    expect(screen.getByText(HELD).closest("[role=alert]")).toBeTruthy();
     expect(sendBtn(w).disabled).toBe(true);
   });
 });

@@ -9,6 +9,7 @@ const st = vi.hoisted(() => ({
   user: { id: "u1" } as null | { id: string },
   filters: [] as Array<[string, string, unknown]>,
   table: "",
+  columns: "",
   rows: [] as unknown[],
   error: null as null | { message: string },
 }));
@@ -19,7 +20,7 @@ vi.mock("@/lib/supabase/server", () => ({
     from: (t: string) => {
       st.table = t;
       const b: Record<string, unknown> = {};
-      b.select = () => b;
+      b.select = (c: string) => ((st.columns = c), b);
       b.eq = (k: string, v: unknown) => (st.filters.push(["eq", k, v]), b);
       b.gte = (k: string, v: unknown) => (st.filters.push(["gte", k, v]), b);
       b.order = () => b;
@@ -51,6 +52,8 @@ describe("GET /api/finance/inventory/movements", () => {
     const j = await res.json();
     expect(j.movements).toEqual(st.rows);
     expect(st.table).toBe("fin_inventory_movements");
+    // The reason is read too, so a lost adjustment is matched on it as well as the change (sweep 2026-12-25).
+    expect(st.columns.split(",").map((c) => c.trim())).toEqual(["id", "kind", "qty", "unit_cost", "occurred_at", "reason"]);
     expect(st.filters.filter((f) => f[0] === "eq")).toEqual([["eq", "item_id", I], ["eq", "created_by", "u1"]]);
     const pressAt = Date.parse(j.pressAt);
     expect(Math.abs(pressAt - (t0 - 60_000))).toBeLessThan(5_000);

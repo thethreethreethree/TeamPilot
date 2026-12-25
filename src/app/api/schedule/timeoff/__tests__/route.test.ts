@@ -23,16 +23,28 @@ let rpcIds: unknown[] = [];
 let priorRequests: { payload: Record<string, unknown> }[] = [];
 let priorFilters: unknown[][] = [];
 let priorFails = false;
+// Review round 44: the decisions already on record for a named request (newest first), and whether that read fails.
+let priorDecisions: { type: string }[] = [];
+let decisionFails = false;
+let decisionOrder: unknown[] = [];
 function fakeSb() {
-  const q = {
-    select: () => q,
-    eq: (...a: unknown[]) => { priorFilters.push(a); return q; },
-    order: () => q,
-    limit: async () => (priorFails ? { data: null, error: { message: "down" } } : { data: priorRequests, error: null }),
+  const mk = () => {
+    let decisions = false;
+    const q = {
+      select: () => q,
+      eq: (...a: unknown[]) => { priorFilters.push(a); return q; },
+      in: (c: string, v: unknown) => { if (c === "type") decisions = true; priorFilters.push([c, v]); return q; },
+      order: (...a: unknown[]) => { if (decisions) decisionOrder.push(a); return q; },
+      limit: async () =>
+        decisions
+          ? decisionFails ? { data: null, error: { message: "down" } } : { data: priorDecisions, error: null }
+          : priorFails ? { data: null, error: { message: "down" } } : { data: priorRequests, error: null },
+    };
+    return q;
   };
   return {
     rpc: async (_fn: string, args: { p_type: string; p_payload: { timeOffId?: unknown } }) => { rpcTypes.push(args.p_type); rpcIds.push(args.p_payload.timeOffId); return { error: null }; },
-    from: () => q,
+    from: () => mk(),
   };
 }
 
@@ -42,6 +54,9 @@ beforeEach(() => {
   priorRequests = [];
   priorFilters = [];
   priorFails = false;
+  priorDecisions = [];
+  decisionFails = false;
+  decisionOrder = [];
   asMock(createClient).mockResolvedValue(fakeSb());
 });
 
@@ -98,6 +113,55 @@ describe("POST /api/schedule/timeoff", () => {
     expect(res.status).toBe(201);
     expect(await res.json()).toEqual({ timeOffId: NAMED, status: "denied" });
     expect(rpcTypes).toEqual(["TIMEOFF_DENIED"]);
+  });
+
+  // Review round 44: a press sent again after its decision went through records nothing new, and never flips it.
+  it("the same decision already on record is not recorded again, and answers as already recorded", async () => {
+    asMock(getCurrentAuthContext).mockResolvedValue({ userId: "u1", companyId: "c1", role: "admin", isAdmin: true });
+    priorRequests = [{ payload: { timeOffId: NAMED, ...base } }];
+    priorDecisions = [{ type: "TIMEOFF_APPROVED" }];
+    const res = await POST(req({ ...base, decision: "approve", timeOffId: NAMED }));
+    expect(res.status).toBe(201);
+    expect(await res.json()).toEqual({ timeOffId: NAMED, status: "approved", alreadyRecorded: true });
+    expect(rpcTypes).toEqual([]);
+    expect(priorFilters).toContainEqual(["type", ["TIMEOFF_APPROVED", "TIMEOFF_DENIED"]]);
+    // The newest decision is the one on record.
+    expect(decisionOrder).toContainEqual(["seq", { ascending: false }]);
+  });
+
+  it("a different decision than the one on record is refused with a sentence naming it, and nothing is recorded", async () => {
+    asMock(getCurrentAuthContext).mockResolvedValue({ userId: "u1", companyId: "c1", role: "admin", isAdmin: true });
+    priorRequests = [{ payload: { timeOffId: NAMED, ...base } }];
+    priorDecisions = [{ type: "TIMEOFF_APPROVED" }];
+    const res = await POST(req({ ...base, decision: "deny", timeOffId: NAMED }));
+    expect(res.status).toBe(409);
+    expect(await res.json()).toEqual({ error: "This time off was already approved, so it was not denied. Nothing new was recorded.", decided: "approved", timeOffId: NAMED });
+    expect(rpcTypes).toEqual([]);
+    priorDecisions = [{ type: "TIMEOFF_DENIED" }];
+    const back = await POST(req({ ...base, decision: "approve", timeOffId: NAMED }));
+    expect(back.status).toBe(409);
+    expect((await back.json()).error).toBe("This time off was already denied, so it was not approved. Nothing new was recorded.");
+    expect(rpcTypes).toEqual([]);
+  });
+
+  it("a request sent again with no decision answers with the decision on record and records nothing", async () => {
+    asMock(getCurrentAuthContext).mockResolvedValue({ userId: "u1", companyId: "c1", role: "admin", isAdmin: true });
+    priorRequests = [{ payload: { timeOffId: NAMED, ...base } }];
+    priorDecisions = [{ type: "TIMEOFF_DENIED" }];
+    const res = await POST(req({ ...base, decision: "request", timeOffId: NAMED }));
+    expect(res.status).toBe(201);
+    expect((await res.json()).status).toBe("denied");
+    expect(rpcTypes).toEqual([]);
+  });
+
+  it("a decision on record that could not be read records nothing", async () => {
+    asMock(getCurrentAuthContext).mockResolvedValue({ userId: "u1", companyId: "c1", role: "admin", isAdmin: true });
+    priorRequests = [{ payload: { timeOffId: NAMED, ...base } }];
+    decisionFails = true;
+    const res = await POST(req({ ...base, decision: "deny", timeOffId: NAMED }));
+    expect(res.status).toBe(500);
+    expect((await res.json()).error).toBe("Couldn't record the decision.");
+    expect(rpcTypes).toEqual([]);
   });
 
   it("a name already used for other dates is refused and nothing is recorded", async () => {

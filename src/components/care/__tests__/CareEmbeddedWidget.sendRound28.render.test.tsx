@@ -56,10 +56,20 @@ async function send() {
 const gateway = () => Promise.resolve(new Response("<html>Gateway timeout</html>", { status: 504 }));
 
 describe("Embedded C.A.R.E widget: round 28", () => {
-  it("thread never read, the same words said earlier, send not kept: says it may have been sent and keeps the words", async () => {
+  it("thread never read, the same words said earlier with no time on them: says it may have been sent and keeps the words", async () => {
+    serve(gateway, "fail", [{ id: "old", authorType: "customer", body: WORDS }]);
+    const box = await send();
+    const line = await screen.findByText(/^The server did not answer, so this message may have posted, and the conversation could not be read to check\. Send waits until Try again reads it, so it is not sent twice\./);
+    expect(line.closest('[role="alert"]')).toBeTruthy();
+    expect(box.value).toBe(WORDS);
+  });
+
+  // Sweep 2026-12-25: the copy's own time settles it when the thread before the press never loaded.
+  it("thread never read, the same words said two days before the press: not sent, the words come back", async () => {
     serve(gateway, "fail", [customer("old")]);
     const box = await send();
-    expect(await screen.findByText("The server did not answer, so your message may have been sent. Check the conversation, then change it to send it again.")).toBeTruthy();
+    expect(await screen.findByText("Couldn't send. Please try again.")).toBeTruthy();
+    expect(screen.queryByText(/may have posted/)).toBeNull();
     expect(box.value).toBe(WORDS);
   });
 

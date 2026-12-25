@@ -14,7 +14,7 @@ afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
 const list = () => new Response(JSON.stringify({ prospects: [], totals: { open: { count: 0, amount: 0 }, won: { count: 0, amount: 0 }, lost: { count: 0, amount: 0 } }, viewerId: "r" }));
 
 describe("adding a prospect after a lost answer (round 36)", () => {
-  it("Add to pipeline waits until the name changes, and says why", async () => {
+  it("the list read again does not show it: Add turns into a deliberate again-anyway (sweep 2026-12-25)", async () => {
     const seen = { posts: 0, reads: 0 };
     vi.stubGlobal("fetch", vi.fn(async (url: string, init?: { method?: string }) => {
       if (url === "/api/coach/remote/prospects" && init?.method === "POST") { seen.posts += 1; throw new TypeError("Failed to fetch"); }
@@ -26,11 +26,10 @@ describe("adding a prospect after a lost answer (round 36)", () => {
     fireEvent.change(screen.getByLabelText("Prospect name"), { target: { value: "Acme" } });
     const add = () => screen.getByRole("button", { name: /Add to pipeline|Adding/ }) as HTMLButtonElement;
     fireEvent.click(add());
-    expect(await screen.findByText(/it is not there yet: press Try again to read it once more, or change the name to add it again\./)).toBeTruthy();
-    await waitFor(() => expect(add().disabled).toBe(true));
+    expect(await screen.findByText(/the list read again does not show this prospect, so it was probably not added\. Press Add to pipeline again anyway/)).toBeTruthy();
+    expect(add().textContent).toBe("Add to pipeline again anyway");
     fireEvent.click(add());
-    expect(seen.posts).toBe(1);
-    fireEvent.change(screen.getByLabelText("Prospect name"), { target: { value: "Acme Corp" } });
-    expect(add().disabled).toBe(false);
+    await waitFor(() => expect(seen.posts).toBe(2));
+    expect(screen.queryByText(/change the name/)).toBeNull();
   });
 });

@@ -8,6 +8,20 @@ import { NextRequest } from "next/server";
  */
 const st = vi.hoisted(() => ({ eqs: [] as Array<[string, string, unknown]>, selects: [] as string[], agent: null as Record<string, unknown> | null, list: [] as unknown[], inserted: [] as unknown[], insertErr: null as { code: string; message: string } | null, asked: [] as unknown[], updated: [] as unknown[], live: 0 }));
 vi.mock("server-only", () => ({}));
+// The run claim (sweep 2026-12-25): the real withAiRunClaim over a stand-in once_claims store.
+const claims = vi.hoisted(() => ({
+  held: new Set<string>(),
+  calls: [] as Array<[string, string]>,
+  claimOnce: vi.fn(),
+  releaseOnce: vi.fn(),
+  releaseStaleOnce: vi.fn(async () => false),
+}));
+vi.mock("@/lib/coach/remote/onceClaims", () => ({
+  claimOnce: (_db: unknown, c: { key: string }) => (claims.calls.push(["claim", c.key]), claims.claimOnce(c), Promise.resolve(claims.held.has(c.key) ? "taken" : "won")),
+  releaseOnce: (_db: unknown, c: { key: string }) => (claims.calls.push(["release", c.key]), claims.releaseOnce(c), Promise.resolve()),
+  releaseStaleOnce: claims.releaseStaleOnce,
+}));
+vi.mock("@/lib/supabase/admin", () => ({ createAdminClient: () => ({ admin: true }) }));
 vi.mock("@/lib/api/rateLimit", () => ({ rateLimit: () => null }));
 vi.mock("@/lib/api/resolveApiAuth", () => ({ resolveApiAuth: vi.fn(async () => ({ userId: "u1", companyId: "co1", isAdmin: false })) }));
 vi.mock("@/lib/api/callerScopedDb", () => ({ callerScopedDb: () => null }));
@@ -41,6 +55,8 @@ beforeEach(() => {
   st.list = [];
   st.inserted = [];
   st.live = 0;
+  claims.held.clear();
+  claims.calls = [];
 });
 
 describe("on-demand agents route", () => {
@@ -110,5 +126,61 @@ describe("on-demand agents route", () => {
     st.list = Array.from({ length: 60 }, (_, i) => ({ id: `a${i}`, name: `A${i}`, instruction: "x", created_at: "2026-12-01", reference_name: null, reference_text: null }));
     const j = await (await GET(new NextRequest("http://x/api/coach/remote/on-demand-agents"))).json();
     expect(j.agents).toHaveLength(60);
+  });
+});
+
+describe("on-demand agent run claim (sweep 2026-12-25)", () => {
+  const S2 = "00000000-0000-4000-8000-000000000002";
+  const A2 = "00000000-0000-4000-8000-0000000000a2";
+  it("allowed: a run holds a key of the asker, the agent and a hash of the calls, and gives it back when it ends", async () => {
+    const r = await post({ run: A1, sessionIds: [S2, S1, S1] });
+    expect(r.status).toBe(200);
+    expect(st.asked).toHaveLength(1);
+    const key = claims.calls[0]![1];
+    expect(key).toMatch(new RegExp(`^agent:u1:${A1}:[0-9a-f]{64}$`));
+    expect(claims.calls).toEqual([["claim", key], ["release", key]]);
+    // The same calls in another order, or repeated, are the same key; another agent or other calls are another.
+    await post({ run: A1, sessionIds: [S1, S2] });
+    expect(claims.calls[2]![1]).toBe(key);
+    st.agent = { id: A2, instruction: "List every risk the customer raised, with the line." };
+    await post({ run: A2, sessionIds: [S1, S2] });
+    expect(claims.calls[4]![1]).not.toBe(key);
+    await post({ run: A1, sessionIds: [S1] });
+    expect(claims.calls[6]![1]).not.toBe(key);
+  });
+  it("released when the run fails, too", async () => {
+    const { askCoach } = await import("@/lib/coach/remote/askCoach");
+    vi.mocked(askCoach).mockRejectedValueOnce(new Error("model down"));
+    await expect(post({ run: A1, sessionIds: [S1] })).rejects.toThrow("model down");
+    expect(claims.calls.map((c) => c[0])).toEqual(["claim", "release"]);
+  });
+  it("refused: the same agent on the same calls pressed again while it runs is a 409 busy answer, and nothing is paid for", async () => {
+    await post({ run: A1, sessionIds: [S1] });
+    const key = claims.calls[0]![1];
+    claims.held.add(key);
+    claims.calls = [];
+    st.asked = [];
+    const r = await post({ run: A1, sessionIds: [S1] });
+    expect(r.status).toBe(409);
+    expect(await r.json()).toEqual({ error: "This is still being worked on. Check again in a minute.", building: true });
+    expect(st.asked).toEqual([]);
+    // A run it did not win never gives the other run's claim back.
+    expect(claims.calls).toEqual([["claim", key]]);
+    // Another agent on the same calls is not held.
+    st.agent = { id: A2, instruction: "List every risk the customer raised, with the line." };
+    expect((await post({ run: A2, sessionIds: [S1] })).status).toBe(200);
+    expect(st.asked).toHaveLength(1);
+  });
+  it("a key holds ids and a hash only, never the instruction or the document", async () => {
+    st.agent = { id: A1, instruction: "Check each price quoted against the sheet.", reference_name: "Price sheet", reference_text: "Seats are sold in packs of ten." };
+    await post({ run: A1, sessionIds: [S1] });
+    const key = claims.calls[0]![1];
+    expect(key).not.toMatch(/price|sheet|packs/i);
+    expect(key).not.toContain(S1);
+  });
+  it("create and retire take no run claim", async () => {
+    await post({ name: "Risks", instruction: "List every risk the customer raised." });
+    await post({ retire: A1 });
+    expect(claims.calls).toEqual([]);
   });
 });

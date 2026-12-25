@@ -39,8 +39,20 @@ for (const [path, name] of [
   ["@/components/remote-sales/CallContacts", "CallContacts"],
   ["@/components/sales-coach/FeedbackMark", "FeedbackMark"],
 ] as const) vi.doMock(path, () => ({ [name]: none }));
-vi.doMock("@/components/sales-coach/SessionRecordingUpload", () => ({ SessionRecordingUpload: () => <p>UPLOAD BOX</p> }));
-vi.doMock("@/components/sales-coach/LiveCoachingPanel", () => ({ LiveCoachingPanel: () => <p>LIVE RECORDER</p> }));
+// The re-reads each panel is given, so a test can call them as the panel does when a lost transcript arrives.
+const given: { upload: null | (() => unknown); live: null | (() => unknown) } = { upload: null, live: null };
+vi.doMock("@/components/sales-coach/SessionRecordingUpload", () => ({
+  SessionRecordingUpload: ({ onTranscriptArrived }: { onTranscriptArrived?: () => unknown }) => {
+    given.upload = onTranscriptArrived ?? null;
+    return <p>UPLOAD BOX</p>;
+  },
+}));
+vi.doMock("@/components/sales-coach/LiveCoachingPanel", () => ({
+  LiveCoachingPanel: ({ onTranscriptArrived }: { onTranscriptArrived?: () => unknown }) => {
+    given.live = onTranscriptArrived ?? null;
+    return <p>LIVE RECORDER</p>;
+  },
+}));
 vi.mock("@/components/remote-sales/RecordingConsent", () => ({ ConsentStatus: () => null }));
 
 const SESSION = { id: "s1", status: "active", context: "phone", sessionKind: "sales", agentId: "rep1", startedAt: "2026-12-18T10:00:00Z", endedAt: null, outcome: null, clientLabel: "Pat", audioAssetUrl: null };
@@ -63,6 +75,25 @@ afterEach(() => {
   window.history.replaceState(null, "", "/");
   lines = [];
   sessionReads = 0;
+});
+
+// Review round 42, SDV1: a transcript that arrives after a lost answer is shown by reading the call again in place.
+describe("a transcript that arrives after a lost answer", () => {
+  it.each(["live", "upload"] as const)("the %s panel's Show the transcript reads the call again and shows it", async (panel) => {
+    given.upload = null;
+    given.live = null;
+    stub();
+    const { SessionDetailView } = await import("../SessionDetailView");
+    render(<SessionDetailView module="remote_sales" />);
+    expect(await screen.findByText("UPLOAD BOX")).toBeTruthy();
+    const reread = given[panel];
+    expect(typeof reread).toBe("function");
+    const before = sessionReads;
+    lines = [{ id: "l1", seq: 0, speaker: "agent", text: "Hello there" }];
+    await act(async () => { await reread!(); });
+    expect(sessionReads).toBe(before + 1);
+    expect(screen.queryByText("UPLOAD BOX")).toBeNull();
+  });
 });
 
 describe("a call dialed from EloState, before its recording lands", () => {

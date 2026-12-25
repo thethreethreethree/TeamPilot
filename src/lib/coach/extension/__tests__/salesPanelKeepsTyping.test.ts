@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { describe, it, expect, beforeEach, afterEach } from "vitest";
+import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 
@@ -33,7 +33,7 @@ function mount() {
   (0, eval)(CONTENT);
 }
 const flush = async (n = 6) => {
-  for (let i = 0; i < n; i++) await new Promise((r) => setTimeout(r, 0));
+  for (let i = 0; i < n; i++) await vi.advanceTimersByTimeAsync(0);
 };
 const $ = (id: string) => shadow.getElementById(id) as HTMLElement | null;
 const tool = (label: string) => Array.from(shadow.querySelectorAll<HTMLButtonElement>(".sc-tool")).find((b) => b.textContent === label)!;
@@ -49,7 +49,10 @@ function keptTools(): Record<string, string> | undefined {
 }
 const jwt = (sub: string) => `h.${btoa(JSON.stringify({ sub })).replace(/=+$/, "")}.s`;
 
+// Fake timers (sweep 2026-12-25): the panel timers were waited out in real time and stretched past the time limit on a
+// loaded machine. Time now moves only when a test moves it, by the same amounts.
 beforeEach(() => {
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "setInterval", "clearInterval", "Date"] });
   manifestVersion = "1.0.0";
   store = { salesCoachToken: "tok" };
   sent = [];
@@ -88,6 +91,8 @@ beforeEach(() => {
   window.getSelection = (() => ({ toString: () => "Prospect: what does onboarding cost? We are comparing two vendors." })) as unknown as typeof window.getSelection;
 });
 afterEach(() => {
+  vi.clearAllTimers();
+  vi.useRealTimers();
   Element.prototype.attachShadow = realAttach;
   document.getElementById("sales-coach-ext-overlay-host")?.remove();
   delete (globalThis as { __salesCoachConfigLoaded?: boolean }).__salesCoachConfigLoaded;
@@ -464,7 +469,7 @@ describe("Sales Coach panel: an extension update under an open panel (supervisor
     mount();
     await flush();
     delete chromeRuntime().id;
-    await new Promise((r) => setTimeout(r, 1700));
+    await vi.advanceTimersByTimeAsync(1700);
     expect(host().dataset.stale).toBe("1");
     expect($("sc-out")!.textContent).toContain("The Sales Coach was just updated");
   });
@@ -475,7 +480,7 @@ describe("Sales Coach panel: an extension update under an open panel (supervisor
     ($("sc-min") as HTMLButtonElement).click();
     expect($("sc-panel")!.classList.contains("sc-hide")).toBe(true);
     delete chromeRuntime().id;
-    await new Promise((r) => setTimeout(r, 1700));
+    await vi.advanceTimersByTimeAsync(1700);
     expect($("sc-panel")!.classList.contains("sc-hide")).toBe(false);
     expect($("sc-bubble")!.classList.contains("sc-hide")).toBe(true);
     expect($("sc-out")!.textContent).toContain("The Sales Coach was just updated");
@@ -549,7 +554,7 @@ describe("Sales Coach panel round 26: a retired panel drops the kept note (cross
     await flush();
     expect($("sc-keptnote")).toBeTruthy();
     delete (globalThis as unknown as { chrome: { runtime: { id?: string } } }).chrome.runtime.id;
-    await new Promise((r) => setTimeout(r, 1700));
+    await vi.advanceTimersByTimeAsync(1700);
     expect($("sc-out")!.textContent).toContain("The Sales Coach was just updated");
     expect($("sc-keptnote")).toBeNull();
   }, 10000);

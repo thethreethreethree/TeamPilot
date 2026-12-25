@@ -79,7 +79,7 @@ describe("Files library: a folder upload whose record had no answer", () => {
     const line = await screen.findByText(
       /^The server did not answer, so the folder may have been uploaded, and the list could not be read again\. Press Try again to read it, and check it before uploading it again\./,
     );
-    expect(line.getAttribute("role")).toBe("status");
+    expect(line.getAttribute("role")).toBe("alert");
     expect(within(line).getByRole("button", { name: "Try again" })).toBeTruthy();
     expect(toasts.error).toHaveLength(0);
     expect(reads()).toBe(2);

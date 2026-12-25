@@ -79,4 +79,27 @@ describe("MeetingReview — a review still being built from an earlier press (sw
     expect(await screen.findByText(/Ship it/)).toBeTruthy();
     expect(calls).toBe(2);
   });
+
+  // Review round 45 (mutation survivor): a Check again whose press then gets no answer at all is a plain failure, not
+  // the busy review: the button goes back to Retry, and the busy sentence is not left on screen.
+  it("a Check again that gets no answer at all says it could not load and offers Retry, not Check again", async () => {
+    let calls = 0;
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => {
+        calls += 1;
+        if (calls === 1) {
+          return { ok: false, status: 503, json: async () => ({ building: true, retryable: true, error: "This review is still being built. Check again in a minute." }) };
+        }
+        throw new TypeError("Failed to fetch");
+      })
+    );
+    render(<MeetingReview sessionId="s1" />);
+    await screen.findByText("This review is still being built. Check again in a minute.");
+    fireEvent.click(screen.getByRole("button", { name: "Check again" }));
+    expect((await screen.findByText("Couldn't load the review.")).getAttribute("role")).toBe("alert");
+    expect(screen.getByRole("button", { name: "Retry" })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Check again" })).toBeNull();
+    expect(calls).toBe(2);
+  });
 });

@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { describe, it, expect, vi, afterEach } from "vitest";
-import { render, screen, cleanup, fireEvent, waitFor } from "@testing-library/react";
+import { render, screen, cleanup, fireEvent, waitFor, act } from "@testing-library/react";
 
 /**
  * 2026-12-25 sweep: transcribing an uploaded recording that got no answer said "Couldn't reach the server ... try
@@ -20,6 +20,8 @@ const st = { finalize: "drop" as "drop" | "gateway" | "refuse" | "ok", retrans: 
 let clockOffset = 0;
 const realNow = Date.now.bind(Date);
 /** Lines on the call: "some" are lines it already had; "new" are the lines an upload's transcription saved. */
+/** Holds the next read of the call's lines until it is released (review round 43). */
+let holdNextRead: Promise<void> | null = null;
 const LINES = { some: [{ id: "a1", seq: 1, text: "hi" }], new: [{ id: "b1", seq: 0, text: "hello" }, { id: "b2", seq: 1, text: "hi" }] };
 function serve() {
   vi.stubGlobal(
@@ -38,6 +40,9 @@ function serve() {
         throw new TypeError("Failed to fetch");
       }
       if (url.endsWith("/segments")) {
+        const hold = holdNextRead;
+        holdNextRead = null;
+        if (hold) await hold;
         if (st.segments === "fail") return new Response("{}", { status: 500 });
         return new Response(JSON.stringify({ segments: st.segments === "none" ? [] : LINES[st.segments] }));
       }
@@ -54,6 +59,7 @@ afterEach(() => {
   st.segments = "none";
   st.retransOk = false;
   clockOffset = 0;
+  holdNextRead = null;
   vi.restoreAllMocks();
 });
 function passWindow() {
@@ -101,6 +107,118 @@ describe("transcribing an uploaded recording with no answer", () => {
     expect(await screen.findByText(/No new transcript yet/)).toBeTruthy();
     expect(re.disabled).toBe(false);
     expect(screen.queryByRole("button", { name: "Check for the transcript" })).toBeNull();
+  });
+
+  it("a check whose read fails is an alert, and one that fails again says so", async () => {
+    serve();
+    upload();
+    await screen.findByRole("alert");
+    st.segments = "fail";
+    fireEvent.click(screen.getByRole("button", { name: "Check for the transcript" }));
+    const line = await screen.findByText(/could not be read just now/);
+    expect(line.getAttribute("role")).toBe("alert");
+    expect(line.textContent).not.toMatch(/It still did not load/);
+    fireEvent.click(screen.getByRole("button", { name: "Check for the transcript" }));
+    await waitFor(() => expect(screen.getByText(/could not be read just now/).textContent).toMatch(/It still did not load\.$/));
+    st.segments = "none";
+    fireEvent.click(screen.getByRole("button", { name: "Check for the transcript" }));
+    expect((await screen.findByText(/The transcript is not there yet/)).getAttribute("role")).toBe("status");
+    // A new failure after a read that worked starts over.
+    st.segments = "fail";
+    fireEvent.click(screen.getByRole("button", { name: "Check for the transcript" }));
+    expect((await screen.findByText(/could not be read just now/)).textContent).not.toMatch(/It still did not load/);
+  });
+
+  // Review round 42, SRU1/SRU3: lines that cannot be told apart still open in place, and Show opens once per press.
+  it("lines there that cannot be told apart offer Show the lines, which reads the call again in place", async () => {
+    st.segments = "fail";
+    serve();
+    const reread = vi.fn(async () => {});
+    upload(reread);
+    await screen.findByRole("alert");
+    st.segments = "new";
+    fireEvent.click(screen.getByRole("button", { name: "Check for the transcript" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Show the lines" }));
+    await waitFor(() => expect(reread).toHaveBeenCalledTimes(1));
+  });
+  it("a double press on Show the transcript reads the call once", async () => {
+    serve();
+    let release = () => {};
+    const reread = vi.fn(() => new Promise<void>((r) => { release = r; }));
+    upload(reread);
+    await screen.findByRole("alert");
+    st.segments = "new";
+    fireEvent.click(screen.getByRole("button", { name: "Check for the transcript" }));
+    const show = await screen.findByRole("button", { name: "Show the transcript" });
+    fireEvent.click(show);
+    fireEvent.click(show);
+    expect(reread).toHaveBeenCalledTimes(1);
+    expect(screen.getByRole("button", { name: "Opening…" })).toBeTruthy();
+    release();
+    // Once that read is back, Show reads the call again (review round 43).
+    fireEvent.click(await screen.findByRole("button", { name: "Show the transcript" }));
+    expect(reread).toHaveBeenCalledTimes(2);
+  });
+
+  // Review round 43: two presses before the screen redraws still read the call once (the ref, not only disabled).
+  it("two presses on Show the transcript before a redraw read the call once", async () => {
+    serve();
+    const reread = vi.fn(async () => {});
+    upload(reread);
+    await screen.findByRole("alert");
+    st.segments = "new";
+    fireEvent.click(screen.getByRole("button", { name: "Check for the transcript" }));
+    const show = await screen.findByRole("button", { name: "Show the transcript" });
+    act(() => {
+      show.click();
+      show.click();
+    });
+    await waitFor(() => expect(screen.getByRole("button", { name: "Show the transcript" })).toBeTruthy());
+    expect(reread).toHaveBeenCalledTimes(1);
+  });
+  // Review round 43: a check still reading when a new upload answered must not decide the card afterwards.
+  it("a check that comes back after a new upload answered says nothing, and Re-transcribe stays offered", async () => {
+    serve();
+    const reread = vi.fn(async () => {});
+    const { container } = render(<SessionRecordingUpload sessionId="s1" onLabeled={() => {}} onTranscriptArrived={reread} hasSavedRecording />);
+    const pick = () => fireEvent.change(container.querySelector('input[type="file"]') as HTMLInputElement, {
+      target: { files: [new File(["x"], "call.m4a", { type: "audio/mp4" })] },
+    });
+    pick();
+    await screen.findByRole("alert");
+    let release = () => {};
+    holdNextRead = new Promise<void>((r) => { release = r; });
+    fireEvent.click(screen.getByRole("button", { name: "Check for the transcript" }));
+    await screen.findByRole("button", { name: "Checking…" });
+    st.finalize = "ok";
+    pick();
+    expect(await screen.findByText("Which voice is you?")).toBeTruthy();
+    st.segments = "new";
+    await act(async () => { release(); await new Promise((r) => setTimeout(r, 0)); });
+    fireEvent.click(screen.getByRole("button", { name: /That's me/ }));
+    expect(await screen.findByRole("button", { name: "Re-transcribe from saved recording" })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Show the transcript" })).toBeNull();
+    expect(screen.queryByText(/The transcript arrived/)).toBeNull();
+  });
+
+  it("a check that comes back after a newer upload also got no answer is for the old press, and says nothing", async () => {
+    serve();
+    const { container } = render(<SessionRecordingUpload sessionId="s1" onLabeled={() => {}} onTranscriptArrived={async () => {}} />);
+    const pick = () => fireEvent.change(container.querySelector('input[type="file"]') as HTMLInputElement, {
+      target: { files: [new File(["x"], "call.m4a", { type: "audio/mp4" })] },
+    });
+    pick();
+    await screen.findByRole("alert");
+    let release = () => {};
+    holdNextRead = new Promise<void>((r) => { release = r; });
+    fireEvent.click(screen.getByRole("button", { name: "Check for the transcript" }));
+    await screen.findByRole("button", { name: "Checking…" });
+    pick();
+    expect(await screen.findByRole("button", { name: "Check for the transcript" })).toBeTruthy();
+    st.segments = "new";
+    await act(async () => { release(); await new Promise((r) => setTimeout(r, 0)); });
+    expect(screen.queryByText(/The transcript arrived/)).toBeNull();
+    expect(screen.getByRole("button", { name: "Check for the transcript" })).toBeTruthy();
   });
 
   // Cross-exam round 37: a later transcription that answered clears the lost one, so the card no longer speaks of it.

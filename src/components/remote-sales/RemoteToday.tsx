@@ -58,9 +58,11 @@ export function RemoteToday() {
   const [editing, setEditing] = useState(false);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
-  // A save that got no answer may have kept the plan. The words sent are held here, and "Plan my day" stays off while the
-  // box still holds them: each press is a new organize run and a new row (2026-12-25). Changing the words frees it.
-  // `before`: the plan's createdAt at the press, so a Try again can tell the plan this save kept (sweep 2026-12-25).
+  // A save that got no answer may have kept the plan: each press is a new organize run and a new row (2026-12-25). While
+  // the box holds the words sent, today is read again to settle it: `read` true means it was read and shows no new plan in
+  // those words, and the button reads "Plan my day again anyway"; false means the read failed, and the button waits behind
+  // a Try again that only reads (sweep 2026-12-25: the only way out was to change the words, and the person may want the
+  // same ones). `before`: the plan's createdAt at the press, so a read can tell the plan this save kept.
   // `still`: a Try again whose read failed again, which the line then says (review round 42).
   const [unsure, setUnsure] = useState<{ dump: string; read: boolean; before: string | null; still?: boolean } | null>(null);
   // What the box holds now, read when a save or a read ends (the box stays editable meanwhile): the form closes only while
@@ -70,6 +72,7 @@ export function RemoteToday() {
   const [note, setNote] = useState<string | null>(null);
   const savingRef = useRef(false);
   const held = unsure !== null && dump.trim() === unsure.dump;
+  const shut = held && unsure?.read === false;
   const day = localDay();
   // Opening Today counts as having seen it today, so Calls won't send you back here (review 2026-11-25).
   useEffect(() => {
@@ -119,9 +122,12 @@ export function RemoteToday() {
   }, [load]);
 
   const save = async () => {
-    if (savingRef.current) return;
+    if (savingRef.current || shut) return;
     savingRef.current = true;
     const sent = dump.trim();
+    // The form stays open until the save is known to have landed: a read meanwhile that shows a plan (another tab's, or an
+    // older one) used to close a first plan's form, hiding the words typed and the line about them (sweep 2026-12-25).
+    setEditing(true);
     // Each save adds a new plan row, so a plan with these words and a different createdAt is the one this save kept.
     const before = d?.plan?.createdAt ?? null;
     setBusy(true);
@@ -216,9 +222,9 @@ export function RemoteToday() {
               className="mt-3 w-full rounded-lg border border-default bg-base p-3 text-sm text-primary"
             />
             <div className="mt-2 flex gap-2">
-              <button type="button" onClick={() => void save()} disabled={busy || !dump.trim() || held} className="inline-flex items-center gap-1.5 rounded-lg bg-brand px-3 py-1.5 text-xs font-semibold text-black disabled:opacity-50">
+              <button type="button" onClick={() => void save()} disabled={busy || !dump.trim() || shut} className="inline-flex items-center gap-1.5 rounded-lg bg-brand px-3 py-1.5 text-xs font-semibold text-black disabled:opacity-50">
                 {busy && <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden />}
-                Plan my day
+                {held && !shut ? "Plan my day again anyway" : "Plan my day"}
               </button>
               {editing && (
                 <button type="button" onClick={() => setEditing(false)} className="rounded-lg border border-default px-3 py-1.5 text-xs text-secondary">
@@ -278,21 +284,20 @@ export function RemoteToday() {
             </button>
           </div>
         )}
-        {showForm && held && unsure && (
+        {showForm && held && unsure && !busy && (unsure.read ? (
           <p role="status" className="mt-2 text-xs text-amber-700 dark:text-amber-300">
-            {unsure.read ? (
-              `The server did not answer, so your plan may have been saved. Check your plan for today${editing ? " (Cancel shows it)" : ""}, then change the words to plan your day again.`
-            ) : (
-              <>
-                The server did not answer, so your plan may have been saved, and today could not be read again to check. Press
-                Try again to read it, or change the words to plan your day again.{unsure.still && " It still did not load."}{" "}
-                <button type="button" onClick={() => void retryUnsure()} disabled={retrying} className="underline disabled:opacity-50">
-                  {retrying ? "Reading…" : "Try again"}
-                </button>
-              </>
-            )}
+            The server did not answer, and today read again does not show a new plan in these words, so it was probably not
+            saved. Press Plan my day again anyway to save it.
           </p>
-        )}
+        ) : (
+          <p role="alert" className="mt-2 text-xs text-amber-700 dark:text-amber-300">
+            The server did not answer, so your plan may have been saved, and today could not be read again to check. Press Try
+            again to read it; Plan my day waits until then, so it is not saved twice.{unsure.still && " It still did not load."}{" "}
+            <button type="button" onClick={() => void retryUnsure()} disabled={retrying} className="underline disabled:opacity-50">
+              {retrying ? "Reading…" : "Try again"}
+            </button>
+          </p>
+        ))}
         {note && <p role="status" className="mt-2 text-xs text-secondary">{note}</p>}
         {err && <p role="alert" className="mt-2 text-xs text-amber-700 dark:text-amber-300">{err}</p>}
       </section>

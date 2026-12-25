@@ -107,7 +107,7 @@ describe("TaskAssetsSection: attaching with no answer", () => {
     serveReads(["fail"]);
     await attachOverOldDeck();
     const line = await screen.findByText(FAILED);
-    expect(line.getAttribute("role")).toBe("status");
+    expect(line.getAttribute("role")).toBe("alert");
     expect(within(line).getByRole("button", { name: "Try again" })).toBeTruthy();
     expect(screen.getByText("Old deck")).toBeTruthy();
     expect(screen.queryByText(/Couldn.t load this task/)).toBeNull();

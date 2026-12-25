@@ -12,13 +12,13 @@ const st = vi.hoisted(() => ({
   prevErr: false,
   afters: [] as Array<() => unknown>,
 }));
-const agents = vi.hoisted(() => ({ contact: vi.fn(async () => {}), field: vi.fn(async () => {}) }));
+const agents = vi.hoisted(() => ({ contact: vi.fn(async () => {}), field: vi.fn(async () => {}), linked: vi.fn(async () => {}), outcome: vi.fn(async () => {}), linkErr: null as { code: string; message: string } | null }));
 vi.mock("next/server", async (orig) => ({ ...(await orig<typeof import("next/server")>()), after: (f: () => unknown) => st.afters.push(f) }));
 vi.mock("@/lib/api/rateLimit", () => ({ rateLimit: () => null }));
 vi.mock("@/lib/api/resolveApiAuth", () => ({ resolveApiAuth: vi.fn(async () => ({ userId: "rep-1", companyId: "co1" })) }));
 vi.mock("@/lib/supabase/server", () => ({ createClient: vi.fn() }));
 vi.mock("@/lib/supabase/admin", () => ({ createAdminClient: vi.fn(() => ({})) }));
-vi.mock("@/lib/coach/remote/engage/agents", async (orig) => ({ ...(await orig<typeof import("@/lib/coach/remote/engage/agents")>()), runAgentsForContactAdded: agents.contact, runAgentsForFieldChanged: agents.field }));
+vi.mock("@/lib/coach/remote/engage/agents", async (orig) => ({ ...(await orig<typeof import("@/lib/coach/remote/engage/agents")>()), runAgentsForContactAdded: agents.contact, runAgentsForFieldChanged: agents.field, runAgentsForCallLinked: agents.linked, fireCallOutcomeOnLink: agents.outcome }));
 vi.mock("@/lib/api/callerScopedDb", () => ({
   callerScopedDb: () => ({
     from: (table: string) => {
@@ -33,7 +33,7 @@ vi.mock("@/lib/api/callerScopedDb", () => ({
         return st.beforeErr ? { data: null, error: { message: "boom" } } : { data: st.before, error: null };
       };
       q.then = (res: (v: unknown) => unknown) => res({ data: [], error: null });
-      q.insert = async () => ({ error: null });
+      q.insert = async () => ({ error: table === "remote_prospect_calls" ? agents.linkErr : null });
       return q;
     },
   }),
@@ -52,6 +52,9 @@ beforeEach(() => {
   st.afters = [];
   agents.contact.mockClear();
   agents.field.mockClear();
+  agents.linked.mockClear();
+  agents.outcome.mockClear();
+  agents.linkErr = null;
 });
 
 describe("deal writes run agent triggers", () => {
@@ -102,5 +105,20 @@ describe("deal writes run agent triggers", () => {
     await post({ action: "set", kind: "source", value: "Referral" });
     await runAfters();
     expect(agents.field).not.toHaveBeenCalled();
+  });
+  // C-ENG-04 (Gong builder 4): an outcome saved before the call was put on the deal runs its outcome agents on the link.
+  it("linking a call runs its call-added agents and its outcome agents; a refused link runs neither", async () => {
+    const SID = "33333333-3333-4333-8333-333333333333";
+    expect((await post({ action: "link", sessionId: SID })).status).toBe(200);
+    await runAfters();
+    expect(agents.linked).toHaveBeenCalledWith(expect.anything(), { companyId: "co1", prospectId: PID, sessionId: SID });
+    expect(agents.outcome).toHaveBeenCalledWith(null, { companyId: "co1", sessionId: SID });
+    agents.outcome.mockClear();
+    agents.linked.mockClear();
+    agents.linkErr = { code: "23505", message: "dup" };
+    expect((await post({ action: "link", sessionId: SID })).status).toBe(409);
+    await runAfters();
+    expect(agents.outcome).not.toHaveBeenCalled();
+    expect(agents.linked).not.toHaveBeenCalled();
   });
 });

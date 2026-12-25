@@ -12,6 +12,12 @@ import { RECENT_DAYS, stepSource, type StepState } from "@/lib/coach/remote/reve
 import { errorText } from "@/lib/http/errorText";
 import { localDayOf } from "@/lib/datetime/dayOf";
 import { namingSignedOut } from "@/lib/http/signedOut";
+import type { ContactBriefBody } from "@/lib/coach/remote/revenue/contactBrief";
+import type { ReportCite, ReportPoint } from "@/lib/coach/remote/revenue/researchReportShape";
+import { answerMayHaveLanded } from "@/lib/http/fetchJson";
+import { busyRunSentence } from "@/lib/http/lostAnswer";
+import { useHeldRun } from "@/lib/hooks/useHeldRun";
+import StillRunningLine from "@/components/ui/StillRunningLine";
 
 /**
  * A deal's brief (revenue Phase 3c, 0374; Gong F20.3 Briefs, F20.4 suggested updates), inside the deal panel: where it
@@ -32,6 +38,23 @@ function Cites({ p }: { p: Point }) {
           [{c.atMs != null ? mmss(c.atMs) : `line ${c.seq}`}]
         </Link>
       ))}
+    </span>
+  );
+}
+
+/** A point's call lines as links, and its record lines in words (the contact brief, research before reaching out). */
+export function ReportCites({ cites }: { cites: ReportCite[] }) {
+  return (
+    <span className="ml-1 inline-flex flex-wrap gap-1">
+      {cites.map((c, i) =>
+        "record" in c ? (
+          <span key={`r${c.record}-${i}`} className="text-[10px] text-muted">[record: {c.text}]</span>
+        ) : (
+          <Link key={`${c.sessionId}-${c.seq}`} href={`/dashboard/remote-sales/calls/${c.sessionId}${c.atMs != null ? `?t=${Math.floor(c.atMs / 1000)}` : ""}`} className="text-[10px] text-muted underline-offset-2 hover:text-primary hover:underline">
+            [{c.atMs != null ? mmss(c.atMs) : `line ${c.seq}`}]
+          </Link>
+        ),
+      )}
     </span>
   );
 }
@@ -60,35 +83,55 @@ export function AccountBrief({ accountId }: { accountId: string }) {
 
 /**
  * A contact's brief (C-AI-02; founder picker 2026-12-12 "Fresh each time"): written when asked, from the calls the
- * contact was on, and never stored — so it lives only on this page until you leave, and says so.
+ * contact was on and their record (their deals and role, what changed, what was logged with them), and never stored, so
+ * it lives only on this page until you leave, and says so. It says which sources it read: the calls and the record, or
+ * the calls only when the record isn't open to this person.
+ * A lost answer (sweep 2026-12-25): nothing is saved to read back, so Write a brief is held until the route's time is
+ * up since the press (useHeldRun), then freed with one sentence. A second press while the first is written is the
+ * route's 409 `building`, held the same way.
  */
+export const BRIEF_RUNNING = "The brief has not come back and is not saved, so Write a brief stays off until its time is up, in case it is still being written.";
+export const BRIEF_FREED = "No brief came back and nothing was kept, so you can write it again.";
+
 export function ContactBrief({ contactId, name }: { contactId: string; name: string }) {
-  const [brief, setBrief] = useState<DealBriefBody | null>(null);
+  const [brief, setBrief] = useState<ContactBriefBody | null>(null);
   const [at, setAt] = useState<string | null>(null);
+  const [read, setRead] = useState<{ calls: number; recordIncluded: boolean } | null>(null);
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<string | null>(null);
+  const { held, freed, start, lose, settle } = useHeldRun({ maxDurationS: 90, freedLine: BRIEF_FREED });
   const write = async () => {
+    if (held) return;
+    const run = start();
     setBusy(true);
     setMsg(null);
+    type Body = { error?: string; brief?: ContactBriefBody; writtenAt?: string; calls?: number; recordIncluded?: boolean; building?: boolean };
+    let res: Response | null = null;
+    let j: Body | null = null;
     try {
-      const r = await fetch(`/api/coach/remote/contacts/${contactId}/brief`, { method: "POST" });
-      const j = (namingSignedOut(r.status, await r.json().catch(() => ({})))) as { error?: string; brief?: DealBriefBody; writtenAt?: string };
-      if (!r.ok || !j.brief) throw new Error(j.error ?? "Couldn't write the brief.");
+      try {
+        res = await fetch(`/api/coach/remote/contacts/${contactId}/brief`, { method: "POST" });
+        j = namingSignedOut(res.status, await res.json().catch(() => null)) as Body | null;
+      } catch {
+        res = null;
+      }
+      const busyLine = res ? busyRunSentence(res.status, j) : null;
+      if (!res || (res.ok && !j) || (!res.ok && answerMayHaveLanded(res.status, j)) || busyLine) return await lose(run, res?.status ?? null, busyLine);
+      if (!res.ok || !j?.brief) return setMsg(j?.error ?? "Couldn't write the brief.");
       setBrief(j.brief);
       setAt(j.writtenAt ?? null);
-    } catch (e) {
-      setMsg(errorText(e, "Couldn't write the brief."));
+      setRead({ calls: j.calls ?? 0, recordIncluded: j.recordIncluded === true });
     } finally {
       setBusy(false);
     }
   };
   const empty = brief && !brief.happened.length && !brief.risks.length && !brief.next.length;
-  const list = (title: string, ps: Point[]) =>
+  const list = (title: string, ps: ReportPoint[]) =>
     ps.length > 0 && (
       <div>
         <p className="text-[11px] font-semibold text-muted">{title}</p>
         <ul className="mt-0.5 space-y-1">
-          {ps.map((p, i) => <li key={i} className="text-xs text-primary">{p.text}<Cites p={p} /></li>)}
+          {ps.map((p, i) => <li key={i} className="text-xs text-primary">{p.text}<ReportCites cites={p.cites} /></li>)}
         </ul>
       </div>
     );
@@ -96,13 +139,13 @@ export function ContactBrief({ contactId, name }: { contactId: string; name: str
     <section aria-label="Contact brief" className="rounded-xl border border-default bg-surface p-4">
       <div className="mb-1 flex flex-wrap items-center justify-between gap-2">
         <p className="text-[11px] font-semibold uppercase tracking-wider text-muted">Brief</p>
-        <button type="button" disabled={busy} onClick={() => void write()} className="inline-flex items-center gap-1 rounded-lg border border-default px-2 py-1 text-[11px] text-primary disabled:opacity-50">
+        <button type="button" disabled={busy || !!held} onClick={() => void write()} className="inline-flex items-center gap-1 rounded-lg border border-default px-2 py-1 text-[11px] text-primary disabled:opacity-50">
           {busy ? <Loader2 className="h-3 w-3 animate-spin" aria-hidden /> : brief ? <RefreshCw className="h-3 w-3" aria-hidden /> : <Sparkles className="h-3 w-3 text-brand" aria-hidden />}
           {brief ? "Write it again" : "Write a brief"}
         </button>
       </div>
       {!brief ? (
-        <p className="text-xs text-secondary">A brief reads the calls {name} was on: who they are to the deal, what they care about, their concerns and what to do next with them. It isn&apos;t saved.</p>
+        <p className="text-xs text-secondary">A brief reads the calls {name} was on and {name}&apos;s record (their deals and role, what changed, what was logged with them): who they are to the deal, what they care about, their concerns and what to do next with them. It isn&apos;t saved.</p>
       ) : (
         <div className="space-y-2 rounded-lg border border-default p-2">
           {empty ? (
@@ -115,10 +158,21 @@ export function ContactBrief({ contactId, name }: { contactId: string; name: str
               {list("Next with them", brief.next)}
             </>
           )}
+          {read && (
+            <p className="text-[10px] text-muted">
+              {read.recordIncluded
+                ? `Read from ${read.calls} call${read.calls === 1 ? "" : "s"} and ${name}'s record.`
+                : `Read from ${read.calls} call${read.calls === 1 ? "" : "s"} only: ${name}'s record isn't open to you, so it was left out.`}
+            </p>
+          )}
           {at && <p className="text-[10px] text-muted">Written {new Date(at).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" })} · not saved — it&apos;s gone when you leave this page</p>}
         </div>
       )}
-      {msg && <p role="status" className="mt-1 text-xs text-amber-700 dark:text-amber-300">{msg}</p>}
+      {!busy && held && (
+        <StillRunningLine key="held" onCheck={settle} className="mt-1 text-[11px] text-amber-700 dark:text-amber-300">{held.busy ?? BRIEF_RUNNING}</StillRunningLine>
+      )}
+      {freed && !held && <p role="status" className="mt-1 text-xs text-amber-700 dark:text-amber-300">{freed}</p>}
+      {msg && <p role="alert" className="mt-1 text-xs text-amber-700 dark:text-amber-300">{msg}</p>}
     </section>
   );
 }

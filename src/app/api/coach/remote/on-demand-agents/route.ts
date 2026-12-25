@@ -6,6 +6,8 @@ import { rateLimit } from "@/lib/api/rateLimit";
 import { resolveApiAuth } from "@/lib/api/resolveApiAuth";
 import { readBody } from "@/lib/api/validate";
 import { askCoach } from "@/lib/coach/remote/askCoach";
+import { agentRunKey } from "@/lib/coach/remote/askRunKey";
+import { withAiRunClaim } from "@/lib/api/aiRunClaim";
 import { fetchAllPagedResult } from "@/lib/supabase/paginate";
 
 /**
@@ -17,7 +19,9 @@ import { fetchAllPagedResult } from "@/lib/supabase/paginate";
  *   POST { retire: id } → { ok } (managers; retiring is the only change, 0389).
  *   POST { run: id, sessionIds (1-10) } → { answer, citations } | { answer: null, suppressed } — the saved instruction
  *     asked of the deal's calls through Ask Coach as the asker (each call opened with their access; hidden calls stay
- *     hidden), with its reference document beside them. Nothing is acted on and the answer isn't saved.
+ *     hidden), with its reference document beside them. Nothing is acted on and the answer isn't saved. The run holds a
+ *     claim while it answers (askRunKey.agentRunKey, aiRunClaim): the same agent on the same calls pressed again while it
+ *     runs is a 409 with `building: true`, and nothing is paid for twice.
  */
 export const maxDuration = 60;
 
@@ -75,11 +79,16 @@ export async function POST(req: NextRequest) {
     const { data: a, error } = await db.from("on_demand_agents").select("id, instruction, reference_name, reference_text").eq("company_id", ctx.companyId).eq("id", body.run).is("retired_at", null).maybeSingle();
     if (error) return NextResponse.json({ error: "Couldn't open that agent — try again." }, { status: 500 });
     if (!a) return NextResponse.json({ error: "That agent isn't available (it may have been retired)." }, { status: 404 });
-    const r = await askCoach({ db, companyId: ctx.companyId, userId: ctx.userId, sessionIds: body.sessionIds, question: String(a.instruction), chatId: null, save: false,
-      ...(a.reference_name && a.reference_text ? { reference: { name: String(a.reference_name), text: String(a.reference_text) } } : {}) });
-    if (!r.ok) return NextResponse.json({ error: r.error }, { status: r.status });
-    if (r.suppressed) return NextResponse.json({ answer: null, suppressed: true });
-    return NextResponse.json({ answer: r.answer, citations: r.citations });
+    // One paid run at a time per asker, agent and calls (sweep 2026-12-25): the answer is never saved, so a second press
+    // while the first is still running found nothing and paid again. It now gets the 409 busy answer and pays nothing.
+    const key = agentRunKey(ctx.userId, body.run, body.sessionIds);
+    return withAiRunClaim({ key, companyId: ctx.companyId, maxDurationSeconds: maxDuration, label: "on-demand-agents" }, async () => {
+      const r = await askCoach({ db, companyId: ctx.companyId, userId: ctx.userId, sessionIds: body.sessionIds, question: String(a.instruction), chatId: null, save: false,
+        ...(a.reference_name && a.reference_text ? { reference: { name: String(a.reference_name), text: String(a.reference_text) } } : {}) });
+      if (!r.ok) return NextResponse.json({ error: r.error }, { status: r.status });
+      if (r.suppressed) return NextResponse.json({ answer: null, suppressed: true });
+      return NextResponse.json({ answer: r.answer, citations: r.citations });
+    });
   }
   if ("retire" in body) {
     const { data, error } = await db.from("on_demand_agents").update({ retired_at: new Date().toISOString() }).eq("company_id", ctx.companyId).eq("id", body.retire).is("retired_at", null).select("id");

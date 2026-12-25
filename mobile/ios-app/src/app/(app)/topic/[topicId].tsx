@@ -74,7 +74,7 @@ import { durabilityIsWarning, durabilityLine } from '@/lib/chat/durability';
 import { canSeeAiAssisted } from '@/lib/chat/ai-assisted';
 import { readMyProfile } from '@/lib/profile';
 import { markRead } from '@/lib/chat/read-marks';
-import { draftAction, restoreMessage, type HeldDraft } from '@/lib/chat/draft';
+import { ALREADY_SENT_LINE, draftAction, landedCopy, restoreMessage, UNCHECKED_LINE, type HeldDraft } from '@/lib/chat/draft';
 import { readDebrief, type Debrief } from '@/lib/chat/debrief';
 import { hasChanged, needsNames } from '@/lib/chat/poll';
 import { buildRoster, rosterLine } from '@/lib/chat/roster';
@@ -149,7 +149,28 @@ export default function TopicScreen() {
    * value would be the one captured when the timer was created.
    */
   const pending = useRef<HeldDraft | null>(null);
+  /** The messages on screen when the held words were first pressed, so an older identical message is not taken for them. */
+  const seenAtPress = useRef<Set<string> | null>(null);
+  /** Whether a send has been tried since the phone last came online; the automatic send gets one try each time. */
+  const autoSpent = useRef(false);
   const online = useOnline();
+
+  /**
+   * The held words turned up in the thread (sweep 2026-12-26): their send was saved and only the answer was lost.
+   * Takes them out of the box only if the box still holds them, so words typed since are kept.
+   */
+  const adoptLanded = useCallback(
+    async (held: HeldDraft) => {
+      if (!userId || !topicId) return;
+      pending.current = null;
+      seenAtPress.current = null;
+      setDraft((d) => (d.trim() === held.body.trim() ? '' : d));
+      setReplyTo((r) => (r === (held.replyToId ?? null) ? null : r));
+      setNotice(ALREADY_SENT_LINE);
+      await clearDraft(userId, topicId);
+    },
+    [userId, topicId, setDraft],
+  );
 
   const load = useCallback(async () => {
     if (!topicId || !userId) return;
@@ -186,6 +207,8 @@ export default function TopicScreen() {
     try {
       const rows = await listMessages(topicId);
       setMessages(rows);
+      const restored = pending.current;
+      const landedOnLoad = restored ? landedCopy(rows, restored, userId, seenAtPress.current) : null;
       // Read separately and never allowed to fail the screen: a pin is an
       // annotation on a conversation the rep can already read.
       setPins(await listPins(topicId));
@@ -197,6 +220,7 @@ export default function TopicScreen() {
       // the rep is reading.
       await markRead(userId, topicId, rows.length ? rows[rows.length - 1].createdAt : null);
       setNotice(null);
+      if (restored && landedOnLoad) await adoptLanded(restored);
     } catch (e) {
       setMessages((prev) => prev ?? []);
       setNotice(humanError(e, 'Could not load this topic. Pull down to try again.'));
@@ -227,6 +251,8 @@ export default function TopicScreen() {
           // two polls leaves the count identical, and a length check would throw
           // the new one away while the rep sat looking at the thread.
           setMessages((prev) => (hasChanged(prev, rows) ? rows : prev));
+          const held = pending.current;
+          if (held && userId && landedCopy(rows, held, userId, seenAtPress.current)) await adoptLanded(held);
           // Only when somebody not already on screen has spoken. This ran on
           // every single poll before — a request every ten seconds, all shift,
           // for an answer that almost never changes.
@@ -250,29 +276,49 @@ export default function TopicScreen() {
   const send = useCallback(async () => {
     const body = draft.trim();
     if (!body || sending || !topicId || !userId || !companyId) return;
+    autoSpent.current = true;
     setSending(true);
     setNotice(null);
+    // Words held from a send that failed may have been saved with only the answer lost. The thread is read first,
+    // and nothing is sent blind (sweep 2026-12-26).
+    const held = pending.current && pending.current.body.trim() === body ? pending.current : null;
+    const before = held ? seenAtPress.current : new Set((messages ?? []).map((m) => m.id));
     try {
+      if (held) {
+        let rows;
+        try {
+          rows = await listMessages(topicId);
+        } catch {
+          setNotice(UNCHECKED_LINE);
+          return;
+        }
+        setMessages((prev) => (hasChanged(prev, rows) ? rows : prev));
+        if (landedCopy(rows, held, userId, before)) return void (await adoptLanded(held));
+      }
       const posted = await sendMessage({ topicId, userId, companyId, body, replyToId: replyTo });
       setMessages((prev) => [...(prev ?? []), posted]);
       setDraft('');
       setReplyTo(null);
       requestAnimationFrame(() => scroller.current?.scrollToEnd({ animated: true }));
       pending.current = null;
+      seenAtPress.current = null;
       await clearDraft(userId, topicId);
     } catch (e) {
       // The draft STAYS, and the message is remembered with the moment it was
-      // written so the retry can stop being useful.
-      pending.current = { body, at: Date.now(), replyToId: replyTo };
+      // FIRST pressed (a retry keeps it), so the retry can stop being useful and a copy saved by the
+      // first press is still recognized.
+      const at = held?.at ?? Date.now();
+      pending.current = { body, at, replyToId: replyTo };
+      seenAtPress.current = before;
       // On DISK, not just in this component. The sentence below promises the
       // message is safe; before this it died the moment the rep backed out.
-      await holdDraft(userId, topicId, body, Date.now(), replyTo);
+      await holdDraft(userId, topicId, body, at, replyTo);
       setNotice(
         humanError(
           e,
           isOffline(online)
             ? 'No signal. Your message is still here and will send itself when you have one.'
-            : 'That did not send. Your message is still here — try again.',
+            : 'That may not have sent. Your message is still here; pressing Send checks the conversation first, so it never goes twice.',
         ),
       );
     } finally {
@@ -281,7 +327,7 @@ export default function TopicScreen() {
     // `replyTo` is load-bearing here, not incidental: without it this callback
     // captures the target as it was when `send` was last built, so a rep who
     // taps Reply and then sends posts against a stale target — or flat.
-  }, [draft, sending, topicId, userId, companyId, online, replyTo, setDraft]);
+  }, [draft, sending, topicId, userId, companyId, online, replyTo, setDraft, messages, adoptLanded]);
 
   /**
    * Send a failed message when the connection comes back.
@@ -293,9 +339,11 @@ export default function TopicScreen() {
    */
   useEffect(() => {
     if (sending) return;
+    if (isOffline(online)) autoSpent.current = false;
     const action = draftAction(pending.current, {
       online: !isOffline(online),
       now: Date.now(),
+      spent: autoSpent.current,
     });
     if (action.kind === 'none') return;
     if (action.kind === 'restore') {

@@ -25,7 +25,7 @@ vi.mock("../../revenue/dealCalls", () => ({ loadDealCalls: vi.fn() }));
 vi.mock("../../revenue/dealBriefRun", () => ({ writeDealBrief: vi.fn() }));
 vi.mock("../../hidePhrases", () => ({ hiddenFrom: vi.fn(async () => st.hidden) }));
 vi.mock("@/lib/supabase/admin", () => ({ createAdminClient: vi.fn() }));
-import { fireRecordedCallOutcome, localDay, outcomeDayKey, outcomeFireKey, outcomeTriggerMatches, runAgentsForCallOutcome } from "../agents";
+import { fireCallOutcomeOnLink, fireRecordedCallOutcome, localDay, outcomeDayKey, outcomeFireKey, outcomeTriggerMatches, runAgentsForCallOutcome } from "../agents";
 import { CALL_OUTCOME_KEYS, TriggerZ, callOutcomeWord } from "../agentSchema";
 import { DEFAULT_OUTCOMES } from "../flows";
 import { OUTCOME_ORDER } from "../../../v5/outcomeLabels";
@@ -187,3 +187,33 @@ describe("the recording's day is the call's day (review 2026-12-13)", () => {
     expect(st.inserts.filter((i) => i.table === "agent_runs")).toHaveLength(1);
   });
 });
+
+// Gong builder 4: an outcome saved before the call was put on a deal runs the outcome agents when it is linked.
+describe("a call linked to a deal after its outcome was saved", () => {
+  it("allowed: runs the agents for the outcome it has, with the same key a saved outcome uses, so a later save never fires twice", async () => {
+    st.agents = [agent("a1", ["follow_up"])];
+    st.call = { outcome: "follow_up", started_at: "2026-12-20T15:00:00Z", ended_at: "2026-12-20T15:20:00Z" };
+    await fireCallOutcomeOnLink(admin, { companyId: "co1", sessionId: "s1" });
+    // The link itself ran it, with the call's own outcome.
+    expect(st.inserts.filter((i) => i.table === "agent_runs").map((r) => r.row.fire_key)).toEqual(["outcome:s:s1:follow_up"]);
+    await fireRecordedCallOutcome(admin, { companyId: "co1", sessionId: "s1", outcome: "follow_up" });
+    await fireCallOutcomeOnLink(admin, { companyId: "co1", sessionId: "s1" });
+    const runs = st.inserts.filter((i) => i.table === "agent_runs");
+    expect(runs.map((r) => r.row.fire_key)).toEqual(["outcome:s:s1:follow_up"]);
+    expect(runs[0]?.row).toMatchObject({ agent_id: "a1", session_id: "s1" });
+  });
+  it("refused: no outcome, an outcome no trigger can name, or a call hidden from the owner runs nothing", async () => {
+    // The agent row names "won" too (a stored row the schema would refuse), so only the outcome check stops it.
+    st.agents = [agent("a1", ["sold", "won"])];
+    for (const call of [{ outcome: null }, null, { outcome: "won" }]) {
+      st.call = call;
+      await fireCallOutcomeOnLink(admin, { companyId: "co1", sessionId: "s1" });
+    }
+    expect(st.inserts).toEqual([]);
+    st.call = { outcome: "sold" };
+    st.hidden = new Set(["s1"]);
+    await fireCallOutcomeOnLink(admin, { companyId: "co1", sessionId: "s1" });
+    expect(st.inserts).toEqual([]);
+  });
+});
+

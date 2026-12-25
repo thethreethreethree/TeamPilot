@@ -46,9 +46,26 @@ type Item = {
 type Disc = { item_id: string; sku: string; discrepancy: number; stated_value: number };
 type Shrink = { month: string; write_offs: number; units_lost: number; value_lost: number };
 /** One of my movements of an item (0180's ledger), read after a posting got no answer (review round 41). */
-type Movement = { id: string; kind: string; qty: number | string; unit_cost: number | string; occurred_at: string };
+type Movement = { id: string; kind: string; qty: number | string; unit_cost: number | string; occurred_at: string; reason?: string | null };
 /** How long before the server's estimate of the press a movement may be dated and still be this press's (the trip there). */
 const PRESS_SKEW_MS = 30_000;
+/**
+ * A number as numeric(19,4) stores it (sweep 2026-12-25): the ledger rounds half away from zero on the decimal the
+ * request carried, so a unit cost sent as 2.00005 is kept as 2.0001. Compared in the page's floating point instead, the
+ * two differed by exactly the tolerance and a receipt that went in read as "not posted", offering a second receipt.
+ * The decimal is the one JSON.stringify sends (the shortest that reads back as the same number), rounded as text.
+ */
+function asStored(n: number): number {
+  const m = /^(-?)(\d+)(?:\.(\d+))?$/.exec(String(n));
+  if (!m) return Math.round(n * 10_000) / 10_000;
+  const [, sign, whole, frac = ""] = m;
+  if (frac.length <= 4) return n;
+  let digits = BigInt(whole + frac.slice(0, 4));
+  if (frac.charCodeAt(4) >= 53) digits += BigInt(1);
+  return Number(`${sign}${digits / BigInt(10_000)}.${String(digits % BigInt(10_000)).padStart(4, "0")}`);
+}
+/** Whether a movement's stored number is the one sent, as the ledger stored it. */
+const sameStored = (stored: number | string, sent: number) => Math.abs(Number(stored) - asStored(sent)) < 0.00005;
 type MissingCogs = { invoice_id: string; invoice_number: string; invoice_date: string; stock_lines: number };
 
 export default function InventoryPage() {
@@ -146,8 +163,8 @@ export default function InventoryPage() {
     const same = read.movements.filter(
       (m) =>
         m.kind === (sent.kind === "receive" ? "receipt" : "sale") &&
-        Math.abs(Number(m.qty) - sent.delta) < 0.00005 &&
-        (sent.unitCost === undefined || Math.abs(Number(m.unit_cost) - sent.unitCost) < 0.00005),
+        sameStored(m.qty, sent.delta) &&
+        (sent.unitCost === undefined || sameStored(m.unit_cost, sent.unitCost)),
     );
     if (same.some((m) => Date.parse(m.occurred_at) >= read.pressAt - PRESS_SKEW_MS)) {
       clearRow(id, sent.qty, sent.cost);
@@ -267,6 +284,28 @@ export default function InventoryPage() {
     }
   }
 
+  // When each item's last adjustment was pressed, so a read after a lost answer can tell a movement since the press from
+  // an earlier one (sweep 2026-12-25).
+  const adjustPressedAt = useRef(new Map<string, number>());
+  // After an adjustment got no answer: true when my movement with this change and this reason is in the ledger since the
+  // press, false when a read that worked shows none, null when the read failed. The change, the reason, the kind and the
+  // person all have to agree (sweep 2026-12-25: a lost save matched on less could take another adjustment for this one).
+  const adjustLanded = async (itemId: string, values: Record<string, string>): Promise<boolean | null> => {
+    const at = adjustPressedAt.current.get(itemId);
+    if (at === undefined) return null;
+    const read = await readMyMovements(itemId, at);
+    if (!read) return null;
+    const delta = Number((values.delta ?? "").trim());
+    const reason = (values.reason ?? "").trim();
+    return read.movements.some(
+      (m) =>
+        m.kind === (delta < 0 ? "write_off" : "adjustment") &&
+        sameStored(m.qty, delta) &&
+        (m.reason === undefined || m.reason === null || m.reason.trim() === reason) &&
+        Date.parse(m.occurred_at) >= read.pressAt - PRESS_SKEW_MS,
+    );
+  };
+
   async function adjust(item: Item) {
     // The reason is required by the API schema, not merely requested here. A write-off with no reason is the
     // shape every inventory fraud takes. Both answers sit on one form, so a wrong change is caught before the reason.
@@ -295,8 +334,23 @@ export default function InventoryPage() {
           validate: (s) => (s.trim().length >= 3 ? null : "An adjustment needs a reason: this is the record of where the stock went."),
         },
       ],
-      submit: (r) =>
-        post({ action: "adjust", itemId: item.id, qtyDelta: Number((r.delta ?? "").trim()), reason: (r.reason ?? "").trim() }, "Adjustment posted"),
+      // No answer: the movements are read straight away, so the dialog says what they show instead of holding blind.
+      submit: async (r) => {
+        adjustPressedAt.current.set(item.id, Date.now());
+        const out = await post({ action: "adjust", itemId: item.id, qtyDelta: Number((r.delta ?? "").trim()), reason: (r.reason ?? "").trim() }, "Adjustment posted");
+        if (out !== "unsure") return out;
+        const landed = await adjustLanded(item.id, r);
+        if (landed) toast.success("Adjustment posted", "The server was slow to answer, but the stock movements show it.");
+        return landed === true ? true : landed === false ? "absent" : "unsure";
+      },
+      recheck: async (r) => {
+        const landed = await adjustLanded(item.id, r);
+        if (landed) {
+          toast.success("Adjustment posted", "The server was slow to answer, but the stock movements show it.");
+          refresh();
+        }
+        return landed;
+      },
     });
   }
 

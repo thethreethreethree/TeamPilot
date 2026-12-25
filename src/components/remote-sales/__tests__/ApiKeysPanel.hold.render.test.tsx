@@ -144,14 +144,24 @@ describe("API keys: what was typed, and a key with no answer", () => {
     fireEvent.click(make());
     return st;
   }
-  it("keys never loaded, and the key by this name was made just now: it was made by this press", async () => {
-    await neverLoadedThenMake([{ ...KEY, createdAt: new Date().toISOString() }]);
-    expect(await screen.findByText(/The key "Warehouse" was made, but the server's answer with it was lost/)).toBeTruthy();
+  // Review round 44: the time decides it only within a clock margin, so the sentence names when the key was made.
+  const madeAt = (iso: string) => `A key named "Warehouse" was made at ${new Date(iso).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" })}. If that was this press, the server's answer with it was lost, so it can't be shown: revoke it and make another. If it was made before you pressed, it is an earlier key that still works.`;
+  it("keys never loaded, and the key by this name was made just now: it was made by this press, and the line says when", async () => {
+    const iso = new Date().toISOString();
+    await neverLoadedThenMake([{ ...KEY, createdAt: iso }]);
+    expect((await screen.findByText(/^A key named "Warehouse" was made at /)).textContent).toBe(madeAt(iso));
     await waitFor(() => expect(nameBox().value).toBe(""));
   });
-  it("keys never loaded, and a key made within the clock margin before the press counts as this press", async () => {
-    await neverLoadedThenMake([{ ...KEY, createdAt: new Date(Date.now() - 60_000).toISOString() }]);
-    expect(await screen.findByText(/The key "Warehouse" was made/)).toBeTruthy();
+  it("keys never loaded, and a key made within the clock margin before the press counts as this press, named by its time", async () => {
+    const iso = new Date(Date.now() - 60_000).toISOString();
+    await neverLoadedThenMake([{ ...KEY, createdAt: iso }]);
+    expect((await screen.findByText(/^A key named "Warehouse" was made at /)).textContent).toBe(madeAt(iso));
+  });
+  it("keys never loaded, two keys by this name within the margin: the newest one's time is named", async () => {
+    const older = new Date(Date.now() - 110_000).toISOString();
+    const newer = new Date(Date.now() + 120_000).toISOString();
+    await neverLoadedThenMake([{ ...KEY, createdAt: older }, { ...KEY, id: "k2", createdAt: newer }]);
+    expect((await screen.findByText(/^A key named "Warehouse" was made at /)).textContent).toBe(madeAt(newer));
   });
   it("keys never loaded, and the key's time cannot be read: still unclear, never called made", async () => {
     await neverLoadedThenMake([{ ...KEY, createdAt: "" }]);

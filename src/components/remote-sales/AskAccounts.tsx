@@ -5,13 +5,18 @@ import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { AlertCircle, Loader2, Sparkles } from "lucide-react";
 import { PromptLibrary } from "./PromptLibrary";
+import { freedRunLine, heldRunLine, usePaidRunHold } from "@/lib/http/usePaidRunHold";
 
 /**
  * Ask across the Accounts list (C-AI-34; Gong's Assistant on Account Boards). One question over the accounts in view —
  * the list's own facts and each account's open deals — answered with [A#] references that open the account. Keyed by
  * scope (Mine / Team), so switching clears an answer about other accounts. Follow-ups are kept on this page only and
- * sent back with each question; nothing is stored (the pipeline Ask's rule).
+ * sent back with each question; nothing is stored (the pipeline Ask's rule). An answer that was lost, or that the route
+ * says is already being worked on, holds that question until its run has had time to finish (usePaidRunHold, sweep
+ * 2026-12-25): nothing is saved to read back, so one press pays for one answer. Other questions can still be asked.
  */
+/** The ask-accounts route's maxDuration (src/app/api/coach/remote/ask-accounts/route.ts). */
+const ASK_ACCOUNTS_MAX_S = 60;
 type Citation = { ref: number; accountId: string; name: string };
 type Turn = { question: string; answer: string; citations: Citation[]; accounts: number; capped: boolean };
 export const ACCOUNT_STARTERS = ["Which accounts are going quiet?", "Where is the biggest open money, and what's next on it?", "Which accounts have only one contact?"];
@@ -35,30 +40,30 @@ export function AskAccounts({ scope, ids, waiting = false }: { scope: "mine" | "
     setBusy(false);
   }, [scope, idsKey]);
 
+  const askRun = usePaidRunHold(ASK_ACCOUNTS_MAX_S);
   const ask = async (question: string) => {
     const text = question.trim();
-    if (text.length < 3 || busy || waiting) return;
+    if (text.length < 3 || busy || waiting || askRun.held(text)) return;
     setQ(text);
     setBusy(true);
     setNote(null);
     const gen = genRef.current;
     try {
-      const r = await fetch("/api/coach/remote/ask-accounts", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ question: text, scope, ...(ids ? { ids } : {}), history: thread.map((t) => ({ question: t.question, answer: t.answer })) }),
-      });
-      const j = (await r.json().catch(() => ({}))) as { answer?: string | null; suppressed?: boolean; citations?: Citation[]; accounts?: number; capped?: boolean; error?: string };
-      if (gen !== genRef.current) return;
-      if (!r.ok) setNote(j.error ?? "Couldn't get an answer. Try again.");
-      else if (j.suppressed || !j.answer) setNote("Coaching answers are switched off for this account right now.");
+      const out = await askRun.send<{ answer?: string | null; suppressed?: boolean; citations?: Citation[]; accounts?: number; capped?: boolean; error?: string }>(text, () =>
+        fetch("/api/coach/remote/ask-accounts", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ question: text, scope, ...(ids ? { ids } : {}), history: thread.map((t) => ({ question: t.question, answer: t.answer })) }),
+        }));
+      if (gen !== genRef.current || out.kind === "held" || out.kind === "skipped") return;
+      if (out.kind === "refused") return setNote(out.body?.error ?? "Couldn't get an answer. Try again.");
+      const j = out.body;
+      if (j.suppressed || !j.answer) setNote("Coaching answers are switched off for this account right now.");
       else {
         setThread((t) => [...t, { question: text, answer: j.answer!, citations: j.citations ?? [], accounts: j.accounts ?? 0, capped: !!j.capped }]);
         // Only a box still holding the question asked is cleared: a follow-up typed while it answered stays (sweep 2026-12-25).
         setQ((v) => (v.trim() === text ? "" : v));
       }
-    } catch {
-      if (gen === genRef.current) setNote("Couldn't reach the coach. Check your connection and try again.");
     } finally {
       if (gen === genRef.current) setBusy(false);
     }
@@ -103,7 +108,7 @@ export function AskAccounts({ scope, ids, waiting = false }: { scope: "mine" | "
           aria-label="Question about these accounts"
           className="min-w-0 flex-1 rounded-lg border border-default bg-surface px-2 py-1.5 text-xs text-primary"
         />
-        <button type="submit" disabled={busy || waiting || q.trim().length < 3} className="inline-flex items-center gap-1.5 rounded-lg bg-brand px-3 py-1.5 text-xs font-semibold text-black disabled:opacity-50">
+        <button type="submit" disabled={busy || waiting || q.trim().length < 3 || askRun.held(q.trim())} className="inline-flex items-center gap-1.5 rounded-lg bg-brand px-3 py-1.5 text-xs font-semibold text-black disabled:opacity-50">
           {busy ? <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden /> : null} Ask
         </button>
         {thread.length > 0 && !busy && (
@@ -115,7 +120,7 @@ export function AskAccounts({ scope, ids, waiting = false }: { scope: "mine" | "
       {thread.length === 0 && !busy && !note && (
         <div className="mt-2 flex flex-wrap gap-1.5">
           {ACCOUNT_STARTERS.map((s) => (
-            <button key={s} type="button" disabled={waiting} onClick={() => void ask(s)} className="rounded-full border border-default px-2.5 py-1 text-[11px] text-secondary hover:border-brand/60 disabled:opacity-50">
+            <button key={s} type="button" disabled={waiting || askRun.held(s)} onClick={() => void ask(s)} className="rounded-full border border-default px-2.5 py-1 text-[11px] text-secondary hover:border-brand/60 disabled:opacity-50">
               {s}
             </button>
           ))}
@@ -124,6 +129,10 @@ export function AskAccounts({ scope, ids, waiting = false }: { scope: "mine" | "
       {/* C-AI-54: account growth and prospecting prompts — picking one fills the box; the person presses Ask. */}
       {!busy && <PromptLibrary scope="accounts" onPick={(t) => { setQ(t); setNote(null); }} />}
       {busy && <p className="mt-2 text-xs text-muted">Reading the accounts…</p>}
+      {!busy && Object.entries(askRun.holds).map(([text, hold]) => (
+        <p key={text} role="status" className="mt-2 text-xs text-amber-700 dark:text-amber-300">{heldRunLine(hold, `The answer to “${text}”`, "asking it again stays off")}</p>
+      ))}
+      {!busy && askRun.freed && !askRun.held(askRun.freed) && <p role="alert" className="mt-2 text-xs text-secondary">{freedRunLine(`The answer to “${askRun.freed}”`)}</p>}
       {note && (
         <p role="alert" className="mt-2 flex items-center gap-1.5 text-xs text-secondary">
           <AlertCircle className="h-3.5 w-3.5" aria-hidden /> {note}

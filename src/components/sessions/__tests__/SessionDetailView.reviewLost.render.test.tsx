@@ -86,6 +86,23 @@ describe("Generate growth review when its answer was lost", () => {
     fireEvent.click(within(line).getByRole("button", { name: "Check again" }));
     expect(await screen.findByText("You named the street first.")).toBeTruthy();
     expect(screen.queryByText(BUSY)).toBeNull();
+    // The other run wrote it, not this press: no note that the server wrote this press's review (review round 45).
+    expect(screen.queryByText("The review the server wrote is shown below.")).toBeNull();
+    expect(state.posts).toBe(1);
+  });
+
+  it("a review already being written whose check cannot read: the busy line's own Try again, and Generate waits", async () => {
+    const BUSY = "This is still being worked on. Check again in a minute.";
+    const state = serve({ first: null, post: async () => json(409, { error: BUSY, building: true }), reads: [() => json(500, {})] });
+    const { SessionDetailView } = await import("../SessionDetailView");
+    render(<SessionDetailView module="sales_coach" />);
+    fireEvent.click(await generateButton());
+    const line = (await screen.findByText(BUSY)).closest('[role="status"]') as HTMLElement;
+    fireEvent.click(within(line).getByRole("button", { name: "Check again" }));
+    const said = await screen.findByText(/^Couldn't check whether the run already going has saved anything\./);
+    expect(said.closest('[role="alert"]')).toBeTruthy();
+    expect(screen.queryByText(/may have been written\. Use Try again to read it/)).toBeNull();
+    expect(((screen.getByRole("button", { name: /Generate growth review/ })) as HTMLButtonElement).disabled).toBe(true);
     expect(state.posts).toBe(1);
   });
 
@@ -99,7 +116,7 @@ describe("Generate growth review when its answer was lost", () => {
     vi.useFakeTimers({ toFake: ["Date"] });
     vi.setSystemTime(Date.now() + 10 * 60_000);
     fireEvent.click(within(line).getByRole("button", { name: "Check again" }));
-    expect((await screen.findByText("Nothing new has been saved. You can run it again now.")).closest('[role="alert"]')).toBeTruthy();
+    expect((await screen.findByText("Nothing new has been saved yet. You can run it again; if the earlier run is still going, you will be told, and nothing is run twice.")).closest('[role="alert"]')).toBeTruthy();
     await waitFor(() => expect(((screen.getByRole("button", { name: /Generate growth review/ })) as HTMLButtonElement).disabled).toBe(false));
   });
 

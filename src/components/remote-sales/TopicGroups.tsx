@@ -32,13 +32,16 @@ export function TopicGroups({ module, onChanged }: { module: "remote_sales" | "s
   const [loadReason, setLoadReason] = useState<string | null>(null);
   const [drafts, setDrafts] = useState<Draft[] | null>(null);
   const [asking, setAsking] = useState(false);
-  const [note, setNote] = useState<string | null>(null);
+  // `alert`: the note is a refusal, announced as one; a note that only informs is a status (sweep 2026-12-25: every note
+  // was a status, so a refusal was never announced).
+  const [noteSaid, setNoteSaid] = useState<{ text: string; alert: boolean } | null>(null);
+  const note = noteSaid?.text ?? null;
+  const say = (text: string | null, alert = false) => setNoteSaid(text === null ? null : { text, alert });
   const [form, setForm] = useState<Form | null>(null);
   // A note whose read failed, with the form it takes once a read works: Try again reads the list in place, where
   // reloading the page threw away an open form (sweep 2026-12-25). Any read that lands settles it.
   const [failedNote, setFailedNote] = useState<{ said: string; whenRead: string } | null>(null);
   const failedNoteRef = useRef<{ said: string; whenRead: string } | null>(null);
-  const [retrying, setRetrying] = useState(false);
   const sayFailed = (f: { said: string; whenRead: string } | null) => {
     failedNoteRef.current = f;
     setFailedNote(f);
@@ -60,7 +63,7 @@ export function TopicGroups({ module, onChanged }: { module: "remote_sales" | "s
       if (f) {
         failedNoteRef.current = null;
         setFailedNote(null);
-        setNote((n) => (n === f.said ? f.whenRead : n));
+        setNoteSaid((n) => (n?.text === f.said ? { text: f.whenRead, alert: false } : n));
       }
       return true;
     } catch (e) {
@@ -90,18 +93,18 @@ export function TopicGroups({ module, onChanged }: { module: "remote_sales" | "s
 
   const suggest = async () => {
     setAsking(true);
-    setNote(null);
+    say(null);
     sayFailed(null);
     try {
       const r = await fetch("/api/coach/remote/market/topic-groups/suggest", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ module }) });
       const j = (await r.json()) as { suggestions?: Suggestion[]; offered?: number; suppressed?: boolean; error?: string };
-      if (!r.ok) return setNote(j.error ?? "Couldn't get suggestions. Try again.");
-      if (j.suppressed) return setNote("AI suggestions are off for this account right now.");
+      if (!r.ok) return say(j.error ?? "Couldn't get suggestions. Try again.", true);
+      if (j.suppressed) return say("AI suggestions are off for this account right now.");
       const list = j.suggestions ?? [];
-      if (list.length === 0) setNote(j.offered !== undefined && j.offered < 2 ? "Not enough topics raised on two or more calls to group yet." : "No topics look like the same thing in different words.");
+      if (list.length === 0) say(j.offered !== undefined && j.offered < 2 ? "Not enough topics raised on two or more calls to group yet." : "No topics look like the same thing in different words.");
       setDrafts(list.map((s) => ({ ...s, keep: s.members.map(() => true) })));
     } catch {
-      setNote("Couldn't get suggestions. Try again.");
+      say("Couldn't get suggestions. Try again.", true);
     } finally {
       setAsking(false);
     }
@@ -165,6 +168,8 @@ export function TopicGroups({ module, onChanged }: { module: "remote_sales" | "s
   };
 
   const ungroup = async (id: string) => {
+    // A note from an earlier ungroup goes, so a line about that one never stands over this one (sweep 2026-12-25).
+    say(null);
     sayFailed(null);
     const r = await sendJson(`/api/coach/remote/market/topic-groups?id=${encodeURIComponent(id)}`, { method: "DELETE" });
     if (r.unknown) {
@@ -172,25 +177,16 @@ export function TopicGroups({ module, onChanged }: { module: "remote_sales" | "s
       // offers Try again, which reads the list and settles it (sweep 2026-12-25).
       const whenRead = "The server did not answer, so the group may have been ungrouped. The list was read again: check it before trying again.";
       const said = "The server did not answer, so the group may have been ungrouped, and the list could not be read again. Press Try again to read it, and check it before trying again.";
-      if ((await load()) === true) return setNote(whenRead);
+      if ((await load()) === true) return say(whenRead);
       sayFailed({ said, whenRead });
-      return setNote(said);
+      return say(said, true);
     }
-    if (!r.ok) return setNote((r.j as { error?: string }).error ?? "Couldn't ungroup. Try again.");
+    if (!r.ok) return say((r.j as { error?: string }).error ?? "Couldn't ungroup. Try again.", true);
     await load();
     onChanged();
   };
 
   const noteFailed = failedNote !== null && note === failedNote.said;
-  const runRetry = async () => {
-    if (retrying) return;
-    setRetrying(true);
-    try {
-      await load();
-    } finally {
-      setRetrying(false);
-    }
-  };
 
   return (
     <section aria-label="Topic groups" className="rounded-xl border border-default bg-surface p-3">
@@ -274,18 +270,12 @@ export function TopicGroups({ module, onChanged }: { module: "remote_sales" | "s
             : `${loadReason ? `${loadReason} ` : "Couldn't refresh the topic groups. "}What is shown is from the last load and may be out of date.`}
         </LoadFailedLine>
       )}
-      {note && (
-        <p role="status" className="mt-2 text-xs text-secondary">
-          {note}
-          {noteFailed && (
-            <>
-              {" "}
-              <button type="button" onClick={() => void runRetry()} disabled={retrying} className="underline disabled:opacity-50">
-                {retrying ? "Reading…" : "Try again"}
-              </button>
-            </>
-          )}
-        </p>
+      {/* Try again reads the list; a read that fails again says so on the line (sweep 2026-12-25). */}
+      {note && noteFailed && (
+        <LoadFailedLine onRetry={() => load()} className="mt-2 text-xs text-secondary">{note}</LoadFailedLine>
+      )}
+      {note && !noteFailed && (
+        <p role={noteSaid?.alert ? "alert" : "status"} className="mt-2 text-xs text-secondary">{note}</p>
       )}
 
       {drafts && drafts.length > 0 && (

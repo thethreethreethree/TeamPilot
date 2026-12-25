@@ -10,7 +10,8 @@ import { HandoffCard, type HandoffCardPayload } from "./HandoffCard";
 import { DEFAULT_BUSINESS_TYPE, type BusinessType } from "@/lib/care/handoverTopics";
 import { WIDGET_HOST_HEADER, embeddingSiteOrigin } from "@/lib/care/widgetCaller";
 import { answerMayHaveLanded } from "@/lib/http/fetchJson";
-import { copiesOf, readBackSent, unsentLine, switchedUnsentLine, restoreUnsent, KEPT_NO_REPLY, saidSaved, heldIn, heldNote } from "@/lib/care/sendReadBack";
+import { copiesOf, readBackSent, unsentLine, switchedUnsentLine, restoreUnsent, KEPT_NO_REPLY, saidSaved, heldIn, heldNote, dropHeld, notSentLine } from "@/lib/care/sendReadBack";
+import LoadFailedLine from "@/components/ui/LoadFailedLine";
 import { startIdFor, type KeptStartId } from "@/lib/care/startRequestId";
 
 /** The site this widget is embedded on, for the server allowed-list check (widgetCaller.ts). */
@@ -117,13 +118,12 @@ export function CareEmbeddedWidget({ embedToken }: { embedToken: string }) {
   const [session, setSession] = useState<StoredSession | null>(null);
   const [messages, setMessages] = useState<Message[]>([]);
   const [draft, setDraft] = useState("");
-  // Words put back when the thread could not be read to see whether they were kept: Send waits until they are changed,
-  // so one press never sends the team the same message twice (supervisor round 32, as the team chat does).
+  // Words put back when the thread could not be read to see whether they were kept: Send waits, so one press never sends
+  // the team the same message twice (supervisor round 32, as the team chat does), until Try again reads the thread
+  // (sweep 2026-12-25: the only way out was to change the words). unsureCtx is the send it reads for.
   const [unsureBody, setUnsureBody] = useState<string | null>(null);
   const held = heldIn(draft, unsureBody) !== null;
-  // The sentence shown when the words were held: the held line hides only while that same sentence is on screen, so
-  // another error (an upload refused) never leaves Send off with no reason (cross-exam round 35).
-  const [unsureLine, setUnsureLine] = useState<string | null>(null);
+  const unsureCtx = useRef<{ conversationId: string; sessionToken: string; before: number | null; pressedAt: number; gen: number } | null>(null);
   // Words that may already be in the conversation before Start new: while they are still in the box Send reads
   // "Send anyway", a deliberate press, never a plain Send (cross-exam round 35).
   const [switchedBody, setSwitchedBody] = useState<string | null>(null);
@@ -442,6 +442,30 @@ export function CareEmbeddedWidget({ embedToken }: { embedToken: string }) {
     }
   }, [session, embedToken, storageKey]);
 
+  // Try again on a held message: reads the conversation for the send that lost its answer. Kept: the words leave the box
+  // (anything typed after them stays) and the line says it is in; not there: Send is free for the same words; a failed
+  // read keeps the hold, and the line says it still did not load (sweep 2026-12-25).
+  const recheckHeld = async () => {
+    const ctx = unsureCtx.current;
+    const body = unsureBody;
+    if (!ctx || !body) return;
+    const { kept, messages: list } = await readBackSent<Message>(ctx.conversationId, ctx.sessionToken, body, ctx.before, ctx.pressedAt);
+    if (unsureCtx.current !== ctx || sessionGen.current !== ctx.gen) return;
+    if (kept === null) return;
+    if (list) {
+      setMessages(list);
+      threadReadFor.current = ctx.conversationId;
+    }
+    unsureCtx.current = null;
+    setUnsureBody(null);
+    // In: said as a status; not there: an error line, as a send that failed is (sweep 2026-12-25).
+    if (kept) {
+      setError(null);
+      setDraft((d) => dropHeld(d, body));
+      setNotice(KEPT_NO_REPLY);
+    } else setError(notSentLine());
+  };
+
   const send = async () => {
     const body = draft.trim();
     // Latch synchronously BEFORE the ensureSession await — `sending` and the
@@ -450,6 +474,7 @@ export function CareEmbeddedWidget({ embedToken }: { embedToken: string }) {
     if (!body || sendingRef.current || heldIn(body, unsureBody)) return;
     sendingRef.current = true;
     setUnsureBody(null);
+    unsureCtx.current = null;
     setError(null);
     setNotice(null);
     // No session yet: this send starts the conversation, so its thread is known to be empty.
@@ -464,6 +489,7 @@ export function CareEmbeddedWidget({ embedToken }: { embedToken: string }) {
     setSending(true);
     setAiThinking(true);
     const tempId = `temp-${Date.now()}`;
+    const pressedAt = Date.now();
     const gen = sessionGen.current;
     const stale = () => sessionGen.current !== gen;
     // No answer, a gateway page with no sentence, or an answer cut off on the way back: the words may have been saved
@@ -472,7 +498,7 @@ export function CareEmbeddedWidget({ embedToken }: { embedToken: string }) {
     const copiesBefore = startsConversation || threadReadFor.current === active.conversationId ? copiesOf(messages, body) : null;
     // saved: the route said the words were saved (saidSaved), which holds even when the thread cannot be read back.
     const settleUnanswered = async (saved = false) => {
-      const { kept, messages: list } = await readBackSent<Message>(active.conversationId, active.sessionToken, body, copiesBefore);
+      const { kept, messages: list } = await readBackSent<Message>(active.conversationId, active.sessionToken, body, copiesBefore, pressedAt);
       if (stale()) {
         // A new conversation was started meanwhile: the old thread stays off screen, but words not known to be kept
         // come back in the box for the new one.
@@ -495,9 +521,11 @@ export function CareEmbeddedWidget({ embedToken }: { embedToken: string }) {
       if (list) setMessages(list);
       else setMessages((p) => p.filter((m) => m.id !== tempId));
       setDraft((d) => restoreUnsent(d, body));
+      // Not known: held behind the line with Try again, which says why Send waits; not there: said once, Send free.
       if (kept === null) {
         setUnsureBody(body);
-        setUnsureLine(unsentLine(kept));
+        unsureCtx.current = { conversationId: active.conversationId, sessionToken: active.sessionToken, before: copiesBefore, pressedAt, gen };
+        return;
       }
       setError(unsentLine(kept));
     };
@@ -690,6 +718,7 @@ export function CareEmbeddedWidget({ embedToken }: { embedToken: string }) {
     // What the visitor typed and has not sent stays in the box for the fresh thread (supervisor round 30), and Send is
     // free for it: the new conversation does not hold those words (supervisor round 34: Send stayed off, unexplained).
     setUnsureBody(null);
+    unsureCtx.current = null;
     setHandoffNeeded(false);
     setHandoffDismissed(false);
     setHandoffError(null);
@@ -895,10 +924,10 @@ export function CareEmbeddedWidget({ embedToken }: { embedToken: string }) {
           )}
           {/* Whenever Send is held a line says why, as the team chat does: the first part held, or the words alone once
               the error line has gone (supervisor rounds 33 and 34: Send stayed off with nothing saying why). */}
-          {held && (heldIn(draft, unsureBody) === "start" || error !== unsureLine) && (
-            <div role="status" className="px-4 py-2 text-[11px] text-secondary border-t border-default bg-surface/40">
+          {held && (
+            <LoadFailedLine onRetry={recheckHeld} className="px-4 py-2 text-[11px] text-secondary border-t border-default bg-surface/40">
               {heldNote(heldIn(draft, unsureBody)!, "message", "the conversation")}
-            </div>
+            </LoadFailedLine>
           )}
 
           {/* Standing "waiting for an agent" indicator (§1.5.2) — keeps the customer oriented

@@ -14,7 +14,7 @@
  * NOT GENERATED ON OPEN, ever: a read costs a real LLM call on a whole conversation, so it is offered and
  * never spent on a rep who only wanted to check the transcript.
  */
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { useFocusEffect } from 'expo-router';
 import { ActivityIndicator, Pressable, Text, View } from 'react-native';
 
@@ -23,7 +23,7 @@ import { readIssueForSession } from '@/lib/sync/sessions';
 import { authFailureMessage } from '@/lib/auth-failure';
 import { reachError } from '@/lib/reach-failure';
 import { useOnline } from '@/lib/use-online';
-import { busyRunMessage } from '@/lib/busy-run';
+import { BUSY_RUN_LINE, DISSECT_MAX_S, busyCheck, busyHoldUntil, busyRunMessage } from '@/lib/busy-run';
 import {
   canRetryRead,
   noReadReason,
@@ -61,14 +61,31 @@ export function SessionReadCard({ sessionId, segments }: { sessionId: string; se
    * found instead of paid for a second time, and a second failure says so rather than repeating itself.
    */
   const [againFailed, setAgainFailed] = useState(false);
+  /**
+   * A busy answer's hold (review round 45): until when a read that shows no read yet keeps the card on the busy line,
+   * and that line. Check again used to put the paid button straight back while the run already going was still on its
+   * way, so the press got the busy answer again, in a loop. The web holds it the same way (`lostVerdict`).
+   */
+  const holdUntilRef = useRef<number | null>(null);
+  const busyLineRef = useRef<string>(BUSY_RUN_LINE);
+  /** A Check again on the busy line read and found nothing yet: the line says so, so the press is not met by silence. */
+  const [nothingYet, setNothingYet] = useState(false);
 
   const load = useCallback(async (again = false) => {
     try {
       const res = await coachGet<{ dissect: SessionRead | null }>(
         `/api/coach/sales-session/dissect?sessionId=${sessionId}`,
       );
-      setRead(res?.dissect ?? null);
+      const got = res?.dissect ?? null;
+      setRead(got);
       setAgainFailed(false);
+      if (busyCheck(!!got?.hasSignal, holdUntilRef.current) === 'held') {
+        setMessage(busyLineRef.current);
+        setNothingYet(true);
+        setPhase('busy');
+        return;
+      }
+      holdUntilRef.current = null;
       setPhase('ready');
     } catch (e) {
       setAgainFailed(again);
@@ -122,6 +139,7 @@ export function SessionReadCard({ sessionId, segments }: { sessionId: string; se
   }, [sessionId, phase, read]);
 
   const make = useCallback(async () => {
+    const pressedAt = Date.now();
     setPhase('working');
     setMessage(null);
     try {
@@ -129,6 +147,7 @@ export function SessionReadCard({ sessionId, segments }: { sessionId: string; se
         sessionId,
       });
       const got = res?.dissect ?? null;
+      holdUntilRef.current = null;
       setRead(got);
       // Remembered ONLY when the attempt produced nothing. On success the card shows the read and this
       // never matters; on failure it is the difference between "ask again" and "asking again does this".
@@ -139,7 +158,10 @@ export function SessionReadCard({ sessionId, segments }: { sessionId: string; se
       // press again (review round 43).
       const busy = busyRunMessage(e);
       if (busy) {
+        holdUntilRef.current = busyHoldUntil(pressedAt, DISSECT_MAX_S);
+        busyLineRef.current = busy;
         setMessage(busy);
+        setNothingYet(false);
         setPhase('busy');
         return;
       }
@@ -165,7 +187,10 @@ export function SessionReadCard({ sessionId, segments }: { sessionId: string; se
   if (phase === 'busy') {
     return (
       <View accessibilityLiveRegion="polite" className="mt-6 rounded-md border border-border-control px-4 py-3">
-        <Text className="font-body text-sm leading-relaxed text-foreground">{message}</Text>
+        <Text className="font-body text-sm leading-relaxed text-foreground">
+          {message}
+          {nothingYet ? ' Nothing new yet.' : ''}
+        </Text>
         <Pressable
           onPress={() => {
             setPhase('loading');

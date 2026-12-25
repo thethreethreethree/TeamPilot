@@ -30,7 +30,7 @@ import {
   recoveryRecoveredWords,
   recoveryWording,
 } from '@/lib/transcript-recovery';
-import { useCallback, useState } from 'react';
+import { useCallback, useRef, useState } from 'react';
 import { ActivityIndicator, Pressable, Text, View } from 'react-native';
 
 import {
@@ -40,6 +40,7 @@ import {
   type AfterPitch,
 } from '@/lib/after-pitch';
 import { blockedState } from '@/lib/blocked-state';
+import { AFTER_PITCH_MAX_S, BUSY_RUN_LINE, busyCheck, busyHoldUntil } from '@/lib/busy-run';
 import { type AuthFailure } from '@/lib/auth-failure';
 import { C } from '@/lib/theme';
 import { barWidth, hasScores, readableScores } from '@/lib/after-pitch-scores';
@@ -143,6 +144,15 @@ export function AfterPitchCard({
    */
   const [againFailed, setAgainFailed] = useState(false);
   /**
+   * A busy answer's hold (review round 45): until when a read that shows no debrief yet keeps the card on the busy line,
+   * and that line. Check again used to put the rebuild button straight back while the build already going was still on
+   * its way, so the press got the busy answer again, in a loop. The web holds it the same way (`lostVerdict`).
+   */
+  const holdUntilRef = useRef<number | null>(null);
+  const busyLineRef = useRef<string>(BUSY_RUN_LINE);
+  /** A Check again on the busy line read and found nothing yet: the line says so, so the press is not met by silence. */
+  const [nothingYet, setNothingYet] = useState(false);
+  /**
    * The points this call banked, if any.
    *
    * SHOWN ONLY TO THE OWNER. The ledger's policy already scopes the read, and
@@ -160,6 +170,13 @@ export function AfterPitchCard({
     if (result.ok) {
       setSummary(result.summary);
       setIsOwner(result.isOwner);
+      if (busyCheck(hasContent(result.summary), holdUntilRef.current) === 'held') {
+        setMessage(busyLineRef.current);
+        setNothingYet(true);
+        setPhase('busy');
+        return;
+      }
+      holdUntilRef.current = null;
       setPhase('ready');
       // Not gated on isOwner: a manager is entitled to their team's per-session
       // detail (spec 6), their alert has often already quoted the score, and the
@@ -180,9 +197,11 @@ export function AfterPitchCard({
   }, [sessionId]);
 
   const make = useCallback(async () => {
+    const pressedAt = Date.now();
     setPhase('working');
     const result = await generateAfterPitch(sessionId);
     if (result.ok) {
+      holdUntilRef.current = null;
       setSummary(result.summary);
       setIsOwner(result.isOwner);
       // Remembered ONLY when the rebuild produced nothing. On success the card shows the debrief and
@@ -199,7 +218,10 @@ export function AfterPitchCard({
     if (result.reason === 'busy') {
       // Another press is already building it and will store it. Offer a read, never this paid press
       // again (review round 43).
+      holdUntilRef.current = busyHoldUntil(pressedAt, AFTER_PITCH_MAX_S);
+      busyLineRef.current = result.message;
       setMessage(result.message);
+      setNothingYet(false);
       setPhase('busy');
       return;
     }
@@ -385,7 +407,10 @@ export function AfterPitchCard({
   if (phase === 'busy') {
     return (
       <View accessibilityLiveRegion="polite" className="mt-4 rounded-md border border-border-control px-4 py-3">
-        <Text className="font-body text-sm leading-relaxed text-foreground">{message}</Text>
+        <Text className="font-body text-sm leading-relaxed text-foreground">
+          {message}
+          {nothingYet ? ' Nothing new yet.' : ''}
+        </Text>
         <Pressable
           onPress={() => void open()}
           accessibilityRole="button"

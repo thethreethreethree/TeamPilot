@@ -57,7 +57,7 @@ beforeEach(() => {
   st.auth = { userId: "u1", companyId: "co1" };
   st.row = { id: ID, company_id: "co1" };
   st.rowErr = null;
-  st.gathered = { calls: [{ sessionId: "s1", startedAt: "t", version: 1, lines: [] }], linked: 1, recordText: "Now: x", prospectIds: [], contactIds: [] };
+  st.gathered = { calls: [{ sessionId: "s1", startedAt: "t", version: 1, lines: [] }], linked: 1, recordText: "Now: x", prospectIds: [], contactIds: [], basis: BASIS };
   st.found = null;
   st.writing = false;
   st.write = "writing";
@@ -97,6 +97,15 @@ describe("GET /api/coach/remote/.../research (account)", () => {
     st.writing = true; // never asked for a current report
     expect((await get()).j).toEqual({ available: true, report, createdAt: "t1", stale: false, writing: false, calls: 1, linked: 1 });
     expect(st.readArgs[0]).toEqual({ subject: "account", id: ID, viewerId: "u1", basis: BASIS });
+  });
+  // Review round 44: the staleness check uses the basis the gather worked out (the one the write stores), not its own.
+  it("judges staleness by the basis the gather carries (CLAUDE.md §2.2)", async () => {
+    st.gathered = { ...(st.gathered as object), basis: "basis-from-gather" };
+    st.found = { id: 1, report, createdAt: "t1", basis: "basis-from-gather" };
+    expect((await get()).j).toMatchObject({ stale: false, writing: false });
+    expect((st.readArgs.at(-1) as { basis: string }).basis).toBe("basis-from-gather");
+    st.found = { id: 1, report, createdAt: "t1", basis: BASIS };
+    expect((await get()).j).toMatchObject({ stale: true });
   });
   it("an older report is stale, and says whether a fresh one is being written; none at all says so too", async () => {
     st.found = { id: 1, report, createdAt: "t1", basis: "old" };

@@ -957,6 +957,23 @@ export async function contactBriefCoach(args: { companyId?: string; systemPrompt
   });
 }
 
+/**
+ * C-ACCT-12: research before reaching out, from the company's own calls with people who hold the same title. On a press
+ * only, never stored, metered as its own engine.
+ */
+export async function personaResearchCoach(args: { companyId?: string; systemPrompt: string; userMessage: string; sessionId: string }): Promise<CallResult> {
+  return call({
+    companyId: args.companyId,
+    expectJson: true,
+    maxTokens: 1500,
+    systemPrompt: args.systemPrompt,
+    userContent: args.userMessage,
+    controlExempt: true,
+    engine: "rss_persona_research",
+    sessionId: args.sessionId,
+  });
+}
+
 /** Revenue Phase 12a (0409): the account brief over an account's calls. Day-1 (controlExempt), like the deal brief. */
 export async function accountBriefCoach(args: { companyId?: string; systemPrompt: string; userMessage: string; sessionId: string }): Promise<CallResult> {
   return call({

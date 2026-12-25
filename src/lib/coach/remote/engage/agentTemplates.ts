@@ -82,4 +82,19 @@ export const AGENT_TEMPLATES: AgentTemplate[] = [
     trigger: { kind: "deal_created" },
     actions: [{ kind: "notify", to: "rep" }, { kind: "todo", title: "Call the new lead", due_days: 1 }],
   },
+  // Gong builder 4 (C-ENG-04, Gong's follow-ups triggered on a call's outcome): what the rep does next after the call.
+  {
+    key: "follow_up_after_call",
+    name: "Follow up after the call",
+    why: "When a deal's call ends with “Follow up” or “Undecided” (a dial logged in Engage, or a recorded call's outcome), the rep is told and has a to-do to send the follow-up they promised, while the call is fresh.",
+    trigger: { kind: "call_outcome", outcomes: ["follow_up", "undecided"] },
+    actions: [{ kind: "notify", to: "rep" }, { kind: "todo", title: "Send the follow-up you promised on the call", due_days: 1 }],
+  },
+  {
+    key: "meeting_booked",
+    name: "Meeting booked",
+    why: "When a deal's call ends with “Meeting booked”, the deal's brief is written from its calls and the rep has a to-do to send the invite and a short recap today.",
+    trigger: { kind: "call_outcome", outcomes: ["meeting_booked"] },
+    actions: [{ kind: "brief" }, { kind: "todo", title: "Send the meeting invite and a short recap", due_days: 0 }],
+  },
 ];

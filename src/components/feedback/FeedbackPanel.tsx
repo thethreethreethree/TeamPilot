@@ -27,7 +27,8 @@ import { useCoachEnabled } from "@/lib/coach/useCoachEnabled";
 import type { CoachContextPayload } from "@/lib/coach/v5/types";
 import { LearningHint } from "@/components/learning/LearningHint";
 import { errorText } from "@/lib/http/errorText";
-import { sendJson, UNSURE_TITLE } from "@/lib/http/fetchJson";
+import { fetchJson, sendJson } from "@/lib/http/fetchJson";
+import { madeSincePress } from "@/lib/http/madeSincePress";
 
 /**
  * FeedbackPanel — slide-out form for submitting feedback.
@@ -116,11 +117,18 @@ export function FeedbackPanel({ onClose }: { onClose: () => void }) {
   // synchronously, so the second click short-circuits before its first await. See
   // reference_append_only_double_write_react_flag_guard.
   const submittingRef = useRef(false);
-  // What was sent when no answer came: it may be on the record, so Submit stays off until the title or the words change
-  // (2026-12-25: the toast said to check first, but the button still filed a second copy on the next press).
-  const [unsure, setUnsure] = useState<string | null>(null);
+  // What was sent when no answer came: it may be on the record (2026-12-25: the toast said to check first, but the
+  // button still filed a second copy on the next press). The person's own feedback is read again: a report with this
+  // title and these words made since the press is this one; "absent" (the read worked and shows none) offers Submit
+  // again anyway; "unclear" (one whose time cannot be read) says it may be an earlier one; "failed" keeps Submit off
+  // until Try again reads it (sweep 2026-12-25: the only way out was to change the title or the words). `still`: a Try
+  // again whose read failed again.
+  type Held = { key: string; kind: string; title: string; body: string; pressedAt: number; read: "absent" | "unclear" | "failed"; still: boolean };
+  const [unsure, setUnsure] = useState<Held | null>(null);
   const sentKey = `${title.trim()}|${body.trim()}`;
-  const held = unsure !== null && unsure === sentKey;
+  const held = unsure !== null && unsure.key === sentKey;
+  const shut = held && unsure?.read === "failed";
+  const [rechecking, setRechecking] = useState(false);
   const [done, setDone] = useState(false);
   const [editingScreenshot, setEditingScreenshot] = useState(false);
   const [members, setMembers] = useState<MentionMember[]>([]);
@@ -233,9 +241,53 @@ export function FeedbackPanel({ onClose }: { onClose: () => void }) {
     }
   };
 
+  // The person's own feedback, or null when the read failed.
+  const readMine = async (): Promise<Array<{ kind?: string; title?: string; body?: string | null; created_at?: string }> | null> => {
+    try {
+      const j = await fetchJson<{ feedback?: unknown }>("/api/feedback?mine=1", { cache: "no-store" });
+      return Array.isArray(j.feedback) ? j.feedback : null;
+    } catch {
+      return null;
+    }
+  };
+  const settle = (h: Omit<Held, "read" | "still">, mine: NonNullable<Awaited<ReturnType<typeof readMine>>>) => {
+    const same = mine.filter((f) => f.kind === h.kind && (f.title ?? "").trim() === h.title && (f.body ?? "").trim() === h.body);
+    const since = same.map((f) => madeSincePress(f.created_at, h.pressedAt));
+    if (since.includes(true)) {
+      setUnsure(null);
+      setDone(true);
+      toast.success("Feedback received", "The server did not answer, but it is on the record in My feedback.");
+      return;
+    }
+    setUnsure({ ...h, read: since.includes(null) ? "unclear" : "absent", still: false });
+  };
+  const recheck = async () => {
+    const h = unsure;
+    if (!h || rechecking) return;
+    setRechecking(true);
+    try {
+      const mine = await readMine();
+      if (!mine) return setUnsure({ ...h, still: true });
+      settle(h, mine);
+    } finally {
+      setRechecking(false);
+    }
+  };
+  const heldLine = !held || !unsure
+    ? null
+    : unsure.read === "absent"
+      ? "The server did not answer, and your feedback read again does not show this report, so it probably was not received. Press Submit again anyway to send it."
+      : unsure.read === "unclear"
+        ? "The server did not answer. Your feedback shows a report with this title and these words, but it may be an earlier one: check My feedback, and press Submit again anyway only if it is not this one."
+        : "The server did not answer, so this may have been received, and your feedback could not be read again. Submit waits until Try again reads it, so it is not filed twice." +
+          (unsure.still ? " It still did not load." : "");
+
   const submit = async () => {
-    if (submittingRef.current || !title.trim() || held) return;
+    if (submittingRef.current || !title.trim() || shut) return;
     const sent = sentKey;
+    const sentTitle = title.trim();
+    const sentBody = body.trim();
+    const pressedAt = Date.now();
     submittingRef.current = true;
     setSubmitting(true);
     try {
@@ -280,9 +332,10 @@ export function FeedbackPanel({ onClose }: { onClose: () => void }) {
       // No answer, or a gateway page with no sentence: the feedback may be on the record, and sending again would file it
       // twice. What was written stays, and the person's own list is where to check (supervisor round 27 sweep).
       if (res.unknown) {
-        toast.error(UNSURE_TITLE, "Your feedback may have been received. Check My feedback before sending it again.");
-        setUnsure(sent);
-        return;
+        const h = { key: sent, kind, title: sentTitle, body: sentBody, pressedAt };
+        const mine = await readMine();
+        if (!mine) return setUnsure({ ...h, read: "failed", still: false });
+        return settle(h, mine);
       }
       if (!res.ok) {
         // The route's own sentence, never a status code.
@@ -613,9 +666,17 @@ export function FeedbackPanel({ onClose }: { onClose: () => void }) {
               />
             )}
 
-            {held && (
-              <p role="status" className="text-xs text-amber-700 dark:text-amber-300">
-                This may have been received already. Check My feedback, then change the title or the words to send it again.
+            {heldLine && (
+              <p role="alert" className="text-xs text-amber-700 dark:text-amber-300">
+                {heldLine}
+                {shut && (
+                  <>
+                    {" "}
+                    <button type="button" onClick={() => void recheck()} disabled={rechecking} className="underline disabled:opacity-50">
+                      {rechecking ? "Reading…" : "Try again"}
+                    </button>
+                  </>
+                )}
               </p>
             )}
             {/* Submit */}
@@ -637,7 +698,7 @@ export function FeedbackPanel({ onClose }: { onClose: () => void }) {
               >
               <button
                 onClick={submit}
-                disabled={submitting || !title.trim() || held}
+                disabled={submitting || !title.trim() || shut}
                 className="flex items-center gap-2 bg-ember-400 hover:bg-ember-500 disabled:opacity-40 disabled:cursor-not-allowed text-[#09090B] text-xs font-semibold px-4 py-2 rounded-lg transition-colors"
               >
                 {submitting ? (
@@ -648,7 +709,7 @@ export function FeedbackPanel({ onClose }: { onClose: () => void }) {
                 ) : (
                   <>
                     <Send className="w-3.5 h-3.5" aria-hidden />
-                    Submit
+                    {held && !shut ? "Submit again anyway" : "Submit"}
                   </>
                 )}
               </button>

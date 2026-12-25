@@ -30,18 +30,21 @@ const box = () => screen.getByLabelText("Note on this deal") as HTMLTextAreaElem
 const add = () => screen.getByRole("button", { name: /Add note/ }) as HTMLButtonElement;
 
 describe("Deal notes: holds and what was typed", () => {
-  it("no answer and not in the list: Add note holds until the words change", async () => {
+  // Sweep 2026-12-25: a read that worked and does not show the note offers the same words again, on an explicit press.
+  it("no answer and the list read again does not show it: Add note again anyway adds the same words", async () => {
     const st = mount("drop");
     await screen.findByText("No notes yet.");
     fireEvent.change(box(), { target: { value: "Budget approved" } });
     fireEvent.click(add());
     await act(async () => { st.release(); });
-    expect((await screen.findByRole("alert")).textContent).toMatch(/may have gone through\. Check the notes below, then change the words/);
-    expect(add().disabled).toBe(true);
+    expect((await screen.findByRole("alert")).textContent).toBe(
+      "The server did not answer, and the notes read again do not show this note, so it probably did not go through. Press Add note again anyway to add it.",
+    );
+    expect(add().textContent).toBe("Add note again anyway");
+    expect(box().value).toBe("Budget approved");
     fireEvent.submit(add().closest("form")!);
-    expect(st.posts).toBe(1);
-    fireEvent.change(box(), { target: { value: "Budget approved by CFO" } });
-    expect(add().disabled).toBe(false);
+    expect(st.posts).toBe(2);
+    await act(async () => { st.release(); });
   });
 
   it("no answer but the list shows my note: the box clears with no alert", async () => {
@@ -52,6 +55,7 @@ describe("Deal notes: holds and what was typed", () => {
     await act(async () => { st.release(); });
     await waitFor(() => expect(box().value).toBe(""));
     expect(screen.queryByRole("alert")).toBeNull();
+    expect(screen.getByRole("status").textContent).toBe("The server did not answer, but the note was added. It is in the notes below.");
   });
 
   it("a note typed while the first saved is kept when it answers", async () => {
@@ -85,7 +89,7 @@ describe("Deal notes: holds and what was typed", () => {
     await screen.findByRole("alert");
     fireEvent.click(screen.getByRole("button", { name: /Remove/ }));
     await waitFor(() => expect(screen.queryByText("Old note")).toBeNull());
-    expect(add().disabled).toBe(true);
-    expect(screen.getByRole("status").textContent).toMatch(/may have gone through already\. Check the notes below, then change the words/);
+    expect(add().textContent).toBe("Add note again anyway");
+    expect(screen.getByRole("alert").textContent).toMatch(/probably did not go through\. Press Add note again anyway/);
   });
 });

@@ -54,7 +54,7 @@ describe("numberRecord", () => {
 describe("contactsText", () => {
   it("lists contacts with title and role, says when the list is cut, and says none", () => {
     expect(contactsText([{ name: "Pat Lee", title: "CFO", role: "decision_maker" }, { name: "Sam", title: null, role: "other" }], 5)).toBe(
-      "Contacts (2 of 5):\n- Pat Lee, CFO (decision maker on the deal)\n- Sam",
+      "Contacts (the first 2 by name; more are linked):\n- Pat Lee, CFO (decision maker on the deal)\n- Sam",
     );
     expect(contactsText([], 0)).toBe("Contacts:\n- none linked");
   });

@@ -33,9 +33,13 @@ export function FeedbackRequest({ sessionId }: { sessionId: string }) {
   const [err, setErr] = useState<string | null>(null);
   const [readFailed, setReadFailed] = useState(false);
   const [attempt, setAttempt] = useState(0);
-  // A request whose send got no answer and is not in the list read again: Send waits until the note or the manager
-  // changes, so the manager is never asked twice by one stray press (supervisor round 31).
-  const [unsure, setUnsure] = useState<string | null>(null);
+  // A request whose send got no answer (supervisor round 31). The requests are read again: one not listed before the
+  // press with this note is this one; "absent" (the read worked and shows none) offers Send request again anyway;
+  // "failed" keeps it off until Try again reads them (sweep 2026-12-25: the only way out was to change the note or the
+  // manager, and the rep may want the same note). `still`: a Try again whose read failed again.
+  const [unsure, setUnsure] = useState<{ key: string; note: string; before: Set<string>; read: "absent" | "failed"; still: boolean } | null>(null);
+  const [info, setInfo] = useState<string | null>(null);
+  const [rechecking, setRechecking] = useState(false);
 
   useEffect(() => {
     let live = true;
@@ -80,13 +84,40 @@ export function FeedbackRequest({ sessionId }: { sessionId: string }) {
   const waitingOn = latest ? (nameOf(latest.recipientId) ?? (latest.toNamedManager ? "your manager" : "your managers")) : "";
 
   const sentKey = `${to}|${note.trim()}`;
-  const held = unsure === sentKey;
+  const held = unsure?.key === sentKey;
+  const shut = held && unsure?.read === "failed";
+  const readRequests = () =>
+    fetch(`/api/coach/remote/${encodeURIComponent(sessionId)}/feedback-request`)
+      .then(async (x) => (x.ok ? ((await x.json()) as Wire) : null))
+      .catch(() => null);
+  const settle = (h: { key: string; note: string; before: Set<string> }, fresh: Wire) => {
+    if (fresh.available && fresh.requests.some((q) => !h.before.has(q.id) && (q.message ?? "").trim() === h.note)) {
+      setWire(fresh);
+      setUnsure(null);
+      setWriting(false);
+      setNote((n) => (n.trim() === h.note ? "" : n));
+      return setInfo("The server did not answer, but the request was sent.");
+    }
+    setUnsure({ ...h, read: "absent", still: false });
+  };
+  const recheck = async () => {
+    const h = unsure;
+    if (!h || rechecking) return;
+    setRechecking(true);
+    try {
+      const fresh = await readRequests();
+      if (!fresh) return setUnsure({ ...h, still: true });
+      settle(h, fresh);
+    } finally {
+      setRechecking(false);
+    }
+  };
   const send = async () => {
-    if (held || sending) return;
-    const key = sentKey;
-    const before = wire.requests.length;
+    if (shut || sending) return;
+    const h = { key: sentKey, note: note.trim(), before: new Set(wire.requests.map((q) => q.id)) };
     setSending(true);
     setErr(null);
+    setInfo(null);
     try {
       const r = await sendJson(`/api/coach/remote/${encodeURIComponent(sessionId)}/feedback-request`, {
         method: "POST",
@@ -94,25 +125,20 @@ export function FeedbackRequest({ sessionId }: { sessionId: string }) {
         body: JSON.stringify({ message: note.trim() || undefined, recipientId: to || undefined }),
       });
       const j = r.j as { request?: Req; error?: string };
-      if (r.unknown || (r.ok && !j.request)) {
-        // No answer: the request may have been sent. The requests are read again; a new one there means it went in.
-        const fresh = await fetch(`/api/coach/remote/${encodeURIComponent(sessionId)}/feedback-request`)
-          .then(async (x) => (x.ok ? ((await x.json()) as Wire) : null))
-          .catch(() => null);
-        if (fresh && fresh.available && fresh.requests.length > before) {
-          setWire(fresh);
-          setUnsure(null);
-          setWriting(false);
-          setNote("");
-          return;
-        }
-        setUnsure(key);
-        setErr(
-          fresh
-            ? "The server did not answer, and the request is not in the list yet. Change the note or the manager to send it again."
-            : "The server did not answer, so the request may have been sent, and the list could not be read again. Change the note or the manager to send it again.",
-        );
-        return;
+      // A 200 whose body was cut off: it was sent, so the form closes and the requests are read again to show it.
+      if (r.ok && !j.request) {
+        setUnsure(null);
+        setWriting(false);
+        setNote("");
+        const fresh = await readRequests();
+        if (fresh) return setWire(fresh);
+        return setInfo("Sent. The requests could not be read again, so it is not shown yet.");
+      }
+      // No answer: the request may have been sent. The requests are read again to settle it.
+      if (r.unknown) {
+        const fresh = await readRequests();
+        if (!fresh) return setUnsure({ ...h, read: "failed", still: false });
+        return settle(h, fresh);
       }
       if (!r.ok) {
         setErr(j.error ?? "Couldn't send the request.");
@@ -128,6 +154,12 @@ export function FeedbackRequest({ sessionId }: { sessionId: string }) {
       setSending(false);
     }
   };
+  const heldLine = !held || !unsure
+    ? null
+    : unsure.read === "absent"
+      ? "The server did not answer, and the requests read again do not show this one, so it probably was not sent. Press Send request again anyway to send it."
+      : "The server did not answer, so the request may have been sent, and the requests could not be read again. Send request waits until Try again reads them, so your manager is not asked twice." +
+        (unsure.still ? " It still did not load." : "");
 
   return (
     <section className="rounded-2xl border border-default bg-base p-4 space-y-2" aria-label="Feedback">
@@ -182,11 +214,11 @@ export function FeedbackRequest({ sessionId }: { sessionId: string }) {
               <div className="flex gap-2">
                 <button
                   type="button"
-                  disabled={sending || held}
+                  disabled={sending || shut}
                   onClick={send}
                   className="rounded-lg bg-ember-400 px-3 py-1.5 text-xs font-semibold text-ink-950 disabled:opacity-60"
                 >
-                  {sending ? "Sending…" : "Send request"}
+                  {sending ? "Sending…" : held && !shut ? "Send request again anyway" : "Send request"}
                 </button>
                 <button type="button" onClick={() => setWriting(false)} className="rounded-lg px-3 py-1.5 text-xs text-muted hover:text-primary">
                   Cancel
@@ -206,6 +238,20 @@ export function FeedbackRequest({ sessionId }: { sessionId: string }) {
         </>
       )}
       {err && <p role="alert" className="text-xs text-amber-700 dark:text-amber-300">{err}</p>}
+      {writing && heldLine && (
+        <p role="alert" className="text-xs text-amber-700 dark:text-amber-300">
+          {heldLine}
+          {shut && (
+            <>
+              {" "}
+              <button type="button" onClick={() => void recheck()} disabled={rechecking} className="underline disabled:opacity-50">
+                {rechecking ? "Reading…" : "Try again"}
+              </button>
+            </>
+          )}
+        </p>
+      )}
+      {info && <p role="status" className="text-xs text-secondary">{info}</p>}
     </section>
   );
 }

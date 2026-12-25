@@ -4,7 +4,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { Loader2, ShieldCheck } from "lucide-react";
 import LoadFailedLine from "@/components/ui/LoadFailedLine";
 import { sendJson } from "@/lib/http/fetchJson";
-import { ACTION_KIND_WORD, AGENT_ACTION_KINDS, type AgentActionKind } from "@/lib/coach/remote/engage/agentPolicy";
+import { ACTION_KIND_WORD, AGENT_ACTION_KINDS, type AgentActionKind, type AgentPolicy } from "@/lib/coach/remote/engage/agentPolicy";
 
 /**
  * C-PLAT-03: the company's agent policy, inside Engage → Agents. A company admin picks, for each action an agent
@@ -14,6 +14,10 @@ import { ACTION_KIND_WORD, AGENT_ACTION_KINDS, type AgentActionKind } from "@/li
  * Every state is said: loading; a failed read held behind Try again (which only reads); a save with no answer held
  * until a read shows whether it landed, offering "Save again anyway" only after a read that worked shows it didn't.
  * The admin's choices are never reset by a re-read while they differ from what is saved.
+ *
+ * A save that answers shows the policy the server answered with (review round 44): a re-read after it that failed left
+ * "Saved" beside "Not saved yet.". `onPolicy` hands each policy read (or "unread" when none could be) to the Agents list,
+ * so its cards say how the policy limits each agent from this one read, never a second one.
  */
 type Choice = "allow" | "approval" | "block";
 type Policy = { blocked: AgentActionKind[]; approval: AgentActionKind[]; setAt: string | null; setBy: string | null };
@@ -32,19 +36,38 @@ function listsOf(d: Draft) {
 }
 const keyOf = (l: { blocked: string[]; approval: string[] }) => JSON.stringify([[...l.blocked].sort(), [...l.approval].sort()]);
 
-export function AgentPolicyPanel() {
+export function AgentPolicyPanel({ onPolicy }: { onPolicy?: (policy: AgentPolicy | null | "unread") => void } = {}) {
+  const onPolicyRef = useRef(onPolicy);
+  useEffect(() => {
+    onPolicyRef.current = onPolicy;
+  }, [onPolicy]);
   const [read, setRead] = useState<"loading" | "failed" | Loaded>("loading");
   // A re-read that failed over a policy already shown: it stays, with a notice (and Save waits until a read works).
   const [refreshFailed, setRefreshFailed] = useState(false);
   const [draft, setDraft] = useState<Draft | null>(null);
   // What the last read showed as saved, for load's "is the draft still untouched?" check (render reads `read` instead).
   const savedKey = useRef<string | null>(null);
+  // Whether a policy has ever been shown, so a failed re-read never tells the Agents list the policy is unknown.
+  const shownOnce = useRef(false);
   const [saving, setSaving] = useState(false);
   const savingRef = useRef(false);
   const [err, setErr] = useState<string | null>(null);
   const [ok, setOk] = useState<string | null>(null);
   // A save with no answer: what was sent and the policy's time before it. "failed" = the read since then failed too.
   const [unsure, setUnsure] = useState<{ sent: string; before: string | null; read: "absent" | "failed" } | null>(null);
+
+  /** Show a policy the server gave (a read, or a save's answer). */
+  const apply = useCallback((loaded: Loaded) => {
+    setRead(loaded);
+    setRefreshFailed(false);
+    const fresh = draftOf(loaded.policy);
+    // The admin's unsaved choices stay: a draft is replaced only when it still matches what was saved before.
+    const prevSaved = savedKey.current;
+    savedKey.current = keyOf(listsOf(fresh));
+    setDraft((cur) => (!cur || keyOf(listsOf(cur)) === prevSaved ? fresh : cur));
+    shownOnce.current = true;
+    onPolicyRef.current?.(loaded.policy);
+  }, []);
 
   /** One read. Returns what it read, or null when it failed (the panel says so). Never writes. */
   const load = useCallback(async (): Promise<Loaded | null> => {
@@ -53,20 +76,16 @@ export function AgentPolicyPanel() {
       const j = (await r.json().catch(() => null)) as { policy?: Policy | null; canManage?: boolean; error?: string } | null;
       if (!r.ok || !j || !("policy" in j)) throw new Error(j?.error ?? String(r.status));
       const loaded: Loaded = { policy: j.policy ?? null, canManage: j.canManage === true };
-      setRead(loaded);
-      setRefreshFailed(false);
-      const fresh = draftOf(loaded.policy);
-      // The admin's unsaved choices stay: a draft is replaced only when it still matches what was saved before.
-      const prevSaved = savedKey.current;
-      savedKey.current = keyOf(listsOf(fresh));
-      setDraft((cur) => (!cur || keyOf(listsOf(cur)) === prevSaved ? fresh : cur));
+      apply(loaded);
       return loaded;
     } catch {
       setRead((prev) => (prev === "loading" || prev === "failed" ? "failed" : prev));
+      // Never read at all: the Agents list says once that the policy is unknown (a policy already shown stays).
+      if (!shownOnce.current) onPolicyRef.current?.("unread");
       setRefreshFailed(true);
       return null;
     }
-  }, []);
+  }, [apply]);
   useEffect(() => {
     void load();
   }, [load]);
@@ -107,7 +126,10 @@ export function AgentPolicyPanel() {
       const r = await sendJson("/api/coach/remote/agents/policy", { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify(lists) });
       if (r.ok) {
         setUnsure(null);
-        await load();
+        // The route answers with the policy it saved: that is what is now saved, shown at once (review round 44).
+        const saved = (r.j as { policy?: Policy | null } | null)?.policy;
+        if (saved && typeof saved === "object") apply({ policy: saved, canManage: read.canManage });
+        else await load();
         setOk("Saved. Agents follow it from their next run.");
         return;
       }

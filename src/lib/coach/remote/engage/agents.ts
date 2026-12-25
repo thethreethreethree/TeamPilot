@@ -15,6 +15,7 @@ import { webhooksConfigured } from "../webhooks";
 import { optedOutContacts } from "./optOut";
 import { CATEGORY_WORD, REASON_WORD, categoryValue, type CategoryReason, type DealCategory } from "../revenue/dealCategory";
 import { agentPolicyVerdict, blockedDetail, POLICY_NONE, POLICY_UNREAD, readAgentPolicy } from "./agentPolicy";
+import { CALL_OUTCOME_KEYS } from "./agentSchema";
 
 /**
  * Agents (Engage plan E5, 0379; Gong M27 F27.3–F27.6). One trigger — a deal reaching a stage (by status, by stage name,
@@ -147,7 +148,8 @@ export type AgentRow = { id: string; company_id: string; owner_id: string; name:
 /** 0508: what a run of an agent that needs approval records instead of acting; also the run the owner decides on. */
 export const WAITING = "Waiting for approval";
 /** `basis` (fields and playbook): what the AI read — the list's or playbook's id and the calls' versions (C-AI-27). */
-type ActionResult = { kind: Action["kind"]; ok: boolean; detail: string; basis?: string };
+// `ref` (C-PLAT-07): the to-do or deal brief this action made, so its measure can follow what people did with it.
+type ActionResult = { kind: Action["kind"]; ok: boolean; detail: string; basis?: string; ref?: string };
 
 /**
  * C-AI-27 — an agent's incremental run: has THIS agent already read exactly these calls on this deal against this field
@@ -612,6 +614,29 @@ export async function fireRecordedCallOutcome(client: SupabaseClient | null, e: 
 }
 
 /**
+ * C-ENG-04 (Gong builder 4): a call was just put on a deal (linked, or a deal made from it). A rep often saves the call's
+ * outcome first and puts it on the deal after, and then the outcome agents never ran: fireRecordedCallOutcome found no
+ * deal when the outcome was saved. So linking runs them for the outcome the call already has — through the same path and
+ * the same once-only key (outcome:s:<call>:<outcome>), so an outcome saved after the link, or a call moved to another
+ * deal, never fires it a second time. Never throws: the link has already been saved.
+ */
+export async function fireCallOutcomeOnLink(client: SupabaseClient | null, e: { companyId: string; sessionId: string }): Promise<void> {
+  try {
+    const admin = client ?? createAdminClient();
+    const { data: call, error } = await admin.from("coaching_sessions").select("outcome").eq("company_id", e.companyId).eq("id", e.sessionId).maybeSingle();
+    if (error) {
+      console.error(`[agents] linked-call outcome read failed session=${e.sessionId}: ${error.message}`);
+      return;
+    }
+    const outcome = typeof call?.outcome === "string" ? call.outcome : null;
+    if (!outcome || !(CALL_OUTCOME_KEYS as readonly string[]).includes(outcome)) return;
+    await fireRecordedCallOutcome(admin, { companyId: e.companyId, sessionId: e.sessionId, outcome });
+  } catch (err) {
+    console.error(`[agents] linked-call outcome trigger failed session=${e.sessionId}: ${err instanceof Error ? err.message : String(err)}`);
+  }
+}
+
+/**
  * Run one agent on one deal (test = say what would happen, without doing it). Returns the recorded result.
  *
  * `on.claim` (0383, the nightly job's date triggers): called once the deal is read and the owner may see it, right before
@@ -772,7 +797,7 @@ async function doAction(admin: SupabaseClient, a: AgentRow, deal: { id: string; 
     const r = await writeDealBrief(admin, { companyId: a.company_id, prospectId: deal.id, actorId: a.owner_id, aiCompanyId: a.company_id, calls });
     if (r === "suppressed") return { kind: "brief", ok: true, detail: "The AI is off for this company; no brief written." };
     if (typeof r === "string") return { kind: "brief", ok: false, detail: "The brief couldn't be written." };
-    return { kind: "brief", ok: true, detail: r.stored ? "The brief for these calls already existed." : "Wrote the deal brief." };
+    return { kind: "brief", ok: true, detail: r.stored ? "The brief for these calls already existed." : "Wrote the deal brief.", ref: String(r.id) };
   }
   if (act.kind === "fields") {
     // 0471: the deal panel's run, over the calls the agent's owner may hear (their hidden calls left out first).
@@ -857,7 +882,7 @@ async function doAction(admin: SupabaseClient, a: AgentRow, deal: { id: string; 
     }).select("id").single();
     if (error || !task) return { kind: "todo", ok: false, detail: "Couldn't add the to-do." };
     const { error: lErr } = await admin.from("remote_prospect_tasks").insert({ prospect_id: deal.id, task_id: task.id, company_id: a.company_id, created_by: a.owner_id });
-    return lErr ? { kind: "todo", ok: false, detail: "The task was made but couldn't be put on the deal." } : { kind: "todo", ok: true, detail: `Added the to-do “${act.title}”.` };
+    return lErr ? { kind: "todo", ok: false, detail: "The task was made but couldn't be put on the deal." } : { kind: "todo", ok: true, detail: `Added the to-do “${act.title}”.`, ref: String(task.id) };
   }
   const { data: eps, error: eErr } = await admin.from("webhook_endpoints").select("id").eq("company_id", a.company_id).eq("active", true).contains("events", ["agent.ran"]);
   if (eErr) return { kind: "webhook", ok: false, detail: "Couldn't read the webhooks." };

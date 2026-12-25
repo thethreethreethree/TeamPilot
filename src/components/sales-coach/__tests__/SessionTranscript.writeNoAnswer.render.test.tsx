@@ -16,7 +16,6 @@ vi.mock("@/lib/hooks/useCurrentUserRole", () => ({
 }));
 import { SessionTranscript } from "../SessionTranscript";
 import { CALL_COMMENTS_CHANGED } from "@/lib/coach/remote/callCommentsEvent";
-import { COMMENT_NO_ANSWER_UNCHECKED } from "@/components/remote-sales/RemoteCallComments";
 
 afterEach(() => {
   cleanup();
@@ -28,10 +27,18 @@ const SEGS = [
   { speaker: "agent", text: "anything else you need", seq: 1, spoken_at: "2026-12-15T10:00:05.000Z" },
   { speaker: "customer", text: "we need a Spanish menu", seq: 2, spoken_at: "2026-12-15T10:00:29.000Z" },
 ];
-function stub(post: () => Promise<Response>) {
-  const seen = { posts: 0 };
+// The call's comments, read after a comment got no answer: "fail", or the moments to return (sweep 2026-12-25).
+type Moment = { id: string; kind: string; detail: string; authorId: string; createdAt: string; parentId?: string };
+function stub(post: () => Promise<Response>, comments: Array<Moment[] | "fail"> = [[]]) {
+  const seen = { posts: 0, commentReads: 0 };
   vi.stubGlobal("fetch", vi.fn(async (url: string, init?: { method?: string }) => {
     if (init?.method === "POST") { seen.posts += 1; return post(); }
+    if (url.startsWith("/api/coach/sales-session/pitch-recordings/comment?")) {
+      const c = comments[Math.min(seen.commentReads, comments.length - 1)];
+      seen.commentReads += 1;
+      if (c === "fail") throw new TypeError("Failed to fetch");
+      return new Response(JSON.stringify({ moments: c, viewerId: "mgr" }), { status: 200 });
+    }
     if (url.includes("transcript-edit")) return new Response(JSON.stringify({ canEdit: false, edits: [] }), { status: 200 });
     return new Response(JSON.stringify({ segments: SEGS }), { status: 200 });
   }));
@@ -54,62 +61,98 @@ const request = () => {
 };
 
 describe("Transcript writes with no clear answer", () => {
+  const ABSENT =
+    "The server did not answer, and the call's comments read again do not show this comment, so it probably was not saved. Press Send to the rep again anyway to send it.";
+  const FAILED =
+    "The server did not answer, so the comment may have been saved, and the call's comments could not be read again. Send waits until Try again reads them, so the rep is not told twice.";
   it.each([
     ["no answer", () => Promise.reject(new TypeError("Failed to fetch"))],
     ["a gateway page", async () => new Response("<html>Gateway timeout</html>", { status: 504 })],
-  ] as Array<[string, () => Promise<Response>]>)("a comment with %s says it may have been saved, asks the comments to read again, keeps the words", async (_l, answer) => {
-    stub(answer);
+  ] as Array<[string, () => Promise<Response>]>)("a comment with %s reads the call's comments, asks the panel to read again, keeps the words", async (_l, answer) => {
+    const seen = stub(answer);
     const heard = vi.fn();
     window.addEventListener(CALL_COMMENTS_CHANGED, heard);
     await open();
     comment();
-    expect((await screen.findByText(COMMENT_NO_ANSWER_UNCHECKED)).getAttribute("role")).toBe("alert");
+    expect((await screen.findByText(ABSENT)).getAttribute("role")).toBe("alert");
+    expect(seen.commentReads).toBe(1);
     expect(heard).toHaveBeenCalledTimes(1);
     expect((screen.getByLabelText("Comment for the rep") as HTMLTextAreaElement).value).toBe("Slow down");
     window.removeEventListener(CALL_COMMENTS_CHANGED, heard);
   });
 
-  it("a comment with no answer holds Send until the words change, then a second send goes", async () => {
+  // Sweep 2026-12-25: the only way out was to change the words; a read that shows nothing offers the same words again.
+  it("a comment the read does not show: Send to the rep again anyway sends the same words", async () => {
     const seen = stub(() => Promise.reject(new TypeError("Failed to fetch")));
     await open();
     comment();
-    await screen.findByText(COMMENT_NO_ANSWER_UNCHECKED);
+    await screen.findByText(ABSENT);
+    fireEvent.click(screen.getByRole("button", { name: "Send to the rep again anyway" }));
+    await vi.waitFor(() => expect(seen.posts).toBe(2));
+    expect((screen.getByLabelText("Comment for the rep") as HTMLTextAreaElement).value).toBe("Slow down");
+  });
+
+  it("a comment the read shows, made since the press: the line closes and says it was saved", async () => {
+    stub(() => Promise.reject(new TypeError("Failed to fetch")), [[{ id: "c9", kind: "comment", detail: "Slow down", authorId: "mgr", createdAt: new Date(Date.now() + 1000).toISOString() }]]);
+    await open();
+    comment();
+    expect((await screen.findByText("The server did not answer, but the comment was saved. It is in the call's comments.")).getAttribute("role")).toBe("status");
+    expect(screen.queryByLabelText("Comment for the rep")).toBeNull();
+  });
+
+  it("an earlier comment of mine with the same words, or someone else's, is not this press", async () => {
+    stub(() => Promise.reject(new TypeError("Failed to fetch")), [[
+      { id: "c1", kind: "comment", detail: "Slow down", authorId: "mgr", createdAt: "2026-01-01T00:00:00Z" },
+      { id: "c2", kind: "comment", detail: "Slow down", authorId: "other", createdAt: new Date(Date.now() + 1000).toISOString() },
+      { id: "c3", kind: "comment", detail: "Slow down", authorId: "mgr", createdAt: new Date(Date.now() + 1000).toISOString(), parentId: "c1" },
+    ]]);
+    await open();
+    comment();
+    expect(await screen.findByText(ABSENT)).toBeTruthy();
+    expect((screen.getByLabelText("Comment for the rep") as HTMLTextAreaElement).value).toBe("Slow down");
+  });
+
+  it("a comment of mine whose time cannot be read may be either, and says so", async () => {
+    stub(() => Promise.reject(new TypeError("Failed to fetch")), [[{ id: "c1", kind: "comment", detail: "Slow down", authorId: "mgr", createdAt: "not a time" }]]);
+    await open();
+    comment();
+    expect(await screen.findByText(/it may be an earlier one/)).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Send to the rep again anyway" })).toBeTruthy();
+  });
+
+  it("a failed read holds Send; Try again only reads, says a second failure, and settles once a read works", async () => {
+    const seen = stub(() => Promise.reject(new TypeError("Failed to fetch")), ["fail", "fail", []]);
+    await open();
+    comment();
+    expect(await screen.findByText(FAILED)).toBeTruthy();
     const send = screen.getByRole("button", { name: "Send to the rep" }) as HTMLButtonElement;
     expect(send.disabled).toBe(true);
     fireEvent.click(send);
     expect(seen.posts).toBe(1);
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+    expect(await screen.findByText(FAILED + " It still did not load.")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+    expect(await screen.findByText(ABSENT)).toBeTruthy();
+    expect(seen.posts).toBe(1);
     fireEvent.change(screen.getByLabelText("Comment for the rep"), { target: { value: "Slow down a little" } });
-    expect(send.disabled).toBe(false);
-    fireEvent.click(send);
-    await vi.waitFor(() => expect(seen.posts).toBe(2));
+    expect((screen.getByRole("button", { name: "Send to the rep" }) as HTMLButtonElement).disabled).toBe(false);
   });
 
-  // The transcript cannot learn whether the comments panel read again, so its line claims no read.
-  it("a comment with no answer says to check, and never that the comments were read again", async () => {
-    stub(() => Promise.reject(new TypeError("Failed to fetch")));
+  it("reopening the line keeps the same words held and the reason on screen", async () => {
+    const seen = stub(() => Promise.reject(new TypeError("Failed to fetch")), ["fail"]);
     await open();
     comment();
-    expect(await screen.findByText("The server did not answer, so the comment may have been saved. Check the call's comments in a moment, then change the words to save it again.")).toBeTruthy();
-    expect(screen.queryByText(/read again/)).toBeNull();
-  });
-
-  it("reopening the line clears its line, but the same words stay held and the reason stays on screen", async () => {
-    const seen = stub(() => Promise.reject(new TypeError("Failed to fetch")));
-    await open();
-    comment();
-    await screen.findByText(COMMENT_NO_ANSWER_UNCHECKED);
-    // Close and reopen the same line: the box empties and the result line goes.
+    await screen.findByText(FAILED);
     fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    expect(screen.queryByText(FAILED)).toBeNull();
     fireEvent.click(screen.getAllByRole("button", { name: "Comment on this line for the rep" })[0]!);
-    expect(screen.queryByText(COMMENT_NO_ANSWER_UNCHECKED)).toBeNull();
-    fireEvent.change(screen.getByLabelText("Comment for the rep"), { target: { value: "Slow down" } });
     const send = screen.getByRole("button", { name: "Send to the rep" }) as HTMLButtonElement;
     expect(send.disabled).toBe(true);
-    expect(screen.getByText("This comment may have been saved already. Check the call's comments, then change the words to save it again.").getAttribute("role")).toBe("status");
+    expect(screen.getByText(FAILED).getAttribute("role")).toBe("alert");
     fireEvent.click(send);
     expect(seen.posts).toBe(1);
     fireEvent.change(screen.getByLabelText("Comment for the rep"), { target: { value: "Slow down here" } });
-    expect(screen.queryByText(/This comment may have been saved already/)).toBeNull();
+    expect(screen.queryByText(FAILED)).toBeNull();
   });
 
   // Supervisor round 33, broken 3: words typed while the comment saved were wiped when it answered.
@@ -141,57 +184,107 @@ describe("Transcript writes with no clear answer", () => {
   });
 
   // Round 28 sweep: each notes refresh is several paid AI calls and the route has no guard against a second one.
-  it("an AI notes refresh with no answer says it may be running and holds the button, never try again", async () => {
-    const seen = { puts: 0 };
+  it("an AI notes refresh with no answer reads the notes, says it may be running and holds the button, never try again", async () => {
+    const seen = { puts: 0, gets: 0 };
     vi.stubGlobal("fetch", vi.fn(async (url: string, init?: { method?: string }) => {
       if (url.includes("transcript-edit") && init?.method === "PUT") { seen.puts += 1; throw new TypeError("Failed to fetch"); }
-      if (url.includes("transcript-edit")) return new Response(JSON.stringify({ canEdit: true, edits: [{ seq: 1, original: "x", editedAt: "2026-11-23T10:00:00Z", editedByName: "Rob", count: 1 }] }), { status: 200 });
+      if (url.includes("transcript-edit")) { seen.gets += 1; return new Response(JSON.stringify({ canEdit: true, edits: [{ seq: 1, original: "x", editedAt: "2026-11-23T10:00:00Z", editedByName: "Rob", count: 1 }] }), { status: 200 }); }
       return new Response(JSON.stringify({ segments: SEGS }), { status: 200 });
     }));
     render(<SessionTranscript sessionId="s1" />);
     fireEvent.click(screen.getByRole("button", { name: /Full transcript/ }));
     fireEvent.click(await screen.findByRole("button", { name: "Refresh the AI notes with these corrections" }));
-    const line = await screen.findByText(/notes may be refreshing already\. A refresh takes about a minute and is several paid AI calls: press Check the notes/);
+    const line = await screen.findByText(/notes may be refreshing already\. A refresh takes about a minute and is several paid AI calls, so asking again waits/);
     expect(line.closest("[role=status]")).toBeTruthy();
     // Never advises a reload, which would throw away a comment being typed (sweep 2026-12-25).
     expect(line.textContent).not.toMatch(/try again|reload/i);
     expect(screen.queryByRole("button", { name: "Refresh the AI notes with these corrections" })).toBeNull();
     expect(screen.queryByRole("button", { name: "Refresh again anyway" })).toBeNull();
     expect(seen.puts).toBe(1);
+    expect(seen.gets).toBe(2); // the load, then the read straight after the lost refresh
   });
 
-  // Sweep 2026-12-25: Check the notes reads whether they were rewritten; not yet offers Refresh again anyway, a failed
-  // read waits behind Try again, and a rewrite says so.
-  it("Check the notes: not rewritten offers Refresh again anyway, a failed read waits behind Try again, a rewrite says so", async () => {
-    const seen = { puts: 0, gets: 0, built: "2026-11-23T09:00:00Z" as string, getFails: false };
-    vi.stubGlobal("fetch", vi.fn(async (url: string, init?: { method?: string }) => {
-      if (url.includes("transcript-edit") && init?.method === "PUT") { seen.puts += 1; throw new TypeError("Failed to fetch"); }
-      if (url.includes("transcript-edit")) {
-        seen.gets += 1;
-        if (seen.getFails) return new Response("{}", { status: 500 });
-        return new Response(JSON.stringify({ canEdit: true, notesBuiltAt: seen.built, edits: [{ seq: 1, original: "x", editedAt: "2026-11-23T10:00:00Z", editedByName: "Rob", count: 1 }] }), { status: 200 });
-      }
-      return new Response(JSON.stringify({ segments: SEGS }), { status: 200 });
-    }));
-    render(<SessionTranscript sessionId="s1" />);
-    fireEvent.click(screen.getByRole("button", { name: /Full transcript/ }));
-    fireEvent.click(await screen.findByRole("button", { name: "Refresh the AI notes with these corrections" }));
-    fireEvent.click(await screen.findByRole("button", { name: "Check the notes" }));
-    expect(await screen.findByText(/The notes read just now have not been rewritten yet/)).toBeTruthy();
-    fireEvent.click(screen.getByRole("button", { name: "Refresh again anyway" }));
-    await screen.findByText(/notes may be refreshing already/);
-    expect(seen.puts).toBe(2);
-    seen.getFails = true;
-    fireEvent.click(screen.getByRole("button", { name: "Check the notes" }));
-    const failed = await screen.findByText(/they could not be read to check/);
-    expect(failed.closest("[role=alert]")).toBeTruthy();
-    expect(screen.queryByRole("button", { name: "Refresh again anyway" })).toBeNull();
-    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
-    expect(await screen.findByText(/It still did not load\./)).toBeTruthy();
-    seen.getFails = false;
-    seen.built = "2026-11-23T10:05:00Z";
-    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
-    expect(await screen.findByText(/The AI notes were rewritten from the corrected transcript/)).toBeTruthy();
-    expect(seen.puts).toBe(2);
+  // Review round 43: "Refresh again anyway" waits until the route's time is up AND a read that worked shows nothing new.
+  describe("a lost refresh, judged against the route's time", () => {
+    const T0 = Date.parse("2026-12-26T10:00:00Z");
+    let clock = T0;
+    afterEach(() => { vi.restoreAllMocks(); clock = T0; });
+    function stubRefresh(put: () => Promise<Response> = () => Promise.reject(new TypeError("Failed to fetch"))) {
+      vi.spyOn(Date, "now").mockImplementation(() => clock);
+      const seen = { puts: 0, gets: 0, built: "2026-11-23T09:00:00Z" as string, getFails: false };
+      vi.stubGlobal("fetch", vi.fn(async (url: string, init?: { method?: string }) => {
+        if (url.includes("transcript-edit") && init?.method === "PUT") { seen.puts += 1; return put(); }
+        if (url.includes("transcript-edit")) {
+          seen.gets += 1;
+          if (seen.getFails) return new Response("{}", { status: 500 });
+          return new Response(JSON.stringify({ canEdit: true, notesBuiltAt: seen.built, edits: [{ seq: 1, original: "x", editedAt: "2026-11-23T10:00:00Z", editedByName: "Rob", count: 1 }] }), { status: 200 });
+        }
+        return new Response(JSON.stringify({ segments: SEGS }), { status: 200 });
+      }));
+      return seen;
+    }
+    const press = async () => {
+      render(<SessionTranscript sessionId="s1" />);
+      fireEvent.click(screen.getByRole("button", { name: /Full transcript/ }));
+      fireEvent.click(await screen.findByRole("button", { name: "Refresh the AI notes with these corrections" }));
+      await screen.findByText(/notes may be refreshing already/);
+    };
+
+    it("inside the window, Check again only reads and never offers Refresh again anyway", async () => {
+      const seen = stubRefresh();
+      await press();
+      const gets = seen.gets;
+      clock = T0 + 60_000; // a minute later: the route (300 s) may still be running
+      fireEvent.click(screen.getByRole("button", { name: "Check again" }));
+      expect(await screen.findByText(/Nothing new yet\./)).toBeTruthy();
+      expect(seen.gets).toBe(gets + 1);
+      expect(screen.queryByRole("button", { name: "Refresh again anyway" })).toBeNull();
+      expect(seen.puts).toBe(1);
+    });
+
+    it("after the window, a read that worked and shows nothing offers Refresh again anyway, and it sends", async () => {
+      const seen = stubRefresh();
+      await press();
+      clock = T0 + 316_000; // past maxDuration (300 s) plus the 15 s margin
+      fireEvent.click(screen.getByRole("button", { name: "Check again" }));
+      const line = await screen.findByText(/have not been rewritten after the time a refresh takes, so it probably did not run/);
+      expect(line.closest("[role=alert]")).toBeTruthy();
+      const again = screen.getByRole("button", { name: "Refresh again anyway" });
+      fireEvent.click(again);
+      fireEvent.click(again); // a double click asks once
+      await screen.findByRole("button", { name: "Check again" });
+      expect(seen.puts).toBe(2);
+      expect(screen.queryByRole("button", { name: "Refresh again anyway" })).toBeNull();
+    });
+
+    it("just before the window ends it still holds; a failed read waits behind Try again; a rewrite says so", async () => {
+      const seen = stubRefresh();
+      await press();
+      clock = T0 + 314_000;
+      fireEvent.click(screen.getByRole("button", { name: "Check again" }));
+      expect(await screen.findByText(/Nothing new yet\./)).toBeTruthy();
+      expect(screen.queryByRole("button", { name: "Refresh again anyway" })).toBeNull();
+      seen.getFails = true;
+      fireEvent.click(screen.getByRole("button", { name: "Check again" }));
+      const failed = await screen.findByText(/they could not be read to check/);
+      expect(failed.closest("[role=alert]")).toBeTruthy();
+      expect(screen.queryByRole("button", { name: "Refresh again anyway" })).toBeNull();
+      fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+      expect(await screen.findByText(/It still did not load\./)).toBeTruthy();
+      seen.getFails = false;
+      seen.built = "2026-11-23T10:05:00Z";
+      fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+      expect(await screen.findByText(/The AI notes were rewritten from the corrected transcript/)).toBeTruthy();
+      expect(seen.puts).toBe(1);
+    });
+
+    it("a 504 says the function stopped, so a read that shows nothing offers Refresh again anyway at once", async () => {
+      const seen = stubRefresh(async () => new Response("<html>Gateway Timeout</html>", { status: 504 }));
+      render(<SessionTranscript sessionId="s1" />);
+      fireEvent.click(screen.getByRole("button", { name: /Full transcript/ }));
+      fireEvent.click(await screen.findByRole("button", { name: "Refresh the AI notes with these corrections" }));
+      expect(await screen.findByRole("button", { name: "Refresh again anyway" })).toBeTruthy();
+      expect(seen.puts).toBe(1);
+    });
   });
 });

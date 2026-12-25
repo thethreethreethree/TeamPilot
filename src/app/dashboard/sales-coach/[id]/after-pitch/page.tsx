@@ -56,7 +56,7 @@ import {
 } from "@/lib/coach/v5/outcomeLabels";
 import { CONTEXT_LABEL, isRemoteContext, micHearsRepOnly, type SalesContext } from "@/lib/coach/sessionContext";
 import { errorText } from "@/lib/http/errorText";
-import { namingSignedOut } from "@/lib/http/signedOut";
+import { isSignedOut, namingSignedOut, SIGNED_OUT } from "@/lib/http/signedOut";
 import { sendJson, UNSURE_TITLE, MAY_HAVE_GONE_THROUGH, answerMayHaveLanded } from "@/lib/http/fetchJson";
 import { BUSY_RUN_NONE, BUSY_RUN_UNREAD, busyRunSentence, lostVerdict, markLost, stableKey, startLostRun, type LostRead, type LostRun } from "@/lib/http/lostAnswer";
 import LoadFailedLine from "@/components/ui/LoadFailedLine";
@@ -219,6 +219,9 @@ export default function AfterPitchPage() {
   // The stored review could not be read on open (review round 43): the automatic heal build waited for nothing and paid
   // for a review that may exist. Nothing is built until a read works; Try again only reads.
   const [apReadFailed, setApReadFailed] = useState(false);
+  // That read was refused because the sign-in has ended (review round 45): the line says so, and offers Sign in, where
+  // Try again alone could not work.
+  const [apReadSignedOut, setApReadSignedOut] = useState(false);
   // Auto-generate fires at most ONCE per session id. Its only other guard is the load()
   // dependency array, which includes `isStandard` — a value ExperienceModeProvider mutates
   // AFTER mount (the server-rendered initialMode can default to "standard" then reconcile to
@@ -382,11 +385,8 @@ export default function AfterPitchPage() {
       setGenError(ifNone);
       return null;
     }
-    const busy = busyBuildRef.current;
-    if (busy) {
-      setGenError(seen === "running" ? { title: busy, detail: "", checkFirst: true, running: true } : { title: BUSY_RUN_UNREAD, detail: "", checkFirst: true });
-      return null;
-    }
+    // Only a build of this press lands here, and generate clears any earlier busy answer first, so these are the lost
+    // build's own words: an earlier press's busy sentence would describe a run this press did not wait on (review round 45).
     setGenError(seen === "running" ? STILL_BUILDING : {
       title: "Your review may have been built",
       detail: "The answer was lost, and the review could not be read just now. Tap Check again to look before building another, so it is not built twice.",
@@ -525,27 +525,30 @@ export default function AfterPitchPage() {
       // A failed read of the stored review is not "none stored" (review round 43): it used to start the heal build, a paid
       // run over a review that may exist. The first look is spent only on a read that worked.
       const apOk = !!(apRes && apRes.ok);
-      // Only the first read of this call may start an automatic paid run (see autoFactsFor).
-      const firstLook = apOk && autoFactsFor.current !== id;
-      if (apOk) autoFactsFor.current = id;
       let hasSavedRecording = false;
       let isVideoSession = false;
+      // Whether the call itself was read (review round 44): without it, whether a recording is saved and whether
+      // the mic hears one side are unknown, so this read cannot be the one that decides the automatic paid runs.
+      let sessionRead = false;
       if (sRes && sRes.ok) {
-        const s = (await sRes.json()).session;
-        setSession(s);
-        hasSavedRecording = !!s?.audioAssetUrl;
-        // A video session's mic is agent-only by design (the prospect is on the far end), so its transcript is
-        // EXPECTED one-sided and its audio holds one voice — auto-recover would just burn a guaranteed-to-decline
-        // diarization. Skip it. (Audit 2026-08-14 finding ⑤.)
-        // A phone call's mic is agent-only too (sessionContext.micHearsRepOnly), so the same reasoning holds.
-        isVideoSession = micHearsRepOnly(s?.context);
+        const s = (await sRes.json().catch(() => null))?.session;
+        if (s) {
+          setSession(s);
+          sessionRead = true;
+          hasSavedRecording = !!s.audioAssetUrl;
+          // A video session's mic is agent-only by design (the prospect is on the far end), so its transcript is
+          // EXPECTED one-sided and its audio holds one voice — auto-recover would just burn a guaranteed-to-decline
+          // diarization. Skip it. (Audit 2026-08-14 finding ⑤.)
+          // A phone call's mic is agent-only too (sessionContext.micHearsRepOnly), so the same reasoning holds.
+          isVideoSession = micHearsRepOnly(s.context);
+        }
       }
-      if (firstLook) setAutoRetranscribeArmed(hasSavedRecording);
       if (sumRes && sumRes.ok)
         { const sum = (await sumRes.json()).summary; setWhatHappened(typeof sum === "string" && sum.trim() ? plainBrief(sum) : null); }
       let existing: Summary | null = null;
       if (!apOk || !apRes) {
         // The review on screen (a reload after a mode switch) stays; nothing is built from a read that failed.
+        setApReadSignedOut(!!apRes && isSignedOut(apRes.status, await apRes.json().catch(() => null)));
         if (!summaryRef.current) setApReadFailed(true);
         setLoading(false);
         return;
@@ -556,10 +559,18 @@ export default function AfterPitchPage() {
         setIsOwner(d.isOwner ?? true);
       } catch {
         // An answer cut off is a failed read too: the first look is not spent on it.
-        if (firstLook) autoFactsFor.current = null;
+        setApReadSignedOut(false);
         if (!summaryRef.current) setApReadFailed(true);
         setLoading(false);
         return;
+      }
+      // Only the first read of this call may start an automatic paid run (see autoFactsFor), and only one where the call
+      // and its stored review were both read: a first look spent on a failed read left a later read that does see a
+      // recoverable one-sided transcript unable to recover it (review round 44).
+      const firstLook = sessionRead && autoFactsFor.current !== id;
+      if (firstLook) {
+        autoFactsFor.current = id;
+        setAutoRetranscribeArmed(hasSavedRecording);
       }
       setApReadFailed(false);
       showSummary(existing);
@@ -839,7 +850,7 @@ export default function AfterPitchPage() {
           </div>
         ) : apReadFailed && !summary ? (
           <LoadFailedLine onRetry={load} className="justify-center py-10 text-xs text-amber-700 dark:text-amber-300">
-            Couldn&apos;t load your review, so building one waits until it loads.
+            {apReadSignedOut ? `Couldn't load your review. ${SIGNED_OUT}` : "Couldn't load your review, so building one waits until it loads."}
           </LoadFailedLine>
         ) : genError ? (
           /* The EXACT cause of a generation failure — a 504 timeout, an STT hiccup, a private read — in plain

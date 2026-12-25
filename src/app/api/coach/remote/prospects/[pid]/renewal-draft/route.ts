@@ -6,6 +6,8 @@ import { rateLimit } from "@/lib/api/rateLimit";
 import { resolveApiAuth } from "@/lib/api/resolveApiAuth";
 import { readBody } from "@/lib/api/validate";
 import { askCoach } from "@/lib/coach/remote/askCoach";
+import { dealDraftRunKey } from "@/lib/coach/remote/askRunKey";
+import { withAiRunClaim } from "@/lib/api/aiRunClaim";
 import { draftText } from "@/lib/coach/remote/engage/draft";
 import { listProspects } from "@/lib/coach/remote/prospects";
 import { AccountReadError, contactsOfDeal } from "@/lib/coach/remote/revenue/accounts";
@@ -19,6 +21,8 @@ import { renewalQuestion } from "@/lib/coach/remote/revenue/renewals";
  * may hear. Nothing is sent or saved: the draft is shown on the deal for the rep to read, change and send themselves
  * (§3.3). Only a renewal deal (0476 deal type) is drafted for; the contact, when given, must be on the deal.
  * Errors are said, never an empty draft: not a renewal / no calls → 409; a failed read → 500.
+ * The draft holds a claim while it is written (askRunKey.dealDraftRunKey, aiRunClaim): the same deal and contact
+ * pressed again while it runs is a 409 with `building: true`, and nothing is paid for twice.
  */
 export const maxDuration = 60;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -59,11 +63,16 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ pid
   const sessionIds = dc.calls.map((c) => c.sessionId).slice(0, 5);
   if (!sessionIds.length) return NextResponse.json({ error: "No call with a transcript on this deal yet — the draft is written from the deal's calls." }, { status: 409 });
 
-  const r = await askCoach({ db, companyId: ctx.companyId, userId: ctx.userId, sessionIds, question: renewalQuestion({ contactName, closeDate: deal.closeDate }), chatId: null, save: false });
-  if (!r.ok) return NextResponse.json({ error: r.error }, { status: r.status });
-  // §2.2: the coach's own verdict, consumed — never re-derived here.
-  if (r.suppressed) return NextResponse.json({ draft: null, suppressed: true });
-  const draft = draftText(r.answer);
-  if (!draft) return NextResponse.json({ error: "The draft came back empty — try again." }, { status: 502 });
-  return NextResponse.json({ draft, citations: r.citations, sessionIds });
+  // One paid draft at a time per asker, deal and contact (sweep 2026-12-25): the draft is never saved, so a second
+  // press while the first was still being written found nothing and paid again. It now gets the 409 busy answer.
+  const key = dealDraftRunKey(ctx.userId, "renewal", { dealId: pid, contactId: body.contactId ?? null });
+  return withAiRunClaim({ key, companyId: ctx.companyId, maxDurationSeconds: maxDuration, label: "renewal-draft" }, async () => {
+    const r = await askCoach({ db, companyId: ctx.companyId, userId: ctx.userId, sessionIds, question: renewalQuestion({ contactName, closeDate: deal.closeDate }), chatId: null, save: false });
+    if (!r.ok) return NextResponse.json({ error: r.error }, { status: r.status });
+    // §2.2: the coach's own verdict, consumed — never re-derived here.
+    if (r.suppressed) return NextResponse.json({ draft: null, suppressed: true });
+    const draft = draftText(r.answer);
+    if (!draft) return NextResponse.json({ error: "The draft came back empty — try again." }, { status: 502 });
+    return NextResponse.json({ draft, citations: r.citations, sessionIds });
+  });
 }

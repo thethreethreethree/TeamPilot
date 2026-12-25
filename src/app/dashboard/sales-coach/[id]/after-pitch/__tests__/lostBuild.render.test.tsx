@@ -215,7 +215,7 @@ describe("After Pitch: a build refused before it ran", () => {
     vi.useFakeTimers({ toFake: ["Date"] });
     vi.setSystemTime(Date.now() + 10 * 60_000);
     fireEvent.click(screen.getByRole("button", { name: "Check again" }));
-    const line = await screen.findByText("Nothing new has been saved. You can run it again now.", undefined, { timeout: 8000 });
+    const line = await screen.findByText("Nothing new has been saved yet. You can run it again; if the earlier run is still going, you will be told, and nothing is run twice.", undefined, { timeout: 8000 });
     expect(line.closest('[role="alert"]')).toBeTruthy();
     expect(screen.getByRole("button", { name: "Try again" })).toBeTruthy();
     expect(state.posts).toBe(1);
@@ -264,5 +264,65 @@ describe("After Pitch: the stored review could not be read on open", () => {
     fireEvent.click(screen.getByRole("button", { name: "Try again" }));
     expect(await screen.findByText(/You opened with the street/, undefined, { timeout: 8000 })).toBeTruthy();
     expect(posts).toBe(1);
+  });
+});
+
+/**
+ * Review round 45. A read of the stored review refused because the sign-in ended said only that it could not load, beside
+ * a Try again that cannot work signed out: it now says so and offers Sign in. And a build lost after an earlier busy
+ * answer was settled says the lost build's own words: the earlier busy run is not the one this press waited on.
+ */
+describe("After Pitch: review round 45", () => {
+  it("the stored review refused for a sign-in that ended: says so, offers Sign in, and builds nothing", async () => {
+    stubBrowserApis();
+    let posts = 0;
+    vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      const method = init?.method ?? "GET";
+      if (url.endsWith("/after-pitch") && method === "POST") { posts += 1; return new Response(JSON.stringify({ summary: SUMMARY, isOwner: true }), { status: 200 }); }
+      if (url.endsWith("/after-pitch")) return new Response(JSON.stringify({ error: "Not authenticated." }), { status: 401 });
+      if (url.endsWith("/sales-session/sess-1")) return new Response(JSON.stringify({ session: SESSION }), { status: 200 });
+      return new Response("{}", { status: 200 });
+    }));
+    render(<AfterPitchPage />);
+    const said = await screen.findByText("Couldn't load your review. Your sign-in has ended. Sign in again.", undefined, { timeout: 8000 });
+    const line = said.closest('[role="alert"]') as HTMLElement;
+    expect(line).toBeTruthy();
+    expect(line.querySelector("a")?.textContent).toBe("Sign in");
+    expect(screen.queryByText(/so building one waits until it loads/)).toBeNull();
+    expect(posts).toBe(0);
+  });
+
+  it("a read that failed for another reason keeps its own line, with no Sign in", async () => {
+    stubBrowserApis();
+    vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.endsWith("/after-pitch")) return new Response(JSON.stringify({ error: "Enter your code.", mfa: true }), { status: 401 });
+      if (url.endsWith("/sales-session/sess-1")) return new Response(JSON.stringify({ session: SESSION }), { status: 200 });
+      return new Response("{}", { status: 200 });
+    }));
+    render(<AfterPitchPage />);
+    const said = await screen.findByText("Couldn't load your review, so building one waits until it loads.", undefined, { timeout: 8000 });
+    expect(said.closest('[role="alert"]')?.querySelector("a")).toBeNull();
+    expect(screen.queryByText(/Your sign-in has ended/)).toBeNull();
+  });
+
+  it("a build lost after a busy answer was settled says the lost build's words, not the busy run's", async () => {
+    stubBrowserApis();
+    const BUSY = "This is still being worked on. Check again in a minute.";
+    const state = serve([async () => new Response(JSON.stringify({ error: BUSY, building: true }), { status: 409 }), dropped], [nothing, readFails]);
+    render(<AfterPitchPage />);
+    await screen.findByText(BUSY, undefined, { timeout: 8000 });
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(Date.now() + 10 * 60_000);
+    fireEvent.click(screen.getByRole("button", { name: "Check again" }));
+    await screen.findByText(/^Nothing new has been saved yet\./, undefined, { timeout: 8000 });
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+    const title = await screen.findByText("Your review may have been built", undefined, { timeout: 8000 });
+    expect(title.closest('[role="alert"]')).toBeTruthy();
+    expect(screen.queryByText(BUSY)).toBeNull();
+    expect(screen.queryByText(/Couldn't check whether the run already going/)).toBeNull();
+    expect(screen.getByRole("button", { name: "Check again" })).toBeTruthy();
+    expect(state.posts).toBe(2);
   });
 });

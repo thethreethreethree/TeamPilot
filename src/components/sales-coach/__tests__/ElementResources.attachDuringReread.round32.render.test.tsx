@@ -31,7 +31,7 @@ describe("ElementResourceManager: Attach while the list is read again", () => {
     fireEvent.submit(btn.closest("form")!);
     expect(posts).toBe(1);
     await act(async () => { finishRead(); });
-    expect(await screen.findByText(/may have been attached/)).toBeTruthy();
+    expect(await screen.findByText(/probably not attached/)).toBeTruthy();
     expect(posts).toBe(1);
   });
 });

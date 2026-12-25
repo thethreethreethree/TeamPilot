@@ -30,17 +30,23 @@ const box = () => screen.getByLabelText("New note") as HTMLTextAreaElement;
 const add = () => screen.getByRole("button", { name: /Add note/ }) as HTMLButtonElement;
 
 describe("Call notes: holds and what was typed", () => {
-  it("no answer and not in the list: Add note holds until the words change", async () => {
+  // Sweep 2026-12-25: a read that worked and does not show the note offers the same words again, on an explicit press.
+  it("no answer and the list read again does not show it: Add note again anyway saves the same words", async () => {
     const st = mount("drop");
     fireEvent.change(await screen.findByLabelText("New note"), { target: { value: "Send quote" } });
     fireEvent.click(add());
     await act(async () => { st.release(); });
-    expect((await screen.findByRole("alert")).textContent).toMatch(/may have gone through\. Check the notes above, then change the words/);
-    expect(add().disabled).toBe(true);
-    fireEvent.click(add());
-    expect(st.posts).toBe(1);
-    fireEvent.change(box(), { target: { value: "Send quote today" } });
+    expect((await screen.findByRole("alert")).textContent).toBe(
+      "The server did not answer, and the notes read again do not show this note, so it probably did not go through. Press Add note again anyway to save it.",
+    );
+    expect(add().textContent).toMatch(/Add note again anyway/);
     expect(add().disabled).toBe(false);
+    expect(box().value).toBe("Send quote");
+    fireEvent.click(add());
+    expect(st.posts).toBe(2);
+    await act(async () => { st.release(); });
+    fireEvent.change(box(), { target: { value: "Send quote today" } });
+    expect(add().textContent).not.toMatch(/again anyway/);
   });
 
   it("no answer but the list shows the note: the box clears and nothing is held", async () => {
@@ -50,6 +56,7 @@ describe("Call notes: holds and what was typed", () => {
     await act(async () => { st.release(); });
     await waitFor(() => expect(box().value).toBe(""));
     expect(screen.queryByRole("alert")).toBeNull();
+    expect(screen.getByRole("status").textContent).toBe("The server did not answer, but the note was saved. It is in the notes above.");
   });
 
   it("a second note typed while the first saved is kept when it answers", async () => {

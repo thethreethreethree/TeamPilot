@@ -85,9 +85,7 @@ describe("Care chat widget: the retry after a stale session", () => {
     vi.spyOn(console, "error").mockImplementation(() => {});
     serve(() => Promise.reject(new TypeError("Failed to fetch")), "fail");
     const box = await send();
-    expect((await screen.findByRole("alert")).textContent).toBe(
-      "The server did not answer, so your message may have been sent. Check the conversation, then change it to send it again.",
-    );
+    expect(await screen.findByText("The server did not answer, so this message may have posted, and the conversation could not be read to check. Send waits until Try again reads it, so it is not sent twice.")).toBeTruthy();
     expect(box.value).toBe(WORDS);
     // Supervisor round 32: the visitor cannot see the old thread, so Send waits until the words change.
     expect((screen.getByRole("button", { name: "Send message" }) as HTMLButtonElement).disabled).toBe(true);

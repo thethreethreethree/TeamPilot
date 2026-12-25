@@ -22,6 +22,8 @@ export function HidePhrasesPanel() {
   const [state, setState] = useState<"loading" | "hidden" | "failed" | "ok">("loading");
   const [text, setText] = useState("");
   const [msg, setMsg] = useState<string | null>(null);
+  // Whether the line on screen is a failure or a warning (an alert) rather than news (a status) (sweep 2026-12-25).
+  const [msgAlert, setMsgAlert] = useState(false);
   const [busy, setBusy] = useState(false);
   // An add whose answer was lost and that the list read again does not show: Add phrase waits until the phrase changes,
   // so one more press cannot add it twice; "Add it again anyway" is offered only when a read worked and showed it is not
@@ -68,8 +70,9 @@ export function HidePhrasesPanel() {
   }, [load]);
   if (state === "hidden") return null;
   // `onRead`: a line whose read failed settles through it once a read works, from its own Try again or the panel's.
-  const say = (line: string, onRead: null | ((read: P[] | null) => void) = null) => {
+  const say = (line: string, onRead: null | ((read: P[] | null) => void) = null, alert = false) => {
     setMsg(line || null);
+    setMsgAlert(alert || onRead !== null);
     settleOnRead.current = onRead;
     setRetry(() =>
       onRead
@@ -107,7 +110,7 @@ export function HidePhrasesPanel() {
         ? `The server did not answer, so "${sent}" may have been saved. Check the list above before adding the phrase again.`
         : `The server did not answer, so "${sent}" may have been saved, and the list could not be read again. Try again to read it before adding the phrase again.`;
     setHeldSaid(line);
-    say(line, wasRead ? null : (again) => settleAdd(sent, again));
+    say(line, wasRead ? null : (again) => settleAdd(sent, again), true);
   };
   // After a refusal because another add of this phrase holds it (409): the list is read again, so the person sees
   // whether the phrase is there (review round 42).
@@ -117,16 +120,16 @@ export function HidePhrasesPanel() {
       return say(`"${sent}" is on the list above.`);
     }
     if (read === null) return say(`${said} The list could not be read again. Try again to read it.`, (again) => settleHeldElsewhere(sent, said, again));
-    say(said);
+    say(said, null, true);
   };
   // After a Retire with no answer: the list is read again, and the line says whether that read worked. A second Retire
   // is harmless (the route takes a repeat), so nothing waits on it.
   // A read a newer one replaced says nothing either way: the line asks to check the list (review round 42).
   const settleRetire = (read: P[] | null | typeof SUPERSEDED): void =>
     Array.isArray(read)
-      ? say("The server did not answer, so the phrase may have been retired. The list above was read again: check it.")
+      ? say("The server did not answer, so the phrase may have been retired. The list above was read again: check it.", null, true)
       : read === SUPERSEDED
-        ? say("The server did not answer, so the phrase may have been retired. Check the list above.")
+        ? say("The server did not answer, so the phrase may have been retired. Check the list above.", null, true)
         : say("The server did not answer, so the phrase may have been retired, and the list could not be read again. Try again to read it.", settleRetire);
   const send = async (method: "POST" | "DELETE", body: unknown, done: (j: { checking?: number | null; existing?: boolean }) => string, sent?: string) => {
     setBusy(true);
@@ -140,7 +143,7 @@ export function HidePhrasesPanel() {
         return sent !== undefined ? settleAdd(sent, got) : settleRetire(got);
       }
       if (r.status === 409 && sent !== undefined && typeof j.error === "string") return settleHeldElsewhere(sent, j.error, await load());
-      if (!r.ok) return say(j.error ?? "That didn't work.");
+      if (!r.ok) return say(j.error ?? "That didn't work.", null, true);
       say(done(j));
       if (sent !== undefined) {
         setUnsure(null);
@@ -241,13 +244,27 @@ export function HidePhrasesPanel() {
       {shown && retry ? (
         <LoadFailedLine onRetry={retry} className="mt-2 text-xs text-secondary">{shown}</LoadFailedLine>
       ) : shown ? (
-        <p role="status" className="mt-2 text-xs text-secondary">{shown}</p>
+        <p role={msgAlert ? "alert" : "status"} className="mt-2 text-xs text-secondary">{shown}</p>
       ) : null}
-      {held && msg !== heldSaid && (
-        <p role="status" className="mt-2 text-xs text-amber-700 dark:text-amber-300">
-          This phrase may have been saved already. Check the list above, or change the phrase to add it again.
-        </p>
-      )}
+      {/* Another line took the held line's place: the reason stays while the box holds the phrase, and its way out is a
+          read that works, never changing the phrase (sweep 2026-12-25: the person may want the same phrase). */}
+      {held && unsure && msg !== heldSaid &&
+        (unsure.read ? (
+          <p role="alert" className="mt-2 text-xs text-amber-700 dark:text-amber-300">
+            This phrase may have been saved already, but the list read again did not show it. Press Add it again anyway to add it.
+          </p>
+        ) : (
+          <LoadFailedLine
+            onRetry={async () => {
+              const read = await load();
+              if (read === SUPERSEDED) return SUPERSEDED;
+              settleAdd(unsure.phrase, read);
+            }}
+            className="mt-2 text-xs text-amber-700 dark:text-amber-300"
+          >
+            This phrase may have been saved already, and the list could not be read again. Add phrase waits until Try again reads it.
+          </LoadFailedLine>
+        ))}
     </section>
   );
 }

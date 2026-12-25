@@ -266,8 +266,9 @@ export function TaskAssetsSection({
         onFileSelected={(f) => setPendingFile(f)}
       />
 
+      {/* A lost answer or a failed read is an alert; only a line saying it was attached is a status (sweep 2026-12-25). */}
       {note && (
-        <p role="status" className="mt-2 text-[11px] text-secondary">
+        <p role={!retry && note.startsWith("The server did not answer, but") ? "status" : "alert"} className="mt-2 text-[11px] text-secondary">
           {note}
           {retry && (
             <>

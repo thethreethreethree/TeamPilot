@@ -229,7 +229,7 @@ describe("Dissect and Summarize: a run already going", () => {
     const line = await statusLine(new RegExp(BUSY.replace(/\./g, "\\.")));
     pastRouteTime();
     fireEvent.click(within(line).getByRole("button", { name: "Check again" }));
-    expect(await alertLine(/^Nothing new has been saved\. You can run it again now\.$/)).toBeTruthy();
+    expect(await alertLine(/^Nothing new has been saved yet\. You can run it again; if the earlier run is still going, you will be told, and nothing is run twice\.$/)).toBeTruthy();
     expect(runButton().disabled).toBe(false);
     expect(posts(f, "/dissect")).toBe(1);
   });
@@ -270,6 +270,42 @@ describe("Dissect and Summarize: a run already going", () => {
     fireEvent.click(within(line).getByRole("button", { name: "Check again" }));
     expect(await screen.findByText(/The other run's summary\./)).toBeTruthy();
     expect(screen.queryByText(BUSY)).toBeNull();
+    expect(posts(f, "/summarize")).toBe(1);
+  });
+
+  // Review round 45 (mutation survivors): the summary's settled busy lines are the busy line's own words.
+  it("summarize: a run already going, checked after its time with nothing new, says so in the busy line's words", async () => {
+    const f = vi.fn(async (url: string, init?: RequestInit) => {
+      if (String(url).includes("/summarize") && init?.method === "POST") return new Response(JSON.stringify({ error: BUSY, building: true }), { status: 409 });
+      if (String(url).includes("/summarize")) return ok({ summary: null, moments: [], pivot: null, intel: null });
+      return ok({});
+    });
+    vi.stubGlobal("fetch", f);
+    render(<SessionCoachTools sessionId="s1" />);
+    fireEvent.click(screen.getByRole("button", { name: "Summarize" }));
+    const line = await statusLine(new RegExp(BUSY.replace(/\./g, "\\.")));
+    pastRouteTime();
+    fireEvent.click(within(line).getByRole("button", { name: "Check again" }));
+    expect(await alertLine(/^Nothing new has been saved yet\. You can run it again; if the earlier run is still going, you will be told, and nothing is run twice\.$/)).toBeTruthy();
+    expect(screen.queryByText(/no new summary was saved/)).toBeNull();
+    expect(posts(f, "/summarize")).toBe(1);
+  });
+
+  it("summarize: a run already going whose check cannot read holds behind the busy line's own Try again", async () => {
+    let fail = false;
+    const f = vi.fn(async (url: string, init?: RequestInit) => {
+      if (String(url).includes("/summarize") && init?.method === "POST") return new Response(JSON.stringify({ error: BUSY, building: true }), { status: 409 });
+      if (String(url).includes("/summarize")) return fail ? bad() : ok({ summary: null, moments: [], pivot: null, intel: null });
+      return ok({});
+    });
+    vi.stubGlobal("fetch", f);
+    render(<SessionCoachTools sessionId="s1" />);
+    fireEvent.click(screen.getByRole("button", { name: "Summarize" }));
+    const line = await statusLine(new RegExp(BUSY.replace(/\./g, "\\.")));
+    fail = true;
+    fireEvent.click(within(line).getByRole("button", { name: "Check again" }));
+    expect(await alertLine(/^Couldn't check whether the run already going has saved anything\./)).toBeTruthy();
+    expect(screen.queryByText(/the summary may have been written/)).toBeNull();
     expect(posts(f, "/summarize")).toBe(1);
   });
 

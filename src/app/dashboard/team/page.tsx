@@ -252,7 +252,9 @@ function TeamInner() {
             {/* RSS Phase 9 (Gong F2.8): bulk add with managers. Admins only; the route checks again. */}
             {amAdmin && <TeamCsvImport onDone={() => void refresh()} />}
 
-            {loading && (
+            {/* A reload after the first keeps the list on screen: hiding it unmounted every row, and with it an open
+                dialog and what was typed in it (sweep 2026-12-25). */}
+            {loading && !loaded && (
               <div className="flex items-center justify-center gap-2 text-xs text-muted py-10">
                 <Loader2 className="w-3.5 h-3.5 animate-spin" /> Loading…
               </div>
@@ -263,7 +265,7 @@ function TeamInner() {
               <LoadFailedLine onRetry={() => void refresh()} className="text-xs text-red-400">{error}</LoadFailedLine>
             )}
 
-            {!loading && (!error || loaded) && (
+            {(loaded || (!loading && !error)) && (
               <>
                 <Section title={`Members (${members.length})`}>
                   {members.length === 0 ? (
@@ -829,10 +831,13 @@ function InviteRow({
         },
       ],
       submit: async (r) => revokeWith((r.reason ?? "").trim()),
+      // Try again on a held revoke reads the list (sweep 2026-12-25: the only way on was to change the reason). A revoked
+      // invitation leaves the pending list, and this row and its dialog with it; one still listed here was not revoked.
+      recheck: async () => ((await onRevoked()) ? false : null),
     });
   };
 
-  const revokeWith = async (reason: string): Promise<boolean | "unsure"> => {
+  const revokeWith = async (reason: string): Promise<boolean | "unsure" | "absent"> => {
     setBusy(true);
     const res = await sendJson(
       `/api/team?invitationId=${encodeURIComponent(invitation.id)}&reason=${encodeURIComponent(reason)}`,
@@ -859,7 +864,9 @@ function InviteRow({
           ? "The server did not answer, so the invitation may have been revoked. The list was read again: check it before revoking again."
           : "The server did not answer, so the invitation may have been revoked, and the list could not be read again. Press Try again in a moment and check it before revoking again.",
       );
-      return "unsure";
+      // A list read that worked and still lists this invitation (this row is still here) shows it was not revoked, so
+      // the reason comes back with "Revoke again anyway"; a revoked one has left the list, and this row with it.
+      return fresh ? "absent" : "unsure";
     }
     toast.error("Couldn't revoke the invitation", data?.error ?? REFUSED_NO_REASON);
     return false;

@@ -51,10 +51,11 @@ describe("ElementResourceManager: the next resource typed while one attaches", (
     const st = mount("drop");
     await attachThenType();
     await act(async () => { st.release(); });
-    await screen.findByText(/may have been attached/);
+    await screen.findByText(/probably not attached/);
     expect(attachBtn().disabled).toBe(false);
+    expect(attachBtn().textContent).toMatch(/^\s*Attach$/);
     fireEvent.change(title(), { target: { value: "Price talk" } });
     fireEvent.change(link(), { target: { value: "https://x.test/a" } });
-    expect(attachBtn().disabled).toBe(true);
+    expect(attachBtn().textContent).toMatch(/Attach again anyway/);
   });
 });

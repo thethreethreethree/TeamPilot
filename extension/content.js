@@ -575,8 +575,10 @@
   // and dropping it made a lost capture on one thread hold every thread, and an answer on any thread free the one that
   // may have saved (review round 41).
   const captureHeldPages = new Set();
+  // A query inside the hash ("#inbox/<id>?compose=new", a compose popout in Gmail) is cut off like the page's own
+  // query, so opening a popout keeps the thread's hold (review round 44).
   const routeHash = (hash) => {
-    const h = String(hash || "").replace(/^#!?/, "");
+    const h = String(hash || "").replace(/^#!?/, "").split("?")[0];
     if (!h) return "";
     // A path ("inbox/FMfcg…", "/tickets/42") or a long opaque id with a digit in it is a route; "#reply" is an anchor.
     return h.includes("/") || (/^[A-Za-z0-9_-]{12,}$/.test(h) && /\d/.test(h)) ? "#" + h : "";

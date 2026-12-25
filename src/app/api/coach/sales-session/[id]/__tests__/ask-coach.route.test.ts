@@ -1,4 +1,18 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
+import { askRunKey } from "@/lib/coach/remote/askRunKey";
+// The run claim (sweep 2026-12-25): the real withAiRunClaim over a stand-in once_claims store.
+const claims = vi.hoisted(() => ({ held: new Set<string>(), calls: [] as Array<[string, string]> }));
+vi.mock("@/lib/coach/remote/onceClaims", () => ({
+  claimOnce: async (_db: unknown, c: { key: string }) => (claims.calls.push(["claim", c.key]), claims.held.has(c.key) ? "taken" : "won"),
+  releaseOnce: async (_db: unknown, c: { key: string }) => void claims.calls.push(["release", c.key]),
+  releaseStaleOnce: async () => false,
+}));
+vi.mock("@/lib/supabase/admin", () => ({ createAdminClient: () => ({ admin: true }) }));
+vi.mock("server-only", () => ({}));
+beforeEach(() => {
+  claims.held.clear();
+  claims.calls = [];
+});
 
 /**
  * POST /api/coach/sales-session/[id]/ask-coach — the coach answers the rep's question about the call.
@@ -61,5 +75,37 @@ describe("POST /ask-coach", () => {
     mock(getSession).mockResolvedValue({ id: "s1", companyId: "c1", sessionKind: "meeting" });
     expect((await call()).status).toBe(409);
     expect(mock(askCoach)).not.toHaveBeenCalled();
+  });
+});
+
+describe("POST /ask-coach run claim (sweep 2026-12-25)", () => {
+  it("allowed: holds the cross-call Ask's key for this call, question and chat, and gives it back", async () => {
+    mock(askCoach).mockResolvedValue({ ok: true, suppressed: false, chatId: "ch1", answer: "Lead with ROI.", citations: [] });
+    expect((await call()).status).toBe(200);
+    const key = askRunKey("u1", { question: "how did the pricing part go?", sessionIds: ["s1"], chatId: null, deep: false });
+    expect(claims.calls).toEqual([["claim", key], ["release", key]]);
+    // The same question in another chat is another key.
+    const { readBody } = await import("@/lib/api/validate");
+    mock(readBody).mockResolvedValueOnce({ question: "how did the pricing part go?", chatId: "00000000-0000-4000-8000-0000000000c1" });
+    await call();
+    expect(claims.calls[2]![1]).toBe(askRunKey("u1", { question: "how did the pricing part go?", sessionIds: ["s1"], chatId: "00000000-0000-4000-8000-0000000000c1", deep: false }));
+  });
+  it("refused: a second tab asking the same while it answers gets the 409 busy answer, and nothing is paid for", async () => {
+    const key = askRunKey("u1", { question: "how did the pricing part go?", sessionIds: ["s1"], chatId: null, deep: false });
+    claims.held.add(key);
+    const r = await call();
+    expect(r.status).toBe(409);
+    expect(await r.json()).toEqual({ error: "This is still being worked on. Check again in a minute.", building: true });
+    expect(mock(askCoach)).not.toHaveBeenCalled();
+    expect(claims.calls).toEqual([["claim", key]]);
+  });
+  it("released when the run fails; a meeting takes no claim", async () => {
+    mock(askCoach).mockRejectedValueOnce(new Error("model down"));
+    await expect(call()).rejects.toThrow("model down");
+    expect(claims.calls.map((c) => c[0])).toEqual(["claim", "release"]);
+    claims.calls = [];
+    mock(getSession).mockResolvedValue({ id: "s1", companyId: "c1", sessionKind: "meeting" });
+    expect((await call()).status).toBe(409);
+    expect(claims.calls).toEqual([]);
   });
 });

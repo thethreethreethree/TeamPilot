@@ -59,9 +59,10 @@ describe("adding staff while the form changes", () => {
     await act(async () => { release(); });
     await new Promise((r) => setTimeout(r, 20));
     const add = screen.getByRole("button", { name: /Add staff/ }) as HTMLButtonElement;
-    expect(add.disabled).toBe(false);
+    expect(add.textContent).toBe("Add staff");
+    expect(screen.queryByText(/probably not added/)).toBeNull();
     fireEvent.change(name, { target: { value: "Ana Lopez" } });
-    expect(add.disabled).toBe(true);
-    expect(screen.getByText(/Ana Lopez may have been added/)).toBeTruthy();
+    expect(add.textContent).toBe("Add staff again anyway");
+    expect(screen.getByText(/does not show a new Ana Lopez/)).toBeTruthy();
   });
 });

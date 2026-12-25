@@ -44,6 +44,13 @@ export type Gathered = {
   recordText: string;
   prospectIds: string[];
   contactIds: string[];
+  /**
+   * What a report on these calls and this record is read from (researchBasis), worked out once here: the route's
+   * staleness check and the stored row both use this one value (CLAUDE.md §2.2). The record text holds no word that
+   * depends on who is reading (no "deals you can see", no viewer's totals), so every viewer of the same calls and record
+   * gets the same basis and finds the same saved report (review round 44).
+   */
+  basis: string;
 };
 export type GatherResult = Gathered | "hidden" | "failed";
 
@@ -62,13 +69,18 @@ export async function gatherDeal(db: SupabaseClient, pid: string): Promise<Gathe
     return "failed";
   }
   const listed = contacts.slice(0, RESEARCH_CONTACTS);
-  return {
+  return withBasis({
     calls: dc.calls,
     linked: dc.linked,
     recordText: `${rec.text}\n\n${contactsText(listed, contacts.length)}`,
     prospectIds: [pid],
     contactIds: listed.map((c) => c.id),
-  };
+  });
+}
+
+/** The gathered calls and record, with the basis worked out from them once (CLAUDE.md §2.2). */
+function withBasis(g: Omit<Gathered, "basis">): Gathered {
+  return { ...g, basis: researchBasis(g.calls, g.recordText) };
 }
 
 export async function gatherAccount(db: SupabaseClient, aid: string): Promise<GatherResult> {
@@ -77,13 +89,14 @@ export async function gatherAccount(db: SupabaseClient, aid: string): Promise<Ga
     if (!d || !ac) return "hidden";
     if (ac.calls === "failed") return "failed";
     const listed = d.contacts.slice(0, RESEARCH_CONTACTS);
-    return {
+    return withBasis({
       calls: ac.calls,
       linked: ac.linked,
-      recordText: `${accountRecordText(d as never)}\n\n${contactsText(listed, d.contacts.length)}`,
+      // The reader-neutral account record: the basis must not change with how many deals this viewer can see.
+      recordText: `${accountRecordText(d as never, { neutral: true })}\n\n${contactsText(listed, d.contacts.length)}`,
       prospectIds: d.deals.map((x) => String(x.id)),
       contactIds: listed.map((c) => c.id),
-    };
+    });
   } catch (e) {
     if (!(e instanceof AccountReadError)) console.error("[research] account read threw:", e);
     return "failed";
@@ -100,7 +113,7 @@ export async function writeResearchReport(
   args: { subject: Subject; id: string; companyId: string; actorId: string; aiCompanyId: string; gathered: Gathered },
 ): Promise<WriteResult> {
   const g = args.gathered;
-  const basis = researchBasis(g.calls, g.recordText);
+  const basis = g.basis;
   const stored = async (): Promise<StoredReport | null | undefined> => {
     const { data, error } = await admin
       .from("research_reports")

@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { describe, it, expect, beforeEach, afterEach } from "vitest";
+import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 
@@ -35,7 +35,7 @@ function mount() {
   (0, eval)(CONTENT);
 }
 const flush = async (n = 6) => {
-  for (let i = 0; i < n; i++) await new Promise((r) => setTimeout(r, 0));
+  for (let i = 0; i < n; i++) await vi.advanceTimersByTimeAsync(0);
 };
 const $ = (id: string) => shadow.getElementById(id) as HTMLElement | null;
 const tool = (label: string) =>
@@ -47,7 +47,10 @@ function type(ta: HTMLTextAreaElement, v: string) {
   ta.dispatchEvent(new Event("input"));
 }
 
+// Fake timers (sweep 2026-12-25): the panel timers were waited out in real time and stretched past the time limit on a
+// loaded machine. Time now moves only when a test moves it, by the same amounts.
 beforeEach(() => {
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "setInterval", "clearInterval", "Date"] });
   manifestVersion = "1.0.0";
   store = { careToken: "tok" };
   sent = [];
@@ -87,6 +90,8 @@ beforeEach(() => {
   window.getSelection = (() => ({ toString: () => "Customer: where is my refund?" })) as unknown as typeof window.getSelection;
 });
 afterEach(() => {
+  vi.clearAllTimers();
+  vi.useRealTimers();
   Element.prototype.attachShadow = realAttach;
   document.getElementById("care-ext-overlay-host")?.remove();
   delete (globalThis as { __careConfigLoaded?: boolean }).__careConfigLoaded;
@@ -112,7 +117,7 @@ describe("C.A.R.E panel round 23: 'kept' after the page changed its address", ()
     await flush();
     history.pushState({}, "", "/tickets/2");
     delete runtime().id;
-    await new Promise((r) => setTimeout(r, 1700));
+    await vi.advanceTimersByTimeAsync(1700);
     const promisesKept = /What you typed is kept/.test($("staleBar")?.textContent ?? "");
 
     runtime().id = "test-ext";
@@ -143,7 +148,7 @@ describe("C.A.R.E panel round 23: a run cut off by an update stops saying it is 
     await flush();
     expect($("result")!.querySelector(".spin")).not.toBeNull();
     delete runtime().id;
-    await new Promise((r) => setTimeout(r, 3200));
+    await vi.advanceTimersByTimeAsync(3200);
     expect(shadow.textContent).toContain("C.A.R.E was just updated");
     expect($("result")!.querySelector(".spin")).toBeNull();
   }, 10000);
@@ -161,7 +166,7 @@ describe("C.A.R.E panel round 23: text given back from storage is called kept", 
     await flush();
     expect(($("toolInput") as HTMLTextAreaElement).value).toBe("Refund approved, five days");
     delete runtime().id;
-    await new Promise((r) => setTimeout(r, 1700));
+    await vi.advanceTimersByTimeAsync(1700);
     expect($("staleBar")!.textContent).toContain("What you typed is kept");
   });
 });
@@ -190,7 +195,7 @@ describe("C.A.R.E panel round 23: another tab changed what is stored for this pa
     expect((store.careToolDrafts as { pages: Record<string, { tools: Record<string, string> }> }).pages[page()]!.tools.formulate).toBe("Refund approved, five days");
     otherTab(tools ? { ...tools } : null);
     delete runtime().id;
-    await new Promise((r) => setTimeout(r, 1700));
+    await vi.advanceTimersByTimeAsync(1700);
     const bar = $("staleBar")!.textContent ?? "";
     expect(bar).not.toContain("What you typed is kept");
     expect(bar).toContain("copy it first");
@@ -216,9 +221,9 @@ describe("C.A.R.E panel round 23 fix: a stream or request cut by an update", () 
     await flush();
     sent.length = 0;
     listeners.forEach((l) => l());
-    await new Promise((r) => setTimeout(r, 100));
+    await vi.advanceTimersByTimeAsync(100);
     delete runtime().id;
-    await new Promise((r) => setTimeout(r, 2000));
+    await vi.advanceTimersByTimeAsync(2000);
     expect(sent.filter((m) => m.type === "care-tool")).toEqual([]);
     expect(shadow.textContent).toContain("C.A.R.E was just updated");
     expect($("result")!.querySelector(".spin")).toBeNull();
@@ -235,7 +240,7 @@ describe("C.A.R.E panel round 23 fix: a stream or request cut by an update", () 
       return Promise.reject(new Error("The message port closed before a response was received."));
     };
     tool("Summarize").click();
-    await new Promise((r) => setTimeout(r, 1200));
+    await vi.advanceTimersByTimeAsync(1200);
     expect(shadow.textContent).toContain("C.A.R.E was just updated");
     expect(shadow.textContent).not.toContain("Check your connection");
   }, 10000);
@@ -249,7 +254,7 @@ describe("C.A.R.E panel round 23 fix: a stream or request cut by an update", () 
       return m.type === "care-tool" ? Promise.reject(new Error("worker busy")) : Promise.resolve({ ok: true });
     };
     tool("Summarize").click();
-    await new Promise((r) => setTimeout(r, 1200));
+    await vi.advanceTimersByTimeAsync(1200);
     expect($("result")!.textContent).toContain("Couldn't reach C.A.R.E. Check your connection.");
     expect(shadow.textContent).not.toContain("was just updated");
   }, 10000);
@@ -272,7 +277,7 @@ describe("C.A.R.E panel round 23 fix: an open Co-pilot stream when the update la
     await flush();
     expect($("result")!.querySelector(".spin")).not.toBeNull();
     delete runtime().id;
-    await new Promise((r) => setTimeout(r, 4800)); // past three progress repaints
+    await vi.advanceTimersByTimeAsync(4800); // past three progress repaints
     expect(shadow.textContent).toContain("C.A.R.E was just updated");
     expect($("result")!.querySelector(".spin")).toBeNull();
     expect($("result")!.textContent).not.toContain("Drafting your reply");

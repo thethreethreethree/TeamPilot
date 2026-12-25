@@ -44,19 +44,39 @@ afterEach(cleanup);
 const button = () => screen.getByRole("button", { name: /plan my day/i }) as HTMLButtonElement;
 
 describe("Plan my day with no answer", () => {
-  it("holds the button while the words are unchanged, and changing them frees it", async () => {
+  it("today read again shows no new plan: the same words can be sent again on purpose, and changing them is a fresh plan", async () => {
     serve([DAY(null)]);
     render(<RemoteToday />);
     await screen.findByRole("button", { name: /plan my day/i });
     fireEvent.change(screen.getByLabelText("Your day"), { target: { value: "Call Michelle at 9" } });
     fireEvent.click(button());
-    expect((await screen.findByRole("status")).textContent).toMatch(/your plan may have been saved\. Check your plan for today, then change the words/);
-    expect(button().disabled).toBe(true);
-    fireEvent.click(button());
-    expect(posts).toBe(1);
-    fireEvent.change(screen.getByLabelText("Your day"), { target: { value: "Call Michelle at 10" } });
+    expect((await screen.findByRole("status")).textContent).toMatch(/today read again does not show a new plan in these words, so it was probably not saved\. Press Plan my day again anyway/);
+    expect(button().textContent).toBe("Plan my day again anyway");
     expect(button().disabled).toBe(false);
-    expect(screen.queryByText(/may have been saved/)).toBeNull();
+    expect((screen.getByLabelText("Your day") as HTMLTextAreaElement).value).toBe("Call Michelle at 9");
+    fireEvent.click(button());
+    await waitFor(() => expect(posts).toBe(2));
+    const sent = fetchMock.mock.calls.filter(([u, i]) => String(u).includes("/api/coach/remote/day") && (i as { method?: string } | undefined)?.method === "POST").map(([, i]) => JSON.parse(String((i as { body: string }).body)).dump);
+    expect(sent).toEqual(["Call Michelle at 9", "Call Michelle at 9"]);
+    fireEvent.change(screen.getByLabelText("Your day"), { target: { value: "Call Michelle at 10" } });
+    expect(button().textContent).toBe("Plan my day");
+    expect(screen.queryByText(/probably not saved/)).toBeNull();
+  });
+
+  // Sweep 2026-12-25: a first plan's form closed when the read after a lost save showed some plan (another tab's, or one
+  // whose words differ), hiding the words typed and the line about them.
+  it("a first plan's words stay on screen when the read after a lost save shows a different plan", async () => {
+    serve([DAY(null), DAY({ ...OLD, dump: "From the other tab", createdAt: "2026-12-25T05:00:00Z" })]);
+    render(<RemoteToday />);
+    await screen.findByRole("button", { name: /plan my day/i });
+    fireEvent.change(screen.getByLabelText("Your day"), { target: { value: "Call Michelle at 9" } });
+    fireEvent.click(button());
+    expect(await screen.findByText(/probably not saved/)).toBeTruthy();
+    expect((screen.getByLabelText("Your day") as HTMLTextAreaElement).value).toBe("Call Michelle at 9");
+    expect(button().textContent).toBe("Plan my day again anyway");
+    // Cancel shows the plan that was read.
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    expect(screen.getByText("Call John")).toBeTruthy();
   });
 
   it("a re-read that finds a new plan in these words means it was saved", async () => {
@@ -75,8 +95,9 @@ describe("Plan my day with no answer", () => {
     render(<RemoteToday />);
     fireEvent.click(await screen.findByRole("button", { name: /change my plan/i }));
     fireEvent.click(button());
-    expect((await screen.findByRole("status")).textContent).toMatch(/may have been saved\. Check your plan for today \(Cancel shows it\)/);
-    expect(button().disabled).toBe(true);
+    expect((await screen.findByRole("status")).textContent).toMatch(/probably not saved\. Press Plan my day again anyway/);
+    expect(button().disabled).toBe(false);
+    expect(screen.queryByText(/answer was lost on the way back/)).toBeNull();
   });
 
   it("a re-read that fails says so, and still holds", async () => {
@@ -85,9 +106,13 @@ describe("Plan my day with no answer", () => {
     await screen.findByRole("button", { name: /plan my day/i });
     fireEvent.change(screen.getByLabelText("Your day"), { target: { value: "Call Michelle at 9" } });
     fireEvent.click(button());
-    expect((await screen.findByRole("status")).textContent).toMatch(/today could not be read again to check\. Press Try again to read it, or change the words/);
+    const line = await screen.findByText(/today could not be read again to check\. Press Try again to read it; Plan my day waits until then/);
+    expect(line.getAttribute("role")).toBe("alert");
     expect(screen.queryByText(/Reload/)).toBeNull();
     expect(button().disabled).toBe(true);
+    expect(button().textContent).toBe("Plan my day");
+    fireEvent.click(button());
+    expect(posts).toBe(1);
   });
 
   // Sweep 2026-12-25: the held line said to reload the page, which threw away the words in the box. Try again reads
@@ -120,8 +145,9 @@ describe("Plan my day with no answer", () => {
     fireEvent.click(button());
     await screen.findByText(/today could not be read again to check/);
     fireEvent.click(within(heldLine()).getByRole("button", { name: "Try again" }));
-    expect(await screen.findByText(/your plan may have been saved\. Check your plan for today, then change the words/)).toBeTruthy();
-    expect(button().disabled).toBe(true);
+    expect(await screen.findByText(/probably not saved\. Press Plan my day again anyway/)).toBeTruthy();
+    expect(button().disabled).toBe(false);
+    expect(posts).toBe(1);
     expect((screen.getByLabelText("Your day") as HTMLTextAreaElement).value).toBe("Call Michelle at 9");
   });
 

@@ -1,4 +1,17 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
+import { engageDraftRunKey } from "@/lib/coach/remote/askRunKey";
+// The run claim (sweep 2026-12-25): the real withAiRunClaim over a stand-in once_claims store.
+const claims = vi.hoisted(() => ({ held: new Set<string>(), calls: [] as Array<[string, string]> }));
+vi.mock("@/lib/coach/remote/onceClaims", () => ({
+  claimOnce: async (_db: unknown, c: { key: string }) => (claims.calls.push(["claim", c.key]), claims.held.has(c.key) ? "taken" : "won"),
+  releaseOnce: async (_db: unknown, c: { key: string }) => void claims.calls.push(["release", c.key]),
+  releaseStaleOnce: async () => false,
+}));
+vi.mock("@/lib/supabase/admin", () => ({ createAdminClient: () => ({ admin: true }) }));
+beforeEach(() => {
+  claims.held.clear();
+  claims.calls = [];
+});
 
 /**
  * POST /api/coach/remote/engage/draft (E32, Gong F24.1 AI drafts). Pinned: drafts the current email step from the
@@ -92,5 +105,40 @@ describe("engage draft", () => {
     const r = await post({ enrolmentId: E1 });
     expect(r.status).toBe(502);
     expect((await r.json()).error).toMatch(/link that isn't in the template/);
+  });
+});
+
+describe("engage draft run claim (sweep 2026-12-25)", () => {
+  const E2 = "22222222-2222-4222-8222-222222222222";
+  it("allowed: holds the asker's key for this step and its call, and gives it back when the draft ends", async () => {
+    expect((await post({ enrolmentId: E1 })).status).toBe(200);
+    const key = engageDraftRunKey("u1", { enrolmentId: E1, sessionId: "s-new" });
+    expect(claims.calls).toEqual([["claim", key], ["release", key]]);
+    // Another step, or a newer call, is another key.
+    st.enrolment = { id: E2, prospect_id: "d1" };
+    st.items = [item({ enrolmentId: E2 })];
+    await post({ enrolmentId: E2 });
+    expect(claims.calls[2]![1]).toBe(engageDraftRunKey("u1", { enrolmentId: E2, sessionId: "s-new" }));
+    expect(claims.calls[2]![1]).not.toBe(key);
+  });
+  it("refused: the same step pressed again while it is written is a 409 busy answer, and nothing is paid for", async () => {
+    const key = engageDraftRunKey("u1", { enrolmentId: E1, sessionId: "s-new" });
+    claims.held.add(key);
+    const r = await post({ enrolmentId: E1 });
+    expect(r.status).toBe(409);
+    expect(await r.json()).toEqual({ error: "This is still being worked on. Check again in a minute.", building: true });
+    expect(st.ask).not.toHaveBeenCalled();
+    expect(claims.calls).toEqual([["claim", key]]);
+  });
+  it("released when the run fails; a refusal before the run takes no claim", async () => {
+    st.ask.mockRejectedValueOnce(new Error("model down"));
+    await expect(post({ enrolmentId: E1 })).rejects.toThrow("model down");
+    expect(claims.calls.map((c) => c[0])).toEqual(["claim", "release"]);
+    claims.calls = [];
+    st.links = [];
+    expect((await post({ enrolmentId: E1 })).status).toBe(409);
+    st.enrolment = null;
+    expect((await post({ enrolmentId: E1 })).status).toBe(404);
+    expect(claims.calls).toEqual([]);
   });
 });

@@ -5,6 +5,9 @@ import { describe, it, expect, vi, beforeEach } from "vitest";
  * contact is opened through the caller's client first (unknown → 404, no AI); the brief reads the contact's newest
  * phone/video sales calls only; the person is named to the model; a point with no line is dropped; nothing is ever
  * written; no calls / no transcripts / suppressed / unusable say so.
+ * Gong builder 5: the contact's record is read through the caller's client and given beside the calls as a labeled
+ * CONTACT RECORD; a point may cite a record line; a record the caller can't open is left out and said; a failed record
+ * read stops before any AI. The run holds a claim: a key another press holds is a 409 `building` with no AI call.
  */
 const st = vi.hoisted(() => ({
   contact: { id: "c1", name: "Dana Diaz", title: "CFO" } as unknown,
@@ -19,7 +22,22 @@ const st = vi.hoisted(() => ({
   ai: { text: "" } as { text: string; suppressed?: boolean },
   prompts: [] as string[],
   writes: 0,
+  rec: { text: "Contact: Dana Diaz; title CFO; account Acme.\n\nDeals they are on that you can see (1):\n- Roof: their role Champion; stage Demo (open); amount 5,000; close date not set" } as unknown,
+  recDb: [] as unknown[],
+  keys: [] as string[],
+  held: new Set<string>(),
 }));
+vi.mock("@/lib/api/aiRunClaim", async () => {
+  const { NextResponse } = await import("next/server");
+  return {
+    withAiRunClaim: async (a: { key: string }, run: (c: string) => Promise<unknown>) => {
+      st.keys.push(a.key);
+      if (st.held.has(a.key)) return NextResponse.json({ error: "This is still being worked on. Check again in a minute.", building: true }, { status: 409 });
+      return run("won");
+    },
+  };
+});
+vi.mock("@/lib/coach/remote/revenue/dealRecord", () => ({ loadContactRecord: vi.fn(async (db: unknown) => (st.recDb.push(db), st.rec)) }));
 vi.mock("@/lib/api/rateLimit", () => ({ rateLimit: () => null }));
 vi.mock("@/lib/api/resolveApiAuth", () => ({ resolveApiAuth: vi.fn(async () => ({ userId: "u1", companyId: "co1" })) }));
 vi.mock("@/lib/supabase/server", () => ({ createClient: vi.fn() }));
@@ -34,7 +52,8 @@ const q = (table: string) => {
   for (const m of ["insert", "update", "upsert", "delete"]) b[m] = () => { st.writes++; return b; };
   return b;
 };
-vi.mock("@/lib/api/callerScopedDb", () => ({ callerScopedDb: () => ({ from: q }) }));
+const callerDb = { from: q };
+vi.mock("@/lib/api/callerScopedDb", () => ({ callerScopedDb: () => callerDb }));
 
 import { NextRequest } from "next/server";
 import { POST } from "../route";
@@ -49,6 +68,10 @@ beforeEach(() => {
   st.ai = { text: good };
   st.prompts = [];
   st.writes = 0;
+  st.rec = { text: "Contact: Dana Diaz; title CFO; account Acme.\n\nDeals they are on that you can see (1):\n- Roof: their role Champion; stage Demo (open); amount 5,000; close date not set" };
+  st.recDb = [];
+  st.keys = [];
+  st.held = new Set();
 });
 
 describe("the contact brief", () => {
@@ -82,5 +105,42 @@ describe("the contact brief", () => {
     st.ai = { text: "not json" };
     expect((await run()).status).toBe(502);
     expect(st.writes).toBe(0);
+  });
+  it("reads the contact's record through the caller's client, labeled beside the calls; a point may cite a record line", async () => {
+    st.ai = { text: JSON.stringify({ standing: "Champion on Roof.", happened: [{ text: "Owns the budget.", cites: [{ call: 1, seq: 1 }] }, { text: "Record only.", cites: [{ record: "R2" }] }], risks: [{ text: "One deal only.", cites: [{ record: "R2" }] }], next: [] }) };
+    const r = await run();
+    expect(r.status).toBe(200);
+    const j = await r.json();
+    expect(st.recDb).toEqual([callerDb]);
+    expect(st.prompts[0]).toMatch(/\n\nCONTACT RECORD \(cite a line by its R number\):\n\[R1\] Contact: Dana Diaz/);
+    expect(st.prompts[0]).toContain("[R2] - Roof: their role Champion");
+    expect(j.recordIncluded).toBe(true);
+    // What they care about rests on their words: a record-only point there is dropped; a risk may rest on the record.
+    expect(j.brief.happened.map((p: { text: string }) => p.text)).toEqual(["Owns the budget."]);
+    expect(j.brief.risks[0].cites).toEqual([{ record: 2, text: "Roof: their role Champion; stage Demo (open); amount 5,000; close date not set" }]);
+  });
+  it("a record the caller can't open is left out and said; a failed record read stops before any AI", async () => {
+    st.rec = "hidden";
+    const r = await run();
+    expect(r.status).toBe(200);
+    expect((await r.json()).recordIncluded).toBe(false);
+    expect(st.prompts[0]).toContain("CONTACT RECORD: not included (it isn't open to the person asking).");
+    expect(st.prompts[0]).not.toContain("[R1]");
+    st.prompts = [];
+    st.rec = "failed";
+    const f = await run();
+    expect(f.status).toBe(500);
+    expect((await f.json()).error).toMatch(/record/);
+    expect(st.prompts).toEqual([]);
+  });
+  it("holds a run claim keyed by the asker and the contact: a second press while the first runs is a 409 building, no AI", async () => {
+    expect((await run()).status).toBe(200);
+    expect(st.keys).toEqual(["contact-brief:u1:11111111-1111-4111-8111-111111111111"]);
+    st.held.add(st.keys[0]!);
+    st.prompts = [];
+    const r = await run();
+    expect(r.status).toBe(409);
+    expect((await r.json()).building).toBe(true);
+    expect(st.prompts).toEqual([]);
   });
 });

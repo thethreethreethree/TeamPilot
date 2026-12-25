@@ -52,17 +52,16 @@ describe("ElementResourceManager: an attach with no answer", () => {
     expect(screen.queryByText(/may have been attached/)).toBeNull();
   });
 
-  it.each<Post>(["throw", "gateway"])("%s and no fresh copy: says it may have been attached, keeps the form, holds Attach until it changes", async (kind) => {
+  // Sweep 2026-12-25: a read that worked and shows no fresh copy offers Attach again anyway, the same words.
+  it.each<Post>(["throw", "gateway"])("%s and no fresh copy: says it was probably not attached, keeps the form, offers Attach again anyway", async (kind) => {
     const st = serve(kind, [[res("k0", "Price talk", "https://x.test/a")], [res("k0", "Price talk", "https://x.test/a")]]);
     const { t } = await attach("Price talk", "https://x.test/a");
-    expect(await screen.findByText(/may have been attached\. Check the list below/)).toBeTruthy();
+    expect((await screen.findByText(/does not show this resource, so it was probably not attached\. Press Attach again anyway/)).closest("[role=alert]")).toBeTruthy();
     expect(t.value).toBe("Price talk");
-    const btn = screen.getByRole("button", { name: /Attach/ }) as HTMLButtonElement;
-    expect(btn.disabled).toBe(true);
-    fireEvent.submit(btn.closest("form")!);
-    expect(st.posts).toBe(1);
-    fireEvent.change(t, { target: { value: "Price talk 2" } });
+    const btn = screen.getByRole("button", { name: /Attach again anyway/ }) as HTMLButtonElement;
     expect(btn.disabled).toBe(false);
+    fireEvent.submit(btn.closest("form")!);
+    await waitFor(() => expect(st.posts).toBe(2));
   });
 
   it("a failed re-read keeps the list and the form on screen", async () => {
@@ -77,7 +76,7 @@ describe("ElementResourceManager: an attach with no answer", () => {
     const st = serve("throw", [[res("k0", "Price talk", "https://x.test/a")], []]);
     render(<ElementResourceManager />);
     fireEvent.click(await screen.findByRole("button", { name: "Remove Price talk" }));
-    expect(await screen.findByText(/may have been removed\. The list below was read again/)).toBeTruthy();
+    expect((await screen.findByText("The server did not answer, but it was removed.")).closest("[role=status]")).toBeTruthy();
     expect(st.reads).toBe(2);
   });
 });

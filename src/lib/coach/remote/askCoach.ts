@@ -52,7 +52,9 @@ export const ASK_RECORD_RULE = `
 
 After the transcripts there is a DEAL RECORD (one deal: where it stands, its recorded changes, emails / messages /
 meetings other tools logged, its to-dos and the notes the team wrote on its playbook) or an ACCOUNT RECORD (the
-account's deals, where each stands, and their recent changes, logged emails / messages / meetings and to-dos). Logged
+account's deals, where each stands, and their recent changes, logged emails / messages / meetings and to-dos) or a
+CONTACT RECORD (one person: their title and account, the deals they are on with their role, when that changed, and the
+emails / messages / meetings logged with them). Logged
 items say only that they happened — their words are not stored. Amounts carry no currency: write them as given, never
 add a currency sign. A record is not from a call: never give it a line number. When you rely on it, say so in
 words with its date, e.g. "the close date moved to 2027-01-15 on 2026-12-03 (deal record)". A note is what a
@@ -83,7 +85,8 @@ document). They are not from a call: never give them a line number. When you rel
 /** C-AI-29: the most characters of notes one question may carry. */
 export const ASK_NOTES_MAX = 8000;
 
-export type RecordLabel = "DEAL RECORD" | "ACCOUNT RECORD";
+/** C-AI-36 (Gong builder 4): "CONTACT RECORD", a contact's record (dealRecord.loadContactRecord). */
+export type RecordLabel = "DEAL RECORD" | "ACCOUNT RECORD" | "CONTACT RECORD";
 
 export type Citation = { ref: number; sessionId: string; seq: number; atMs: number | null };
 export type Turn = { role: "user" | "coach"; content: string; citations: Citation[] };

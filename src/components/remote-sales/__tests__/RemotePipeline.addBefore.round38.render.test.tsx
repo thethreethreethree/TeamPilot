@@ -28,22 +28,42 @@ function serve(read: (n: number) => Promise<Response> | Response) {
   }));
   return seen;
 }
-const add = () => screen.getByRole("button", { name: /Add to pipeline|Adding/ }) as HTMLButtonElement;
+const add = () => screen.getByRole("button", { name: /^(Add to pipeline|Adding…)$/ }) as HTMLButtonElement;
 
 describe("adding a prospect when the list from before is unknown (round 38)", () => {
-  it("a same-named prospect in the list read again is not taken as proof: the form stays and Add waits", async () => {
+  it("a same-named prospect whose time cannot be read is not taken as proof: the form stays and says it may be an earlier one", async () => {
     const seen = serve((n) => (n === 1 ? new Response("{}", { status: 503 }) : list([OLD_ACME])));
     render(<RemotePipeline />);
     await screen.findAllByText(/Couldn.t load the pipeline/);
     fireEvent.click(screen.getByRole("button", { name: /New prospect/ }));
     fireEvent.change(screen.getByLabelText("Prospect name"), { target: { value: "Acme" } });
     fireEvent.click(add());
-    expect(await screen.findByText(/shows a prospect by this name, but the list from before could not be read, so check whether it is the one just added, then change the name to add it again\./)).toBeTruthy();
+    expect(await screen.findByText(/shows a prospect by this name, but the list from before could not be read, so it may be this add or an earlier one\./)).toBeTruthy();
     expect(screen.queryByText(/“Acme” was added/)).toBeNull();
     expect((screen.getByLabelText("Prospect name") as HTMLInputElement).value).toBe("Acme");
-    await waitFor(() => expect(add().disabled).toBe(true));
-    fireEvent.click(add());
     expect(seen.posts).toBe(1);
+  });
+
+  it("the list from before never loaded: a same-named prospect made since the press is this add", async () => {
+    serve((n) => (n === 1 ? new Response("{}", { status: 503 }) : list([{ ...OLD_ACME, id: "new-acme", createdAt: new Date().toISOString() }])));
+    render(<RemotePipeline />);
+    await screen.findAllByText(/Couldn.t load the pipeline/);
+    fireEvent.click(screen.getByRole("button", { name: /New prospect/ }));
+    fireEvent.change(screen.getByLabelText("Prospect name"), { target: { value: "Acme" } });
+    fireEvent.click(add());
+    expect(await screen.findByText(/The server did not answer, but “Acme” was added\./)).toBeTruthy();
+  });
+
+  it("the list from before never loaded: a same-named prospect made long before the press is an earlier one", async () => {
+    const seen = serve((n) => (n === 1 ? new Response("{}", { status: 503 }) : list([{ ...OLD_ACME, createdAt: "2020-01-01T00:00:00Z" }])));
+    render(<RemotePipeline />);
+    await screen.findAllByText(/Couldn.t load the pipeline/);
+    fireEvent.click(screen.getByRole("button", { name: /New prospect/ }));
+    fireEvent.change(screen.getByLabelText("Prospect name"), { target: { value: "Acme" } });
+    fireEvent.click(add());
+    expect(await screen.findByText(/it was added before this press, so this press probably did not add it/)).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Add to pipeline again anyway" }));
+    await waitFor(() => expect(seen.posts).toBe(2));
   });
 
   // "fetch": the add's read is replaced while its request is out; "body": while its answer's body is being read. load()
@@ -84,9 +104,9 @@ describe("adding a prospect when the list from before is unknown (round 38)", ()
     await waitFor(() => expect(seen.detailPosts).toBe(1));
     await waitFor(() => expect(seen.reads).toBeGreaterThan(seen.heldAt));
     await act(async () => { releaseHeld(); });
-    expect(await screen.findByText("The server did not answer, so the prospect may have been added. Check the list, then change the name to add it again.")).toBeTruthy();
+    expect(await screen.findByText(/^The server did not answer, so the prospect may have been added\. A newer read of the list replaced the one that would show it: press Try again to read it\. Add to pipeline waits until then, so it is not added twice\./)).toBeTruthy();
     expect(screen.queryByText(/could not be read again/)).toBeNull();
-    expect(screen.queryByText(/has been read again/)).toBeNull();
+    expect(screen.queryByText(/read again does not show/)).toBeNull();
     expect((screen.getByLabelText("Prospect name") as HTMLInputElement).value).toBe("Acme");
     expect(add().disabled).toBe(true);
     expect(seen.posts).toBe(1);

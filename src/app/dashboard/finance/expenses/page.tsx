@@ -15,6 +15,7 @@ import { readAgainShows, sendJson, UNSURE_TITLE } from "@/lib/http/fetchJson";
 import { useLoadFailure } from "@/lib/finance/useLoadFailure";
 import FinanceStaleNotice from "@/components/finance/FinanceStaleNotice";
 import LoadFailedLine from "@/components/ui/LoadFailedLine";
+import { useCurrentUserId } from "@/lib/hooks/useCurrentUserId";
 import { useLatestOnly, SUPERSEDED } from "@/lib/hooks/useLatestOnly";
 
 type Account = { id: string; code: string; name: string; type: string };
@@ -91,10 +92,19 @@ export default function ExpensesPage() {
   // (items compared by what they say, so touching an item and putting it back does not release it), Create draft turns
   // into "Create again anyway" when the reports were read and do not show it, and waits with Try again when they could
   // not be read (supervisor round 39, broken 2). `reread`: whether that read worked; `before`: matching reports before.
-  type SentReport = { title: string; items: ExpItem[] };
-  const [held, setHeld] = useState<(SentReport & { reread: boolean; before: number }) | null>(null);
+  // `total`: what the items sent add up to. A report the read shows counts as this press only when it is new since the
+  // press (its id was not listed before), a draft of mine, with this title and this total (sweep 2026-12-25: the title
+  // alone took a colleague's report, or an earlier one of mine, with the same title for this one).
+  type SentReport = { title: string; items: ExpItem[]; total: number };
+  const [held, setHeld] = useState<(SentReport & { reread: boolean; before: ReadonlySet<string> }) | null>(null);
   const isHeld = held !== null && title === held.title && JSON.stringify(items) === JSON.stringify(held.items);
-  const titledAs = (sent: SentReport) => (list: Report[]) => list.filter((r) => r.title === sent.title).length;
+  const me = useCurrentUserId();
+  const isThisReport = (sent: SentReport, before: ReadonlySet<string>) => (r: Report) =>
+    !before.has(r.id) &&
+    r.title === sent.title &&
+    r.status === "draft" &&
+    (me === null || r.employee_user_id === me) &&
+    (r.total === undefined || r.total === null || Math.abs(Number(r.total) - sent.total) < 0.005);
   // Only boxes still holding what was sent are cleared: a title or items changed while it saved stay.
   const clearSentReport = (sent: SentReport) => {
     setHeld(null);
@@ -102,11 +112,11 @@ export default function ExpensesPage() {
     setItems((xs) => (JSON.stringify(xs) === JSON.stringify(sent.items) ? [{ accountId: "", category: "", amount: "", taxAmount: "", description: "", costCenterId: "", projectId: "", problemId: "" }] : xs));
   };
   // After no answer, and from Try again: a new report with this title in the list read again means it was created.
-  const settleReport = async (sent: SentReport, before: number): Promise<void> => {
-    const landed = await readAgainShows("/api/finance/expenses/reports", (r) => titledAs(sent)(r.reports ?? []) > before);
+  const settleReport = async (sent: SentReport, before: ReadonlySet<string>): Promise<void> => {
+    const landed = await readAgainShows("/api/finance/expenses/reports", (r) => ((r.reports ?? []) as Report[]).some(isThisReport(sent, before)));
     void load();
     if (landed) { clearSentReport(sent); toast.success("Draft report created", "The server was slow to answer, but the report is in the list."); return; }
-    setHeld({ title: sent.title, items: sent.items, reread: landed === false, before });
+    setHeld({ ...sent, reread: landed === false, before });
   };
   const create = () => runLatched(async () => {
     if (isHeld && !held?.reread) return;
@@ -126,8 +136,8 @@ export default function ExpensesPage() {
       toast.error("Fill a title and at least one item (account + amount)");
       return;
     }
-    const sent: SentReport = { title, items };
-    const before = titledAs(sent)(reports);
+    const sent: SentReport = { title, items, total: valid.reduce((t, x) => t + x.amount + x.taxAmount, 0) };
+    const before: ReadonlySet<string> = new Set(reports.map((r) => r.id));
     const clearSent = () => clearSentReport(sent);
     setBusy(true);
     const res = await sendJson("/api/finance/expenses/reports", {

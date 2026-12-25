@@ -61,13 +61,13 @@ describe("RemotePipeline: a held prospect's Try again", () => {
     fireEvent.change(screen.getByLabelText("Prospect name"), { target: { value: "Acme" } });
     fireEvent.click(screen.getByRole("button", { name: "Add to pipeline" }));
     const FAILED = /the prospect may have been added, and the list could not be read again\. Press Try again to read it/;
-    const line = await screen.findByText(FAILED);
+    const line = (await screen.findByText(FAILED)).closest("[role=alert]") as HTMLElement;
     expect(line.textContent).not.toContain(STILL);
     const before = reads;
     fireEvent.click(within(line).getByRole("button", { name: "Try again" }));
     await waitFor(() => expect(reads).toBe(before + 1));
     await waitFor(() => expect(screen.getByText(FAILED).textContent).toContain(STILL));
-    expect(within(screen.getByText(FAILED)).getByRole("button", { name: "Try again" })).toBeTruthy();
+    expect(within(screen.getByText(FAILED).closest("[role=alert]") as HTMLElement).getByRole("button", { name: "Try again" })).toBeTruthy();
   });
 });
 
@@ -104,7 +104,7 @@ describe("RemoteToday: Plan my day after a lost answer", () => {
     serve([DAY(OLD), "FAIL", DAY(OLD)]);
     await changePlan("Call John at 9");
     fireEvent.click(within(await screen.findByText(FAILED)).getByRole("button", { name: "Try again" }));
-    expect(await screen.findByText(/your plan may have been saved\. Check your plan for today/)).toBeTruthy();
+    expect(await screen.findByText(/today read again does not show a new plan in these words/)).toBeTruthy();
     expect(screen.queryByText(SAVED)).toBeNull();
   });
 
@@ -112,7 +112,7 @@ describe("RemoteToday: Plan my day after a lost answer", () => {
     serve([DAY(OLD), "FAIL", DAY(plan("Call Michelle at 11", "2026-12-25T09:00:00Z"))]);
     await changePlan("Call Michelle at 10");
     fireEvent.click(within(await screen.findByText(FAILED)).getByRole("button", { name: "Try again" }));
-    expect(await screen.findByText(/your plan may have been saved\. Check your plan for today/)).toBeTruthy();
+    expect(await screen.findByText(/today read again does not show a new plan in these words/)).toBeTruthy();
     expect(screen.queryByText(SAVED)).toBeNull();
   });
 

@@ -11,7 +11,7 @@ afterEach(() => {
 const ID = "11111111-1111-4111-8111-111111111111";
 
 describe("SubjectNotes", () => {
-  it("a note with no answer says it may have gone through and keeps the text (review 2026-12-20)", async () => {
+  it("a note with no answer says it probably did not go through when the read shows nothing, and keeps the text (review 2026-12-20)", async () => {
     vi.stubGlobal("fetch", vi.fn(async (_u: string, init?: RequestInit) => {
       if (init?.method === "POST") throw new TypeError("Failed to fetch");
       return new Response(JSON.stringify({ notes: [] }));
@@ -20,7 +20,7 @@ describe("SubjectNotes", () => {
     const box = (await screen.findByLabelText("Note on this deal")) as HTMLTextAreaElement;
     fireEvent.change(box, { target: { value: "Call back Monday" } });
     fireEvent.click(screen.getByRole("button", { name: "Add note" }));
-    expect(await screen.findByText(/may have gone through/)).toBeTruthy();
+    expect(await screen.findByText(/probably did not go through/)).toBeTruthy();
     expect(box.value).toBe("Call back Monday");
   });
   it("lists notes, adds one and clears the box, and offers Remove only on your own", async () => {

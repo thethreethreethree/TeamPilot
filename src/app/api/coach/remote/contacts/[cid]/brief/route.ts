@@ -10,8 +10,11 @@ import { callsBlock } from "@/lib/coach/remote/revenue/playbook";
 import { loadCallsByIds } from "@/lib/coach/remote/revenue/dealCalls";
 import { isRemoteContext } from "@/lib/coach/sessionContext";
 import { isSalesCall } from "@/lib/coach/v5/salesOnly";
-import { CONTACT_BRIEF_SYSTEM, CONTACT_CALLS, CONTACT_LINES, contactBriefMessage, parseContactBrief } from "@/lib/coach/remote/revenue/contactBrief";
+import { CONTACT_BRIEF_MAX_S, CONTACT_BRIEF_SYSTEM, CONTACT_CALLS, CONTACT_LINES, contactBriefClaimKey, contactBriefMessage, numberRecord, parseContactBrief } from "@/lib/coach/remote/revenue/contactBrief";
+import { loadContactRecord } from "@/lib/coach/remote/revenue/dealRecord";
+import { withAiRunClaim } from "@/lib/api/aiRunClaim";
 
+// CONTACT_BRIEF_MAX_S in contactBrief.ts; a segment config must be a literal.
 export const maxDuration = 90;
 
 /**
@@ -20,6 +23,10 @@ export const maxDuration = 90;
  * nothing new quotes the customer for erasure to find.
  * The contact, its call links and the calls are all read through the CALLER's client — contacts' RLS, call links', the
  * calls' (tree, hidden calls) and transcripts' — so the brief reads only calls this person can already open.
+ * The contact's record (their deals and role, its changes, what was logged with them) is read through the same client
+ * (loadContactRecord) and given beside the calls as its own labeled source; one the caller can't open is left out and
+ * the answer says so (`recordIncluded: false`). A failed record read stops before any AI call. The run holds a claim
+ * (sweep 2026-12-25): a second press while the first is still being written is a 409 `building`, never paid twice.
  */
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -57,14 +64,20 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ cid
   if (calls === "failed") return NextResponse.json({ error: "Couldn't read this contact's calls." }, { status: 500 });
   if (!calls.length) return NextResponse.json({ error: "This contact's calls have no transcripts yet." }, { status: 409 });
 
-  const ai = await contactBriefCoach({
-    companyId: ctx.companyId,
-    systemPrompt: CONTACT_BRIEF_SYSTEM + CONVERSATION_IS_DATA,
-    userMessage: contactBriefMessage(contact as { name: string | null; title: string | null }, callsBlock(calls, numberedTranscript)),
-    sessionId: calls[0]!.sessionId,
+  const rec = await loadContactRecord(db, cid);
+  if (rec === "failed") return NextResponse.json({ error: "Couldn't read this contact's record, so no brief was written. Try again." }, { status: 500 });
+  const numbered = rec === "hidden" ? null : numberRecord(rec.text);
+
+  return withAiRunClaim({ key: contactBriefClaimKey(ctx.userId, cid), companyId: ctx.companyId, maxDurationSeconds: CONTACT_BRIEF_MAX_S, label: "contact-brief" }, async () => {
+    const ai = await contactBriefCoach({
+      companyId: ctx.companyId,
+      systemPrompt: CONTACT_BRIEF_SYSTEM + CONVERSATION_IS_DATA,
+      userMessage: contactBriefMessage(contact as { name: string | null; title: string | null }, callsBlock(calls, numberedTranscript), numbered ? numbered.block : null),
+      sessionId: calls[0]!.sessionId,
+    });
+    if (ai.suppressed) return NextResponse.json({ error: "The coach isn't answering right now." }, { status: 409 });
+    const brief = ai.text.trim() ? parseContactBrief(ai.text, calls, numbered?.lines ?? []) : null;
+    if (!brief) return NextResponse.json({ error: "The brief didn't come back usable — try again." }, { status: 502 });
+    return NextResponse.json({ brief, writtenAt: new Date().toISOString(), calls: calls.length, recordIncluded: numbered !== null });
   });
-  if (ai.suppressed) return NextResponse.json({ error: "The coach isn't answering right now." }, { status: 409 });
-  const brief = ai.text.trim() ? parseContactBrief(ai.text, calls) : null;
-  if (!brief) return NextResponse.json({ error: "The brief didn't come back usable — try again." }, { status: 502 });
-  return NextResponse.json({ brief, writtenAt: new Date().toISOString(), calls: calls.length });
 }

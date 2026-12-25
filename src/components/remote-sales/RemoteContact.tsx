@@ -8,6 +8,7 @@ import { SubjectNotes } from "./SubjectNotes";
 import { ContactFlows } from "./ContactFlows";
 import { AskCalls } from "./AskCalls";
 import { ContactBrief } from "./DealBrief";
+import { PERSONA_FEW_CALLS, PersonaResearch } from "./PersonaResearch";
 import { sendJson } from "@/lib/http/fetchJson";
 import LoadFailedLine from "@/components/ui/LoadFailedLine";
 
@@ -234,7 +235,8 @@ export function RemoteContact({ id }: { id: string }) {
         </section>
 
         {/* C-AI-36: Ask about this person, over the calls they were on (the account and deal Ask's box, scoped to them).
-            The calls are the timeline's, so it reads only what this viewer can already open. */}
+            The calls are the timeline's, so it reads only what this viewer can already open. Gong builder 4: with their
+            record too — the deals they are on and what was logged with them, read as this viewer (contactId). */}
         {calls.length > 0 && (
           <div className="space-y-4 lg:col-span-2 lg:row-start-2">
             {/* C-AI-02: a brief on this person from the calls they were on — written when asked, never saved. */}
@@ -242,13 +244,16 @@ export function RemoteContact({ id }: { id: string }) {
             <AskCalls
               title={`Ask about ${c.name}`}
               calls={calls}
-              starters={[`What does ${c.name} care about most?`, `What has ${c.name} objected to or worried about?`, `What did we promise ${c.name}, and did we do it?`]}
+              starters={[`What does ${c.name} care about most?`, `What has ${c.name} objected to or worried about?`, `What did we promise ${c.name}, and did we do it?`, `Where do ${c.name}'s deals stand, and what is the next step with them?`]}
               onDemand
+              contactId={c.id}
             />
           </div>
         )}
 
         <div className="space-y-4">
+          {/* C-ACCT-12: for someone with few or no calls, what people with the same title raised on your own calls. */}
+          {callItems.length < PERSONA_FEW_CALLS && <PersonaResearch contactId={c.id} name={c.name} account={d.account?.name ?? null} />}
           <section aria-label="Deals" className="rounded-xl border border-default bg-surface p-4">
             <h3 className="text-sm font-semibold text-primary">Deals</h3>
             {d.deals.length === 0 ? <p className="mt-2 text-xs text-secondary">Not on any deal you can see.</p> : (

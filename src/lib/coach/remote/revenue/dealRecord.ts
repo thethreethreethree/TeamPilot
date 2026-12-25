@@ -1,7 +1,7 @@
 import { loadDealPlaybook } from "./playbookSet";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { FIELD_KINDS, fieldChanges, valueWord, type HistoryEvent } from "./fieldHistory";
-import { AccountReadError, accountDetail, type TimelineItem } from "./accounts";
+import { AccountReadError, accountDetail, contactDetail, ROLE_LABEL, type DealRole, type TimelineItem } from "./accounts";
 import { replayNotes, type Element, type NoteEvent } from "./playbook";
 import { replayFields, valueWord as fieldValueWord, type AiField, type FieldEvent } from "./aiFields";
 import { fetchAllPagedResult } from "@/lib/supabase/paginate";
@@ -46,6 +46,16 @@ const ACT: Record<string, string> = {
   meeting_held: "Meeting held",
 };
 const clip = (s: string, n: number) => (s.length > n ? `${s.slice(0, n)}…` : s);
+const cmp = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
+/**
+ * The to-dos in one fixed order whatever order the read returned them in: due date (none last), then title, then status.
+ * The research report's basis hashes this text, so an edit to one to-do that only moved the rows around read as a
+ * changed record and offered a paid re-run for nothing (review round 44).
+ */
+function todoOrder(a: RecordInput["todos"][number], b: RecordInput["todos"][number]): number {
+  if (a.due_date !== b.due_date) return a.due_date == null ? 1 : b.due_date == null ? -1 : cmp(a.due_date, b.due_date);
+  return cmp(a.title, b.title) || cmp(a.status ?? "", b.status ?? "");
+}
 
 /** The record as plain lines, dated. Pure. */
 export function dealRecordText(r: RecordInput): string {
@@ -65,7 +75,7 @@ export function dealRecordText(r: RecordInput): string {
   for (const a of r.activities) out.push(`- ${day(a.occurred_at)}: ${ACT[a.kind] ?? a.kind} (logged by ${a.source})`);
   out.push("", r.todosCut ? `To-dos (the latest ${RECORD_LIMITS.todos}; older ones not listed):` : "To-dos:");
   if (!r.todos.length) out.push("- none");
-  for (const t of r.todos) out.push(`- ${clip(t.title, 200)} (${t.status ?? "To Do"}${t.due_date ? `, due ${t.due_date}` : ""})`);
+  for (const t of [...r.todos].sort(todoOrder)) out.push(`- ${clip(t.title, 200)} (${t.status ?? "To Do"}${t.due_date ? `, due ${t.due_date}` : ""})`);
   out.push("", "Playbook notes written by the team (a teammate's note, not the customer's words):");
   if (!r.notes.length) out.push("- none");
   for (const x of r.notes) out.push(`- ${x.element}${x.validated ? " (validated)" : ""}: ${clip(x.note, 1000)}`);
@@ -104,7 +114,8 @@ export async function loadDealRecord(db: Db, pid: string): Promise<{ text: strin
     const linkRows = (links.data ?? []) as Array<{ task_id: string }>;
     const taskIds = linkRows.slice(0, RECORD_LIMITS.todos).map((l) => l.task_id);
     const actRows = (acts.data ?? []) as RecordInput["activities"];
-    const tasks = taskIds.length ? await db.from("tasks").select("title, status, due_date").in("id", taskIds).is("deleted_at", null) : { data: [], error: null };
+    // Ordered, so the read itself is stable too (dealRecordText also sorts them; review round 44).
+    const tasks = taskIds.length ? await db.from("tasks").select("title, status, due_date").in("id", taskIds).is("deleted_at", null).order("id") : { data: [], error: null };
     if (tasks.error) return "failed";
     let notes: RecordInput["notes"] = [];
     if (pb.data) {
@@ -159,15 +170,22 @@ export async function loadDealRecord(db: Db, pid: string): Promise<{ text: strin
 export const ACCOUNT_LIMITS = { deals: 50, items: 80 } as const;
 type AccountDeal = { id: string; name?: unknown; status?: unknown; stage_label?: unknown; amount?: unknown; close_date?: unknown; next_call_date?: unknown };
 
-export function accountRecordText(d: { account: { name: string }; deals: AccountDeal[]; timeline: TimelineItem[] }): string {
+/**
+ * `neutral` (the research report, review round 44): no count of the deals this reader can see and no "N older deals",
+ * since that text is hashed into the report's basis, and two people who see different numbers of deals but the same
+ * newest ones would each get a different basis and a needless paid re-run. Ask keeps the reader's own count.
+ */
+export function accountRecordText(d: { account: { name: string }; deals: AccountDeal[]; timeline: TimelineItem[] }, opts: { neutral?: boolean } = {}): string {
   const nameOf = new Map(d.deals.map((x) => [x.id, typeof x.name === "string" && x.name ? x.name : "Unnamed deal"]));
-  const out: string[] = [`Account: ${d.account.name}. ${d.deals.length} deal${d.deals.length === 1 ? "" : "s"} you can see.`, "", "Deals (newest first):"];
+  const out: string[] = opts.neutral
+    ? [`Account: ${d.account.name}.`, "", `Deals (newest first; at most ${ACCOUNT_LIMITS.deals} listed):`]
+    : [`Account: ${d.account.name}. ${d.deals.length} deal${d.deals.length === 1 ? "" : "s"} you can see.`, "", "Deals (newest first):"];
   if (!d.deals.length) out.push("- none");
   for (const x of d.deals.slice(0, ACCOUNT_LIMITS.deals)) {
     const stage = x.status === "won" ? "Won" : x.status === "lost" ? "Lost" : typeof x.stage_label === "string" && x.stage_label ? `${x.stage_label} (open)` : "Open";
     out.push(`- ${nameOf.get(x.id)}: stage ${stage}; amount ${typeof x.amount === "number" ? money(x.amount) : "not set"}; close date ${x.close_date ?? "not set"}; next call ${x.next_call_date ?? "not booked"}`);
   }
-  if (d.deals.length > ACCOUNT_LIMITS.deals) out.push(`- (${d.deals.length - ACCOUNT_LIMITS.deals} older deals not listed)`);
+  if (!opts.neutral && d.deals.length > ACCOUNT_LIMITS.deals) out.push(`- (${d.deals.length - ACCOUNT_LIMITS.deals} older deals not listed)`);
   const items = d.timeline.filter((i) => i.kind !== "call").slice(0, ACCOUNT_LIMITS.items);
   out.push("", "Deal changes, logged emails / messages / meetings (their words are not stored) and to-dos, newest first:");
   if (!items.length) out.push("- none");
@@ -187,6 +205,84 @@ export async function loadAccountRecord(db: Db, aid: string): Promise<{ text: st
     return { text: accountRecordText(d as never) };
   } catch (e) {
     if (!(e instanceof AccountReadError)) console.error("[accountRecord] read threw:", e);
+    return "failed";
+  }
+}
+
+/**
+ * C-AI-36 (Gong builder 4): a contact's record for Ask — the contact page's own reader (accountDetail's sibling,
+ * contactDetail, through the asker's client: only the deals they may see), as text: who the person is, each deal they
+ * are on with their role and where it stands, when they joined, changed role on or left a deal and when their title or
+ * account changed, and the emails, messages and meetings other tools logged WITH this contact (deal_activities.contact_id,
+ * 0478; the deal's own RLS decides). Logged items say only that they happened: no words are stored. Their email address
+ * and phone number are left out: the coach does not need them. "hidden" when the asker can't see the contact, "failed"
+ * on any read error, never a partial record.
+ */
+export const CONTACT_LIMITS = { deals: 50, moments: 80, activities: 60 } as const;
+type ContactDeal = { id: string; name: string | null; status: string; stage: string | null; amount: number | null; closeDate: string | null; role: string };
+type ContactMoment = { kind: string; at: string; dealId?: string; role?: string; what?: string };
+export type ContactRecordInput = {
+  contact: { name: string; title: string | null };
+  account: { name: string } | null;
+  deals: ContactDeal[];
+  dealNames: Record<string, string>;
+  timeline: ContactMoment[]; // newest first
+  /** The contact page's timeline stops at its newest 300 items (calls included), so older changes may be missing. */
+  timelineCut?: boolean;
+  activities: Array<{ kind: string; occurred_at: string; source: string; prospect_id: string }>; // newest first
+  activitiesCut?: boolean;
+};
+
+const roleWord = (r: string) => (r === "removed" ? "taken off" : ROLE_LABEL[r as DealRole] ?? "on the deal");
+
+/** The contact's record as plain lines, dated. Pure. */
+export function contactRecordText(r: ContactRecordInput): string {
+  const out: string[] = [`Contact: ${r.contact.name}; title ${r.contact.title ?? "not set"}; account ${r.account?.name ?? "none"}.`];
+  out.push("", `Deals they are on that you can see (${r.deals.length}):`);
+  if (!r.deals.length) out.push("- none");
+  for (const x of r.deals.slice(0, CONTACT_LIMITS.deals)) {
+    const stage = x.status === "won" ? "Won" : x.status === "lost" ? "Lost" : x.stage ? `${x.stage} (open)` : "Open";
+    out.push(`- ${x.name ?? "Unnamed deal"}: their role ${roleWord(x.role)}; stage ${stage}; amount ${x.amount == null ? "not set" : money(x.amount)}; close date ${x.closeDate ?? "not set"}`);
+  }
+  if (r.deals.length > CONTACT_LIMITS.deals) out.push(`- (${r.deals.length - CONTACT_LIMITS.deals} more deals not listed)`);
+  // Deal moments and the title or account changing; their email, phone and other detail edits carry nothing for the coach.
+  const moments = r.timeline.filter((i) => i.kind === "deal" || (i.kind === "change" && (i.what === "title" || i.what === "account")));
+  const shown = moments.slice(0, CONTACT_LIMITS.moments);
+  out.push("", moments.length > shown.length ? `Changes (newest first; the latest ${shown.length} of ${moments.length}):` : r.timelineCut ? "Changes (newest first; older ones not listed):" : "Changes (newest first):");
+  if (!shown.length) out.push("- none recorded");
+  for (const i of shown) {
+    const deal = i.dealId ? (r.dealNames[i.dealId] ?? "a deal") : "";
+    if (i.kind === "deal") out.push(`- ${day(i.at)}: ${i.role === "removed" ? `taken off ${deal}` : `${roleWord(i.role ?? "other")} on ${deal}`}`);
+    else out.push(`- ${day(i.at)}: ${i.what === "title" ? "title changed" : "account changed"}`);
+  }
+  out.push("", `Emails, messages and meetings other tools logged with this contact (only that they happened; their words are not stored)${r.activitiesCut ? `; the latest ${r.activities.length}, older ones not listed` : ""}:`);
+  if (!r.activities.length) out.push("- none logged");
+  for (const a of r.activities) out.push(`- ${day(a.occurred_at)}: ${ACT[a.kind] ?? a.kind} on ${r.dealNames[a.prospect_id] ?? "a deal"} (logged by ${a.source})`);
+  return out.join("\n");
+}
+
+export async function loadContactRecord(db: Db, cid: string): Promise<{ text: string } | "hidden" | "failed"> {
+  try {
+    const d = await contactDetail(db, cid);
+    if (!d) return "hidden";
+    // One more than shown, to know there were more.
+    const acts = await db.from("deal_activities").select("kind, occurred_at, source, prospect_id").eq("contact_id", cid).order("occurred_at", { ascending: false }).order("id", { ascending: false }).limit(CONTACT_LIMITS.activities + 1);
+    if (acts.error) return "failed";
+    const rows = (acts.data ?? []) as ContactRecordInput["activities"];
+    return {
+      text: contactRecordText({
+        contact: { name: d.contact.name, title: d.contact.title },
+        account: d.account,
+        deals: d.deals,
+        dealNames: d.dealNames,
+        timeline: d.timeline as ContactMoment[],
+        timelineCut: d.timelineTotal > d.timeline.length,
+        activities: rows.slice(0, CONTACT_LIMITS.activities),
+        activitiesCut: rows.length > CONTACT_LIMITS.activities,
+      }),
+    };
+  } catch (e) {
+    if (!(e instanceof AccountReadError)) console.error("[contactRecord] read threw:", e);
     return "failed";
   }
 }

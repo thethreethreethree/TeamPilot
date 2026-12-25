@@ -5,6 +5,8 @@ import { Loader2, Rows3 } from "lucide-react";
 import { errorText } from "@/lib/http/errorText";
 import LoadFailedLine from "@/components/ui/LoadFailedLine";
 import { sendJson } from "@/lib/http/fetchJson";
+import StillRunningLine from "@/components/ui/StillRunningLine";
+import { lostVerdict, markLost, startLostRun, type LostRun } from "@/lib/http/lostAnswer";
 
 /**
  * Topic sections on the call page (Gong F11.11; founder picker 2026-11-27 "On request per call"; topicSections.ts).
@@ -17,6 +19,15 @@ type Section = { label: string; aiLabel?: string; fromSeq: number; toSeq: number
 const mmss = (ms: number) => `${Math.floor(ms / 60000)}:${String(Math.floor((ms % 60000) / 1000)).padStart(2, "0")}`;
 // Brand tones only (theme rule: no red or green), alternating so neighbours read apart; each band also has its label.
 const BAND = ["bg-brand/70", "bg-brand/35", "bg-brand/55", "bg-brand/20"];
+/** The topic-sections route's maxDuration (src/app/api/coach/remote/[id]/topic-sections/route.ts). */
+export const TOPIC_SECTIONS_MAX_S = 60;
+const LOST_FAILED =
+  "The server did not answer, so this call may have been split already, and its sections could not be read again. Show topic sections waits until Try again reads them, so the call is not split twice.";
+const LOST_RUNNING =
+  "The server has not answered yet, so the split may still be running. Use Check again in a minute to read the sections before splitting it again, so it is not split twice.";
+const LOST_NONE =
+  "The server did not answer, and the sections read just now show none, so the split probably did not run. Press Show topic sections again anyway to split it.";
+const LOST_LANDED = "The server did not answer, but the call was split: its sections are below.";
 
 export function TopicSections({ sessionId, onSeek }: { sessionId: string; onSeek?: (seconds: number) => void }) {
   const [state, setState] = useState<{ sections: Section[] | null; lines: number | null; of: number | null; hasTranscript: boolean } | "loading" | "failed">("loading");
@@ -30,18 +41,22 @@ export function TopicSections({ sessionId, onSeek }: { sessionId: string; onSeek
   // is often still down; replacing the panel with "Couldn't load" hid the "may have been split already" line, inviting a
   // second, billed split. Only a failed FIRST read replaces the panel; a failed re-read keeps it, with a notice.
   const [refreshFailed, setRefreshFailed] = useState(false);
-  // A line whose read failed after a split with no answer, with the form it takes once a read works: Try again reads the
-  // sections in place, where reloading the page threw away a title being typed (sweep 2026-12-25). Any read that lands
-  // settles it.
-  const [failedMsg, setFailedMsg] = useState<{ said: string; whenRead: string } | null>(null);
-  const failedMsgRef = useRef<{ said: string; whenRead: string } | null>(null);
-  const [retrying, setRetrying] = useState(false);
-  const [retryFailedAgain, setRetryFailedAgain] = useState(false);
-  const sayFailed = (f: { said: string; whenRead: string } | null) => {
-    setRetryFailedAgain(false);
-    failedMsgRef.current = f;
-    setFailedMsg(f);
-  };
+  // A split whose answer was lost (sweep 2026-12-25). The split is one paid AI read, and the route has no guard against a
+  // second run, which takes up to its maxDuration; so Show topic sections stays held until a read settles it:
+  // "failed" (the read failed: Try again only reads), "running" (a read worked and shows no sections, but the first split
+  // may still be on its way: Check again only reads), "none" (no sections after the split's time is up: the button offers
+  // "again anyway"), "landed" (the sections are there). Any read that works settles it. `lostRun` is the press.
+  const [lost, setLost] = useState<"failed" | "running" | "none" | "landed" | null>(null);
+  const lostRun = useRef<LostRun | null>(null);
+  const settleLost = useCallback((sections: Section[] | null): void => {
+    const run = lostRun.current;
+    if (!run) return;
+    if (sections && sections.length > 0) {
+      lostRun.current = null;
+      return setLost("landed");
+    }
+    setLost(lostVerdict("none", run) === "running" ? "running" : "none");
+  }, []);
 
   // Resolves to whether the sections were read, so a line after a lost answer says "read again" only when it was.
   // `isLive` lets the effect drop an answer for a call no longer shown.
@@ -55,20 +70,17 @@ export function TopicSections({ sessionId, onSeek }: { sessionId: string; onSeek
       setCanRename(j.canRename === true);
       setTitlesFailed(j.titlesFailed === true);
       setRefreshFailed(false);
-      const f = failedMsgRef.current;
-      if (f) {
-        failedMsgRef.current = null;
-        setFailedMsg(null);
-        setMsg((m) => (m === f.said ? f.whenRead : m));
-      }
+      settleLost(Array.isArray(j.sections) ? j.sections : null);
       return true;
     } catch {
       if (!isLive()) return false;
       setState((prev) => (typeof prev === "object" ? prev : "failed"));
       setRefreshFailed(true);
+      // A held split whose read failed waits behind Try again; "none" was shown by a read that worked, and stays.
+      if (lostRun.current) setLost((l) => (l === "none" ? l : "failed"));
       return false;
     }
-  }, [sessionId]);
+  }, [sessionId, settleLost]);
   useEffect(() => {
     let live = true;
     void read(() => live);
@@ -80,7 +92,6 @@ export function TopicSections({ sessionId, onSeek }: { sessionId: string; onSeek
   const saveTitle = async (aiLabel: string, title: string | null) => {
     setBusy(true);
     setMsg(null);
-    sayFailed(null);
     try {
       const r = await fetch("/api/coach/remote/topic-titles", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ aiLabel, title }) });
       const j = (await r.json().catch(() => ({}))) as { error?: string };
@@ -94,42 +105,37 @@ export function TopicSections({ sessionId, onSeek }: { sessionId: string; onSeek
     }
   };
 
+  // A ref latch: two presses before the re-render split once (sweep 2026-12-25).
+  const runningRef = useRef(false);
   const run = async () => {
+    if (runningRef.current || lost === "failed" || lost === "running") return;
+    runningRef.current = true;
     setBusy(true);
     setMsg(null);
-    sayFailed(null);
+    setLost(null);
+    lostRun.current = null;
+    const press = startLostRun(TOPIC_SECTIONS_MAX_S);
     try {
       const r = await sendJson(`/api/coach/remote/${sessionId}/topic-sections`, { method: "POST" });
       const j = r.j as { error?: string; sections?: Section[]; lines?: number; of?: number };
-      // No answer: the split may have run (it is billed), so the saved sections are read again before asking twice. The
-      // line says whether that read worked: a failed one leaves the panel as it was, and offers Try again (sweep 2026-12-25).
+      // No answer: the split may have run (it is billed), or may still be running, so the saved sections are read again
+      // and the button waits for what they show (sweep 2026-12-25).
       if (r.unknown) {
-        const whenRead = "The server did not answer, so this call may have been split already. Its sections were read again: check them before splitting it again.";
-        const said = "The server did not answer, so this call may have been split already, and its sections could not be read again. Press Try again to read them, and check them before splitting it again.";
-        if (await read()) throw new Error(whenRead);
-        sayFailed({ said, whenRead });
-        throw new Error(said);
+        lostRun.current = markLost(press, r.status);
+        setLost("failed");
+        await read();
+        return;
       }
       if (!r.ok || !Array.isArray(j.sections)) throw new Error(j.error ?? "Couldn't split this call into topics.");
       setState({ sections: j.sections, lines: j.lines ?? null, of: j.of ?? null, hasTranscript: true });
     } catch (e) {
       setMsg(errorText(e, "Couldn't split this call into topics."));
     } finally {
+      runningRef.current = false;
       setBusy(false);
     }
   };
-
-  const msgFailed = failedMsg !== null && msg === failedMsg.said;
-  const runRetry = async () => {
-    if (retrying) return;
-    setRetrying(true);
-    try {
-      // A read that fails again leaves the line as it was; it now says so, so a screen reader hears it (review round 42).
-      setRetryFailedAgain(!(await read()));
-    } finally {
-      setRetrying(false);
-    }
-  };
+  const held = lost === "failed" || lost === "running";
 
   if (state === "loading") return null;
   // Try again reads in place and keeps this line until the read answers, so a second failure says so (review round 42).
@@ -141,8 +147,8 @@ export function TopicSections({ sessionId, onSeek }: { sessionId: string; onSeek
       <div className="flex flex-wrap items-center justify-between gap-2">
         <p className="flex items-center gap-1.5 text-xs font-semibold text-primary"><Rows3 className="h-3.5 w-3.5 text-brand" aria-hidden /> Topic sections</p>
         {!s && (
-          <button type="button" disabled={busy} onClick={() => void run()} className="inline-flex items-center gap-1 rounded-lg border border-default px-2 py-1 text-[11px] text-primary disabled:opacity-50">
-            {busy && <Loader2 className="h-3 w-3 animate-spin" aria-hidden />} Show topic sections
+          <button type="button" disabled={busy || held} onClick={() => void run()} className="inline-flex items-center gap-1 rounded-lg border border-default px-2 py-1 text-[11px] text-primary disabled:opacity-50">
+            {busy && <Loader2 className="h-3 w-3 animate-spin" aria-hidden />} {lost === "none" ? "Show topic sections again anyway" : "Show topic sections"}
           </button>
         )}
       </div>
@@ -192,21 +198,18 @@ export function TopicSections({ sessionId, onSeek }: { sessionId: string; onSeek
           )}
         </>
       )}
-      {msg && (
-        <p role="status" className="text-xs text-amber-700 dark:text-amber-300">
-          {msg}
-          {msgFailed && (
-            <>
-              {retryFailedAgain && " It still did not load."}{" "}
-              <button type="button" onClick={() => void runRetry()} disabled={retrying} className="underline disabled:opacity-50">
-                {retrying ? "Reading…" : "Try again"}
-              </button>
-            </>
-          )}
-        </p>
+      {/* Every message here is a refusal (sweep 2026-12-25: they were role="status", so none was announced). */}
+      {msg && <p role="alert" className="text-xs text-amber-700 dark:text-amber-300">{msg}</p>}
+      {lost === "failed" && !busy && (
+        <LoadFailedLine onRetry={() => read()} className="text-xs text-amber-700 dark:text-amber-300">{LOST_FAILED}</LoadFailedLine>
       )}
+      {lost === "running" && (
+        <StillRunningLine onCheck={() => read()} className="text-xs text-amber-700 dark:text-amber-300">{LOST_RUNNING}</StillRunningLine>
+      )}
+      {lost === "none" && <p role="status" className="text-xs text-amber-700 dark:text-amber-300">{LOST_NONE}</p>}
+      {lost === "landed" && <p role="status" className="text-xs text-muted">{LOST_LANDED}</p>}
       {/* The split line whose read failed says the same and holds its own Try again (sweep 2026-12-25). */}
-      {refreshFailed && !msgFailed && <LoadFailedLine onRetry={() => read()} className="text-xs text-amber-700 dark:text-amber-300">The last refresh of the topic sections did not finish. What is shown is from the last load and may be out of date.</LoadFailedLine>}
+      {refreshFailed && lost !== "failed" && <LoadFailedLine onRetry={() => read()} className="text-xs text-amber-700 dark:text-amber-300">The last refresh of the topic sections did not finish. What is shown is from the last load and may be out of date.</LoadFailedLine>}
     </section>
   );
 }

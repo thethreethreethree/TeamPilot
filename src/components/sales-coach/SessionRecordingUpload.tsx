@@ -114,12 +114,16 @@ export function SessionRecordingUpload({
   // A call that already had lines (a one-sided call in BlankReadRecovery) reads "arrived" only when they changed.
   const linesBeforeRef = useRef<string | null>(null);
   const [showing, setShowing] = useState(false);
+  // A ref, so two presses before the screen redraws still read the call once (review round 43).
+  const showingRef = useRef(false);
   const showArrived = async () => {
-    if (!onTranscriptArrived || showing) return;
+    if (!onTranscriptArrived || showingRef.current) return;
+    showingRef.current = true;
     setShowing(true);
     try {
       await onTranscriptArrived();
     } finally {
+      showingRef.current = false;
       setShowing(false);
     }
   };
@@ -133,11 +137,20 @@ export function SessionRecordingUpload({
       return null;
     }
   };
+  // A check whose read fails again says so, so a screen reader hears that it did (sweep 2026-12-25).
+  const [checkFailedAgain, setCheckFailedAgain] = useState(false);
+  // Bumped whenever a transcription answers or is lost: a check still reading for an earlier press then says nothing,
+  // or a late "arrived" would hide Re-transcribe on a card that already has its transcript (review round 43).
+  const pressGen = useRef(0);
   const checkForTranscript = async () => {
     if (transcriptCheck === "checking") return;
+    const wasFailed = transcriptCheck === "failed";
+    const gen = pressGen.current;
     setTranscriptCheck("checking");
     const now = await readLineIds();
+    if (gen !== pressGen.current) return;
     const before = linesBeforeRef.current;
+    setCheckFailedAgain(now === null && wasFailed);
     if (now === null) setTranscriptCheck("failed");
     else if (now === "" || now === before) setTranscriptCheck(Date.now() - lostSentAtRef.current < TRANSCRIBE_WINDOW_MS ? "notYet" : "none");
     else setTranscriptCheck(before === null ? "unclear" : "arrived");
@@ -146,6 +159,7 @@ export function SessionRecordingUpload({
     const sentAt = Date.now();
     const lost = () => {
       lostSentAtRef.current = sentAt;
+      pressGen.current += 1;
       setLostOp(op);
       setTranscriptCheck(null);
       return new Error(op === "upload" ? TRANSCRIBE_NO_ANSWER : RETRANSCRIBE_NO_ANSWER);
@@ -177,6 +191,7 @@ export function SessionRecordingUpload({
     setSegments(d.segments);
     setSpeakers(d.speakers ?? []);
     // The transcription answered: an earlier lost one no longer decides what the card says.
+    pressGen.current += 1;
     setLostOp(null);
     setTranscriptCheck(null);
   };
@@ -431,7 +446,8 @@ export function SessionRecordingUpload({
       {(hasSavedRecording || savedHere) && (
         <div className="mt-3 pt-3 border-t border-default/60">
           {savedHere ? (
-            <p role="status" className="text-[11px] text-muted mb-2">
+            // A read that failed is a failure, announced as one (sweep 2026-12-25).
+            <p role={transcriptCheck === "failed" ? "alert" : "status"} className="text-[11px] text-muted mb-2">
               {lostOp === "retranscribe"
                 ? "If it finished, re-transcribing again usually opens its result with no new charge. If it is still running, re-transcribing now starts a second one, charged again, so give it a few minutes first."
                 : transcriptCheck === "arrived"
@@ -443,7 +459,7 @@ export function SessionRecordingUpload({
                     : transcriptCheck === "unclear"
                       ? "This call has transcript lines, but whether they came from this upload could not be told. Look at them before transcribing again: each transcription is charged."
                       : transcriptCheck === "failed"
-                        ? "The call could not be read just now, so the transcript may still be on its way. Check again in a moment."
+                        ? `The call could not be read just now, so the transcript may still be on its way. Check again in a moment.${checkFailedAgain ? " It still did not load." : ""}`
                         : "This call's recording is saved, and its transcript may still be on its way. Check for it before transcribing again."}
             </p>
           ) : (

@@ -47,10 +47,15 @@ export function markLost(run: LostRun, status: number | null | undefined): LostR
   return { ...run, stopped: run.stopped || lossStopped(status) };
 }
 
+/** When a lost run has had time to finish: the press, plus the route's maxDuration, plus the margin (ms since epoch). */
+export function lostRunEndsAt(run: LostRun): number {
+  return run.pressedAt + run.budgetMs + LOST_MARGIN_MS;
+}
+
 /** Judge a read of the saved copy: a "none" before the route could have finished is "running". */
 export function lostVerdict(read: LostRead, run: LostRun | null, now: number = Date.now()): LostVerdict {
   if (read !== "none" || !run || run.stopped) return read;
-  return now - run.pressedAt < run.budgetMs + LOST_MARGIN_MS ? "running" : "none";
+  return now < lostRunEndsAt(run) ? "running" : "none";
 }
 
 /**
@@ -93,5 +98,10 @@ export const BUSY_RUN_LINE = "This is still being worked on. Check again in a mi
 /** A busy run's read-back failed: the button stays held behind a Try again that only reads. */
 export const BUSY_RUN_UNREAD =
   "Couldn't check whether the run already going has saved anything. Use Try again to read it before running another, so it is not run twice.";
-/** A busy run's read-back worked, after the run could have finished, and showed nothing new. */
-export const BUSY_RUN_NONE = "Nothing new has been saved. You can run it again now.";
+/**
+ * A busy run's read-back worked, after the pressed route's time, and showed nothing new. The run holding the claim may
+ * be the server's own post-call run, which can go on longer than a press's route (sessionRunWindow), so "you can run
+ * it now" was not always true: a press then gets the busy answer again and pays for nothing (review round 45).
+ */
+export const BUSY_RUN_NONE =
+  "Nothing new has been saved yet. You can run it again; if the earlier run is still going, you will be told, and nothing is run twice.";

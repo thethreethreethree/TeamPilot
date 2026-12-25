@@ -59,7 +59,8 @@ describe("adding a prospect when the answer is lost", () => {
     await waitFor(() => expect(seen.listReads).toBeGreaterThan(0));
     const before = seen.listReads;
     fireEvent.click(screen.getByRole("button", { name: "Add to pipeline" }));
-    expect((await screen.findByText(NO_ANSWER)).getAttribute("role")).toBe("alert");
+    // The list read again works and does not show it: said as information, with a deliberate way to add the same name.
+    expect((await screen.findByText(/^The server did not answer, and the list read again does not show this prospect, so it was probably not added\. Press Add to pipeline again anyway to add it\.$/)).getAttribute("role")).toBe("status");
     await waitFor(() => expect(seen.listReads).toBe(before + 1));
     expect((screen.getByLabelText("Prospect name") as HTMLInputElement).value).toBe("Acme");
     expect((screen.getByPlaceholderText(/Deal amount, e.g./) as HTMLInputElement).value).toBe("1500");
@@ -119,7 +120,9 @@ describe("adding a prospect when the answer is lost: what the read after it foun
   it("a re-read that fails says the list could not be read, and keeps the list on screen", async () => {
     serve("fails");
     await add();
-    expect(await screen.findByText(/^The server did not answer, so the prospect may have been added, and the list could not be read again\. Press Try again to read it, and check it before adding it again\./)).toBeTruthy();
+    const line = await screen.findByText(/^The server did not answer, so the prospect may have been added, and the list could not be read again\. Press Try again to read it\. Add to pipeline waits until then, so it is not added twice\./);
+    expect(line.closest("[role=alert]")).toBeTruthy();
+    expect((screen.getByRole("button", { name: /Add to pipeline/ }) as HTMLButtonElement).disabled).toBe(true);
     expect(screen.getByText("Globex")).toBeTruthy();
     expect(screen.queryByText(/if it is not there/)).toBeNull();
     expect((screen.getByLabelText("Prospect name") as HTMLInputElement).value).toBe("Initech");
@@ -155,7 +158,7 @@ describe("Try again on an add whose read failed (sweep 2026-12-25)", () => {
     fireEvent.click(screen.getByRole("button", { name: /New prospect/ }));
     fireEvent.change(screen.getByLabelText("Prospect name"), { target: { value: "Initech" } });
     fireEvent.click(screen.getByRole("button", { name: "Add to pipeline" }));
-    return screen.findByText(/the list could not be read again\. Press Try again/);
+    return (await screen.findByText(/the list could not be read again\. Press Try again/)).closest("[role=alert]") as HTMLElement;
   }
   const addButton = () => screen.getByRole("button", { name: /Add to pipeline|Adding/ }) as HTMLButtonElement;
 
@@ -169,14 +172,17 @@ describe("Try again on an add whose read failed (sweep 2026-12-25)", () => {
     expect(seen.posts).toBe(1);
   });
 
-  it("a read that works but finds nothing: says the list was read again and keeps the hold and the form", async () => {
-    serve("absent");
+  it("a read that works but finds nothing: says so, keeps the form, and Add to pipeline again anyway sends the same name once more", async () => {
+    const seen = serve("absent");
     const line = await add();
     fireEvent.click(within(line).getByRole("button", { name: "Try again" }));
-    expect(await screen.findByText(/The list has been read again and it is not there yet/)).toBeTruthy();
+    expect(await screen.findByText(/the list read again does not show this prospect, so it was probably not added/)).toBeTruthy();
     expect(screen.queryByText(/could not be read again/)).toBeNull();
     expect((screen.getByLabelText("Prospect name") as HTMLInputElement).value).toBe("Initech");
-    expect(addButton().disabled).toBe(true);
+    const again = screen.getByRole("button", { name: "Add to pipeline again anyway" }) as HTMLButtonElement;
+    expect(again.disabled).toBe(false);
+    fireEvent.click(again);
+    await waitFor(() => expect(seen.posts).toBe(2));
   });
 
   it("a read that fails again keeps the line, the hold and Try again", async () => {
@@ -184,10 +190,12 @@ describe("Try again on an add whose read failed (sweep 2026-12-25)", () => {
     const line = await add();
     fireEvent.click(within(line).getByRole("button", { name: "Try again" }));
     await waitFor(() => expect(seen.reads).toBe(2));
-    const still = screen.getByText(/the list could not be read again\. Press Try again/);
+    const still = (await screen.findByText(/the list could not be read again\. Press Try again[^]*It still did not load\./)).closest("[role=alert]") as HTMLElement;
     await waitFor(() => expect((within(still).getByRole("button", { name: "Try again" }) as HTMLButtonElement).disabled).toBe(false));
     expect((screen.getByLabelText("Prospect name") as HTMLInputElement).value).toBe("Initech");
     expect(addButton().disabled).toBe(true);
+    fireEvent.click(addButton());
+    expect(seen.posts).toBe(1);
   });
 
   it("the held line goes once the name changes", async () => {
@@ -204,20 +212,20 @@ describe("Try again on an add whose read failed (sweep 2026-12-25)", () => {
 });
 
 /**
- * (sweep 2026-12-25, review round 40) A read that worked and did not show the prospect said "check it in a moment", but
- * nothing reads the list again by itself. Its line now offers Try again too: a prospect found as new closes the form.
+ * (sweep 2026-12-25) A read that worked and did not show the prospect held Add until the name changed, and the person may
+ * want this name. Now the line says it was probably not added and the button reads "Add to pipeline again anyway". The
+ * list from before is what tells a new prospect from an older one with the same name.
  */
-describe("Try again on an add the list read again does not show (sweep 2026-12-25)", () => {
+describe("an add the list read again does not show (sweep 2026-12-25)", () => {
   const row = (id: string, name: string) => ({ id, repId: "r", name, organization: null, status: "open", stageLabel: null, source: null, amount: null, nextCallDate: null, nextCallTime: null, lastCallAt: null, callCount: 0, createdAt: "2026-11-20T00:00:00Z", openTodos: 0, nextTodo: null, sentiment: null });
   const listOf = (rows: unknown[]) => new Response(JSON.stringify({ prospects: rows, totals: { open: { count: rows.length, amount: 0 }, won: { count: 0, amount: 0 }, lost: { count: 0, amount: 0 } }, viewerId: "r" }));
-  function serve(second: "found" | "absent") {
-    const seen = { reads: 0, posts: 0 };
-    vi.stubGlobal("fetch", vi.fn(async (url: string, init?: { method?: string }) => {
-      if (url === "/api/coach/remote/prospects" && init?.method === "POST") { seen.posts += 1; throw new TypeError("Failed to fetch"); }
+  function serve(first: unknown[]) {
+    const seen = { reads: 0, posts: 0, bodies: [] as unknown[] };
+    vi.stubGlobal("fetch", vi.fn(async (url: string, init?: { method?: string; body?: string }) => {
+      if (url === "/api/coach/remote/prospects" && init?.method === "POST") { seen.posts += 1; seen.bodies.push(JSON.parse(String(init.body))); throw new TypeError("Failed to fetch"); }
       if (url.startsWith("/api/coach/remote/prospects")) {
-        if (seen.posts === 0) return listOf([row("p0", "Globex")]);
         seen.reads += 1;
-        return listOf(seen.reads >= 2 && second === "found" ? [row("p0", "Globex"), row("p1", "Initech")] : [row("p0", "Globex")]);
+        return listOf(first);
       }
       return new Response(JSON.stringify({}));
     }));
@@ -225,33 +233,32 @@ describe("Try again on an add the list read again does not show (sweep 2026-12-2
   }
   async function add() {
     render(<RemotePipeline />);
-    await screen.findByText("Globex");
+    await screen.findAllByText("Globex");
     fireEvent.click(screen.getByRole("button", { name: /New prospect/ }));
     fireEvent.change(screen.getByLabelText("Prospect name"), { target: { value: "Initech" } });
     fireEvent.click(screen.getByRole("button", { name: "Add to pipeline" }));
-    return screen.findByText(/it is not there yet: press Try again to read it once more, or change the name to add it again\./);
   }
 
-  it("Try again finds the prospect: the form closes on it and says it was added", async () => {
-    const seen = serve("found");
-    const line = await add();
-    expect(screen.queryByText(/in a moment/)).toBeNull();
-    fireEvent.click(within(line).getByRole("button", { name: "Try again" }));
-    expect(await screen.findByText(/The server did not answer, but “Initech” was added\./)).toBeTruthy();
-    expect(screen.queryByLabelText("Prospect name")).toBeNull();
-    expect(seen.posts).toBe(1);
-    // The read after the add, then Try again's; closing the form on it reads the list once more.
-    expect(seen.reads).toBeGreaterThanOrEqual(2);
+  it("an Initech that was on screen before the press is an earlier one: not taken as this add", async () => {
+    const seen = serve([row("p0", "Globex"), row("old", "Initech")]);
+    await add();
+    expect(await screen.findByText(/probably not added/)).toBeTruthy();
+    expect(screen.queryByText(/“Initech” was added/)).toBeNull();
+    expect(screen.getByLabelText("Prospect name")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Add to pipeline again anyway" }));
+    await waitFor(() => expect(seen.posts).toBe(2));
+    expect(seen.bodies[1]).toEqual(seen.bodies[0]);
   });
 
-  it("Try again that still does not find it keeps the line, the hold and Try again", async () => {
-    const seen = serve("absent");
-    const line = await add();
-    fireEvent.click(within(line).getByRole("button", { name: "Try again" }));
-    await waitFor(() => expect(seen.reads).toBe(2));
-    const still = screen.getByText(/it is not there yet: press Try again/);
-    await waitFor(() => expect((within(still).getByRole("button", { name: "Try again" }) as HTMLButtonElement).disabled).toBe(false));
-    expect((screen.getByLabelText("Prospect name") as HTMLInputElement).value).toBe("Initech");
-    expect((screen.getByRole("button", { name: /Add to pipeline|Adding/ }) as HTMLButtonElement).disabled).toBe(true);
+  it("the line and the again-anyway button go once the name changes, and come back with it", async () => {
+    serve([row("p0", "Globex")]);
+    await add();
+    expect(await screen.findByText(/probably not added/)).toBeTruthy();
+    fireEvent.change(screen.getByLabelText("Prospect name"), { target: { value: "Initech Ltd" } });
+    expect(screen.queryByText(/probably not added/)).toBeNull();
+    expect(screen.getByRole("button", { name: "Add to pipeline" })).toBeTruthy();
+    fireEvent.change(screen.getByLabelText("Prospect name"), { target: { value: "Initech" } });
+    expect(screen.getByText(/probably not added/)).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Add to pipeline again anyway" })).toBeTruthy();
   });
 });

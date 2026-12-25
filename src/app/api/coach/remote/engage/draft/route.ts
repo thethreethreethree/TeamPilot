@@ -6,6 +6,8 @@ import { rateLimit } from "@/lib/api/rateLimit";
 import { resolveApiAuth } from "@/lib/api/resolveApiAuth";
 import { readBody } from "@/lib/api/validate";
 import { askCoach } from "@/lib/coach/remote/askCoach";
+import { engageDraftRunKey } from "@/lib/coach/remote/askRunKey";
+import { withAiRunClaim } from "@/lib/api/aiRunClaim";
 import { draftQuestion, draftText, draftWithLinks } from "@/lib/coach/remote/engage/draft";
 import { EngageReadError, listEngage } from "@/lib/coach/remote/engage/today";
 
@@ -15,7 +17,9 @@ import { EngageReadError, listEngage } from "@/lib/coach/remote/engage/today";
  * newest call, through Ask Coach as the asker (the call opened with their access; a hidden call stays hidden). The
  * step comes from Today's own replay (listEngage), so the template, contact and state are the ones on screen. Nothing
  * is sent or saved: the draft goes into the step for the rep to read and change (§3.3). Errors are said, never an
- * empty draft: not an email step / no call on the deal → 409; a failed read → 500.
+ * empty draft: not an email step / no call on the deal → 409; a failed read → 500. The draft holds a claim while it is
+ * written (askRunKey.engageDraftRunKey, aiRunClaim): the same step pressed again while it runs is a 409 with
+ * `building: true`, and nothing is paid for twice.
  */
 export const maxDuration = 60;
 const Body = z.object({ enrolmentId: z.string().uuid() });
@@ -57,12 +61,19 @@ export async function POST(req: NextRequest) {
   if (!newest) return NextResponse.json({ error: "No call on this deal yet — a draft is written from the deal's last call." }, { status: 409 });
 
   const question = draftQuestion({ contactName: item.contactName, contactTitle: item.contactTitle, subject: item.step.subject, text: item.step.text });
-  const r = await askCoach({ db, companyId: ctx.companyId, userId: ctx.userId, sessionIds: [newest], question, chatId: null, save: false });
-  if (!r.ok) return NextResponse.json({ error: r.error }, { status: r.status });
-  if (r.suppressed) return NextResponse.json({ draft: null, suppressed: true });
-  const text = draftText(r.answer);
-  if (!text) return NextResponse.json({ error: "The draft came back empty — try again." }, { status: 502 });
-  const draft = draftWithLinks(text, item.step.text);
-  if (!draft) return NextResponse.json({ error: "The draft had a link that isn't in the template, so it wasn't used — try again or write it yourself." }, { status: 502 });
-  return NextResponse.json({ draft, citations: r.citations, sessionId: newest });
+  const step = item.step;
+  const sessionId = newest;
+  // One paid draft at a time per asker, step and call (sweep 2026-12-25): the draft is never saved, so a second press
+  // while the first was still being written found nothing and paid again. It now gets the 409 busy answer.
+  const key = engageDraftRunKey(ctx.userId, { enrolmentId: body.enrolmentId, sessionId });
+  return withAiRunClaim({ key, companyId: ctx.companyId, maxDurationSeconds: maxDuration, label: "engage-draft" }, async () => {
+    const r = await askCoach({ db, companyId: ctx.companyId, userId: ctx.userId, sessionIds: [sessionId], question, chatId: null, save: false });
+    if (!r.ok) return NextResponse.json({ error: r.error }, { status: r.status });
+    if (r.suppressed) return NextResponse.json({ draft: null, suppressed: true });
+    const text = draftText(r.answer);
+    if (!text) return NextResponse.json({ error: "The draft came back empty — try again." }, { status: 502 });
+    const draft = draftWithLinks(text, step.text);
+    if (!draft) return NextResponse.json({ error: "The draft had a link that isn't in the template, so it wasn't used — try again or write it yourself." }, { status: 502 });
+    return NextResponse.json({ draft, citations: r.citations, sessionId });
+  });
 }

@@ -46,20 +46,22 @@ describe("adding a staff member", () => {
     expect(screen.queryByText(/may have been added|Please try again/)).toBeNull();
   });
 
-  it("no answer and no new copy of the name: says they may have been added, keeps the form, and holds Add until it changes", async () => {
+  it("no answer and no new copy of the name: says so, keeps the form, and Add staff again anyway sends the same person once more", async () => {
     const fetchMock = stub(async () => { throw new TypeError("Failed to fetch"); }, [["Ana Lopez"], ["Ana Lopez"]]);
     await add("Ana Lopez");
-    expect(await screen.findByText(/The server did not answer, so Ana Lopez may have been added\. Check the list below; change the name/)).toBeTruthy();
+    expect(await screen.findByText(/^The server did not answer, and the list below, read again, does not show a new Ana Lopez, so they were probably not added\. Press Add staff again anyway to add them\.$/)).toBeTruthy();
     expect((screen.getByLabelText("Name") as HTMLInputElement).value).toBe("Ana Lopez");
     const addBtn = screen.getByRole("button", { name: /Add staff/ }) as HTMLButtonElement;
-    expect(addBtn.disabled).toBe(true);
-    fireEvent.submit(addBtn.closest("form")!);
-    const posts = () => fetchMock.mock.calls.filter(([, init]) => (init as RequestInit | undefined)?.method === "POST").length;
-    expect(posts()).toBe(1);
-    fireEvent.change(screen.getByLabelText("Name"), { target: { value: "Ana Lopez B" } });
+    expect(addBtn.textContent).toBe("Add staff again anyway");
     expect(addBtn.disabled).toBe(false);
+    const posts = () => fetchMock.mock.calls.filter(([, init]) => (init as RequestInit | undefined)?.method === "POST");
+    expect(posts().length).toBe(1);
     fireEvent.click(addBtn);
-    await waitFor(() => expect(posts()).toBe(2));
+    await waitFor(() => expect(posts().length).toBe(2));
+    expect((posts()[1]![1] as RequestInit).body).toBe((posts()[0]![1] as RequestInit).body);
+    // A new name is a fresh add: the button reads Add staff.
+    fireEvent.change(screen.getByLabelText("Name"), { target: { value: "Ana Lopez B" } });
+    expect(addBtn.textContent).toBe("Add staff");
   });
 
   it("a signed-out refusal says the sign-in has ended", async () => {
@@ -86,11 +88,20 @@ describe("adding a staff member", () => {
     }));
     await add("Ana Lopez");
     expect(await screen.findByText(
-      /^The server did not answer, so Ana Lopez may have been added, and the list could not be read again\. Press Try again to read it, and check it; change the name to add them again\./,
+      /^The server did not answer, so Ana Lopez may have been added, and the list could not be read again\. Press Try again to read it; Add staff waits until then, so they are not added twice\./,
     )).toBeTruthy();
     expect(screen.queryByText(/Reload/)).toBeNull();
     expect(screen.getByText("Ben Ortiz")).toBeTruthy();
-    expect((screen.getByRole("button", { name: /Add staff/ }) as HTMLButtonElement).disabled).toBe(true);
+    const line = screen.getByText(/Ana Lopez may have been added, and the list could not be read again/);
+    expect(line.getAttribute("role")).toBe("alert");
+    const addBtn = screen.getByRole("button", { name: /Add staff/ }) as HTMLButtonElement;
+    expect(addBtn.disabled).toBe(true);
+    expect(addBtn.textContent).toBe("Add staff");
+    // The handler holds too: a submit that reaches it (not through the disabled button) posts nothing.
+    const posted = () => (fetch as unknown as { mock: { calls: Array<[string, RequestInit | undefined]> } }).mock.calls.filter(([, i]) => i?.method === "POST").length;
+    fireEvent.submit(addBtn.closest("form")!);
+    await new Promise((r) => setTimeout(r, 0));
+    expect(posted()).toBe(1);
   });
 
   // Sweep 2026-12-25: the held line said to reload the page, which threw away the form. Try again reads the roster in place.
@@ -142,15 +153,15 @@ describe("adding a staff member", () => {
     await add("Ana Lopez");
     const line = await screen.findByText(/Ana Lopez may have been added, and the list could not be read again/);
     fireEvent.click(within(line).getByRole("button", { name: "Try again" }));
-    expect(await screen.findByText("The server did not answer, so Ana Lopez may have been added. Check the list below; change the name to add them again.")).toBeTruthy();
+    expect(await screen.findByText("The server did not answer, and the list below, read again, does not show a new Ana Lopez, so they were probably not added. Press Add staff again anyway to add them.")).toBeTruthy();
     expect((screen.getByLabelText("Name") as HTMLInputElement).value).toBe("Ana Lopez");
-    expect((screen.getByRole("button", { name: /Add staff/ }) as HTMLButtonElement).disabled).toBe(true);
+    expect((screen.getByRole("button", { name: /Add staff/ }) as HTMLButtonElement).disabled).toBe(false);
   });
 
-  it("a gateway page with no sentence says they may have been added, not to try again", async () => {
+  it("a gateway page with no sentence is taken as no answer: the roster is read again, not \"try again\"", async () => {
     stub(async () => new Response("<html>", { status: 502 }), [[]]);
     await add("Ana Lopez");
-    expect(await screen.findByText(/The server did not answer, so Ana Lopez may have been added/)).toBeTruthy();
+    expect(await screen.findByText(/does not show a new Ana Lopez, so they were probably not added/)).toBeTruthy();
     expect(screen.queryByText(/Please try again/)).toBeNull();
   });
 

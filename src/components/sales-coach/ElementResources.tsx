@@ -109,8 +109,13 @@ export function ElementResourceManager() {
   // the same link is never one stray press from being attached twice (round 31).
   // The values sent, not a flag reset by an effect: a flag set after the re-read landed on the next resource typed while
   // it ran, which was never sent (supervisor round 33).
-  const [heldKey, setHeldKey] = useState<string | null>(null);
-  const attachHeld = heldKey !== null && heldKey === `${elementId}|${title.trim()}|${url.trim()}`;
+  // `read`: the list read after it. "absent" (it worked and does not show the resource) offers Attach again anyway;
+  // "failed" keeps Attach off until Try again reads it (sweep 2026-12-25: the only way out was to change the title or link).
+  const [hold, setHold] = useState<{ key: string; read: "absent" | "failed" } | null>(null);
+  const attachHeld = hold !== null && hold.key === `${elementId}|${title.trim()}|${url.trim()}`;
+  const attachShut = attachHeld && hold?.read === "failed";
+  // After a lost answer whose read failed: Try again reads the list and settles the line (sweep 2026-12-25).
+  const [retry, setRetry] = useState<null | (() => Promise<void>)>(null);
   // What the boxes hold now, read after the await: only boxes still holding what was sent are cleared, so the next
   // resource typed while this one attached stays (supervisor round 33, cross-exam D5).
   const boxesRef = useRef({ title: "", url: "" });
@@ -131,6 +136,7 @@ export function ElementResourceManager() {
   const send = async (body: Record<string, unknown>): Promise<boolean | "unsure"> => {
     setBusy(true);
     setMsg(null);
+    setRetry(null);
     try {
       const res = await sendJson(URL_, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
       const j = res.j as { error?: string; resources?: Resource[] | null };
@@ -152,7 +158,7 @@ export function ElementResourceManager() {
   const copiesOf = (rs: Resource[], el: string, t: string, u: string) =>
     rs.filter((r) => r.rubric === rubric && r.elementId === el && r.title.trim() === t && r.url.trim() === u).length;
   const attach = async () => {
-    if (attachHeld || attachingRef.current) return;
+    if (attachShut || attachingRef.current) return;
     attachingRef.current = true;
     setAttaching(true);
     try {
@@ -160,13 +166,15 @@ export function ElementResourceManager() {
       const u = url.trim();
       const sentKey = `${elementId}|${t}|${u}`;
       const clearSent = () => {
-        setHeldKey(null);
+        setHold(null);
         const now = boxesRef.current;
         if (now.title.trim() !== t || now.url.trim() !== u) return;
         setTitle("");
         setUrl("");
       };
       const before = copiesOf(wire.resources, elementId, t, u);
+      // Pressing it again anyway releases the hold; a second lost answer holds it again.
+      setHold(null);
       const done = await send({ kind: "add", rubric, elementId, title, url });
       if (done === true) {
         clearSent();
@@ -174,17 +182,21 @@ export function ElementResourceManager() {
       }
       if (done !== "unsure") return;
       // A fresh copy in the list read again means it went in: the form clears. Otherwise it may still be on its way.
-      const read = await reload();
-      if (read && copiesOf(read.resources, elementId, t, u) > before) {
-        clearSent();
-        return;
-      }
-      setHeldKey(sentKey);
-      setMsg(
-        read
-          ? "The server did not answer, so this may have been attached. Check the list below; change the title or link to attach it again."
-          : "The server did not answer, so this may have been attached, and the list could not be read again. Change the title or link to attach it again.",
-      );
+      const foundLine = "The server did not answer, but the resource was attached. It is in the list below.";
+      const readLine = "The server did not answer, and the list read again does not show this resource, so it was probably not attached. Press Attach again anyway to attach it.";
+      const failedLine = "The server did not answer, so this may have been attached, and the list could not be read again. Attach waits until Try again reads it, so it is not attached twice.";
+      const settle = (read: Wire | null) => {
+        if (read && copiesOf(read.resources, elementId, t, u) > before) {
+          clearSent();
+          setRetry(null);
+          return setMsg(foundLine);
+        }
+        setHold({ key: sentKey, read: read ? "absent" : "failed" });
+        setMsg(read ? readLine : failedLine);
+        if (read) return setRetry(null);
+        setRetry(() => async () => settle(await reload()));
+      };
+      settle(await reload());
     } finally {
       attachingRef.current = false;
       setAttaching(false);
@@ -237,12 +249,18 @@ export function ElementResourceManager() {
         <input id="er-title" value={title} maxLength={120} onChange={(e) => setTitle(e.target.value)} placeholder="Title, e.g. Handling the price objection" className="rounded-lg border border-default bg-surface px-2 py-1.5 text-xs text-primary" />
         <label className="sr-only" htmlFor="er-url">Link</label>
         <input id="er-url" value={url} maxLength={500} onChange={(e) => setUrl(e.target.value)} placeholder="https://… or /dashboard/remote-sales/library?…" className="rounded-lg border border-default bg-surface px-2 py-1.5 text-xs text-primary" />
-        <button type="submit" disabled={busy || attaching || full || attachHeld || !title.trim() || !url.trim()} className="inline-flex items-center justify-center gap-1 rounded-lg bg-ember-400 px-3 py-1.5 text-xs font-semibold text-ink-950 disabled:opacity-50">
-          {busy ? <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden /> : <Plus className="h-3.5 w-3.5" aria-hidden />} Attach
+        <button type="submit" disabled={busy || attaching || full || attachShut || !title.trim() || !url.trim()} className="inline-flex items-center justify-center gap-1 rounded-lg bg-ember-400 px-3 py-1.5 text-xs font-semibold text-ink-950 disabled:opacity-50">
+          {busy ? <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden /> : <Plus className="h-3.5 w-3.5" aria-hidden />} {attachHeld && !attachShut ? "Attach again anyway" : "Attach"}
         </button>
       </form>
       {full && <p className="mt-1 text-[11px] text-muted">This element holds {PER_ELEMENT_MAX} resources already; remove one to add another.</p>}
-      {msg && <p className="mt-1 text-xs text-amber-700 dark:text-amber-300" role="alert">{msg}</p>}
+      {/* A line whose read failed has Try again, which says so when it fails again; a line saying it went in is a
+          status, not an alert (sweep 2026-12-25). */}
+      {msg && retry ? (
+        <LoadFailedLine onRetry={retry} className="mt-1 text-xs text-amber-700 dark:text-amber-300">{msg}</LoadFailedLine>
+      ) : msg ? (
+        <p className="mt-1 text-xs text-amber-700 dark:text-amber-300" role={msg.startsWith("The server did not answer, but") || msg.startsWith("Removed") ? "status" : "alert"}>{msg}</p>
+      ) : null}
       {mine.length === 0 ? (
         <p className="mt-3 text-xs text-muted">No resources attached yet.</p>
       ) : (
@@ -257,8 +275,18 @@ export function ElementResourceManager() {
                     <button type="button" disabled={busy} onClick={() =>
                         void send({ kind: "remove", key: r.key }).then(async (d) => {
                           if (d !== "unsure") return;
-                          const read = await reload();
-                          setMsg(read ? "The server did not answer, so it may have been removed. The list below was read again." : "The server did not answer, so it may have been removed, and the list could not be read again.");
+                          // Removing is said done or not by the list read again; a failed read has Try again.
+                          const gone = (w: Wire) => !w.resources.some((x) => x.key === r.key);
+                          const failedLine = "The server did not answer, so it may have been removed, and the list could not be read again.";
+                          const settle = (read: Wire | null) => {
+                            if (!read) {
+                              setMsg(failedLine);
+                              return setRetry(() => async () => settle(await reload()));
+                            }
+                            setRetry(null);
+                            setMsg(gone(read) ? "The server did not answer, but it was removed." : "The server did not answer, and the list read again still shows it, so it was not removed. Press Remove to try again.");
+                          };
+                          settle(await reload());
                         })
                       } className="inline-flex items-center gap-0.5 text-[11px] text-muted hover:text-primary disabled:opacity-50" aria-label={`Remove ${r.title}`}>
                       <X className="h-3 w-3" aria-hidden /> Remove

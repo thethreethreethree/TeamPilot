@@ -19,11 +19,12 @@ const st = vi.hoisted(() => ({
 
 vi.mock("@/lib/api/rateLimit", () => ({ rateLimit: () => null }));
 // 0486 (C-AI-59): the new-deal agents run after the reply — run inline here and recorded.
-const fired = vi.hoisted(() => ({ created: [] as unknown[], linked: [] as unknown[] }));
+const fired = vi.hoisted(() => ({ created: [] as unknown[], linked: [] as unknown[], outcome: [] as unknown[] }));
 vi.mock("next/server", async (orig) => ({ ...(await orig<typeof import("next/server")>()), after: (fn: () => unknown) => void fn() }));
 vi.mock("@/lib/coach/remote/engage/agents", () => ({
   runAgentsForDealCreated: vi.fn(async (_a: unknown, e: unknown) => void fired.created.push(e)),
   runAgentsForCallLinked: vi.fn(async (_a: unknown, e: unknown) => void fired.linked.push(e)),
+  fireCallOutcomeOnLink: vi.fn(async (_a: unknown, e: unknown) => void fired.outcome.push(e)),
 }));
 const co = vi.hoisted(() => ({ ids: [] as string[], rows: [] as Array<Record<string, unknown>> }));
 vi.mock("@/lib/api/resolveApiAuth", () => ({ resolveApiAuth: vi.fn(async () => ({ userId: "rep-1", companyId: "co1" })) }));
@@ -94,6 +95,14 @@ describe("adding a prospect", () => {
     fired.linked = [];
     await post({ name: "Pat" });
     expect(fired.linked).toEqual([]);
+  });
+  it("C-ENG-04 (Gong builder 4): a deal made from a call runs the outcome agents for the outcome it already has; without a call, none", async () => {
+    fired.outcome = [];
+    await post({ name: "Pat", sessionId: CALL });
+    expect(fired.outcome).toEqual([{ companyId: "co1", sessionId: CALL }]);
+    fired.outcome = [];
+    await post({ name: "Pat" });
+    expect(fired.outcome).toEqual([]);
   });
 
   it("a company named on the deal becomes its account (0370): found or made by the company key, then an 'account' event", async () => {

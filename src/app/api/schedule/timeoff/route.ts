@@ -108,6 +108,30 @@ export async function POST(req: NextRequest) {
         return NextResponse.json({ error: "That request was already recorded for another person or other dates, so nothing was recorded." }, { status: 409 });
       }
       alreadyRecorded = true;
+      // Review round 44: the decision already on record decides a press sent again. The same decision is not recorded a
+      // second time; a different one is refused with what is on record, so a "Deny again anyway" after an Approve that
+      // went through never flips the time off silently.
+      const { data: decided, error: decidedErr } = await sb
+        .from("schedule_event")
+        .select("type")
+        .eq("company_id", ctx.companyId)
+        .in("type", ["TIMEOFF_APPROVED", "TIMEOFF_DENIED"])
+        .eq("payload->>timeOffId", body.timeOffId)
+        .order("seq", { ascending: false })
+        .limit(1);
+      if (decidedErr) {
+        console.error("[schedule/timeoff] prior decision read failed:", decidedErr.message);
+        return NextResponse.json({ error: "Couldn't record the decision." }, { status: 500 });
+      }
+      const onRecord = decided?.[0]?.type === "TIMEOFF_APPROVED" ? "approved" : decided?.[0]?.type === "TIMEOFF_DENIED" ? "denied" : null;
+      if (onRecord) {
+        const asked = body.decision === "approve" ? "approved" : body.decision === "deny" ? "denied" : null;
+        if (asked === null || asked === onRecord) return NextResponse.json({ timeOffId, status: onRecord, alreadyRecorded: true }, { status: 201 });
+        return NextResponse.json(
+          { error: `This time off was already ${onRecord}, so it was not ${asked}. Nothing new was recorded.`, decided: onRecord, timeOffId },
+          { status: 409 },
+        );
+      }
     }
   }
 

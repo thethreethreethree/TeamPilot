@@ -1,12 +1,16 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Sparkles } from "lucide-react";
 import { CitedAnswer, citedPlainText, type Citation } from "@/components/sales-coach/CitedAnswer";
 import { CopyAnswer } from "@/components/sales-coach/CopyAnswer";
 import { PromptLibrary } from "./PromptLibrary";
 import LoadFailedLine from "@/components/ui/LoadFailedLine";
-import { sendJson } from "@/lib/http/fetchJson";
+import { answerMayHaveLanded, sendJson } from "@/lib/http/fetchJson";
+import StillRunningLine from "@/components/ui/StillRunningLine";
+import { busyRunSentence, lostRunEndsAt, lostVerdict, markLost, startLostRun, type LostRead, type LostRun } from "@/lib/http/lostAnswer";
+import { answerIn, askSearchTerm, findLostChat, savedFor, type SavedQuestion } from "@/lib/coach/remote/askLost";
+import { madeSincePress } from "@/lib/http/madeSincePress";
 
 /**
  * Ask the coach about a set of calls (revenue Phase 5; Gong Ask Anything on a deal or account, #14). The same Ask Coach
@@ -23,8 +27,37 @@ import { sendJson } from "@/lib/http/fetchJson";
  * `dealId` (Revenue R25a): a deal's box also gives the coach the deal's record — where it stands, its changes, logged
  * emails / messages / meetings, to-dos and the team's playbook notes (/api/coach/remote/ask `prospectId`). When the
  * server says the record wasn't included (it isn't open to this person), the answer says so. `accountId` (R25b): the
- * same with the account's record. Pass one or the other.
+ * same with the account's record. Pass one or the other. `contactId` (C-AI-36, Gong builder 4): the same with the
+ * contact's record (their deals and role, and what was logged with them). Pass one of the three.
  */
+/**
+ * A lost answer (Gong builder 4): no answer, or a gateway's with no sentence, may mean the coach is still answering or
+ * has already saved one. The question is held — Ask and its starter stay off for it — and the asker's saved questions are
+ * read back: a new one with this question shows its answer; a read that fails holds it behind a Try again that only
+ * reads; nothing new before the route's two minutes are up holds it behind Check again; nothing new after that frees it.
+ * The route's own claim answers a second press of the same question while it is answered with `building`, held the same
+ * way. A deep answer is never saved, so it cannot be read back: it is held until the two minutes are up.
+ */
+/** The Ask route's maxDuration (src/app/api/coach/remote/ask/route.ts). */
+const ASK_MAX_S = 120;
+/**
+ * An on-demand agent run whose answer was lost, or that the route's claim says is already running (sweep 2026-12-25), is
+ * held the same way as a deep Ask: its answer is never saved, so there is nothing to read back, and THAT agent's button
+ * stays off until the route's minute plus the margin (lostRunEndsAt) has passed since the press. Then it is freed and
+ * said. Other agents and the Ask box are not held.
+ */
+const AGENT_MAX_S = 60;
+type LostAsk = { q: string; askedIds: string[]; deep: boolean; before: Set<string> | null; run: LostRun; hold: "failed" | "running"; busy: string | null; agent: { id: string; name: string } | null };
+const lostKey = (l: Pick<LostAsk, "q" | "agent">) => (l.agent ? `agent ${l.agent.id}` : `ask ${l.q}`);
+export const agentLostRunning = (name: string) => `${name} did not answer and may still be running, so its button stays off until that run has had time to finish, and nothing is run twice.`;
+export const agentBusy = (name: string) => `${name} is already running on these calls, so its button stays off until that run has had time to finish, and nothing is run twice.`;
+export const agentLostNone = (name: string) => `${name} did not answer, and its run has had time to finish without saving anything, so you can run it again.`;
+export const ASK_LOST_UNREAD = "The coach did not answer, so it may have answered and saved it. Use Try again to read your saved questions before asking again, so it is not asked twice.";
+export const ASK_LOST_RUNNING = "The coach has not answered yet, so it may still be answering. Use Check again in a minute to read your saved questions before asking again, so it is not asked twice.";
+export const ASK_LOST_DEEP = "The coach has not answered yet, and a deep answer is not saved, so it cannot be read back. Check again after two minutes, then ask it again.";
+export const ASK_LOST_NONE = "The coach did not answer, and no answer was saved. Your question is still in the box: ask it again when you are ready.";
+export const ASK_LOST_NONE_ELSEWHERE = "The coach did not answer, and no answer was saved. Ask it again when you are ready.";
+export const ASK_FOUND_UNCLEAR = "A saved answer to this question is shown below, but it may be an earlier one, because your saved questions could not be read when you asked.";
 /**
  * Notes (C-AI-29, Gong: add context to an Assistant prompt): the asker can add their own notes to the question — typed,
  * pasted (an email, a document) or read from a text file in the browser — up to 8000 characters. They go with each
@@ -48,7 +81,7 @@ export function inWindow<T extends { at?: string | null }>(calls: T[], days: num
   return calls.filter((c) => !!c.at && Date.parse(c.at) >= from);
 }
 
-export function AskCalls({ title, calls, starters = [], onDemand = false, dealId, accountId }: { title: string; calls: Array<{ sessionId: string; label: string | null; at?: string | null }>; starters?: string[]; onDemand?: boolean; dealId?: string; accountId?: string }) {
+export function AskCalls({ title, calls, starters = [], onDemand = false, dealId, accountId, contactId }: { title: string; calls: Array<{ sessionId: string; label: string | null; at?: string | null }>; starters?: string[]; onDemand?: boolean; dealId?: string; accountId?: string; contactId?: string }) {
   const [q, setQ] = useState("");
   const [busy, setBusy] = useState(false);
   const [answer, setAnswer] = useState<{ text: string; citations: Citation[]; recordLeftOut?: boolean } | null>(null);
@@ -96,29 +129,175 @@ export function AskCalls({ title, calls, starters = [], onDemand = false, dealId
   // Engage plan E18: past 10 calls, the question can read up to 50 of them, 10 at a time, combined.
   const [deep, setDeep] = useState(false);
   const deepCalls = unique.slice(0, 50);
+  const recordWord = dealId ? "deal" : accountId ? "account" : contactId ? "contact" : null;
+  const [lost, setLost] = useState<LostAsk[]>([]);
+  const lostRef = useRef<LostAsk[]>([]);
+  const putLost = (next: LostAsk[]) => {
+    lostRef.current = next;
+    setLost(next);
+  };
+  // The timers that free a held agent once its run has had time to finish; cleared when the box goes away.
+  const agentTimers = useRef(new Map<string, ReturnType<typeof setTimeout>>());
+  useEffect(() => {
+    const timers = agentTimers.current;
+    return () => {
+      for (const t of timers.values()) clearTimeout(t);
+      timers.clear();
+    };
+  }, []);
+  // An agent press still waiting for its first answer, so a double press cannot send it twice.
+  const agentPressing = useRef(new Set<string>());
+  const qRef = useRef("");
+  useEffect(() => {
+    qRef.current = q;
+  }, [q]);
+  const [notice, setNotice] = useState<string | null>(null);
+  // The asker's saved questions with this question's words, or null when the read failed.
+  const readSaved = useCallback(async (question: string): Promise<SavedQuestion[] | null> => {
+    const term = askSearchTerm(question);
+    if (term.length < 2) return [];
+    try {
+      const r = await fetch(`/api/coach/remote/ask?recent=1&q=${encodeURIComponent(term)}`, { cache: "no-store" });
+      if (!r.ok) return null;
+      const j = (await r.json()) as { available?: boolean; chats?: SavedQuestion[] } | null;
+      return j?.available && Array.isArray(j.chats) ? j.chats : null;
+    } catch {
+      return null;
+    }
+  }, []);
+  // One saved question's turns (the saved questions on its first call, with their turns), or null when the read failed.
+  const readTurns = useCallback(async (chat: SavedQuestion): Promise<Array<{ role: "user" | "coach"; content: string; citations?: Citation[] }> | null> => {
+    try {
+      const r = await fetch(`/api/coach/remote/ask?sessionId=${encodeURIComponent(chat.sessionIds[0]!)}`, { cache: "no-store" });
+      if (!r.ok) return null;
+      const j = (await r.json()) as { available?: boolean; chats?: Array<{ id: string; turns?: Array<{ role: "user" | "coach"; content: string; citations?: Citation[] }> }> } | null;
+      if (!j?.available) return null;
+      const found = (j.chats ?? []).find((c) => c.id === chat.id);
+      return found ? (found.turns ?? []) : null;
+    } catch {
+      return null;
+    }
+  }, []);
+  // Settle one held question with a read of the saved questions (a deep one has nothing saved to read).
+  const settle = async (entry: LostAsk) => {
+    let read: LostRead = "none";
+    let shown: { text: string; citations: Citation[]; sessionIds: string[]; unclear: boolean } | null = null;
+    if (!entry.deep && !entry.agent) {
+      const chats = await readSaved(entry.q);
+      const found = chats ? findLostChat(entry.q, entry.askedIds, entry.before, chats) : null;
+      const turns = found ? await readTurns(found.chat) : null;
+      const reply = turns ? answerIn(turns, entry.q) : null;
+      read = chats === null || (found && turns === null) ? "failed" : reply && found && !found.unclear ? "new" : "none";
+      if (reply && found) shown = { text: reply.content, citations: reply.citations ?? [], sessionIds: found.chat.sessionIds, unclear: found.unclear };
+    }
+    const v = lostVerdict(read, entry.run);
+    const rest = lostRef.current.filter((l) => lostKey(l) !== lostKey(entry));
+    if (shown) {
+      setAnswer({ text: shown.text, citations: shown.citations });
+      setLastAsk({ question: entry.q, sessionIds: shown.sessionIds, text: shown.text, citations: shown.citations });
+      setRanAgent(null);
+      setNotice(shown.unclear ? ASK_FOUND_UNCLEAR : null);
+    }
+    if (v === "failed" || v === "running") putLost([...rest, { ...entry, hold: v }]);
+    else putLost(rest);
+    if (entry.agent && v === "running") {
+      // Nothing to read for an agent: free it when the run has had time to finish, from the press.
+      const key = lostKey(entry);
+      clearTimeout(agentTimers.current.get(key));
+      const wait = Math.max(0, lostRunEndsAt(entry.run) - Date.now()) + 250;
+      agentTimers.current.set(key, setTimeout(() => {
+        agentTimers.current.delete(key);
+        const held = lostRef.current.find((l) => lostKey(l) === key);
+        if (held) void settle(held);
+      }, wait));
+    }
+    if (v === "none" && !shown) setErr(entry.agent ? agentLostNone(entry.agent.name) : qRef.current.trim() === entry.q ? ASK_LOST_NONE : ASK_LOST_NONE_ELSEWHERE);
+    else if (v !== "none") setErr(null);
+    // Resolves while a hold is still on screen, so its line can say the read found nothing new or failed again.
+  };
+  const isHeld = (text: string) => lost.some((l) => !l.agent && l.q === text.trim());
+  const agentHeld = (id: string) => lost.some((l) => l.agent?.id === id);
   if (all.length === 0) return null;
   const ask = async (question: string, agentId?: string) => {
     if (asked.length === 0 || (!agentId && question.trim().length < 3)) return;
+    if (!agentId) return askCoachOnce(question.trim());
+    return runAgentOnce(agentId);
+  };
+  // An on-demand agent run (sweep 2026-12-25): a lost answer or the route's busy answer holds this agent's button until
+  // the run has had time to finish, so one press pays for one run. A refusal with a sentence is said and frees it.
+  const runAgentOnce = async (agentId: string) => {
+    if (agentPressing.current.has(agentId) || lostRef.current.some((l) => l.agent?.id === agentId)) return;
+    agentPressing.current.add(agentId);
+    const name = agents.find((a) => a.id === agentId)?.name ?? "This agent";
+    const askedIds = asked.map((c) => c.sessionId);
     setBusy(true);
     setErr(null);
+    setNotice(null);
     setAnswer(null);
     setLastAsk(null);
-    setRanAgent(agentId ? (agents.find((a) => a.id === agentId)?.name ?? null) : null);
+    setRanAgent(name);
+    const run = startLostRun(AGENT_MAX_S);
     try {
-      const askedIds = (deep && deepCalls.length > 10 ? deepCalls : asked).map((c) => c.sessionId);
-      const r = agentId
-        ? await fetch("/api/coach/remote/on-demand-agents", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ run: agentId, sessionIds: asked.map((c) => c.sessionId) }) })
-        : await fetch("/api/coach/remote/ask", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ question: question.trim(), sessionIds: askedIds, ...(deep && deepCalls.length > 10 ? { deep: true } : {}), ...(dealId ? { prospectId: dealId } : accountId ? { accountId } : {}), ...(notesSent ? { notes: notesSent } : {}) }) });
-      const j = (await r.json().catch(() => ({}))) as { answer?: string | null; citations?: Citation[]; error?: string; skipped?: number; recordIncluded?: boolean };
-      if (!r.ok) setErr(j.error ?? "The coach couldn't answer.");
-      // Deep (E18): calls that couldn't be opened are said, not silently dropped.
-      else {
-        setAnswer({ text: (j.answer ?? "The coach isn't answering on this account right now.") + (j.skipped ? `\n\n(${j.skipped} of the calls couldn't be opened and were left out.)` : ""), citations: j.citations ?? [], recordLeftOut: !agentId && !!(dealId || accountId) && j.recordIncluded === false });
-        // Only a real coach answer to a question can be kept (not an agent run, not "isn't answering").
-        if (!agentId && j.answer) setLastAsk({ question: question.trim(), sessionIds: askedIds, text: j.answer, citations: j.citations ?? [] });
+      let res: Response | null = null;
+      type AgentAnswer = { answer?: string | null; citations?: Citation[]; error?: string; building?: boolean };
+      let j: AgentAnswer | null = null;
+      try {
+        res = await fetch("/api/coach/remote/on-demand-agents", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ run: agentId, sessionIds: askedIds }) });
+        j = (await res.json().catch(() => null)) as AgentAnswer | null;
+      } catch {
+        res = null;
       }
-    } catch {
-      setErr("Couldn't reach the server.");
+      const busyLine = res ? busyRunSentence(res.status, j) : null;
+      if (!res || (res.ok && !j) || (!res.ok && answerMayHaveLanded(res.status, j)) || busyLine) {
+        const entry: LostAsk = { q: "", askedIds, deep: false, before: null, run: busyLine ? run : markLost(run, res?.status ?? null), hold: "running", busy: busyLine, agent: { id: agentId, name } };
+        putLost([...lostRef.current.filter((l) => lostKey(l) !== lostKey(entry)), entry]);
+        await settle(entry);
+        return;
+      }
+      if (!res.ok || !j) return setErr(j?.error ?? "The coach couldn't answer.");
+      setAnswer({ text: j.answer ?? "The coach isn't answering on this account right now.", citations: j.citations ?? [] });
+    } finally {
+      agentPressing.current.delete(agentId);
+      setBusy(false);
+    }
+  };
+  // A question to the coach (not an agent): held while its answer may still land, so one press pays for one answer.
+  const askCoachOnce = async (question: string) => {
+    if (lostRef.current.some((l) => !l.agent && l.q === question)) return;
+    const deepAsk = deep && deepCalls.length > 10;
+    const askedIds = (deepAsk ? deepCalls : asked).map((c) => c.sessionId);
+    setBusy(true);
+    setErr(null);
+    setNotice(null);
+    setAnswer(null);
+    setLastAsk(null);
+    setRanAgent(null);
+    const run = startLostRun(ASK_MAX_S);
+    try {
+      // The saved questions with these words before the press, so a lost answer's own copy can be told apart.
+      const saved = deepAsk ? null : await readSaved(question);
+      const before = saved ? savedFor(question, saved) : null;
+      let res: Response | null = null;
+      type AskAnswer = { answer?: string | null; citations?: Citation[]; error?: string; skipped?: number; recordIncluded?: boolean; building?: boolean };
+      let j: AskAnswer | null = null;
+      try {
+        res = await fetch("/api/coach/remote/ask", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ question, sessionIds: askedIds, ...(deepAsk ? { deep: true } : {}), ...(dealId ? { prospectId: dealId } : accountId ? { accountId } : contactId ? { contactId } : {}), ...(notesSent ? { notes: notesSent } : {}) }) });
+        j = (await res.json().catch(() => null)) as AskAnswer | null;
+      } catch {
+        res = null;
+      }
+      const busyLine = res ? busyRunSentence(res.status, j) : null;
+      if (!res || (res.ok && !j) || (!res.ok && answerMayHaveLanded(res.status, j)) || busyLine) {
+        const entry: LostAsk = { q: question, askedIds, deep: deepAsk, before, run: busyLine ? run : markLost(run, res?.status ?? null), hold: "running", busy: busyLine, agent: null };
+        putLost([...lostRef.current.filter((l) => lostKey(l) !== lostKey(entry)), entry]);
+        await settle(entry);
+        return;
+      }
+      if (!res.ok || !j) return setErr(j?.error ?? "The coach couldn't answer.");
+      // Deep (E18): calls that couldn't be opened are said, not silently dropped.
+      setAnswer({ text: (j.answer ?? "The coach isn't answering on this account right now.") + (j.skipped ? `\n\n(${j.skipped} of the calls couldn't be opened and were left out.)` : ""), citations: j.citations ?? [], recordLeftOut: !!recordWord && j.recordIncluded === false });
+      // Only a real coach answer to a question can be kept (not an agent run, not "isn't answering").
+      if (j.answer) setLastAsk({ question, sessionIds: askedIds, text: j.answer, citations: j.citations ?? [] });
     } finally {
       setBusy(false);
     }
@@ -135,16 +314,16 @@ export function AskCalls({ title, calls, starters = [], onDemand = false, dealId
       <label className="block text-[11px] text-muted">
         <span className="inline-flex items-center gap-1"><Sparkles className="h-3 w-3 text-brand" aria-hidden /> {title}</span>
         {deep && unique.length > 10 ? ` (deep: ${deepCalls.length} of ${unique.length} calls, read 10 at a time)` : unique.length > asked.length ? ` (the ${asked.length} most recent of ${unique.length} calls)` : ` (${asked.length} call${asked.length === 1 ? "" : "s"})`}
-        {dealId ? " and the deal's record" : accountId ? " and the account's record" : ""}
+        {recordWord ? ` and the ${recordWord}'s record` : ""}
         {notesSent ? " and your notes" : ""}
         <input value={q} onChange={(e) => setQ(e.target.value)} maxLength={2000} placeholder="e.g. What did they say about budget?" className="mt-1 w-full rounded-lg border border-default bg-surface px-2 py-1.5 text-xs text-primary" />
       </label>
       <div className="mt-1 flex flex-wrap items-center gap-1.5">
-        <button type="submit" disabled={busy || asked.length === 0 || q.trim().length < 3} className="rounded-lg border border-default px-3 py-1 text-xs text-secondary hover:text-primary disabled:opacity-50">
+        <button type="submit" disabled={busy || asked.length === 0 || q.trim().length < 3 || isHeld(q)} className="rounded-lg border border-default px-3 py-1 text-xs text-secondary hover:text-primary disabled:opacity-50">
           {busy ? "Asking…" : "Ask"}
         </button>
         {starters.map((s) => (
-          <button key={s} type="button" disabled={busy || asked.length === 0} onClick={() => { setQ(s); void ask(s); }} className="rounded-full border border-default px-2 py-0.5 text-[11px] text-secondary hover:text-primary disabled:opacity-50">
+          <button key={s} type="button" disabled={busy || asked.length === 0 || isHeld(s)} onClick={() => { setQ(s); void ask(s); }} className="rounded-full border border-default px-2 py-0.5 text-[11px] text-secondary hover:text-primary disabled:opacity-50">
             {s}
           </button>
         ))}
@@ -189,7 +368,7 @@ export function AskCalls({ title, calls, starters = [], onDemand = false, dealId
         <div role="group" aria-label="On-demand agents" className="mt-1 flex flex-wrap items-center gap-1.5">
           <span className="text-[11px] text-muted">Your team&apos;s agents:</span>
           {agents.map((a) => (
-            <button key={a.id} type="button" disabled={busy} title={a.reference ? `${a.instruction}\nReads: ${a.reference.name}` : a.instruction} onClick={() => void ask("", a.id)} className="rounded-full border border-brand/50 px-2 py-0.5 text-[11px] text-secondary hover:text-primary disabled:opacity-50">
+            <button key={a.id} type="button" disabled={busy || agentHeld(a.id)} title={a.reference ? `${a.instruction}\nReads: ${a.reference.name}` : a.instruction} onClick={() => void ask("", a.id)} className="rounded-full border border-brand/50 px-2 py-0.5 text-[11px] text-secondary hover:text-primary disabled:opacity-50">
               {a.name}
             </button>
           ))}
@@ -197,8 +376,18 @@ export function AskCalls({ title, calls, starters = [], onDemand = false, dealId
       )}
       {agentsFailed && <LoadFailedLine onRetry={() => { setAgentsFailed(false); setAttempt((n) => n + 1); }} className="mt-1 text-[11px] text-muted">Couldn&apos;t load your team&apos;s agents.</LoadFailedLine>}
       {err && <p role="alert" className="mt-1 text-amber-700 dark:text-amber-300">{err}</p>}
+      {!busy && lost.map((l) =>
+        l.agent ? (
+          <p key={lostKey(l)} role="status" className="mt-1 text-[11px] text-amber-700 dark:text-amber-300">{l.busy ? agentBusy(l.agent.name) : agentLostRunning(l.agent.name)}</p>
+        ) : l.hold === "failed" ? (
+          <LoadFailedLine key={lostKey(l)} onRetry={() => settle(l)} className="mt-1 text-[11px] text-amber-700 dark:text-amber-300">{ASK_LOST_UNREAD}</LoadFailedLine>
+        ) : (
+          <StillRunningLine key={lostKey(l)} onCheck={() => settle(l)} className="mt-1 text-[11px] text-amber-700 dark:text-amber-300">{l.busy ?? (l.deep ? ASK_LOST_DEEP : ASK_LOST_RUNNING)}</StillRunningLine>
+        ),
+      )}
+      {notice && <p role="status" className="mt-1 text-[11px] text-muted">{notice}</p>}
       {answer && ranAgent && <p className="mt-1 text-[11px] text-muted">{ranAgent} · not saved</p>}
-      {answer?.recordLeftOut && <p className="mt-1 text-[11px] text-muted">From the calls only: this {dealId ? "deal" : "account"}&apos;s record isn&apos;t open to you.</p>}
+      {answer?.recordLeftOut && <p className="mt-1 text-[11px] text-muted">From the calls only: this {recordWord}&apos;s record isn&apos;t open to you.</p>}
       {answer && <CitedAnswer text={answer.text} citations={answer.citations} labelFor={(c) => unique.find((x) => x.sessionId === c.sessionId)?.label ?? "call"} /* a deep answer cites calls past the newest 10 */ />}
       {answer && <CopyAnswer text={citedPlainText(answer.text, answer.citations, (c) => unique.find((x) => x.sessionId === c.sessionId)?.label ?? undefined)} />}
       {answer && lastAsk && !ranAgent && <SaveAsDocument key={lastAsk.text} ask={lastAsk} />}
@@ -214,10 +403,17 @@ function SaveAsDocument({ ask }: { ask: { question: string; sessionIds: string[]
   const [title, setTitle] = useState(ask.question.slice(0, 120));
   const [state, setState] = useState<"idle" | "saving" | "saved">("idle");
   const [err, setErr] = useState<string | null>(null);
-  // A save that got no answer and could not be found among the documents (round 36): Save waits while the title is the
-  // one sent, so one more press cannot keep the answer twice. Compared with the box now, so a new title frees it.
-  const [unsure, setUnsure] = useState<string | null>(null);
-  const held = unsure !== null && title.trim() === unsure;
+  // A save that got no answer and could not be found among the documents (round 36): while the title is the one sent,
+  // the button reads "Save again anyway" when the documents were read and do not show it, and waits behind a Try again
+  // that only reads when they could not be read, so one press cannot keep the answer twice by accident and the same
+  // title can still be saved (sweep 2026-12-25: the only way out was to change the title). `before`: matching documents
+  // before the press, or null when that list could not be read; then a match's creation time decides it. `read`:
+  // "absent" (read, not there), "older" (read, the match was made before the press), "unclear" (read, a match whose time
+  // cannot be told), "failed" (the read failed).
+  type Unsure = { title: string; read: "absent" | "older" | "unclear" | "failed"; before: number | null; pressedAt: number };
+  const [unsure, setUnsure] = useState<Unsure | null>(null);
+  const held = unsure !== null && title.trim() === unsure.title;
+  const shut = held && unsure?.read === "failed";
   const savingRef = useRef(false);
   if (state === "saved") {
     return (
@@ -226,45 +422,55 @@ function SaveAsDocument({ ask }: { ask: { question: string; sessionIds: string[]
       </p>
     );
   }
-  // How many of the person's documents have this title and this answer as their first version, or null when the list
-  // could not be read.
-  const countSaved = async (t: string): Promise<number | null> => {
+  // The person's documents with this title and this answer as their first version, or null when the list could not be
+  // read.
+  const findSaved = async (t: string): Promise<Array<{ createdAt?: string | null }> | null> => {
     try {
       const r = await fetch("/api/coach/remote/documents", { cache: "no-store" });
       if (!r.ok) return null;
-      const j = (await r.json()) as { documents?: Array<{ title: string; versions?: Array<{ version: number; content: string }> }> };
+      const j = (await r.json()) as { documents?: Array<{ title: string; createdAt?: string | null; versions?: Array<{ version: number; content: string }> }> };
       if (!Array.isArray(j.documents)) return null;
-      return j.documents.filter((d) => d.title.trim() === t && (d.versions ?? []).some((v) => v.version === 1 && v.content.trim() === ask.text.trim())).length;
+      return j.documents.filter((d) => d.title.trim() === t && (d.versions ?? []).some((v) => v.version === 1 && v.content.trim() === ask.text.trim()));
     } catch {
       return null;
     }
   };
+  // After no answer, and from Try again: the documents are read again. One more match means it was saved.
+  const settle = async (t: string, before: number | null, pressedAt: number) => {
+    const read = await findSaved(t);
+    if (read === null) return setUnsure({ title: t, read: "failed", before, pressedAt });
+    if (before !== null) {
+      if (read.length > before) {
+        setUnsure(null);
+        return setState("saved");
+      }
+      return setUnsure({ title: t, read: "absent", before, pressedAt });
+    }
+    if (read.length === 0) return setUnsure({ title: t, read: "absent", before, pressedAt });
+    const since = read.map((d) => madeSincePress(d.createdAt, pressedAt));
+    if (since.some((x) => x === true)) {
+      setUnsure(null);
+      return setState("saved");
+    }
+    setUnsure({ title: t, read: since.every((x) => x === false) ? "older" : "unclear", before, pressedAt });
+  };
   const save = async () => {
     const t = title.trim();
-    if (!t || held || savingRef.current) return;
+    if (!t || shut || savingRef.current) return;
     savingRef.current = true;
     setState("saving");
     setErr(null);
     try {
-      const before = await countSaved(t);
+      const found = await findSaved(t);
+      const before = found === null ? null : found.length;
+      const pressedAt = Date.now();
       const r = await sendJson("/api/coach/remote/documents", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ title: t, sessionIds: ask.sessionIds, content: ask.text, citations: ask.citations }) });
       const j = r.j as { error?: string };
       // No answer: the document may have been saved, and saving again keeps it twice (2026-12-24 sweep). The documents are
-      // counted again: one more means it was saved; otherwise the title is held until it changes.
+      // read again to settle it.
       if (r.unknown) {
-        const after = before === null ? null : await countSaved(t);
-        if (before !== null && after !== null && after > before) {
-          setUnsure(null);
-          setState("saved");
-          return;
-        }
-        setUnsure(t);
-        setErr(
-          after !== null
-            ? "The server did not answer, so the document may have been saved. Check Documents, then change the title to save it again."
-            : "The server did not answer, so the document may have been saved, and your documents could not be checked. Change the title to save it again.",
-        );
-        setState("idle");
+        await settle(t, before, pressedAt);
+        setState((s) => (s === "saved" ? s : "idle"));
         return;
       }
       if (!r.ok) {
@@ -284,10 +490,23 @@ function SaveAsDocument({ ask }: { ask: { question: string; sessionIds: string[]
   return (
     <div role="group" aria-label="Save as document" className="mt-1 flex flex-wrap items-center gap-1.5">
       <input aria-label="Document title" value={title} maxLength={120} onChange={(e) => setTitle(e.target.value)} className="min-w-0 flex-1 rounded-lg border border-default bg-surface px-2 py-1 text-[11px] text-primary" />
-      <button type="button" disabled={state === "saving" || held || !title.trim()} onClick={() => void save()} className="rounded-lg border border-default px-2 py-1 text-[11px] text-secondary hover:text-primary disabled:opacity-50">
-        {state === "saving" ? "Saving…" : "Save as document"}
+      <button type="button" disabled={state === "saving" || shut || !title.trim()} onClick={() => void save()} className="rounded-lg border border-default px-2 py-1 text-[11px] text-secondary hover:text-primary disabled:opacity-50">
+        {state === "saving" ? "Saving…" : held && !shut ? "Save again anyway" : "Save as document"}
       </button>
       {err && <p role="alert" className="w-full text-[11px] text-amber-700 dark:text-amber-300">{err}</p>}
+      {held && unsure && state !== "saving" && (unsure.read === "failed" ? (
+        <LoadFailedLine onRetry={() => settle(unsure.title, unsure.before, unsure.pressedAt)} className="w-full text-[11px] text-amber-700 dark:text-amber-300">
+          The server did not answer, so the document may have been saved, and your documents could not be read again. Save waits until Try again reads them, so it is not kept twice.
+        </LoadFailedLine>
+      ) : (
+        <p role="status" className="w-full text-[11px] text-amber-700 dark:text-amber-300">
+          {unsure.read === "absent"
+            ? "The server did not answer, and your documents read again do not show this one, so it was probably not saved. Press Save again anyway to save it."
+            : unsure.read === "older"
+              ? "The server did not answer. Your documents read again have one with this title and answer, but it was saved before this press, so this press probably did not save it. Press Save again anyway to save it."
+              : "The server did not answer. Your documents read again have one with this title and answer, but the list from before could not be read, so it may be this save or an earlier one. Check Documents; Save again anyway keeps another."}
+        </p>
+      ))}
     </div>
   );
 }

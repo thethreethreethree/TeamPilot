@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { describe, it, expect, beforeEach, afterEach } from "vitest";
+import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 
@@ -29,7 +29,7 @@ function mount() {
   (0, eval)(CONTENT);
 }
 const flush = async (n = 6) => {
-  for (let i = 0; i < n; i++) await new Promise((r) => setTimeout(r, 0));
+  for (let i = 0; i < n; i++) await vi.advanceTimersByTimeAsync(0);
 };
 const $ = (id: string) => shadow.getElementById(id) as HTMLElement | null;
 const tool = (label: string) =>
@@ -41,7 +41,10 @@ function type(ta: HTMLTextAreaElement, v: string) {
   ta.dispatchEvent(new Event("input"));
 }
 
+// Fake timers (sweep 2026-12-25): the panel timers were waited out in real time and stretched past the time limit on a
+// loaded machine. Time now moves only when a test moves it, by the same amounts.
 beforeEach(() => {
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "setInterval", "clearInterval", "Date"] });
   manifestVersion = "1.0.0";
   store = { careToken: "tok" };
   sent = [];
@@ -81,6 +84,8 @@ beforeEach(() => {
   window.getSelection = (() => ({ toString: () => "Customer: where is my refund?" })) as unknown as typeof window.getSelection;
 });
 afterEach(() => {
+  vi.clearAllTimers();
+  vi.useRealTimers();
   Element.prototype.attachShadow = realAttach;
   document.getElementById("care-ext-overlay-host")?.remove();
   delete (globalThis as { __careConfigLoaded?: boolean }).__careConfigLoaded;
@@ -90,7 +95,7 @@ afterEach(() => {
 const runtime = () => (globalThis as unknown as { chrome: { runtime: Record<string, unknown> } }).chrome.runtime;
 const gone = async () => {
   delete runtime().id;
-  await new Promise((r) => setTimeout(r, 1700));
+  await vi.advanceTimersByTimeAsync(1700);
 };
 async function openCaptureSelection() {
   store.careToken = jwt("person-a");

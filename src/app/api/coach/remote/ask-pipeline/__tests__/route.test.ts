@@ -1,4 +1,18 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
+import { askPipelineRunKey } from "@/lib/coach/remote/askRunKey";
+// The run claim (sweep 2026-12-25): the real withAiRunClaim over a stand-in once_claims store.
+const claims = vi.hoisted(() => ({ held: new Set<string>(), calls: [] as Array<[string, string]> }));
+vi.mock("@/lib/coach/remote/onceClaims", () => ({
+  claimOnce: async (_db: unknown, c: { key: string }) => (claims.calls.push(["claim", c.key]), claims.held.has(c.key) ? "taken" : "won"),
+  releaseOnce: async (_db: unknown, c: { key: string }) => void claims.calls.push(["release", c.key]),
+  releaseStaleOnce: async () => false,
+}));
+vi.mock("@/lib/supabase/admin", () => ({ createAdminClient: () => ({ admin: true }) }));
+vi.mock("server-only", () => ({}));
+beforeEach(() => {
+  claims.held.clear();
+  claims.calls = [];
+});
 
 /**
  * POST /api/coach/remote/ask-pipeline: "mine" is the caller's own pipeline, "team" leaves it to RLS, a rep id is that
@@ -48,5 +62,31 @@ describe("ask across a pipeline", () => {
     expect(await (await ask({ question: "What's at risk?" })).json()).toEqual({ answer: null, suppressed: true });
     st.result = { ok: false, error: "No deals.", status: 404 };
     expect((await ask({ question: "What's at risk?" })).status).toBe(404);
+  });
+});
+
+describe("ask-pipeline run claim (sweep 2026-12-25)", () => {
+  const history = [{ question: "What's at risk?", answer: "Acme [P1]." }];
+  it("allowed: holds the asker's key for the question, pipeline, day and thread, and gives it back", async () => {
+    expect((await ask({ question: " What's at risk? ", scope: REP, today: "2026-12-16", history })).status).toBe(200);
+    const key = askPipelineRunKey("u1", { question: "What's at risk?", repId: REP, today: "2026-12-16", history });
+    expect(claims.calls).toEqual([["claim", key], ["release", key]]);
+    await ask({ question: "What's at risk?", scope: "team" });
+    expect(claims.calls[2]![1]).toBe(askPipelineRunKey("u1", { question: "What's at risk?", repId: null, today: null, history: [] }));
+    await ask({ question: "What's at risk?" });
+    expect(claims.calls[4]![1]).toBe(askPipelineRunKey("u1", { question: "What's at risk?", repId: "u1", today: null, history: [] }));
+  });
+  it("refused: the same question pressed again while it answers is a 409 busy answer, and nothing is paid for", async () => {
+    const key = askPipelineRunKey("u1", { question: "What's at risk?", repId: "u1", today: null, history: [] });
+    claims.held.add(key);
+    const r = await ask({ question: "What's at risk?" });
+    expect(r.status).toBe(409);
+    expect(await r.json()).toEqual({ error: "This is still being worked on. Check again in a minute.", building: true });
+    expect(st.calls).toEqual([]);
+    expect(claims.calls).toEqual([["claim", key]]);
+  });
+  it("a refusal before the run takes no claim", async () => {
+    expect((await ask({ question: "What's at risk?", scope: "everyone" })).status).toBe(400);
+    expect(claims.calls).toEqual([]);
   });
 });

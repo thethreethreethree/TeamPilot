@@ -151,7 +151,18 @@ export default function LibraryPage() {
   const [find, setFind] = useState("");
   const [wire, setWire] = useState<Wire | null>(null);
   const [failed, setFailed] = useState(false);
-  const [note, setNote] = useState<string | null>(null);
+  const [note, setNoteRaw] = useState<string | null>(null);
+  // A note saying a change worked is a status; every other note (a refusal, a lost answer) is an alert (sweep 2026-12-25:
+  // failures were read as statuses, so a screen reader did not announce them as errors).
+  const [noteOk, setNoteOk] = useState(false);
+  const setNote = (s: string | null) => {
+    setNoteRaw(s);
+    setNoteOk(false);
+  };
+  const sayDone = (s: string) => {
+    setNoteRaw(s);
+    setNoteOk(true);
+  };
   // After a write whose follow-up read failed: Try again reads the list and settles the note, where reloading the page
   // would throw away the filters and the tab (sweep 2026-12-25).
   const [retry, setRetry] = useState<null | (() => Promise<void>)>(null);
@@ -259,7 +270,7 @@ export default function LibraryPage() {
     });
     const j = r.j as { error?: string };
     if (r.ok) {
-      setNote("Folder moved.");
+      sayDone("Folder moved.");
       void load(scopeRef.current);
     } else {
       setNote(r.unknown ? await unsure("the folder may have moved") : (j.error ?? "Couldn't move the folder."));
@@ -274,7 +285,7 @@ export default function LibraryPage() {
     });
     const j = r.j as { error?: string };
     if (r.ok) {
-      setNote(archive ? "Folder archived. Its calls are still in Search; restore it below any time." : "Folder restored.");
+      sayDone(archive ? "Folder archived. Its calls are still in Search; restore it below any time." : "Folder restored.");
       void load(scopeRef.current);
     } else {
       setNote(r.unknown ? await unsure("the folder may have changed") : (j.error ?? "Couldn't change the folder."));
@@ -296,7 +307,7 @@ export default function LibraryPage() {
       else next.delete(pitchId);
       return next;
     });
-    setNote(
+    (r.ok ? sayDone : setNote)(
       r.ok
         ? "Asked. The rep sees the request in their notifications."
         : r.unknown
@@ -316,7 +327,7 @@ export default function LibraryPage() {
       body: JSON.stringify({ pitchId, kind: "granted" }),
     });
     if (r.ok) {
-      setNote("Shared. Your team can hear it now.");
+      sayDone("Shared. Your team can hear it now.");
       void load(scopeRef.current);
     } else {
       setNote(r.unknown ? await unsure("it may have been shared") : ((r.j as { error?: string }).error ?? "Couldn't share it. Try again."));
@@ -401,7 +412,7 @@ export default function LibraryPage() {
           <Link href="/dashboard/remote-sales/search" className={`${scope === "company" && wire && wire.available && wire.isManager && usageReady(wire.items) ? "" : "ml-auto "}text-xs text-brand hover:underline`}>Search calls</Link>
         </div>
         {note && (
-          <p className="text-xs text-secondary" role="status">
+          <p className="text-xs text-secondary" role={noteOk && !retry ? "status" : "alert"}>
             {note}
             {retry && (
               <>

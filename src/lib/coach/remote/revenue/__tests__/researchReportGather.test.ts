@@ -37,7 +37,7 @@ vi.mock("../accounts", () => {
   };
 });
 
-import { gatherAccount, gatherDeal } from "../researchReportRun";
+import { gatherAccount, gatherDeal, type Gathered } from "../researchReportRun";
 import { RESEARCH_CONTACTS } from "../researchReport";
 const db = {} as never;
 
@@ -62,7 +62,9 @@ describe("gatherDeal", () => {
     st.contacts = Array.from({ length: RESEARCH_CONTACTS + 5 }, (_, i) => ({ id: `k${i}`, name: `P${i}`, title: null, role: "other" }));
     const g = (await gatherDeal(db, "d1")) as { contactIds: string[]; recordText: string };
     expect(g.contactIds).toHaveLength(RESEARCH_CONTACTS);
-    expect(g.recordText).toContain(`Contacts (${RESEARCH_CONTACTS} of ${RESEARCH_CONTACTS + 5}):`);
+    expect(g.recordText).toContain(`Contacts (the first ${RESEARCH_CONTACTS} by name; more are linked):`);
+    // Review round 44: the total is the reader's own count, so it is not in the text the basis hashes.
+    expect(g.recordText).not.toContain(String(RESEARCH_CONTACTS + 5));
   });
   it("a failed read of the calls, the record or the contacts is 'failed'; a deal they can't see is 'hidden'", async () => {
     st.dealCalls = "failed";
@@ -83,6 +85,14 @@ describe("gatherAccount", () => {
     const g = await gatherAccount(db, "a1");
     expect(g).toMatchObject({ linked: 2, prospectIds: ["d1", "d2"], contactIds: ["k1"] });
     expect((g as { recordText: string }).recordText).toContain("Contacts:\n- Pat Lee, CFO");
+  });
+  // Review round 44: the account record read for a report is the reader-neutral one, and its basis is worked out once.
+  it("asks for the reader-neutral account record, and carries the basis of what it read", async () => {
+    const { accountRecordText } = await import("../dealRecord");
+    const { researchBasis } = await import("../researchReport");
+    const g = (await gatherAccount(db, "a1")) as Gathered;
+    expect(vi.mocked(accountRecordText).mock.calls.at(-1)?.[1]).toEqual({ neutral: true });
+    expect(g.basis).toBe(researchBasis(g.calls, g.recordText));
   });
   it("an account they can't see is 'hidden'; a failed read is 'failed'", async () => {
     st.detail = null;

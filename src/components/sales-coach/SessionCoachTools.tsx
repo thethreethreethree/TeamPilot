@@ -775,6 +775,8 @@ type LostAsk = {
   savedIds: Set<string> | null;
   run: LostRun;
   hold: "failed" | "running";
+  /** The route's busy sentence (sweep 2026-12-25): another tab's run of this question holds the claim. */
+  busy?: string | null;
 };
 
 /** Each question followed by the coach's answer, as one key per pair, counted. */
@@ -916,7 +918,7 @@ function AskCoachPanel({ sessionId, onSeek }: { sessionId: string; onSeek?: (sec
     const rest = lostRef.current.filter((l) => l.q !== q);
     if (v === "failed" || v === "running") putLost([...rest, { ...entry, hold: v }]);
     else putLost(rest);
-    if (v === "none" && !found) setError(questionRef.current.trim() === q ? ASK_LOST_NONE : ASK_LOST_NONE_ELSEWHERE);
+    if (v === "none" && !found) setError(entry.busy ? BUSY_RUN_NONE : questionRef.current.trim() === q ? ASK_LOST_NONE : ASK_LOST_NONE_ELSEWHERE);
     else if (v !== "none") setError(null);
   }, [putLost]);
   const checkLost = useCallback(async (q: string) => {
@@ -962,6 +964,14 @@ function AskCoachPanel({ sessionId, onSeek }: { sessionId: string; onSeek?: (sec
       // this showed "HTTP 504" or a parser error).
       if (!res || (res.ok && !body) || (!res.ok && answerMayHaveLanded(res.status, body))) {
         putLost([...lostRef.current.filter((l) => l.q !== q), { ...entry, run: markLost(entry.run, res?.status ?? null) }]);
+        settle(q, await readChats());
+        return;
+      }
+      // Another tab is still answering this question (sweep 2026-12-25): nothing was paid for, and its answer will be
+      // saved. The route's sentence and a Check again that reads the saved chats, never a second paid press.
+      const busy = busyRunSentence(res.status, body);
+      if (busy) {
+        putLost([...lostRef.current.filter((l) => l.q !== q), { ...entry, busy }]);
         settle(q, await readChats());
         return;
       }
@@ -1046,11 +1056,11 @@ function AskCoachPanel({ sessionId, onSeek }: { sessionId: string; onSeek?: (sec
       {!loading && lost.map((l) =>
         l.hold === "running" ? (
           <StillRunningLine key={l.q} onCheck={() => checkLost(l.q)} className="text-xs text-amber-300 mt-2">
-            {`The coach has not answered “${l.q}” yet, so the answer may still be on its way. Use Check again in a minute to look before asking again, so it is not asked twice.`}
+            {l.busy ?? `The coach has not answered “${l.q}” yet, so the answer may still be on its way. Use Check again in a minute to look before asking again, so it is not asked twice.`}
           </StillRunningLine>
         ) : (
           <LoadFailedLine key={l.q} onRetry={() => checkLost(l.q)} className="text-xs text-amber-300 mt-2">
-            {`The coach did not answer “${l.q}”, so the answer may have been saved, and your questions on this call could not be read. Use Try again to look before asking again, so it is not asked twice.`}
+            {l.busy ? BUSY_RUN_UNREAD : `The coach did not answer “${l.q}”, so the answer may have been saved, and your questions on this call could not be read. Use Try again to look before asking again, so it is not asked twice.`}
           </LoadFailedLine>
         )
       )}

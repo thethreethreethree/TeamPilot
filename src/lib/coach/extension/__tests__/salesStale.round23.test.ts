@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { describe, it, expect, beforeEach, afterEach } from "vitest";
+import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 
@@ -32,9 +32,13 @@ function mount() {
   // eslint-disable-next-line no-eval
   (0, eval)(CONTENT);
 }
+// Fake timers (sweep 2026-12-25): the panel's 1.5 s stale watch and 600 ms settle were waited out in real time, about
+// 14 s a run, and under a loaded machine those waits stretched past the time limit. Time now moves only when a test
+// moves it, by the same amounts.
 const flush = async (n = 6) => {
-  for (let i = 0; i < n; i++) await new Promise((r) => setTimeout(r, 0));
+  for (let i = 0; i < n; i++) await vi.advanceTimersByTimeAsync(0);
 };
+const wait = (ms: number) => vi.advanceTimersByTimeAsync(ms);
 const $ = (id: string) => shadow.getElementById(id) as HTMLElement | null;
 const tool = (label: string) => Array.from(shadow.querySelectorAll<HTMLButtonElement>(".sc-tool")).find((b) => b.textContent === label)!;
 function type(ta: HTMLTextAreaElement, v: string) {
@@ -45,6 +49,7 @@ const PAGE = location.host + location.pathname + location.search + location.hash
 const jwt = (sub: string) => `h.${btoa(JSON.stringify({ sub })).replace(/=+$/, "")}.s`;
 
 beforeEach(() => {
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "setInterval", "clearInterval", "Date"] });
   manifestVersion = "1.0.0";
   store = { salesCoachToken: "tok" };
   sent = [];
@@ -83,6 +88,8 @@ beforeEach(() => {
   window.getSelection = (() => ({ toString: () => "Prospect: what does onboarding cost? We are comparing two vendors." })) as unknown as typeof window.getSelection;
 });
 afterEach(() => {
+  vi.clearAllTimers();
+  vi.useRealTimers();
   Element.prototype.attachShadow = realAttach;
   document.getElementById("sales-coach-ext-overlay-host")?.remove();
   delete (globalThis as { __salesCoachConfigLoaded?: boolean }).__salesCoachConfigLoaded;
@@ -110,7 +117,7 @@ describe("Sales Coach panel round 23: 'kept' after the page changed its address"
     await flush();
     history.pushState({}, "", "/inbox/thread-2"); // the rep opens the next conversation; the panel stays
     delete chromeRuntime().id; // the update
-    await new Promise((r) => setTimeout(r, 1700));
+    await wait(1700);
     const promisesKept = /What you typed is kept/.test($("sc-out")!.textContent ?? "");
 
     chromeRuntime().id = "test-ext";
@@ -144,7 +151,7 @@ describe("Sales Coach panel round 23: an update during a run keeps its notice", 
     tool("Suggested Response").click(); // any press notices the update at once
     await flush();
     expect(shadow.textContent).toContain("The Sales Coach was just updated");
-    await new Promise((r) => setTimeout(r, 1600));
+    await wait(1600);
     expect(shadow.textContent).toContain("The Sales Coach was just updated");
   }, 10000);
 });
@@ -167,7 +174,7 @@ describe("Sales Coach panel round 23: 'kept' when another tab on the same addres
     // Chrome tells every tab of a storage change, this one included, as it does for the other tab's real save.
     for (const l of changed) l({ salesToolDrafts: { newValue: structuredClone(s) } }, "local");
     delete chromeRuntime().id;
-    await new Promise((r) => setTimeout(r, 1700));
+    await wait(1700);
     const promisesKept = /What you typed is kept/.test($("sc-out")!.textContent ?? "");
     chromeRuntime().id = "test-ext";
     manifestVersion = "1.0.1";
@@ -192,7 +199,7 @@ describe("Sales Coach panel round 23: text given back from storage is called kep
     await flush();
     expect(($("sc-inval") as HTMLTextAreaElement).value).toBe("Offer the onboarding waiver");
     delete chromeRuntime().id;
-    await new Promise((r) => setTimeout(r, 1700));
+    await wait(1700);
     expect($("sc-out")!.textContent).toContain("What you typed is kept");
   });
 });
@@ -227,9 +234,9 @@ describe("Sales Coach panel round 23 fix: a stream cut by an update", () => {
     await runSuggested();
     sent.length = 0;
     port.disconnectListeners.forEach((l) => l()); // the update closes the stream…
-    await new Promise((r) => setTimeout(r, 100));
+    await wait(100);
     delete chromeRuntime().id; // …and a moment later the extension reads as gone
-    await new Promise((r) => setTimeout(r, 2000));
+    await wait(2000);
     expect(sent.filter((m) => m.type === "sales-tool")).toEqual([]);
     expect(shadow.textContent).toContain("The Sales Coach was just updated");
     expect(shadow.textContent).not.toContain("Drafting your response");
@@ -243,7 +250,7 @@ describe("Sales Coach panel round 23 fix: a stream cut by an update", () => {
     const port = streamingPort();
     await runSuggested();
     port.disconnectListeners.forEach((l) => l());
-    await new Promise((r) => setTimeout(r, 900));
+    await wait(900);
     await flush();
     expect(sent.filter((m) => m.type === "sales-tool").length).toBe(1);
     expect(shadow.textContent).not.toContain("was just updated");
@@ -261,7 +268,7 @@ describe("Sales Coach panel round 23 fix: a stream cut by an update", () => {
     await flush();
     expect($("sc-out")!.querySelector(".sc-prog")).not.toBeNull();
     delete chromeRuntime().id;
-    await new Promise((r) => setTimeout(r, 1700));
+    await wait(1700);
     expect($("sc-out")!.textContent).toContain("This run did not finish");
     expect($("sc-out")!.querySelector(".sc-prog")).toBeNull();
   }, 10000);
@@ -282,7 +289,7 @@ describe("Sales Coach panel round 23 fix: a plain request cut by an update", () 
       return { ok: true };
     };
     tool("Prospect Intel").click();
-    await new Promise((r) => setTimeout(r, 900));
+    await wait(900);
     await flush();
     expect(shadow.textContent).not.toContain("Couldn't reach the Sales Coach");
     expect(shadow.textContent).toContain("The Sales Coach was just updated");
@@ -301,7 +308,7 @@ describe("Sales Coach panel round 23 fix: a plain request cut by an update", () 
     tool("Prospect Intel").click();
     await flush();
     delete chromeRuntime().id;
-    await new Promise((r) => setTimeout(r, 1700));
+    await wait(1700);
     expect(shadow.textContent).toContain("The Sales Coach was just updated");
     answer({ status: 402, data: { error: "Your plan doesn't include the Sales Coach extension." } });
     await flush();

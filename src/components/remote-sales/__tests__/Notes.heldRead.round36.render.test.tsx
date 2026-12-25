@@ -23,8 +23,9 @@ describe("call notes (round 36)", () => {
     fireEvent.change(await screen.findByLabelText("New note"), { target: { value: "Send quote" } });
     fireEvent.click(screen.getByRole("button", { name: /Add note/ }));
     expect(await screen.findByText(/the notes could not be read again/)).toBeTruthy();
+    expect((screen.getByRole("button", { name: /Add note/ }) as HTMLButtonElement).disabled).toBe(true);
     fireEvent.click(screen.getByRole("button", { name: "Try again" }));
-    expect(await screen.findByText("The server did not answer, so this note may have gone through. Check the notes above, then change the words to save it again.")).toBeTruthy();
+    expect(await screen.findByText("The server did not answer, and the notes read again do not show this note, so it probably did not go through. Press Add note again anyway to save it.")).toBeTruthy();
     expect(screen.queryByText(/could not be read again/)).toBeNull();
   });
 
@@ -42,13 +43,15 @@ describe("call notes (round 36)", () => {
     const box = (await screen.findByLabelText("New note")) as HTMLTextAreaElement;
     fireEvent.change(box, { target: { value: "Send quote" } });
     fireEvent.click(screen.getByRole("button", { name: /Add note/ }));
-    await screen.findByText(/may have gone through/);
+    await screen.findByText(/probably did not go through/);
     fireEvent.change(box, { target: { value: "Send quote today" } });
     fireEvent.click(screen.getByRole("button", { name: /Add note/ }));
     expect(await screen.findByText("Notes are 2000 characters at most.")).toBeTruthy();
     fireEvent.change(box, { target: { value: "Send quote" } });
-    expect((screen.getByRole("button", { name: /Add note/ }) as HTMLButtonElement).disabled).toBe(true);
-    expect(screen.getByRole("status").textContent).toMatch(/This note may have gone through already\. Check the notes above, then change the words/);
+    expect(screen.getByRole("button", { name: /Add note/ }).textContent).toMatch(/Add note again anyway/);
+    expect(screen.getAllByRole("alert").map((a) => a.textContent)).toContain(
+      "The server did not answer, and the notes read again do not show this note, so it probably did not go through. Press Add note again anyway to save it.",
+    );
   });
 });
 
@@ -66,8 +69,9 @@ describe("deal notes (round 36)", () => {
     fireEvent.change(screen.getByLabelText("Note on this deal"), { target: { value: "Budget approved" } });
     fireEvent.click(screen.getByRole("button", { name: /Add note/ }));
     expect(await screen.findByText(/the notes could not be read again/)).toBeTruthy();
+    expect((screen.getByRole("button", { name: /Add note/ }) as HTMLButtonElement).disabled).toBe(true);
     fireEvent.click(screen.getByRole("button", { name: "Try again" }));
-    expect(await screen.findByText("The server did not answer, so this note may have gone through. Check the notes below, then change the words to add it again.")).toBeTruthy();
+    expect(await screen.findByText("The server did not answer, and the notes read again do not show this note, so it probably did not go through. Press Add note again anyway to add it.")).toBeTruthy();
     expect(screen.queryByText(/could not be read again/)).toBeNull();
   });
 });

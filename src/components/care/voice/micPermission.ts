@@ -65,6 +65,19 @@ export function detectBrowser(): BrowserKind {
  * VoiceSurface error panel.
  */
 export function getRecoverySteps(browser: BrowserKind): string[] {
+  return [...browserSteps(browser), STILL_BLOCKED_STEP];
+}
+
+/**
+ * The last step for every browser. The steps said "Refresh this page and try the call again", under a Try again button
+ * that asks for the microphone again in place (sweep 2026-12-25): a reload keeps the conversation where storage allows
+ * but clears the message box, so the visitor is told to press Try again first and to send what they typed before any
+ * reload.
+ */
+export const STILL_BLOCKED_STEP =
+  "Still blocked? Some browsers apply the change only after the page is reloaded. Send anything you have typed first, because a reload clears the message box.";
+
+function browserSteps(browser: BrowserKind): string[] {
   switch (browser) {
     case "chrome":
     case "edge":
@@ -72,7 +85,7 @@ export function getRecoverySteps(browser: BrowserKind): string[] {
         "Click the icon to the LEFT of the URL (lock 🔒, info 'i', or 'View site information').",
         "Find Microphone in the dropdown.",
         "Switch from Block to Allow.",
-        "Refresh this page and try the call again.",
+        "Then press Try again below.",
         "If the icon doesn't show Microphone: open chrome://settings/content/microphone in a new tab, find this site, change Block → Allow.",
       ];
     case "android-chrome":
@@ -80,13 +93,13 @@ export function getRecoverySteps(browser: BrowserKind): string[] {
         "Tap the lock icon to the left of the URL.",
         "Tap Permissions → Microphone.",
         "Switch to Allow.",
-        "Reload the page and try the call again.",
+        "Then press Try again below.",
       ];
     case "safari-desktop":
       return [
         "Safari menu (top-left) → Settings for This Website…",
         "Find Microphone, change to Allow.",
-        "Refresh this page and try the call again.",
+        "Then press Try again below.",
         "Alternative: Safari → Settings → Websites → Microphone, find this site, change to Allow.",
       ];
     case "safari-ios":
@@ -95,20 +108,20 @@ export function getRecoverySteps(browser: BrowserKind): string[] {
         "Scroll to Safari → Microphone.",
         "Make sure Microphone is set to Allow (not Deny).",
         "Also check Settings → Privacy & Security → Microphone → Safari is enabled.",
-        "Return here, refresh the page, and try the call again.",
+        "Return here and press Try again below.",
       ];
     case "firefox":
       return [
         "Click the lock icon to the left of the URL.",
         "Click the > arrow next to Connection secure → More Information.",
         "Permissions tab → find Use the Microphone → uncheck Use Default → switch to Allow.",
-        "Refresh this page and try the call again.",
+        "Then press Try again below.",
       ];
     default:
       return [
         "Find your browser's site-information control (usually a lock icon next to the URL).",
         "Locate Microphone permissions for this site and switch to Allow.",
-        "Refresh the page and try the call again.",
+        "Then press Try again below.",
       ];
   }
 }

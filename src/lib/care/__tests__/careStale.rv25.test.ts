@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { describe, it, expect, beforeEach, afterEach } from "vitest";
+import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 
@@ -35,13 +35,16 @@ function mount() {
   (0, eval)(CONTENT);
 }
 const flush = async (n = 6) => {
-  for (let i = 0; i < n; i++) await new Promise((r) => setTimeout(r, 0));
+  for (let i = 0; i < n; i++) await vi.advanceTimersByTimeAsync(0);
 };
 const $ = (id: string) => shadow.getElementById(id) as HTMLElement | null;
 // A token as the worker stores it: a JWT whose payload names the person (sub).
 const jwt = (sub: string) => `h.${btoa(JSON.stringify({ sub })).replace(/=+$/, "")}.s`;
 
+// Fake timers (sweep 2026-12-25): the panel timers were waited out in real time and stretched past the time limit on a
+// loaded machine. Time now moves only when a test moves it, by the same amounts.
 beforeEach(() => {
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "setInterval", "clearInterval", "Date"] });
   manifestVersion = "1.0.0";
   store = { careToken: "tok" };
   sent = [];
@@ -81,6 +84,8 @@ beforeEach(() => {
   window.getSelection = (() => ({ toString: () => "Customer: where is my refund?" })) as unknown as typeof window.getSelection;
 });
 afterEach(() => {
+  vi.clearAllTimers();
+  vi.useRealTimers();
   Element.prototype.attachShadow = realAttach;
   document.getElementById("care-ext-overlay-host")?.remove();
   delete (globalThis as { __careConfigLoaded?: boolean }).__careConfigLoaded;
@@ -111,7 +116,7 @@ describe("C.A.R.E panel round 25: a capture cut off by an update", () => {
     await flush();
     expect(sent.some((m) => m.type === "care-rcd-ingest")).toBe(true);
     delete runtime().id;
-    await new Promise((r) => setTimeout(r, 1700));
+    await vi.advanceTimersByTimeAsync(1700);
     expect(shadow.textContent).toContain("C.A.R.E was just updated");
     expect($("selInfo")!.textContent).not.toMatch(/Capturing \d+ message\(s\)…/);
   }, 10000);
@@ -132,7 +137,7 @@ describe("C.A.R.E panel round 25: every button the update disables looks disable
     await flush();
     expect($("capAll")).not.toBeNull();
     delete runtime().id;
-    await new Promise((r) => setTimeout(r, 1700));
+    await vi.advanceTimersByTimeAsync(1700);
     expect(shadow.textContent).toContain("C.A.R.E was just updated");
     const css = Array.from(shadow.querySelectorAll("style")).map((s) => s.textContent ?? "").join("\n");
     const dimSelectors = [...css.matchAll(/([^{}]+)\{[^}]*opacity\s*:[^}]*\}/g)]

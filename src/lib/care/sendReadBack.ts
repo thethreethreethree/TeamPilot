@@ -1,3 +1,5 @@
+import { madeSincePress } from "@/lib/http/madeSincePress";
+
 /**
  * After a customer's message got no answer (or a gateway page with no sentence), was it kept?
  *
@@ -11,14 +13,16 @@
  *
  * copiesBefore is null when the widget never read this thread before the send (its opening read failed), so the earlier
  * copies are unknown: a copy found then may be an old one, and kept is null, never true (cross-exam round 28: a repeated
- * "yes" that was not saved read as kept and the box emptied). No copy at all is still false.
+ * "yes" that was not saved read as kept and the box emptied). No copy at all is still false. With pressedAt (the moment of
+ * Send), a copy made since the press counts as this one and copies all made before it do not (sweep 2026-12-25), so a
+ * Try again after a lost answer can settle the hold instead of staying unknown for good.
  */
 export interface SentReadBack<M> {
   kept: boolean | null;
   messages: M[] | null;
 }
 
-type Said = { authorType?: unknown; body?: unknown };
+type Said = { authorType?: unknown; body?: unknown; createdAt?: unknown };
 
 export function copiesOf(messages: readonly Said[], body: string): number {
   return messages.filter((m) => m.authorType === "customer" && m.body === body).length;
@@ -29,6 +33,7 @@ export async function readBackSent<M extends Said>(
   sessionToken: string,
   body: string,
   copiesBefore: number | null,
+  pressedAt?: number,
 ): Promise<SentReadBack<M>> {
   try {
     const r = await fetch(`/api/care/conversations/${conversationId}/messages`, {
@@ -38,18 +43,40 @@ export async function readBackSent<M extends Said>(
     if (!d || !Array.isArray(d.messages)) return { kept: null, messages: null };
     const list = d.messages as M[];
     const now = copiesOf(list, body);
-    if (copiesBefore === null) return { kept: now === 0 ? false : null, messages: list };
+    if (copiesBefore === null) {
+      if (now === 0) return { kept: false, messages: list };
+      if (pressedAt === undefined) return { kept: null, messages: list };
+      const since = list
+        .filter((m) => m.authorType === "customer" && m.body === body)
+        .map((m) => madeSincePress(typeof m.createdAt === "string" ? m.createdAt : null, pressedAt));
+      if (since.some((s) => s === true)) return { kept: true, messages: list };
+      return { kept: since.every((s) => s === false) ? false : null, messages: list };
+    }
     return { kept: now > copiesBefore, messages: list };
   } catch {
     return { kept: null, messages: null };
   }
 }
 
-/** What the visitor reads when the words go back in the box. */
+/** What the visitor reads when the words go back in the box. Not known to be kept, Send waits behind Try again, which
+ *  reads the conversation (sweep 2026-12-25: the only way out was to change the words). */
 export function unsentLine(kept: boolean | null): string {
-  return kept === false
-    ? "Couldn't send. Please try again."
-    : "The server did not answer, so your message may have been sent. Check the conversation, then change it to send it again.";
+  return kept === false ? "Couldn't send. Please try again." : heldNote("whole", "message", "the conversation");
+}
+
+/**
+ * What a Try again read says when it shows the words were not sent, so Send is free for the same words (sweep
+ * 2026-12-25). `where` is what was read, as a sentence starts ("The conversation").
+ */
+export function notSentLine(what = "message", where = "The conversation"): string {
+  return `${where} read again does not show your ${what}, so it was not sent. Press Send to send it.`;
+}
+
+/** The box after a Try again read shows held words were posted: they leave, and words typed after them stay. */
+export function dropHeld(draft: string, held: string): string {
+  const d = draft.trim();
+  if (d === held) return "";
+  return d.startsWith(`${held}\n`) ? d.slice(held.length).trimStart() : draft;
 }
 
 /**
@@ -84,11 +111,12 @@ export function heldIn(draft: string, held: string | null): "whole" | "start" | 
   return d.startsWith(`${held}\n`) ? "start" : null;
 }
 
-/** The status line under a box whose words may already be posted, for either shape heldIn reports. */
+/** The line under a box whose words may already be posted, for either shape heldIn reports. It is only shown while the
+ *  read that would tell failed, so it says so, with Try again beside it (sweep 2026-12-25). */
 export function heldNote(shape: "whole" | "start", what = "message", where = "the thread above"): string {
   return shape === "whole"
-    ? `This ${what} may have posted. Check ${where}, then change it to send it again.`
-    : `The first part may have posted already. Check ${where}, then remove or change it before sending.`;
+    ? `The server did not answer, so this ${what} may have posted, and ${where} could not be read to check. Send waits until Try again reads it, so it is not sent twice.`
+    : `The first part may have posted already, and ${where} could not be read to check. Send waits until Try again reads it; what you typed after it stays.`;
 }
 
 /**

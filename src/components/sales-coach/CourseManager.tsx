@@ -24,7 +24,11 @@ type Step = { uid?: string; title: string; body: string; kind: "lesson" | "pract
 type LibItem = { id: string; label: string };
 type Course = { id: string; title: string; summary: string | null; retired: boolean; version: number; steps: Array<{ uid: string; title: string; body: string; kind: "lesson" | "practice" | "quiz"; scenarioId: string | null; libraryItemId?: string | null; linkUrl?: string | null; mustWatch?: boolean; scenarioRetired?: boolean; quiz?: { pass: number; questions: QuizQ[] } | null; answers?: number[] | null; keyMissing?: boolean }> };
 type Scenario = { id: string; title: string; retired_at: string | null };
-type Progress = { id: string; title: string; repName: string | null; dueAt: string; done: number; total: number; state: string; quizzes?: Array<{ uid: string; title: string; tries: number; best: number | null; passed: boolean }> };
+/** What a read of the courses and the team's progress returned; a part that could not be read is null. */
+type Snap = { courses: Course[] | null; progress: Progress[] | null };
+type WriteHold = { key: string; read: "absent" | "failed"; landed: (s: Snap) => boolean | null };
+const writeKey = (url: string, method: string, body: unknown) => JSON.stringify([url, method, body]);
+type Progress = { id: string; courseId?: string; repId?: string; title: string; repName: string | null; dueAt: string; done: number; total: number; state: string; quizzes?: Array<{ uid: string; title: string; tries: number; best: number | null; passed: boolean }> };
 type Member = { id: string; full_name: string | null };
 const STATE: Record<string, string> = { not_started: "Not started", in_progress: "In progress", done: "Done", overdue: "Overdue" };
 const input = "w-full rounded-lg border border-default bg-base px-2 py-1.5 text-xs text-primary";
@@ -98,11 +102,12 @@ export function CourseManager() {
   // The editor: null = closed; id null = a new course.
   const [editing, setEditing] = useState<{ id: string | null; title: string; summary: string; steps: Step[]; version?: number } | null>(null);
   const [restored, setRestored] = useState(false);
-  // A new course whose Save got no answer may be in the list already: Save waits until the editor is changed, so the
-  // same course is never one stray press from being made twice (cross-exam round 30).
-  const [saveHeld, setSaveHeld] = useState(false);
-  const noAnswerRef = useRef(false);
-  useEffect(() => setSaveHeld(false), [editing]);
+  // A new course whose Save got no answer may be in the list already (cross-exam round 30). The courses are read again:
+  // "absent" (the read worked and does not show it) offers Save course again anyway; "failed" keeps Save off until Try
+  // again reads them (sweep 2026-12-25: the only way out was to change the editor). The hold is for the editor as sent.
+  const [saveHold, setSaveHold] = useState<{ key: string; read: "absent" | "failed" } | null>(null);
+  // A ref latch: two presses before the re-render save once (sweep 2026-12-25).
+  const savingRef = useRef(false);
   // Open the editor — with this browser's unsaved draft when there is one for the same starting point.
   const openEditor = (start: { id: string | null; title: string; summary: string; steps: Step[]; version: number }) => {
     const d = readDraft(start.id);
@@ -143,7 +148,7 @@ export function CourseManager() {
       setEditing({ id: null, title: j.draft.title, summary: j.draft.summary, steps: j.draft.steps.map((x) => ({ ...x, scenarioId: null })), version: 0 });
       setRestored(false);
       setDrafting(null);
-      setMsg(`Drafted from your material${j.draft.dropped ? ` — ${j.draft.dropped} item${j.draft.dropped === 1 ? "" : "s"} that didn't rest on it ${j.draft.dropped === 1 ? "was" : "were"} left out` : ""}. Read every lesson and check the quiz's marked answers, then save.`);
+      say(`Drafted from your material${j.draft.dropped ? ` — ${j.draft.dropped} item${j.draft.dropped === 1 ? "" : "s"} that didn't rest on it ${j.draft.dropped === 1 ? "was" : "were"} left out` : ""}. Read every lesson and check the quiz's marked answers, then save.`);
     } catch {
       setDraftErr("Couldn't reach the server.");
     } finally {
@@ -154,16 +159,51 @@ export function CourseManager() {
   const [picked, setPicked] = useState<string[]>([]);
   const [due, setDue] = useState("");
   const [busy, setBusy] = useState(false);
-  const [msg, setMsg] = useState<string | null>(null);
+  const [msg, setMsgRaw] = useState<string | null>(null);
+  // A line saying something worked is a status; a refusal, a lost answer or "probably not done" is an alert (sweep
+  // 2026-12-25: every line was a status, so a screen reader did not announce failures as errors).
+  const [msgOk, setMsgOk] = useState(false);
+  const setMsg = (s: string | null) => {
+    setMsgRaw(s);
+    setMsgOk(false);
+  };
+  const say = (s: string) => {
+    setMsgRaw(s);
+    setMsgOk(true);
+  };
 
-  const load = useCallback(async () => {
+  // A retire, an assignment or a due date whose answer was lost (sweep 2026-12-25): held until a read settles it.
+  // `landed` answers from the courses and progress read again: true shown done, false not shown (the button then says
+  // "again anyway"), null when the part it needs could not be read (the button stays off behind Try again).
+  const holdsRef = useRef<WriteHold[]>([]);
+  const [holds, setHoldsState] = useState<WriteHold[]>([]);
+  const setHolds = (f: (hs: WriteHold[]) => WriteHold[]) => {
+    holdsRef.current = f(holdsRef.current);
+    setHoldsState(holdsRef.current);
+  };
+  const holdOf = (key: string) => holds.find((h) => h.key === key)?.read ?? null;
+  const lastRead = useRef<Snap>({ courses: null, progress: null });
+  const writingRef = useRef(false);
+
+  // Resolves to the courses read, or null when they could not be read, so a line after a lost answer says "read
+  // again" only when they were (sweep 2026-12-25).
+  const load = useCallback(async (): Promise<Course[] | null> => {
+    let read: Course[] | null = null;
+    let progressRead: Progress[] | null = null;
     try {
       const r = await fetch("/api/coach/remote/courses");
-      if (r.status === 403) return setCourses([]);
+      if (r.status === 403) {
+        setCourses([]);
+        return [];
+      }
       if (!r.ok) throw new Error(String(r.status));
       const j = (await r.json()) as { available?: boolean; reason?: string; courses?: Course[] };
-      if (!j.available) return setNotReady(j.reason ?? "Courses aren't available yet.");
-      setCourses(j.courses ?? []);
+      if (!j.available) {
+        setNotReady(j.reason ?? "Courses aren't available yet.");
+        return null;
+      }
+      read = j.courses ?? [];
+      setCourses(read);
       setLoadFailed(false);
     } catch {
       setLoadFailed(true);
@@ -172,11 +212,24 @@ export function CourseManager() {
       const r = await fetch("/api/coach/remote/course-assignments?team=1");
       if (!r.ok) throw new Error(String(r.status));
       const j = (await r.json()) as { assignments?: Progress[] };
-      setProgress(j.assignments ?? []);
+      progressRead = j.assignments ?? [];
+      setProgress(progressRead);
       setProgressFailed(false);
     } catch {
       setProgressFailed(true);
     }
+    // Any read settles held writes: one it shows is released; one whose part was read and does not show it may be done
+    // again anyway; one whose part could not be read stays held.
+    const snap: Snap = { courses: read, progress: progressRead };
+    lastRead.current = snap;
+    if (holdsRef.current.length > 0) {
+      holdsRef.current = holdsRef.current.flatMap((h) => {
+        const v = h.landed(snap);
+        return v === true ? [] : v === false ? [{ ...h, read: "absent" as const }] : [h];
+      });
+      setHoldsState(holdsRef.current);
+    }
+    return read;
   }, []);
   const loadMembers = useCallback(() => {
     setMembersFailed(false);
@@ -189,59 +242,130 @@ export function CourseManager() {
     void load();
     loadMembers();
   }, [load, loadMembers]);
-  // Each time the editor opens: a scenario written in Scenarios below since the page loaded is offered too.
+  // Each time the editor opens: a scenario written in Scenarios below since the page loaded is offered too. Also its
+  // Try again (sweep 2026-12-25: the line said to reopen the editor, and closing it threw away the course being written).
+  const loadPickers = useCallback(
+    () =>
+      Promise.all([
+        fetch("/api/coach/remote/scenarios")
+          .then((r) => (r.ok ? r.json() : Promise.reject(new Error(String(r.status)))))
+          .then((j: { scenarios?: Scenario[] }) => {
+            setScenarios((j.scenarios ?? []).filter((x) => !x.retired_at));
+            setScenariosFailed(false);
+          })
+          .catch(() => setScenariosFailed(true)),
+        fetch("/api/coach/remote/library?scope=company")
+          .then((r) => (r.ok ? r.json() : Promise.reject(new Error(String(r.status)))))
+          .then((j: { available?: boolean; items?: Array<{ id: string; folderName: string; callLabel: string | null; clip: { title: string } | null }> }) => {
+            setLibItems((j.items ?? []).map((i) => ({ id: i.id, label: `${i.folderName} — ${i.clip?.title ?? i.callLabel ?? "Untitled call"}` })));
+            setLibFailed(false);
+          })
+          .catch(() => setLibFailed(true)),
+      ]),
+    [],
+  );
   const editorOpen = editing !== null;
   useEffect(() => {
     if (!editorOpen) return;
-    fetch("/api/coach/remote/scenarios")
-      .then((r) => (r.ok ? r.json() : Promise.reject(new Error(String(r.status)))))
-      .then((j: { scenarios?: Scenario[] }) => {
-        setScenarios((j.scenarios ?? []).filter((x) => !x.retired_at));
-        setScenariosFailed(false);
-      })
-      .catch(() => setScenariosFailed(true));
-    fetch("/api/coach/remote/library?scope=company")
-      .then((r) => (r.ok ? r.json() : Promise.reject(new Error(String(r.status)))))
-      .then((j: { available?: boolean; items?: Array<{ id: string; folderName: string; callLabel: string | null; clip: { title: string } | null }> }) => {
-        setLibItems((j.items ?? []).map((i) => ({ id: i.id, label: `${i.folderName} — ${i.clip?.title ?? i.callLabel ?? "Untitled call"}` })));
-        setLibFailed(false);
-      })
-      .catch(() => setLibFailed(true));
-  }, [editorOpen]);
+    void loadPickers();
+  }, [editorOpen, loadPickers]);
 
-  const send = async (method: string, url: string, body: unknown, ok: string): Promise<Record<string, unknown> | null> => {
+  // `onNoAnswer`: what a write with no answer does in place of the shared line (a new course reads its own list back).
+  // It runs before busy clears, so the buttons stay off while that read is out.
+  const send = async (method: string, url: string, body: unknown, ok: string, onNoAnswer?: () => Promise<Record<string, unknown> | null>): Promise<Record<string, unknown> | null> => {
     setBusy(true);
     setMsg(null);
+    setSaveRetry(null);
+    const noAnswer = onNoAnswer ?? (async () => {
+      setMsg(COURSE_NO_ANSWER);
+      await load();
+      return null;
+    });
     try {
       const r = await fetch(url, { method, headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
       const j = (namingSignedOut(r.status, await r.json().catch(() => ({})))) as Record<string, unknown>;
       if (!r.ok) {
         // A gateway page or timeout with no sentence can come after the save (a new course is a plain insert, so a
         // second Save makes a second course): the list is read again to check (CLAUDE.md §2.2: answerMayHaveLanded).
-        if (answerMayHaveLanded(r.status, j)) {
-          noAnswerRef.current = true;
-          setMsg(COURSE_NO_ANSWER);
-          await load();
-          return null;
-        }
-        setMsg(typeof j.error === "string" ? j.error : "That didn't save.");
+        if (answerMayHaveLanded(r.status, j)) return await noAnswer();
+        const said = typeof j.error === "string" ? j.error : "That didn't save.";
+        setMsg(said);
         // 502 = part of it saved (the course, not its practice): show what's true now (review 2026-11-26).
         if (r.status === 502) await load();
+        // 409 = someone saved this course at the same moment: the list is read again so it shows their version; the
+        // open editor keeps what was typed (review round 44). A read that fails says so, with Try again.
+        if (r.status === 409) {
+          const conflict = async () => {
+            if (await load()) {
+              setSaveRetry(null);
+              return setMsg(said);
+            }
+            setMsg(`${said} The courses could not be read again, so the list may not show their save yet.`);
+            setSaveRetry(() => conflict);
+          };
+          await conflict();
+        }
         return null;
       }
-      setMsg(ok || assignedSentence(j));
+      say(ok || assignedSentence(j));
       await load();
       return j;
     } catch {
       // No answer: the write may have reached the server, so the list is read again rather than inviting a second one.
-      noAnswerRef.current = true;
-      setMsg(COURSE_NO_ANSWER);
-      await load();
-      return null;
+      return await noAnswer();
     } finally {
       setBusy(false);
     }
   };
+  // A retire, an assignment or a due date (sweep 2026-12-25): no answer reads the courses and progress again. Shown done
+  // says it went through; read and not shown holds the button at "again anyway"; not read holds it off until Try
+  // again reads them. A write whose hold is off is refused, and a latch stops a double click.
+  const WRITE_LANDED = "The server did not answer, but the courses read again show the change went through.";
+  const WRITE_ABSENT = "The server did not answer, and the courses read again do not show the change, so it probably did not go through. You can do it again anyway.";
+  const WRITE_FAILED = "The server did not answer, so the change may have gone through, and the courses could not be read again. It waits until Try again reads them, so it is not done twice.";
+  const sendHeld = async (method: string, url: string, body: unknown, ok: string, landed: (s: Snap) => boolean | null) => {
+    const key = writeKey(url, method, body);
+    if (writingRef.current || holdsRef.current.some((h) => h.key === key && h.read === "failed")) return null;
+    writingRef.current = true;
+    if (holdsRef.current.some((h) => h.key === key)) setHolds((hs) => hs.filter((h) => h.key !== key));
+    try {
+      return await send(method, url, body, ok, async () => {
+        await load();
+        const v = landed(lastRead.current);
+        if (v) {
+          say(WRITE_LANDED);
+          return {};
+        }
+        setHolds((hs) => [...hs.filter((h) => h.key !== key), { key, read: v === false ? "absent" : "failed", landed }]);
+        if (v === false) {
+          setMsg(WRITE_ABSENT);
+          return null;
+        }
+        setMsg(WRITE_FAILED);
+        const retry = async () => {
+          await load();
+          const again = landed(lastRead.current);
+          if (again === null) return;
+          setSaveRetry(null);
+          if (again) say(WRITE_LANDED);
+          else setMsg(WRITE_ABSENT);
+        };
+        setSaveRetry(() => retry);
+        return null;
+      });
+    } finally {
+      writingRef.current = false;
+    }
+  };
+  // The editor as a Save would send it: a hold is for these words, so a changed editor is a new save.
+  const editorKey = (e: NonNullable<typeof editing>) => JSON.stringify([e.id, e.title.trim(), e.summary.trim(), e.steps]);
+  const held = saveHold !== null && editing !== null && editorKey(editing) === saveHold.key;
+  const shut = held && saveHold?.read === "failed";
+  // After a lost answer whose read failed: Try again reads the courses and settles the hold (sweep 2026-12-25).
+  const [saveRetry, setSaveRetry] = useState<null | (() => Promise<void>)>(null);
+  const COURSE_FOUND = "The server did not answer, but the course was saved — now pick who takes it.";
+  const COURSE_ABSENT = "The server did not answer, and the courses read again do not show this course, so it was probably not saved. Press Save course again anyway to save it.";
+  const COURSE_FAILED = "The server did not answer, so this course may have been saved, and the courses could not be read again. Save course waits until Try again reads them, so it is not made twice.";
 
   if (notReady) return <p className="rounded-2xl border border-default bg-surface p-4 text-xs text-muted">{notReady}</p>;
   if (loadFailed && !courses)
@@ -256,6 +380,32 @@ export function CourseManager() {
       </LoadFailedLine>
     );
   if (!courses) return null;
+  // A new course whose answer was lost: a course in the list read again that was not there before, with its title, is
+  // this press. It closes the editor and goes to Assign, as a saved one does.
+  const settleNewCourse = (sent: NonNullable<typeof editing>, before: Set<string>) => {
+    const key = editorKey(sent);
+    const found = (read: Course[]) => read.find((c) => !before.has(c.id) && c.title.trim() === sent.title.trim()) ?? null;
+    const apply = (read: Course[] | null): void => {
+      const c = read ? found(read) : null;
+      if (c) {
+        setSaveHold(null);
+        setSaveRetry(null);
+        say(COURSE_FOUND);
+        setAssignFor(c.id);
+        setPicked([]);
+        closeEditor(null);
+        return;
+      }
+      setSaveHold({ key, read: read ? "absent" : "failed" });
+      setMsg(read ? COURSE_ABSENT : COURSE_FAILED);
+      if (read) return setSaveRetry(null);
+      setSaveRetry(() => async () => apply(await load()));
+    };
+    return async () => {
+      apply(await load());
+      return null;
+    };
+  };
   const live = courses.filter((c) => !c.retired);
   const move = (i: number, d: -1 | 1) => {
     if (!editing) return;
@@ -304,7 +454,12 @@ export function CourseManager() {
             </div>
           </div>
         )}
-        {msg && <p role="status" className="text-xs text-secondary">{msg}</p>}
+        {/* A line whose read failed is announced, with Try again; a second failure says so (sweep 2026-12-25). */}
+        {msg && saveRetry ? (
+          <LoadFailedLine onRetry={saveRetry} className="text-xs text-secondary">{msg}</LoadFailedLine>
+        ) : msg ? (
+          <p role={msgOk ? "status" : "alert"} className="text-xs text-secondary">{msg}</p>
+        ) : null}
         {editing && (
           <div className="space-y-2 rounded-xl border border-default p-3" aria-label={editing.id ? "Edit course" : "New course"}>
             {restored && (
@@ -332,6 +487,15 @@ export function CourseManager() {
             ) : (
               <p className="text-xs font-semibold text-primary">{editing.title}</p>
             )}
+            {(scenariosFailed || libFailed) && (
+              <LoadFailedLine onRetry={loadPickers} className="text-[11px] text-muted">
+                {scenariosFailed && libFailed
+                  ? "Couldn't load your practice scenarios or the company library."
+                  : scenariosFailed
+                    ? "Couldn't load your practice scenarios."
+                    : "Couldn't load the company library."}
+              </LoadFailedLine>
+            )}
             <ol className="space-y-2">
               {editing.steps.map((s, i) => (
                 <li key={i} className="space-y-1 rounded-lg border border-default p-2">
@@ -350,7 +514,6 @@ export function CourseManager() {
                         {k === "lesson" ? "Lesson" : k === "practice" ? "Practice" : "Quiz"}
                       </button>
                     ))}
-                    {scenariosFailed && <span role="alert" className="text-muted">Couldn&apos;t load your practice scenarios. Reopen the editor to try again.</span>}
                     {!scenariosFailed && scenarios.length === 0 && <span className="text-muted">Write a practice scenario below to add practice steps.</span>}
                   </div>
                   {s.kind === "practice" && (
@@ -389,17 +552,22 @@ export function CourseManager() {
               </button>
               <button
                 type="button"
-                disabled={busy || saveHeld || !editing.title.trim() || !editing.steps.every(ready)}
+                disabled={busy || shut || !editing.title.trim() || !editing.steps.every(ready)}
                 onClick={async () => {
+                  if (shut || savingRef.current) return;
+                  savingRef.current = true;
                   const steps = editing.steps.map((s) => ({ uid: s.uid, title: s.title, body: s.body, kind: s.kind, scenarioId: s.scenarioId, libraryItemId: s.kind === "lesson" ? s.libraryItemId ?? null : null, linkUrl: s.kind === "lesson" ? s.linkUrl ?? null : null, mustWatch: s.kind === "lesson" && !!s.libraryItemId && s.mustWatch === true, ...(s.kind === "quiz" ? { quiz: s.quiz, answers: s.answers } : {}) }));
-                  noAnswerRef.current = false;
-                  const j = editing.id
-                    ? await send("PUT", "/api/coach/remote/courses", { courseId: editing.id, steps }, "Saved. Reps keep the steps they've already done.")
-                    : await send("POST", "/api/coach/remote/courses", { title: editing.title, summary: editing.summary, steps }, "Course saved — now pick who takes it.");
-                  if (!j) {
-                    if (noAnswerRef.current && !editing.id) setSaveHeld(true);
-                    return;
+                  // Pressing it again anyway releases the hold; a second lost answer holds it again.
+                  setSaveHold(null);
+                  let j: Record<string, unknown> | null;
+                  try {
+                    j = editing.id
+                      ? await send("PUT", "/api/coach/remote/courses", { courseId: editing.id, steps }, "Saved. Reps keep the steps they've already done.")
+                      : await send("POST", "/api/coach/remote/courses", { title: editing.title, summary: editing.summary, steps }, "Course saved — now pick who takes it.", settleNewCourse(editing, new Set(courses.map((c) => c.id))));
+                  } finally {
+                    savingRef.current = false;
                   }
+                  if (!j) return;
                   if (j.practiceAssigned === false) setMsg("Saved, but a new practice step didn't reach everyone taking the course. Assign that scenario from Scenarios below.");
                   // A new course goes straight to Assign; an edited one closes back to the list.
                   if (!editing.id && typeof j.id === "string") {
@@ -410,13 +578,15 @@ export function CourseManager() {
                 }}
                 className="rounded-lg bg-ember-400 px-3 py-1 text-xs font-semibold text-ink-950 disabled:opacity-60"
               >
-                {busy ? "Saving…" : "Save course"}
+                {busy ? "Saving…" : held && !shut ? "Save course again anyway" : "Save course"}
               </button>
               <button type="button" onClick={() => closeEditor(editing.id)} className="rounded-lg px-2 py-1 text-xs text-muted">Cancel</button>
             </div>
-            {saveHeld && (
+            {held && msg !== COURSE_ABSENT && msg !== COURSE_FAILED && (
               <p role="status" className="text-xs text-muted">
-                This course may have been saved. Check the list below; change anything here to save it again.
+                {shut
+                  ? "This course may have been saved already, and the courses have not been read since. Save course waits until they are read."
+                  : "The courses read after this save did not show it, so it was probably not saved: Save course again anyway saves it."}
               </p>
             )}
           </div>
@@ -435,7 +605,14 @@ export function CourseManager() {
                 <span className="ml-auto flex gap-2">
                   <button type="button" onClick={() => { setAssignFor(assignFor === c.id ? null : c.id); setPicked([]); }} className="text-brand hover:underline">Assign</button>
                   <button type="button" onClick={() => openEditor({ id: c.id, title: c.title, summary: c.summary ?? "", steps: c.steps.map((s) => ({ ...s })), version: c.version })} className="text-secondary hover:text-primary">Edit lessons</button>
-                  <button type="button" disabled={busy} onClick={async () => { if (await confirm({ title: `Retire “${c.title}”?`, description: "Reps who have it keep it; it can't be assigned again.", confirmLabel: "Retire" })) void send("PATCH", "/api/coach/remote/courses", { courseId: c.id, retire: true }, "Retired."); }} className="text-muted hover:text-primary">Retire</button>
+                  {(() => {
+                    const held = holdOf(writeKey("/api/coach/remote/courses", "PATCH", { courseId: c.id, retire: true }));
+                    return (
+                      <button type="button" disabled={busy || held === "failed"} onClick={async () => { if (await confirm({ title: `Retire “${c.title}”?`, description: "Reps who have it keep it; it can't be assigned again.", confirmLabel: "Retire" })) void sendHeld("PATCH", "/api/coach/remote/courses", { courseId: c.id, retire: true }, "Retired.", (s) => (s.courses ? !s.courses.some((x) => x.id === c.id && !x.retired) : null)); }} className="text-muted hover:text-primary disabled:opacity-50">
+                        {held === "absent" ? "Retire again anyway" : "Retire"}
+                      </button>
+                    );
+                  })()}
                 </span>
               </div>
               {c.steps.some((x) => x.keyMissing) && (
@@ -464,11 +641,19 @@ export function CourseManager() {
                     ))}
                   </div>
                   <label className="block text-[11px] text-muted">Due<input type="date" value={due} onChange={(e) => setDue(e.target.value)} className={input} /></label>
-                  <button type="button" disabled={busy || picked.length === 0 || !due}
-                    onClick={async () => { if (await send("POST", "/api/coach/remote/course-assignments", { courseId: c.id, repIds: picked, dueAt: dueEndOfDay(due) }, "")) setAssignFor(null); }}
-                    className="rounded-lg bg-ember-400 px-3 py-1 text-xs font-semibold text-ink-950 disabled:opacity-60">
-                    Assign to {picked.length} {picked.length === 1 ? "rep" : "reps"}
-                  </button>
+                  {(() => {
+                    const body = { courseId: c.id, repIds: picked, dueAt: due ? dueEndOfDay(due) : "" };
+                    const held = holdOf(writeKey("/api/coach/remote/course-assignments", "POST", body));
+                    // Landed when every rep picked holds this course in the progress read again.
+                    const landed = (s: Snap) => (s.progress ? picked.every((rep) => s.progress!.some((p) => p.courseId === c.id && p.repId === rep)) : null);
+                    return (
+                      <button type="button" disabled={busy || picked.length === 0 || !due || held === "failed"}
+                        onClick={async () => { if (await sendHeld("POST", "/api/coach/remote/course-assignments", body, "", landed)) setAssignFor(null); }}
+                        className="rounded-lg bg-ember-400 px-3 py-1 text-xs font-semibold text-ink-950 disabled:opacity-60">
+                        Assign to {picked.length} {picked.length === 1 ? "rep" : "reps"}{held === "absent" ? " again anyway" : ""}
+                      </button>
+                    );
+                  })()}
                 </div>
               )}
             </li>
@@ -499,7 +684,10 @@ export function CourseManager() {
                   <td>
                     {/* Moving a due date is a new row (0358); the rep sees it at once. */}
                     <input type="date" key={p.dueAt} defaultValue={dayOf(p.dueAt)} aria-label={`Due date for ${p.repName ?? "rep"}, ${p.title}`}
-                      onBlur={(e) => { if (e.target.value && e.target.value !== dayOf(p.dueAt)) void send("PATCH", "/api/coach/remote/course-assignments", { assignmentId: p.id, dueAt: dueEndOfDay(e.target.value) }, "Due date changed."); }}
+                      onBlur={(e) => {
+                        const picked = e.target.value;
+                        if (picked && picked !== dayOf(p.dueAt)) void sendHeld("PATCH", "/api/coach/remote/course-assignments", { assignmentId: p.id, dueAt: dueEndOfDay(picked) }, "Due date changed.", (s) => (s.progress ? s.progress.some((x) => x.id === p.id && dayOf(x.dueAt) === picked) : null));
+                      }}
                       className="rounded border border-default bg-base px-1 text-xs text-primary" />
                   </td>
                   <td className={p.state === "overdue" ? "font-semibold text-primary" : "text-secondary"}>{STATE[p.state] ?? p.state}</td>

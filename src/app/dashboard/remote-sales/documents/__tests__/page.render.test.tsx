@@ -101,7 +101,8 @@ describe("Documents page: a revision with no answer", () => {
       return json({ available: true, documents: [DOC] });
     }));
     await ask();
-    expect(await screen.findByText(/^The server did not answer, so a new version may have been made, and the versions could not be read again\. Press Try again to read them, and check them before asking again\./)).toBeTruthy();
+    expect((await screen.findByText(/^The server did not answer, so a new version may have been made, and the versions could not be read again\. Press Try again to read them; Revise waits until then, so it is not made twice\./)).closest("[role=alert]")).toBeTruthy();
+    expect((screen.getByRole("button", { name: "Revise" }) as HTMLButtonElement).disabled).toBe(true);
     expect(screen.queryByText(/were read again|Reload/)).toBeNull();
     expect(screen.getByText("Short: setup fee.")).toBeTruthy();
     expect((screen.getByPlaceholderText(/Make it shorter/) as HTMLInputElement).value).toBe("add pricing");
@@ -122,7 +123,7 @@ describe("Documents page: a revision with no answer", () => {
     return () => reads;
   };
   const pressTryAgain = async () => {
-    const line = await screen.findByText(/the versions could not be read again/);
+    const line = (await screen.findByText(/the versions could not be read again/)).closest("[role=alert]") as HTMLElement;
     fireEvent.click(within(line).getByRole("button", { name: "Try again" }));
   };
   it("Try again: a read that finds the new version opens it, clears the box, releases the hold and says so", async () => {
@@ -135,27 +136,36 @@ describe("Documents page: a revision with no answer", () => {
     expect(screen.queryByText(/may have been made/)).toBeNull();
     expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
   });
-  it("Try again: a read that works without the version says the versions were read, and keeps the hold", async () => {
-    failThenRead("notFound");
+  it("Try again: a read that works without the version says so, and Revise again anyway asks with the same words", async () => {
+    const reads = failThenRead("notFound");
     await ask();
     await pressTryAgain();
-    expect(await screen.findByText("The server did not answer, so a new version may have been made. The versions above were read again: check them, then change the instruction to ask again.")).toBeTruthy();
+    expect((await screen.findByText("The server did not answer, and the document read again has no new version asked with these words, so it was probably not made. Press Revise again anyway to ask for it.")).getAttribute("role")).toBe("status");
     expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
-    expect((screen.getByRole("button", { name: "Revise" }) as HTMLButtonElement).disabled).toBe(true);
+    const again = screen.getByRole("button", { name: "Revise again anyway" }) as HTMLButtonElement;
+    expect(again.disabled).toBe(false);
+    expect((screen.getByPlaceholderText(/Make it shorter/) as HTMLInputElement).value).toBe("add pricing");
+    const posts = () => (fetch as unknown as { mock: { calls: Array<[string, { method?: string; body?: string } | undefined]> } }).mock.calls.filter(([, i]) => i?.method === "POST");
+    expect(posts().length).toBe(1);
+    fireEvent.click(again);
+    await waitFor(() => expect(posts().length).toBe(2));
+    expect(posts()[1]![1]!.body).toBe(posts()[0]![1]!.body);
+    expect(reads()).toBeGreaterThanOrEqual(3);
   });
   it("Try again: a read that fails again keeps the line, its Try again and the hold", async () => {
     const reads = failThenRead("fail");
     await ask();
     await pressTryAgain();
     await waitFor(() => expect(reads()).toBe(3));
-    await waitFor(() => expect(within(screen.getByText(/the versions could not be read again/)).getByRole("button", { name: "Try again" })).toBeTruthy());
+    await waitFor(() => expect(screen.getByText(/the versions could not be read again/).textContent).toContain("It still did not load."));
+    expect(within(screen.getByText(/the versions could not be read again/).closest("[role=alert]") as HTMLElement).getByRole("button", { name: "Try again" })).toBeTruthy();
     expect((screen.getByPlaceholderText(/Make it shorter/) as HTMLInputElement).value).toBe("add pricing");
     expect((screen.getByRole("button", { name: "Revise" }) as HTMLButtonElement).disabled).toBe(true);
   });
   it("a gateway failure with no sentence reads the same way", async () => {
     const reads = serve({ status: 504, body: {} }, false);
     await ask();
-    expect(await screen.findByText(/a new version may have been made/)).toBeTruthy();
+    expect(await screen.findByText(/did not answer, and the document read again has no new version asked with these words/)).toBeTruthy();
     await waitFor(() => expect(reads()).toBe(2));
   });
   it("a refusal shows the route's sentence; signed out reads the shared sentence", async () => {

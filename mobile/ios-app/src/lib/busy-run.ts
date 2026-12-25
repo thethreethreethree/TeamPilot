@@ -16,3 +16,32 @@ export function busyRunMessage(e: unknown): string | null {
   const said = typeof err.message === 'string' ? err.message.trim() : '';
   return said && !/^HTTP \d+$/.test(said) ? said : BUSY_RUN_LINE;
 }
+
+/**
+ * How long a busy answer holds the paid button (review round 45), the web's rule (src/lib/http/lostAnswer.ts).
+ *
+ * Check again used to read straight away and, finding nothing yet, put the paid button back while the run already
+ * going was still on its way; the press got 409 again, and again, in a loop. A read that shows nothing new now keeps the
+ * card on the busy line until the pressed route's maxDuration plus this margin has passed since the press. Only a read
+ * after that, still showing nothing, offers the paid press again.
+ */
+export const LOST_MARGIN_MS = 15_000;
+/** The dissect route's maxDuration (src/app/api/coach/sales-session/dissect/route.ts). */
+export const DISSECT_MAX_S = 60;
+/** The after-pitch route's maxDuration (src/app/api/coach/sales-session/[id]/after-pitch/route.ts). */
+export const AFTER_PITCH_MAX_S = 300;
+
+/** When the hold ends, for a press at `pressedAt` (ms) of a route whose maxDuration is `maxDurationS`. */
+export function busyHoldUntil(pressedAt: number, maxDurationS: number): number {
+  return pressedAt + maxDurationS * 1000 + LOST_MARGIN_MS;
+}
+
+/**
+ * What a read that worked decides while a busy answer may still hold the button: `landed` when it shows the result
+ * (show it), `held` when it shows nothing yet and the hold has not ended (stay on the busy line), `free` otherwise (the
+ * card as usual, paid button included). `holdUntil` is null when no busy answer is holding anything.
+ */
+export function busyCheck(landed: boolean, holdUntil: number | null, now: number = Date.now()): 'landed' | 'held' | 'free' {
+  if (landed) return 'landed';
+  return holdUntil !== null && now < holdUntil ? 'held' : 'free';
+}

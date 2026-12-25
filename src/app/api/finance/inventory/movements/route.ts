@@ -38,7 +38,7 @@ export async function GET(req: NextRequest) {
   const pressAt = Date.now() - age;
   const { data, error } = await sb
     .from("fin_inventory_movements")
-    .select("id, kind, qty, unit_cost, occurred_at")
+    .select("id, kind, qty, unit_cost, occurred_at, reason")
     .eq("item_id", item)
     .eq("created_by", auth.user.id)
     .gte("occurred_at", new Date(pressAt - WINDOW_MS).toISOString())

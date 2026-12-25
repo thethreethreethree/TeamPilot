@@ -862,7 +862,7 @@ function Actions({ wire, at, module, onSaved }: { wire: Wire; at: number; module
         setShare({ ...share, status: "pending", requestedAt: share.status === "pending" ? share.requestedAt : new Date().toISOString() });
         // The route answers an open request with that request, and does not tell the rep twice (sweep 2026-12-25).
         setSaid(d?.alreadyAsked
-          ? "The rep was already asked and has not answered yet. Nobody else can hear it until they say yes."
+          ? "The rep was already asked and has not answered yet, so they were not asked or told again. Nobody else can hear it until they say yes."
           : "Asked the rep. Nobody else can hear it until they say yes.");
       }
     } catch {

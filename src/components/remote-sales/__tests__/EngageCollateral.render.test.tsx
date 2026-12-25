@@ -72,6 +72,44 @@ describe("Engage Templates: collateral", () => {
     fireEvent.click(save);
     await waitFor(() => expect(posts[0]).toEqual({ action: "save", kind: "collateral", name: "Product deck", linkUrl: "https://files.example.com/deck.pdf", body: "For a first meeting", isCompany: true }));
   });
+  // Cross-exam round 43, mutant 125: Edit opened with the link blank, so Save stayed off until the link was typed again.
+  it("Edit on collateral shows its saved link, and Save sends it without retyping", async () => {
+    const posts = serve([{ ...DECK, mine: true }]);
+    render(<EngageTemplates isManager />);
+    await screen.findByText("https://files.example.com/pricing.pdf");
+    fireEvent.click(screen.getByRole("button", { name: "Edit" }));
+    expect((screen.getByLabelText("Collateral link") as HTMLInputElement).value).toBe("https://files.example.com/pricing.pdf");
+    const save = screen.getByRole("button", { name: "Save" }) as HTMLButtonElement;
+    expect(save.disabled).toBe(false);
+    fireEvent.click(save);
+    await waitFor(() => expect(posts[0]).toMatchObject({ action: "save", id: "c1", kind: "collateral", linkUrl: "https://files.example.com/pricing.pdf" }));
+  });
+  // Cross-exam round 43, mutant 127: the held save is keyed on every field, the link included, so a new collateral whose
+  // read failed is released by correcting only its link.
+  it("a held new collateral is released by correcting only its link", async () => {
+    let reads = 0;
+    let posts = 0;
+    vi.stubGlobal("fetch", vi.fn(async (url: string, init?: RequestInit) => {
+      if (init?.method === "POST") { posts += 1; throw new TypeError("Failed to fetch"); }
+      if (String(url).includes("/templates")) {
+        reads += 1;
+        return reads > 1 ? new Response("{}", { status: 500 }) : new Response(JSON.stringify({ templates: [] }));
+      }
+      return new Response(JSON.stringify({}));
+    }));
+    render(<EngageTemplates isManager />);
+    fireEvent.click(await screen.findByRole("button", { name: "New collateral" }));
+    fireEvent.change(screen.getByLabelText("Template name"), { target: { value: "Deck" } });
+    fireEvent.change(screen.getByLabelText("Collateral link"), { target: { value: "https://files.example.com/deck.pdf" } });
+    fireEvent.change(screen.getByLabelText("Template text"), { target: { value: "First meeting" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    await screen.findByText(/the list could not be read again/);
+    expect((screen.getByRole("button", { name: "Save" }) as HTMLButtonElement).disabled).toBe(true);
+    fireEvent.change(screen.getByLabelText("Collateral link"), { target: { value: "https://files.example.com/deck-v2.pdf" } });
+    expect((screen.getByRole("button", { name: "Save" }) as HTMLButtonElement).disabled).toBe(false);
+    expect(screen.queryByText(/the list could not be read again/)).toBeNull();
+    expect(posts).toBe(1);
+  });
   it("a refused save says why and keeps what was typed", async () => {
     serve([], () => new Response(JSON.stringify({ error: "Collateral needs a link that starts with https://, with no spaces." }), { status: 400 }));
     render(<EngageTemplates isManager />);

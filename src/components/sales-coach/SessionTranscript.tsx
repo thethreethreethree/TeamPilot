@@ -9,7 +9,10 @@ import { isCompanyAdminRole, useCurrentUserRole, useIsSalesCoachManager } from "
 import { CALL_COMMENTS_CHANGED } from "@/lib/coach/remote/callCommentsEvent";
 import { errorText } from "@/lib/http/errorText";
 import { sendJson } from "@/lib/http/fetchJson";
-import { COMMENT_NO_ANSWER_UNCHECKED } from "@/components/remote-sales/RemoteCallComments";
+import { madeSincePress } from "@/lib/http/madeSincePress";
+import { lostVerdict, markLost, startLostRun, type LostRead, type LostRun } from "@/lib/http/lostAnswer";
+import StillRunningLine from "@/components/ui/StillRunningLine";
+import { TRANSCRIPT_EDIT_MAX_S } from "@/lib/coach/remote/transcriptEditBudget";
 import LoadFailedLine from "@/components/ui/LoadFailedLine";
 
 /**
@@ -85,16 +88,66 @@ export function SessionTranscript({
   const draftsRef = useRef<Record<number, string>>({});
   useEffect(() => { draftsRef.current = drafts; }, [drafts]);
   const [commentBusy, setCommentBusy] = useState(false);
-  // A line comment whose save got no answer: Send waits on that line until the words change, so the rep is never told
-  // twice by one stray press (supervisor round 31, as the call's comments panel does).
-  // `line` is what was said about it, so the reason can stay on screen when another line has taken its place.
-  const [commentUnsure, setCommentUnsure] = useState<{ seq: number; text: string; line: string } | null>(null);
+  // A line comment whose save got no answer (supervisor round 31). The call's comments are read here: a comment of mine
+  // with these words made since the press is this one, so the line closes and says so; "absent" (the read worked and
+  // shows none) offers Send again anyway; "unclear" (one whose time cannot be read) says it may be an earlier one and
+  // offers the same; "failed" keeps Send off until Try again reads them (sweep 2026-12-25: the only way out was to
+  // change the words, and the manager may want the same words). `still`: a Try again whose read failed again.
+  type CommentHold = { seq: number; text: string; pressedAt: number; read: "absent" | "unclear" | "failed"; still: boolean };
+  const [commentUnsure, setCommentUnsure] = useState<CommentHold | null>(null);
   const commentHeld = (seq: number) => commentUnsure !== null && commentUnsure.seq === seq && draftOf(seq).trim() === commentUnsure.text;
+  const commentShut = (seq: number) => commentHeld(seq) && commentUnsure?.read === "failed";
   const [commented, setCommented] = useState<{ seq: number; ok: boolean; text: string } | null>(null);
+  const [commentRetrying, setCommentRetrying] = useState(false);
+  // The call's comments as this viewer reads them, or null when the read failed.
+  const readCallComments = async (): Promise<{ moments: Array<{ kind?: string; parentId?: string; authorId?: string; detail?: string | null; createdAt?: string }>; viewerId: string | null } | null> => {
+    try {
+      const r = await fetch(`/api/coach/sales-session/pitch-recordings/comment?sessionId=${encodeURIComponent(sessionId)}`, { cache: "no-store" });
+      if (!r.ok) return null;
+      const j = (await r.json()) as { moments?: unknown; viewerId?: string };
+      return Array.isArray(j.moments) ? { moments: j.moments, viewerId: j.viewerId ?? null } : null;
+    } catch {
+      return null;
+    }
+  };
+  const settleComment = (h: Omit<CommentHold, "read" | "still">, read: NonNullable<Awaited<ReturnType<typeof readCallComments>>>) => {
+    const same = read.moments.filter((m) => m.kind === "comment" && !m.parentId && !!read.viewerId && m.authorId === read.viewerId && (m.detail ?? "").trim() === h.text);
+    const since = same.map((m) => madeSincePress(m.createdAt, h.pressedAt));
+    if (since.includes(true)) {
+      setCommentUnsure(null);
+      if ((draftsRef.current[h.seq] ?? "").trim() === h.text) {
+        setCommenting((c) => (c === h.seq ? null : c));
+        setComment(h.seq, "");
+      }
+      return setCommented({ seq: h.seq, ok: true, text: "The server did not answer, but the comment was saved. It is in the call's comments." });
+    }
+    setCommentUnsure({ ...h, read: since.includes(null) ? "unclear" : "absent", still: false });
+  };
+  const recheckComment = async () => {
+    const h = commentUnsure;
+    if (!h || commentRetrying) return;
+    setCommentRetrying(true);
+    try {
+      const read = await readCallComments();
+      if (!read) return setCommentUnsure({ ...h, still: true });
+      settleComment(h, read);
+    } finally {
+      setCommentRetrying(false);
+    }
+  };
+  const commentHeldLine = (h: CommentHold) =>
+    h.read === "absent"
+      ? "The server did not answer, and the call's comments read again do not show this comment, so it probably was not saved. Press Send to the rep again anyway to send it."
+      : h.read === "unclear"
+        ? "The server did not answer. The call's comments show a comment of yours with these words, but it may be an earlier one: check them, and press Send to the rep again anyway only if it is not this one."
+        : "The server did not answer, so the comment may have been saved, and the call's comments could not be read again. Send waits until Try again reads them, so the rep is not told twice." +
+          (h.still ? " It still did not load." : "");
   const sendComment = async (seq: number, atS: number) => {
-    if (!draftOf(seq).trim() || commentBusy || commentHeld(seq)) return;
+    if (!draftOf(seq).trim() || commentBusy || commentShut(seq)) return;
     const sent = draftOf(seq).trim();
+    const pressedAt = Date.now();
     setCommentBusy(true);
+    setCommented(null);
     try {
       const r = await sendJson("/api/coach/sales-session/pitch-recordings/comment", {
         method: "POST",
@@ -103,13 +156,12 @@ export function SessionTranscript({
       });
       const j = (r.j ?? {}) as { error?: string; notified?: boolean };
       // No answer: the comment may be saved and the rep told, so sending again posted it twice (supervisor round 28).
-      // The call's comments panel is asked to read again, but this line cannot learn whether that read worked, so it
-      // says to check and claims no read (supervisor: "read again" was said over a read that had failed). The words stay.
+      // The call's comments are read here to settle it, and the comments panel is asked to read again too.
       if (r.unknown) {
-        setCommentUnsure({ seq, text: sent, line: COMMENT_NO_ANSWER_UNCHECKED });
-        setCommented({ seq, ok: false, text: COMMENT_NO_ANSWER_UNCHECKED });
         window.dispatchEvent(new Event(CALL_COMMENTS_CHANGED));
-        return;
+        const read = await readCallComments();
+        if (!read) return setCommentUnsure({ seq, text: sent, pressedAt, read: "failed", still: false });
+        return settleComment({ seq, text: sent, pressedAt }, read);
       }
       if (!r.ok) {
         setCommented({ seq, ok: false, text: j.error ?? "Couldn't save the comment." });
@@ -162,40 +214,57 @@ export function SessionTranscript({
   };
   // Corrections redo the free reads at once; the AI notes only when asked (several paid calls) — 2026-11-23.
   const [refreshing, setRefreshing] = useState<"idle" | "sending" | "sent">("idle");
-  // A refresh with no answer: the notes' build time before the press, and what the last check of them found. "waiting":
-  // not checked yet; "absent": read, not rewritten yet; "failed": the read failed (sweep 2026-12-25). It said "Reload the
-  // call in a minute", which threw away any comment being typed on a line.
-  const [refreshUnsure, setRefreshUnsure] = useState<{ builtAt: string | null; read: "waiting" | "absent" | "failed" } | null>(null);
-  const checkNotes = async (builtAt: string | null): Promise<void> => {
-    let now: string | null | undefined;
+  // A refresh with no answer: the notes' build time before the press, and what the last check of them found, judged
+  // against the clock (review round 43). "running": read, not rewritten, but the route's time is not up, so the refresh
+  // may still be going and only a read-only Check again is offered; "none": read, not rewritten, and the time is up, so
+  // "Refresh again anyway" is offered; "failed": the read failed. It used to offer "Refresh again anyway" a few seconds
+  // after the press, while the first refresh (about a minute, several paid AI calls, no guard against a second) ran.
+  const [refreshUnsure, setRefreshUnsure] = useState<{ builtAt: string | null; read: "running" | "none" | "failed" } | null>(null);
+  const refreshRun = useRef<LostRun | null>(null);
+  const refreshSending = useRef(false);
+  const readNotes = async (builtAt: string | null): Promise<{ read: LostRead; now: string | null }> => {
     try {
       const res = await fetch(`/api/coach/sales-session/${sessionId}/transcript-edit`, { cache: "no-store" });
-      now = res.ok ? (((await res.json()) as { notesBuiltAt?: string | null }).notesBuiltAt ?? null) : undefined;
+      if (!res.ok) return { read: "failed", now: null };
+      const now = ((await res.json()) as { notesBuiltAt?: string | null }).notesBuiltAt ?? null;
+      return { read: now && (!builtAt || Date.parse(now) > Date.parse(builtAt)) ? "new" : "none", now };
     } catch {
-      now = undefined;
+      return { read: "failed", now: null };
     }
-    if (now === undefined) return setRefreshUnsure({ builtAt, read: "failed" });
-    if (now && (!builtAt || Date.parse(now) > Date.parse(builtAt))) {
+  };
+  const checkNotes = async (builtAt: string | null): Promise<void> => {
+    const { read, now } = await readNotes(builtAt);
+    const v = lostVerdict(read, refreshRun.current);
+    if (v === "new") {
+      refreshRun.current = null;
       setNotesBuiltAt(now);
       setRefreshUnsure(null);
       setNote("The AI notes were rewritten from the corrected transcript. They show the next time this call is opened.");
       return;
     }
-    setRefreshUnsure({ builtAt, read: "absent" });
+    setRefreshUnsure({ builtAt, read: v });
   };
   const refreshNotes = async () => {
+    if (refreshSending.current) return;
+    refreshSending.current = true;
     setRefreshing("sending");
     setNote(null);
     const builtAt = notesBuiltAt;
+    const run = startLostRun(TRANSCRIPT_EDIT_MAX_S);
     const r = await sendJson(`/api/coach/sales-session/${sessionId}/transcript-edit`, { method: "PUT" });
+    refreshSending.current = false;
     // No answer: the refresh may be running already, and each one is several paid AI calls with no guard against a
-    // second, so a plain "Try again" could pay twice (round 28 sweep). The button is held; Check the notes reads whether
-    // they were rewritten, and "Refresh again anyway" asks once more on purpose (sweep 2026-12-25).
+    // second, so a plain "Try again" could pay twice (round 28 sweep). The notes are read at once; until the route's time
+    // is up a read that shows nothing new only offers Check again (review round 43). The route answers before the AI runs
+    // (it works after the response), so a 2xx cut off does not mean the refresh has stopped; only a 504 or 408 does.
     if (r.unknown) {
-      setRefreshUnsure({ builtAt, read: "waiting" });
+      refreshRun.current = markLost(run, r.status && (r.status < 200 || r.status >= 300) ? r.status : null);
+      setRefreshUnsure({ builtAt, read: "running" });
       setRefreshing("sent");
+      await checkNotes(builtAt);
       return;
     }
+    refreshRun.current = null;
     setRefreshUnsure(null);
     if (!r.ok) {
       setNote((r.j as { error?: string } | null)?.error ?? "Couldn't refresh the notes. Try again.");
@@ -352,21 +421,16 @@ export function SessionTranscript({
                 <LoadFailedLine onRetry={() => checkNotes(refreshUnsure.builtAt)} className="text-xs text-amber-700 dark:text-amber-300">
                   The server did not answer, so the notes may be refreshing already, and they could not be read to check. Each refresh is several paid AI calls, so asking again could pay twice.
                 </LoadFailedLine>
+              ) : refreshUnsure.read === "running" ? (
+                <StillRunningLine onCheck={() => checkNotes(refreshUnsure.builtAt)} className="text-xs text-amber-700 dark:text-amber-300">
+                  The server did not answer, so the notes may be refreshing already. A refresh takes about a minute and is several paid AI calls, so asking again waits until it has had time to finish: use Check again to read whether they were rewritten.
+                </StillRunningLine>
               ) : (
-                <div role="status" className="flex flex-wrap items-center gap-2 text-xs text-amber-700 dark:text-amber-300">
-                  <span>
-                    {refreshUnsure.read === "waiting"
-                      ? "The server did not answer, so the notes may be refreshing already. A refresh takes about a minute and is several paid AI calls: press Check the notes to read whether they were rewritten before asking again."
-                      : "The notes read just now have not been rewritten yet. A refresh takes about a minute, so check again shortly; press Refresh again anyway only if it has been longer: it pays for the AI notes twice if the first refresh is running."}
-                  </span>
-                  <button type="button" onClick={() => void checkNotes(refreshUnsure.builtAt)} className="rounded-lg border border-default px-2 py-0.5 text-primary hover:bg-base">
-                    Check the notes
+                <div role="alert" className="flex flex-wrap items-center gap-2 text-xs text-amber-700 dark:text-amber-300">
+                  <span>The server did not answer, and the notes read again have not been rewritten after the time a refresh takes, so it probably did not run. Press Refresh again anyway to ask once more.</span>
+                  <button type="button" onClick={() => void refreshNotes()} className="rounded-lg border border-default px-2 py-0.5 text-primary hover:bg-base">
+                    Refresh again anyway
                   </button>
-                  {refreshUnsure.read === "absent" && (
-                    <button type="button" onClick={() => void refreshNotes()} className="rounded-lg border border-default px-2 py-0.5 text-primary hover:bg-base">
-                      Refresh again anyway
-                    </button>
-                  )}
                 </div>
               ))}
               {canEdit && aiNotes && refreshing !== "sent" && notesPredateCorrections([...[...marks.values()].map((m) => m.editedAt), ...(latestEditAt ? [latestEditAt] : [])], notesBuiltAt) && (
@@ -501,8 +565,8 @@ export function SessionTranscript({
                             className="w-full rounded-lg border border-default bg-base px-2 py-1 text-sm text-primary"
                           />
                           <span className="flex flex-wrap items-center gap-2">
-                            <button type="button" disabled={commentBusy || commentHeld(s.seq) || !comment.trim()} onClick={() => void sendComment(s.seq, secondsOf(s)!)} className="rounded-lg bg-emerald-600 px-2.5 py-1 text-xs font-semibold text-white disabled:opacity-50">
-                              {commentBusy ? "Sending…" : "Send to the rep"}
+                            <button type="button" disabled={commentBusy || commentShut(s.seq) || !comment.trim()} onClick={() => void sendComment(s.seq, secondsOf(s)!)} className="rounded-lg bg-emerald-600 px-2.5 py-1 text-xs font-semibold text-white disabled:opacity-50">
+                              {commentBusy ? "Sending…" : commentHeld(s.seq) && !commentShut(s.seq) ? "Send to the rep again anyway" : "Send to the rep"}
                             </button>
                             <button type="button" disabled={commentBusy} onClick={() => setCommenting(null)} className="text-xs text-muted hover:text-primary">Cancel</button>
                             {featureRequests && s.speaker === "customer" && (
@@ -511,11 +575,18 @@ export function SessionTranscript({
                               </button>
                             )}
                           </span>
-                          {/* Reopening the line clears what was said about it, and Send is still off for these words: the
-                              reason stays whenever it is (as the call's comments panel does). */}
-                          {commentHeld(s.seq) && !(commented?.seq === s.seq && commented.text === commentUnsure?.line) && (
-                            <span role="status" className="block text-[11px] text-secondary">
-                              This comment may have been saved already. Check the call&apos;s comments, then change the words to save it again.
+                          {/* The reason stays whenever the box holds the words, also after the line is closed and reopened. */}
+                          {commentHeld(s.seq) && commentUnsure && (
+                            <span role="alert" className="block text-[11px] text-amber-700 dark:text-amber-300">
+                              {commentHeldLine(commentUnsure)}
+                              {commentShut(s.seq) && (
+                                <>
+                                  {" "}
+                                  <button type="button" disabled={commentRetrying} onClick={() => void recheckComment()} className="underline disabled:opacity-50">
+                                    {commentRetrying ? "Reading…" : "Try again"}
+                                  </button>
+                                </>
+                              )}
                             </span>
                           )}
                         </span>

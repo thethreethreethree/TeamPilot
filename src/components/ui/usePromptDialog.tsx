@@ -2,6 +2,7 @@
 
 import { useCallback, useRef, useState } from "react";
 import Modal from "./Modal";
+import LoadFailedLine from "./LoadFailedLine";
 
 /**
  * Ask the person for one or more values in the product's own dialog, in place of window.prompt (2026-12-15).
@@ -42,14 +43,26 @@ export type PromptRequest = {
    * (cross-exam round 30: the dialog closed before the request and a refusal had nowhere to put the values back).
    * true: done, the dialog closes. false: refused, it stays open with the values. "unsure": no answer, so it may be done;
    * the dialog closes and the values come back the next time the same question opens, with the submit button off until
-   * a field is changed, so one press never repeats a write that may already have landed. While a submit runs the dialog
-   * cannot be closed: its outcome always has somewhere to go.
+   * a field is changed, so one press never repeats a write that may already have landed. "absent": no answer, but a read
+   * that worked shows it did not land, so the values come back with "… again anyway" on the button. While a submit runs
+   * the dialog cannot be closed: its outcome always has somewhere to go.
    */
-  submit?: (values: Record<string, string>) => Promise<boolean | "unsure">;
+  submit?: (values: Record<string, string>) => Promise<boolean | "unsure" | "absent">;
+  /**
+   * Reads whether values whose submit got no answer landed: true when a read shows they did, false when a read that
+   * worked shows they did not, null when the read failed. With it, a held question has Try again, which settles the hold
+   * without changing a value (sweep 2026-12-25: the only way out was to change a value, and the person may want the same
+   * one). Without it, the button stays off for those same values.
+   */
+  recheck?: (values: Record<string, string>) => Promise<boolean | null>;
 };
 
 const UNSURE_FILLED =
-  "Filled in from your last try, which got no answer and may have gone through. Check it first, then change a value to try again.";
+  "Filled in from your last try, which got no answer and may have gone through. Check it first: the button stays off for these same values, so it is not done twice.";
+const unsureRecheck = (label: string) =>
+  `Filled in from your last try, which got no answer and may have gone through. ${label} waits until Try again reads whether it did, so it is not done twice.`;
+const absentFilled = (label: string) =>
+  `Filled in from your last try, which got no answer. A read afterwards did not show it, so it probably did not go through: ${label} again anyway sends it.`;
 
 type Open = PromptRequest & { resolve: (v: Record<string, string> | null) => void };
 
@@ -60,11 +73,13 @@ export function usePromptDialog(): [(req: PromptRequest) => Promise<Record<strin
   const [values, setValues] = useState<Record<string, string>>({});
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState(false);
-  // Refilled from a submit that got no answer: the submit button stays off until a field changes.
-  const [held, setHeld] = useState(false);
+  // Refilled from a submit that got no answer: "unsure" keeps the submit button off (until a read settles it, or a field
+  // changes); "absent" means a read that worked did not show it, so the button says "again anyway".
+  const [hold, setHold] = useState<"unsure" | "absent" | null>(null);
+  const held = hold === "unsure";
   const openRef = useRef<Open | null>(null);
   // The values of a submit that got no answer, by question key, offered back when that question opens again.
-  const unsureRef = useRef(new Map<string, Record<string, string>>());
+  const unsureRef = useRef(new Map<string, { values: Record<string, string>; read: "unsure" | "absent" }>());
 
   const ask = useCallback(
     (req: PromptRequest) =>
@@ -77,9 +92,9 @@ export function usePromptDialog(): [(req: PromptRequest) => Promise<Record<strin
         openRef.current = next;
         if (!same) {
           const back = unsureRef.current.get(memoryKey(req));
-          setValues(Object.fromEntries(req.fields.map((f) => [f.name, back?.[f.name] ?? f.defaultValue ?? ""])));
+          setValues(Object.fromEntries(req.fields.map((f) => [f.name, back?.values[f.name] ?? f.defaultValue ?? ""])));
           setErrors({});
-          setHeld(back !== undefined && req.fields.length > 0);
+          setHold(back !== undefined && req.fields.length > 0 ? back.read : null);
         }
         setBusy(false);
         setOpen(next);
@@ -119,7 +134,7 @@ export function usePromptDialog(): [(req: PromptRequest) => Promise<Record<strin
     void run(sent).then(
       (outcome) => {
         // Remembered even when another question has replaced this one meanwhile.
-        if (outcome === "unsure") unsureRef.current.set(memoryKey(asked), sent);
+        if (outcome === "unsure" || outcome === "absent") unsureRef.current.set(memoryKey(asked), { values: sent, read: outcome });
         else if (outcome === true) unsureRef.current.delete(memoryKey(asked));
         if (openRef.current !== asked) return;
         setBusy(false);
@@ -132,6 +147,25 @@ export function usePromptDialog(): [(req: PromptRequest) => Promise<Record<strin
     );
   };
 
+  // Try again on a held question: reads whether the values sent landed. Shown done closes the dialog as a submit that
+  // worked does; shown not done offers "again anyway"; a failed read keeps the hold and its line says so.
+  const recheck = async () => {
+    const asked = openRef.current;
+    const back = asked ? unsureRef.current.get(memoryKey(asked)) : undefined;
+    if (!asked?.recheck || !back) return;
+    const landed = await asked.recheck(back.values);
+    if (openRef.current !== asked || landed === null) return;
+    if (landed) {
+      unsureRef.current.delete(memoryKey(asked));
+      return finish(back.values);
+    }
+    unsureRef.current.set(memoryKey(asked), { values: back.values, read: "absent" });
+    setHold((h) => (h === "unsure" ? "absent" : h));
+  };
+  const label = open?.submitLabel ?? "OK";
+  // Said only while the refilled values are unchanged: changed values are a new submit (sweep 2026-12-25).
+  const memo = open && hold !== null ? unsureRef.current.get(memoryKey(open)) : undefined;
+
   const dialog = (
     // z-[110]: above every panel, sheet and banner in the app (the chat widget panel is z-[55], the update banner z-[80],
     // the screenshot editor z-[90]); a question opened behind the panel that asked it was invisible on a phone.
@@ -139,11 +173,19 @@ export function usePromptDialog(): [(req: PromptRequest) => Promise<Record<strin
       {open && (
         <form onSubmit={submit} noValidate className="space-y-4">
           {open.description && <p className="text-sm text-secondary">{open.description}</p>}
-          {unsureRef.current.has(memoryKey(open)) && (
+          {memo && memo.read === "absent" ? (
+            <p role="status" className="text-xs text-amber-700 dark:text-amber-300">
+              {absentFilled(label)}
+            </p>
+          ) : memo && open.recheck ? (
+            <LoadFailedLine onRetry={recheck} className="text-xs text-amber-700 dark:text-amber-300">
+              {unsureRecheck(label)}
+            </LoadFailedLine>
+          ) : memo ? (
             <p role="status" className="text-xs text-amber-700 dark:text-amber-300">
               {UNSURE_FILLED}
             </p>
-          )}
+          ) : null}
           {open.fields.map((f) => {
             const id = `prompt-${f.name}`;
             const err = errors[f.name];
@@ -159,7 +201,7 @@ export function usePromptDialog(): [(req: PromptRequest) => Promise<Record<strin
                   value={values[f.name] ?? ""}
                   placeholder={f.placeholder}
                   onChange={(e) => {
-                    setHeld(false);
+                    setHold(null);
                     setValues((v) => ({ ...v, [f.name]: e.target.value }));
                   }}
                   aria-invalid={err ? true : undefined}
@@ -184,7 +226,7 @@ export function usePromptDialog(): [(req: PromptRequest) => Promise<Record<strin
               Cancel
             </button>
             <button type="submit" disabled={busy || held} className="rounded-lg bg-ember-400 disabled:opacity-50 px-3 py-1.5 text-sm font-semibold text-[#09090B] hover:bg-ember-500">
-              {open.submitLabel ?? "OK"}
+              {hold === "absent" ? `${label} again anyway` : label}
             </button>
           </div>
         </form>

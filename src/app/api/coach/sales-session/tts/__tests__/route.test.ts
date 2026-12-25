@@ -71,4 +71,25 @@ describe("POST /api/coach/sales-session/tts — which voice may be named", () =>
     expect(res.status).toBe(503);
     expect(synthesizeSpeechStream).not.toHaveBeenCalled();
   });
+
+  // Review round 45 (mutation survivors). A failed settings read only refuses a voice that needs the settings to be
+  // checked: with no voice named, the cue is still spoken (in the service's default voice) rather than refused.
+  it("a settings read that fails with no voice named still speaks the cue, in the default voice", async () => {
+    tenant.error = { message: "db down" };
+    tenant.row = null;
+    synthesizeSpeechStream.mockResolvedValue(stream());
+    const res = await say();
+    expect(res.status).toBe(200);
+    expect(synthesizeSpeechStream).toHaveBeenCalledTimes(1);
+    expect(synthesizeSpeechStream.mock.calls[0]![0]).toMatchObject({ voiceId: null });
+  });
+
+  it("with no voice named, the coach's own voice is used before the C.A.R.E voice", async () => {
+    tenant.row = { sales_coach_voice_id: "coachVoice01", voice_id: "careVoice01" };
+    synthesizeSpeechStream.mockResolvedValue(stream());
+    const res = await say();
+    expect(res.status).toBe(200);
+    expect(synthesizeSpeechStream.mock.calls[0]![0]).toMatchObject({ voiceId: "coachVoice01" });
+  });
 });
+

@@ -2,13 +2,17 @@
 
 import { useEffect, useRef, useState } from "react";
 import { Copy, Sparkles } from "lucide-react";
-import { errorText } from "@/lib/http/errorText";
+import { freedRunLine, heldRunLine, usePaidRunHold } from "@/lib/http/usePaidRunHold";
 
 /**
  * A customer email drafted from a deal's calls, shown for the rep to read, change and send from their own mail —
  * nothing is sent or saved (§3.3). One shape for the deal's drafts: Win it back (C-AI-14, rescue-draft) and Before the
  * call (C-AI-47, pre-meeting-draft). `endpoint` is the draft route under the deal; the words are the caller's.
+ * A draft whose answer was lost, or that the route says is already being written, holds the button until that run has
+ * had time to finish (usePaidRunHold, sweep 2026-12-25): the draft isn't saved, so one press pays for one draft.
  */
+/** The three draft routes' maxDuration (src/app/api/coach/remote/prospects/[pid]/{rescue,pre-meeting,renewal}-draft). */
+const DRAFT_MAX_S = 60;
 export type DealEmailWords = { section: string; heading: string; button: string; textarea: string; footer: string };
 export function DealEmailDraft({ dealId, contacts, endpoint, words }: { dealId: string; contacts: Array<{ id: string; name: string }>; endpoint: "rescue-draft" | "pre-meeting-draft" | "renewal-draft"; words: DealEmailWords }) {
   const [contactId, setContactId] = useState(contacts[0]?.id ?? "");
@@ -39,14 +43,19 @@ export function DealEmailDraft({ dealId, contacts, endpoint, words }: { dealId: 
     setDraft(v);
   };
 
+  const draftRun = usePaidRunHold(DRAFT_MAX_S);
+  const hold = draftRun.holds.draft;
+
   const run = async () => {
     setBusy(true);
     setNote(null);
     setCopied(false);
     try {
-      const r = await fetch(`/api/coach/remote/prospects/${dealId}/${endpoint}`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(contactId ? { contactId } : {}) });
-      const j = (await r.json().catch(() => ({}))) as { draft?: string | null; suppressed?: boolean; error?: string };
-      if (!r.ok) throw new Error(j.error ?? "Couldn't draft the email — try again.");
+      const out = await draftRun.send<{ draft?: string | null; suppressed?: boolean; error?: string }>("draft", () =>
+        fetch(`/api/coach/remote/prospects/${dealId}/${endpoint}`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(contactId ? { contactId } : {}) }));
+      if (out.kind === "held" || out.kind === "skipped") return;
+      if (out.kind === "refused") return setNote(out.body?.error ?? "Couldn't draft the email. Try again.");
+      const j = out.body;
       if (j.suppressed) {
         // An edited draft stays on screen; the note says why no new one came.
         setNote("The coach isn't writing drafts on this account right now.");
@@ -66,8 +75,6 @@ export function DealEmailDraft({ dealId, contacts, endpoint, words }: { dealId: 
       setReplaced(kept);
       writtenRef.current = next;
       showDraft(next);
-    } catch (e) {
-      setNote(errorText(e, "Couldn't draft the email — try again."));
     } finally {
       setBusy(false);
     }
@@ -86,11 +93,13 @@ export function DealEmailDraft({ dealId, contacts, endpoint, words }: { dealId: 
             </select>
           </label>
         )}
-        <button type="button" onClick={() => void run()} disabled={busy} className="inline-flex items-center gap-1 rounded-lg border border-default px-2 py-1 text-xs text-primary hover:bg-surface-raised disabled:opacity-50">
+        <button type="button" onClick={() => void run()} disabled={busy || Boolean(hold)} className="inline-flex items-center gap-1 rounded-lg border border-default px-2 py-1 text-xs text-primary hover:bg-surface-raised disabled:opacity-50">
           <Sparkles className="h-3.5 w-3.5" aria-hidden /> {busy ? "Drafting…" : draft ? "Draft again" : words.button}
         </button>
       </div>
       {note && <p role="status" className="text-xs text-amber-700 dark:text-amber-300">{note}</p>}
+      {hold && !busy && <p role="status" className="text-xs text-amber-700 dark:text-amber-300">{heldRunLine(hold, "The draft")}</p>}
+      {draftRun.freed === "draft" && !hold && !busy && <p role="alert" className="text-xs text-amber-700 dark:text-amber-300">{freedRunLine("The draft")}</p>}
       {replaced !== null && (
         <p role="status" className="flex flex-wrap items-center gap-2 text-xs text-secondary">
           {replaced.kind === "mine" ? "The new draft replaced your changes." : "Your changes replaced the new draft."}

@@ -57,7 +57,7 @@ describe("Plan my day, round 37", () => {
     fireEvent.click(screen.getByRole("button", { name: "Add as to-do" }));
     await waitFor(() => expect(readsAfter).toBe(2));
     releaseFirst();
-    expect((await screen.findByText(/your plan may have been saved/)).textContent).toMatch(/Check your plan for today/);
+    expect(await screen.findByText(/today read again does not show a new plan in these words/)).toBeTruthy();
     expect(screen.queryByText(/could not be read again/)).toBeNull();
   });
 

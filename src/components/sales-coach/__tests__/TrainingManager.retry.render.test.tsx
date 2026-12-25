@@ -89,9 +89,11 @@ describe("TrainingManager — Try again after a failed read", () => {
     }));
     render(<TrainingManager />);
     fireEvent.click(await screen.findByRole("button", { name: "Retire" }));
-    const line = await screen.findByText(/^The server did not answer, so this may have been saved, and training could not be read again\. Press Try again to read it, and check it before doing it again\./);
+    const line = await screen.findByText(/^The server did not answer, so the change may have gone through, and training could not be read again\. It waits until Try again reads training, so it is not done twice\./);
+    // Held: Retire cannot be pressed again while training cannot be read (sweep 2026-12-25).
+    expect((screen.getByRole("button", { name: "Retire" }) as HTMLButtonElement).disabled).toBe(true);
     fireEvent.click(within(line.closest("[role=alert]") as HTMLElement).getByRole("button", { name: "Try again" }));
-    const read = await screen.findByText(/^The server did not answer, so this may have been saved\. Training was read again: check it below before trying again\.$/);
+    const read = await screen.findByText("The server did not answer, but training read again shows the change went through.");
     expect(within(read.closest("p") as HTMLElement).queryByRole("button")).toBeNull();
     expect(screen.queryByText("Old one")).toBeNull();
   });

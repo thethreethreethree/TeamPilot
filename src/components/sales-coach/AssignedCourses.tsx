@@ -347,7 +347,7 @@ export function QuizTake({ assignmentId, step, onPassed, onChanged }: {
   onPassed: () => void;
   /** Reads the course again. When it returns the read (the list, or null when the read failed), a lost check whose
    *  re-read shows no new try can be sent again on purpose. */
-  onChanged: () => Promise<unknown[] | null> | void;
+  onChanged: () => Promise<unknown[] | null>;
 }) {
   const quiz = step.quiz!;
   const [picked, setPicked] = useState<Array<number | null>>(() => quiz.questions.map(() => null));
@@ -458,7 +458,7 @@ export function QuizTake({ assignmentId, step, onPassed, onChanged }: {
         <p role="status" className="text-secondary">
           {unsure.reread === "same"
             ? "The server did not answer, and your tries above show no new try, so these answers were probably not checked. Press Check answers again anyway to check them."
-            : "The server did not answer, so your answers may have been checked and counted as a try. Check your tries above, then change an answer to check again."}
+            : "The server did not answer, so your answers may have been checked and counted as a try. Your tries are being read again; Check answers waits until they are."}
         </p>
       ))}
       {note && <p role="status" className="text-secondary">{note}</p>}

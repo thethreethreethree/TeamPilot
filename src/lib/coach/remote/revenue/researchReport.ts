@@ -48,7 +48,8 @@ export function numberRecord(text: string): { block: string; lines: string[] } {
   const lines: string[] = [];
   const out = text.split("\n").map((l) => {
     const t = l.trim();
-    const fact = (/^- /.test(t) && !/^- none\b/.test(t)) || /^(Now|Account):/.test(t);
+    // "Contact:" opens a contact's record (the contact brief, Gong builder 5): who they are, their title and account.
+    const fact = (/^- /.test(t) && !/^- none\b/.test(t)) || /^(Now|Account|Contact):/.test(t);
     if (!fact) return l;
     lines.push(clip(t.replace(/^- /, ""), 300));
     return `[R${lines.length}] ${t}`;
@@ -56,9 +57,13 @@ export function numberRecord(text: string): { block: string; lines: string[] } {
   return { block: out.join("\n"), lines };
 }
 
-/** The deal's contacts as record lines. Pure. */
+/**
+ * The deal's contacts as record lines. Pure. When more are linked than listed it says so without the total: the total
+ * is what this reader can see, and the text is hashed into the report's basis, which must be the same for every reader
+ * of the same listed contacts (review round 44).
+ */
 export function contactsText(contacts: Array<{ name: string; title: string | null; role?: string | null }>, total: number): string {
-  const out = [total > contacts.length ? `Contacts (${contacts.length} of ${total}):` : "Contacts:"];
+  const out = [total > contacts.length ? `Contacts (the first ${contacts.length} by name; more are linked):` : "Contacts:"];
   if (!contacts.length) out.push("- none linked");
   for (const c of contacts) out.push(`- ${c.name}${c.title ? `, ${c.title}` : ""}${c.role && c.role !== "other" ? ` (${c.role.replace(/_/g, " ")} on the deal)` : ""}`);
   return out.join("\n");

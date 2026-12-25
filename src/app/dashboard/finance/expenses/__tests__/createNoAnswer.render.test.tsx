@@ -10,6 +10,7 @@ vi.mock("@/components/layout/TopBar", () => ({ default: () => null }));
 vi.mock("@/components/finance/FinanceNav", () => ({ default: () => null }));
 const toastApi = vi.hoisted(() => ({ success: vi.fn(), error: vi.fn(), info: vi.fn(), warn: vi.fn() }));
 vi.mock("@/components/ui/toast", () => ({ useToast: () => toastApi }));
+vi.mock("@/lib/hooks/useCurrentUserId", () => ({ useCurrentUserId: () => "u1" }));
 vi.mock("@/components/ui/usePromptDialog", () => ({ usePromptDialog: () => [vi.fn(), null], useConfirmDialog: () => [vi.fn(), null] }));
 
 import ExpensesPage from "../page";
@@ -22,14 +23,15 @@ afterEach(() => {
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
 
 type Post = "ok" | "drop" | "drop-landed";
-function stub(post: Post, opts: { failReadsAfterPost?: boolean; reports?: Array<Record<string, unknown>> } = {}) {
+// `landed`: the row a lost create leaves in the list (sweep 2026-12-25: who made it, its status and its total count too).
+function stub(post: Post, opts: { failReadsAfterPost?: boolean; reports?: Array<Record<string, unknown>>; landed?: Record<string, unknown> } = {}) {
   const st = { posts: 0, release: () => {}, reports: [...(opts.reports ?? [])] as Array<Record<string, unknown>> };
   vi.stubGlobal("fetch", vi.fn(async (url: string, init?: RequestInit) => {
     if (init?.method === "POST") {
       st.posts += 1;
       const b = JSON.parse(String(init.body)) as { title: string };
       await new Promise<void>((r) => { st.release = r; });
-      if (post !== "drop") st.reports.push({ id: `r${st.posts}`, title: b.title, status: "draft", employee_user_id: "u1", total: 10 });
+      if (post !== "drop") st.reports.push({ id: `r${st.posts}`, title: b.title, status: "draft", employee_user_id: "u1", total: 10, ...opts.landed });
       if (post === "ok") return json({ ok: true, id: "x" });
       throw new TypeError("Failed to fetch");
     }
@@ -115,6 +117,31 @@ describe("Expense report create", () => {
     expect((await screen.findByRole("status")).textContent).toMatch(/this report is not in the reports read just now/);
     expect(toastApi.success).not.toHaveBeenCalled();
     expect(titleBox().value).toBe("Berlin trip");
+  });
+
+  // Sweep 2026-12-25: a lost create was matched on its title alone.
+  it.each([
+    ["a colleague's report", { employee_user_id: "u2" }],
+    ["a report with another total", { total: 11 }],
+    ["a report that is no longer a draft", { status: "submitted" }],
+  ] as const)("no answer and only %s with this title is new in the list: not called created", async (_what, landed) => {
+    const st = stub("drop-landed", { landed });
+    await fill();
+    fireEvent.click(createBtn());
+    await act(async () => { st.release(); });
+    expect((await screen.findByRole("status")).textContent).toMatch(/this report is not in the reports read just now/);
+    expect(toastApi.success).not.toHaveBeenCalled();
+    expect(titleBox().value).toBe("Berlin trip");
+    expect(screen.getByRole("button", { name: "Create again anyway" })).toBeTruthy();
+  });
+
+  it("no answer and an earlier draft of mine with this title and total was listed before the press: not called created", async () => {
+    const st = stub("drop", { reports: [{ id: "r0", title: "Berlin trip", status: "draft", employee_user_id: "u1", total: 10 }] });
+    await fill();
+    fireEvent.click(createBtn());
+    await act(async () => { st.release(); });
+    expect((await screen.findByRole("status")).textContent).toMatch(/this report is not in the reports read just now/);
+    expect(toastApi.success).not.toHaveBeenCalled();
   });
 
   it("no answer but the report is in the list: the title clears", async () => {

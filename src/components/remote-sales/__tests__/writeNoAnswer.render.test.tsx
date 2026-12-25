@@ -18,7 +18,7 @@ afterEach(() => {
 });
 
 describe("Call notes: a note whose answer was lost", () => {
-  it("says it may have been saved, reads the notes again, and keeps the draft", async () => {
+  it("reads the notes again, says it probably did not go through, and keeps the draft", async () => {
     let reads = 0;
     vi.stubGlobal("fetch", vi.fn((_u: string, init?: { method?: string }) => {
       if (init?.method === "POST") return Promise.reject(new TypeError("Failed to fetch"));
@@ -28,7 +28,9 @@ describe("Call notes: a note whose answer was lost", () => {
     render(<CallNotes sessionId="s1" />);
     fireEvent.change(await screen.findByLabelText("New note"), { target: { value: "Send quote" } });
     fireEvent.click(screen.getByRole("button", { name: /Add note/ }));
-    expect(await screen.findByText(/may have gone through/)).toBeTruthy();
+    // Sweep 2026-12-25: the re-read worked and shows nothing, so the same words are offered again.
+    expect(await screen.findByText(/probably did not go through/)).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Add note again anyway" })).toBeTruthy();
     await waitFor(() => expect(reads).toBe(2));
     expect((screen.getByLabelText("New note") as HTMLTextAreaElement).value).toBe("Send quote");
   });

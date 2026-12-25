@@ -8,6 +8,7 @@ import { render, screen, cleanup, fireEvent, waitFor } from "@testing-library/re
  * what was written. A refusal in the route's words stays a refusal.
  */
 import { CourseManager, COURSE_NO_ANSWER } from "../CourseManager";
+const ABSENT = "The server did not answer, and the courses read again do not show this course, so it was probably not saved. Press Save course again anyway to save it.";
 
 type Post = "throw" | { status: number; body: unknown };
 function serve(post: Post) {
@@ -42,28 +43,27 @@ async function saveCourse() {
 }
 
 describe("CourseManager — a save with no answer", () => {
-  it.each<[string, Post]>([["a dropped connection", "throw"], ["a gateway page", { status: 504, body: {} }]])("%s: says it may have saved, reads the courses again, keeps the editor", async (_l, post) => {
+  it.each<[string, Post]>([["a dropped connection", "throw"], ["a gateway page", { status: 504, body: {} }]])("%s: reads the courses again, keeps the editor", async (_l, post) => {
     const st = serve(post);
     await saveCourse();
-    expect(await screen.findByText(COURSE_NO_ANSWER)).toBeTruthy();
+    expect(await screen.findByText(ABSENT)).toBeTruthy();
     await waitFor(() => expect(st.courseReads).toBeGreaterThanOrEqual(2));
     expect((screen.getByLabelText("Title") as HTMLInputElement).value).toBe("Discovery");
   });
-  it.each<[string, Post]>([["a dropped connection", "throw"], ["a gateway page", { status: 504, body: {} }]])("%s: Save waits until the editor is changed, then saves again", async (_l, post) => {
+  it.each<[string, Post]>([["a dropped connection", "throw"], ["a gateway page", { status: 504, body: {} }]])("%s: a read that does not show it offers Save course again anyway, the same words, which saves once more", async (_l, post) => {
     const st = serve(post);
     const posts = () => (fetch as unknown as { mock: { calls: Array<[string, { method?: string }?]> } }).mock.calls.filter((c) => c[1]?.method === "POST").length;
     await saveCourse();
-    expect(await screen.findByText(/This course may have been saved\. Check the list below/)).toBeTruthy();
+    expect((await screen.findByText(ABSENT)).closest("[role=alert]")).toBeTruthy();
     await waitFor(() => expect(st.courseReads).toBeGreaterThanOrEqual(2));
-    const save = screen.getByRole("button", { name: "Save course" }) as HTMLButtonElement;
-    expect(save.disabled).toBe(true);
-    fireEvent.click(save);
-    expect(posts()).toBe(1);
-    fireEvent.change(screen.getByLabelText("Title"), { target: { value: "Discovery 2" } });
-    expect(screen.queryByText(/This course may have been saved/)).toBeNull();
+    const save = screen.getByRole("button", { name: "Save course again anyway" }) as HTMLButtonElement;
     expect(save.disabled).toBe(false);
+    expect((screen.getByLabelText("Title") as HTMLInputElement).value).toBe("Discovery");
     fireEvent.click(save);
     await waitFor(() => expect(posts()).toBe(2));
+    // A changed editor is a new save: its button is plain Save course.
+    fireEvent.change(screen.getByLabelText("Title"), { target: { value: "Discovery 2" } });
+    expect(screen.getByRole("button", { name: "Save course" })).toBeTruthy();
   });
   it("a refusal does not hold Save", async () => {
     serve({ status: 400, body: { error: "A course needs at least one lesson with text." } });

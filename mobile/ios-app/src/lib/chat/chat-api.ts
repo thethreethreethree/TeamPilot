@@ -634,13 +634,14 @@ export async function setPinned(input: {
 }): Promise<string | null> {
   try {
     if (!input.pinned) {
-      const { error } = await supabase
+      const { error, status } = await supabase
         .from('chat_pins')
         .delete()
         .eq('message_id', input.messageId);
+      if (error && status === 0) return PIN_NO_ANSWER.unpin;
       return error ? 'That pin could not be removed. Try again in a moment.' : null;
     }
-    const { error } = await supabase.from('chat_pins').insert({
+    const { error, status } = await supabase.from('chat_pins').insert({
       topic_id: input.topicId,
       message_id: input.messageId,
       // NOT NULL with no default — the website was once bitten by omitting it.
@@ -652,11 +653,27 @@ export async function setPinned(input: {
     // rep asked for. `unique (message_id)` makes this the ordinary race when
     // two people pin the same message at once.
     if ((error as { code?: string }).code === '23505') return null;
+    if (status === 0) return PIN_NO_ANSWER.pin;
     return 'That could not be pinned. You may not be a member of this topic.';
   } catch {
     return 'That did not save — the request did not reach the server. Try again.';
   }
 }
+
+/**
+ * The server did not answer (status 0: supabase-js hands back a failed fetch as an error, never a throw), so the
+ * write may or may not have landed (sweep 2026-12-26). It was read as "you may not be a member of this topic". Both
+ * are safe to press again: a second pin is the unique-key duplicate taken as success above, a second unpin removes
+ * nothing.
+ */
+export const PIN_NO_ANSWER = {
+  pin: 'The server did not answer, so the pin may or may not have saved. Pinning it again is safe.',
+  unpin: 'The server did not answer, so the pin may or may not have been removed. Removing it again is safe.',
+} as const;
+
+/** Close got no answer: it may have closed. Closing again is refused as already closed, never done twice. */
+export const CLOSE_NO_ANSWER =
+  'The server did not answer, so the topic may already be closed. Closing it again is safe: a closed topic is refused, not closed twice.';
 
 /**
  * Close a topic, recording what was decided.
@@ -674,11 +691,13 @@ export async function setPinned(input: {
  */
 export async function closeTopic(topicId: string, summary: string): Promise<string | null> {
   try {
-    const { error } = await supabase.rpc('close_topic', {
+    const { error, status } = await supabase.rpc('close_topic', {
       p_topic_id: topicId,
       p_summary: summary.trim(),
     });
     if (!error) return null;
+    // A failed fetch arrives here with status 0 and its raw exception as the message ("TypeError: …").
+    if (status === 0) return CLOSE_NO_ANSWER;
     // The function raises plain-language exceptions ("Topic already closed",
     // "Only topic admins or company CEO/COO can close a topic"). Passing them
     // through beats a generic failure, because they say what to do next.

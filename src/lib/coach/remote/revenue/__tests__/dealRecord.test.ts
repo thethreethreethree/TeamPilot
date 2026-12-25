@@ -1,5 +1,6 @@
 import { describe, it, expect } from "vitest";
 import { accountRecordText, dealRecordText, loadAccountRecord, loadDealRecord } from "../dealRecord";
+import { contactsText, researchBasis } from "../researchReport";
 
 /**
  * R25a: the deal's record for Ask — where it stands, its changes, logged activity (no words), to-dos, and the team's
@@ -27,6 +28,24 @@ describe("dealRecordText", () => {
     expect(t).toContain("- Send pricing (Completed, due 2026-12-05)");
     expect(t).toContain("- Book demo (To Do)");
     expect(t).toContain("- Economic buyer (validated): CFO signs over 20k");
+  });
+  // Review round 44: the research basis hashes this text, so the to-dos' read order must not change it.
+  it("the same to-dos in a different order give the same text and the same research basis", () => {
+    const todos = [
+      { title: "Send pricing", status: "Completed", due_date: "2026-12-05" },
+      { title: "Book demo", status: "To Do", due_date: null },
+      { title: "Call CFO", status: "To Do", due_date: "2026-12-01" },
+      { title: "Agenda", status: "To Do", due_date: null },
+    ];
+    const one = dealRecordText({ now, events: [], activities: [], todos, notes: [] });
+    const two = dealRecordText({ now, events: [], activities: [], todos: [todos[3]!, todos[1]!, todos[0]!, todos[2]!], notes: [] });
+    expect(two).toBe(one);
+    const calls = [{ sessionId: "s1", version: 2 }];
+    expect(researchBasis(calls, two)).toBe(researchBasis(calls, one));
+    // Due first by date, then the ones with no date, by title.
+    expect(one.indexOf("- Call CFO")).toBeLessThan(one.indexOf("- Send pricing"));
+    expect(one.indexOf("- Send pricing")).toBeLessThan(one.indexOf("- Agenda"));
+    expect(one.indexOf("- Agenda")).toBeLessThan(one.indexOf("- Book demo"));
   });
   it("an empty part says none, so the coach can't read silence as missing data", () => {
     const t = dealRecordText({ now: { ...now, amount: null }, events: [], activities: [], todos: [], notes: [] });
@@ -76,6 +95,18 @@ describe("loadDealRecord", () => {
     expect(text).toContain("- Send pricing (To Do)");
     expect(text).toContain("- Economic buyer: CFO signs");
     expect(text).not.toContain("Dana seems keen");
+  });
+  // Review round 44: the to-dos are read in a fixed order, so the read itself does not move them around.
+  it("reads the to-dos ordered by id", async () => {
+    const orders: unknown[][] = [];
+    const inner = fakeDb(base());
+    const db = { from: (t: string) => {
+      const q = inner.from(t) as Record<string, unknown>;
+      if (t === "tasks") q.order = (...a: unknown[]) => (orders.push(a), q);
+      return q;
+    } };
+    await loadDealRecord(db as never, "p1");
+    expect(orders).toEqual([["id"]]);
   });
   it("refused: a deal the caller can't see is hidden; any failed read is failed, never a partial record", async () => {
     expect(await loadDealRecord(fakeDb({ ...base(), remote_prospects_current: { data: null, error: null } }) as never, "p1")).toBe("hidden");
@@ -173,6 +204,23 @@ describe("accountRecordText (R25b)", () => {
     expect(t).toContain("- (3 older deals not listed)");
     expect(t).not.toContain("Deal 50:");
     expect(t).toContain("newest first:\n- none");
+  });
+  // Review round 44: the research report's record names nothing that depends on who reads it.
+  it("neutral: two readers who see different numbers of deals but the same newest ones get the same text and basis", () => {
+    const deal = (i: number) => ({ id: `d${i}`, name: `Deal ${i}`, status: "open", stage_label: null, amount: null, close_date: null, next_call_date: null });
+    const seesMore = Array.from({ length: 58 }, (_, i) => deal(i));
+    const seesFewer = seesMore.slice(0, 53);
+    const timeline = [{ kind: "deal" as const, at: "2026-12-02T10:00:00Z", dealId: "d1", what: "close_date", value: { date: "2027-01-20" } }];
+    const contacts = contactsText([{ name: "Pat Lee", title: "CFO" }], 1);
+    const a = `${accountRecordText({ account: { name: "Acme" }, deals: seesMore, timeline }, { neutral: true })}\n\n${contacts}`;
+    const b = `${accountRecordText({ account: { name: "Acme" }, deals: seesFewer, timeline }, { neutral: true })}\n\n${contacts}`;
+    expect(a).toBe(b);
+    const calls = [{ sessionId: "s1", version: 1 }];
+    expect(researchBasis(calls, a)).toBe(researchBasis(calls, b));
+    expect(a).not.toMatch(/you can see|older deals not listed/);
+    expect(a).toContain("Account: Acme.\n\nDeals (newest first; at most 50 listed):");
+    // Ask keeps the reader's own count.
+    expect(accountRecordText({ account: { name: "Acme" }, deals: seesFewer, timeline })).toContain("Account: Acme. 53 deals you can see.");
   });
   it("calls don't use up the 80-item record window (they are in the transcripts already)", () => {
     const callItems = Array.from({ length: 90 }, (_, i) => ({ kind: "call" as const, at: `2026-12-05T00:${String(i % 60).padStart(2, "0")}:00Z`, sessionId: `s${i}`, label: null, channel: null, dealId: "d1", contactIds: [] }));

@@ -24,6 +24,10 @@ const st = vi.hoisted(() => ({
   dealsErr: null as null | { message: string },
   claimRow: null as null | { created_at: string },
   claimErr: null as null | { code?: string; message: string },
+  // Review round 44: the stored-report read numbered this (1-based) fails; and a row another request stored meanwhile.
+  reads: 0,
+  readFailAt: null as number | null,
+  concurrent: null as null | Record<string, unknown>,
 }));
 vi.mock("server-only", () => ({}));
 vi.mock("@/lib/care/toolPrompts", () => ({ CONVERSATION_IS_DATA: "" }));
@@ -57,6 +61,8 @@ function q(table: string) {
   const matching = () => st.rows.filter((r) => Object.entries(f).every(([k, v]) => k === "company_id" || k === "scope" || k === "key" || r[k] === v)).sort((a, z) => Number(z.id) - Number(a.id));
   b.maybeSingle = async () => {
     if (table === "once_claims") return { data: st.claimRow, error: st.claimErr };
+    st.reads++;
+    if (st.readFailAt !== null && st.reads === st.readFailAt) return { data: null, error: { message: "down" } };
     return st.readErr ? { data: null, error: st.readErr } : { data: matching()[0] ?? null, error: null };
   };
   b.then = (res: (v: unknown) => unknown, rej: (e: unknown) => unknown) => {
@@ -68,6 +74,7 @@ function q(table: string) {
   };
   b.insert = async (row: Record<string, unknown>) => {
     st.inserts.push(row);
+    if (st.concurrent) st.rows.push(st.concurrent);
     if (st.insertErr) return { error: st.insertErr };
     st.rows.push({ id: st.rows.length + 100, created_at: "2026-12-25T10:00:00Z", ...row });
     return { error: null };
@@ -85,14 +92,16 @@ const gathered: Gathered = {
   recordText: "Now: stage Proposal (open).\n\nContacts:\n- Pat Lee, CFO",
   prospectIds: ["d1"],
   contactIds: ["k1"],
+  basis: "",
 };
 const BASIS = researchBasis(gathered.calls, gathered.recordText);
+gathered.basis = BASIS;
 const good = JSON.stringify({ summary: [], buyer: [{ text: "Needs it by March.", cites: [{ call: "C1", seq: 4 }] }], risks: [], questions: [], next: [{ text: "Call Pat.", cites: [{ record: "R2" }] }] });
 const report = { summary: [], buyer: [{ text: "x", cites: [] }], risks: [], questions: [], next: [], read: { calls: 1, recordLines: 2 } };
 const write = () => writeResearchReport(db, { subject: "deal", id: "d1", companyId: "co1", actorId: "u1", aiCompanyId: "co1", gathered });
 
 beforeEach(() => {
-  Object.assign(st, { rows: [], readErr: null, insertErr: null, inserts: [], claim: [], claims: 0, releases: 0, stale: false, ai: { text: good }, aiCalls: 0, aiThrows: false, shut: new Set(), seenDeals: null, dealsErr: null, claimRow: null, claimErr: null });
+  Object.assign(st, { rows: [], readErr: null, insertErr: null, inserts: [], claim: [], claims: 0, releases: 0, stale: false, ai: { text: good }, aiCalls: 0, aiThrows: false, shut: new Set(), seenDeals: null, dealsErr: null, claimRow: null, claimErr: null, reads: 0, readFailAt: null, concurrent: null });
 });
 
 describe("writeResearchReport", () => {
@@ -135,6 +144,33 @@ describe("writeResearchReport", () => {
     Object.defineProperty(st, "rows", { configurable: true, writable: true, value: [] });
     expect(r).toMatchObject({ id: 7, stored: true });
     expect(st.aiCalls).toBe(0);
+  });
+
+  // Review round 44, survivor R15: a claim another request holds, and the read after it fails: "failed", not "writing".
+  it("a held claim whose re-read fails is 'failed' (couldn't check), never 'writing', and no paid run", async () => {
+    st.claim = ["taken"];
+    st.readFailAt = 2;
+    expect(await write()).toBe("failed");
+    expect(st.reads).toBe(2);
+    expect(st.aiCalls).toBe(0);
+    expect(st.releases).toBe(0);
+  });
+
+  // Review round 44, survivor R10: the insert hits the unique index (another request stored this basis first); the
+  // saved report is read back and returned as saved, and the claim is kept.
+  it("an insert refused by the unique index reads the saved report back and returns it", async () => {
+    st.insertErr = { code: "23505", message: "duplicate key value violates unique constraint" };
+    st.concurrent = { id: 9, subject: "deal", prospect_id: "d1", basis: BASIS, report, created_at: "2026-12-25T10:00:05Z" };
+    const r = await write();
+    expect(r).toMatchObject({ id: 9, createdAt: "2026-12-25T10:00:05Z", basis: BASIS, stored: false });
+    expect(st.aiCalls).toBe(1);
+    expect(st.releases).toBe(0);
+  });
+
+  it("an insert refused by the unique index whose read-back finds nothing is 'failed' and gives the claim back", async () => {
+    st.insertErr = { code: "23505", message: "duplicate key value violates unique constraint" };
+    expect(await write()).toBe("failed");
+    expect(st.releases).toBe(1);
   });
 
   it("a stale claim (a run that died) is cleared and taken", async () => {

@@ -560,8 +560,9 @@ export default function FilesLibraryPage() {
           </aside>
 
           <div>
+            {/* Every line here is a lost answer, so it is an alert (sweep 2026-12-25). */}
             {unsureLine && (
-              <p role="status" className="mb-3 text-xs text-amber-700 dark:text-amber-300">
+              <p role="alert" className="mb-3 text-xs text-amber-700 dark:text-amber-300">
                 {unsureLine.said}
                 {unsureLine.retry && (
                   <>

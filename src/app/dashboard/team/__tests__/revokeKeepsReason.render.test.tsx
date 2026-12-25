@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { describe, it, expect, vi, afterEach } from "vitest";
-import { render, screen, cleanup, fireEvent, waitFor } from "@testing-library/react";
+import { render, screen, cleanup, fireEvent, waitFor, within } from "@testing-library/react";
 
 /** Cross-exam round 30 (D3): the revoke dialog closed before the request, so a refusal lost the reason typed. It now
  *  revokes from inside the dialog: a refusal keeps it open with the reason; no answer closes it and the reason comes
@@ -55,7 +55,28 @@ describe("Team page: revoking an invitation keeps the reason typed", () => {
     await waitFor(() => expect(reason()).toBeNull());
     fireEvent.click(screen.getByRole("button", { name: "Revoke invitation for sam@acme.test" }));
     expect((await screen.findByLabelText("Reason") as HTMLInputElement).value).toBe("Hired someone else for the role");
-    expect(screen.getByText(/may have gone through/)).toBeTruthy();
+    // The list read again still lists it, so it was not revoked: the same reason offers Revoke again anyway (sweep 2026-12-25).
+    expect(screen.getByText(/probably did not go through: Revoke again anyway sends it\./)).toBeTruthy();
+    const again = screen.getByRole("button", { name: "Revoke again anyway" }) as HTMLButtonElement;
+    expect(again.disabled).toBe(false);
+    fireEvent.click(again);
+    await waitFor(() => expect(vi.mocked(fetch).mock.calls.filter(([, i]) => (i as RequestInit | undefined)?.method === "DELETE")).toHaveLength(2));
+  });
+
+  it("no answer and a failed read: Revoke waits; Try again reads the list and then offers Revoke again anyway", async () => {
+    await revokeWith(async () => {
+      vi.mocked(fetchTeam).mockResolvedValueOnce({ members: [], invitations: [], mode: "live-error", unreachable: true });
+      throw new TypeError("Failed to fetch");
+    });
+    await waitFor(() => expect(reason()).toBeNull());
+    fireEvent.click(screen.getByRole("button", { name: "Revoke invitation for sam@acme.test" }));
+    expect((await screen.findByRole("button", { name: "Revoke" }) as HTMLButtonElement).disabled).toBe(true);
+    const line = screen.getByText(/Revoke waits until Try again reads whether it did/).closest("[role]") as HTMLElement;
+    vi.mocked(fetchTeam).mockResolvedValueOnce({ members: [], invitations: [], mode: "live-error", unreachable: true });
+    fireEvent.click(within(line).getByRole("button", { name: "Try again" }));
+    await waitFor(() => expect(line.textContent).toMatch(/It still did not load\./));
+    fireEvent.click(within(line).getByRole("button", { name: "Try again" }));
+    expect(await screen.findByRole("button", { name: "Revoke again anyway" })).toBeTruthy();
   });
 
   // Supervisor round 31, improve 9: no answer read nothing back, so the invitation stayed listed as pending.

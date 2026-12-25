@@ -2,7 +2,6 @@ import "server-only";
 import { NextResponse, type NextRequest } from "next/server";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { createAdminClient } from "@/lib/supabase/admin";
-import { researchBasis } from "./researchReport";
 import { gatherAccount, gatherDeal, readResearchReport, researchWriting, writeResearchReport, type Subject } from "./researchReportRun";
 
 /**
@@ -38,7 +37,8 @@ export async function researchGet(_req: NextRequest, db: SupabaseClient, ctx: Ct
   const g = await gather(db, subject, id);
   if (g === "failed") return fail(`Couldn't read this ${w}'s calls and record.`, 500);
   if (g === "hidden") return fail(`${w === "deal" ? "Deal" : "Account"} not found.`, 404);
-  const basis = researchBasis(g.calls, g.recordText);
+  // The same basis the write stores (gather works it out once, CLAUDE.md §2.2).
+  const basis = g.basis;
   const admin = createAdminClient();
   const found = await readResearchReport(db, admin, { subject, id, viewerId: ctx.userId, basis });
   if (found === "missing") return NextResponse.json({ available: false });

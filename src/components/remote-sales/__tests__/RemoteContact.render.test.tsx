@@ -160,13 +160,37 @@ describe("RemoteContact", () => {
     render(<RemoteContact id="k1" />);
     fireEvent.click(await screen.findByRole("button", { name: "What does Dana care about most?" }));
     await waitFor(() => expect(asks).toHaveLength(1));
-    expect(asks[0]).toMatchObject({ question: "What does Dana care about most?", sessionIds: ["s1"] });
+    // Gong builder 4: with the contact's record (their deals and what was logged with them).
+    expect(asks[0]).toMatchObject({ question: "What does Dana care about most?", sessionIds: ["s1"], contactId: "k1" });
     expect(screen.getByText("Ask about Dana")).toBeTruthy();
+    expect(screen.getByText(/and the contact's record/)).toBeTruthy();
     cleanup();
     data = { ...DATA, timeline: DATA.timeline.filter((i) => i.kind !== "call") };
     render(<RemoteContact id="k1" />);
     await screen.findByText("Timeline");
     expect(screen.queryByText("Ask about Dana")).toBeNull();
+  });
+
+  it("C-ACCT-12: Research before you reach out shows for a contact with fewer than 3 calls, reading only, never paying on open", async () => {
+    const seen: Array<{ url: string; method: string }> = [];
+    let data: unknown = DATA;
+    vi.stubGlobal("fetch", vi.fn(async (u: string, init?: RequestInit) => {
+      seen.push({ url: String(u), method: init?.method ?? "GET" });
+      if (String(u).startsWith("/api/coach/remote/notes")) return new Response(JSON.stringify({ notes: [] }));
+      if (String(u).startsWith("/api/coach/remote/on-demand-agents")) return new Response(JSON.stringify({ agents: [] }));
+      if (String(u) === "/api/coach/remote/contacts/k1/research") return new Response(JSON.stringify({ title: "VP Sales", noTitle: false, rule: "Same job title words.", people: 4, calls: 6, record: { contact: "Contact: Dana.", contactLeftOut: false, account: null, accountLeftOut: false } }));
+      return new Response(JSON.stringify(data));
+    }));
+    render(<RemoteContact id="k1" />);
+    expect(await screen.findByRole("region", { name: "Research before you reach out" })).toBeTruthy();
+    expect(await screen.findByText(/4 people match; 6 calls with them you can open/)).toBeTruthy();
+    expect(seen.some((x) => x.method === "POST")).toBe(false);
+    cleanup();
+    const call = (n: number) => ({ kind: "call", at: `2026-12-0${n}T10:00:00Z`, sessionId: `s${n}`, label: "Dana", channel: "phone" });
+    data = { ...DATA, timeline: [call(1), call(2), call(3)] };
+    render(<RemoteContact id="k1" />);
+    await screen.findByText("Timeline");
+    expect(screen.queryByRole("region", { name: "Research before you reach out" })).toBeNull();
   });
 
   it("Call from EloState shows only when the contact may be contacted, and joins the one open deal", async () => {

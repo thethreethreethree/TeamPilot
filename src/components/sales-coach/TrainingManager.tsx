@@ -10,6 +10,7 @@ import { suggestPractice } from "@/lib/coach/remote/practiceSuggestions";
 import type { Need } from "@/lib/coach/remote/repNeeds";
 import { Collapsible } from "@/components/ui/Collapsible";
 import { namingSignedOut } from "@/lib/http/signedOut";
+import { stageKey } from "@/lib/coach/remote/stageTraining";
 
 /**
  * The manager's training screen (RSS Phase 7; docs/rss/docs/06-UI-SPEC.md "Training"; Gong F17.3, F17.10, F17.11).
@@ -31,6 +32,17 @@ type Assignment = {
   attempts?: Array<{ score: number; passed: boolean | null; createdAt: string; criteria?: Array<{ id: string; label: string; grade: "hit" | "partial" | "missed" | "not_graded" }> }>;
 };
 type Member = { id: string; full_name: string | null };
+type StageTag = { scenarioId: string; label: string };
+type ItemTag = { scenarioId: string; elementId: string };
+/** What one read of training holds: what a write whose answer was lost is looked for in. */
+type Read = { scenarios: Scenario[]; assignments: Assignment[]; stageTags: StageTag[]; itemTags: ItemTag[] };
+/**
+ * A write whose answer was lost (sweep 2026-12-25): "absent" means a read that worked does not show it, so it may be done
+ * again anyway; "failed" means training could not be read, so it waits until a read settles it. `landed` says whether a
+ * read shows it; `onLanded` runs when a later read does.
+ */
+type Hold = { key: string; read: "absent" | "failed"; landed: (r: Read) => boolean; onLanded?: () => void };
+const writeKey = (url: string, method: string, body: unknown) => JSON.stringify([url, method, body]);
 
 const STATE: Record<string, string> = { due: "Due", overdue: "Overdue", attempted: "Done", passed: "Passed", not_passed_yet: "Not passed yet" };
 const CHANNEL: Record<string, string> = { in_person: "In person", video: "Video", phone: "Phone" };
@@ -45,7 +57,18 @@ export function TrainingManager() {
   const [assignmentsTruncated, setAssignmentsTruncated] = useState(false);
   const [members, setMembers] = useState<Member[]>([]);
   const [membersFailed, setMembersFailed] = useState(false);
-  const [msg, setMsg] = useState<string | null>(null);
+  const [msg, setMsgRaw] = useState<string | null>(null);
+  // A line saying something worked is a status; a refusal, a lost answer or "probably not done" is an alert (sweep
+  // 2026-12-25: every line was a status, so a screen reader did not announce failures as errors).
+  const [msgOk, setMsgOk] = useState(false);
+  const setMsg = (s: string | null) => {
+    setMsgRaw(s);
+    setMsgOk(false);
+  };
+  const say = (s: string) => {
+    setMsgRaw(s);
+    setMsgOk(true);
+  };
   const [busy, setBusy] = useState(false);
   const [form, setForm] = useState({ title: "", persona: "", situation: "", focus: "", channel: "phone", difficulty: "intermediate", lengthMin: "5", passScore: "", sourceSessionId: "" });
   const [assignFor, setAssignFor] = useState<string | null>(null);
@@ -54,13 +77,18 @@ export function TrainingManager() {
 
   // A failed read is said, not shown as "No scenarios yet" / "Nothing assigned yet" (2026-11-23).
   const [loadFailed, setLoadFailed] = useState(false);
-  const [stageTags, setStageTags] = useState<Array<{ scenarioId: string; label: string }>>([]);
+  const [stageTags, setStageTags] = useState<StageTag[]>([]);
   const [stageNames, setStageNames] = useState<string[]>([]);
   const [stagesReady, setStagesReady] = useState(true);
   const [tagFor, setTagFor] = useState<string | null>(null);
   const [tagText, setTagText] = useState("");
+  // What the stage box holds now, read after a send: a stage typed while the last one was sending stays (sweep 2026-12-25).
+  const tagTextRef = useRef("");
+  useEffect(() => {
+    tagTextRef.current = tagText;
+  }, [tagText]);
   // Rubric items each scenario trains (0326, "rep needs"): orders a stage's practice by what the rep misses most.
-  const [itemTags, setItemTags] = useState<Array<{ scenarioId: string; elementId: string }>>([]);
+  const [itemTags, setItemTags] = useState<ItemTag[]>([]);
   const [items, setItems] = useState<Array<{ id: string; label: string }>>([]);
   const [itemsReady, setItemsReady] = useState(true);
   // C-ENAB-44: what each rep misses most (rep-needs), for suggested practice. null = not read yet.
@@ -68,18 +96,28 @@ export function TrainingManager() {
   const [needsFailed, setNeedsFailed] = useState(false);
   // Past the route's rep limit the rest are not read; say how many were (review 2026-12-20).
   const [needsPartial, setNeedsPartial] = useState<{ read: number; total: number } | null>(null);
-  // A scenario whose save got no answer: "absent" (training read again does not show it) offers Save scenario again
-  // anyway; "failed" keeps it off until Try again reads training (sweep 2026-12-25: the only way out was to change it).
-  const [unsureScenario, setUnsureScenario] = useState<{ key: string; read: "absent" | "failed" } | null>(null);
+  // Writes whose answer was lost: a scenario saved ("scenario:" + its words), an assignment, a retire, a stage or rubric
+  // tag, a due date. Each button whose write is held offers "again anyway" once a read that worked does not show it, and
+  // stays off while training cannot be read (sweep 2026-12-25: assign, retire and stage could be pressed again at once,
+  // and the only way out of a held scenario was to change it). The ref is read by load, which settles them.
+  const [holds, setHoldsState] = useState<Hold[]>([]);
+  const holdsRef = useRef<Hold[]>([]);
+  const setHolds = (f: (h: Hold[]) => Hold[]) => {
+    holdsRef.current = f(holdsRef.current);
+    setHoldsState(holdsRef.current);
+  };
+  const holdOf = (key: string) => holds.find((h) => h.key === key)?.read ?? null;
   const [heldSaid, setHeldSaid] = useState<string | null>(null);
   const savingRef = useRef(false);
+  // A ref latch: two presses before the re-render send once (sweep 2026-12-25).
+  const sendingRef = useRef(false);
   // After a change whose read of training failed: Try again reads it in place and settles the line, where reloading the
   // page threw away the scenario typed in the form (sweep 2026-12-25).
   const [retry, setRetry] = useState<null | (() => Promise<void>)>(null);
 
   // Resolves to the scenarios read, or null when training could not be read, so a line after a lost answer says "read
   // again" only when it was.
-  const load = useCallback(async (): Promise<Scenario[] | null> => {
+  const load = useCallback(async (): Promise<Read | null> => {
     const ok = (r: Response) => (r.ok ? r.json() : Promise.reject(new Error(String(r.status))));
     try {
       const [s, a, st, el] = await Promise.all([
@@ -99,7 +137,16 @@ export function TrainingManager() {
       setItemsReady(el?.available !== false);
       setItems(el?.items ?? []);
       setItemTags(el?.tags ?? []);
-      return (s?.scenarios ?? []) as Scenario[];
+      const read: Read = { scenarios: s?.scenarios ?? [], assignments: a?.assignments ?? [], stageTags: st?.tags ?? [], itemTags: el?.tags ?? [] };
+      // A read that worked settles every held write: one it shows is released, one it does not show may be done again
+      // anyway. Any read does this, so the refresh line's Try again settles a hold whose own line was replaced.
+      if (holdsRef.current.length > 0) {
+        const landed = holdsRef.current.filter((h) => h.landed(read));
+        holdsRef.current = holdsRef.current.filter((h) => !h.landed(read)).map((h) => ({ ...h, read: "absent" as const }));
+        setHoldsState(holdsRef.current);
+        for (const h of landed) h.onLanded?.();
+      }
+      return read;
     } catch {
       setLoadFailed(true);
       return null;
@@ -165,9 +212,15 @@ export function TrainingManager() {
     }
   };
 
-  // `settle`: what a write with no answer does in place of the shared line (Save scenario reads its own list back).
-  // It runs before busy clears, so the buttons stay off while that read is out.
-  const send = async (url: string, method: string, body: unknown, ok: string, settle: () => Promise<void> = () => unanswered()) => {
+  // `how`: what shows a write with no answer landed, read from training read again (`landed`), or Save scenario's own
+  // reading (`settle`). Either runs before busy clears, so the buttons stay off while that read is out.
+  const send = async (url: string, method: string, body: unknown, ok: string, how: { landed: (r: Read) => boolean } | { settle: () => Promise<boolean> }) => {
+    const key = writeKey(url, method, body);
+    // A write whose read failed waits for a read; one a read did not show is pressed again anyway, so its hold goes.
+    if (sendingRef.current || holdsRef.current.some((h) => h.key === key && h.read === "failed")) return false;
+    sendingRef.current = true;
+    if (holdsRef.current.some((h) => h.key === key)) setHolds((hs) => hs.filter((h) => h.key !== key));
+    const settle = "settle" in how ? how.settle : () => unanswered(key, how.landed);
     setBusy(true);
     setMsg(null);
     setRetry(null);
@@ -179,46 +232,63 @@ export function TrainingManager() {
         else await settle();
         return false;
       }
-      setMsg(ok);
+      say(ok);
       await load();
       return true;
     } catch {
       // No answer threw out of here unhandled, and the manager saw nothing, though the change may have been saved
       // (a second Save scenario made a second scenario). The list is read again, the form keeps its values, and the
       // line says to check (2026-12-24 sweep).
-      await settle();
-      return false;
+      return await settle();
     } finally {
       setBusy(false);
+      sendingRef.current = false;
     }
   };
-  // The line says whether training was read again: a failed read keeps what is on screen, which may be out of date.
-  const unanswered = async () => {
-    const readLine = "The server did not answer, so this may have been saved. Training was read again: check it below before trying again.";
-    const failedLine = "The server did not answer, so this may have been saved, and training could not be read again. Press Try again to read it, and check it before doing it again.";
-    if (await load()) return setMsg(readLine);
-    setMsg(failedLine);
+  // No answer to an assignment, a retire, a tag or a due date (sweep 2026-12-25): training is read again. A read that
+  // shows the change says it went through; one that worked and does not show it holds the button at "again anyway"; a
+  // failed read holds it off until Try again reads training. Resolves true when the change is shown done.
+  const LANDED_LINE = "The server did not answer, but training read again shows the change went through.";
+  const ABSENT_LINE = "The server did not answer, and training read again does not show the change, so it probably did not go through. You can do it again anyway.";
+  const FAILED_LINE = "The server did not answer, so the change may have gone through, and training could not be read again. It waits until Try again reads training, so it is not done twice.";
+  const unanswered = async (key: string, landed: (r: Read) => boolean): Promise<boolean> => {
+    const read = await load();
+    if (read && landed(read)) {
+      say(LANDED_LINE);
+      return true;
+    }
+    setHolds((hs) => [...hs.filter((h) => h.key !== key), { key, read: read ? "absent" : "failed", landed }]);
+    if (read) {
+      setMsg(ABSENT_LINE);
+      return false;
+    }
+    setMsg(FAILED_LINE);
     setRetry(() => async () => {
-      if (!(await load())) return setMsg(failedLine);
+      const again = await load();
+      if (!again) return setMsg(FAILED_LINE);
       setRetry(null);
-      setMsg(readLine);
+      if (landed(again)) say(LANDED_LINE);
+      else setMsg(ABSENT_LINE);
     });
+    return false;
   };
 
   // A scenario whose save got no answer and is not among the scenarios read again: Save scenario waits until the
   // scenario's words change, so a second press cannot make it twice. A ref latch stops a double click before the
   // re-render (supervisor round 36).
   const scenarioKey = (f: typeof form) => JSON.stringify([f.title.trim(), f.persona.trim(), f.situation.trim(), f.focus.trim()]);
-  const heldScenario = unsureScenario !== null && scenarioKey(form) === unsureScenario.key;
-  const shutScenario = heldScenario && unsureScenario?.read === "failed";
+  const scenarioHold = holdOf(`scenario:${scenarioKey(form)}`);
+  const heldScenario = scenarioHold !== null;
+  const shutScenario = scenarioHold === "failed";
   const saveScenario = async () => {
     if (shutScenario || savingRef.current) return;
     savingRef.current = true;
     const sent = form;
     const before = new Set((scenarios ?? []).map((x) => x.id));
     // Only fields still holding what was sent are cleared: edits made while it saved stay (supervisor round 36).
+    const holdKey = `scenario:${scenarioKey(sent)}`;
     const clearSent = () => {
-      setUnsureScenario(null);
+      setHolds((hs) => hs.filter((h) => h.key !== holdKey));
       setForm((f) => ({
         ...f,
         title: f.title === sent.title ? "" : f.title,
@@ -232,18 +302,19 @@ export function TrainingManager() {
     // No answer: training is read again. A new scenario with this title means it was saved, so the form clears and says
     // so; otherwise the form keeps its values and Save scenario waits until they change.
     const isNew = (x: Scenario) => !before.has(x.id) && x.title.trim() === sent.title.trim();
+    const shows = (r: Read) => r.scenarios.some(isNew);
     const savedLine = "The server did not answer, but the scenario was saved. Assign it below.";
     const readLine = "The server did not answer, and the scenarios read again do not show this one, so it was probably not saved. Press Save scenario again anyway to save it.";
     const failedLine = "The server did not answer, so this scenario may have been saved, and training could not be read again. Save scenario waits until Try again reads it, so it is not made twice.";
     const settle = async () => {
       const read = await load();
-      if (read && read.some(isNew)) {
+      if (read && shows(read)) {
         clearSent();
-        setMsg(savedLine);
-        return;
+        say(savedLine);
+        return false;
       }
       const line = read ? readLine : failedLine;
-      setUnsureScenario({ key: scenarioKey(sent), read: read ? "absent" : "failed" });
+      setHolds((hs) => [...hs.filter((h) => h.key !== holdKey), { key: holdKey, read: read ? "absent" : "failed", landed: shows, onLanded: clearSent }]);
       setHeldSaid(line);
       setMsg(line);
       // A failed read leaves Try again on the line: a read that finds the scenario releases the hold (sweep 2026-12-25).
@@ -252,15 +323,15 @@ export function TrainingManager() {
           const again = await load();
           if (!again) return setMsg(failedLine);
           setRetry(null);
-          if (again.some(isNew)) {
+          if (shows(again)) {
             clearSent();
-            return setMsg(savedLine);
+            return say(savedLine);
           }
-          setUnsureScenario({ key: scenarioKey(sent), read: "absent" });
           setHeldSaid(readLine);
           setMsg(readLine);
         });
       }
+      return false;
     };
     try {
       const ok = await send("/api/coach/remote/scenarios", "POST", {
@@ -268,7 +339,7 @@ export function TrainingManager() {
         lengthMin: Number(sent.lengthMin),
         passScore: sent.passScore === "" ? null : Number(sent.passScore),
         sourceSessionId: sent.sourceSessionId || undefined,
-      }, "Scenario saved. Assign it below.", settle);
+      }, "Scenario saved. Assign it below.", { settle });
       if (ok) clearSent();
     } finally {
       savingRef.current = false;
@@ -280,10 +351,9 @@ export function TrainingManager() {
   // says so above it, instead of wiping the list the manager was just working in (review 2026-12-24).
   if (loadFailed && !scenarios)
     return (
-      <p role="alert" className="rounded-2xl border border-default bg-surface p-4 text-xs text-muted">
-        Couldn&apos;t load training.{" "}
-        <button type="button" onClick={() => void load()} className="underline">Try again</button>
-      </p>
+      <LoadFailedLine onRetry={load} className="rounded-2xl border border-default bg-surface p-4 text-xs text-muted">
+        Couldn&apos;t load training.
+      </LoadFailedLine>
     );
   if (!scenarios)
     return (
@@ -292,6 +362,10 @@ export function TrainingManager() {
       </p>
     );
   const set = (k: keyof typeof form) => (e: { target: { value: string } }) => setForm({ ...form, [k]: e.target.value });
+  // An assignment landed when training read again shows every rep picked holding the scenario (the route skips a rep who
+  // already has it, so that is the state the press asked for).
+  const assignedAll = (scenarioId: string, repIds: string[]) => (r: Read) =>
+    repIds.every((rep) => r.assignments.some((x) => x.repId === rep && x.scenario?.id === scenarioId));
   const active = scenarios.filter((s) => !s.retired_at);
 
   return (
@@ -302,16 +376,16 @@ export function TrainingManager() {
           {msg}
         </LoadFailedLine>
       ) : msg ? (
-        <p className="text-xs text-secondary" role="status">
+        <p className="text-xs text-secondary" role={msgOk ? "status" : "alert"}>
           {msg}
         </p>
       ) : null}
       {/* The line above already says training could not be read, with its own Try again (sweep 2026-12-25). */}
       {loadFailed && !retry && (
-        <p role="alert" className="rounded-2xl border border-default bg-surface p-3 text-xs text-muted">
-          Couldn&apos;t refresh training. What is shown is from the last load and may be out of date.{" "}
-          <button type="button" onClick={() => void load()} className="underline">Try again</button>
-        </p>
+        <LoadFailedLine onRetry={load} className="rounded-2xl border border-default bg-surface p-3 text-xs text-muted">
+          Couldn&apos;t refresh training. What is shown is from the last load and may be out of date.
+          {holds.some((h) => h.read === "failed") && " A change whose answer was lost waits until training is read, so it is not done twice."}
+        </LoadFailedLine>
       )}
 
       <section className="rounded-2xl border border-default bg-surface p-4 space-y-2" aria-label="New scenario">
@@ -381,7 +455,19 @@ export function TrainingManager() {
                 {/* F17.4: try it as a rep will, before assigning — a test run records nothing. */}
                 <a href={`/dashboard/remote-sales/practice?scenario=${s.id}`} className="ml-auto text-secondary hover:text-primary hover:underline">Try it</a>
                 <button type="button" onClick={() => { setAssignFor(assignFor === s.id ? null : s.id); setPicked([]); }} className="text-brand hover:underline">Assign</button>
-                <button type="button" disabled={busy} onClick={() => send("/api/coach/remote/scenarios", "PATCH", { id: s.id }, "Scenario retired.")} className="text-muted hover:text-primary">Retire</button>
+                {(() => {
+                  const held = holdOf(writeKey("/api/coach/remote/scenarios", "PATCH", { id: s.id }));
+                  return (
+                    <button
+                      type="button"
+                      disabled={busy || held === "failed"}
+                      onClick={() => send("/api/coach/remote/scenarios", "PATCH", { id: s.id }, "Scenario retired.", { landed: (r) => !r.scenarios.some((x) => x.id === s.id && !x.retired_at) })}
+                      className="text-muted hover:text-primary disabled:opacity-50"
+                    >
+                      {held === "absent" ? "Retire again anyway" : "Retire"}
+                    </button>
+                  );
+                })()}
               </div>
               <p className="text-secondary">Skill: {s.focus}</p>
               {/* Training by deal stage (0310): reps whose open prospect is at one of these stages can start this. */}
@@ -391,7 +477,15 @@ export function TrainingManager() {
                   {stageTags.filter((t) => t.scenarioId === s.id).map((t) => (
                     <span key={t.label} className="inline-flex items-center gap-1 rounded-full border border-default px-2 py-0.5 text-[11px] text-primary">
                       {t.label}
-                      <button type="button" disabled={busy} aria-label={`Remove stage ${t.label}`} onClick={() => send("/api/coach/remote/scenarios/stages", "PUT", { scenarioId: s.id, stage: t.label, on: false }, `Removed “${t.label}”.`)} className="text-muted hover:text-primary">×</button>
+                      <button
+                        type="button"
+                        disabled={busy || holdOf(writeKey("/api/coach/remote/scenarios/stages", "PUT", { scenarioId: s.id, stage: t.label, on: false })) === "failed"}
+                        aria-label={`Remove stage ${t.label}${holdOf(writeKey("/api/coach/remote/scenarios/stages", "PUT", { scenarioId: s.id, stage: t.label, on: false })) === "absent" ? " again anyway" : ""}`}
+                        onClick={() => send("/api/coach/remote/scenarios/stages", "PUT", { scenarioId: s.id, stage: t.label, on: false }, `Removed “${t.label}”.`, { landed: (r) => !r.stageTags.some((x) => x.scenarioId === s.id && stageKey(x.label) === stageKey(t.label)) })}
+                        className="text-muted hover:text-primary disabled:opacity-50"
+                      >
+                        ×
+                      </button>
                     </span>
                   ))}
                   {tagFor === s.id ? (
@@ -401,11 +495,24 @@ export function TrainingManager() {
                         e.preventDefault();
                         const v = tagText.trim();
                         if (!v) return;
-                        if (await send("/api/coach/remote/scenarios/stages", "PUT", { scenarioId: s.id, stage: v, on: true }, `Reps at “${v}” can now start this.`)) { setTagFor(null); setTagText(""); }
+                        if (await send("/api/coach/remote/scenarios/stages", "PUT", { scenarioId: s.id, stage: v, on: true }, `Reps at “${v}” can now start this.`, { landed: (r) => r.stageTags.some((x) => x.scenarioId === s.id && stageKey(x.label) === stageKey(v)) })) {
+                          // Only a box still holding the stage sent is cleared and closed; a stage typed since stays
+                          // in the open box (sweep 2026-12-25).
+                          if (tagTextRef.current.trim() === v) {
+                            setTagFor(null);
+                            setTagText("");
+                          }
+                        }
                       }}
                     >
                       <input autoFocus list="stage-names" value={tagText} onChange={(e) => setTagText(e.target.value)} maxLength={60} placeholder="Stage name" aria-label="Stage name" className="w-32 rounded border border-default bg-base px-1.5 py-0.5 text-[11px] text-primary" />
-                      <button type="submit" disabled={busy || !tagText.trim()} className="text-[11px] text-brand hover:underline disabled:opacity-50">Add</button>
+                      <button
+                        type="submit"
+                        disabled={busy || !tagText.trim() || holdOf(writeKey("/api/coach/remote/scenarios/stages", "PUT", { scenarioId: s.id, stage: tagText.trim(), on: true })) === "failed"}
+                        className="text-[11px] text-brand hover:underline disabled:opacity-50"
+                      >
+                        {holdOf(writeKey("/api/coach/remote/scenarios/stages", "PUT", { scenarioId: s.id, stage: tagText.trim(), on: true })) === "absent" ? "Add again anyway" : "Add"}
+                      </button>
                       <button type="button" onClick={() => setTagFor(null)} className="text-[11px] text-muted hover:text-primary">Cancel</button>
                     </form>
                   ) : (
@@ -421,7 +528,15 @@ export function TrainingManager() {
                     return (
                       <span key={t.elementId} className="inline-flex items-center gap-1 rounded-full border border-default px-2 py-0.5 text-[11px] text-primary">
                         {label}
-                        <button type="button" disabled={busy} aria-label={`Remove rubric item ${label}`} onClick={() => send("/api/coach/remote/scenarios/elements", "PUT", { scenarioId: s.id, elementId: t.elementId, on: false }, `Removed “${label}”.`)} className="text-muted hover:text-primary">×</button>
+                        <button
+                          type="button"
+                          disabled={busy || holdOf(writeKey("/api/coach/remote/scenarios/elements", "PUT", { scenarioId: s.id, elementId: t.elementId, on: false })) === "failed"}
+                          aria-label={`Remove rubric item ${label}`}
+                          onClick={() => send("/api/coach/remote/scenarios/elements", "PUT", { scenarioId: s.id, elementId: t.elementId, on: false }, `Removed “${label}”.`, { landed: (r) => !r.itemTags.some((x) => x.scenarioId === s.id && x.elementId === t.elementId) })}
+                          className="text-muted hover:text-primary disabled:opacity-50"
+                        >
+                          ×
+                        </button>
                       </span>
                     );
                   })}
@@ -432,13 +547,13 @@ export function TrainingManager() {
                     onChange={(e) => {
                       const id = e.currentTarget.value;
                       const label = items.find((i) => i.id === id)?.label ?? id;
-                      if (id) void send("/api/coach/remote/scenarios/elements", "PUT", { scenarioId: s.id, elementId: id, on: true }, `Reps who miss “${label}” will see this first.`);
+                      if (id) void send("/api/coach/remote/scenarios/elements", "PUT", { scenarioId: s.id, elementId: id, on: true }, `Reps who miss “${label}” will see this first.`, { landed: (r) => r.itemTags.some((x) => x.scenarioId === s.id && x.elementId === id) });
                     }}
                     className="rounded border border-default bg-base px-1 py-0.5 text-[11px] text-secondary"
                   >
                     <option value="">+ Rubric item</option>
                     {items.filter((i) => !itemTags.some((t) => t.scenarioId === s.id && t.elementId === i.id)).map((i) => (
-                      <option key={i.id} value={i.id}>{i.label}</option>
+                      <option key={i.id} value={i.id} disabled={holdOf(writeKey("/api/coach/remote/scenarios/elements", "PUT", { scenarioId: s.id, elementId: i.id, on: true })) === "failed"}>{i.label}</option>
                     ))}
                   </select>
                 </div>
@@ -456,13 +571,19 @@ export function TrainingManager() {
                     ))}
                   </div>
                   <label className="block text-[11px] text-muted">Due<input type="date" value={due} onChange={(e) => setDue(e.target.value)} className={input} /></label>
-                  <button type="button" disabled={busy || picked.length === 0 || !due}
-                    onClick={async () => {
-                      if (await send("/api/coach/remote/assignments", "POST", { scenarioId: s.id, repIds: picked, dueAt: dueEndOfDay(due) }, "Assigned.")) setAssignFor(null);
-                    }}
-                    className="rounded-lg bg-ember-400 px-3 py-1 text-xs font-semibold text-ink-950 disabled:opacity-60">
-                    Assign to {picked.length} {picked.length === 1 ? "rep" : "reps"}
-                  </button>
+                  {(() => {
+                    const body = { scenarioId: s.id, repIds: picked, dueAt: due ? dueEndOfDay(due) : "" };
+                    const held = holdOf(writeKey("/api/coach/remote/assignments", "POST", body));
+                    return (
+                      <button type="button" disabled={busy || picked.length === 0 || !due || held === "failed"}
+                        onClick={async () => {
+                          if (await send("/api/coach/remote/assignments", "POST", body, "Assigned.", { landed: assignedAll(s.id, picked) })) setAssignFor(null);
+                        }}
+                        className="rounded-lg bg-ember-400 px-3 py-1 text-xs font-semibold text-ink-950 disabled:opacity-60">
+                        Assign to {picked.length} {picked.length === 1 ? "rep" : "reps"}{held === "absent" ? " again anyway" : ""}
+                      </button>
+                    );
+                  })()}
                 </div>
               )}
             </li>
@@ -496,8 +617,8 @@ export function TrainingManager() {
                     <span className="font-semibold text-primary">{nameOf(sg.repId)}</span>
                     <span className="text-secondary">misses “{labelOf(sg.need.elementId)}” on {sg.need.misses} of {sg.need.graded} scored calls{sg.need.rate * sg.need.graded - sg.need.misses > 0.01 ? " (and partly on others)" : ""} →</span>
                     <span className="text-primary">{titleOf(sg.scenarioId)}</span>
-                    <button type="button" disabled={busy} onClick={() => void send("/api/coach/remote/assignments", "POST", { scenarioId: sg.scenarioId, repIds: [sg.repId], dueAt: inAWeek }, `Assigned “${titleOf(sg.scenarioId)}” to ${nameOf(sg.repId)}, due in a week.`)} className="rounded-lg border border-default px-2 py-0.5 text-[11px] text-primary hover:bg-base disabled:opacity-50">
-                      Assign, due in a week
+                    <button type="button" disabled={busy || holdOf(writeKey("/api/coach/remote/assignments", "POST", { scenarioId: sg.scenarioId, repIds: [sg.repId], dueAt: inAWeek })) === "failed"} onClick={() => void send("/api/coach/remote/assignments", "POST", { scenarioId: sg.scenarioId, repIds: [sg.repId], dueAt: inAWeek }, `Assigned “${titleOf(sg.scenarioId)}” to ${nameOf(sg.repId)}, due in a week.`, { landed: assignedAll(sg.scenarioId, [sg.repId]) })} className="rounded-lg border border-default px-2 py-0.5 text-[11px] text-primary hover:bg-base disabled:opacity-50">
+                      Assign, due in a week{holdOf(writeKey("/api/coach/remote/assignments", "POST", { scenarioId: sg.scenarioId, repIds: [sg.repId], dueAt: inAWeek })) === "absent" ? " again anyway" : ""}
                     </button>
                   </li>
                 ))}
@@ -531,7 +652,10 @@ export function TrainingManager() {
                     <td className="py-1.5 pr-3 text-secondary">{a.scenario?.title ?? "—"}{a.selfStarted ? <span className="ml-1 text-[10px] text-muted">(self-started)</span> : null}</td>
                     <td className="py-1.5 pr-3">
                       <input type="date" defaultValue={day(a.dueAt)} aria-label={`Due date for ${a.repName ?? "rep"}`}
-                        onBlur={(e) => { if (e.target.value && e.target.value !== day(a.dueAt)) void send("/api/coach/remote/assignments", "PATCH", { assignmentId: a.id, dueAt: dueEndOfDay(e.target.value) }, "Due date changed."); }}
+                        onBlur={(e) => {
+                          const picked = e.target.value;
+                          if (picked && picked !== day(a.dueAt)) void send("/api/coach/remote/assignments", "PATCH", { assignmentId: a.id, dueAt: dueEndOfDay(picked) }, "Due date changed.", { landed: (r) => r.assignments.some((x) => x.id === a.id && day(x.dueAt) === picked) });
+                        }}
                         className="rounded border border-default bg-base px-1 text-xs text-primary" />
                     </td>
                     <td className={`py-1.5 pr-3 ${a.state === "overdue" ? "font-semibold text-primary" : "text-secondary"}`}>{STATE[a.state] ?? a.state}</td>

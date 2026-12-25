@@ -107,7 +107,8 @@ describe("Care chat widget — a failed send", () => {
     vi.spyOn(console, "error").mockImplementation(() => {});
     serveUnanswered(() => Promise.reject(new TypeError("Failed to fetch")), "fail");
     const box = await sendAustin();
-    expect((await screen.findByRole("alert")).textContent).toBe("The server did not answer, so your message may have been sent. Check the conversation, then change it to send it again.");
+    // Sweep 2026-12-25: Send waits behind Try again, never "change it".
+    expect(await screen.findByText("The server did not answer, so this message may have posted, and the conversation could not be read to check. Send waits until Try again reads it, so it is not sent twice.")).toBeTruthy();
     expect(box.value).toBe("Do you serve Austin?");
   });
 

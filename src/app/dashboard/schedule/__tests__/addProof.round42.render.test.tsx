@@ -41,17 +41,19 @@ async function add(name = "Ana Lopez") {
 }
 
 describe("schedule: what proves a lost add went in (review round 42)", () => {
-  it("D2: the first read failed, and Try again shows the Ana already on staff: no claim, the form keeps her, Add waits", async () => {
+  it("D2: the first read failed, and Try again shows an Ana: no claim, the form keeps her, and it can be sent again on purpose", async () => {
     const posts = serve(["fail", "fail", [emp("e-old", "Ana Lopez")]]);
     render(<RosterPage />);
     await screen.findByText(/Couldn't load the roster/);
     await add();
     fireEvent.click(within(await screen.findByText(HELD_UNREAD)).getByRole("button", { name: "Try again" }));
-    expect(await screen.findByText(/shows someone by this name, but the list from before could not be read: check whether it is the one just added/)).toBeTruthy();
+    expect(await screen.findByText(/shows someone by this name, but the list from before could not be read, so it may be them or an earlier one: check it; Add staff again anyway adds another\./)).toBeTruthy();
     expect(screen.queryByText(ADDED)).toBeNull();
     expect(nameBox().value).toBe("Ana Lopez");
-    expect((screen.getByRole("button", { name: /Add staff/ }) as HTMLButtonElement).disabled).toBe(true);
     expect(posts).toHaveLength(1);
+    fireEvent.click(screen.getByRole("button", { name: "Add staff again anyway" }));
+    await waitFor(() => expect(posts).toHaveLength(2));
+    expect(posts[1]).toBe(posts[0]);
   });
 
   it("D2: the first read failed, and the read right after the press shows an Ana: no claim, the form keeps her", async () => {
@@ -79,7 +81,7 @@ describe("schedule: what proves a lost add went in (review round 42)", () => {
     await screen.findByText("Ana Lopez");
     await add();
     fireEvent.click(within(await screen.findByText(HELD_UNREAD)).getByRole("button", { name: "Try again" }));
-    expect(await screen.findByText("The server did not answer, so Ana Lopez may have been added. Check the list below; change the name to add them again.")).toBeTruthy();
+    expect(await screen.findByText("The server did not answer, and the list below, read again, does not show a new Ana Lopez, so they were probably not added. Press Add staff again anyway to add them.")).toBeTruthy();
     expect(screen.queryByText(ADDED)).toBeNull();
     expect(nameBox().value).toBe("Ana Lopez");
   });

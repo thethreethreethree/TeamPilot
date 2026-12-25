@@ -64,7 +64,7 @@ describe("CourseManager save hold edges", () => {
     fireEvent.change(screen.getByLabelText("Lesson 1 title"), { target: { value: "Open" } });
     fireEvent.change(screen.getByLabelText("Lesson 1 text"), { target: { value: "Ask first" } });
     fireEvent.click(save());
-    await waitFor(() => expect(save().disabled).toBe(true));
+    expect(await screen.findByRole("button", { name: "Save course again anyway" })).toBeTruthy();
     fireEvent.change(screen.getByLabelText("Title"), { target: { value: "Discovery 2" } });
     fireEvent.click(save());
     expect(await screen.findByText("A course needs at least one lesson with text.")).toBeTruthy();

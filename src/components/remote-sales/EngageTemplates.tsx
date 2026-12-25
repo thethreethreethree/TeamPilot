@@ -96,14 +96,35 @@ export function EngageTemplates({ isManager }: { isManager: boolean }) {
   // editor holds what was sent, so one more press cannot make it twice. Kept as what was sent and compared with the
   // editor now, so a change frees it. A change to an existing one is the same change again, so it is not held.
   // Its reason is its own line under Save, driven by the hold (supervisor round 37, broken 1), so another press that
-  // clears the error line does not take it away. `read` says whether the library could be read again.
-  const [unsure, setUnsure] = useState<{ key: string; read: boolean } | null>(null);
+  // clears the error line does not take it away. `read` true: the library was read again and does not show it, and Save
+  // reads "Save again anyway"; false: the read failed, and Save waits behind a Try again that only reads (sweep
+  // 2026-12-25: the only way out was to change it, and the person may want it as it is). The key holds every field sent,
+  // the link included, so correcting only the link is a different save.
+  const [unsure, setUnsure] = useState<{ key: string; read: boolean; sent: Draft; before: Set<string> | null } | null>(null);
   const [note, setNote] = useState<string | null>(null);
   const savingRef = useRef(false);
   const draftKey = (d: Draft) => JSON.stringify([d.kind, d.name.trim(), d.subject.trim(), d.persona.trim(), d.linkUrl.trim(), d.body, d.isCompany]);
   const held = editing !== null && !editing.id && unsure?.key === draftKey(editing);
+  const shut = held && unsure?.read === false;
+  // A new one with this kind, name and text that was not in the library before the press is the one this save made.
+  const landed = (read: Template[], sent: Draft, before: Set<string> | null) =>
+    !!before && read.some((t) => !before.has(t.id) && t.kind === sent.kind && t.name.trim() === sent.name.trim() && t.body.trim() === sent.body.trim());
+  const savedLine = (sent: Draft) => `Saved. The answer was lost on the way back, but the ${KIND_WORDS[sent.kind].one} is in the list.`;
+  // Try again on a held save whose read failed: reads the library only, and settles the line.
+  const readHeld = async () => {
+    const u = unsure;
+    if (!u) return;
+    const read = await reload();
+    if (!read) return;
+    if (landed(read, u.sent, u.before)) {
+      setUnsure(null);
+      setEditing((e) => (e && draftKey(e) === u.key ? null : e));
+      return setNote(savedLine(u.sent));
+    }
+    setUnsure((x) => (x === u ? { ...u, read: true } : x));
+  };
   const save = async () => {
-    if (!editing || held || savingRef.current) return;
+    if (!editing || shut || savingRef.current) return;
     const sent = editing;
     const key = draftKey(sent);
     // The templates known before the save; unknown when the library had not loaded, and then nothing counts as landed.
@@ -124,15 +145,15 @@ export function EngageTemplates({ isManager }: { isManager: boolean }) {
     try {
       const r = await sendJson("/api/coach/remote/engage/templates", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload) });
       // No answer: it may have been saved. The library is read again: a new one with this name and text means it was,
-      // and the editor closes; otherwise the editor keeps it and Save waits until something in it changes.
+      // and the editor closes; otherwise the editor keeps it and the held line says whether that read worked.
       if (r.unknown) {
         const read = await reload();
-        if (read && before && read.some((t) => !before.has(t.id) && t.kind === sent.kind && t.name.trim() === sent.name.trim() && t.body.trim() === sent.body.trim())) {
+        if (read && landed(read, sent, before)) {
           closeSent();
-          setNote(`Saved. The answer was lost on the way back, but the ${KIND_WORDS[sent.kind].one} is in the list.`);
+          setNote(savedLine(sent));
           return;
         }
-        setUnsure({ key, read: read !== null });
+        setUnsure({ key, read: read !== null, sent, before });
         return;
       }
       setUnsure(null);
@@ -195,16 +216,18 @@ export function EngageTemplates({ isManager }: { isManager: boolean }) {
           )}
           <p className="text-[10px] text-muted">Templates are reused for many people: keep any one customer&apos;s details out of them.</p>
           <div className="flex gap-2">
-            <button type="button" disabled={busy || held || !editing.name.trim() || !editing.body.trim() || (editing.kind === "collateral" && !editing.linkUrl.trim())} onClick={() => void save()} className="rounded-lg bg-brand px-2 py-1 font-semibold text-black disabled:opacity-50">{busy ? "Saving…" : "Save"}</button>
+            <button type="button" disabled={busy || shut || !editing.name.trim() || !editing.body.trim() || (editing.kind === "collateral" && !editing.linkUrl.trim())} onClick={() => void save()} className="rounded-lg bg-brand px-2 py-1 font-semibold text-black disabled:opacity-50">{busy ? "Saving…" : held && !shut ? "Save again anyway" : "Save"}</button>
             <button type="button" onClick={() => { setEditing(null); setMsg(null); }} className="px-2 text-muted hover:text-primary">Cancel</button>
           </div>
-          {held && unsure && (
+          {held && unsure && !busy && (unsure.read ? (
             <p role="status" className="text-amber-700 dark:text-amber-300">
-              {unsure.read
-                ? `The server did not answer, so this ${KIND_WORDS[editing.kind].one} may have been saved. Check the list below, then change it to save it again.`
-                : `The server did not answer, so this ${KIND_WORDS[editing.kind].one} may have been saved, and the list could not be read again. Change it to save it again.`}
+              {`The server did not answer, and the list below, read again, does not show this ${KIND_WORDS[editing.kind].one}, so it was probably not saved. Press Save again anyway to save it.`}
             </p>
-          )}
+          ) : (
+            <LoadFailedLine onRetry={() => readHeld()} className="text-amber-700 dark:text-amber-300">
+              {`The server did not answer, so this ${KIND_WORDS[editing.kind].one} may have been saved, and the list could not be read again. Press Try again to read it; Save waits until then, so it is not saved twice.`}
+            </LoadFailedLine>
+          ))}
         </div>
       )}
       {msg && <p role="alert" className="text-xs text-amber-700 dark:text-amber-300">{msg}</p>}

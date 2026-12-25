@@ -32,7 +32,7 @@ describe("the add hold after a Retry (round 36)", () => {
     fireEvent.click(screen.getByRole("button", { name: /Add staff/ }));
     expect(await screen.findByText(/Ana Lopez may have been added, and the list could not be read again/)).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Retry" }));
-    expect(await screen.findByText("The server did not answer, so Ana Lopez may have been added. Check the list below; change the name to add them again.")).toBeTruthy();
+    expect(await screen.findByText("The server did not answer, and the list below, read again, does not show a new Ana Lopez, so they were probably not added. Press Add staff again anyway to add them.")).toBeTruthy();
     expect(screen.queryByText(/could not be read again/)).toBeNull();
   });
 });

@@ -6,6 +6,8 @@ import { resolveApiAuth } from "@/lib/api/resolveApiAuth";
 import { cleanHistory } from "@/lib/coach/remote/askPipeline";
 import { askAccounts } from "@/lib/coach/remote/revenue/askAccounts";
 import { readJsonObject } from "@/lib/api/readJsonObject";
+import { askAccountsRunKey } from "@/lib/coach/remote/askRunKey";
+import { withAiRunClaim } from "@/lib/api/aiRunClaim";
 
 export const maxDuration = 60;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -14,6 +16,9 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
  * POST /api/coach/remote/ask-accounts { question, scope: "mine" | "team", history? } — Ask across the accounts list
  * (C-AI-34; askAccounts.ts). Read through the caller's client: "team" is every account RLS lets the caller see.
  * `history`: the thread's earlier turns, kept by the page and never stored (the pipeline Ask's rule; cleanHistory).
+ * The answer isn't saved, so the run holds a claim while it answers (askRunKey.askAccountsRunKey, aiRunClaim): the same
+ * question on the same accounts and thread pressed again while it runs is a 409 with `building: true`, and nothing is
+ * paid for twice.
  */
 export async function POST(req: NextRequest) {
   const limited = rateLimit(req, { id: "remote-ask-accounts", windowMs: 60_000, max: 10 });
@@ -39,8 +44,14 @@ export async function POST(req: NextRequest) {
     only = [...new Set(body.ids as string[])];
   }
 
-  const r = await askAccounts({ db: callerScopedDb(req) ?? (await createClient()), companyId: ctx.companyId, me: ctx.userId, scope, question, history: cleanHistory(body.history), only });
-  if (!r.ok) return NextResponse.json({ error: r.error }, { status: r.status });
-  if (r.suppressed) return NextResponse.json({ answer: null, suppressed: true });
-  return NextResponse.json({ answer: r.answer, citations: r.citations, accounts: r.accounts, capped: r.capped });
+  const history = cleanHistory(body.history);
+  // One paid answer at a time per asker, question, accounts and thread (sweep 2026-12-25): the answer is never saved, so
+  // a second press while the first was still answering found nothing and paid again. It now gets the 409 busy answer.
+  const key = askAccountsRunKey(ctx.userId, { question, scope, ids: only ?? null, history });
+  return withAiRunClaim({ key, companyId: ctx.companyId, maxDurationSeconds: maxDuration, label: "ask-accounts" }, async () => {
+    const r = await askAccounts({ db: callerScopedDb(req) ?? (await createClient()), companyId: ctx.companyId, me: ctx.userId, scope, question, history, only });
+    if (!r.ok) return NextResponse.json({ error: r.error }, { status: r.status });
+    if (r.suppressed) return NextResponse.json({ answer: null, suppressed: true });
+    return NextResponse.json({ answer: r.answer, citations: r.citations, accounts: r.accounts, capped: r.capped });
+  });
 }

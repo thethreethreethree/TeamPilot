@@ -36,14 +36,14 @@ describe("the add hold's sentence", () => {
     await screen.findByText("Bob Ray");
     fireEvent.change(screen.getByLabelText("Name"), { target: { value: "Ana Lopez" } });
     fireEvent.click(screen.getByRole("button", { name: /Add staff/ }));
-    const note = /The server did not answer, so Ana Lopez may have been added/;
+    const note = /does not show a new Ana Lopez, so they were probably not added/;
     expect((await screen.findByText(note)).getAttribute("role")).toBe("status");
     fireEvent.click(screen.getByRole("button", { name: "Deactivate" }));
     await waitFor(() => expect(screen.queryByRole("button", { name: "…" })).toBeNull());
     expect(screen.getByText(note)).toBeTruthy();
-    expect((screen.getByRole("button", { name: /Add staff/ }) as HTMLButtonElement).disabled).toBe(true);
+    expect(screen.getByRole("button", { name: /Add staff/ }).textContent).toBe("Add staff again anyway");
     fireEvent.change(screen.getByLabelText("Name"), { target: { value: "Ana López" } });
     expect(screen.queryByText(note)).toBeNull();
-    expect((screen.getByRole("button", { name: /Add staff/ }) as HTMLButtonElement).disabled).toBe(false);
+    expect(screen.getByRole("button", { name: /Add staff/ }).textContent).toBe("Add staff");
   });
 });

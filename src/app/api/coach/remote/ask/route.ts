@@ -4,7 +4,9 @@ import { createClient } from "@/lib/supabase/server";
 import { rateLimit } from "@/lib/api/rateLimit";
 import { resolveApiAuth } from "@/lib/api/resolveApiAuth";
 import { ASK_NOTES_MAX, askCoach, askCoachDeep, DEEP_BATCH, DEEP_MAX, listChats, listRecentChats } from "@/lib/coach/remote/askCoach";
-import { loadAccountRecord, loadDealRecord } from "@/lib/coach/remote/revenue/dealRecord";
+import { loadAccountRecord, loadContactRecord, loadDealRecord } from "@/lib/coach/remote/revenue/dealRecord";
+import { askRunKey } from "@/lib/coach/remote/askRunKey";
+import { withAiRunClaim } from "@/lib/api/aiRunClaim";
 import type { RecordLabel } from "@/lib/coach/remote/askCoach";
 import { readJsonObject } from "@/lib/api/readJsonObject";
 
@@ -19,6 +21,10 @@ import { readJsonObject } from "@/lib/api/readJsonObject";
  * see (a split co-owner) is left out and said: `recordIncluded: false`. A failed read stops before any AI call.
  * R25b: `accountId` does the same with the account's record (dealRecord.loadAccountRecord). One or the other, not both.
  * C-AI-29: `notes` (1 to 8000 characters) adds the asker's own notes to this one question, beside the calls; not stored.
+ * C-AI-36 (Gong builder 4): `contactId` adds that contact's record (dealRecord.loadContactRecord: their deals and role,
+ * when that changed, emails / messages / meetings logged with them), read the same way. One of the three, not two.
+ * Every POST holds a run claim while it answers (askRunKey, aiRunClaim): the same question pressed again while the first
+ * is still being answered is a 409 with `building: true`, and nothing is paid for twice.
  */
 // A deep question is up to six AI calls in a row (E18).
 export const maxDuration = 120;
@@ -47,7 +53,7 @@ export async function POST(req: NextRequest) {
   if (limited) return limited;
   const ctx = await resolveApiAuth(req);
   if (!ctx) return NextResponse.json({ error: "Not authenticated." }, { status: 401 });
-  let body: { sessionIds?: unknown; question?: unknown; chatId?: unknown; deep?: unknown; prospectId?: unknown; accountId?: unknown; notes?: unknown };
+  let body: { sessionIds?: unknown; question?: unknown; chatId?: unknown; deep?: unknown; prospectId?: unknown; accountId?: unknown; contactId?: unknown; notes?: unknown };
   try {
     body = await readJsonObject(req);
   } catch {
@@ -73,26 +79,34 @@ export async function POST(req: NextRequest) {
   let recordIncluded: boolean | undefined;
   let recordLabel: RecordLabel | undefined;
   const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-  if (body.prospectId !== undefined && body.accountId !== undefined) return NextResponse.json({ error: "Ask about a deal or an account, not both." }, { status: 400 });
-  if (body.prospectId !== undefined || body.accountId !== undefined) {
-    const isDeal = body.prospectId !== undefined;
-    const id = isDeal ? body.prospectId : body.accountId;
-    if (typeof id !== "string" || !UUID.test(id)) return NextResponse.json({ error: isDeal ? "Which deal?" : "Which account?" }, { status: 400 });
-    const rec = isDeal ? await loadDealRecord(db, id) : await loadAccountRecord(db, id);
-    if (rec === "failed") return NextResponse.json({ error: `Couldn't read this ${isDeal ? "deal" : "account"}'s record — try again.` }, { status: 500 });
-    recordLabel = isDeal ? "DEAL RECORD" : "ACCOUNT RECORD";
+  // C-AI-36: one record at most — a deal's, an account's or a contact's.
+  const scopes = ([["deal", body.prospectId], ["account", body.accountId], ["contact", body.contactId]] as const).filter(([, v]) => v !== undefined);
+  if (scopes.length > 1) return NextResponse.json({ error: "Ask about one deal, account or contact at a time." }, { status: 400 });
+  let scope: { kind: "deal" | "account" | "contact"; id: string } | undefined;
+  if (scopes.length === 1) {
+    const [kind, id] = scopes[0]!;
+    const word = kind === "deal" ? "deal" : kind === "account" ? "account" : "contact";
+    if (typeof id !== "string" || !UUID.test(id)) return NextResponse.json({ error: `Which ${word}?` }, { status: 400 });
+    const rec = kind === "deal" ? await loadDealRecord(db, id) : kind === "account" ? await loadAccountRecord(db, id) : await loadContactRecord(db, id);
+    if (rec === "failed") return NextResponse.json({ error: `Couldn't read this ${word}'s record — try again.` }, { status: 500 });
+    recordLabel = kind === "deal" ? "DEAL RECORD" : kind === "account" ? "ACCOUNT RECORD" : "CONTACT RECORD";
     record = rec === "hidden" ? undefined : rec.text;
     recordIncluded = rec !== "hidden";
+    scope = { kind, id };
   }
-  // Engage plan E18 (Gong F13.12): deep — 11 to 50 calls, 10 at a time, combined; not saved.
-  if (body.deep === true) {
-    const r = await askCoachDeep({ db, companyId: ctx.companyId, userId: ctx.userId, sessionIds, question, record, recordLabel, notes });
+  const deep = body.deep === true;
+  const key = askRunKey(ctx.userId, { question, sessionIds, chatId, deep, notes, scope });
+  return withAiRunClaim({ key, companyId: ctx.companyId, maxDurationSeconds: maxDuration, label: "remote-ask" }, async () => {
+    // Engage plan E18 (Gong F13.12): deep — 11 to 50 calls, 10 at a time, combined; not saved.
+    if (deep) {
+      const r = await askCoachDeep({ db, companyId: ctx.companyId, userId: ctx.userId, sessionIds, question, record, recordLabel, notes });
+      if (!r.ok) return NextResponse.json({ error: r.error }, { status: r.status });
+      if (r.suppressed) return NextResponse.json({ answer: null, suppressed: true });
+      return NextResponse.json({ answer: r.answer, citations: r.citations, batches: r.batches, skipped: r.skipped ?? 0, recordIncluded });
+    }
+    const r = await askCoach({ db, companyId: ctx.companyId, userId: ctx.userId, sessionIds, question, chatId, record, recordLabel, notes });
     if (!r.ok) return NextResponse.json({ error: r.error }, { status: r.status });
     if (r.suppressed) return NextResponse.json({ answer: null, suppressed: true });
-    return NextResponse.json({ answer: r.answer, citations: r.citations, batches: r.batches, skipped: r.skipped ?? 0, recordIncluded });
-  }
-  const r = await askCoach({ db, companyId: ctx.companyId, userId: ctx.userId, sessionIds, question, chatId, record, recordLabel, notes });
-  if (!r.ok) return NextResponse.json({ error: r.error }, { status: r.status });
-  if (r.suppressed) return NextResponse.json({ answer: null, suppressed: true });
-  return NextResponse.json({ answer: r.answer, chatId: r.chatId, citations: r.citations, recordIncluded });
+    return NextResponse.json({ answer: r.answer, chatId: r.chatId, citations: r.citations, recordIncluded });
+  });
 }

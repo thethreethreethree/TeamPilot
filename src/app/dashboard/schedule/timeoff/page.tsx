@@ -225,7 +225,7 @@ export default function TimeOffReviewPage() {
             method: "POST", headers: { "Content-Type": "application/json" },
             body: JSON.stringify({ employeeId, type, start, end, decision, timeOffId: requestId }),
           });
-      const j = ((await res.json().catch(() => null)) ?? {}) as { error?: string; timeOffId?: string };
+      const j = ((await res.json().catch(() => null)) ?? {}) as { error?: string; timeOffId?: string; decided?: string };
       if (res.status === 201) {
         undecidedRef.current = null;
         requestIdRef.current = null;
@@ -238,6 +238,13 @@ export default function TimeOffReviewPage() {
         undecidedRef.current = j.timeOffId ?? requestId;
         setUnsureDecide(null);
         setError("The request was recorded, but the decision was not. Press Approve or Deny again to record it: it will not file a second request.");
+        void loadTimeOff();
+      } else if (res.status === 409 && (j.decided === "approved" || j.decided === "denied")) {
+        // Review round 44: this request already has the other decision on record, so nothing was recorded. The route's
+        // sentence names it, the held "… again anyway" is let go (a read has nothing left to settle), and the list is read
+        // so it shows the decision that stands.
+        setUnsureDecide(null);
+        setError(j.error ?? `This time off was already ${j.decided}, so nothing new was recorded.`);
         void loadTimeOff();
       } else if (answerMayHaveLanded(res.status, j)) {
         // A gateway page or a timeout can come after the request was filed: the same as no answer (supervisor round 27).

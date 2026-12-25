@@ -7,6 +7,8 @@ import { readBody } from "@/lib/api/validate";
 import { rateLimit } from "@/lib/api/rateLimit";
 import { getSession } from "@/lib/data/salesCoach";
 import { askCoach } from "@/lib/coach/remote/askCoach";
+import { askRunKey } from "@/lib/coach/remote/askRunKey";
+import { withAiRunClaim } from "@/lib/api/aiRunClaim";
 
 /**
  * POST /api/coach/sales-session/[id]/ask-coach
@@ -22,6 +24,10 @@ import { askCoach } from "@/lib/coach/remote/askCoach";
  *
  * RSS Phase 6 (2026-11-20): multi-turn and saved (`chatId`), answering with [n] citations that resolve to a line
  * and its time — the engine is askCoach (one module for this route and the cross-call ask).
+ *
+ * The run holds a claim while it answers (sweep 2026-12-25; askRunKey, aiRunClaim): a second tab asking the same question
+ * in the same chat while the first is answering is a 409 with `building: true` and pays nothing; the screen reads the
+ * saved chats instead. The key is the cross-call Ask's own for one call (A21), so a press there and here at once is one run.
  */
 
 const Body = z.object({
@@ -72,18 +78,23 @@ export async function POST(
   if (!isSalesCall(session.sessionKind)) return NextResponse.json(NOT_A_SALES_CALL, { status: 409 });
   // RSS Phase 6 (0281): multi-turn, saved, with [n] line citations — src/lib/coach/remote/askCoach.ts. The transcript
   // is read and fenced (CONVERSATION_IS_DATA) inside askCoach, through this caller's own client.
-  const r = await askCoach({
-    db: supabase,
-    companyId: companyId ?? session.companyId,
-    userId: auth.user.id,
-    sessionIds: [id],
-    question: body.question,
-    chatId: body.chatId ?? null,
+  const userId = auth.user.id;
+  const key = askRunKey(userId, { question: body.question, sessionIds: [id], chatId: body.chatId ?? null, deep: false });
+  // holderMaxSeconds: the cross-call Ask (maxDuration 120) holds the same key, so a claim it holds is not cleared early.
+  return withAiRunClaim({ key, companyId, maxDurationSeconds: maxDuration, holderMaxSeconds: 120, label: "sales-session-ask-coach" }, async () => {
+    const r = await askCoach({
+      db: supabase,
+      companyId,
+      userId,
+      sessionIds: [id],
+      question: body.question,
+      chatId: body.chatId ?? null,
+    });
+    if (!r.ok) {
+      if (r.status === 502) console.error("[coach/sales-session/ask-coach] empty answer from model (not suppressed)");
+      return NextResponse.json({ error: r.error }, { status: r.status });
+    }
+    if (r.suppressed) return NextResponse.json({ answer: null, suppressed: true });
+    return NextResponse.json({ answer: r.answer, chatId: r.chatId, citations: r.citations });
   });
-  if (!r.ok) {
-    if (r.status === 502) console.error("[coach/sales-session/ask-coach] empty answer from model (not suppressed)");
-    return NextResponse.json({ error: r.error }, { status: r.status });
-  }
-  if (r.suppressed) return NextResponse.json({ answer: null, suppressed: true });
-  return NextResponse.json({ answer: r.answer, chatId: r.chatId, citations: r.citations });
 }

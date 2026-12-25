@@ -240,6 +240,23 @@ describe("C.A.R.E panel: a capture with no answer", () => {
     expect($("capDo")!.textContent).toBe("Capture again anyway");
   });
 
+  // Review round 44: a query inside a hash route is not part of the page, so a Gmail compose popout keeps the hold.
+  it("a compose popout on a hash-routed thread keeps the thread's hold, and stays a different page from another thread (review round 44)", async () => {
+    store.careToken = jwt("person-a");
+    mount();
+    await flush();
+    history.pushState({}, "", "/mail/u/0/#inbox/FMfcgzQXJWDsKmlTkxw");
+    await capture({ status: 502, data: {} });
+    ($("capDo") as HTMLButtonElement).click();
+    await flush();
+    history.pushState({}, "", "/mail/u/0/#inbox/FMfcgzQXJWDsKmlTkxw?compose=new");
+    await capture({ status: 200, data: {} });
+    expect($("capDo")!.textContent).toBe("Capture again anyway");
+    history.pushState({}, "", "/mail/u/0/#inbox/FMfcgzQXJWDsKmlTzzz?compose=new");
+    await capture({ status: 200, data: {} });
+    expect($("capDo")!.textContent).toBe("Capture selected");
+  });
+
   it("a #/ route is part of the page, a plain anchor is not (review round 41)", async () => {
     store.careToken = jwt("person-a");
     mount();

@@ -104,6 +104,8 @@ export function agentPolicyVerdict<A extends { kind: string }>(policy: AgentPoli
 const kindWord = (k: string) => (isKind(k) ? ACTION_KIND_WORD[k] : k);
 /** "a, b or c". */
 const orList = (xs: string[]) => (xs.length <= 1 ? (xs[0] ?? "") : `${xs.slice(0, -1).join(", ")} or ${xs[xs.length - 1]}`);
+/** "a, b and c". */
+const andList = (xs: string[]) => (xs.length <= 1 ? (xs[0] ?? "") : `${xs.slice(0, -1).join(", ")} and ${xs[xs.length - 1]}`);
 const kindsOf = (as: Array<{ kind: string }>) => [...new Set(as.map((a) => a.kind))];
 
 /** What a run records for an action the policy refused. */
@@ -116,6 +118,20 @@ export const POLICY_UNREAD = "Couldn't read your company's agent policy, so it d
 /** Saving an agent whose every action the policy refuses: refused, in these words. */
 export function policySaveRefusal(v: PolicyVerdict<{ kind: string }>): string {
   return `Your company's agent policy doesn't let agents ${orList(kindsOf(v.blocked).map(kindWord))}, so this agent could do nothing. Pick an action the policy allows, or ask a company admin to change the policy.`;
+}
+
+/**
+ * An agent's card on the Agents list: how the company policy limits it, from its verdict alone (CLAUDE.md §2.2, review
+ * round 44). null when the policy changes nothing for it. Said of the agent, not of the reader, since a card is read by
+ * people who are not its owner.
+ */
+export function policyCardLine(v: PolicyVerdict<{ kind: string }>): string | null {
+  const blockedWords = kindsOf(v.blocked).map(kindWord);
+  if (v.none) return blockedWords.length ? `The company's agent policy doesn't let agents ${orList(blockedWords)}, so this agent does nothing when it runs.` : null;
+  const parts: string[] = [];
+  if (blockedWords.length) parts.push(`The company's agent policy skips its ${blockedWords.length === 1 ? "step" : "steps"} to ${andList(blockedWords)}.`);
+  if (v.companyWait) parts.push(`The company's agent policy makes it wait for its owner's approval before it acts, because it would ${andList(kindsOf(v.waiting).map(kindWord))}.`);
+  return parts.length ? parts.join(" ") : null;
 }
 
 /** Saving an agent the policy limits: saved, and told how (null when the policy changes nothing for it). */

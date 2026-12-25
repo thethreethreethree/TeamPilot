@@ -27,7 +27,7 @@ function serve(post: "drop" | (() => Promise<Response>), after: unknown[] = [], 
   }));
   return st;
 }
-const saveBtn = () => screen.getAllByRole("button", { name: /^Save$|Saving/ }).at(-1) as HTMLButtonElement;
+const saveBtn = () => screen.getAllByRole("button", { name: /^Save$|^Save again anyway$|Saving/ }).at(-1) as HTMLButtonElement;
 async function draft() {
   render(<EngageTemplates isManager={false} />);
   fireEvent.click(await screen.findByRole("button", { name: "New snippet" }));
@@ -37,14 +37,27 @@ async function draft() {
 }
 
 describe("EngageTemplates: a new one saved with no answer", () => {
-  it("holds Save while the draft is the one sent, says so, and a change frees it", async () => {
+  it("the list read again does not show it: Save again anyway sends the same draft once more (sweep 2026-12-25)", async () => {
     const st = serve("drop");
     await draft();
-    expect(await screen.findByText("The server did not answer, so this snippet may have been saved. Check the list below, then change it to save it again.")).toBeTruthy();
+    expect((await screen.findByText("The server did not answer, and the list below, read again, does not show this snippet, so it was probably not saved. Press Save again anyway to save it.")).getAttribute("role")).toBe("status");
     expect(st.reads).toBe(2);
-    expect(saveBtn().disabled).toBe(true);
-    fireEvent.change(screen.getByLabelText("Template text"), { target: { value: "Thanks, talk soon!" } });
+    expect(saveBtn().textContent).toBe("Save again anyway");
     expect(saveBtn().disabled).toBe(false);
+    expect((screen.getByLabelText("Template text") as HTMLTextAreaElement).value).toBe("Thanks, talk soon");
+    const bodies = () => (fetch as unknown as { mock: { calls: Array<[string, RequestInit | undefined]> } }).mock.calls.filter(([, i]) => i?.method === "POST").map(([, i]) => i!.body);
+    fireEvent.click(saveBtn());
+    await waitFor(() => expect(st.posts).toBe(2));
+    expect(bodies()[1]).toBe(bodies()[0]);
+  });
+
+  it("a change to the draft is a fresh save: the button reads Save", async () => {
+    serve("drop");
+    await draft();
+    await screen.findByText("The server did not answer, and the list below, read again, does not show this snippet, so it was probably not saved. Press Save again anyway to save it.");
+    fireEvent.change(screen.getByLabelText("Template text"), { target: { value: "Thanks, talk soon!" } });
+    expect(saveBtn().textContent).toBe("Save");
+    expect(screen.queryByText(/probably not saved/)).toBeNull();
   });
 
   // Only new rows count as landed: one with the same name and text that was already there is not this save.
@@ -52,10 +65,10 @@ describe("EngageTemplates: a new one saved with no answer", () => {
     const old = { ...made, id: "t1" };
     serve("drop", [old], [old]);
     await draft();
-    expect(await screen.findByText(/this snippet may have been saved\. Check the list below/)).toBeTruthy();
+    expect(await screen.findByText(/does not show this snippet, so it was probably not saved/)).toBeTruthy();
     expect(screen.queryByText(/Saved\. The answer was lost/)).toBeNull();
     expect(screen.getByLabelText("Template text")).toBeTruthy();
-    expect(saveBtn().disabled).toBe(true);
+    expect(saveBtn().textContent).toBe("Save again anyway");
   });
 
   // BROKEN 1: the reason is its own line, so Remove clearing the error line does not take it away.
@@ -65,13 +78,12 @@ describe("EngageTemplates: a new one saved with no answer", () => {
     const st = serve(() => (++n === 1 ? Promise.reject(new TypeError("Failed to fetch")) : Promise.resolve(new Response(JSON.stringify({ ok: true })))), [other], [other]);
     await draft();
     const reason = await screen.findByRole("status");
-    expect(reason.textContent).toMatch(/may have been saved/);
+    expect(reason.textContent).toMatch(/probably not saved/);
     fireEvent.click(screen.getByRole("button", { name: "Remove" }));
     await waitFor(() => expect(st.posts).toBe(2));
-    await waitFor(() => expect(saveBtn().textContent).toBe("Save"));
+    await waitFor(() => expect(saveBtn().textContent).toBe("Save again anyway"));
     expect(screen.queryByRole("alert")).toBeNull();
-    expect(screen.getByRole("status").textContent).toMatch(/may have been saved/);
-    expect(saveBtn().disabled).toBe(true);
+    expect(screen.getByRole("status").textContent).toMatch(/probably not saved/);
   });
 
   it("a re-read that shows it means it was saved: the editor closes", async () => {

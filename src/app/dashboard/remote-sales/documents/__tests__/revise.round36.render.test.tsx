@@ -104,7 +104,7 @@ describe("Documents: Revise (round 36)", () => {
     await waitFor(() => expect(within(screen.getByText(/documents could not be read again/)).getByRole("button", { name: "Try again" })).toBeTruthy());
   });
 
-  it("no answer and no new version in the read: Revise waits until the instruction changes, and says why", async () => {
+  it("no answer and no new version in the read: says so, and Revise turns into a deliberate again-anyway (sweep 2026-12-25)", async () => {
     let posts = 0;
     vi.stubGlobal("fetch", vi.fn(async (_u: string, init?: { method?: string }) => {
       if (init?.method === "POST") { posts += 1; throw new TypeError("Failed to fetch"); }
@@ -113,11 +113,12 @@ describe("Documents: Revise (round 36)", () => {
     await openDoc();
     fireEvent.change(box(), { target: { value: "shorter" } });
     fireEvent.click(reviseBtn());
-    expect(await screen.findByText(/check them, then change the instruction to ask again\./)).toBeTruthy();
-    await waitFor(() => expect(reviseBtn().disabled).toBe(true));
+    expect(await screen.findByText(/so it was probably not made\. Press Revise again anyway to ask for it\./)).toBeTruthy();
+    expect(reviseBtn().textContent).toBe("Revise again anyway");
     fireEvent.submit(reviseBtn().closest("form")!);
-    expect(posts).toBe(1);
+    await waitFor(() => expect(posts).toBe(2));
     fireEvent.change(box(), { target: { value: "shorter, please" } });
-    expect(reviseBtn().disabled).toBe(false);
+    expect(reviseBtn().textContent).toBe("Revise");
+    expect(screen.queryByText(/probably not made/)).toBeNull();
   });
 });

@@ -231,6 +231,21 @@ describe("RecordingsTab: a comment with no answer", () => {
     await waitFor(() => expect(detailReads).toBe(before + 1));
   });
 
+  // Review round 44, survivor S08: an open request is answered with that request; the line says the rep was not asked
+  // or told again, in exactly these words.
+  it("asking when the rep was already asked says they were not asked or told again", async () => {
+    post = async () => json({ alreadyAsked: true });
+    render(<RecordingsTab repId="rep1" isManager />);
+    fireEvent.click(await screen.findByRole("button", { name: /Save as team example/i }));
+    await waitFor(() => expect(line()).toBe("The rep was already asked and has not answered yet, so they were not asked or told again. Nobody else can hear it until they say yes."));
+  });
+  it("asking for the first time says the rep was asked", async () => {
+    post = async () => json({});
+    render(<RecordingsTab repId="rep1" isManager />);
+    fireEvent.click(await screen.findByRole("button", { name: /Save as team example/i }));
+    await waitFor(() => expect(line()).toBe("Asked the rep. Nobody else can hear it until they say yes."));
+  });
+
   it("asking the rep with a gateway page reads the call again, not a refusal", async () => {
     post = async () => gateway();
     render(<RecordingsTab repId="rep1" isManager />);

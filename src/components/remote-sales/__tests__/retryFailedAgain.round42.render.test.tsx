@@ -40,7 +40,7 @@ describe("a Try again that fails again says so (review round 42)", () => {
     render(<RemoteCallComments sessionId="s1" />);
     fireEvent.change(await screen.findByPlaceholderText("What should the rep hear here?"), { target: { value: "Ask about budget" } });
     fireEvent.click(screen.getByRole("button", { name: /send to rep/i }));
-    const line = await screen.findByText(/the comments could not be read again\. Press Try again to read them/);
+    const line = await screen.findByText(/the comments could not be read again\. The Save buttons wait until Try again reads them/);
     expect(line.textContent).not.toContain("It still did not load.");
     fireEvent.click(within(line).getByRole("button", { name: "Try again" }));
     await waitFor(() => expect(line.textContent).toContain("It still did not load."));
@@ -52,7 +52,7 @@ describe("a Try again that fails again says so (review round 42)", () => {
     fireEvent.click(await screen.findByRole("button", { name: "Reply" }));
     fireEvent.change(screen.getByLabelText("Reply"), { target: { value: "Thanks" } });
     fireEvent.click(screen.getByRole("button", { name: "Send reply" }));
-    const line = await screen.findByText(/the thread could not be read again\. Press Try again to read it/);
+    const line = await screen.findByText(/the thread could not be read again\. Send reply waits until Try again reads it/);
     expect(line.textContent).not.toContain("It still did not load.");
     fireEvent.click(within(line).getByRole("button", { name: "Try again" }));
     await waitFor(() => expect(line.textContent).toContain("It still did not load."));

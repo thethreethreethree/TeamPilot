@@ -187,6 +187,10 @@ export default function AssetsPage() {
     void load().catch(loadFailure);
   }
 
+  // After a dispose got no answer: whether the register read again shows the asset disposed (null when the read failed).
+  const disposedNow = (id: string) =>
+    readAgainShows("/api/finance/assets", (j) => (Array.isArray(j?.assets) ? (j.assets as Asset[]) : []).some((x) => x.id === id && x.status === "disposed"));
+
   // true when posted, false when refused, "unsure" when there was no answer (it may be posted).
   async function act(id: string, action: "depreciate" | "dispose", proceeds?: number): Promise<boolean | "unsure"> {
     if (!openPeriod) {
@@ -387,7 +391,24 @@ export default function AssetsPage() {
                                     },
                                   },
                                 ],
-                                submit: (r) => act(a.id, "dispose", parseMoneyInput(r.proceeds ?? "0")),
+                                // No answer: the register is read straight away, and Try again reads it again, so the
+                                // way on is a read, never changing the amount (sweep 2026-12-25). A second dispose is
+                                // refused by the ledger ("already disposed"), so "again anyway" cannot dispose it twice.
+                                submit: async (r) => {
+                                  const out = await act(a.id, "dispose", parseMoneyInput(r.proceeds ?? "0"));
+                                  if (out !== "unsure") return out;
+                                  const landed = await disposedNow(a.id);
+                                  if (landed) toast.success("Asset disposed", "The server was slow to answer, but the register shows it disposed.");
+                                  return landed === true ? true : landed === false ? "absent" : "unsure";
+                                },
+                                recheck: async () => {
+                                  const landed = await disposedNow(a.id);
+                                  if (landed) {
+                                    toast.success("Asset disposed", "The server was slow to answer, but the register shows it disposed.");
+                                    void load().catch(loadFailure);
+                                  }
+                                  return landed;
+                                },
                               });
                             }}
                             disabled={busy === a.id || !openPeriod}

@@ -339,8 +339,8 @@ type ProspectMatch = { id: string; repName: string | null; name: string | null; 
 type PersonMatch = { id: string; name: string | null; title?: string | null };
 /** A deal or account brief whose AI text names the customer (0456), a deal or contact note that does (0464), or a deal's
  * playbook note, AI field answer or Engage step note that does (0516). Not picked one by one: every one goes. */
-type BriefMatch = { entity: "deal" | "account" | "deal_note" | "contact_note" | "account_note" | "playbook_note" | "ai_field" | "engage_note" | "deal_todo" | "research_report"; name: string | null };
-const BRIEF_WORD: Record<BriefMatch["entity"], string> = { deal: "Deal brief", account: "Account brief", deal_note: "Note on deal", contact_note: "Note on contact", account_note: "Note on account", playbook_note: "Playbook note on deal", ai_field: "AI field answer on deal", engage_note: "Engage step note on deal", deal_todo: "To-do on deal", research_report: "Research report on deal or account" };
+type BriefMatch = { entity: "deal" | "account" | "deal_note" | "contact_note" | "account_note" | "playbook_note" | "ai_field" | "engage_note" | "deal_todo" | "research_report" | "personal_field"; name: string | null };
+const BRIEF_WORD: Record<BriefMatch["entity"], string> = { deal: "Deal brief", account: "Account brief", deal_note: "Note on deal", contact_note: "Note on contact", account_note: "Note on account", playbook_note: "Playbook note on deal", ai_field: "AI field answer on deal", engage_note: "Engage step note on deal", deal_todo: "To-do on deal", research_report: "Research report on deal or account", personal_field: "A teammate's own field on deal" };
 
 function ErasurePanel() {
   const [kind, setKind] = useState<keyof typeof KIND_WORDS>("phone");

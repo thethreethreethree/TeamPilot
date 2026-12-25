@@ -9,7 +9,15 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
-import { BUSY_RUN_LINE, busyRunMessage } from '@/lib/busy-run';
+import {
+  AFTER_PITCH_MAX_S,
+  BUSY_RUN_LINE,
+  DISSECT_MAX_S,
+  LOST_MARGIN_MS,
+  busyCheck,
+  busyHoldUntil,
+  busyRunMessage,
+} from '@/lib/busy-run';
 
 test('a 409 with building:true is busy, in the route\'s own sentence', () => {
   assert.equal(busyRunMessage({ status: 409, building: true, message: 'This is still being worked on. Check again in a minute.' }), 'This is still being worked on. Check again in a minute.');
@@ -43,7 +51,7 @@ test('the debrief card holds a busy answer behind a Check again that only reads'
   const lib = read('src/lib/after-pitch.ts');
   assert.match(lib, /busyRunMessage\(e\)[\s\S]{0,80}reason: 'busy'/);
   const card = read('src/components/after-pitch-card.tsx');
-  assert.match(card, /result\.reason === 'busy'[\s\S]{0,200}setPhase\('busy'\)/);
+  assert.match(card, /result\.reason === 'busy'[\s\S]{0,400}setPhase\('busy'\)/);
   const block = busyBlock(card);
   // open() with no argument: a busy read is a first read, not a second failure (sweep 2026-12-25).
   assert.match(block, /onPress=\{\(\) => void open\(\)\}/);
@@ -53,7 +61,7 @@ test('the debrief card holds a busy answer behind a Check again that only reads'
 
 test('the read card holds a busy answer behind a Check again that only reads', () => {
   const card = read('src/components/session-read-card.tsx');
-  assert.match(card, /busyRunMessage\(e\)[\s\S]{0,80}setPhase\('busy'\)/);
+  assert.match(card, /busyRunMessage\(e\)[\s\S]{0,300}setPhase\('busy'\)/);
   const block = busyBlock(card);
   assert.match(block, /load\(\)/);
   assert.match(block, /Check again/);
@@ -97,7 +105,65 @@ test('the read card\'s failure line offers a Check again that only reads, and sa
   assert.match(block, /Check again/);
   assert.match(block, /againFailed \? ' It still did not load\.' : ''/);
   assert.doesNotMatch(block, /make/);
-  assert.match(card, /setAgainFailed\(false\);\s*setPhase\('ready'\)/);
+  assert.match(card, /setAgainFailed\(false\);\s*if \(busyCheck\(/);
+  assert.match(card, /holdUntilRef\.current = null;\s*setPhase\('ready'\)/);
   assert.match(card, /\} catch \(e\) \{\s*setAgainFailed\(again\);/);
   assert.doesNotMatch(card, /onPress=\{load\}/);
+});
+
+/*
+  Review round 45: Check again on the busy line read straight away and, finding nothing yet, put the paid button back
+  while the run already going was still on its way; the press got 409 again, in a loop. The card now holds the busy line
+  until the pressed route's maxDuration plus the web's margin has passed since the press, as the web does.
+*/
+test('a busy hold ends at the route\'s maxDuration plus the margin, counted from the press', () => {
+  assert.equal(LOST_MARGIN_MS, 15_000);
+  assert.equal(busyHoldUntil(1_000, 60), 1_000 + 60_000 + 15_000);
+  assert.equal(busyHoldUntil(0, 300), 315_000);
+});
+
+test('a read during the hold: the result is shown, nothing yet stays held, and after the hold the card is free', () => {
+  const until = busyHoldUntil(0, 60);
+  assert.equal(busyCheck(true, until, 1), 'landed');
+  assert.equal(busyCheck(true, null, 1), 'landed');
+  assert.equal(busyCheck(false, until, 1), 'held');
+  assert.equal(busyCheck(false, until, until - 1), 'held');
+  assert.equal(busyCheck(false, until, until), 'free');
+  assert.equal(busyCheck(false, until, until + 60_000), 'free');
+  // No busy answer holding anything: a read showing nothing is the card as usual.
+  assert.equal(busyCheck(false, null, 1), 'free');
+});
+
+test('the windows are the routes\' own maxDuration and the web\'s margin', () => {
+  const root = join(process.cwd(), '..', '..');
+  const maxOf = (rel: string) => Number(readFileSync(join(root, rel), 'utf8').match(/export const maxDuration = (\d+);/)?.[1]);
+  assert.equal(DISSECT_MAX_S, maxOf('src/app/api/coach/sales-session/dissect/route.ts'));
+  assert.equal(AFTER_PITCH_MAX_S, maxOf('src/app/api/coach/sales-session/[id]/after-pitch/route.ts'));
+  const web = readFileSync(join(root, 'src/lib/http/lostAnswer.ts'), 'utf8');
+  assert.equal(LOST_MARGIN_MS, Number(web.match(/export const LOST_MARGIN_MS = ([\d_]+);/)?.[1].replace(/_/g, '')));
+});
+
+const holdShape = (card: string, maxName: string) => {
+  // The press time is taken before the paid request, and the busy branch (taken on any busy answer) starts the hold
+  // from it with the pressed route's window.
+  assert.match(card, /const make = useCallback\(async \(\) => \{\s*const pressedAt = Date\.now\(\);/);
+  assert.match(card, new RegExp(`holdUntilRef\\.current = busyHoldUntil\\(pressedAt, ${maxName}\\);`));
+  // A read that worked and shows nothing yet, inside the hold, goes back to the busy line, never to the paid button.
+  assert.match(card, /=== 'held'\) \{\s*setMessage\(busyLineRef\.current\);\s*setNothingYet\(true\);\s*setPhase\('busy'\);\s*return;/);
+  assert.match(card, /\{nothingYet \? ' Nothing new yet\.' : ''\}/);
+};
+
+test('the read card holds its paid button for the dissect route\'s window after a busy answer', () => {
+  const card = read('src/components/session-read-card.tsx');
+  holdShape(card, 'DISSECT_MAX_S');
+  assert.match(card, /busyCheck\(!!got\?\.hasSignal, holdUntilRef\.current\)/);
+  // Every busy answer takes the busy branch: nothing gates it but the answer itself.
+  assert.match(card, /const busy = busyRunMessage\(e\);\s*if \(busy\) \{\s*holdUntilRef\.current = busyHoldUntil/);
+});
+
+test('the debrief card holds its rebuild button for the after-pitch route\'s window after a busy answer', () => {
+  const card = read('src/components/after-pitch-card.tsx');
+  holdShape(card, 'AFTER_PITCH_MAX_S');
+  assert.match(card, /busyCheck\(hasContent\(result\.summary\), holdUntilRef\.current\)/);
+  assert.match(card, /if \(result\.reason === 'busy'\) \{[\s\S]{0,200}holdUntilRef\.current = busyHoldUntil/);
 });

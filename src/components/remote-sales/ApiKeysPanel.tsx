@@ -128,7 +128,14 @@ export function ApiKeysPanel() {
     // before it are earlier keys (sweep 2026-12-25).
     if (read && before === null && named > 0) {
       const since = namedKeys.map((k) => madeSincePress(k.createdAt, pressedAt));
-      if (since.some((x) => x === true)) return made();
+      if (since.some((x) => x === true)) {
+        // The clock margin lets a key made up to two minutes before the press count, so the sentence names when the key
+        // was made: the person can tell an older working key from this press's before revoking anything (review round 44).
+        const found = namedKeys.filter((_, i) => since[i] === true).sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt))[0]!;
+        const at = new Date(found.createdAt).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" });
+        clearSent(sent);
+        return setMsg(`A key named "${sent.name}" was made at ${at}. If that was this press, the server's answer with it was lost, so it can't be shown: revoke it and make another. If it was made before you pressed, it is an earlier key that still works.`);
+      }
       if (since.every((x) => x === false)) return setUnsure({ sent, read: "older", before, pressedAt });
       return setUnsure({ sent, read: "unclear", before, pressedAt });
     }

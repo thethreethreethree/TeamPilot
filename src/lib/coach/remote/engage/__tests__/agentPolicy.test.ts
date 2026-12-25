@@ -15,6 +15,7 @@ import {
   blockedDetail,
   parsePolicyInput,
   parsePolicyRow,
+  policyCardLine,
   policySaveNotice,
   policySaveRefusal,
   readAgentPolicy,
@@ -86,6 +87,25 @@ describe("the words", () => {
       "Your company's agent policy doesn't let agents send webhooks to other systems, so that step is skipped each time it runs. Your company's agent policy makes agents that add to-dos wait for your approval before they act.",
     );
     expect(policySaveNotice(agentPolicyVerdict(null, { actions: [todo] }))).toBeNull();
+  });
+});
+
+// Review round 44: an agent card's line, from the verdict alone, said of the agent (cards are read by people other than its owner).
+describe("policyCardLine", () => {
+  const notify = { kind: "notify", to: "rep" };
+  it("names every skipped step, and the wait with what makes it wait", () => {
+    expect(policyCardLine(agentPolicyVerdict(P(["webhook", "notify"], ["todo", "brief"]), { actions: [notify, hook, todo, brief] }))).toBe(
+      "The company's agent policy skips its steps to send notifications and send webhooks to other systems. The company's agent policy makes it wait for its owner's approval before it acts, because it would add to-dos and write the deal brief.",
+    );
+    expect(policyCardLine(agentPolicyVerdict(P(["webhook"]), { actions: [brief, hook] }))).toBe("The company's agent policy skips its step to send webhooks to other systems.");
+  });
+  it("an agent left with nothing to do says so; one the policy does not touch says nothing", () => {
+    expect(policyCardLine(agentPolicyVerdict(P(["webhook", "todo"]), { actions: [hook, todo] }))).toBe(
+      "The company's agent policy doesn't let agents send webhooks to other systems or add to-dos, so this agent does nothing when it runs.",
+    );
+    expect(policyCardLine(agentPolicyVerdict(P(["webhook"]), { actions: [brief], needs_approval: true }))).toBeNull();
+    expect(policyCardLine(agentPolicyVerdict(null, { actions: [brief, hook] }))).toBeNull();
+    expect(policyCardLine(agentPolicyVerdict(P([]), { actions: [] }))).toBeNull();
   });
 });
 

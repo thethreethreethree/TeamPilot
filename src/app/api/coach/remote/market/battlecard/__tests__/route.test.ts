@@ -1,4 +1,17 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
+import { battlecardRunKey } from "@/lib/coach/remote/askRunKey";
+// The run claim (sweep 2026-12-25): the real withAiRunClaim over a stand-in once_claims store.
+const claims = vi.hoisted(() => ({ held: new Set<string>(), calls: [] as Array<[string, string]> }));
+vi.mock("@/lib/coach/remote/onceClaims", () => ({
+  claimOnce: async (_db: unknown, c: { key: string }) => (claims.calls.push(["claim", c.key]), claims.held.has(c.key) ? "taken" : "won"),
+  releaseOnce: async (_db: unknown, c: { key: string }) => void claims.calls.push(["release", c.key]),
+  releaseStaleOnce: async () => false,
+}));
+vi.mock("@/lib/supabase/admin", () => ({ createAdminClient: () => ({ admin: true }) }));
+beforeEach(() => {
+  claims.held.clear();
+  claims.calls = [];
+});
 import { NextRequest } from "next/server";
 
 /** The battlecard route (E14). Pinned: the asker's own calls (the Market read), newest 10 naming it, the fixed instruction, save: false; none → 404; a failed read → 500. */
@@ -38,5 +51,34 @@ describe("battlecard route", () => {
     expect(st.asked).toEqual([]);
     st.inputs = { ok: false, what: "sessions", message: "boom" };
     expect((await post({ competitor: "Spectrum" })).status).toBe(500);
+  });
+});
+
+describe("battlecard run claim (sweep 2026-12-25)", () => {
+  const TEN = ["s11", "s10", "s9", "s8", "s7", "s6", "s5", "s4", "s3", "s2"];
+  it("allowed: holds the asker's key for the competitor and its calls, and gives it back when the card ends", async () => {
+    expect((await post({ competitor: "Spectrum" })).status).toBe(200);
+    const key = battlecardRunKey("u1", { competitor: "Spectrum", sessionIds: TEN });
+    expect(claims.calls).toEqual([["claim", key], ["release", key]]);
+    await post({ competitor: "Comcast" });
+    expect(claims.calls[2]![1]).toBe(battlecardRunKey("u1", { competitor: "Comcast", sessionIds: ["other"] }));
+  });
+  it("refused: the same competitor pressed again while it is written is a 409 busy answer, and nothing is paid for", async () => {
+    const key = battlecardRunKey("u1", { competitor: "Spectrum", sessionIds: TEN });
+    claims.held.add(key);
+    const r = await post({ competitor: "Spectrum" });
+    expect(r.status).toBe(409);
+    expect(await r.json()).toEqual({ error: "This is still being worked on. Check again in a minute.", building: true });
+    expect(st.asked).toEqual([]);
+    expect(claims.calls).toEqual([["claim", key]]);
+  });
+  it("released when the run fails; a refusal before the run takes no claim", async () => {
+    const { askCoach } = await import("@/lib/coach/remote/askCoach");
+    vi.mocked(askCoach).mockRejectedValueOnce(new Error("model down"));
+    await expect(post({ competitor: "Spectrum" })).rejects.toThrow("model down");
+    expect(claims.calls.map((c) => c[0])).toEqual(["claim", "release"]);
+    claims.calls = [];
+    expect((await post({ competitor: "Nobody" })).status).toBe(404);
+    expect(claims.calls).toEqual([]);
   });
 });

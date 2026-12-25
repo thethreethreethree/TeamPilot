@@ -84,7 +84,7 @@ describe("the adjustment form after a failure", () => {
     fireEvent.click(screen.getByRole("button", { name: "Post adjustment" }));
     await waitFor(() => expect(screen.queryByLabelText("Change")).toBeNull());
     fireEvent.click(screen.getByRole("button", { name: /^Adjust/ }));
-    expect(await screen.findByText(/may have gone through\. Check it first, then change a value to try again/)).toBeTruthy();
+    expect(await screen.findByText(/may have gone through\. Post adjustment waits until Try again reads whether it did/)).toBeTruthy();
     // Cross-exam round 31: the refilled values cannot be posted again by one press; changing a value frees the button.
     const post = screen.getByRole("button", { name: "Post adjustment" }) as HTMLButtonElement;
     expect(post.disabled).toBe(true);

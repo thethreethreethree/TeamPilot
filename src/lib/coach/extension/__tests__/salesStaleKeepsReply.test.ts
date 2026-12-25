@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { describe, it, expect, beforeEach, afterEach } from "vitest";
+import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 
@@ -33,7 +33,7 @@ function mount() {
   (0, eval)(CONTENT);
 }
 const flush = async (n = 6) => {
-  for (let i = 0; i < n; i++) await new Promise((r) => setTimeout(r, 0));
+  for (let i = 0; i < n; i++) await vi.advanceTimersByTimeAsync(0);
 };
 const $ = (id: string) => shadow.getElementById(id) as HTMLElement | null;
 const tool = (label: string) => Array.from(shadow.querySelectorAll<HTMLButtonElement>(".sc-tool")).find((b) => b.textContent === label)!;
@@ -43,7 +43,10 @@ function type(ta: HTMLTextAreaElement, v: string) {
 }
 const jwt = (sub: string) => `h.${btoa(JSON.stringify({ sub })).replace(/=+$/, "")}.s`;
 
+// Fake timers (sweep 2026-12-25): the panel timers were waited out in real time and stretched past the time limit on a
+// loaded machine. Time now moves only when a test moves it, by the same amounts.
 beforeEach(() => {
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "setInterval", "clearInterval", "Date"] });
   manifestVersion = "1.0.0";
   store = { salesCoachToken: "tok" };
   sent = [];
@@ -82,6 +85,8 @@ beforeEach(() => {
   window.getSelection = (() => ({ toString: () => "Prospect: what does onboarding cost? We are comparing two vendors." })) as unknown as typeof window.getSelection;
 });
 afterEach(() => {
+  vi.clearAllTimers();
+  vi.useRealTimers();
   Element.prototype.attachShadow = realAttach;
   document.getElementById("sales-coach-ext-overlay-host")?.remove();
   delete (globalThis as { __salesCoachConfigLoaded?: boolean }).__salesCoachConfigLoaded;
@@ -141,7 +146,7 @@ describe("Sales Coach panel: an update does not take away a reply the Coach alre
     await flush();
     expect($("sc-out")!.textContent).toContain("Happy to waive the onboarding fee");
     delete chromeRuntime().id; // the update, noticed by staleWatch with no press
-    await new Promise((r) => setTimeout(r, 1700));
+    await vi.advanceTimersByTimeAsync(1700);
     expect(shadow.textContent).toContain("The Sales Coach was just updated");
     expect(shadow.textContent).toContain("Happy to waive the onboarding fee");
   });
@@ -151,7 +156,7 @@ describe("Sales Coach panel: what the update notice says, by state (round 22)", 
   const chromeRuntime = () => (globalThis as unknown as { chrome: { runtime: Record<string, unknown> } }).chrome.runtime;
   const gone = async () => {
     delete chromeRuntime().id;
-    await new Promise((r) => setTimeout(r, 1700));
+    await vi.advanceTimersByTimeAsync(1700);
   };
   it("after a run: says to copy it first, and offers the copy", async () => {
     store.salesCoachToken = jwt("rep-a");

@@ -1,5 +1,5 @@
 import { after, NextRequest, NextResponse } from "next/server";
-import { runAgentsForDealCreated, runAgentsForCallLinked } from "@/lib/coach/remote/engage/agents";
+import { runAgentsForDealCreated, runAgentsForCallLinked, fireCallOutcomeOnLink } from "@/lib/coach/remote/engage/agents";
 import { z } from "zod";
 import { callerScopedDb } from "@/lib/api/callerScopedDb";
 import { createClient } from "@/lib/supabase/server";
@@ -154,6 +154,8 @@ export async function POST(req: NextRequest) {
   if (body.sessionId) {
     const sessionId = body.sessionId;
     after(() => runAgentsForCallLinked(createAdminClient(), { companyId: ctx.companyId, prospectId: String(id), sessionId }));
+    // C-ENG-04 (Gong builder 4): an outcome saved on the call before the deal existed runs its outcome agents now, once.
+    after(() => fireCallOutcomeOnLink(null, { companyId: ctx.companyId, sessionId }));
   }
   // Revenue Phase 1 (0370): a company named on a new deal is its account, found or made by the company-wide key.
   if (body.organization?.trim()) {

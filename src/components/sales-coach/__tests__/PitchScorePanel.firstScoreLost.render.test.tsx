@@ -79,3 +79,50 @@ describe("Score this pitch: an answer that was lost", () => {
     expect(st.posts).toBe(1);
   });
 });
+
+/**
+ * Review round 45. A 2xx whose body was cut off means the score finished: it is read back, never called a failure. A
+ * score stored but hidden from this person settles the lost run too (no second score is offered). And a read refused
+ * because the sign-in ended says so, with Sign in, where Try again alone could not work.
+ */
+describe("Score this pitch: review round 45", () => {
+  it("a 2xx cut off on the way back: the stored score is read and shown, with one run", async () => {
+    const st = serve(() => { st.pitch = SCORED; return Promise.resolve(new Response('{"ok":tr', { status: 200 })); });
+    await press();
+    expect((await screen.findAllByText(/80\.4|62/)).length).toBeGreaterThan(0);
+    expect(screen.queryByText(/could not be scored/)).toBeNull();
+    expect(st.posts).toBe(1);
+  });
+
+  it("a gateway timeout and a score stored but hidden from this person: says it is scored, and offers no second score", async () => {
+    const st = { posts: 0, gets: 0 };
+    vi.stubGlobal("fetch", vi.fn((u: string, init?: { method?: string }) => {
+      if (u.includes("/score-visibility")) return json({ settings: { door: "rep_and_managers", remote: "rep_and_managers" } });
+      if (init?.method === "POST") { st.posts += 1; return Promise.resolve(new Response("<html>504</html>", { status: 504 })); }
+      st.gets += 1;
+      return st.gets === 1 ? json({ pitch: null }) : json({ pitch: null, hidden: { visibility: "managers_only" } });
+    }));
+    await press();
+    expect(await screen.findByText(/This call is scored\. Its results are shown to:/)).toBeTruthy();
+    expect(screen.queryByText(/the pitch was not scored/)).toBeNull();
+    expect(screen.queryByRole("button", { name: /Score this pitch|Try again/ })).toBeNull();
+    expect(st.posts).toBe(1);
+  });
+
+  it("the read after a lost score refused for a sign-in that ended: says so and offers Sign in beside Try again", async () => {
+    const st = { posts: 0, gets: 0 };
+    vi.stubGlobal("fetch", vi.fn((u: string, init?: { method?: string }) => {
+      if (u.includes("/score-visibility")) return json({ settings: { door: "rep_and_managers", remote: "rep_and_managers" } });
+      if (init?.method === "POST") { st.posts += 1; return Promise.resolve(new Response("<html>502</html>", { status: 502 })); }
+      st.gets += 1;
+      return st.gets === 1 ? json({ pitch: null }) : json({ error: "Not authenticated." }, 401);
+    }));
+    await press();
+    const said = await screen.findByText(/^Your sign-in has ended\. Sign in again\. This pitch may have been scored/);
+    const line = said.closest('[role="alert"]') as HTMLElement;
+    expect(within(line).getByRole("link", { name: "Sign in" })).toBeTruthy();
+    expect(within(line).getByRole("button", { name: "Try again" })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: /Score this pitch/ })).toBeNull();
+    expect(st.posts).toBe(1);
+  });
+});

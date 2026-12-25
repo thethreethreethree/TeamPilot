@@ -50,16 +50,28 @@ beforeEach(() => {
 });
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); vi.useRealTimers(); });
 const statusOf = async (text: string) => (await screen.findByText(text)).closest('[role="status"]') as HTMLElement;
+/*
+  Controls are found by their text, not by role (review round 45). This file timed out under a loaded machine: a role
+  query works out every element's computed style in jsdom, and a findBy re-runs its query on every change to the page, so
+  a render that sets state a dozen times paid for that many style walks inside one wait. A text query is a plain walk.
+*/
+const control = (text: string, root: HTMLElement = document.body, kind = "button") => {
+  const el = within(root).getAllByText(text).map((n) => n.closest(kind)).find(Boolean);
+  if (!el) throw new Error(`No ${kind} reads "${text}"`);
+  return el as HTMLButtonElement;
+};
+const findControl = (text: string, root?: HTMLElement, kind?: string) => waitFor(() => control(text, root, kind));
+const openCoaching = async () => fireEvent.click(await findControl("Coaching", undefined, '[role="tab"]'));
 
 describe("Rewrite it shorter: a run already going", () => {
   it("shows the sentence with Check again, holds the button, and shows the new brief once it is stored", async () => {
     serve({ rewrite: () => res({ error: BUSY, building: true }, 409) });
     render(<MacroCallView sessionId="s1" onFullView={() => {}} />);
-    fireEvent.click(await screen.findByRole("button", { name: "Rewrite it shorter" }));
+    fireEvent.click(await findControl("Rewrite it shorter"));
     const line = await statusOf(BUSY);
-    expect((screen.getByRole("button", { name: "Rewrite it shorter" }) as HTMLButtonElement).disabled).toBe(true);
+    expect(control("Rewrite it shorter").disabled).toBe(true);
     st.briefs = [SHORT];
-    fireEvent.click(within(line).getByRole("button", { name: "Check again" }));
+    fireEvent.click(control("Check again", line));
     expect(await screen.findByText(SHORT)).toBeTruthy();
     expect(screen.queryByText(BUSY)).toBeNull();
     expect(st.rewritePosts).toBe(1);
@@ -68,10 +80,10 @@ describe("Rewrite it shorter: a run already going", () => {
   it("no answer and nothing new yet, too soon to mean nothing was saved: held behind Check again", async () => {
     serve({ rewrite: () => Promise.reject(new TypeError("Failed to fetch")) });
     render(<MacroCallView sessionId="s1" onFullView={() => {}} />);
-    fireEvent.click(await screen.findByRole("button", { name: "Rewrite it shorter" }));
+    fireEvent.click(await findControl("Rewrite it shorter"));
     await statusOf("The server has not answered yet, so the brief may still be being rewritten. Use Check again in a minute to read it before rewriting again, so it is not run twice.");
     expect(screen.queryByText(/the brief was not rewritten/)).toBeNull();
-    expect((screen.getByRole("button", { name: "Rewrite it shorter" }) as HTMLButtonElement).disabled).toBe(true);
+    expect(control("Rewrite it shorter").disabled).toBe(true);
     expect(st.rewritePosts).toBe(1);
   });
 });
@@ -80,16 +92,16 @@ describe("Prepare my coaching", () => {
   it("a run already going: the sentence with Check again, the button held, and the coaching once it is stored", async () => {
     serve({ review: () => res({ error: BUSY, building: true }, 409) });
     render(<MacroCallView sessionId="s1" onFullView={() => {}} />);
-    fireEvent.click(await screen.findByRole("tab", { name: "Coaching" }));
-    const btn = await screen.findByRole("button", { name: "Prepare my coaching" });
+    await openCoaching();
+    const btn = await findControl("Prepare my coaching");
     fireEvent.click(btn);
     const line = await statusOf(BUSY);
-    expect((screen.getByRole("button", { name: "Prepare my coaching" }) as HTMLButtonElement).disabled).toBe(true);
+    expect(control("Prepare my coaching").disabled).toBe(true);
     expect(screen.queryByText(/Couldn't prepare your coaching/)).toBeNull();
-    fireEvent.click(within(line).getByRole("button", { name: "Check again" }));
+    fireEvent.click(control("Check again", line));
     await within(line).findByText(/Nothing new yet\./);
     st.reviews = [REVIEW];
-    fireEvent.click(within(line).getByRole("button", { name: "Check again" }));
+    fireEvent.click(control("Check again", line));
     expect(await screen.findByText("You asked about the fence first.")).toBeTruthy();
     expect(st.reviewPosts).toBe(1);
   });
@@ -97,20 +109,20 @@ describe("Prepare my coaching", () => {
   it("a run already going, checked after its time with nothing stored: the button comes back with its own line", async () => {
     serve({ review: () => res({ error: BUSY, building: true }, 409) });
     render(<MacroCallView sessionId="s1" onFullView={() => {}} />);
-    fireEvent.click(await screen.findByRole("tab", { name: "Coaching" }));
-    fireEvent.click(await screen.findByRole("button", { name: "Prepare my coaching" }));
+    await openCoaching();
+    fireEvent.click(await findControl("Prepare my coaching"));
     const line = await statusOf(BUSY);
     vi.setSystemTime(Date.now() + 10 * 60_000);
-    fireEvent.click(within(line).getByRole("button", { name: "Check again" }));
-    expect((await screen.findByText("Nothing new has been saved. You can run it again now.")).getAttribute("role")).toBe("alert");
-    await waitFor(() => expect((screen.getByRole("button", { name: "Prepare my coaching" }) as HTMLButtonElement).disabled).toBe(false));
+    fireEvent.click(control("Check again", line));
+    expect((await screen.findByText("Nothing new has been saved yet. You can run it again; if the earlier run is still going, you will be told, and nothing is run twice.")).getAttribute("role")).toBe("alert");
+    await waitFor(() => expect(control("Prepare my coaching").disabled).toBe(false));
   });
 
   it("no answer: the stored coaching is read first and shown, with no second run", async () => {
     serve({ review: () => Promise.reject(new TypeError("Failed to fetch")) });
     render(<MacroCallView sessionId="s1" onFullView={() => {}} />);
-    fireEvent.click(await screen.findByRole("tab", { name: "Coaching" }));
-    const btn = await screen.findByRole("button", { name: "Prepare my coaching" });
+    await openCoaching();
+    const btn = await findControl("Prepare my coaching");
     st.reviews = [null, REVIEW];
     fireEvent.click(btn);
     expect(await screen.findByText("You asked about the fence first.")).toBeTruthy();
@@ -121,15 +133,15 @@ describe("Prepare my coaching", () => {
   it("no answer and a read that fails: held behind a Try again that only reads", async () => {
     serve({ review: () => Promise.reject(new TypeError("Failed to fetch")) });
     render(<MacroCallView sessionId="s1" onFullView={() => {}} />);
-    fireEvent.click(await screen.findByRole("tab", { name: "Coaching" }));
-    const btn = await screen.findByRole("button", { name: "Prepare my coaching" });
+    await openCoaching();
+    const btn = await findControl("Prepare my coaching");
     st.reviewFails = true;
     fireEvent.click(btn);
     const line = (await screen.findByText(/your coaching may have been written, and it could not be read/)).closest('[role="alert"]') as HTMLElement;
-    expect((screen.getByRole("button", { name: "Prepare my coaching" }) as HTMLButtonElement).disabled).toBe(true);
+    expect(control("Prepare my coaching").disabled).toBe(true);
     st.reviewFails = false;
     st.reviews = [REVIEW];
-    fireEvent.click(within(line).getByRole("button", { name: "Try again" }));
+    fireEvent.click(control("Try again", line));
     expect(await screen.findByText("You asked about the fence first.")).toBeTruthy();
     expect(st.reviewPosts).toBe(1);
   });
@@ -137,9 +149,54 @@ describe("Prepare my coaching", () => {
   it("no answer and nothing stored, too soon: held behind Check again", async () => {
     serve({ review: () => Promise.reject(new TypeError("Failed to fetch")) });
     render(<MacroCallView sessionId="s1" onFullView={() => {}} />);
-    fireEvent.click(await screen.findByRole("tab", { name: "Coaching" }));
-    fireEvent.click(await screen.findByRole("button", { name: "Prepare my coaching" }));
+    await openCoaching();
+    fireEvent.click(await findControl("Prepare my coaching"));
     await statusOf("The server has not answered yet, so your coaching may still be being written. Use Check again in a minute to read it before preparing it again, so it is not run twice.");
-    expect((screen.getByRole("button", { name: "Prepare my coaching" }) as HTMLButtonElement).disabled).toBe(true);
+    expect(control("Prepare my coaching").disabled).toBe(true);
+  });
+});
+
+/*
+  Review round 45 (mutation survivors). A busy rewrite checked after its time says the busy line's own words, not the lost
+  answer's; a gateway timeout (the run has stopped) is read once and settled at once; a 2xx cut off is read back rather
+  than called too thin to coach from.
+*/
+describe("Review round 45: what a settled busy or lost run says", () => {
+  it("Rewrite it shorter, busy, checked after its time with nothing new: the busy line's words, and the button free", async () => {
+    serve({ rewrite: () => res({ error: BUSY, building: true }, 409) });
+    render(<MacroCallView sessionId="s1" onFullView={() => {}} />);
+    fireEvent.click(await findControl("Rewrite it shorter"));
+    const line = await statusOf(BUSY);
+    vi.setSystemTime(Date.now() + 10 * 60_000);
+    fireEvent.click(control("Check again", line));
+    const said = await screen.findByText("Nothing new has been saved yet. You can run it again; if the earlier run is still going, you will be told, and nothing is run twice.");
+    expect(said.getAttribute("role")).toBe("status");
+    expect(screen.queryByText(/the brief was not rewritten/)).toBeNull();
+    await waitFor(() => expect(control("Rewrite it shorter").disabled).toBe(false));
+    expect(st.rewritePosts).toBe(1);
+  });
+
+  it("Prepare my coaching, a gateway timeout and nothing stored: says no coaching was saved at once, and frees the button", async () => {
+    serve({ review: () => Promise.resolve({ ok: false, status: 504, json: () => Promise.reject(new SyntaxError("html")) }) });
+    render(<MacroCallView sessionId="s1" onFullView={() => {}} />);
+    await openCoaching();
+    fireEvent.click(await findControl("Prepare my coaching"));
+    const said = await screen.findByText("The server did not answer, and no coaching was saved. Prepare it again when you are ready.");
+    expect(said.closest('[role="alert"]')).toBeTruthy();
+    expect(screen.queryByText(/may still be being written/)).toBeNull();
+    await waitFor(() => expect(control("Prepare my coaching").disabled).toBe(false));
+    expect(st.reviewPosts).toBe(1);
+  });
+
+  it("Prepare my coaching, a 2xx whose body was cut off: the stored coaching is read and shown, not called too thin", async () => {
+    serve({ review: () => Promise.resolve({ ok: true, status: 200, json: () => Promise.reject(new SyntaxError("cut off")) }) });
+    render(<MacroCallView sessionId="s1" onFullView={() => {}} />);
+    await openCoaching();
+    const btn = await findControl("Prepare my coaching");
+    st.reviews = [null, REVIEW];
+    fireEvent.click(btn);
+    expect(await screen.findByText("You asked about the fence first.")).toBeTruthy();
+    expect(screen.queryByText(/There isn't enough of your side/)).toBeNull();
+    expect(st.reviewPosts).toBe(1);
   });
 });

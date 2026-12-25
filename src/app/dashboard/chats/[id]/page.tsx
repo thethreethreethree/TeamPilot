@@ -87,7 +87,8 @@ import { ListChecks, ListPlus, MessageSquarePlus } from "lucide-react";
 import { FeedbackPanel } from "@/components/feedback/FeedbackPanel";
 import { errorText } from "@/lib/http/errorText";
 import { UNSURE_TITLE } from "@/lib/http/fetchJson";
-import { heldIn, heldNote, restoreUnsent } from "@/lib/care/sendReadBack";
+import { dropHeld, heldIn, heldNote, notSentLine, restoreUnsent } from "@/lib/care/sendReadBack";
+import LoadFailedLine from "@/components/ui/LoadFailedLine";
 import { authoredCopies, readBackPost } from "@/lib/chats/postReadBack";
 
 export default function TeamChatTopicPage() {
@@ -143,6 +144,10 @@ export default function TeamChatTopicPage() {
   // Words whose post got no answer and may be in the thread: sending exactly them again waits until they are changed,
   // so one press never posts the same message twice (supervisor round 31).
   const [postHeld, setPostHeld] = useState<string | null>(null);
+  // The count a Try again reads the held words against: copies of them by me before the send (sweep 2026-12-25).
+  const postHeldBefore = useRef<number | null>(null);
+  // What a Try again read showed about held words, said under the box: posted is a status, not sent an alert.
+  const [postNote, setPostNote] = useState<{ text: string; posted: boolean } | null>(null);
   const [addingParticipants, setAddingParticipants] = useState(false);
   // Reply state — when set, the composer shows a "Replying to X" pill
   // above the textarea and the next post carries reply_to_id.
@@ -590,6 +595,7 @@ export default function TeamChatTopicPage() {
     if (!trimmed || submittingRef.current || heldIn(trimmed, postHeld)) return;
     submittingRef.current = true;
     setSubmitting(true);
+    setPostNote(null);
     const aiFlag = opts?.aiAssisted ?? aiAssisted;
     const replyToSnapshot = replyTo;
     // How many times I had already posted these exact words, so a read-back after a failure can tell a new copy.
@@ -627,12 +633,28 @@ export default function TeamChatTopicPage() {
       if (landed === false) toast.error("Couldn't post", errorText(err));
       else {
         setPostHeld(trimmed);
-        toast.error(UNSURE_TITLE, "The message may have posted. Check the thread before sending it again.");
+        postHeldBefore.current = copiesBefore;
+        toast.error(UNSURE_TITLE, "The message may have posted. Send waits until Try again under the box reads the thread.");
       }
     } finally {
       submittingRef.current = false;
       setSubmitting(false);
     }
+  };
+
+  // Try again on held words: reads the thread. Posted: they leave the box (words typed after them stay); not there: Send
+  // is free for the same words; a failed read keeps the hold and the line says it still did not load (sweep 2026-12-25).
+  const recheckHeld = async () => {
+    const held = postHeld;
+    const before = postHeldBefore.current;
+    if (!held || before === null) return;
+    const { landed, messages: fresh } = await readBackPost(() => fetchMessages(topicId), currentUserId, held, before);
+    if (landed === null) return;
+    if (fresh) setMessages(fresh);
+    postHeldBefore.current = null;
+    setPostHeld((h) => (h === held ? null : h));
+    if (landed) setDraft((d) => dropHeld(d, held));
+    setPostNote({ text: landed ? "It was posted: the thread read again shows it." : notSentLine("message", "The thread"), posted: landed });
   };
 
   // Scroll a specific message into view + briefly highlight it. Called
@@ -1570,11 +1592,15 @@ export default function TeamChatTopicPage() {
                 className="w-full min-w-0 bg-transparent text-base md:text-sm text-primary placeholder:text-muted px-4 py-3 focus:outline-none resize-none"
               />
               </div>
-              {heldIn(draft, postHeld) && (
-                <p role="status" className="px-4 pb-1 text-xs text-amber-700 dark:text-amber-300">
+              {heldIn(draft, postHeld) ? (
+                <LoadFailedLine onRetry={recheckHeld} className="px-4 pb-1 text-xs text-amber-700 dark:text-amber-300">
                   {heldNote(heldIn(draft, postHeld)!)}
+                </LoadFailedLine>
+              ) : postNote ? (
+                <p role={postNote.posted ? "status" : "alert"} className="px-4 pb-1 text-xs text-secondary">
+                  {postNote.text}
                 </p>
-              )}
+              ) : null}
               {/* Composer footer — three lanes:
                     LEFT: horizontally-scrollable secondary tools
                           (Guide my response, Help me formulate).

@@ -226,13 +226,13 @@ describe("a message post with no answer", () => {
     await waitFor(() => expect(toasts.error[0]?.[0]).toBe("Not sure it went through"));
     const sendBtn = screen.getByRole("button", { name: /^Send/ }) as HTMLButtonElement;
     expect(sendBtn.disabled).toBe(true);
-    expect(screen.getByText(/This message may have posted\. Check the thread above, then change it/)).toBeTruthy();
+    expect(screen.getByText(/this message may have posted, and the thread above could not be read to check\. Send waits until Try again reads it/)).toBeTruthy();
     fireEvent.keyDown(box(), { key: "Enter" });
     await new Promise((r) => setTimeout(r, 30));
     expect(data.posts.length).toBe(1);
     fireEvent.change(box(), { target: { value: "Shipping Friday!" } });
     expect(sendBtn.disabled).toBe(false);
-    expect(screen.queryByText(/This message may have posted/)).toBeNull();
+    expect(screen.queryByText(/this message may have posted/)).toBeNull();
   });
 
   // Cross-exam round 31 survivors: the count of my earlier copies, the newest copy announced, the reply put back.
@@ -275,7 +275,7 @@ describe("a message post with no answer", () => {
     expect(box().value).toBe("Shipping Friday\n\nand QA by Thursday");
     const sendBtn = screen.getByRole("button", { name: /^Send/ }) as HTMLButtonElement;
     expect(sendBtn.disabled).toBe(true);
-    expect(screen.getByText(/The first part may have posted already\. Check the thread above, then remove or change it/)).toBeTruthy();
+    expect(screen.getByText(/The first part may have posted already, and the thread above could not be read to check\. Send waits until Try again reads it/)).toBeTruthy();
     fireEvent.keyDown(box(), { key: "Enter" });
     await new Promise((r) => setTimeout(r, 30));
     expect(data.posts.length).toBe(1);
@@ -311,5 +311,49 @@ describe("a message post with no answer", () => {
     fireEvent.change(box(), { target: { value: "ok" } });
     expect((screen.getByRole("button", { name: /^Send/ }) as HTMLButtonElement).disabled).toBe(false);
     expect(screen.queryByText(/may have posted/)).toBeNull();
+  });
+
+  // Sweep 2026-12-25: the held words are settled by Try again under the box, which only reads the thread.
+  it("Try again under the box finds it posted: the held words leave, words typed after stay, and it says so", async () => {
+    data.readFails = true;
+    let release: () => void = () => {};
+    data.hold = new Promise<void>((r) => (release = r));
+    await send("Shipping Friday");
+    fireEvent.change(box(), { target: { value: "and QA by Thursday" } });
+    release();
+    await waitFor(() => expect(toasts.error[0]?.[0]).toBe("Not sure it went through"));
+    data.readFails = false;
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+    await waitFor(() => expect(screen.getByRole("status").textContent).toBe("It was posted: the thread read again shows it."));
+    expect(box().value).toBe("and QA by Thursday");
+    expect(screen.queryByText(/may have posted/)).toBeNull();
+    expect(data.posts.length).toBe(1);
+  });
+
+  it("Try again under the box does not find it: says it was not sent and Send is free for the same words", async () => {
+    data.readFails = true;
+    data.inserts = false;
+    await send("Shipping Friday");
+    await waitFor(() => expect(toasts.error[0]?.[0]).toBe("Not sure it went through"));
+    const sendBtn = screen.getByRole("button", { name: /^Send/ }) as HTMLButtonElement;
+    expect(sendBtn.disabled).toBe(true);
+    data.readFails = false;
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+    const notSent = await screen.findByText("The thread read again does not show your message, so it was not sent. Press Send to send it.");
+    expect(notSent.getAttribute("role")).toBe("alert");
+    expect(box().value).toBe("Shipping Friday");
+    expect(sendBtn.disabled).toBe(false);
+    expect(data.posts.length).toBe(1);
+  });
+
+  it("Try again under the box fails again: Send stays off and the line says it still did not load", async () => {
+    data.readFails = true;
+    await send("Shipping Friday");
+    await waitFor(() => expect(toasts.error[0]?.[0]).toBe("Not sure it went through"));
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+    await waitFor(() => expect(screen.getByText(/It still did not load\./)).toBeTruthy());
+    expect((screen.getByRole("button", { name: /^Send/ }) as HTMLButtonElement).disabled).toBe(true);
+    expect(screen.getByRole("alert").textContent).toMatch(/this message may have posted/);
+    expect(box().value).toBe("Shipping Friday");
   });
 });

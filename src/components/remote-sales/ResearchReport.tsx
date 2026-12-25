@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { Copy, FileSearch, Loader2, Printer } from "lucide-react";
 import LoadFailedLine from "@/components/ui/LoadFailedLine";
+import StillRunningLine from "@/components/ui/StillRunningLine";
 import { fetchJson, sendJson } from "@/lib/http/fetchJson";
 import { RESEARCH_SECTIONS, type ReportCite, type ResearchReportBody } from "@/lib/coach/remote/revenue/researchReportShape";
 
@@ -17,11 +18,15 @@ import { RESEARCH_SECTIONS, type ReportCite, type ResearchReportBody } from "@/l
  * Check again (which only reads), and only a read that worked and shows nothing offers "Write it again anyway". A read
  * that fails keeps the button held behind Try again, which only reads. The server claims each run too, so a second tab
  * or a reload mid-run is told it is being written rather than paying again.
+ *
+ * Review round 44: a hold remembers why it began. "lost" is this press's own answer lost; "elsewhere" is a press the
+ * server answered "already being written" by another tab's or person's run, so nothing was run here and every later
+ * line speaks of the other run. A read that cannot say whether a run is going (writing: null) holds too.
  */
 type Subject = "deal" | "account";
 type Loaded = { report: ResearchReportBody | null; createdAt: string | null; stale: boolean; writing: boolean | null; calls: number; linked: number };
 type Read = "loading" | "failed" | "unavailable" | Loaded;
-type Held = { check: "writing" | "absent" | "failed"; before: string | null };
+type Held = { check: "writing" | "absent" | "failed"; before: string | null; why: "lost" | "elsewhere" };
 
 const mmss = (ms: number) => `${Math.floor(ms / 60000)}:${String(Math.floor((ms % 60000) / 1000)).padStart(2, "0")}`;
 const when = (iso: string) => new Date(iso).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" });
@@ -95,11 +100,11 @@ export function ResearchReport({ subject, id }: { subject: Subject; id: string }
   }, [fetchRead]);
 
   /** After a run with no answer, or while one is being written: read again and say what the read shows. Only reads. */
-  const settle = useCallback(async (before: string | null) => {
+  const settle = useCallback(async (before: string | null, why: Held["why"]) => {
     const r = await load();
     if (!alive.current) return;
     if (r === null) {
-      setHeld({ check: "failed", before });
+      setHeld({ check: "failed", before, why });
       return;
     }
     if (r === "unavailable") {
@@ -109,12 +114,13 @@ export function ResearchReport({ subject, id }: { subject: Subject; id: string }
     if (r.report && !r.stale && r.createdAt !== before) {
       setHeld(null);
       setErr(null);
-      setNote("The server was slow to answer, but the report was written and saved.");
+      setNote(why === "lost" ? "The server was slow to answer, but the report was written and saved." : "The other run finished, and this is the report it wrote.");
       return;
     }
-    if (r.writing === true) setHeld({ check: "writing", before });
-    else if (r.writing === null) setHeld({ check: "failed", before });
-    else setHeld({ check: "absent", before });
+    // writing: null is a read that could not tell whether a run is going: held behind Try again, never "again anyway".
+    if (r.writing === true) setHeld({ check: "writing", before, why });
+    else if (r.writing === false) setHeld({ check: "absent", before, why });
+    else setHeld({ check: "failed", before, why });
   }, [load]);
 
   const run = async () => {
@@ -134,11 +140,11 @@ export function ResearchReport({ subject, id }: { subject: Subject; id: string }
       return;
     }
     if (r.unknown) {
-      await settle(before);
+      await settle(before, "lost");
       return;
     }
     if (r.status === 409 && j.writing) {
-      setHeld({ check: "writing", before });
+      setHeld({ check: "writing", before, why: "elsewhere" });
       return;
     }
     setErr(typeof j.error === "string" && j.error ? j.error : "The report couldn't be written. Try again.");
@@ -173,8 +179,10 @@ export function ResearchReport({ subject, id }: { subject: Subject; id: string }
   const report = read.report;
   const nums = report ? callNumbers(report) : new Map<string, number>();
   const busyElsewhere = !held && read.writing === true && (!report || read.stale);
+  // The page's read could not tell whether a run is going (review round 44): writing waits until a read can.
+  const writingUnknown = !held && read.writing === null && (!report || read.stale);
   const canRun = read.linked > 0 && read.calls > 0;
-  const blocked = running || !!held || busyElsewhere || refreshFailed || !canRun;
+  const blocked = running || !!held || busyElsewhere || writingUnknown || refreshFailed || !canRun;
   const label = report ? "Write a fresh report" : "Write a research report";
 
   return (
@@ -202,14 +210,26 @@ export function ResearchReport({ subject, id }: { subject: Subject; id: string }
       </p>
       {!canRun && <p className="text-xs text-muted">{read.linked ? `This ${word}'s calls have no transcripts yet.` : `Link calls to this ${word} first. The report reads its calls and its record.`}</p>}
       {running && <p role="status" className="text-xs text-muted">Writing the report. This can take up to a minute.</p>}
-      {busyElsewhere && <LoadFailedLine onRetry={() => load()} className="text-xs text-amber-700 dark:text-amber-300">A report on this {word} is being written now. It will show here when it&apos;s done.</LoadFailedLine>}
+      {/* A read that fails swaps the still-running line for the failed-read line below (review round 44). */}
+      {busyElsewhere && !refreshFailed && <StillRunningLine onCheck={() => load()} className="text-xs text-amber-700 dark:text-amber-300">A report on this {word} is being written now. It will show here when it&apos;s done.</StillRunningLine>}
+      {writingUnknown && !refreshFailed && <LoadFailedLine onRetry={() => load()} className="text-xs text-amber-700 dark:text-amber-300">Couldn&apos;t check whether a report on this {word} is being written now, so writing waits until that can be read.</LoadFailedLine>}
       {refreshFailed && !held && <LoadFailedLine onRetry={() => load()} className="text-xs text-amber-700 dark:text-amber-300">The report could not be read again. What is shown may be out of date, so writing waits until it reads.</LoadFailedLine>}
-      {held?.check === "writing" && <LoadFailedLine onRetry={() => settle(held.before)} className="text-xs text-amber-700 dark:text-amber-300">This report is already being written. It will show here when it&apos;s done.</LoadFailedLine>}
-      {held?.check === "failed" && <LoadFailedLine onRetry={() => settle(held.before)} className="text-xs text-amber-700 dark:text-amber-300">The server did not answer, so the report may have been written, and it could not be read again to check. Writing waits until it reads.</LoadFailedLine>}
+      {held?.check === "writing" && (
+        <StillRunningLine onCheck={() => settle(held.before, held.why)} className="text-xs text-amber-700 dark:text-amber-300">
+          {held.why === "lost" ? <>The server did not answer, and the report is still being written. It will show here when it&apos;s done.</> : <>This report is already being written by another run. It will show here when it&apos;s done.</>}
+        </StillRunningLine>
+      )}
+      {held?.check === "failed" && (
+        <LoadFailedLine onRetry={() => settle(held.before, held.why)} className="text-xs text-amber-700 dark:text-amber-300">
+          {held.why === "lost"
+            ? "The server did not answer, so the report may have been written, and it could not be read again to check. Writing waits until it reads."
+            : "Another run was writing this report, and it could not be read again to check whether it finished. Writing waits until it reads."}
+        </LoadFailedLine>
+      )}
       {held?.check === "absent" && (
         <p role="alert" className="text-xs text-amber-700 dark:text-amber-300">
-          The server did not answer, and a fresh read shows no new report, so it was not saved.{" "}
-          <button type="button" onClick={() => void run()} className="underline underline-offset-2">Write it again anyway</button>
+          {held.why === "lost" ? "The server did not answer, and a fresh read shows no new report, so it was not saved." : "The other run ended without a report."}{" "}
+          <button type="button" onClick={() => void run()} className="underline underline-offset-2">{held.why === "lost" ? "Write it again anyway" : "Write it again"}</button>
         </p>
       )}
       {err && <p role="alert" className="text-xs text-red-600 dark:text-red-400">{err}</p>}

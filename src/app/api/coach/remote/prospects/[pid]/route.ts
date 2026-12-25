@@ -18,7 +18,7 @@ import { fetchAllPagedIn, fetchAllPagedResult } from "@/lib/supabase/paginate";
 import { recommendedContacts, type Suggested } from "@/lib/coach/remote/revenue/recommendedContacts";
 import { splitsFor } from "@/lib/coach/remote/revenue/dealSplits";
 import { hiddenFrom } from "@/lib/coach/remote/hidePhrases";
-import { runAgentsForStage, runAgentsForCallLinked, runAgentsForContactAdded, runAgentsForFieldChanged, fieldChanged, stageChanged, changeFireKey } from "@/lib/coach/remote/engage/agents";
+import { runAgentsForStage, runAgentsForCallLinked, fireCallOutcomeOnLink, runAgentsForContactAdded, runAgentsForFieldChanged, fieldChanged, stageChanged, changeFireKey } from "@/lib/coach/remote/engage/agents";
 import { CATEGORY_REASONS, DEAL_CATEGORIES, LABEL_ID, categoryValue, parseCategoryList } from "@/lib/coach/remote/revenue/dealCategory";
 import { IsoDaySchema } from "@/lib/datetime/isoDay";
 
@@ -357,6 +357,8 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ pid
     }
     // Engage plan E12 (0392): agents whose trigger is "a call is added to a deal", after the reply.
     after(() => runAgentsForCallLinked(createAdminClient(), { companyId: String(p.company_id), prospectId: pid, sessionId: body.sessionId }));
+    // C-ENG-04 (Gong builder 4): an outcome the call already has runs its outcome agents now, once per call and outcome.
+    after(() => fireCallOutcomeOnLink(null, { companyId: String(p.company_id), sessionId: body.sessionId }));
     return NextResponse.json({ ok: true });
   }
 

@@ -38,6 +38,9 @@ describe("QuizTake with no answer", () => {
     fireEvent.click(screen.getByLabelText("Pitch"));
     fireEvent.click(check());
     expect(await screen.findByText(HELD)).toBeTruthy();
+    // While the read is out the line says so; it never asks for a changed answer (sweep 2026-12-25).
+    expect(screen.getByText(HELD).textContent).toMatch(/Your tries are being read again; Check answers waits until they are\.$/);
+    expect(screen.getByText(HELD).textContent).not.toMatch(/change an answer/);
     expect(onChanged).toHaveBeenCalled();
     expect(check().disabled).toBe(true);
     fireEvent.click(check());

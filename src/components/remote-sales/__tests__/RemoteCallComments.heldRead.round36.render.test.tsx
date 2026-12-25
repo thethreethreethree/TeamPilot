@@ -33,9 +33,10 @@ describe("held lines follow the latest read (round 36)", () => {
     fireEvent.change(await screen.findByPlaceholderText("What should the rep hear here?"), { target: { value: "Ask about budget" } });
     fireEvent.click(screen.getByRole("button", { name: /send to rep/i }));
     // The panel's refresh notice has its own Try again: the held line's is the one pressed here.
-    const line = await screen.findByText(/the comments could not be read again\. Press Try again to read them/);
+    const line = await screen.findByText(/the comments could not be read again\. The Save buttons wait until Try again reads them/);
     fireEvent.click(within(line).getByRole("button", { name: "Try again" }));
-    expect(await screen.findByText("The server did not answer, so the comment may have been saved. The comments were read again: check them before saving it again. Change the words to save it again.")).toBeTruthy();
+    expect(await screen.findByText("The server did not answer, and the comments read again do not show this comment, so it probably was not saved. Press a Save button again anyway to save it.")).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Save and send to rep again anyway" })).toBeTruthy();
     expect(screen.queryByText(/could not be read again/)).toBeNull();
   });
 
@@ -45,9 +46,10 @@ describe("held lines follow the latest read (round 36)", () => {
     fireEvent.click(await screen.findByRole("button", { name: "Reply" }));
     fireEvent.change(screen.getByLabelText("Reply"), { target: { value: "Thanks" } });
     fireEvent.click(screen.getByRole("button", { name: "Send reply" }));
-    const line = await screen.findByText(/the thread could not be read again\. Press Try again to read it/);
+    const line = await screen.findByText(/the thread could not be read again\. Send reply waits until Try again reads it/);
     fireEvent.click(within(line).getByRole("button", { name: "Try again" }));
-    expect(await screen.findByText("The server did not answer, so the reply may have been saved. The thread was read again: check it, then change the words to send it again.")).toBeTruthy();
+    expect(await screen.findByText("The server did not answer, and the thread read again does not show this reply, so it probably was not sent. Press Send reply again anyway to send it.")).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Send reply again anyway" })).toBeTruthy();
     expect(screen.queryByText(/could not be read again/)).toBeNull();
   });
 });
@@ -80,8 +82,8 @@ describe("Try again on a held line (sweep 2026-12-25)", () => {
     const box = (await screen.findByPlaceholderText("What should the rep hear here?")) as HTMLTextAreaElement;
     fireEvent.change(box, { target: { value: "Ask about budget" } });
     fireEvent.click(screen.getByRole("button", { name: /send to rep/i }));
-    const line = await screen.findByText(/the comments could not be read again\. Press Try again/);
-    expect(line.getAttribute("role")).toBe("status");
+    const line = await screen.findByText(/the comments could not be read again\. The Save buttons wait until Try again/);
+    expect(line.getAttribute("role")).toBe("alert");
     fireEvent.click(within(line).getByRole("button", { name: "Try again" }));
     expect(await screen.findByText("The server did not answer, but the comment was saved. It is in the comments above.")).toBeTruthy();
     expect(box.value).toBe("");
@@ -95,10 +97,10 @@ describe("Try again on a held line (sweep 2026-12-25)", () => {
     const box = (await screen.findByPlaceholderText("What should the rep hear here?")) as HTMLTextAreaElement;
     fireEvent.change(box, { target: { value: "Ask about budget" } });
     fireEvent.click(screen.getByRole("button", { name: /send to rep/i }));
-    const line = await screen.findByText(/the comments could not be read again\. Press Try again/);
+    const line = await screen.findByText(/the comments could not be read again\. The Save buttons wait until Try again/);
     fireEvent.click(within(line).getByRole("button", { name: "Try again" }));
     await waitFor(() => expect(reads()).toBe(3));
-    const still = screen.getByText(/the comments could not be read again\. Press Try again/);
+    const still = screen.getByText(/the comments could not be read again\. The Save buttons wait until Try again/);
     await waitFor(() => expect((within(still).getByRole("button", { name: "Try again" }) as HTMLButtonElement).disabled).toBe(false));
     expect(box.value).toBe("Ask about budget");
     expect((screen.getByRole("button", { name: /send to rep/i }) as HTMLButtonElement).disabled).toBe(true);
@@ -110,7 +112,7 @@ describe("Try again on a held line (sweep 2026-12-25)", () => {
     fireEvent.click(await screen.findByRole("button", { name: "Reply" }));
     fireEvent.change(screen.getByLabelText("Reply"), { target: { value: "Thanks" } });
     fireEvent.click(screen.getByRole("button", { name: "Send reply" }));
-    const line = await screen.findByText(/the thread could not be read again\. Press Try again/);
+    const line = await screen.findByText(/the thread could not be read again\. Send reply waits until Try again/);
     expect(line.getAttribute("role")).toBe("alert");
     fireEvent.click(within(line).getByRole("button", { name: "Try again" }));
     expect(await screen.findByText("The server did not answer, but the reply was sent. It is in the replies above.")).toBeTruthy();
@@ -125,10 +127,10 @@ describe("Try again on a held line (sweep 2026-12-25)", () => {
     fireEvent.click(await screen.findByRole("button", { name: "Reply" }));
     fireEvent.change(screen.getByLabelText("Reply"), { target: { value: "Thanks" } });
     fireEvent.click(screen.getByRole("button", { name: "Send reply" }));
-    const line = await screen.findByText(/the thread could not be read again\. Press Try again/);
+    const line = await screen.findByText(/the thread could not be read again\. Send reply waits until Try again/);
     fireEvent.click(within(line).getByRole("button", { name: "Try again" }));
     await waitFor(() => expect(reads()).toBe(3));
-    const still = screen.getByText(/the thread could not be read again\. Press Try again/);
+    const still = screen.getByText(/the thread could not be read again\. Send reply waits until Try again/);
     await waitFor(() => expect((within(still).getByRole("button", { name: "Try again" }) as HTMLButtonElement).disabled).toBe(false));
     expect((screen.getByLabelText("Reply") as HTMLTextAreaElement).value).toBe("Thanks");
     expect((screen.getByRole("button", { name: "Send reply" }) as HTMLButtonElement).disabled).toBe(true);

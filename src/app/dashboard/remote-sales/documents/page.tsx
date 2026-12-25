@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { FileText, Loader2 } from "lucide-react";
 import TopBar from "@/components/layout/TopBar";
+import LoadFailedLine from "@/components/ui/LoadFailedLine";
 import { namingSignedOut } from "@/lib/http/signedOut";
 import { CitedAnswer, type Citation } from "@/components/sales-coach/CitedAnswer";
 
@@ -87,12 +88,14 @@ function DocumentView({ doc, onBack, onRevised }: { doc: Doc; onBack: () => void
   const [note, setNote] = useState<string | null>(null);
   // A plain status (not an error): the revision was made, said once, so nobody asks for it again (supervisor round 36).
   const [done, setDone] = useState<string | null>(null);
-  // An instruction whose revision got no answer and is not among the versions read again: Revise waits until the words
-  // change, since a second press writes (and pays for) another version. A ref latch stops a double click before the
-  // re-render (supervisor round 36).
-  const [unsure, setUnsure] = useState<string | null>(null);
-  const [heldSaid, setHeldSaid] = useState<string | null>(null);
-  const held = unsure !== null && instruction.trim() === unsure;
+  // An instruction whose revision got no answer: a second press writes (and pays for) another version, so while the box
+  // holds the words sent the document is read again to settle it. `read` "absent": read, no new version asked with these
+  // words, and the button reads "Revise again anyway"; "failed": the read failed, and Revise waits behind a Try again that
+  // only reads (sweep 2026-12-25: the only way out was to change the instruction, and the person may want the same one).
+  // A ref latch stops a double click before the re-render (supervisor round 36).
+  const [unsure, setUnsure] = useState<{ sent: string; read: "absent" | "failed"; newestBefore: number } | null>(null);
+  const held = unsure !== null && instruction.trim() === unsure.sent;
+  const shut = held && unsure?.read === "failed";
   const revisingRef = useRef(false);
   // After a revision whose follow-up read failed: Try again reads the documents and settles the line it sits in, where
   // reloading the page would throw away the instruction in the box (sweep 2026-12-25).
@@ -128,49 +131,21 @@ function DocumentView({ doc, onBack, onRevised }: { doc: Doc; onBack: () => void
   };
   // No answer, or a gateway failure with no sentence: the coach may have written a new version, and asking again made
   // (and paid for) another. The document is read again: a new version asked with these words means it was made, so the
-  // box clears and says so; otherwise the instruction stays and Revise waits until it changes. The line says whether
-  // that read worked: a failed one leaves the versions as they were, and "they were read again" would send the person
-  // to check an old list.
+  // box clears and says so; otherwise the instruction stays and the held line says whether that read worked. Try again
+  // on a failed read runs this again.
   const unanswered = async (sent: string, newestBefore: number) => {
-    const made = (read: Doc[] | null) =>
-      !!read?.find((d) => d.id === doc.id)?.versions.some((x) => x.version > newestBefore && (x.instruction ?? "").trim() === sent);
-    const madeLine = "The server did not answer, but the new version was made. It is open above.";
     const read = await onRevised(true);
-    if (made(read)) {
+    const made = !!read?.find((d) => d.id === doc.id)?.versions.some((x) => x.version > newestBefore && (x.instruction ?? "").trim() === sent);
+    if (made) {
       clearSent(sent);
-      setDone(madeLine);
+      setDone("The server did not answer, but the new version was made. It is open above.");
       return;
     }
-    const readLine = "The server did not answer, so a new version may have been made. The versions above were read again: check them, then change the instruction to ask again.";
-    const failedLine = "The server did not answer, so a new version may have been made, and the versions could not be read again. Press Try again to read them, and check them before asking again.";
-    const line = read ? readLine : failedLine;
-    setUnsure(sent);
-    setHeldSaid(line);
-    setNote(line);
-    if (read) return;
-    // A failed read leaves Try again on the line, which settles it once a read works (sweep 2026-12-25).
-    setRetry({
-      on: "note",
-      run: async () => {
-        const again = await onRevised(true);
-        if (!again) {
-          failedAgain();
-          return setNote(failedLine);
-        }
-        setRetry(null);
-        if (made(again)) {
-          clearSent(sent);
-          setNote(null);
-          return setDone(madeLine);
-        }
-        setHeldSaid(readLine);
-        setNote(readLine);
-      },
-    });
+    setUnsure({ sent, read: read ? "absent" : "failed", newestBefore });
   };
   const revise = async () => {
     const sent = instruction.trim();
-    if (sent.length < 3 || held || revisingRef.current) return;
+    if (sent.length < 3 || shut || revisingRef.current) return;
     revisingRef.current = true;
     const newestBefore = latest.version;
     setBusy(true);
@@ -249,16 +224,21 @@ function DocumentView({ doc, onBack, onRevised }: { doc: Doc; onBack: () => void
           Revise the latest version — the coach rewrites it from the same calls and keeps it as a new version
           <input value={instruction} onChange={(e) => setInstruction(e.target.value)} maxLength={500} placeholder="e.g. Make it shorter, and add a part on pricing" className="mt-1 w-full rounded-lg border border-default bg-base px-2 py-1.5 text-xs text-primary" />
         </label>
-        <button type="submit" disabled={busy || held || instruction.trim().length < 3} className="rounded-lg border border-default px-3 py-1 text-xs text-secondary hover:text-primary disabled:opacity-50">
-          {busy ? "Revising…" : "Revise"}
+        <button type="submit" disabled={busy || shut || instruction.trim().length < 3} className="rounded-lg border border-default px-3 py-1 text-xs text-secondary hover:text-primary disabled:opacity-50">
+          {busy ? "Revising…" : held && !shut ? "Revise again anyway" : "Revise"}
         </button>
         {note && <p role="alert" className="text-amber-700 dark:text-amber-300">{note}{tryAgain("note")}</p>}
         {done && <p role="status" className="text-secondary">{done}{tryAgain("done")}</p>}
-        {held && note !== heldSaid && (
+        {/* About the instruction sent: it goes once the words change, and comes back with them (sweep 2026-12-25). */}
+        {held && unsure && !busy && (unsure.read === "failed" ? (
+          <LoadFailedLine onRetry={() => unanswered(unsure.sent, unsure.newestBefore)} className="text-amber-700 dark:text-amber-300">
+            The server did not answer, so a new version may have been made, and the versions could not be read again. Press Try again to read them; Revise waits until then, so it is not made twice.
+          </LoadFailedLine>
+        ) : (
           <p role="status" className="text-amber-700 dark:text-amber-300">
-            This revision may have been made already. Check the versions above, then change the instruction to ask again.
+            The server did not answer, and the document read again has no new version asked with these words, so it was probably not made. Press Revise again anyway to ask for it.
           </p>
-        )}
+        ))}
       </form>
     </article>
   );

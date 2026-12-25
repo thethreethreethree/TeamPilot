@@ -86,7 +86,7 @@ describe("Embedded C.A.R.E widget: a send with no clear answer", () => {
   it("no answer and an unreadable thread says it may have been sent, and keeps the words", async () => {
     serve(() => Promise.reject(new TypeError("Failed to fetch")), "fail");
     const box = await send();
-    expect(await screen.findByText("The server did not answer, so your message may have been sent. Check the conversation, then change it to send it again.")).toBeTruthy();
+    expect(await screen.findByText("The server did not answer, so this message may have posted, and the conversation could not be read to check. Send waits until Try again reads it, so it is not sent twice.")).toBeTruthy();
     expect(box.value).toBe(WORDS);
   });
 
@@ -106,7 +106,7 @@ describe("Embedded C.A.R.E widget: a send with no clear answer", () => {
     fireEvent.change(box, { target: { value: "And on holidays?" } });
     fail();
     await waitFor(() => expect(box.value).toBe(`${WORDS}\n\nAnd on holidays?`));
-    expect(screen.getByText(/The first part may have posted already\. Check the conversation, then remove or change it before sending/)).toBeTruthy();
+    expect(screen.getByText(/The first part may have posted already, and the conversation could not be read to check\. Send waits until Try again reads it; what you typed after it stays\./)).toBeTruthy();
     expect((screen.getByLabelText("Send") as HTMLButtonElement).disabled).toBe(true);
   });
 });

@@ -50,21 +50,46 @@ export function LibraryComments({ itemId, clip = null, clipOnly = false }: { ite
   const [draft, setDraft] = useState("");
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
-  // Words whose post got no answer and are not in the comments read again: Post waits until they change, so one press
-  // never posts them twice (cross-exam round 32, as the chat composer does).
-  const [unsure, setUnsure] = useState<string | null>(null);
-  const held = heldIn(draft, unsure) === "whole"; // These boxes never put words back above newer typing, so only the very words sent are held: an added line frees it (supervisor round 33).
-  // After a post whose follow-up read failed: Try again reads the comments in place and settles the line, where
-  // reloading the page threw away the words held in the box (sweep 2026-12-25).
-  const [retry, setRetry] = useState<null | (() => Promise<void>)>(null);
-  // The Try again whose read failed again: its line then says so, where the same sentence came back (review round 42).
-  const [stillFor, setStillFor] = useState<null | (() => Promise<void>)>(null);
+  // Words whose post got no answer (cross-exam round 32). Only the very words sent are held: an added line frees it
+  // (supervisor round 33). `before`: the ids of the comments on screen at the press (the box only shows once they are
+  // read). `read`: "absent" (a read that worked does not show them) offers Post again anyway; "failed" keeps Post off
+  // until Try again reads the comments (sweep 2026-12-25: the only way out was to change the words). `still`: a Try
+  // again whose read failed again, so its line says so (review round 42).
+  const [unsure, setUnsure] = useState<{ text: string; before: Set<string>; read: "absent" | "failed"; still: boolean } | null>(null);
+  const held = heldIn(draft, unsure?.text ?? null) === "whole";
+  const shut = held && unsure?.read === "failed";
+  // News, not a failure: a comment found posted, so it is a status (sweep 2026-12-25; it was an alert).
+  const [info, setInfo] = useState<string | null>(null);
   const [retrying, setRetrying] = useState(false);
+  const readComments = () =>
+    fetch(`/api/coach/remote/library/${itemId}/comments`)
+      .then(async (x) => (x.ok ? ((await x.json()) as { comments?: unknown }).comments : null))
+      .then((c) => (Array.isArray(c) ? (c as Comment[]) : null))
+      .catch(() => null);
+  // Only a box still holding what was sent is cleared: words typed while it posted are the next comment.
+  const clearSent = (text: string) => {
+    setUnsure((u) => (u?.text === text ? null : u));
+    setDraft((d) => (d.trim() === text ? "" : d));
+    setAtMs(null);
+  };
+  // What a read that worked says about words whose post got no answer: a comment of mine with these words that was not
+  // on screen at the press is this one; one that was is an earlier one.
+  const settle = (h: { text: string; before: Set<string> }, fresh: Comment[]) => {
+    setList(fresh);
+    if (fresh.some((c) => c.mine && c.body.trim() === h.text && !h.before.has(c.id))) {
+      clearSent(h.text);
+      return setInfo("The server did not answer, but the comment was posted. It is in the comments above.");
+    }
+    setUnsure({ ...h, read: "absent", still: false });
+  };
   const runRetry = async () => {
-    if (!retry || retrying) return;
+    const h = unsure;
+    if (!h || retrying) return;
     setRetrying(true);
     try {
-      await retry();
+      const again = await readComments();
+      if (!again) return setUnsure({ ...h, still: true });
+      settle(h, again);
     } finally {
       setRetrying(false);
     }
@@ -88,64 +113,32 @@ export function LibraryComments({ itemId, clip = null, clipOnly = false }: { ite
 
   const send = async () => {
     const text = draft.trim();
-    if (!text || text.length > MAX || saving || held) return;
-    const mineOf = (cs: Comment[] | null) => (cs ?? []).filter((c) => c.mine && c.body.trim() === text).length;
-    const before = mineOf(list);
-    const clearSent = () => setDraft((d) => (d.trim() === text ? "" : d));
+    if (!text || text.length > MAX || saving || shut) return;
+    const before = new Set((list ?? []).map((c) => c.id));
     setSaving(true);
     setSaveError(null);
-    setRetry(null);
+    setInfo(null);
     const r = await sendJson(`/api/coach/remote/library/${itemId}/comments`, {
       method: "POST",
       headers: { "content-type": "application/json" },
       body: JSON.stringify(atMs === null ? { body: text } : { body: text, atMs }),
     });
     const w = r.j as { comment?: Comment; error?: string };
-    // No answer, or a saved comment whose answer was cut off: it may be in the list, and sending again posted it twice
-    // (round 30 sweep). The comments are read again and the words kept, so the person checks before sending again.
-    if (r.unknown || (r.ok && !w?.comment)) {
-      const readComments = () =>
-        fetch(`/api/coach/remote/library/${itemId}/comments`)
-          .then(async (x) => (x.ok ? ((await x.json()) as { comments?: unknown }).comments : null))
-          .catch(() => null);
+    // A saved comment whose answer was cut off: it posted, so the box clears and the comments are read again to show it.
+    if (r.ok && !w?.comment) {
+      clearSent(text);
       const fresh = await readComments();
       setSaving(false);
-      if (Array.isArray(fresh)) {
-        setList(fresh as Comment[]);
-        // A new copy of these words by me in the comments read again means it posted: nothing is held or said.
-        if (mineOf(fresh as Comment[]) > before) {
-          setUnsure(null);
-          clearSent();
-          setAtMs(null);
-          return;
-        }
-      }
-      setUnsure(text);
-      const readLine = "The server did not answer, so the comment may have been saved. The comments were read again: check them, then change the words to post it again.";
-      const failedLine = "The server did not answer, so the comment may have been saved, and the comments could not be read again. Press Try again to read them, then change the words to post it again.";
-      setSaveError(Array.isArray(fresh) ? readLine : failedLine);
-      if (!Array.isArray(fresh)) {
-        // Try again reads the comments: a new copy of these words by me means it posted, so the box clears (if it still
-        // holds them) and the hold is released (sweep 2026-12-25).
-        const run = async () => {
-          const again = await readComments();
-          if (!Array.isArray(again)) {
-            setStillFor(() => run);
-            return setSaveError(failedLine);
-          }
-          setRetry(null);
-          setList(again as Comment[]);
-          if (mineOf(again as Comment[]) > before) {
-            setUnsure((u) => (u === text ? null : u));
-            clearSent();
-            setAtMs(null);
-            return setSaveError("The server did not answer, but the comment was posted. It is in the comments above.");
-          }
-          setSaveError(readLine);
-        };
-        setRetry(() => run);
-      }
-      return;
+      if (fresh) return setList(fresh);
+      return setInfo("Posted. The comments could not be read again, so it is not shown yet.");
+    }
+    // No answer: it may be in the list, and sending again posted it twice (round 30 sweep). The comments are read again
+    // and the words kept: a read that worked settles it, a failed one holds Post until Try again reads them.
+    if (r.unknown) {
+      const fresh = await readComments();
+      setSaving(false);
+      if (fresh) return settle({ text, before }, fresh);
+      return setUnsure({ text, before, read: "failed", still: false });
     }
     setSaving(false);
     if (!r.ok) {
@@ -154,10 +147,15 @@ export function LibraryComments({ itemId, clip = null, clipOnly = false }: { ite
     }
     const added = w.comment as Comment;
     setList((l) => [...(l ?? []), added]);
-    setUnsure(null);
-    clearSent();
-    setAtMs(null);
+    clearSent(text);
   };
+  const heldLine =
+    !held || !unsure
+      ? null
+      : unsure.read === "absent"
+        ? "The server did not answer, and the comments read again do not show this comment, so it probably was not posted. Press Post again anyway to post it."
+        : "The server did not answer, so the comment may have been posted, and the comments could not be read again. Press Try again to read them; Post waits until then, so it is not posted twice." +
+          (unsure.still ? " It still did not load." : "");
 
   const count = list?.length ?? 0;
   return (
@@ -225,16 +223,17 @@ export function LibraryComments({ itemId, clip = null, clipOnly = false }: { ite
               </div>
               <div className="flex items-center justify-between gap-2">
                 <span className="text-muted">Comments can&apos;t be edited or deleted once posted.</span>
-                <button type="submit" disabled={saving || held || draft.trim().length === 0} className="rounded-lg bg-brand px-2 py-1 font-semibold text-black disabled:opacity-50">
-                  {saving ? "Posting…" : "Post"}
+                <button type="submit" disabled={saving || shut || draft.trim().length === 0} className="rounded-lg bg-brand px-2 py-1 font-semibold text-black disabled:opacity-50">
+                  {saving ? "Posting…" : held && !shut ? "Post again anyway" : "Post"}
                 </button>
               </div>
-              {saveError && (
+              {saveError && <p role="alert" className="text-amber-700 dark:text-amber-400">{saveError}</p>}
+              {heldLine && (
                 <p role="alert" className="text-amber-700 dark:text-amber-400">
-                  {saveError}
-                  {retry && (
+                  {heldLine}
+                  {shut && (
                     <>
-                      {stillFor === retry && " It still did not load."}{" "}
+                      {" "}
                       <button type="button" onClick={() => void runRetry()} disabled={retrying} className="underline disabled:opacity-50">
                         {retrying ? "Reading…" : "Try again"}
                       </button>
@@ -242,6 +241,7 @@ export function LibraryComments({ itemId, clip = null, clipOnly = false }: { ite
                   )}
                 </p>
               )}
+              {info && !heldLine && <p role="status" className="text-secondary">{info}</p>}
             </form>
           )}
         </div>

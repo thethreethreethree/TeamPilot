@@ -76,6 +76,84 @@ describe("company agent policy panel", () => {
     expect(saveBtn().disabled).toBe(true);
   });
 
+  // Review round 44: a save that answers shows the policy it answered with; no re-read can leave "Not saved yet." beside it.
+  it("a save that answers shows the saved policy at once, and never says 'Not saved yet.' beside 'Saved'", async () => {
+    const st = mount({ put: "ok" });
+    await screen.findByText(/No limits are set yet/);
+    fireEvent.change(webhookSelect(), { target: { value: "block" } });
+    st.failGetsFromNow = 5; // any read after the save would fail
+    const gets = st.gets;
+    await act(async () => { fireEvent.click(saveBtn()); });
+    expect((await screen.findByRole("status")).textContent).toBe("Saved. Agents follow it from their next run.");
+    expect(screen.queryByText("Not saved yet.")).toBeNull();
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(screen.getByText(/ Set /)).toBeTruthy(); // the saved policy's time, from the PUT answer
+    expect(webhookSelect().value).toBe("block");
+    expect(saveBtn().disabled).toBe(true);
+    expect(st.gets).toBe(gets);
+  });
+
+  it("hands each policy it reads, and the one a save answers with, to onPolicy; a first read that fails is 'unread'", async () => {
+    const seen: unknown[] = [];
+    const st = { gets: 0 };
+    let fail = true;
+    vi.stubGlobal("fetch", vi.fn(async (_u: string, init?: { method?: string; body?: string }) => {
+      if (init?.method === "PUT") return new Response(JSON.stringify({ policy: { ...JSON.parse(String(init.body)), setAt: "2026-12-25T10:00:00Z", setBy: "adm" } }));
+      st.gets += 1;
+      if (fail) return new Response("{}", { status: 500 });
+      return new Response(JSON.stringify({ policy: null, canManage: true }));
+    }));
+    render(<AgentPolicyPanel onPolicy={(p) => seen.push(p)} />);
+    await screen.findByRole("alert");
+    expect(seen).toEqual(["unread"]);
+    fail = false;
+    await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Try again" })); });
+    await screen.findByText(/No limits are set yet/);
+    expect(seen.at(-1)).toBeNull();
+    fireEvent.change(webhookSelect(), { target: { value: "approval" } });
+    await act(async () => { fireEvent.click(saveBtn()); });
+    await screen.findByText("Saved. Agents follow it from their next run.");
+    expect(seen.at(-1)).toMatchObject({ blocked: [], approval: ["webhook"] });
+  });
+
+  it("a re-read that fails over a policy already shown never tells onPolicy the policy is unknown", async () => {
+    const seen: unknown[] = [];
+    let fail = false;
+    vi.stubGlobal("fetch", vi.fn(async (_u: string, init?: { method?: string }) => {
+      if (init?.method === "PUT") throw new TypeError("Failed to fetch");
+      if (fail) return new Response("{}", { status: 500 });
+      return new Response(JSON.stringify({ policy: { blocked: ["webhook"], approval: [], setAt: "2026-12-24T09:00:00Z", setBy: "adm" }, canManage: true }));
+    }));
+    render(<AgentPolicyPanel onPolicy={(p) => seen.push(p)} />);
+    await screen.findByText(/ Set /);
+    fireEvent.change(webhookSelect(), { target: { value: "approval" } });
+    fail = true;
+    await act(async () => { fireEvent.click(saveBtn()); });
+    await screen.findByText(/may have been saved, and it could not be read again/);
+    expect(seen).toHaveLength(1);
+    expect(seen[0]).toMatchObject({ blocked: ["webhook"] });
+    expect(seen).not.toContain("unread");
+  });
+
+  // Review round 44, survivor P27: the notice that a re-read failed, shown once the held save no longer covers it.
+  it("a failed re-read over a shown policy says so, and Save waits until a read works", async () => {
+    const st = mount({ put: "drop" });
+    await screen.findByText(/No limits are set yet/);
+    fireEvent.change(webhookSelect(), { target: { value: "block" } });
+    st.failGetsFromNow = 1;
+    await act(async () => { fireEvent.click(saveBtn()); });
+    await screen.findByText(/may have been saved, and it could not be read again/);
+    // A different choice: the held save no longer covers it, and the failed read is said on its own line.
+    fireEvent.change(webhookSelect(), { target: { value: "approval" } });
+    const notice = await screen.findByText(/^The policy could not be read again\. What is shown is from the last load and may be out of date, so saving waits until it reads\./);
+    expect(notice.closest("[role=alert]")).toBeTruthy();
+    expect(saveBtn().disabled).toBe(true);
+    await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Try again" })); });
+    await waitFor(() => expect(screen.queryByText(/The policy could not be read again/)).toBeNull());
+    expect(saveBtn().disabled).toBe(false);
+    expect(webhookSelect().value).toBe("approval");
+  });
+
   it("a refusal is one plain sentence with role=alert, and the choice stays", async () => {
     mount({ put: "refused" });
     await screen.findByText(/No limits are set yet/);

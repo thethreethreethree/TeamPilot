@@ -15,6 +15,7 @@ import { RUBRIC_VERSION } from "@/lib/coach/pitchScore/rubric";
 import { VISIBILITY_BADGE, VISIBILITY_LABEL, type ScoreVisibility } from "@/lib/coach/pitchScore/scoreVisibility";
 import { answerMayHaveLanded, sendJson } from "@/lib/http/fetchJson";
 import { lostVerdict, markLost, startLostRun, type LostRead, type LostRun } from "@/lib/http/lostAnswer";
+import { isSignedOut, SIGNED_OUT } from "@/lib/http/signedOut";
 import LoadFailedLine from "@/components/ui/LoadFailedLine";
 import StillRunningLine from "@/components/ui/StillRunningLine";
 
@@ -44,7 +45,7 @@ type State =
   | { kind: "failed"; message: string; retryable: boolean; reread?: boolean }
   // A first score whose answer was lost (review round 43): it may have been stored, or may still be running. The paid
   // button is held behind a read-only Check again ("running") or Try again ("unread") until a read settles it.
-  | { kind: "lost"; phase: "running" | "unread" }
+  | { kind: "lost"; phase: "running" | "unread"; signedOut?: boolean }
   | { kind: "scored"; pitch: StoredPitch };
 
 const ENDPOINT = "/api/coach/sales-session/pitch-score";
@@ -55,6 +56,8 @@ const SCORE_LOST_RUNNING =
 const SCORE_LOST_UNREAD =
   "The server did not answer, so this pitch may have been scored, and the score could not be read. Use Try again to read it before scoring again, so it is not scored twice.";
 const SCORE_LOST_NONE = "The server did not answer, and the pitch was not scored. You can score it now.";
+/** The read after a lost score was refused for the sign-in (review round 45): Try again alone cannot work. */
+const SCORE_LOST_SIGNED_OUT = `${SIGNED_OUT} This pitch may have been scored: once you have, use Try again to read the score before scoring again, so it is not scored twice.`;
 type ReadBody = { pitch: StoredPitch | null; visibility?: ScoreVisibility; hidden?: { visibility: ScoreVisibility } };
 
 export function PitchScorePanel({
@@ -113,9 +116,13 @@ export function PitchScorePanel({
   const lostRunRef = useRef<LostRun | null>(null);
   const settleLost = useCallback(async () => {
     let seen: LostRead;
+    let signedOut = false;
     try {
       const res = await fetch(`${ENDPOINT}?sessionId=${encodeURIComponent(sessionId)}`);
-      if (!res.ok) throw new Error(String(res.status));
+      if (!res.ok) {
+        signedOut = isSignedOut(res.status, await res.json().catch(() => null));
+        throw new Error(String(res.status));
+      }
       const body = (await res.json()) as ReadBody;
       if (body.pitch || body.hidden) {
         show(body);
@@ -127,7 +134,7 @@ export function PitchScorePanel({
     const v = lostVerdict(seen, lostRunRef.current);
     if (v === "new") return;
     if (v === "none") return setState({ kind: "failed", message: SCORE_LOST_NONE, retryable: true });
-    setState({ kind: "lost", phase: v === "running" ? "running" : "unread" });
+    setState({ kind: "lost", phase: v === "running" ? "running" : "unread", signedOut });
   }, [sessionId, show]);
   const score = async () => {
     setState({ kind: "scoring" });
@@ -229,7 +236,7 @@ export function PitchScorePanel({
         <StillRunningLine onCheck={settleLost} className="text-xs text-amber-700 dark:text-amber-300">{SCORE_LOST_RUNNING}</StillRunningLine>
       )}
       {state.kind === "lost" && state.phase === "unread" && (
-        <LoadFailedLine onRetry={settleLost} className="text-xs text-amber-700 dark:text-amber-300">{SCORE_LOST_UNREAD}</LoadFailedLine>
+        <LoadFailedLine onRetry={settleLost} className="text-xs text-amber-700 dark:text-amber-300">{state.signedOut ? SCORE_LOST_SIGNED_OUT : SCORE_LOST_UNREAD}</LoadFailedLine>
       )}
 
       {state.kind === "scoring" && (

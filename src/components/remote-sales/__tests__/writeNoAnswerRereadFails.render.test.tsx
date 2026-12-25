@@ -38,16 +38,21 @@ describe("a write with no answer whose re-read also fails (the connection is sti
     await waitFor(() => expect(reads).toBe(2));
     expect(await screen.findByText(/may have gone through/, {}, { timeout: 500 })).toBeTruthy();
     expect((screen.getByLabelText("New note") as HTMLTextAreaElement).value).toBe("Send quote");
-    expect(screen.getByText(/last refresh of the notes did not finish/)).toBeTruthy();
+    // Sweep 2026-12-25: the held line carries its own Try again, and Add note waits for it, so the note is not saved twice.
+    expect(screen.getByRole("button", { name: "Try again" })).toBeTruthy();
+    expect((screen.getByRole("button", { name: /Add note/ }) as HTMLButtonElement).disabled).toBe(true);
   });
 
-  it("control: Call notes, re-read that lands, shows the sentence (the case the batch tested)", async () => {
+  it("control: Call notes, re-read that lands and does not show the note, offers the same words again", async () => {
     vi.stubGlobal("fetch", vi.fn((_u: string, init?: { method?: string }) =>
       init?.method === "POST" ? Promise.reject(new TypeError("Failed to fetch")) : json({ canWrite: true, notes: [] })));
     render(<CallNotes sessionId="s1" />);
     fireEvent.change(await screen.findByLabelText("New note"), { target: { value: "Send quote" } });
     fireEvent.click(screen.getByRole("button", { name: /Add note/ }));
-    expect(await screen.findByText(/may have gone through/)).toBeTruthy();
+    // Sweep 2026-12-25: a read that worked and shows nothing says it probably did not go through.
+    expect(await screen.findByText(/probably did not go through/)).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Add note again anyway" })).toBeTruthy();
+    expect((screen.getByLabelText("New note") as HTMLTextAreaElement).value).toBe("Send quote");
   });
 
   it("Share with a colleague stays on screen and says the share may have gone through", async () => {

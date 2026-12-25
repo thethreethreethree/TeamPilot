@@ -1,4 +1,17 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
+import { askAccountsRunKey } from "@/lib/coach/remote/askRunKey";
+// The run claim (sweep 2026-12-25): the real withAiRunClaim over a stand-in once_claims store.
+const claims = vi.hoisted(() => ({ held: new Set<string>(), calls: [] as Array<[string, string]> }));
+vi.mock("@/lib/coach/remote/onceClaims", () => ({
+  claimOnce: async (_db: unknown, c: { key: string }) => (claims.calls.push(["claim", c.key]), claims.held.has(c.key) ? "taken" : "won"),
+  releaseOnce: async (_db: unknown, c: { key: string }) => void claims.calls.push(["release", c.key]),
+  releaseStaleOnce: async () => false,
+}));
+vi.mock("@/lib/supabase/admin", () => ({ createAdminClient: () => ({ admin: true }) }));
+beforeEach(() => {
+  claims.held.clear();
+  claims.calls = [];
+});
 import { NextRequest } from "next/server";
 
 /**
@@ -33,5 +46,31 @@ describe("ask-accounts route ids (C-AI-35)", () => {
       expect((await r.json()).error).toBe("Which accounts?");
     }
     expect(st.ask).not.toHaveBeenCalled();
+  });
+});
+
+describe("ask-accounts run claim (sweep 2026-12-25)", () => {
+  const B = "22222222-2222-4222-8222-222222222222";
+  const history = [{ question: "Which are quiet?", answer: "Acme [A1]." }];
+  it("allowed: holds the asker's key for the question, scope, accounts and thread, and gives it back", async () => {
+    expect((await post({ question: " Which? ", scope: "team", ids: [B, A, A], history })).status).toBe(200);
+    const key = askAccountsRunKey("u1", { question: "Which?", scope: "team", ids: [A, B], history });
+    expect(claims.calls).toEqual([["claim", key], ["release", key]]);
+    await post({ question: "Which?", scope: "mine" });
+    expect(claims.calls[2]![1]).toBe(askAccountsRunKey("u1", { question: "Which?", scope: "mine", ids: null, history: [] }));
+  });
+  it("refused: the same question pressed again while it answers is a 409 busy answer, and nothing is paid for", async () => {
+    const key = askAccountsRunKey("u1", { question: "Which?", scope: "mine", ids: null, history: [] });
+    claims.held.add(key);
+    const r = await post({ question: "Which?" });
+    expect(r.status).toBe(409);
+    expect(await r.json()).toEqual({ error: "This is still being worked on. Check again in a minute.", building: true });
+    expect(st.ask).not.toHaveBeenCalled();
+    expect(claims.calls).toEqual([["claim", key]]);
+  });
+  it("a refusal before the run takes no claim", async () => {
+    expect((await post({ question: "hi" })).status).toBe(400);
+    expect((await post({ question: "Which?", ids: ["x"] })).status).toBe(400);
+    expect(claims.calls).toEqual([]);
   });
 });

@@ -34,18 +34,19 @@ async function revise(words = "shorter") {
   fireEvent.click(screen.getByRole("button", { name: "Revise" }));
 }
 const FAILED = /a new version may have been made, and the versions could not be read again\. Press Try again to read them/;
-const READ = "The server did not answer, so a new version may have been made. The versions above were read again: check them, then change the instruction to ask again.";
+const READ = "The server did not answer, and the document read again has no new version asked with these words, so it was probably not made. Press Revise again anyway to ask for it.";
+const alertOf = (el: HTMLElement) => el.closest("[role=alert]") as HTMLElement;
 const MADE = "The server did not answer, but the new version was made. It is open above.";
 
 describe("Documents: Revise after a lost answer (review round 42)", () => {
-  it("D6: a new version asked with other words is not this revision; the box keeps its words and Revise waits", async () => {
+  it("D6: a new version asked with other words is not this revision; the box keeps its words and Revise asks again on purpose", async () => {
     serve([[doc()], "fail", [doc(OTHER)]]);
     await revise();
-    fireEvent.click(within(await screen.findByText(FAILED)).getByRole("button", { name: "Try again" }));
+    fireEvent.click(within(alertOf(await screen.findByText(FAILED))).getByRole("button", { name: "Try again" }));
     expect(await screen.findByText(READ)).toBeTruthy();
     expect(screen.queryByText(MADE)).toBeNull();
     expect(box().value).toBe("shorter");
-    expect((screen.getByRole("button", { name: "Revise" }) as HTMLButtonElement).disabled).toBe(true);
+    expect((screen.getByRole("button", { name: "Revise again anyway" }) as HTMLButtonElement).disabled).toBe(false);
   });
 
   it("D6: the read right after the press finding a version asked with other words makes no claim either", async () => {
@@ -58,9 +59,9 @@ describe("Documents: Revise after a lost answer (review round 42)", () => {
   it("D4: once Try again reads the versions, one line says so, not two", async () => {
     serve([[doc()], "fail", [doc()]]);
     await revise();
-    fireEvent.click(within(await screen.findByText(FAILED)).getByRole("button", { name: "Try again" }));
+    fireEvent.click(within(alertOf(await screen.findByText(FAILED))).getByRole("button", { name: "Try again" }));
     expect(await screen.findByText(READ)).toBeTruthy();
-    expect(screen.queryByText(/This revision may have been made already/)).toBeNull();
+    expect(screen.getAllByText(/probably not made|may have been made/).length).toBe(1);
   });
 
   it("D5: the note's Try again, failing again, says it still did not load", async () => {
@@ -68,10 +69,10 @@ describe("Documents: Revise after a lost answer (review round 42)", () => {
     await revise();
     const line = await screen.findByText(FAILED);
     expect(line.textContent).not.toContain("It still did not load.");
-    fireEvent.click(within(line).getByRole("button", { name: "Try again" }));
+    fireEvent.click(within(alertOf(line)).getByRole("button", { name: "Try again" }));
     await waitFor(() => expect(reads()).toBe(3));
     await waitFor(() => expect(screen.getByText(FAILED).textContent).toContain("It still did not load."));
-    expect(within(screen.getByText(FAILED)).getByRole("button", { name: "Try again" })).toBeTruthy();
+    expect(within(alertOf(screen.getByText(FAILED))).getByRole("button", { name: "Try again" })).toBeTruthy();
   });
 
   it("D5: the done line's Try again, failing again, says it still did not load", async () => {

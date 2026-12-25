@@ -7,6 +7,8 @@ import type { BestTimes as BestTimesData } from "@/lib/coach/remote/engage/bestT
 import { groupByAccount, groupByDeal, priorityReasons, rankSteps, REPLY_DAYS } from "@/lib/coach/remote/engage/priority";
 import { TONES, TONE_WORDS, type Tone } from "@/lib/coach/remote/engage/rephrase";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { AgentMeasure } from "./AgentMeasure";
+import { AgentUsageEstimate } from "./AgentUsageEstimate";
 import LoadFailedLine from "@/components/ui/LoadFailedLine";
 import Link from "next/link";
 import { Check, Copy, ExternalLink, ListChecks, Loader2, Mail, MessageSquare, Pause, Phone, Play, Plus, SkipForward, Trash2, X } from "lucide-react";
@@ -19,11 +21,13 @@ import { EngageCollateralPick } from "./EngageCollateralPick";
 import { EngageBriefAside } from "./EngageBriefAside";
 import { EngageDealAsk } from "./EngageDealAsk";
 import { AgentPolicyPanel } from "./AgentPolicy";
+import { agentPolicyVerdict, policyCardLine, type AgentPolicy } from "@/lib/coach/remote/engage/agentPolicy";
 import { AGENT_TEMPLATES, type AgentTemplate } from "@/lib/coach/remote/engage/agentTemplates";
 import { QUIET_DAYS } from "@/lib/coach/remote/dealRisk";
 import { AGENT_TAG, CALL_OUTCOME_KEYS, callOutcomeWord } from "@/lib/coach/remote/engage/agentSchema";
 import { CATEGORY_REASONS, CATEGORY_WORD, DEAL_CATEGORIES, REASON_WORD, type CategoryReason, type DealCategory } from "@/lib/coach/remote/revenue/dealCategory";
 import { sendJson } from "@/lib/http/fetchJson";
+import { freedRunLine, heldRunLine, usePaidRunHold } from "@/lib/http/usePaidRunHold";
 import { errorText } from "@/lib/http/errorText";
 import { useLatestOnly } from "@/lib/hooks/useLatestOnly";
 import { countOf } from "@/lib/format/countOf";
@@ -223,6 +227,9 @@ function Today() {
   );
 }
 
+/** The engage draft route's maxDuration (src/app/api/coach/remote/engage/draft/route.ts). */
+const DRAFT_MAX_S = 60;
+
 function StepCard({ item, outcomes, onDone, templates = [], reasons }: { item: Item; outcomes: Outcome[]; onDone: () => void | Promise<unknown>; templates?: Template[]; reasons?: string[] }) {
   // C-ENG-17: the subject as sent — the step's, or a picked template's (filled for this person).
   const [subject, setSubject] = useState<string | null>(null);
@@ -249,25 +256,29 @@ function StepCard({ item, outcomes, onDone, templates = [], reasons }: { item: I
   // draft replaces the text, so it clears it; a snippet, a rephrase or the rep's own edits keep it.
   const [templateUsed, setTemplateUsed] = useState<string | null>(null);
   const s = item.step;
+  // A draft whose answer was lost, or that the route says is already being written, holds this button until that run
+  // has had time to finish (usePaidRunHold, sweep 2026-12-25): the draft isn't saved, so one press pays for one draft.
+  const draftRun = usePaidRunHold(DRAFT_MAX_S);
   const writeDraft = async () => {
     setDrafting(true);
     setDraftNote(null);
     try {
-      const r = await fetch("/api/coach/remote/engage/draft", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ enrolmentId: item.enrolmentId }) });
-      const j = (await r.json().catch(() => ({}))) as { draft?: string | null; suppressed?: boolean; error?: string };
-      if (!r.ok) setDraftNote(j.error ?? "Couldn't write a draft — try again.");
-      else if (j.suppressed || !j.draft) setDraftNote("Coaching answers are switched off for this account right now.");
+      const out = await draftRun.send<{ draft?: string | null; suppressed?: boolean; error?: string }>("draft", () =>
+        fetch("/api/coach/remote/engage/draft", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ enrolmentId: item.enrolmentId }) }));
+      if (out.kind === "held" || out.kind === "skipped") return;
+      if (out.kind === "refused") return setDraftNote(out.body?.error ?? "Couldn't write a draft. Try again.");
+      const j = out.body;
+      if (j.suppressed || !j.draft) setDraftNote("Coaching answers are switched off for this account right now.");
       else {
         setDraft(j.draft);
         setTemplateUsed(null);
         setCopied(false);
       }
-    } catch {
-      setDraftNote("Couldn't write a draft — try again.");
     } finally {
       setDrafting(false);
     }
   };
+  const draftHold = draftRun.holds.draft;
   const bodyText = draft ?? s?.text ?? "";
   const rephrase = async (tone: Tone) => {
     const before = bodyText;
@@ -406,7 +417,7 @@ function StepCard({ item, outcomes, onDone, templates = [], reasons }: { item: I
               <button type="button" onClick={async () => { try { await navigator.clipboard.writeText(`${subjectText}\n\n${bodyText}`); setCopied(true); } catch { setErr("Couldn't copy — select the text above instead."); } }} className="inline-flex items-center gap-1 rounded-lg border border-default px-2 py-1 text-primary"><Copy className="h-3.5 w-3.5" aria-hidden /> {copied ? "Copied" : "Copy"}</button>
               <button type="button" disabled={busy} onClick={() => void act("complete_step")} className="rounded-lg bg-brand px-2 py-1 font-semibold text-black disabled:opacity-50">Mark sent</button>
               {draft === null && (
-                <button type="button" disabled={drafting} onClick={() => void writeDraft()} className="inline-flex items-center gap-1 rounded-lg border border-default px-2 py-1 text-primary disabled:opacity-50">{drafting ? "Drafting…" : "Draft from the last call"}</button>
+                <button type="button" disabled={drafting || Boolean(draftHold)} onClick={() => void writeDraft()} className="inline-flex items-center gap-1 rounded-lg border border-default px-2 py-1 text-primary disabled:opacity-50">{drafting ? "Drafting…" : "Draft from the last call"}</button>
               )}
               {/* C-ENG-17/18: a template replaces this email's subject and text; a snippet adds to the end. Filled here
                   for this person with the step's own values. */}
@@ -430,7 +441,9 @@ function StepCard({ item, outcomes, onDone, templates = [], reasons }: { item: I
                 </select>
               )}
               <button type="button" aria-pressed={showBrief} onClick={() => setShowBrief((v) => !v)} className="rounded-lg border border-default px-2 py-1 text-primary">{showBrief ? "Hide call brief" : "Call brief"}</button>
-              {draftNote && <span className="w-full text-[11px] text-amber-700 dark:text-amber-300">{draftNote}</span>}
+              {draftNote && <span role="alert" className="w-full text-[11px] text-amber-700 dark:text-amber-300">{draftNote}</span>}
+              {draftHold && !drafting && <span role="status" className="w-full text-[11px] text-amber-700 dark:text-amber-300">{heldRunLine(draftHold, "The draft")}</span>}
+              {draftRun.freed === "draft" && !draftHold && !drafting && <span role="alert" className="w-full text-[11px] text-amber-700 dark:text-amber-300">{freedRunLine("The draft")}</span>}
               {item.copy && (
                 <span className={`w-full text-[11px] ${item.copy.email ? "text-muted" : "text-amber-700 dark:text-amber-300"}`}>
                   {item.copy.email ? `${copyWord}s the rep's manager (${item.copy.email}).` : item.copy.failed ? `Couldn't look up the manager's email — add them to ${copyWord} yourself.` : `This step ${copyWord}s the rep's manager, but no manager email is set — set the manager under Team, or add them yourself.`}
@@ -1034,6 +1047,9 @@ function Agents() {
   const memberName = (id: string) => members?.find((m) => m.id === id)?.name ?? "a teammate";
   const [data, setData] = useState<{ agents: AgentRow[]; runs: RunRow[]; decisions?: Decision[]; viewerId?: string } | null>(null);
   const [failed, setFailed] = useState(false);
+  // The company agent policy, from the panel's own read below (review round 44): undefined until it reads, "unread" when
+  // it could not be read. Each card says how it limits that agent from agentPolicyVerdict, never from the lists.
+  const [policy, setPolicy] = useState<AgentPolicy | null | "unread" | undefined>(undefined);
   const [deals, setDeals] = useState<Array<{ id: string; name: string | null }>>([]);
   const [editing, setEditing] = useState(false);
   const [start, setStart] = useState<AgentTemplate | null>(null);
@@ -1125,6 +1141,8 @@ function Agents() {
         </div>
       )}
       {msg && <p role="status" className="text-secondary">{msg}</p>}
+      {/* Said once for the list, not on every card; the policy panel below has its own Try again. */}
+      {policy === "unread" && data.agents.length > 0 && <p className="text-muted">Your company&apos;s agent policy couldn&apos;t be read, so the agents below don&apos;t say whether it limits them.</p>}
       {data.agents.length === 0 ? <p className="text-secondary">No agents yet. An agent does things for you when a deal reaches a stage — for example, writes the brief and adds a to-do when a deal reaches “Proposal”.</p> : (
         <ul className="space-y-2">
           {data.agents.map((a) => (
@@ -1145,6 +1163,10 @@ function Agents() {
                 When a deal {a.trigger.label ? `reaches “${a.trigger_stage_label_now ?? a.trigger.label}”` : ""}{a.trigger.label && a.trigger.status ? " and " : ""}{a.trigger.status ? (a.trigger.status === "won" ? "is won" : a.trigger.status === "lost" ? "is lost" : "is open") : ""}: {a.actions.map(ACTION_WORD).join(", then ")}.</>}
                 {whenWords(a.trigger.when, memberName, a.when_stages_now)}
               </p>
+              {policy !== undefined && policy !== "unread" && (() => {
+                const line = policyCardLine(agentPolicyVerdict(policy, a));
+                return line ? <p className="mt-1 text-amber-700 dark:text-amber-300">{line}</p> : null;
+              })()}
               <ul className="mt-1 space-y-0.5">
                 {agentRunsShown(data.runs.filter((r) => r.agent_id === a.id), data.decisions ?? []).map((r) => {
                   // 0508: a waiting run shows what it would do and, to its owner, Approve / Decline; once decided, the decision.
@@ -1170,12 +1192,14 @@ function Agents() {
                   );
                 })}
               </ul>
+              {/* C-PLAT-07: what followed its runs, counted from the record — read only when opened. */}
+              <AgentMeasure agentId={a.id} agentName={a.name} />
             </li>
           ))}
         </ul>
       )}
       {/* C-PLAT-03: what agents in this company may do at all, and what always waits for approval. */}
-      <AgentPolicyPanel />
+      <AgentPolicyPanel onPolicy={setPolicy} />
       <OnDemandAgents onAutomate={(od) => { setStart({ key: `od-${od.id}-${Date.now()}`, name: `${od.name} (automatic)`.slice(0, 80), why: od.name, trigger: { kind: "call_linked" }, actions: [{ kind: "on_demand", agent_id: od.id }] }); setEditing(true); }} />
     </div>
   );
@@ -1422,9 +1446,11 @@ function AgentEditor({ start, onSaved, onMaybeSaved, onCancel }: { start?: Agent
   const minBad = min !== undefined && !(Number.isFinite(min) && min >= 0 && min <= 1e12);
   const conditionCount = (min !== undefined ? 1 : 0) + (repIds.length ? 1 : 0) + (onlyStages.length ? 1 : 0);
   const whenBody = conditionCount ? { when: { ...(min !== undefined ? { min_amount: min } : {}), ...(repIds.length ? { reps: repIds } : {}), ...(onlyStages.length ? { stages: onlyStages } : {}), ...(conditionCount >= 2 && match === "any" ? { match: "any" as const } : {}) } } : {};
+  // The trigger as saved (without its conditions); the usage estimate reads the same object (C-COM-05).
+  const triggerBody: Record<string, unknown> = when === "tag" ? { kind: "comment_tagged", tag: tagClean } : when === "new" ? { kind: "deal_created" } : when === "outcome" ? { kind: "call_outcome", outcomes } : when === "contact" ? { kind: "contact_added", ...(contactRole ? { role: contactRole } : {}) } : when === "field" ? (fieldName.startsWith("custom:") ? { kind: "field_changed", field: "custom", field_id: fieldName.slice(7) } : { kind: "field_changed", field: fieldName }) : when === "call" ? { kind: "call_linked" } : when === "prep" ? { kind: "next_call_tomorrow" } : when === "quiet" ? { kind: "deal_gone_quiet" } : when === "close" ? { kind: "close_date_near", days: closeDays } : when === "tracker" ? { kind: "tracker_heard", tracker_id: trackerId } : { kind: "deal_stage", ...(status ? { status } : {}), ...(label.trim() ? { label: label.trim() } : {}) };
   const save = async () => {
     setErr(null);
-    const r = await sendJson("/api/coach/remote/agents", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ name: name.trim(), trigger: { ...(when === "tag" ? { kind: "comment_tagged", tag: tagClean } : when === "new" ? { kind: "deal_created" } : when === "outcome" ? { kind: "call_outcome", outcomes } : when === "contact" ? { kind: "contact_added", ...(contactRole ? { role: contactRole } : {}) } : when === "field" ? (fieldName.startsWith("custom:") ? { kind: "field_changed", field: "custom", field_id: fieldName.slice(7) } : { kind: "field_changed", field: fieldName }) : when === "call" ? { kind: "call_linked" } : when === "prep" ? { kind: "next_call_tomorrow" } : when === "quiet" ? { kind: "deal_gone_quiet" } : when === "close" ? { kind: "close_date_near", days: closeDays } : when === "tracker" ? { kind: "tracker_heard", tracker_id: trackerId } : { kind: "deal_stage", ...(status ? { status } : {}), ...(label.trim() ? { label: label.trim() } : {}) }), ...whenBody }, actions, ...(needsApproval ? { needs_approval: true } : {}) }) });
+    const r = await sendJson("/api/coach/remote/agents", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ name: name.trim(), trigger: { ...triggerBody, ...whenBody }, actions, ...(needsApproval ? { needs_approval: true } : {}) }) });
     const j = r.j as { error?: string; notice?: string };
     // Saving creates an agent: with no answer the list is read again and the editor stays filled in (as for a flow).
     if (r.unknown) {
@@ -1464,7 +1490,7 @@ function AgentEditor({ start, onSaved, onMaybeSaved, onCancel }: { start?: Agent
               </label>
             ))}
           </div>
-          <p className="text-[11px] text-muted">Once per call and outcome — saving the same outcome again doesn&apos;t run it, a different one does. A call hidden from you never runs it.</p>
+          <p className="text-[11px] text-muted">Once per call and outcome — saving the same outcome again doesn&apos;t run it, a different one does. A call put on a deal after its outcome was saved runs it then. A call hidden from you never runs it.</p>
         </fieldset>
       ) : when === "contact" ? (
         <div className="flex flex-wrap items-center gap-2 text-secondary">
@@ -1624,6 +1650,7 @@ function AgentEditor({ start, onSaved, onMaybeSaved, onCancel }: { start?: Agent
         <p className="text-[11px] text-muted">Recorded on the deal as yours, with the reason, like a change made on the deal. A deal already in that category is left as it is.</p>
         <label className="flex items-center gap-1"><input type="checkbox" checked={webhook} onChange={(e) => setWebhook(e.currentTarget.checked)} /> Send an agent.ran webhook (to webhooks listening for it, on Protection)</label>
       </div>
+      <AgentUsageEstimate trigger={triggerBody} actions={actions.map((a) => a.kind)} />
       <div className="flex flex-wrap gap-2">
         <button type="button" disabled={!name.trim() || minBad || (when === "stage" ? !status && !label.trim() : when === "tracker" ? !trackerId : when === "outcome" ? outcomes.length === 0 : when === "tag" ? !tagOk : false) || actions.length === 0} onClick={() => void save()} className="rounded-lg bg-brand px-3 py-1 font-semibold text-black disabled:opacity-50">Save agent</button>
         <button type="button" onClick={onCancel} className="px-2 text-muted hover:text-primary">Cancel</button>

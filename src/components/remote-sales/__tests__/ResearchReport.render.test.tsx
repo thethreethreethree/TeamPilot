@@ -128,17 +128,46 @@ describe("research report panel", () => {
     expect(st.posts).toBe(2);
   });
 
-  it("no answer, and the read shows it being written: held behind a read, no 'again anyway'", async () => {
+  it("no answer, and the read shows it being written: held behind a read-only Check again, no 'again anyway'", async () => {
     const st = mount({ post: "drop", afterPost: { writing: true } });
     await waitFor(() => expect(writeBtn().disabled).toBe(false));
     await act(async () => { fireEvent.click(writeBtn()); });
-    expect((await screen.findByRole("alert")).textContent).toMatch(/already being written/);
+    const line = await screen.findByText(/The server did not answer, and the report is still being written/);
+    expect(line.closest("[role=status]")).toBeTruthy();
+    expect(screen.queryByRole("alert")).toBeNull();
     expect(screen.queryByRole("button", { name: "Write it again anyway" })).toBeNull();
+    expect(writeBtn().disabled).toBe(true);
+    const gets = st.gets;
+    await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Check again" })); });
+    expect(st.gets).toBe(gets + 1);
+    expect(st.posts).toBe(1);
+    // Review round 44: a check that read and still shows it being written says so, never "It still did not load."
+    await screen.findByText(/Nothing new yet\./);
+    expect(screen.queryByText(/It still did not load/)).toBeNull();
+  });
+
+  // Review round 44, survivor R29: a read that cannot tell whether a run is going holds, never "again anyway".
+  it("no answer, and the read cannot tell whether it is being written: held behind Try again, which only reads", async () => {
+    const st = mount({ post: "drop", afterPost: { writing: null } });
+    await waitFor(() => expect(writeBtn().disabled).toBe(false));
+    await act(async () => { fireEvent.click(writeBtn()); });
+    expect((await screen.findByRole("alert")).textContent).toMatch(/may have been written, and it could not be read again/);
+    expect(screen.queryByRole("button", { name: /Write it again/ })).toBeNull();
     expect(writeBtn().disabled).toBe(true);
     const gets = st.gets;
     await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Try again" })); });
     expect(st.gets).toBe(gets + 1);
+    expect(screen.queryByRole("button", { name: /Write it again/ })).toBeNull();
+    expect(writeBtn().disabled).toBe(true);
     expect(st.posts).toBe(1);
+  });
+
+  it("a page whose read cannot tell whether a report is being written holds the button behind Try again", async () => {
+    const st = mount({ get: { writing: null } });
+    expect((await screen.findByRole("alert")).textContent).toMatch(/Couldn't check whether a report on this deal is being written now/);
+    expect(writeBtn().disabled).toBe(true);
+    fireEvent.click(writeBtn());
+    expect(st.posts).toBe(0);
   });
 
   it("no answer, and the read fails: held, Try again only reads, and 'again anyway' comes only after a read that works", async () => {
@@ -157,15 +186,58 @@ describe("research report panel", () => {
     const st = mount({ post: "writing" });
     await waitFor(() => expect(writeBtn().disabled).toBe(false));
     await act(async () => { fireEvent.click(writeBtn()); });
-    expect((await screen.findByRole("alert")).textContent).toMatch(/already being written/);
+    expect((await screen.findByRole("status")).textContent).toMatch(/This report is already being written by another run/);
     expect(writeBtn().disabled).toBe(true);
     expect(st.posts).toBe(1);
   });
 
-  it("a report being written when the page opens holds the button and says so", async () => {
-    mount({ get: { writing: true } });
-    expect((await screen.findByRole("alert")).textContent).toMatch(/A report on this deal is being written now/);
+  // Review round 44: the other run's outcome is said as the other run's, never as "the server did not answer".
+  it("another run's report: when it ends with nothing, the line says so and offers Write it again", async () => {
+    const st = mount({ post: "writing", afterPost: { writing: false } });
+    await waitFor(() => expect(writeBtn().disabled).toBe(false));
+    await act(async () => { fireEvent.click(writeBtn()); });
+    await screen.findByText(/already being written by another run/);
+    await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Check again" })); });
+    expect((await screen.findByRole("alert")).textContent).toBe("The other run ended without a report. Write it again");
+    expect(screen.queryByText(/The server did not answer/)).toBeNull();
+    expect(screen.queryByRole("button", { name: "Write it again anyway" })).toBeNull();
+    await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Write it again" })); });
+    expect(st.posts).toBe(2);
+  });
+
+  it("another run's report: when it is written, it is shown as the other run's", async () => {
+    mount({ post: "writing", afterPost: { report: REPORT, createdAt: "2026-12-25T10:00:00Z" } });
+    await waitFor(() => expect(writeBtn().disabled).toBe(false));
+    await act(async () => { fireEvent.click(writeBtn()); });
+    await screen.findByText(/already being written by another run/);
+    await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Check again" })); });
+    expect((await screen.findByRole("status")).textContent).toBe("The other run finished, and this is the report it wrote.");
+    expect(screen.queryByText(/slow to answer/)).toBeNull();
+    expect(screen.getByText("They need it by March.")).toBeTruthy();
+  });
+
+  it("another run's report: a check that fails says the other run could not be checked, held behind Try again", async () => {
+    const st = mount({ post: "writing", afterPostFails: true });
+    await waitFor(() => expect(writeBtn().disabled).toBe(false));
+    await act(async () => { fireEvent.click(writeBtn()); });
+    await screen.findByText(/already being written by another run/);
+    await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Check again" })); });
+    expect((await screen.findByRole("alert")).textContent).toMatch(/^Another run was writing this report, and it could not be read again to check whether it finished\. Writing waits until it reads\./);
+    expect(screen.queryByText(/The server did not answer/)).toBeNull();
     expect(writeBtn().disabled).toBe(true);
+    expect(st.posts).toBe(1);
+  });
+
+  it("a report being written when the page opens holds the button and says so, with a Check again that only reads", async () => {
+    const st = mount({ get: { writing: true } });
+    const line = await screen.findByText(/A report on this deal is being written now/);
+    expect(line.closest("[role=status]")).toBeTruthy();
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(writeBtn().disabled).toBe(true);
+    await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Check again" })); });
+    await screen.findByText(/Nothing new yet\./);
+    expect(screen.queryByText(/It still did not load/)).toBeNull();
+    expect(st.posts).toBe(0);
   });
 
   it("a stale report says so and offers a fresh one; copy and print", async () => {

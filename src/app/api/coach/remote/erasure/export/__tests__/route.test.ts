@@ -58,6 +58,7 @@ vi.mock("@/lib/supabase/admin", () => ({
           engage_activities: [{ id: 13, note: "Left Betty a voicemail", created_at: "2026-12-07" }],
           remote_prospect_tasks: [{ id: 14, created_at: "2026-12-08", task: { title: "Send Betty the quote", description: null } }],
           research_reports: [{ id: 15, report: { summary: [{ text: "Betty signs off", cites: [] }] }, created_at: "2026-12-09" }],
+          personal_deal_field_values: [{ id: 16, value: { text: "Betty Ross runs it" }, created_at: "2026-12-10" }],
         };
         return res({ data: rows[table] ?? [], error: null });
       };
@@ -164,6 +165,17 @@ describe("customer data export", () => {
       { kind: "AI research report on a deal or account", about: "Ross Bakery", written: "2026-12-09", content: { summary: [{ text: "Betty signs off", cites: [] }] } },
     ]);
     expect(db.reads).toContainEqual(expect.objectContaining({ table: "research_reports" }));
+  });
+  it("C-DEAL-63: a teammate's own field naming them is in the file (the legal request outweighs only-you), read by its id in the company", async () => {
+    db.briefs = [{ entity: "personal_field", brief_id: 16, subject_id: "p1", subject_name: "Ross Bakery deal" }];
+    const r = await post({ ...base, sessionIds: ["s1"] });
+    expect(r.status).toBe(200);
+    expect((await r.json()).briefsAndNotes).toEqual([
+      { kind: "A teammate's own field on a deal (only they see it in the product)", about: "Ross Bakery deal", written: "2026-12-10", content: "Betty Ross runs it" },
+    ]);
+    expect(db.reads).toContainEqual(expect.objectContaining({ table: "personal_deal_field_values" }));
+    db.failTable = "personal_deal_field_values";
+    expect((await post({ ...base, sessionIds: ["s1"] })).status).toBe(500);
   });
   it("C-AI-31: a failed research report read makes no file", async () => {
     db.briefs = [{ entity: "research_report", brief_id: 15, subject_id: "a1", subject_name: "Ross Bakery" }];

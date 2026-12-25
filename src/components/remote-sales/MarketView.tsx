@@ -9,6 +9,7 @@ import { useIsSalesCoachManager } from "@/lib/hooks/useCurrentUserRole";
 import { errorText } from "@/lib/http/errorText";
 import LoadFailedLine from "@/components/ui/LoadFailedLine";
 import { sendJson } from "@/lib/http/fetchJson";
+import { freedRunLine, heldRunLine, usePaidRunHold } from "@/lib/http/usePaidRunHold";
 
 /**
  * Market (2026-11-23, market.ts): which competitors come up on calls, how often and how deals go when they do, and the
@@ -16,6 +17,8 @@ import { sendJson } from "@/lib/http/fetchJson";
  */
 type Comp = { name: string; calls: number; share: number; closed: number; winRate: number | null; weeks: Array<{ weekStart: string; calls: number }> };
 type Res = { calls: number; withIntel: number; closed: number; winRate: number | null; competitors: Comp[]; topics: Array<{ name: string; calls: number; variants?: string[] }> };
+/** The battlecard route's maxDuration (src/app/api/coach/remote/market/battlecard/route.ts). */
+const BATTLECARD_MAX_S = 60;
 const pct = (r: number | null) => (r === null ? "—" : `${Math.round(r * 100)}%`);
 
 /** Whether the company already has a tracker with this name (case and outer spaces ignored); false when it can't be read. */
@@ -42,17 +45,20 @@ export function MarketView({ module }: { module: "remote_sales" | "sales_coach" 
   const [tracked, setTracked] = useState<Record<string, "saving" | "done" | string>>({});
   // Engage plan E14 (Gong F13.11): a battlecard for one competitor, written on request from its calls; not saved.
   const [card, setCard] = useState<{ competitor: string; busy: boolean; text?: string; citations?: Citation[]; calls?: number; error?: string; copied?: boolean; labels?: Record<string, string> } | null>(null);
+  // A card whose answer was lost, or that the route says is already being written, holds that competitor's button until
+  // the run has had time to finish (usePaidRunHold, sweep 2026-12-25): the card isn't saved, so one press pays once.
+  const battleRun = usePaidRunHold(BATTLECARD_MAX_S);
   const battlecard = async (competitor: string) => {
+    if (battleRun.held(competitor)) return;
     setCard({ competitor, busy: true });
-    try {
-      const r = await fetch("/api/coach/remote/market/battlecard", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ competitor, module, days }) });
-      const j = (await r.json().catch(() => ({}))) as { answer?: string | null; citations?: Citation[]; calls?: number; error?: string; suppressed?: boolean; labels?: Record<string, string> };
-      if (!r.ok) return setCard({ competitor, busy: false, error: j.error ?? "Couldn't write the battlecard." });
-      if (j.suppressed || !j.answer) return setCard({ competitor, busy: false, error: "The coach isn't answering on this account right now." });
-      setCard({ competitor, busy: false, text: j.answer, citations: j.citations ?? [], calls: j.calls, labels: j.labels ?? {} });
-    } catch {
-      setCard({ competitor, busy: false, error: "Couldn't reach the server." });
-    }
+    const out = await battleRun.send<{ answer?: string | null; citations?: Citation[]; calls?: number; error?: string; suppressed?: boolean; labels?: Record<string, string> }>(competitor, () =>
+      fetch("/api/coach/remote/market/battlecard", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ competitor, module, days }) }));
+    if (out.kind === "skipped") return;
+    if (out.kind === "held") return setCard((c) => (c?.competitor === competitor ? null : c));
+    if (out.kind === "refused") return setCard({ competitor, busy: false, error: out.body?.error ?? "Couldn't write the battlecard." });
+    const j = out.body;
+    if (j.suppressed || !j.answer) return setCard({ competitor, busy: false, error: "The coach isn't answering on this account right now." });
+    setCard({ competitor, busy: false, text: j.answer, citations: j.citations ?? [], calls: j.calls, labels: j.labels ?? {} });
   };
   const track = async (t: { name: string; variants?: string[] }) => {
     setTracked((x) => ({ ...x, [t.name]: "saving" }));
@@ -159,7 +165,7 @@ export function MarketView({ module }: { module: "remote_sales" | "sales_coach" 
                           </span>
                         </td>
                         <td className="py-1.5 pl-2 text-right">
-                          <button type="button" disabled={card?.busy} onClick={() => void battlecard(c.name)} className="whitespace-nowrap text-[11px] text-secondary underline-offset-2 hover:text-primary hover:underline disabled:opacity-50">Battlecard</button>
+                          <button type="button" disabled={card?.busy || battleRun.held(c.name)} onClick={() => void battlecard(c.name)} className="whitespace-nowrap text-[11px] text-secondary underline-offset-2 hover:text-primary hover:underline disabled:opacity-50">Battlecard</button>
                         </td>
                       </tr>
                     ))}
@@ -191,6 +197,10 @@ export function MarketView({ module }: { module: "remote_sales" | "sales_coach" 
                     )}
                   </div>
                 )}
+                {Object.entries(battleRun.holds).map(([name, hold]) => (
+                  <p key={name} role="status" className="mt-1 text-xs text-amber-700 dark:text-amber-300">{heldRunLine(hold, `The battlecard for ${name}`, "its button stays off")}</p>
+                ))}
+                {battleRun.freed && !battleRun.held(battleRun.freed) && <p role="alert" className="mt-1 text-xs text-amber-700 dark:text-amber-300">{freedRunLine(`The battlecard for ${battleRun.freed}`)}</p>}
                 <p className="mt-1 text-[10px] text-muted">Win rate = sold ÷ (sold + no sale). Shown only with at least 5 closed calls; “—” means too few to judge.</p>
               </div>
             )}

@@ -69,6 +69,9 @@ export default function ScheduleRosterPage() {
   // so the person keeps their place and their cursor; only the first read shows the loading line (cross-exam round 29).
   const hasRosterRef = useRef(false);
   const [refreshFailed, setRefreshFailed] = useState(false);
+  // While the latest roster read worked, the held add offers "Add staff again anyway"; while it failed, Add waits behind a
+  // Try again that only reads (sweep 2026-12-25: the only way out was to change the name, and the person may want it).
+  const addShut = addIsHeld && (refreshFailed || error);
   // Resolves to the roster as read, or null when the read failed.
   const load = useCallback(async (): Promise<Employee[] | null> => {
     const first = !hasRosterRef.current;
@@ -106,7 +109,7 @@ export default function ScheduleRosterPage() {
     e.preventDefault();
     // savingRef is a synchronous latch — the `saving` state alone can double-fire (two fast clicks both
     // read saving === false before the re-render), creating a DUPLICATE staff record.
-    if (!form.name.trim() || saving || savingRef.current || addIsHeld) return;
+    if (!form.name.trim() || saving || savingRef.current || addShut) return;
     savingRef.current = true;
     setSaving(true);
     setFormError(null);
@@ -338,30 +341,29 @@ export default function ScheduleRosterPage() {
           </p>
         )}
         {notice && <p role="status" className="text-xs text-secondary">{notice}</p>}
-        {addIsHeld && (
-          <p role="status" className="text-xs text-amber-300">
-            {!refreshFailed && !error ? (
-              heldSameName
-                ? `The server did not answer, so ${addHeld?.name} may have been added. The list below was read again and shows someone by this name, but the list from before could not be read: check whether it is the one just added; change the name to add them again.`
-                : `The server did not answer, so ${addHeld?.name} may have been added. Check the list below; change the name to add them again.`
-            ) : (
-              <>
-                {`The server did not answer, so ${addHeld?.name} may have been added, and the list could not be read again. Press Try again to read it, and check it; change the name to add them again.`}
-                {heldStillFor === addHeld && " It still did not load."}{" "}
-                <button type="button" onClick={() => void runRetry(retryHeld)} disabled={retrying} className="underline disabled:opacity-50">
-                  {retrying ? "Reading…" : "Try again"}
-                </button>
-              </>
-            )}
+        {addIsHeld && !saving && (addShut ? (
+          // A failure line: the roster could not be read, so it is announced (sweep 2026-12-25: it was role="status").
+          <p role="alert" className="text-xs text-amber-300">
+            {`The server did not answer, so ${addHeld?.name} may have been added, and the list could not be read again. Press Try again to read it; Add staff waits until then, so they are not added twice.`}
+            {heldStillFor === addHeld && " It still did not load."}{" "}
+            <button type="button" onClick={() => void runRetry(retryHeld)} disabled={retrying} className="underline disabled:opacity-50">
+              {retrying ? "Reading…" : "Try again"}
+            </button>
           </p>
-        )}
+        ) : (
+          <p role="status" className="text-xs text-amber-300">
+            {heldSameName
+              ? `The server did not answer, so ${addHeld?.name} may have been added. The list below was read again and shows someone by this name, but the list from before could not be read, so it may be them or an earlier one: check it; Add staff again anyway adds another.`
+              : `The server did not answer, and the list below, read again, does not show a new ${addHeld?.name}, so they were probably not added. Press Add staff again anyway to add them.`}
+          </p>
+        ))}
         <button
           type="submit"
-          disabled={!form.name.trim() || saving || addIsHeld}
+          disabled={!form.name.trim() || saving || addShut}
           className="inline-flex items-center gap-2 rounded-lg bg-brand px-4 py-2 text-sm font-semibold text-black disabled:opacity-50"
         >
           {saving ? <Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden /> : <UserPlus className="w-3.5 h-3.5" aria-hidden />}
-          Add staff
+          {addIsHeld && !addShut ? "Add staff again anyway" : "Add staff"}
         </button>
       </form>
 

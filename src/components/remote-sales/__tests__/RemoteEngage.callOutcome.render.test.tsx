@@ -57,4 +57,31 @@ describe("Engage → Agents call outcome", () => {
     fireEvent.click(screen.getByRole("button", { name: "Save agent" }));
     await waitFor(() => expect(posts.at(-1)).toEqual({ name: "Booked", trigger: { kind: "call_outcome", outcomes: ["meeting_booked", "sold"] }, actions: [{ kind: "brief" }, { kind: "notify", to: "rep" }] }));
   });
+
+  // Gong builder 4: the "Follow up after the call" template fills the editor with the outcome trigger; nothing is saved
+  // until Save, and un-ticking every outcome turns Save off again.
+  it("the call-outcome template fills the editor with its outcomes and saves only on Save", async () => {
+    const posts: Array<Record<string, unknown>> = [];
+    stub([], posts);
+    render(<RemoteEngage />);
+    fireEvent.click(await screen.findByRole("tab", { name: "Agents" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Follow up after the call" }));
+    expect((screen.getByLabelText("Follow up") as HTMLInputElement).checked).toBe(true);
+    expect((screen.getByLabelText("Undecided") as HTMLInputElement).checked).toBe(true);
+    expect((screen.getByLabelText("Sold") as HTMLInputElement).checked).toBe(false);
+    expect(screen.getByText(/A call put on a deal after its outcome was saved runs it then\./)).toBeTruthy();
+    expect(posts).toEqual([]);
+    fireEvent.click(screen.getByRole("button", { name: "Save agent" }));
+    await waitFor(() => expect(posts.at(-1)).toMatchObject({ name: "Follow up after the call", trigger: { kind: "call_outcome", outcomes: ["follow_up", "undecided"] } }));
+    expect((posts.at(-1)!.actions as Array<{ kind: string }>).map((a) => a.kind)).toEqual(["notify", "todo"]);
+  });
+  it("un-ticking every outcome of the template turns Save off", async () => {
+    stub([], []);
+    render(<RemoteEngage />);
+    fireEvent.click(await screen.findByRole("tab", { name: "Agents" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Meeting booked" }));
+    fireEvent.click(screen.getByLabelText("Meeting booked"));
+    expect((screen.getByRole("button", { name: "Save agent" }) as HTMLButtonElement).disabled).toBe(true);
+  });
 });
+

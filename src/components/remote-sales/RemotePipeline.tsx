@@ -20,6 +20,7 @@ import { DealBoard } from "./DealBoard";
 import { WinLossBreakdown } from "./WinLoss";
 import { DealPlaybook } from "./DealPlaybook";
 import { DealAiFields } from "./DealAiFields";
+import { DealMyFields } from "./DealMyFields";
 import { DealBrief } from "./DealBrief";
 import { AskCalls } from "./AskCalls";
 import { ResearchReport } from "./ResearchReport";
@@ -58,6 +59,8 @@ import { typedAmount, NOT_AN_AMOUNT } from "@/lib/format/typedAmount";
 import { signedWholeDollars, wholeDollars } from "@/lib/format/wholeDollars";
 import LoadFailedLine from "@/components/ui/LoadFailedLine";
 import { answerMayHaveLanded } from "@/lib/http/fetchJson";
+import { madeSincePress } from "@/lib/http/madeSincePress";
+import { freedRunLine, heldRunLine, usePaidRunHold } from "@/lib/http/usePaidRunHold";
 
 /**
  * Remote Sales → Pipeline (Macro Mode, docs/rss/MACRO-MODE-SPEC.md, 0303) — ELOSTATE's own simple CRM, so a rep does
@@ -530,21 +533,24 @@ export function RemotePipeline() {
   );
 }
 
-// The list read again does not show it yet: the add can still be finishing, so Add to pipeline waits until the name
-// changes (supervisor round 36; cross-exam round 36, D3: the prospects route has no duplicate refusal). Nothing reads the
-// list again by itself, so the line offers Try again rather than "in a moment" (sweep 2026-12-25).
-const PROSPECT_NO_ANSWER =
-  "The server did not answer, so the prospect may have been added. The list has been read again and it is not there yet: press Try again to read it once more, or change the name to add it again.";
-const PROSPECT_NO_ANSWER_NEWER =
-  "The server did not answer, so the prospect may have been added. Check the list, then change the name to add it again.";
+// After an add with no answer the list is read again (sweep 2026-12-25: the only way out of a held add was to change the
+// name, and the person may want this name). A read that worked and does not show it offers "Add to pipeline again
+// anyway"; a read that failed keeps Add off behind a Try again that only reads.
+const PROSPECT_ABSENT =
+  "The server did not answer, and the list read again does not show this prospect, so it was probably not added. Press Add to pipeline again anyway to add it.";
 // The list on screen when Add was pressed had never been read (its first read failed), so a prospect by this name in the
-// list read again may be an older one: it is not taken as proof (cross-exam round 38, D4).
-const PROSPECT_NO_ANSWER_SAME_NAME =
-  "The server did not answer, so the prospect may have been added. The list has been read again and shows a prospect by this name, but the list from before could not be read, so check whether it is the one just added, then change the name to add it again.";
-// The same, when the list could not be read again: the list on screen is the old one, so "if it is not there" would
-// send the person to add it a second time.
+// list read again may be an older one (cross-exam round 38, D4): its creation time decides it where it can be read.
+const PROSPECT_OLDER =
+  "The server did not answer. The list read again has a prospect by this name, but it was added before this press, so this press probably did not add it. Press Add to pipeline again anyway to add it.";
+const PROSPECT_UNCLEAR =
+  "The server did not answer. The list read again shows a prospect by this name, but the list from before could not be read, so it may be this add or an earlier one. Check it; Add to pipeline again anyway adds another.";
+// A newer read of the list replaced the one after the add (supervisor round 38): nothing was read for this add.
+const PROSPECT_NO_ANSWER_NEWER =
+  "The server did not answer, so the prospect may have been added. A newer read of the list replaced the one that would show it: press Try again to read it. Add to pipeline waits until then, so it is not added twice.";
+// The list could not be read again: the list on screen is the old one, so "if it is not there" would send the person to
+// add it a second time.
 const PROSPECT_NO_ANSWER_UNREAD =
-  "The server did not answer, so the prospect may have been added, and the list could not be read again. Press Try again to read it, and check it before adding it again.";
+  "The server did not answer, so the prospect may have been added, and the list could not be read again. Press Try again to read it. Add to pipeline waits until then, so it is not added twice.";
 
 // onUnsure reads the list again and resolves to the prospects it found (null when it failed, SUPERSEDED when a newer
 // read replaced it); a caller that cannot tell gives undefined, which is taken as not read. known: the list on screen
@@ -559,23 +565,45 @@ function NewProspect({ onDone, onUnsure, org0 = "", known = null }: { onDone: (i
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
   const savingRef = useRef(false);
-  // A name whose add got no answer and is not in the list read again: Add to pipeline waits until it changes, since
-  // the route makes a new deal on every add (cross-exam round 36, D3).
-  const [unsure, setUnsure] = useState<string | null>(null);
-  const [heldSaid, setHeldSaid] = useState<string | null>(null);
-  const held = unsure !== null && name.trim() === unsure;
-  // After an add whose follow-up read failed: Try again reads the list in place and settles the line, where reloading the
-  // page threw away the form as typed (sweep 2026-12-25).
-  const [retry, setRetry] = useState<null | (() => Promise<void>)>(null);
-  // The Try again whose read failed again: its line then says so, where the same sentence came back (review round 42).
-  const [stillFor, setStillFor] = useState<null | (() => Promise<void>)>(null);
+  // A name whose add got no answer: the route makes a new deal on every add (cross-exam round 36, D3), so while the name
+  // is the one sent the button is held until the list read again settles it. `read`: "absent", "older" and "unclear"
+  // (read: see the lines above) offer Add to pipeline again anyway; "failed" and "superseded" wait for Try again.
+  // `before`: the prospects on screen at the press, or null when that list was never read; `pressedAt`: the press time.
+  type Unsure = { name: string; read: "absent" | "older" | "unclear" | "failed" | "superseded"; before: Set<string> | null; pressedAt: number };
+  const [unsure, setUnsure] = useState<Unsure | null>(null);
+  const held = unsure !== null && name.trim() === unsure.name;
+  const canAgain = held && (unsure?.read === "absent" || unsure?.read === "older" || unsure?.read === "unclear");
   const [retrying, setRetrying] = useState(false);
-  const runRetry = async () => {
-    if (!retry || retrying) return;
+  const retryingRef = useRef(false);
+  // After no answer, and from Try again: a new deal by this name in the list read again is the one just added, and the
+  // form closes on it. Returns false when the form stays.
+  const settle = (sent: string, before: Set<string> | null, pressedAt: number, read: Prospect[] | null | typeof SUPERSEDED | void): boolean => {
+    if (!Array.isArray(read)) {
+      setUnsure({ name: sent, read: read === SUPERSEDED ? "superseded" : "failed", before, pressedAt });
+      return false;
+    }
+    const named = read.filter((x) => (x.name ?? "").trim() === sent);
+    const since = named.map((x) => madeSincePress(x.createdAt, pressedAt));
+    const found = before ? named.find((x) => !before.has(x.id)) : named.find((_, i) => since[i] === true);
+    if (found) {
+      setUnsure(null);
+      onDone(found.id, `The server did not answer, but “${sent}” was added.`);
+      return true;
+    }
+    const kind = before || named.length === 0 ? "absent" : since.every((x) => x === false) ? "older" : "unclear";
+    setUnsure({ name: sent, read: kind, before, pressedAt });
+    return false;
+  };
+  // Try again reads the list in place, where reloading the page threw away the form as typed (sweep 2026-12-25). A ref
+  // latch stops a double press reading twice.
+  const readAgain = async () => {
+    if (!unsure || retryingRef.current) return;
+    retryingRef.current = true;
     setRetrying(true);
     try {
-      await retry();
+      settle(unsure.name, unsure.before, unsure.pressedAt, await onUnsure?.());
     } finally {
+      retryingRef.current = false;
       setRetrying(false);
     }
   };
@@ -583,14 +611,14 @@ function NewProspect({ onDone, onUnsure, org0 = "", known = null }: { onDone: (i
     // "abc" created the deal at 0 and "1.2.3" dropped the amount unsaid (2026-12-15): said before anything is sent.
     const a = typedAmount(amount);
     if (a === null) return setErr(NOT_AN_AMOUNT);
-    if (savingRef.current || held) return;
+    if (savingRef.current || (held && !canAgain)) return;
     savingRef.current = true;
     const sent = name.trim();
-    // null when the list on screen was never read: then no prospect the read finds can be told apart as new.
+    // null when the list on screen was never read: then a prospect the read finds is judged by its creation time.
     const before = known ? new Set(known.map((x) => x.id)) : null;
+    const pressedAt = Date.now();
     setBusy(true);
     setErr(null);
-    setRetry(null);
     try {
       const r = await fetch("/api/coach/remote/prospects", {
         method: "POST",
@@ -607,38 +635,7 @@ function NewProspect({ onDone, onUnsure, org0 = "", known = null }: { onDone: (i
       // No answer, a gateway page or a 5xx with no sentence, or a success cut off before its id: it may have been added.
       // The form keeps what was typed and the list is read again, so a second press is a choice made looking at it.
       if (!r || (r.ok && !d.id) || (!r.ok && !d.id && answerMayHaveLanded(r.status, d))) {
-        // A new deal by this name in the list read again is the one just added: the form closes on it. Try again runs
-        // this on a later read, when this one failed (sweep 2026-12-25).
-        // The line settle last said, so a Try again can tell a read that failed again from one that failed after a read.
-        let lastLine: string | null = null;
-        const settle = (read: Prospect[] | null | typeof SUPERSEDED | void) => {
-          const named = Array.isArray(read) ? read.filter((x) => (x.name ?? "").trim() === sent) : [];
-          const found = before ? named.find((x) => !before.has(x.id)) : undefined;
-          if (found) {
-            onDone(found.id, `The server did not answer, but “${sent}” was added.`);
-            return true;
-          }
-          const line = Array.isArray(read)
-            ? !before && named.length > 0
-              ? PROSPECT_NO_ANSWER_SAME_NAME
-              : PROSPECT_NO_ANSWER
-            : read === SUPERSEDED
-              ? PROSPECT_NO_ANSWER_NEWER
-              : PROSPECT_NO_ANSWER_UNREAD;
-          setUnsure(sent);
-          setHeldSaid(line);
-          setErr(line);
-          lastLine = line;
-          return line !== PROSPECT_NO_ANSWER_UNREAD && line !== PROSPECT_NO_ANSWER;
-        };
-        if (settle(await onUnsure?.())) return;
-        const run = async () => {
-          const before = lastLine;
-          if (settle(await onUnsure?.())) return setRetry(null);
-          // Failed again: the line says so (review round 42). A read that worked is said by the line itself.
-          setStillFor(before === PROSPECT_NO_ANSWER_UNREAD && lastLine === PROSPECT_NO_ANSWER_UNREAD ? () => run : null);
-        };
-        setRetry(() => run);
+        settle(sent, before, pressedAt, await onUnsure?.());
         return;
       }
       // Added, but a later step failed (its account): the deal exists, so the form closes on it and the warning goes
@@ -667,32 +664,29 @@ function NewProspect({ onDone, onUnsure, org0 = "", known = null }: { onDone: (i
         {!simpleNew && <input value={source} onChange={(e) => setSource(e.currentTarget.value)} list="lead-sources" maxLength={60} placeholder="Lead source, e.g. Webinar (optional)" aria-label="Lead source" className={field} />}
       </div>
       <div className="mt-2 flex gap-2">
-        <button type="button" onClick={() => void save()} disabled={busy || held || !name.trim()} className="rounded-lg bg-brand px-3 py-1.5 text-xs font-semibold text-black disabled:opacity-50">
-          {busy ? "Adding…" : "Add to pipeline"}
+        <button type="button" onClick={() => void save()} disabled={busy || (held && !canAgain) || !name.trim()} className="rounded-lg bg-brand px-3 py-1.5 text-xs font-semibold text-black disabled:opacity-50">
+          {busy ? "Adding…" : canAgain ? "Add to pipeline again anyway" : "Add to pipeline"}
         </button>
         <button type="button" onClick={() => onDone(null)} className="rounded-lg border border-default px-3 py-1.5 text-xs text-secondary">
           Cancel
         </button>
       </div>
-      {/* A held line is about the name sent: it goes once the name changes, with its Try again (sweep 2026-12-25). */}
-      {err && !(err === heldSaid && !held) && (
-        <p role="alert" className="mt-2 text-xs text-amber-700 dark:text-amber-300">
-          {err}
-          {retry && (err === PROSPECT_NO_ANSWER_UNREAD || err === PROSPECT_NO_ANSWER) && (
-            <>
-              {err === PROSPECT_NO_ANSWER_UNREAD && stillFor === retry && " It still did not load."}{" "}
-              <button type="button" onClick={() => void runRetry()} disabled={retrying} className="underline disabled:opacity-50">
-                {retrying ? "Reading…" : "Try again"}
-              </button>
-            </>
-          )}
+      {err && <p role="alert" className="mt-2 text-xs text-amber-700 dark:text-amber-300">{err}</p>}
+      {/* A held line is about the name sent: it goes once the name changes, and comes back with it (sweep 2026-12-25). */}
+      {held && unsure && !busy && (unsure.read === "failed" ? (
+        <LoadFailedLine key="unread" onRetry={() => readAgain()} className="mt-2 text-xs text-amber-700 dark:text-amber-300">{PROSPECT_NO_ANSWER_UNREAD}</LoadFailedLine>
+      ) : unsure.read === "superseded" ? (
+        <p key="newer" role="status" className="mt-2 text-xs text-amber-700 dark:text-amber-300">
+          {PROSPECT_NO_ANSWER_NEWER}{" "}
+          <button type="button" onClick={() => void readAgain()} disabled={retrying} className="underline disabled:opacity-50">
+            {retrying ? "Reading…" : "Try again"}
+          </button>
         </p>
-      )}
-      {held && err !== heldSaid && (
-        <p role="status" className="mt-2 text-xs text-amber-700 dark:text-amber-300">
-          This prospect may have been added already. Check the list, then change the name to add it again.
+      ) : (
+        <p key="read" role="status" className="mt-2 text-xs text-amber-700 dark:text-amber-300">
+          {unsure.read === "absent" ? PROSPECT_ABSENT : unsure.read === "older" ? PROSPECT_OLDER : PROSPECT_UNCLEAR}
         </p>
-      )}
+      ))}
     </div>
   );
 }
@@ -1169,7 +1163,7 @@ function ProspectDetail({ id, listed, all, onChanged, onClose, day }: { id: stri
       {shown === "Contacts" && <DealAccountContacts dealId={p.id} account={d.account ?? null} contacts={d.contacts ?? []} suggested={d.suggested === undefined ? [] : d.suggested} attendance={d.attendance === undefined ? undefined : d.attendance} busy={busy} post={post} reload={() => { void load(); onChanged(); }} />}
       {/* 0464 (C-DEAL-09): free-text notes on the deal, newest first. */}
       {shown === "Notes" && <SubjectNotes subject="deal" id={p.id} />}
-      {shown === "Playbook" && <div className="space-y-4"><DealPlaybook dealId={p.id} /><DealAiFields dealId={p.id} /></div>}
+      {shown === "Playbook" && <div className="space-y-4"><DealPlaybook dealId={p.id} /><DealAiFields dealId={p.id} /><DealMyFields dealId={p.id} /></div>}
       {shown === "Brief" && (
         <>
           <DealBrief
@@ -1238,6 +1232,8 @@ function ProspectDetail({ id, listed, all, onChanged, onClose, day }: { id: stri
  */
 type PipelineCitation = { ref: number; prospectId: string; name: string };
 const PIPELINE_STARTERS = ["Which deals are at risk of slipping?", "Which prospects have no next call booked?", "What should I do first this week?"];
+/** The ask-pipeline route's maxDuration (src/app/api/coach/remote/ask-pipeline/route.ts). */
+const ASK_PIPELINE_MAX_S = 60;
 
 export function AskPipeline({ scope, onOpen, initial }: { scope: string; onOpen: (id: string) => void; initial?: string }) {
   const [q, setQ] = useState("");
@@ -1251,27 +1247,30 @@ export function AskPipeline({ scope, onOpen, initial }: { scope: string; onOpen:
     setNote(null);
   }, [scope]);
 
+  // An answer that was lost, or that the route says is already being worked on, holds that question until its run has
+  // had time to finish (usePaidRunHold, sweep 2026-12-25): nothing is saved to read back, so one press pays once.
+  const askRun = usePaidRunHold(ASK_PIPELINE_MAX_S);
   const ask = async (question: string) => {
     const text = question.trim();
-    if (text.length < 3 || busy) return;
+    if (text.length < 3 || busy || askRun.held(text)) return;
     setQ(text);
     setBusy(true);
     setNote(null);
     try {
-      const r = await fetch("/api/coach/remote/ask-pipeline", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ question: text, scope, today: today(), history: thread.map((t) => ({ question: t.question, answer: t.answer })) }),
-      });
-      const j = (await r.json().catch(() => ({}))) as { answer?: string | null; suppressed?: boolean; citations?: PipelineCitation[]; prospects?: number; capped?: boolean; error?: string };
-      if (!r.ok) setNote(j.error ?? "Couldn't get an answer. Try again.");
-      else if (j.suppressed || !j.answer) setNote("Coaching answers are switched off for this account right now.");
+      const out = await askRun.send<{ answer?: string | null; suppressed?: boolean; citations?: PipelineCitation[]; prospects?: number; capped?: boolean; error?: string }>(text, () =>
+        fetch("/api/coach/remote/ask-pipeline", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ question: text, scope, today: today(), history: thread.map((t) => ({ question: t.question, answer: t.answer })) }),
+        }));
+      if (out.kind === "held" || out.kind === "skipped") return;
+      if (out.kind === "refused") return setNote(out.body?.error ?? "Couldn't get an answer. Try again.");
+      const j = out.body;
+      if (j.suppressed || !j.answer) setNote("Coaching answers are switched off for this account right now.");
       else {
         setThread((t) => [...t, { question: text, answer: j.answer!, citations: j.citations ?? [], prospects: j.prospects ?? 0, capped: !!j.capped }]);
         setQ("");
       }
-    } catch {
-      setNote("Couldn't reach the coach. Check your connection and try again.");
     } finally {
       setBusy(false);
     }
@@ -1330,7 +1329,7 @@ export function AskPipeline({ scope, onOpen, initial }: { scope: string; onOpen:
           aria-label="Question about this pipeline"
           className="min-w-0 flex-1 rounded-lg border border-default bg-surface px-2 py-1.5 text-xs text-primary"
         />
-        <button type="submit" disabled={busy || q.trim().length < 3} className="inline-flex items-center gap-1.5 rounded-lg bg-brand px-3 py-1.5 text-xs font-semibold text-black disabled:opacity-50">
+        <button type="submit" disabled={busy || q.trim().length < 3 || askRun.held(q.trim())} className="inline-flex items-center gap-1.5 rounded-lg bg-brand px-3 py-1.5 text-xs font-semibold text-black disabled:opacity-50">
           {busy ? <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden /> : null} Ask
         </button>
         {thread.length > 0 && !busy && (
@@ -1342,7 +1341,7 @@ export function AskPipeline({ scope, onOpen, initial }: { scope: string; onOpen:
       {thread.length === 0 && !busy && !note && (
         <div className="mt-2 flex flex-wrap gap-1.5">
           {PIPELINE_STARTERS.map((s) => (
-            <button key={s} type="button" onClick={() => void ask(s)} className="rounded-full border border-default px-2.5 py-1 text-[11px] text-secondary hover:border-brand/60">
+            <button key={s} type="button" disabled={askRun.held(s)} onClick={() => void ask(s)} className="rounded-full border border-default px-2.5 py-1 text-[11px] text-secondary hover:border-brand/60 disabled:opacity-50">
               {s}
             </button>
           ))}
@@ -1350,6 +1349,10 @@ export function AskPipeline({ scope, onOpen, initial }: { scope: string; onOpen:
       )}
       {!busy && <PromptLibrary scope="pipeline" onPick={(t) => { setQ(t); setNote(null); }} />}
       {busy && <p className="mt-2 text-xs text-muted">Reading the pipeline…</p>}
+      {!busy && Object.entries(askRun.holds).map(([text, hold]) => (
+        <p key={text} role="status" className="mt-2 text-xs text-amber-700 dark:text-amber-300">{heldRunLine(hold, `The answer to “${text}”`, "asking it again stays off")}</p>
+      ))}
+      {!busy && askRun.freed && !askRun.held(askRun.freed) && <p role="alert" className="mt-2 text-xs text-secondary">{freedRunLine(`The answer to “${askRun.freed}”`)}</p>}
       {note && (
         <p role="alert" className="mt-2 flex items-center gap-1.5 text-xs text-secondary">
           <AlertCircle className="h-3.5 w-3.5" aria-hidden /> {note}

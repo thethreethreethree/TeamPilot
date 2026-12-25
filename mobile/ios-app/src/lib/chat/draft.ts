@@ -48,7 +48,7 @@ export type DraftAction =
 
 export function draftAction(
   held: HeldDraft | null,
-  opts: { online: boolean; now: number },
+  opts: { online: boolean; now: number; spent?: boolean },
 ): DraftAction {
   if (!held || !held.body.trim()) return { kind: 'none' };
   if (opts.now - held.at > RETRY_WINDOW_MS) {
@@ -59,8 +59,57 @@ export function draftAction(
   if (!opts.online) {
     return { kind: 'restore', body: held.body, because: 'offline', replyToId: held.replyToId ?? null };
   }
+  // One automatic try each time the connection comes back (sweep 2026-12-26): a send that failed while online
+  // flipped `sending` back, which re-ran the screen's effect and sent again, back to back, for as long as the
+  // server kept refusing. After a try, the words wait for the rep or for the next time the phone comes online.
+  if (opts.spent) return { kind: 'none' };
   return { kind: 'send', body: held.body, replyToId: held.replyToId ?? null };
 }
+
+/**
+ * How long before the press a copy may be dated and still be this message: the server stamps it with its own clock,
+ * and the phone's need not agree.
+ */
+export const LANDED_SKEW_MS = 2 * 60 * 1000;
+
+export type SentRow = { id: string; authorId: string | null; body: string | null; replyToId: string | null; createdAt: string };
+
+/**
+ * The copy of a held message that already reached the thread, or null (sweep 2026-12-26).
+ *
+ * A send whose answer was lost may still have been saved, and the held words were sent again on their own when the
+ * signal came back: the same message twice in the thread. So any resend first reads the thread and looks for it: the
+ * rep's own message, the same words, under the same reply target, dated from just before the press on, and not one
+ * that was already on screen when they pressed (`seen`; absent after a restart, when only the date can tell).
+ */
+export function landedCopy<T extends SentRow>(
+  rows: readonly T[],
+  held: HeldDraft,
+  userId: string,
+  seen?: ReadonlySet<string> | null,
+): T | null {
+  const body = held.body.trim();
+  if (!body) return null;
+  const since = held.at - LANDED_SKEW_MS;
+  const target = held.replyToId ?? null;
+  return (
+    rows.find(
+      (m) =>
+        m.authorId === userId &&
+        (m.body ?? '').trim() === body &&
+        (m.replyToId ?? null) === target &&
+        !seen?.has(m.id) &&
+        Date.parse(m.createdAt) >= since,
+    ) ?? null
+  );
+}
+
+/** Said when the thread showed the message had already gone. */
+export const ALREADY_SENT_LINE = 'That message had already sent, so it was not sent again.';
+
+/** Said when the thread could not be read to check. Nothing is sent blind. */
+export const UNCHECKED_LINE =
+  'That message may already have sent, and the conversation could not be read to check, so it was not sent again. It is still here; press Send to check again.';
 
 /** What the screen says about a restored message. Never blames the rep. */
 export function restoreMessage(because: 'stale' | 'offline'): string {
