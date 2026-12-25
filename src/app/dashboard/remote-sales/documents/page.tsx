@@ -94,6 +94,28 @@ function DocumentView({ doc, onBack, onRevised }: { doc: Doc; onBack: () => void
   const [heldSaid, setHeldSaid] = useState<string | null>(null);
   const held = unsure !== null && instruction.trim() === unsure;
   const revisingRef = useRef(false);
+  // After a revision whose follow-up read failed: Try again reads the documents and settles the line it sits in, where
+  // reloading the page would throw away the instruction in the box (sweep 2026-12-25).
+  const [retry, setRetry] = useState<null | { on: "note" | "done"; run: () => Promise<void> }>(null);
+  const [retrying, setRetrying] = useState(false);
+  const runRetry = async () => {
+    if (!retry || retrying) return;
+    setRetrying(true);
+    try {
+      await retry.run();
+    } finally {
+      setRetrying(false);
+    }
+  };
+  const tryAgain = (on: "note" | "done") =>
+    retry?.on === on && (
+      <>
+        {" "}
+        <button type="button" onClick={() => void runRetry()} disabled={retrying} className="underline disabled:opacity-50">
+          {retrying ? "Reading…" : "Try again"}
+        </button>
+      </>
+    );
   useEffect(() => setShown(latest.version), [latest.version]);
   const v = doc.versions.find((x) => x.version === shown) ?? latest;
 
@@ -108,19 +130,38 @@ function DocumentView({ doc, onBack, onRevised }: { doc: Doc; onBack: () => void
   // that read worked: a failed one leaves the versions as they were, and "they were read again" would send the person
   // to check an old list.
   const unanswered = async (sent: string, newestBefore: number) => {
+    const made = (read: Doc[] | null) =>
+      !!read?.find((d) => d.id === doc.id)?.versions.some((x) => x.version > newestBefore && (x.instruction ?? "").trim() === sent);
+    const madeLine = "The server did not answer, but the new version was made. It is open above.";
     const read = await onRevised(true);
-    const mine = read?.find((d) => d.id === doc.id);
-    if (mine && mine.versions.some((x) => x.version > newestBefore && (x.instruction ?? "").trim() === sent)) {
+    if (made(read)) {
       clearSent(sent);
-      setDone("The server did not answer, but the new version was made. It is open above.");
+      setDone(madeLine);
       return;
     }
-    const line = read
-      ? "The server did not answer, so a new version may have been made. The versions above were read again: check them, then change the instruction to ask again."
-      : "The server did not answer, so a new version may have been made, and the versions could not be read again. Reload the page in a moment and check them before asking again.";
+    const readLine = "The server did not answer, so a new version may have been made. The versions above were read again: check them, then change the instruction to ask again.";
+    const failedLine = "The server did not answer, so a new version may have been made, and the versions could not be read again. Press Try again to read them, and check them before asking again.";
+    const line = read ? readLine : failedLine;
     setUnsure(sent);
     setHeldSaid(line);
     setNote(line);
+    if (read) return;
+    // A failed read leaves Try again on the line, which settles it once a read works (sweep 2026-12-25).
+    setRetry({
+      on: "note",
+      run: async () => {
+        const again = await onRevised(true);
+        if (!again) return setNote(failedLine);
+        setRetry(null);
+        if (made(again)) {
+          clearSent(sent);
+          setNote(null);
+          return setDone(madeLine);
+        }
+        setHeldSaid(readLine);
+        setNote(readLine);
+      },
+    });
   };
   const revise = async () => {
     const sent = instruction.trim();
@@ -130,6 +171,7 @@ function DocumentView({ doc, onBack, onRevised }: { doc: Doc; onBack: () => void
     setBusy(true);
     setNote(null);
     setDone(null);
+    setRetry(null);
     try {
       const r = await fetch(`/api/coach/remote/documents/${doc.id}/revise`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ instruction: sent }) });
       const j = namingSignedOut(r.status, await r.json().catch(() => ({}))) as { version?: Version; suppressed?: boolean; error?: unknown };
@@ -140,7 +182,18 @@ function DocumentView({ doc, onBack, onRevised }: { doc: Doc; onBack: () => void
         clearSent(sent);
         // Read quietly: the version was made, and a failed read must not read as a failed revision (supervisor round 36).
         const read = await onRevised(true);
-        if (!read) setDone("Revised. The new version was made, but the documents could not be read again. Reload in a moment to see it.");
+        if (!read) {
+          const failedDone = "Revised. The new version was made, but the documents could not be read again. Press Try again to read it.";
+          setDone(failedDone);
+          setRetry({
+            on: "done",
+            run: async () => {
+              if (!(await onRevised(true))) return setDone(failedDone);
+              setRetry(null);
+              setDone("Revised. The new version is open above.");
+            },
+          });
+        }
       }
     } catch {
       await unanswered(sent, newestBefore);
@@ -191,8 +244,8 @@ function DocumentView({ doc, onBack, onRevised }: { doc: Doc; onBack: () => void
         <button type="submit" disabled={busy || held || instruction.trim().length < 3} className="rounded-lg border border-default px-3 py-1 text-xs text-secondary hover:text-primary disabled:opacity-50">
           {busy ? "Revising…" : "Revise"}
         </button>
-        {note && <p role="alert" className="text-amber-700 dark:text-amber-300">{note}</p>}
-        {done && <p role="status" className="text-secondary">{done}</p>}
+        {note && <p role="alert" className="text-amber-700 dark:text-amber-300">{note}{tryAgain("note")}</p>}
+        {done && <p role="status" className="text-secondary">{done}{tryAgain("done")}</p>}
         {held && note !== heldSaid && (
           <p role="status" className="text-amber-700 dark:text-amber-300">
             This revision may have been made already. Check the versions above, then change the instruction to ask again.

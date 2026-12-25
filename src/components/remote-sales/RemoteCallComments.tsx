@@ -18,7 +18,7 @@ import { heldIn } from "@/lib/care/sendReadBack";
 const COMMENT_NO_ANSWER =
   "The server did not answer, so the comment may have been saved. The comments were read again: check them before saving it again.";
 const COMMENT_NO_ANSWER_UNREAD =
-  "The server did not answer, so the comment may have been saved, and the comments could not be read again. Reload the page in a moment and check them before saving it again.";
+  "The server did not answer, so the comment may have been saved, and the comments could not be read again. Press Try again to read them, and check them before saving it again.";
 /**
  * For a screen that asks this panel to read again (a transcript line's comment) but cannot learn whether that read
  * worked: it says to check, and makes no claim that anything was read.
@@ -28,7 +28,7 @@ export const COMMENT_NO_ANSWER_UNCHECKED =
 const REPLY_NO_ANSWER =
   "The server did not answer, so the reply may have been saved. The thread was read again: check it, then change the words to send it again.";
 const REPLY_NO_ANSWER_UNREAD =
-  "The server did not answer, so the reply may have been saved, and the thread could not be read again. Reload the page in a moment and check it, then change the words to send it again.";
+  "The server did not answer, so the reply may have been saved, and the thread could not be read again. Press Try again to read it, then change the words to send it again.";
 // Said after COMMENT_NO_ANSWER here, where the Save buttons wait until the words change (cross-exam round 32).
 const CHANGE_TO_SAVE = " Change the words to save it again.";
 
@@ -69,20 +69,22 @@ export function RemoteCallComments({ sessionId, onSeek }: { sessionId: string; o
   const [viewerId, setViewerId] = useState<string | null>(null);
   const [failed, setFailed] = useState(false);
 
-  // Resolves to whether the comments were read. A failed read keeps the comments on screen under a notice.
-  const load = useCallback(async (): Promise<boolean> => {
+  // Resolves to the comments read, or null when the read failed. A failed read keeps the comments on screen under a
+  // notice. The held lines below look in what was read for the words they hold (sweep 2026-12-25).
+  const load = useCallback(async (): Promise<KeyMoment[] | null> => {
     try {
       const d = await fetch(`/api/coach/sales-session/pitch-recordings/comment?sessionId=${encodeURIComponent(sessionId)}`, { cache: "no-store" });
       if (!d.ok) throw new Error(String(d.status));
       const j = (await d.json()) as { moments?: KeyMoment[]; viewerId?: string; pitchId?: string | null; repId?: string };
+      const read = (j.moments ?? []).filter((m) => m.kind === "comment");
       setCall({ pitchId: j.pitchId ?? null, repId: j.repId ?? "" });
-      setComments((j.moments ?? []).filter((m) => m.kind === "comment"));
+      setComments(read);
       setViewerId(j.viewerId ?? null);
       setFailed(false);
-      return true;
+      return read;
     } catch {
       setFailed(true);
-      return false;
+      return null;
     }
   }, [sessionId]);
 
@@ -123,14 +125,14 @@ export function RemoteCallComments({ sessionId, onSeek }: { sessionId: string; o
                       ))}
                     </ul>
                   )}
-                  <ReplyBox commentId={c.id} onSaved={load} readFailed={failed} />
+                  <ReplyBox commentId={c.id} onSaved={load} readFailed={failed} comments={comments} viewerId={viewerId} />
                 </CommentItem>
               ))}
             </ul>
           ) : (
             <p className="text-xs text-secondary">No comments on this call yet.</p>
           )}
-          {isManager && <Composer pitchId={call.pitchId} sessionId={sessionId} repId={call.repId} viewerId={viewerId} onSaved={load} readFailed={failed} />}
+          {isManager && <Composer pitchId={call.pitchId} sessionId={sessionId} repId={call.repId} viewerId={viewerId} onSaved={load} readFailed={failed} comments={comments} />}
         </>
       )}
     </section>
@@ -139,7 +141,8 @@ export function RemoteCallComments({ sessionId, onSeek }: { sessionId: string; o
 
 // onSaved reads the comments again. readFailed: whether the latest read of the comments failed, so a held line says
 // "could not be read again" only while that is still true; a Try again that works turns it (cross-exam round 36, D5).
-function Composer({ pitchId, sessionId, repId, viewerId, onSaved, readFailed }: { pitchId: string | null; sessionId: string; repId: string; viewerId: string | null; onSaved: () => Promise<boolean> | void; readFailed: boolean }) {
+// comments: the comments on screen, so a held comment found in a later read as a new one of mine is known to be saved.
+function Composer({ pitchId, sessionId, repId, viewerId, onSaved, readFailed, comments }: { pitchId: string | null; sessionId: string; repId: string; viewerId: string | null; onSaved: () => Promise<KeyMoment[] | null> | void; readFailed: boolean; comments: KeyMoment[] | null }) {
   const [text, setText] = useState("");
   const [at, setAt] = useState("0:00");
   const [visibility, setVisibility] = useState<"everyone" | "named" | "only_me">("everyone");
@@ -164,6 +167,32 @@ function Composer({ pitchId, sessionId, repId, viewerId, onSaved, readFailed }: 
   const held = heldIn(text, unsure) === "whole";
   const heldLine = (readFailed ? COMMENT_NO_ANSWER_UNREAD : COMMENT_NO_ANSWER) + CHANGE_TO_SAVE;
   const heldLineShown = said === null && heldLineOn;
+  // The words held and the comments on screen when they were sent: Try again on the held line reads the comments in
+  // place, where reloading the page threw away the held words (sweep 2026-12-25).
+  const pending = useRef<{ sent: string; before: Set<string> } | null>(null);
+  const [retrying, setRetrying] = useState(false);
+  // A comment new since the press, by me, with these words, means it was saved: the box clears if it still holds them.
+  const foundSaved = (p: { sent: string; before: Set<string> }, read: KeyMoment[]) => {
+    if (!read.some((c) => !p.before.has(c.id) && !c.parentId && !!viewerId && c.authorId === viewerId && (c.detail ?? "").trim() === p.sent)) return false;
+    pending.current = null;
+    setUnsure((u) => (u === p.sent ? null : u));
+    setText((t) => (t.trim() === p.sent ? "" : t));
+    setMentions([]);
+    setHeldLineOn(false);
+    setSaid("The server did not answer, but the comment was saved. It is in the comments above.");
+    return true;
+  };
+  const runRetry = async () => {
+    const p = pending.current;
+    if (!p || retrying) return;
+    setRetrying(true);
+    try {
+      const read = await onSaved();
+      if (Array.isArray(read)) foundSaved(p, read);
+    } finally {
+      setRetrying(false);
+    }
+  };
 
   useEffect(() => {
     let live = true;
@@ -185,6 +214,8 @@ function Composer({ pitchId, sessionId, repId, viewerId, onSaved, readFailed }: 
     const sent = text.trim();
     // Only a box still holding what was saved is cleared: words typed while it saved are the next comment.
     const clearSent = () => setText((t) => (t.trim() === sent ? "" : t));
+    const before = new Set((comments ?? []).map((c) => c.id));
+    pending.current = null;
     setBusy(true);
     setSaid(null);
     setHeldLineOn(false);
@@ -229,7 +260,9 @@ function Composer({ pitchId, sessionId, repId, viewerId, onSaved, readFailed }: 
     } catch {
       // The comment may have been saved (and the rep told): saving again would post it twice. Read the comments again
       // and keep the words, so the person checks first (2026-12-24). The line says whether that read worked.
-      await onSaved();
+      const read = await onSaved();
+      if (Array.isArray(read) && foundSaved({ sent, before }, read)) return;
+      pending.current = { sent, before };
       setUnsure(sent);
       setSaid(null);
       setHeldLineOn(true);
@@ -323,7 +356,19 @@ function Composer({ pitchId, sessionId, repId, viewerId, onSaved, readFailed }: 
       </div>
       {atS === null && <p className="mt-1 text-[11px] text-amber-700 dark:text-amber-300">Write the time as m:ss, for example 1:05.</p>}
       {said && <p role="status" className="mt-2 text-xs text-muted">{said}</p>}
-      {heldLineShown && <p role="status" className="mt-2 text-xs text-muted">{heldLine}</p>}
+      {heldLineShown && (
+        <p role="status" className="mt-2 text-xs text-muted">
+          {heldLine}
+          {readFailed && (
+            <>
+              {" "}
+              <button type="button" onClick={() => void runRetry()} disabled={retrying} className="underline disabled:opacity-50">
+                {retrying ? "Reading…" : "Try again"}
+              </button>
+            </>
+          )}
+        </p>
+      )}
       {/* Another message can take the line's place while the box is still held: the reason stays on screen whenever the
           Save buttons are off for it (as RecordingsTab's Actions). */}
       {held && !heldLineShown && (
@@ -357,7 +402,8 @@ export function threads(comments: KeyMoment[]): Array<{ c: KeyMoment; replies: K
 /** 0467: reply to a thread. The route decides who may (whoever can read the comment); this only sends the words. */
 // onSaved reads the thread again. readFailed: whether the latest read failed, so the held line's "could not be read
 // again" follows it (cross-exam round 36, D5).
-function ReplyBox({ commentId, onSaved, readFailed }: { commentId: string; onSaved: () => Promise<boolean> | void; readFailed: boolean }) {
+// comments and viewerId: a held reply found in a later read as a new one of mine in this thread is known to be sent.
+function ReplyBox({ commentId, onSaved, readFailed, comments, viewerId }: { commentId: string; onSaved: () => Promise<KeyMoment[] | null> | void; readFailed: boolean; comments: KeyMoment[] | null; viewerId: string | null }) {
   const [open, setOpen] = useState(false);
   const [text, setText] = useState("");
   const [busy, setBusy] = useState(false);
@@ -370,6 +416,10 @@ function ReplyBox({ commentId, onSaved, readFailed }: { commentId: string; onSav
   const shownErr = err ?? (heldLineOn ? (readFailed ? REPLY_NO_ANSWER_UNREAD : REPLY_NO_ANSWER) : null);
   // What the box holds now, read when a send ends (the box stays editable while it sends).
   const textRef = useRef("");
+  // The words held and the thread on screen when they were sent: Try again on the held line reads the thread in place,
+  // where reloading the page threw away the held words (sweep 2026-12-25).
+  const pending = useRef<{ sent: string; before: Set<string> } | null>(null);
+  const [retrying, setRetrying] = useState(false);
   if (!open) {
     return (
       <button type="button" onClick={() => setOpen(true)} className="mt-1.5 text-[11px] text-secondary hover:text-primary">
@@ -377,9 +427,36 @@ function ReplyBox({ commentId, onSaved, readFailed }: { commentId: string; onSav
       </button>
     );
   }
+  // A reply new since the press, by me, in this thread, with these words, means it was sent: the box clears if it still
+  // holds them.
+  const foundSent = (p: { sent: string; before: Set<string> }, read: KeyMoment[]) => {
+    if (!read.some((c) => !p.before.has(c.id) && c.parentId === commentId && !!viewerId && c.authorId === viewerId && (c.detail ?? "").trim() === p.sent)) return false;
+    pending.current = null;
+    setUnsure((u) => (u === p.sent ? null : u));
+    if (textRef.current.trim() === p.sent) {
+      setText("");
+      textRef.current = "";
+    }
+    setHeldLineOn(false);
+    setErr("The server did not answer, but the reply was sent. It is in the replies above.");
+    return true;
+  };
+  const runRetry = async () => {
+    const p = pending.current;
+    if (!p || retrying) return;
+    setRetrying(true);
+    try {
+      const read = await onSaved();
+      if (Array.isArray(read)) foundSent(p, read);
+    } finally {
+      setRetrying(false);
+    }
+  };
   const send = async () => {
     if (held || busy) return;
     const sent = text.trim();
+    const before = new Set((comments ?? []).map((c) => c.id));
+    pending.current = null;
     setBusy(true);
     setErr(null);
     setHeldLineOn(false);
@@ -399,7 +476,9 @@ function ReplyBox({ commentId, onSaved, readFailed }: { commentId: string; onSav
     } catch {
       // The reply may have been saved: sending again would post it twice. Read the thread again, keep the words, and say
       // whether that read worked.
-      await onSaved();
+      const read = await onSaved();
+      if (Array.isArray(read) && foundSent({ sent, before }, read)) return;
+      pending.current = { sent, before };
       setUnsure(sent);
       setErr(null);
       setHeldLineOn(true);
@@ -418,7 +497,19 @@ function ReplyBox({ commentId, onSaved, readFailed }: { commentId: string; onSav
           Cancel
         </button>
       </div>
-      {shownErr && <p role="alert" className="text-[11px] text-amber-700 dark:text-amber-300">{shownErr}</p>}
+      {shownErr && (
+        <p role="alert" className="text-[11px] text-amber-700 dark:text-amber-300">
+          {shownErr}
+          {err === null && heldLineOn && readFailed && (
+            <>
+              {" "}
+              <button type="button" onClick={() => void runRetry()} disabled={retrying} className="underline disabled:opacity-50">
+                {retrying ? "Reading…" : "Try again"}
+              </button>
+            </>
+          )}
+        </p>
+      )}
       {/* After Cancel the line above is gone, but the reply may still have been sent: the hold says why (supervisor round 33). */}
       {held && !shownErr && <p role="status" className="text-[11px] text-amber-700 dark:text-amber-300">This reply may have been sent already. Check the replies, then change the words to send it again.</p>}
     </div>

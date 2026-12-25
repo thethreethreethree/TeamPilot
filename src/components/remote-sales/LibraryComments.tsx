@@ -54,6 +54,19 @@ export function LibraryComments({ itemId, clip = null, clipOnly = false }: { ite
   // never posts them twice (cross-exam round 32, as the chat composer does).
   const [unsure, setUnsure] = useState<string | null>(null);
   const held = heldIn(draft, unsure) === "whole"; // These boxes never put words back above newer typing, so only the very words sent are held: an added line frees it (supervisor round 33).
+  // After a post whose follow-up read failed: Try again reads the comments in place and settles the line, where
+  // reloading the page threw away the words held in the box (sweep 2026-12-25).
+  const [retry, setRetry] = useState<null | (() => Promise<void>)>(null);
+  const [retrying, setRetrying] = useState(false);
+  const runRetry = async () => {
+    if (!retry || retrying) return;
+    setRetrying(true);
+    try {
+      await retry();
+    } finally {
+      setRetrying(false);
+    }
+  };
 
   useEffect(() => {
     if (!open || list) return;
@@ -79,6 +92,7 @@ export function LibraryComments({ itemId, clip = null, clipOnly = false }: { ite
     const clearSent = () => setDraft((d) => (d.trim() === text ? "" : d));
     setSaving(true);
     setSaveError(null);
+    setRetry(null);
     const r = await sendJson(`/api/coach/remote/library/${itemId}/comments`, {
       method: "POST",
       headers: { "content-type": "application/json" },
@@ -88,9 +102,11 @@ export function LibraryComments({ itemId, clip = null, clipOnly = false }: { ite
     // No answer, or a saved comment whose answer was cut off: it may be in the list, and sending again posted it twice
     // (round 30 sweep). The comments are read again and the words kept, so the person checks before sending again.
     if (r.unknown || (r.ok && !w?.comment)) {
-      const fresh = await fetch(`/api/coach/remote/library/${itemId}/comments`)
-        .then(async (x) => (x.ok ? ((await x.json()) as { comments?: unknown }).comments : null))
-        .catch(() => null);
+      const readComments = () =>
+        fetch(`/api/coach/remote/library/${itemId}/comments`)
+          .then(async (x) => (x.ok ? ((await x.json()) as { comments?: unknown }).comments : null))
+          .catch(() => null);
+      const fresh = await readComments();
       setSaving(false);
       if (Array.isArray(fresh)) {
         setList(fresh as Comment[]);
@@ -103,11 +119,26 @@ export function LibraryComments({ itemId, clip = null, clipOnly = false }: { ite
         }
       }
       setUnsure(text);
-      setSaveError(
-        Array.isArray(fresh)
-          ? "The server did not answer, so the comment may have been saved. The comments were read again: check them, then change the words to post it again."
-          : "The server did not answer, so the comment may have been saved. Reload the page to check the comments, then change the words to post it again.",
-      );
+      const readLine = "The server did not answer, so the comment may have been saved. The comments were read again: check them, then change the words to post it again.";
+      const failedLine = "The server did not answer, so the comment may have been saved, and the comments could not be read again. Press Try again to read them, then change the words to post it again.";
+      setSaveError(Array.isArray(fresh) ? readLine : failedLine);
+      if (!Array.isArray(fresh)) {
+        // Try again reads the comments: a new copy of these words by me means it posted, so the box clears (if it still
+        // holds them) and the hold is released (sweep 2026-12-25).
+        setRetry(() => async () => {
+          const again = await readComments();
+          if (!Array.isArray(again)) return setSaveError(failedLine);
+          setRetry(null);
+          setList(again as Comment[]);
+          if (mineOf(again as Comment[]) > before) {
+            setUnsure((u) => (u === text ? null : u));
+            clearSent();
+            setAtMs(null);
+            return setSaveError("The server did not answer, but the comment was posted. It is in the comments above.");
+          }
+          setSaveError(readLine);
+        });
+      }
       return;
     }
     setSaving(false);
@@ -192,7 +223,19 @@ export function LibraryComments({ itemId, clip = null, clipOnly = false }: { ite
                   {saving ? "Posting…" : "Post"}
                 </button>
               </div>
-              {saveError && <p role="alert" className="text-amber-700 dark:text-amber-400">{saveError}</p>}
+              {saveError && (
+                <p role="alert" className="text-amber-700 dark:text-amber-400">
+                  {saveError}
+                  {retry && (
+                    <>
+                      {" "}
+                      <button type="button" onClick={() => void runRetry()} disabled={retrying} className="underline disabled:opacity-50">
+                        {retrying ? "Reading…" : "Try again"}
+                      </button>
+                    </>
+                  )}
+                </p>
+              )}
             </form>
           )}
         </div>

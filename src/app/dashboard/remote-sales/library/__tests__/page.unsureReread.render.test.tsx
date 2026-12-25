@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { describe, it, expect, vi, afterEach } from "vitest";
-import { render, screen, cleanup, fireEvent, waitFor } from "@testing-library/react";
+import { render, screen, cleanup, fireEvent, waitFor, within } from "@testing-library/react";
 
 /**
  * A library write with no answer may have landed, so the list is read again. That second read can fail too: the list
@@ -48,11 +48,41 @@ describe("Library: a write with no answer, then the list is read again", () => {
     const st = stub("fail");
     render(<LibraryPage />);
     fireEvent.click(await screen.findByRole("button", { name: "Take out of the library" }));
-    expect(await screen.findByText(/it may have been removed, and the list could not be read again, so what is below is from before/)).toBeTruthy();
+    const line = await screen.findByText(/it may have been removed, and the list could not be read again, so what is below is from before\. Press Try again to read it\./);
     expect(st.readsAfter).toBe(1);
     expect(screen.getByText(/Acme/)).toBeTruthy();
     expect(screen.queryByText(/The list is read again\./)).toBeNull();
-    await waitFor(() => expect(screen.queryByRole("button", { name: /Try again/ })).toBeNull());
+    expect(screen.queryByText(/Reload/)).toBeNull();
+    // Sweep 2026-12-25: the note's own Try again reads the list in place; the page's could-not-load line is not shown.
+    expect(within(line).getByRole("button", { name: "Try again" })).toBeTruthy();
+    expect(screen.getAllByRole("button", { name: /Try again/ })).toHaveLength(1);
+  });
+
+  // Sweep 2026-12-25: the note said to reload the page, which threw away the filters. Try again reads the list in place.
+  it("Try again after a failed read: a read that works settles the note", async () => {
+    window.history.replaceState(null, "", "/x?scope=company");
+    const st = stub("fail");
+    render(<LibraryPage />);
+    fireEvent.change(await screen.findByRole("searchbox", { name: "Find in the library" }), { target: { value: "acme" } });
+    fireEvent.click(await screen.findByRole("button", { name: "Take out of the library" }));
+    const line = await screen.findByText(/it may have been removed, and the list could not be read again/);
+    st.posted = false;
+    fireEvent.click(within(line).getByRole("button", { name: "Try again" }));
+    expect(await screen.findByText("The server did not answer, so it may have been removed. The list is read again.")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: /Try again/ })).toBeNull();
+    expect((screen.getByRole("searchbox", { name: "Find in the library" }) as HTMLInputElement).value).toBe("acme");
+  });
+  it("Try again after a failed read: a read that fails again keeps the note and its Try again", async () => {
+    window.history.replaceState(null, "", "/x?scope=company");
+    const st = stub("fail");
+    render(<LibraryPage />);
+    fireEvent.click(await screen.findByRole("button", { name: "Take out of the library" }));
+    const line = await screen.findByText(/it may have been removed, and the list could not be read again/);
+    fireEvent.click(within(line).getByRole("button", { name: "Try again" }));
+    await waitFor(() => expect(st.readsAfter).toBe(2));
+    await waitFor(() => expect(within(screen.getByText(/it may have been removed, and the list could not be read again/)).getByRole("button", { name: "Try again" })).toBeTruthy());
+    expect(screen.queryByText(/The list is read again\./)).toBeNull();
+    expect(screen.getByText(/Acme/)).toBeTruthy();
   });
 
   // Cross-exam round 36, D1: the Mine tab pressed while a remove on Company is out. The follow-up read was for Company

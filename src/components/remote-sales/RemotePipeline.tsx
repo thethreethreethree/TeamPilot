@@ -530,9 +530,10 @@ export function RemotePipeline() {
 }
 
 // The list read again does not show it yet: the add can still be finishing, so Add to pipeline waits until the name
-// changes (supervisor round 36; cross-exam round 36, D3: the prospects route has no duplicate refusal).
+// changes (supervisor round 36; cross-exam round 36, D3: the prospects route has no duplicate refusal). Nothing reads the
+// list again by itself, so the line offers Try again rather than "in a moment" (sweep 2026-12-25).
 const PROSPECT_NO_ANSWER =
-  "The server did not answer, so the prospect may have been added. The list has been read again and it is not there yet: check it in a moment, then change the name to add it again.";
+  "The server did not answer, so the prospect may have been added. The list has been read again and it is not there yet: press Try again to read it once more, or change the name to add it again.";
 const PROSPECT_NO_ANSWER_NEWER =
   "The server did not answer, so the prospect may have been added. Check the list, then change the name to add it again.";
 // The list on screen when Add was pressed had never been read (its first read failed), so a prospect by this name in the
@@ -542,7 +543,7 @@ const PROSPECT_NO_ANSWER_SAME_NAME =
 // The same, when the list could not be read again: the list on screen is the old one, so "if it is not there" would
 // send the person to add it a second time.
 const PROSPECT_NO_ANSWER_UNREAD =
-  "The server did not answer, so the prospect may have been added, and the list could not be read again. Reload the page in a moment and check it before adding it again.";
+  "The server did not answer, so the prospect may have been added, and the list could not be read again. Press Try again to read it, and check it before adding it again.";
 
 // onUnsure reads the list again and resolves to the prospects it found (null when it failed, SUPERSEDED when a newer
 // read replaced it); a caller that cannot tell gives undefined, which is taken as not read. known: the list on screen
@@ -562,6 +563,19 @@ function NewProspect({ onDone, onUnsure, org0 = "", known = null }: { onDone: (i
   const [unsure, setUnsure] = useState<string | null>(null);
   const [heldSaid, setHeldSaid] = useState<string | null>(null);
   const held = unsure !== null && name.trim() === unsure;
+  // After an add whose follow-up read failed: Try again reads the list in place and settles the line, where reloading the
+  // page threw away the form as typed (sweep 2026-12-25).
+  const [retry, setRetry] = useState<null | (() => Promise<void>)>(null);
+  const [retrying, setRetrying] = useState(false);
+  const runRetry = async () => {
+    if (!retry || retrying) return;
+    setRetrying(true);
+    try {
+      await retry();
+    } finally {
+      setRetrying(false);
+    }
+  };
   const save = async () => {
     // "abc" created the deal at 0 and "1.2.3" dropped the amount unsaid (2026-12-15): said before anything is sent.
     const a = typedAmount(amount);
@@ -573,6 +587,7 @@ function NewProspect({ onDone, onUnsure, org0 = "", known = null }: { onDone: (i
     const before = known ? new Set(known.map((x) => x.id)) : null;
     setBusy(true);
     setErr(null);
+    setRetry(null);
     try {
       const r = await fetch("/api/coach/remote/prospects", {
         method: "POST",
@@ -589,21 +604,31 @@ function NewProspect({ onDone, onUnsure, org0 = "", known = null }: { onDone: (i
       // No answer, a gateway page or a 5xx with no sentence, or a success cut off before its id: it may have been added.
       // The form keeps what was typed and the list is read again, so a second press is a choice made looking at it.
       if (!r || (r.ok && !d.id) || (!r.ok && !d.id && answerMayHaveLanded(r.status, d))) {
-        const read = await onUnsure?.();
-        // A new deal by this name in the list read again is the one just added: the form closes on it.
-        const named = Array.isArray(read) ? read.filter((x) => (x.name ?? "").trim() === sent) : [];
-        const found = before ? named.find((x) => !before.has(x.id)) : undefined;
-        if (found) return onDone(found.id, `The server did not answer, but “${sent}” was added.`);
-        const line = Array.isArray(read)
-          ? !before && named.length > 0
-            ? PROSPECT_NO_ANSWER_SAME_NAME
-            : PROSPECT_NO_ANSWER
-          : read === SUPERSEDED
-            ? PROSPECT_NO_ANSWER_NEWER
-            : PROSPECT_NO_ANSWER_UNREAD;
-        setUnsure(sent);
-        setHeldSaid(line);
-        setErr(line);
+        // A new deal by this name in the list read again is the one just added: the form closes on it. Try again runs
+        // this on a later read, when this one failed (sweep 2026-12-25).
+        const settle = (read: Prospect[] | null | typeof SUPERSEDED | void) => {
+          const named = Array.isArray(read) ? read.filter((x) => (x.name ?? "").trim() === sent) : [];
+          const found = before ? named.find((x) => !before.has(x.id)) : undefined;
+          if (found) {
+            onDone(found.id, `The server did not answer, but “${sent}” was added.`);
+            return true;
+          }
+          const line = Array.isArray(read)
+            ? !before && named.length > 0
+              ? PROSPECT_NO_ANSWER_SAME_NAME
+              : PROSPECT_NO_ANSWER
+            : read === SUPERSEDED
+              ? PROSPECT_NO_ANSWER_NEWER
+              : PROSPECT_NO_ANSWER_UNREAD;
+          setUnsure(sent);
+          setHeldSaid(line);
+          setErr(line);
+          return line !== PROSPECT_NO_ANSWER_UNREAD && line !== PROSPECT_NO_ANSWER;
+        };
+        if (settle(await onUnsure?.())) return;
+        setRetry(() => async () => {
+          if (settle(await onUnsure?.())) setRetry(null);
+        });
         return;
       }
       // Added, but a later step failed (its account): the deal exists, so the form closes on it and the warning goes
@@ -639,7 +664,20 @@ function NewProspect({ onDone, onUnsure, org0 = "", known = null }: { onDone: (i
           Cancel
         </button>
       </div>
-      {err && <p role="alert" className="mt-2 text-xs text-amber-700 dark:text-amber-300">{err}</p>}
+      {/* A held line is about the name sent: it goes once the name changes, with its Try again (sweep 2026-12-25). */}
+      {err && !(err === heldSaid && !held) && (
+        <p role="alert" className="mt-2 text-xs text-amber-700 dark:text-amber-300">
+          {err}
+          {retry && (err === PROSPECT_NO_ANSWER_UNREAD || err === PROSPECT_NO_ANSWER) && (
+            <>
+              {" "}
+              <button type="button" onClick={() => void runRetry()} disabled={retrying} className="underline disabled:opacity-50">
+                {retrying ? "Reading…" : "Try again"}
+              </button>
+            </>
+          )}
+        </p>
+      )}
       {held && err !== heldSaid && (
         <p role="status" className="mt-2 text-xs text-amber-700 dark:text-amber-300">
           This prospect may have been added already. Check the list, then change the name to add it again.

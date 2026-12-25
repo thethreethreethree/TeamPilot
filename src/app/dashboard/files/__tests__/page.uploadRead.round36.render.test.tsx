@@ -56,7 +56,8 @@ describe("Files library: the read after an upload with no answer (round 36)", ()
     await screen.findByText("Old deck");
     fireEvent.click(screen.getByText("pick"));
     fireEvent.click(await screen.findByText("save"));
-    await waitFor(() => expect(toasts.error[0]?.[1]).toMatch(/the list could not be read again/));
+    // Sweep 2026-12-25: said on the page with Try again rather than in a toast.
+    expect(await screen.findByText(/the list could not be read again\. Press Try again/)).toBeTruthy();
     expect(screen.getByText("Old deck")).toBeTruthy();
     expect(screen.queryByText(/Couldn.t load your files/)).toBeNull();
   });

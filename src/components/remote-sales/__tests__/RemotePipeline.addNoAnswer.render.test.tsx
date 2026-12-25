@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { describe, it, expect, vi, afterEach } from "vitest";
-import { render, screen, cleanup, fireEvent, waitFor } from "@testing-library/react";
+import { render, screen, cleanup, fireEvent, waitFor, within } from "@testing-library/react";
 
 /**
  * Adding a prospect whose answer is lost (2026-12-24): the deal may exist, so the form says so, keeps what was typed and
@@ -119,9 +119,139 @@ describe("adding a prospect when the answer is lost: what the read after it foun
   it("a re-read that fails says the list could not be read, and keeps the list on screen", async () => {
     serve("fails");
     await add();
-    expect(await screen.findByText("The server did not answer, so the prospect may have been added, and the list could not be read again. Reload the page in a moment and check it before adding it again.")).toBeTruthy();
+    expect(await screen.findByText(/^The server did not answer, so the prospect may have been added, and the list could not be read again\. Press Try again to read it, and check it before adding it again\./)).toBeTruthy();
     expect(screen.getByText("Globex")).toBeTruthy();
     expect(screen.queryByText(/if it is not there/)).toBeNull();
     expect((screen.getByLabelText("Prospect name") as HTMLInputElement).value).toBe("Initech");
+  });
+});
+
+/**
+ * (sweep 2026-12-25) The held line said to reload the page, which threw away the form as typed. Its Try again reads the
+ * list in place: the prospect found as new closes the form on it; a read that finds nothing says so and keeps the hold;
+ * a read that fails again keeps the line and Try again. The held line goes once the name changes.
+ */
+describe("Try again on an add whose read failed (sweep 2026-12-25)", () => {
+  const row = (id: string, name: string) => ({ id, repId: "r", name, organization: null, status: "open", stageLabel: null, source: null, amount: null, nextCallDate: null, nextCallTime: null, lastCallAt: null, callCount: 0, createdAt: "2026-11-20T00:00:00Z", openTodos: 0, nextTodo: null, sentiment: null });
+  const listOf = (rows: unknown[]) => new Response(JSON.stringify({ prospects: rows, totals: { open: { count: rows.length, amount: 0 }, won: { count: 0, amount: 0 }, lost: { count: 0, amount: 0 } }, viewerId: "r" }));
+  function serve(third: "found" | "absent" | "fails") {
+    // reads: the list reads after the add was pressed.
+    const seen = { reads: 0, posts: 0 };
+    vi.stubGlobal("fetch", vi.fn(async (url: string, init?: { method?: string }) => {
+      if (url === "/api/coach/remote/prospects" && init?.method === "POST") { seen.posts += 1; throw new TypeError("Failed to fetch"); }
+      if (url.startsWith("/api/coach/remote/prospects")) {
+        if (seen.posts === 0) return listOf([row("p0", "Globex")]);
+        seen.reads += 1;
+        if (seen.reads === 1 || third === "fails") throw new TypeError("Failed to fetch");
+        return listOf(third === "found" ? [row("p0", "Globex"), row("p1", "Initech")] : [row("p0", "Globex")]);
+      }
+      return new Response(JSON.stringify({}));
+    }));
+    return seen;
+  }
+  async function add() {
+    render(<RemotePipeline />);
+    await screen.findByText("Globex");
+    fireEvent.click(screen.getByRole("button", { name: /New prospect/ }));
+    fireEvent.change(screen.getByLabelText("Prospect name"), { target: { value: "Initech" } });
+    fireEvent.click(screen.getByRole("button", { name: "Add to pipeline" }));
+    return screen.findByText(/the list could not be read again\. Press Try again/);
+  }
+  const addButton = () => screen.getByRole("button", { name: /Add to pipeline|Adding/ }) as HTMLButtonElement;
+
+  it("finds the prospect: the form closes on it and says it was added", async () => {
+    const seen = serve("found");
+    const line = await add();
+    expect(line.getAttribute("role")).toBe("alert");
+    fireEvent.click(within(line).getByRole("button", { name: "Try again" }));
+    expect(await screen.findByText(/The server did not answer, but “Initech” was added\./)).toBeTruthy();
+    expect(screen.queryByLabelText("Prospect name")).toBeNull();
+    expect(seen.posts).toBe(1);
+  });
+
+  it("a read that works but finds nothing: says the list was read again and keeps the hold and the form", async () => {
+    serve("absent");
+    const line = await add();
+    fireEvent.click(within(line).getByRole("button", { name: "Try again" }));
+    expect(await screen.findByText(/The list has been read again and it is not there yet/)).toBeTruthy();
+    expect(screen.queryByText(/could not be read again/)).toBeNull();
+    expect((screen.getByLabelText("Prospect name") as HTMLInputElement).value).toBe("Initech");
+    expect(addButton().disabled).toBe(true);
+  });
+
+  it("a read that fails again keeps the line, the hold and Try again", async () => {
+    const seen = serve("fails");
+    const line = await add();
+    fireEvent.click(within(line).getByRole("button", { name: "Try again" }));
+    await waitFor(() => expect(seen.reads).toBe(2));
+    const still = screen.getByText(/the list could not be read again\. Press Try again/);
+    await waitFor(() => expect((within(still).getByRole("button", { name: "Try again" }) as HTMLButtonElement).disabled).toBe(false));
+    expect((screen.getByLabelText("Prospect name") as HTMLInputElement).value).toBe("Initech");
+    expect(addButton().disabled).toBe(true);
+  });
+
+  it("the held line goes once the name changes", async () => {
+    serve("fails");
+    await add();
+    fireEvent.change(screen.getByLabelText("Prospect name"), { target: { value: "Initech Ltd" } });
+    expect(screen.queryByText(/The server did not answer, so the prospect may have been added/)).toBeNull();
+    expect(addButton().disabled).toBe(false);
+    // Back to the name sent: the hold and its line return.
+    fireEvent.change(screen.getByLabelText("Prospect name"), { target: { value: "Initech" } });
+    expect(screen.getByText(/the list could not be read again\. Press Try again/)).toBeTruthy();
+    expect(addButton().disabled).toBe(true);
+  });
+});
+
+/**
+ * (sweep 2026-12-25, review round 40) A read that worked and did not show the prospect said "check it in a moment", but
+ * nothing reads the list again by itself. Its line now offers Try again too: a prospect found as new closes the form.
+ */
+describe("Try again on an add the list read again does not show (sweep 2026-12-25)", () => {
+  const row = (id: string, name: string) => ({ id, repId: "r", name, organization: null, status: "open", stageLabel: null, source: null, amount: null, nextCallDate: null, nextCallTime: null, lastCallAt: null, callCount: 0, createdAt: "2026-11-20T00:00:00Z", openTodos: 0, nextTodo: null, sentiment: null });
+  const listOf = (rows: unknown[]) => new Response(JSON.stringify({ prospects: rows, totals: { open: { count: rows.length, amount: 0 }, won: { count: 0, amount: 0 }, lost: { count: 0, amount: 0 } }, viewerId: "r" }));
+  function serve(second: "found" | "absent") {
+    const seen = { reads: 0, posts: 0 };
+    vi.stubGlobal("fetch", vi.fn(async (url: string, init?: { method?: string }) => {
+      if (url === "/api/coach/remote/prospects" && init?.method === "POST") { seen.posts += 1; throw new TypeError("Failed to fetch"); }
+      if (url.startsWith("/api/coach/remote/prospects")) {
+        if (seen.posts === 0) return listOf([row("p0", "Globex")]);
+        seen.reads += 1;
+        return listOf(seen.reads >= 2 && second === "found" ? [row("p0", "Globex"), row("p1", "Initech")] : [row("p0", "Globex")]);
+      }
+      return new Response(JSON.stringify({}));
+    }));
+    return seen;
+  }
+  async function add() {
+    render(<RemotePipeline />);
+    await screen.findByText("Globex");
+    fireEvent.click(screen.getByRole("button", { name: /New prospect/ }));
+    fireEvent.change(screen.getByLabelText("Prospect name"), { target: { value: "Initech" } });
+    fireEvent.click(screen.getByRole("button", { name: "Add to pipeline" }));
+    return screen.findByText(/it is not there yet: press Try again to read it once more, or change the name to add it again\./);
+  }
+
+  it("Try again finds the prospect: the form closes on it and says it was added", async () => {
+    const seen = serve("found");
+    const line = await add();
+    expect(screen.queryByText(/in a moment/)).toBeNull();
+    fireEvent.click(within(line).getByRole("button", { name: "Try again" }));
+    expect(await screen.findByText(/The server did not answer, but “Initech” was added\./)).toBeTruthy();
+    expect(screen.queryByLabelText("Prospect name")).toBeNull();
+    expect(seen.posts).toBe(1);
+    // The read after the add, then Try again's; closing the form on it reads the list once more.
+    expect(seen.reads).toBeGreaterThanOrEqual(2);
+  });
+
+  it("Try again that still does not find it keeps the line, the hold and Try again", async () => {
+    const seen = serve("absent");
+    const line = await add();
+    fireEvent.click(within(line).getByRole("button", { name: "Try again" }));
+    await waitFor(() => expect(seen.reads).toBe(2));
+    const still = screen.getByText(/it is not there yet: press Try again/);
+    await waitFor(() => expect((within(still).getByRole("button", { name: "Try again" }) as HTMLButtonElement).disabled).toBe(false));
+    expect((screen.getByLabelText("Prospect name") as HTMLInputElement).value).toBe("Initech");
+    expect((screen.getByRole("button", { name: /Add to pipeline|Adding/ }) as HTMLButtonElement).disabled).toBe(true);
   });
 });

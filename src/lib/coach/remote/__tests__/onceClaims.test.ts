@@ -30,6 +30,11 @@ describe("claimOnce", () => {
     expect(await claimOnce(admin({ error: { code: "42P01", message: "missing" } }).client, C)).toBe("unavailable");
     await expect(claimOnce(admin({ error: { code: "57014", message: "timeout" } }).client, C)).rejects.toThrow(/once claim failed/);
   });
+  // Sweep 2026-12-25: a scope whose migration is not applied yet (0593's hide_phrase) runs unclaimed instead of refusing.
+  it("a scope the check does not allow yet is unavailable; any other check failure still throws", async () => {
+    expect(await claimOnce(admin({ error: { code: "23514", message: 'new row violates check constraint "once_claims_scope_check"' } }).client, C)).toBe("unavailable");
+    await expect(claimOnce(admin({ error: { code: "23514", message: 'new row violates check constraint "once_claims_key_check"' } }).client, C)).rejects.toThrow(/once claim failed/);
+  });
 });
 
 describe("releaseStaleOnce", () => {

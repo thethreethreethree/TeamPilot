@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
-import { render, screen, cleanup, fireEvent, waitFor, configure } from "@testing-library/react";
+import { render, screen, cleanup, fireEvent, waitFor, configure, within } from "@testing-library/react";
 import RecordingsTab from "../RecordingsTab";
 
 // Two reads before the comment box shows; the full gate is slow (see RecordingsTab.render.test.tsx).
@@ -107,11 +107,13 @@ describe("RecordingsTab: a comment with no answer", () => {
     expect(box.value).toBe("Slow down here");
   });
 
-  it("asking the rep with no answer says they may have been asked", async () => {
+  it("asking the rep with no answer and a failed read says they may have been asked, with Try again", async () => {
     post = () => Promise.reject(new TypeError("Failed to fetch"));
+    rereadFails = true;
     render(<RecordingsTab repId="rep1" isManager />);
     fireEvent.click(await screen.findByRole("button", { name: /Save as team example/i }));
-    await waitFor(() => expect(line()).toMatch(/may have been asked/));
+    await waitFor(() => expect(line()).toMatch(/may have been asked, and the call could not be read again\. Press Try again to read it, and check it before asking again\./));
+    expect(line()).not.toMatch(/Reload/);
   });
 
   // Cross-exam round 32, D6: after no answer both Save buttons stayed live, one press from posting it twice.
@@ -148,7 +150,7 @@ describe("RecordingsTab: a comment with no answer", () => {
     fireEvent.click(screen.getByRole("button", { name: "Save privately" }));
     await waitFor(() => expect(line()).toMatch(/change the words to save it again/));
     fireEvent.click(screen.getByRole("button", { name: /Save as team example/i }));
-    await waitFor(() => expect(screen.getAllByRole("status").map((p) => p.textContent).join(" ")).toMatch(/may have been asked/));
+    await waitFor(() => expect(screen.getAllByRole("status").map((p) => p.textContent).join(" ")).toMatch(/shows no request to the rep/));
     const lines = screen.getAllByRole("status").map((p) => p.textContent).join(" ");
     expect(lines).toMatch(/may have been saved already\. Check the call's comments, then change the words to save it again\./);
     expect((screen.getByRole("button", { name: "Save privately" }) as HTMLButtonElement).disabled).toBe(true);
@@ -175,12 +177,52 @@ describe("RecordingsTab: a comment with no answer", () => {
     await waitFor(() => expect(detailReads).toBe(before + 1));
   });
 
-  it("asking the rep with a gateway page says they may have been asked, not a refusal", async () => {
+  it("asking the rep with a gateway page reads the call again, not a refusal", async () => {
     post = async () => gateway();
     render(<RecordingsTab repId="rep1" isManager />);
     fireEvent.click(await screen.findByRole("button", { name: /Save as team example/i }));
-    await waitFor(() => expect(line()).toMatch(/may have been asked/));
+    await waitFor(() => expect(line()).toMatch(/^The server did not answer, and the call read again shows no request to the rep, so you can ask again\.$/));
     expect(line()).not.toMatch(/Could not send the request/);
+  });
+
+  // Sweep 2026-12-25: the line said to reload the page, which threw away the comment typed in the box.
+  describe("Try again after a lost ask whose read failed", () => {
+    const pending = { ...detail, share: { shareable: false, status: "pending", requestedAt: "2026-12-25T10:00:00Z", answeredAt: null, note: null } };
+    function serveReads(reads: Array<"fail" | typeof detail>) {
+      fetchMock.mockImplementation(async (input: unknown, init?: RequestInit) => {
+        const url = String(input);
+        if (init?.method === "POST") return Promise.reject(new TypeError("Failed to fetch"));
+        if (url.startsWith("/api/team")) return json({ members: [] });
+        if (url.includes("pitchId=")) {
+          detailReads += 1;
+          if (detailReads === 1) return json(detail);
+          const r = reads[Math.min(detailReads - 2, reads.length - 1)];
+          return r === "fail" ? json({ error: "Server error." }, 500) : json(r);
+        }
+        return json({ rows: [row], capped: false });
+      });
+    }
+    const failedLine = () => screen.findByText(/may have been asked, and the call could not be read again\. Press Try again/);
+    it("a read that finds the request settles the line, shows it waiting, and keeps the typed comment", async () => {
+      serveReads(["fail", pending as never]);
+      const box = await typeComment();
+      fireEvent.click(screen.getByRole("button", { name: /Save as team example/i }));
+      fireEvent.click(within(await failedLine()).getByRole("button", { name: "Try again" }));
+      await waitFor(() => expect(line()).toBe("The server did not answer, but the rep was asked. Nobody else can hear it until they say yes."));
+      expect(screen.getByText(/Waiting on the rep.s permission/)).toBeTruthy();
+      expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
+      expect(box.value).toBe("Slow down here");
+    });
+    it("a read that fails again keeps the line and Try again", async () => {
+      serveReads(["fail", "fail"]);
+      const box = await typeComment();
+      fireEvent.click(screen.getByRole("button", { name: /Save as team example/i }));
+      fireEvent.click(within(await failedLine()).getByRole("button", { name: "Try again" }));
+      await waitFor(() => expect(detailReads).toBe(3));
+      await waitFor(() => expect(screen.queryByRole("button", { name: "Reading…" })).toBeNull());
+      expect(within(await failedLine()).getByRole("button", { name: "Try again" })).toBeTruthy();
+      expect(box.value).toBe("Slow down here");
+    });
   });
 
   // Supervisor round 35, broken 1: the hold was keyed on the playhead too, so one playback tick (or clicking a marker to

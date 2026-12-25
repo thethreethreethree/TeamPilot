@@ -214,7 +214,7 @@ describe("what the read after a lost answer found", () => {
     serve("fails");
     const box = await writeComment();
     fireEvent.click(screen.getByRole("button", { name: /send to rep/i }));
-    expect(await screen.findByText("The server did not answer, so the comment may have been saved, and the comments could not be read again. Reload the page in a moment and check them before saving it again. Change the words to save it again.")).toBeTruthy();
+    expect(await screen.findByText(/^The server did not answer, so the comment may have been saved, and the comments could not be read again\. Press Try again to read them, and check them before saving it again\. Change the words to save it again\./)).toBeTruthy();
     expect(screen.queryByText(/were read again/)).toBeNull();
     expect(screen.getByText("Slow down here")).toBeTruthy();
     expect(screen.queryByText(/Couldn.t load the comments on this call/)).toBeNull();
@@ -228,7 +228,7 @@ describe("what the read after a lost answer found", () => {
     fireEvent.click(await screen.findByRole("button", { name: "Reply" }));
     fireEvent.change(screen.getByLabelText("Reply"), { target: { value: "Will do" } });
     fireEvent.click(screen.getByRole("button", { name: "Send reply" }));
-    expect(await screen.findByText("The server did not answer, so the reply may have been saved, and the thread could not be read again. Reload the page in a moment and check it, then change the words to send it again.")).toBeTruthy();
+    expect(await screen.findByText(/^The server did not answer, so the reply may have been saved, and the thread could not be read again\. Press Try again to read it, then change the words to send it again\./)).toBeTruthy();
     expect(screen.getByText("Slow down here")).toBeTruthy();
     expect((screen.getByLabelText("Reply") as HTMLTextAreaElement).value).toBe("Will do");
   });

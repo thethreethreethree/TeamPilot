@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { describe, it, expect, vi, afterEach } from "vitest";
-import { render, screen, waitFor, cleanup, fireEvent } from "@testing-library/react";
+import { render, screen, waitFor, cleanup, fireEvent, within } from "@testing-library/react";
 
 /**
  * Review 2026-12-15: the variance threshold field read its value once, from the first budget line, before the lines
@@ -21,8 +21,9 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-function serve(patchStatus: number | "drop" = 200, rereadFails = false) {
+function serve(patchStatus: number | "drop" = 200, rereadFails: boolean | number = false) {
   const patches: unknown[] = [];
+  let rereads = 0;
   vi.stubGlobal("fetch", vi.fn((url: string, init?: { method?: string; body?: string }) => {
     if (init?.method === "PATCH") {
       patches.push(JSON.parse(init.body ?? "{}"));
@@ -32,7 +33,12 @@ function serve(patchStatus: number | "drop" = 200, rereadFails = false) {
     // Lines never arrive: the field must not depend on them.
     if (/\/api\/finance\/budgets\/b1/.test(url)) return new Promise(() => {});
     if (url.includes("/api/finance/budgets")) {
-      if (rereadFails && patches.length > 0) return Promise.resolve(ok({ error: "Server error." }, 500));
+      // rereadFails as a number: how many reads after the save fail before one works.
+      if (patches.length > 0) {
+        rereads += 1;
+        if (rereadFails === true || (typeof rereadFails === "number" && rereads <= rereadFails)) return Promise.resolve(ok({ error: "Server error." }, 500));
+        return Promise.resolve(ok({ budgets: [{ id: "b1", name: "Plan A", fiscal_year: 2026, granularity: "quarter", status: "draft" }], varianceAlertPct: 15 }));
+      }
       return Promise.resolve(ok({ budgets: [{ id: "b1", name: "Plan A", fiscal_year: 2026, granularity: "quarter", status: "draft" }], varianceAlertPct: 25 }));
     }
     if (url.includes("/api/finance/accounts")) return Promise.resolve(ok({ accounts: [{ id: "a1", code: "6000", name: "Rent", type: "expense" }] }));
@@ -103,7 +109,47 @@ describe("Budgets — variance alert threshold", () => {
     const input = await field();
     fireEvent.change(input, { target: { value: "15" } });
     fireEvent.blur(input);
-    expect((await screen.findByText(/threshold may have been saved, and it could not be read again/))).toBeTruthy();
+    expect((await screen.findByText(/threshold may have been saved, and it could not be read again\. Press Try again to read it, and see the saved value\./))).toBeTruthy();
     expect(screen.queryByText(/What is shown is the saved value/)).toBeNull();
+  });
+
+  // Sweep 2026-12-25: the line said to reload the page, which threw away what was typed in the boxes below. The page's
+  // own stale notice has a Try again too, so the line's is found within it.
+  const failedLine = () => screen.findByText(/threshold may have been saved, and it could not be read again\. Press Try again/);
+  it("no answer, the read fails, then Try again reads it: the line settles and the saved value shows", async () => {
+    serve("drop", 1);
+    render(<BudgetsPage />);
+    const input = await field();
+    fireEvent.change(input, { target: { value: "15" } });
+    fireEvent.blur(input);
+    fireEvent.click(within(await failedLine()).getByRole("button", { name: "Try again" }));
+    const settled = await screen.findByText(/^The server did not answer, so the threshold may have been saved\. What is shown is the saved value, read again\.$/);
+    expect(within(settled).queryByRole("button")).toBeNull();
+    expect(input.value).toBe("15");
+  });
+  it("no answer, the read fails, and Try again fails again: the line and its Try again stay", async () => {
+    serve("drop", true);
+    render(<BudgetsPage />);
+    const input = await field();
+    fireEvent.change(input, { target: { value: "15" } });
+    fireEvent.blur(input);
+    const listReads = () => vi.mocked(fetch).mock.calls.filter((c) => String(c[0]) === "/api/finance/budgets" && !(c[1] as { method?: string } | undefined)?.method).length;
+    await failedLine();
+    const before = listReads();
+    fireEvent.click(within(await failedLine()).getByRole("button", { name: "Try again" }));
+    await waitFor(() => expect(listReads()).toBe(before + 1));
+    await waitFor(() => expect(screen.queryByRole("button", { name: "Reading…" })).toBeNull());
+    expect(within(await failedLine()).getByRole("button", { name: "Try again" })).toBeTruthy();
+    expect(screen.queryByText(/What is shown is the saved value/)).toBeNull();
+  });
+  it("typing in the field again takes the line and its Try again away", async () => {
+    serve("drop", true);
+    render(<BudgetsPage />);
+    const input = await field();
+    fireEvent.change(input, { target: { value: "15" } });
+    fireEvent.blur(input);
+    await failedLine();
+    fireEvent.change(input, { target: { value: "16" } });
+    expect(screen.queryByText(/could not be read again/)).toBeNull();
   });
 });

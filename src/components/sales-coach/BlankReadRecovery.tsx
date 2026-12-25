@@ -30,6 +30,7 @@ export function BlankReadRecovery({
   autoRecoverResolved,
   autoRecoverOutcome,
   onRecovered,
+  onTranscriptArrived,
 }: {
   sessionId: string;
   gap: CaptureGap;
@@ -38,6 +39,8 @@ export function BlankReadRecovery({
   autoRecoverResolved: boolean;
   autoRecoverOutcome: string | null;
   onRecovered: () => void;
+  /** Reads the call again in place when an upload's lines arrive after a lost answer (sweep 2026-12-25). */
+  onTranscriptArrived?: () => Promise<unknown> | void;
 }) {
   /*
     IS THE TRANSCRIPT ALREADY HERE, JUST UNATTRIBUTED?
@@ -236,6 +239,7 @@ export function BlankReadRecovery({
       <SessionRecordingUpload
         sessionId={sessionId}
         onLabeled={onRecovered}
+        onTranscriptArrived={onTranscriptArrived}
         hasSavedRecording={hasSavedRecording}
         autoRetranscribe={hasSavedRecording}
       />

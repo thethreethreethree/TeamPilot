@@ -35,7 +35,7 @@ describe("HidePhrasesPanel: an add with no answer (sweep 2026-12-25)", () => {
     await screen.findByText(/personal call/);
     fireEvent.change(box(), { target: { value: "doctor appointment" } });
     fireEvent.click(addBtn());
-    expect(await screen.findByText(/The list above was read again and does not show it yet: check it in a moment, or add it again anyway\./)).toBeTruthy();
+    expect(await screen.findByText(/The list above was read again and does not show it\. Add it again anyway: if it was saved, it is not added twice\./)).toBeTruthy();
     expect(addBtn().disabled).toBe(true);
     fireEvent.click(addBtn());
     expect(seen.posts).toHaveLength(1);

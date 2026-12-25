@@ -34,6 +34,20 @@ const TIMEOFF_HELD: Record<Exclude<HeldRead, "unclear">, string> = {
 };
 const unclearSaid = (status: string) =>
   `The server did not answer. Recorded time off now shows a request for this person and these dates marked ${status}, which may be this press or an earlier one. Press Approve again anyway or Deny again anyway only if it is not this press: it adds the request twice if this press went.`;
+// A 207 whose answer was cut off: the server said it stored the request, but not which one, so the list is read the
+// same way and the line says what the server did say. A write that may have landed never invites a duplicate.
+const CUT_OFF = "The server said the request was recorded, but the decision was not, and the answer was cut off.";
+const TIMEOFF_HELD_CUT_OFF: Record<Exclude<HeldRead, "unclear">, string> = {
+  absent: `${CUT_OFF} Recorded time off below does not show it, so press Approve again anyway or Deny again anyway only if you are sure it was not recorded: it files it twice if it was.`,
+  past: `${CUT_OFF} Recorded time off only lists time off that has not ended yet, so it cannot show this one. Press Approve again anyway or Deny again anyway only if you are sure it was not recorded: it files it twice if it was.`,
+  failed: `${CUT_OFF} Recorded time off could not be read again, so Approve and Deny wait, because pressing again would file it twice.`,
+};
+const unclearCutOffSaid = (status: string) =>
+  `${CUT_OFF} Recorded time off now shows a request for this person and these dates marked ${status}, which may be this one or an earlier one. Press Approve again anyway or Deny again anyway only if it is not this one: it adds the request twice if it is.`;
+const heldSaid = (read: HeldRead, cutOff: boolean, match: string | undefined) =>
+  read === "unclear"
+    ? (cutOff ? unclearCutOffSaid : unclearSaid)(match ?? "recorded")
+    : (cutOff ? TIMEOFF_HELD_CUT_OFF : TIMEOFF_HELD)[read];
 const localToday = () => new Date().toLocaleDateString("en-CA");
 
 export default function TimeOffReviewPage() {
@@ -158,6 +172,8 @@ export default function TimeOffReviewPage() {
     undecided: string | null;
     beforeIds: Set<string> | null;
     sent: { employeeId: string; type: string; start: string; end: string };
+    /** The answer was a 207 cut off before it named the request. */
+    cutOff?: boolean;
   };
   const [unsureDecide, setUnsureDecide] = useState<{ key: string; read: HeldRead; match?: string; judge: Judge } | null>(null);
   const inputKey = JSON.stringify([employeeId, type, start, end]);
@@ -227,7 +243,7 @@ export default function TimeOffReviewPage() {
     // The rows known before the write, so a row the re-read shows that was not there is this request. Unknown when the
     // list had not loaded, and then nothing is counted as landed.
     const beforeIds = timeOffFailed ? null : new Set(timeOff.map((t) => t.id));
-    const noAnswer = () => judgeNoAnswer({ key: inputKey, decision, undecided, beforeIds, sent: { employeeId, type, start, end } });
+    const noAnswer = (cutOff = false) => judgeNoAnswer({ key: inputKey, decision, undecided, beforeIds, sent: { employeeId, type, start, end }, cutOff });
     try {
       const res = undecided
         ? await fetch("/api/schedule/events", {
@@ -250,8 +266,8 @@ export default function TimeOffReviewPage() {
         void loadTimeOff();
       } else if (res.status === 207) {
         // Stored, but the answer naming it was cut off: pressing again would file it a second time (cross-exam round 28).
-        setError("The request was recorded, but the decision was not, and the answer was cut off. Check Recorded time off below before deciding again.");
-        void loadTimeOff();
+        // The list is read and settled like no answer, so the buttons never invite that second press while it is unknown.
+        await noAnswer(true);
       } else if (answerMayHaveLanded(res.status, j)) {
         // A gateway page or a timeout can come after the request was filed: the same as no answer (supervisor round 27).
         await noAnswer();
@@ -368,11 +384,11 @@ export default function TimeOffReviewPage() {
 
           {decideHeld && unsureDecide && (unsureDecide.read === "failed" ? (
             <LoadFailedLine onRetry={() => judgeNoAnswer(unsureDecide.judge)} className="text-xs text-amber-700 dark:text-amber-300">
-              {TIMEOFF_HELD.failed}
+              {heldSaid("failed", Boolean(unsureDecide.judge.cutOff), undefined)}
             </LoadFailedLine>
           ) : (
             <p role="status" className="text-xs text-amber-700 dark:text-amber-300">
-              {unsureDecide.read === "unclear" ? unclearSaid(unsureDecide.match ?? "recorded") : TIMEOFF_HELD[unsureDecide.read]}
+              {heldSaid(unsureDecide.read, Boolean(unsureDecide.judge.cutOff), unsureDecide.match)}
             </p>
           ))}
           <div className="flex items-center gap-2 pt-1">

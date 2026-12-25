@@ -69,12 +69,26 @@ export function TaskAssetsSection({
   const [pendingFile, setPendingFile] = useState<File | null>(null);
   const [casualRemaining, setCasualRemaining] = useState(3);
   const toast = useToast();
+  // An attach with no answer whose read of the files failed: the line stays in the panel with Try again, which reads the
+  // files in place and settles it, where reloading the page threw away what was typed on the task (sweep 2026-12-25).
+  const [note, setNote] = useState<string | null>(null);
+  const [retry, setRetry] = useState<null | (() => Promise<void>)>(null);
+  const [retrying, setRetrying] = useState(false);
+  const runRetry = async () => {
+    if (!retry || retrying) return;
+    setRetrying(true);
+    try {
+      await retry();
+    } finally {
+      setRetrying(false);
+    }
+  };
 
   // Resolves to whether this task's files were read. `quiet`: a read after an upload keeps the cards on screen (no
   // loading line) and, when it fails, keeps them as they were, so the toast can say whether the list was read again.
-  const refresh = useCallback(async (quiet = false): Promise<boolean> => {
+  const refresh = useCallback(async (quiet = false): Promise<ApiFile[] | null> => {
     if (!quiet) setLoading(true);
-    let read = false;
+    let read: ApiFile[] | null = null;
     try {
       const [filesRes, depsRes, tasksRes] = await Promise.all([
         fetch(`/api/files?task=${taskId}`),
@@ -84,10 +98,10 @@ export function TaskAssetsSection({
       // A body cut off is a failed read too (2026-12-24), said like the others.
       const data = filesRes.ok ? await filesRes.json().catch(() => null) : null;
       if (data && typeof data === "object") {
-        setFiles(data.files ?? []);
+        read = (data.files ?? []) as ApiFile[];
+        setFiles(read);
         setCasualRemaining(data.casual?.remaining ?? 3);
         setLoadError(false);
-        read = true;
       } else if (!quiet) {
         // Leaving `files` at its previous value and saying nothing is how this panel used to
         // report a failure: as an empty list, indistinguishable from a task with no assets.
@@ -131,12 +145,16 @@ export function TaskAssetsSection({
   // cap. Throws on failure so the modal surfaces the error inline.
   const uploadDraft = async (draft: ClassificationDraft) => {
     if (!pendingFile) return;
+    setNote(null);
+    setRetry(null);
+    const title = draft.title || pendingFile.name;
+    const before = new Set(files.map((f) => f.id));
     const taskIds = draft.taskIds.includes(taskId)
       ? draft.taskIds
       : [taskId, ...draft.taskIds];
     const form = new FormData();
     form.append("file", pendingFile);
-    form.append("title", draft.title || pendingFile.name);
+    form.append("title", title);
     form.append("linked_task_id", taskId);
     form.append("task_ids", taskIds.join(","));
     if (draft.description) form.append("description", draft.description);
@@ -149,13 +167,24 @@ export function TaskAssetsSection({
       // No answer: the file may be attached, and saving again uploaded a second copy (round 30 sweep). The modal closes,
       // the files are read again, and the toast says to check before attaching it again. It says whether that read
       // worked: a failed one keeps the files as they were.
+      const readLine = "The server did not answer, so the file may have been attached. The files below were read again: check them before attaching it again.";
+      const failedLine = "The server did not answer, so the file may have been attached, and the files could not be read again. Press Try again to read them, and check them before attaching it again.";
       const read = await refresh(true);
-      toast.error(
-        UNSURE_TITLE,
-        read
-          ? "The server did not answer, so the file may have been attached. The files below were read again: check them before attaching it again."
-          : "The server did not answer, so the file may have been attached, and the files could not be read again. Reload the page in a moment and check them before attaching it again.",
-      );
+      if (read) {
+        toast.error(UNSURE_TITLE, readLine);
+        return;
+      }
+      setNote(failedLine);
+      setRetry(() => async () => {
+        const again = await refresh(true);
+        if (!again) return setNote(failedLine);
+        setRetry(null);
+        setNote(
+          again.some((f) => !before.has(f.id) && f.title === title)
+            ? "The server did not answer, but the file was attached. It is in the list below."
+            : readLine,
+        );
+      });
       return;
     }
     if (!res.ok) {
@@ -207,6 +236,20 @@ export function TaskAssetsSection({
         linkedTaskId={taskId}
         onFileSelected={(f) => setPendingFile(f)}
       />
+
+      {note && (
+        <p role="status" className="mt-2 text-[11px] text-secondary">
+          {note}
+          {retry && (
+            <>
+              {" "}
+              <button type="button" onClick={() => void runRetry()} disabled={retrying} className="underline disabled:opacity-50">
+                {retrying ? "Reading…" : "Try again"}
+              </button>
+            </>
+          )}
+        </p>
+      )}
 
       {loading ? (
         <div className="flex items-center justify-center py-6 text-muted text-xs">

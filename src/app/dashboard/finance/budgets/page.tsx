@@ -45,6 +45,19 @@ export default function BudgetsPage() {
   const [alertPct, setAlertPct] = useState<number | null>(null);
   const [pctDraft, setPctDraft] = useState("");
   const [pctError, setPctError] = useState<string | null>(null);
+  // A threshold save with no answer whose read failed: Try again reads it in place and settles the line, where
+  // reloading the page threw away the budget name, line and amount typed below (sweep 2026-12-25).
+  const [pctRetry, setPctRetry] = useState<null | (() => Promise<void>)>(null);
+  const [pctRetrying, setPctRetrying] = useState(false);
+  const runPctRetry = async () => {
+    if (!pctRetry || pctRetrying) return;
+    setPctRetrying(true);
+    try {
+      await pctRetry();
+    } finally {
+      setPctRetrying(false);
+    }
+  };
   const [runway, setRunway] = useState<Runway | null>(null);
   const [busy, setBusy] = useState(false);
   const [loaded, setLoaded] = useState(false);
@@ -129,6 +142,7 @@ export default function BudgetsPage() {
     const text = pctDraft.trim();
     const pct = Number(text);
     if (text === String(alertPct)) return;
+    setPctRetry(null);
     if (!text || !Number.isFinite(pct) || pct < 0 || pct > 100) {
       setPctDraft(String(alertPct));
       setPctError("Enter a percentage from 0 to 100. The threshold is unchanged.");
@@ -143,13 +157,21 @@ export default function BudgetsPage() {
       // No answer: the threshold may have changed. "It's still N%" would be a guess, so the saved value is read again
       // and shown, with the lines whose badges depend on it.
       // Only a read that worked may be called the saved value (supervisor round 35).
+      const readLine = "The server did not answer, so the threshold may have been saved. What is shown is the saved value, read again.";
+      const failedLine = "The server did not answer, so the threshold may have been saved, and it could not be read again. Press Try again to read it, and see the saved value.";
       const read = await load();
       if (sel) void loadLines(sel);
-      setPctError(
-        read === true
-          ? "The server did not answer, so the threshold may have been saved. What is shown is the saved value, read again."
-          : "The server did not answer, so the threshold may have been saved, and it could not be read again. Reload the page in a moment to see the saved value.",
-      );
+      if (read === true) {
+        setPctError(readLine);
+        return;
+      }
+      setPctError(failedLine);
+      setPctRetry(() => async () => {
+        if ((await load()) !== true) return setPctError(failedLine);
+        if (sel) void loadLines(sel);
+        setPctRetry(null);
+        setPctError(readLine);
+      });
       return;
     }
     if (!res.ok) {
@@ -275,7 +297,7 @@ export default function BudgetsPage() {
                   aria-label="Variance alert threshold, percent"
                   value={pctDraft}
                   disabled={alertPct == null}
-                  onChange={(e) => { setPctDraft(e.target.value); setPctError(null); }}
+                  onChange={(e) => { setPctDraft(e.target.value); setPctError(null); setPctRetry(null); }}
                   onBlur={() => void saveAlertPct()}
                   onKeyDown={(e) => { if (e.key === "Enter") e.currentTarget.blur(); }}
                   inputMode="decimal"
@@ -283,7 +305,19 @@ export default function BudgetsPage() {
                 />{" "}
                 %
               </label>
-              {pctError && <p role="alert" className="w-full text-right text-xs text-red-400">{pctError}</p>}
+              {pctError && (
+                <p role="alert" className="w-full text-right text-xs text-red-400">
+                  {pctError}
+                  {pctRetry && (
+                    <>
+                      {" "}
+                      <button type="button" onClick={() => void runPctRetry()} disabled={pctRetrying} className="underline disabled:opacity-50">
+                        {pctRetrying ? "Reading…" : "Try again"}
+                      </button>
+                    </>
+                  )}
+                </p>
+              )}
             </div>
             <div className="grid grid-cols-2 md:grid-cols-5 gap-2 mb-4">
               <select aria-label="Account" value={lAcct} onChange={(e) => setLAcct(e.target.value)} className="bg-surface rounded-lg px-2 py-2 text-sm text-primary border border-default">

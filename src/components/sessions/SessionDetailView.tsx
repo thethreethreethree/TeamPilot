@@ -1466,6 +1466,7 @@ export function SessionDetailView({ module }: { module: SessionModule }) {
               // opens the required naming gate; submitting it ends the session (populating duration + KPI)
               // AND names it, then lands on After-Pitch. Live-coaching twin of the upload path's onLabeled.
               onRecordingSaved={openNaming}
+              onTranscriptArrived={load}
               // Gate the "not recording" banner to active sessions so it can't
               // misfire on an already-ended one (founder 2026-07-26 fix).
               active={session?.status === "active"}
@@ -1504,6 +1505,7 @@ export function SessionDetailView({ module }: { module: SessionModule }) {
               <SessionRecordingUpload
                 sessionId={id}
                 onLabeled={openNaming}
+                onTranscriptArrived={load}
                 hasSavedRecording={!!session?.audioAssetUrl}
                 // The call's own rep confirms consent; a manager uploading for them is not asked for a promise only the rep
                 // can make (independent review 2026-11-22: the 403 had blocked manager uploads).

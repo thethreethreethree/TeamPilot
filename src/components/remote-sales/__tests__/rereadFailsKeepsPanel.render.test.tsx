@@ -60,7 +60,9 @@ describe("a write with no answer whose re-read also fails", () => {
     fireEvent.click(await screen.findByRole("button", { name: /Show topic sections/ }));
     await waitFor(() => expect(reads).toBe(2));
     expect(await screen.findByText(/may have been split already/)).toBeTruthy();
-    expect(await screen.findByText(/last refresh of the topic sections did not finish/)).toBeTruthy();
+    // The split line carries its own Try again, so the refresh line stands aside: one Try again, not two (review round 40).
+    expect(screen.queryByText(/last refresh of the topic sections did not finish/)).toBeNull();
+    expect(screen.getAllByRole("button", { name: /Try again/ })).toHaveLength(1);
     expect(screen.queryByText(/Couldn.t load this call.s topic sections/)).toBeNull();
   });
 

@@ -1,4 +1,5 @@
 import { after, NextRequest, NextResponse } from "next/server";
+import { createHash } from "node:crypto";
 import { z } from "zod";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { rateLimit } from "@/lib/api/rateLimit";
@@ -7,6 +8,8 @@ import { resolveApiAuth } from "@/lib/api/resolveApiAuth";
 import { recordAudit } from "@/lib/audit/recordAudit";
 import { fetchAllPagedResult } from "@/lib/supabase/paginate";
 import { activeHidePhrases, hiddenCallsForCompany, sameHidePhrase, scanCallForHidePhrases } from "@/lib/coach/remote/hidePhrases";
+import { normHidePhrase } from "@/lib/coach/remote/hidePhraseText";
+import { claimOnce, releaseOnce, releaseStaleOnce, type OnceResult } from "@/lib/coach/remote/onceClaims";
 
 /**
  * /api/coach/remote/hide-phrases — a company admin's phrases that hide calls (0337, F33.8). Admins only.
@@ -23,6 +26,8 @@ const Post = z.object({ phrase: z.string().trim().min(3).max(120) });
 const Del = z.object({ phraseId: z.string().uuid() });
 const BACKFILL_DAYS = 90;
 const SCAN_LANES = 5;
+// A hold left by an add that died part-way is replaced after this long.
+const STALE_HOLD_MS = 60_000;
 
 async function adminCtx(req: NextRequest) {
   const ctx = await resolveApiAuth(req);
@@ -84,19 +89,42 @@ export async function POST(req: NextRequest) {
   // The table has no unique key on a phrase, so an add whose answer was lost and was pressed again made the phrase twice.
   // An active phrase that matches the same calls is answered with its own row, and nothing new is written (sweep
   // 2026-12-25). A failed read refuses in words, so the page knows nothing was added.
-  let active: Array<{ id: string; phrase: string }>;
+  // Two adds of one phrase at the same moment both found it missing: the check and the insert run under a once-claim on
+  // (company, phrase), given back after (0593; sweep 2026-12-25). The key holds a hash of the phrase, never its words.
+  const claim = {
+    scope: "hide_phrase" as const,
+    key: `${g.ctx.companyId}:${createHash("sha256").update(normHidePhrase(body.phrase)).digest("hex")}`,
+    companyId: g.ctx.companyId,
+  };
+  let held: OnceResult;
   try {
-    active = await activeHidePhrases(g.admin, g.ctx.companyId);
+    held = await claimOnce(g.admin, claim);
+    if (held === "taken" && (await releaseStaleOnce(g.admin, claim, STALE_HOLD_MS))) held = await claimOnce(g.admin, claim);
   } catch (e) {
-    console.error(`[hide-phrases] duplicate check failed company=${g.ctx.companyId}: ${e instanceof Error ? e.message : String(e)}`);
+    console.error(`[hide-phrases] claim failed company=${g.ctx.companyId}: ${e instanceof Error ? e.message : String(e)}`);
     return NextResponse.json({ error: "Couldn't add the phrase. Try again in a moment." }, { status: 500 });
   }
-  const existing = active.find((p) => sameHidePhrase(p.phrase, body.phrase));
-  if (existing) return NextResponse.json({ ok: true, phraseId: existing.id, existing: true, checking: 0 });
-  const { data: row, error } = await g.admin.from("hide_phrases").insert({ company_id: g.ctx.companyId, phrase: body.phrase, created_by: g.ctx.userId }).select("id").maybeSingle();
-  if (error || !row) {
-    console.error(`[hide-phrases] insert failed company=${g.ctx.companyId}: ${error?.message ?? "no row"}`);
-    return NextResponse.json({ error: "Couldn't add the phrase." }, { status: 500 });
+  let row: { id: string };
+  try {
+    let active: Array<{ id: string; phrase: string }>;
+    try {
+      active = await activeHidePhrases(g.admin, g.ctx.companyId);
+    } catch (e) {
+      console.error(`[hide-phrases] duplicate check failed company=${g.ctx.companyId}: ${e instanceof Error ? e.message : String(e)}`);
+      return NextResponse.json({ error: "Couldn't add the phrase. Try again in a moment." }, { status: 500 });
+    }
+    const existing = active.find((p) => sameHidePhrase(p.phrase, body.phrase));
+    if (existing) return NextResponse.json({ ok: true, phraseId: existing.id, existing: true, checking: 0 });
+    // Another add of this phrase holds the claim and has not written it yet: this one writes nothing.
+    if (held === "taken") return NextResponse.json({ error: "This phrase is being added right now, so it was not added a second time." }, { status: 409 });
+    const { data, error } = await g.admin.from("hide_phrases").insert({ company_id: g.ctx.companyId, phrase: body.phrase, created_by: g.ctx.userId }).select("id").maybeSingle();
+    if (error || !data) {
+      console.error(`[hide-phrases] insert failed company=${g.ctx.companyId}: ${error?.message ?? "no row"}`);
+      return NextResponse.json({ error: "Couldn't add the phrase." }, { status: 500 });
+    }
+    row = data as { id: string };
+  } finally {
+    if (held === "won") await releaseOnce(g.admin, claim);
   }
   await recordAudit(g.admin, { companyId: g.ctx.companyId, actorId: g.ctx.userId, action: "call.hide_phrase_add", objectType: "company", objectId: g.ctx.companyId, meta: { phraseId: row.id, phrase: body.phrase } });
   // Recent calls are checked for this phrase only, after the response; new calls are checked as transcripts land.
@@ -145,6 +173,8 @@ export async function DELETE(req: NextRequest) {
     console.error(`[hide-phrases] retire failed phrase=${body.phraseId}: ${error.message}`);
     return NextResponse.json({ error: "Couldn't retire the phrase." }, { status: 500 });
   }
+  // A repeat Retire (it was retired already) writes no second audit row (sweep 2026-12-25).
+  if (error) return NextResponse.json({ ok: true, alreadyRetired: true });
   await recordAudit(g.admin, { companyId: g.ctx.companyId, actorId: g.ctx.userId, action: "call.hide_phrase_retire", objectType: "company", objectId: g.ctx.companyId, meta: { phraseId: body.phraseId } });
   return NextResponse.json({ ok: true });
 }

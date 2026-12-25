@@ -182,7 +182,7 @@ describe("TopicGroups: Try again (cross-exam 2026-12-24)", () => {
 
   it.each([
     ["works", "The server did not answer, so the group may have been ungrouped. The list was read again: check it before trying again."],
-    ["fails", "The server did not answer, so the group may have been ungrouped, and the list could not be read again. Reload the page in a moment and check it before trying again."],
+    ["fails", "The server did not answer, so the group may have been ungrouped, and the list could not be read again. Press Try again to read it, and check it before trying again."],
   ] as const)("ungrouping with no answer and a re-read that %s: the line says which, and the groups shown are the newest read", async (second, line) => {
     let reads = 0;
     const g = (id: string, name: string) => ({ id, name, members: [`${name} a`, `${name} b`], source: "manager" });
@@ -196,9 +196,44 @@ describe("TopicGroups: Try again (cross-exam 2026-12-24)", () => {
     render(<TopicGroups module="remote_sales" onChanged={() => {}} />);
     await screen.findByText("price");
     fireEvent.click(screen.getAllByRole("button", { name: "Ungroup" })[0]!);
-    expect((await screen.findByText(line)).getAttribute("role")).toBe("status");
+    expect((await screen.findByText((_, el) => el?.tagName === "P" && (el.textContent ?? "").startsWith(line))).getAttribute("role")).toBe("status");
     expect(screen.getByText("tv")).toBeTruthy();
     if (second === "works") expect(screen.queryByText("price")).toBeNull();
     else expect(screen.getByText("price")).toBeTruthy();
+  });
+
+  // (sweep 2026-12-25) The line said to reload the page, which threw away an open form; Try again reads in place.
+  it.each(["works", "fails"] as const)("Try again on an ungroup whose read failed: a read that %s settles or keeps the line", async (third) => {
+    let reads = 0;
+    const g = (id: string, name: string) => ({ id, name, members: [`${name} a`, `${name} b`], source: "manager" });
+    vi.stubGlobal("fetch", vi.fn((url: string, init?: { method?: string }) => {
+      if (init?.method === "DELETE") return Promise.reject(new TypeError("Failed to fetch"));
+      if (url.includes("candidates=1")) return json({ candidates: [] });
+      reads += 1;
+      if (reads === 1) return json({ canManage: true, groups: [g("g1", "price"), g("g2", "tv")] });
+      if (reads === 2 || third === "fails") return Promise.reject(new TypeError("Failed to fetch"));
+      return json({ canManage: true, groups: [g("g2", "tv")] });
+    }));
+    render(<TopicGroups module="remote_sales" onChanged={() => {}} />);
+    await screen.findByText("price");
+    fireEvent.click(screen.getByRole("button", { name: "Make a group" }));
+    fireEvent.click(screen.getAllByRole("button", { name: "Ungroup" })[0]!);
+    await screen.findByText(/could not be read again\. Press Try again/);
+    // One Try again: the refresh line says the same and stands aside while this one is on screen.
+    expect(screen.getAllByRole("button", { name: "Try again" })).toHaveLength(1);
+    expect(screen.queryByText(/Couldn't refresh the topic groups/)).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+    if (third === "works") {
+      expect(await screen.findByText("The server did not answer, so the group may have been ungrouped. The list was read again: check it before trying again.")).toBeTruthy();
+      expect(screen.queryByText("price")).toBeNull();
+      expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
+    } else {
+      await waitFor(() => expect(reads).toBe(3));
+      await waitFor(() => expect(screen.getByRole("button", { name: "Try again" }).hasAttribute("disabled")).toBe(false));
+      expect(screen.getByText(/could not be read again\. Press Try again/).getAttribute("role")).toBe("status");
+      expect(screen.getByText("price")).toBeTruthy();
+    }
+    // The open form was kept throughout.
+    expect(screen.getByRole("form", { name: "Make a topic group" })).toBeTruthy();
   });
 });

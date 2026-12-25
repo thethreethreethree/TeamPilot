@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { describe, it, expect, vi, afterEach } from "vitest";
-import { render, screen, cleanup, fireEvent, waitFor } from "@testing-library/react";
+import { render, screen, cleanup, fireEvent, waitFor, within } from "@testing-library/react";
 
 vi.mock("next/navigation", () => ({
   useSearchParams: () => new URLSearchParams(""),
@@ -86,9 +86,64 @@ describe("adding a staff member", () => {
     }));
     await add("Ana Lopez");
     expect(await screen.findByText(
-      "The server did not answer, so Ana Lopez may have been added, and the list could not be read again. Reload the page in a moment and check it; change the name to add them again.",
+      /^The server did not answer, so Ana Lopez may have been added, and the list could not be read again\. Press Try again to read it, and check it; change the name to add them again\./,
     )).toBeTruthy();
+    expect(screen.queryByText(/Reload/)).toBeNull();
     expect(screen.getByText("Ben Ortiz")).toBeTruthy();
+    expect((screen.getByRole("button", { name: /Add staff/ }) as HTMLButtonElement).disabled).toBe(true);
+  });
+
+  // Sweep 2026-12-25: the held line said to reload the page, which threw away the form. Try again reads the roster in place.
+  it("Try again on the held line: a read that finds the new person releases the hold, clears the form and says so", async () => {
+    let reads = 0;
+    vi.stubGlobal("fetch", vi.fn(async (_url: string, init?: RequestInit) => {
+      if (init?.method === "POST") throw new TypeError("Failed to fetch");
+      reads += 1;
+      if (reads === 2) throw new TypeError("Failed to fetch");
+      return roster(reads === 1 ? ["Ben Ortiz"] : ["Ben Ortiz", "Ana Lopez"]);
+    }));
+    await add("Ana Lopez");
+    const line = await screen.findByText(/Ana Lopez may have been added, and the list could not be read again/);
+    fireEvent.click(within(line).getByRole("button", { name: "Try again" }));
+    expect(await screen.findByText("The server did not answer, but Ana Lopez was added. It is in the list below.")).toBeTruthy();
+    expect((screen.getByLabelText("Name") as HTMLInputElement).value).toBe("");
+    expect(screen.queryByText(/may have been added/)).toBeNull();
+    expect(reads).toBe(3);
+    // The hold is gone, not only hidden by the cleared box: the same name typed again may be added.
+    fireEvent.change(screen.getByLabelText("Name"), { target: { value: "Ana Lopez" } });
+    expect((screen.getByRole("button", { name: /Add staff/ }) as HTMLButtonElement).disabled).toBe(false);
+  });
+
+  it("Try again on the held line: a read that fails again keeps the line, its Try again and the hold", async () => {
+    let reads = 0;
+    vi.stubGlobal("fetch", vi.fn(async (_url: string, init?: RequestInit) => {
+      if (init?.method === "POST") throw new TypeError("Failed to fetch");
+      reads += 1;
+      if (reads > 1) throw new TypeError("Failed to fetch");
+      return roster(["Ben Ortiz"]);
+    }));
+    await add("Ana Lopez");
+    const line = await screen.findByText(/Ana Lopez may have been added, and the list could not be read again/);
+    fireEvent.click(within(line).getByRole("button", { name: "Try again" }));
+    await waitFor(() => expect(reads).toBe(3));
+    await waitFor(() => expect(within(screen.getByText(/Ana Lopez may have been added, and the list could not be read again/)).getByRole("button", { name: "Try again" })).toBeTruthy());
+    expect((screen.getByLabelText("Name") as HTMLInputElement).value).toBe("Ana Lopez");
+    expect((screen.getByRole("button", { name: /Add staff/ }) as HTMLButtonElement).disabled).toBe(true);
+  });
+
+  it("Try again on the held line: a read that works without the person says the list was read and keeps the hold", async () => {
+    let reads = 0;
+    vi.stubGlobal("fetch", vi.fn(async (_url: string, init?: RequestInit) => {
+      if (init?.method === "POST") throw new TypeError("Failed to fetch");
+      reads += 1;
+      if (reads === 2) throw new TypeError("Failed to fetch");
+      return roster(["Ben Ortiz"]);
+    }));
+    await add("Ana Lopez");
+    const line = await screen.findByText(/Ana Lopez may have been added, and the list could not be read again/);
+    fireEvent.click(within(line).getByRole("button", { name: "Try again" }));
+    expect(await screen.findByText("The server did not answer, so Ana Lopez may have been added. Check the list below; change the name to add them again.")).toBeTruthy();
+    expect((screen.getByLabelText("Name") as HTMLInputElement).value).toBe("Ana Lopez");
     expect((screen.getByRole("button", { name: /Add staff/ }) as HTMLButtonElement).disabled).toBe(true);
   });
 

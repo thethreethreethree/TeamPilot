@@ -71,6 +71,19 @@ export function TrainingManager() {
   const [unsureScenario, setUnsureScenario] = useState<string | null>(null);
   const [heldSaid, setHeldSaid] = useState<string | null>(null);
   const savingRef = useRef(false);
+  // After a change whose read of training failed: Try again reads it in place and settles the line, where reloading the
+  // page threw away the scenario typed in the form (sweep 2026-12-25).
+  const [retry, setRetry] = useState<null | (() => Promise<void>)>(null);
+  const [retrying, setRetrying] = useState(false);
+  const runRetry = async () => {
+    if (!retry || retrying) return;
+    setRetrying(true);
+    try {
+      await retry();
+    } finally {
+      setRetrying(false);
+    }
+  };
 
   // Resolves to the scenarios read, or null when training could not be read, so a line after a lost answer says "read
   // again" only when it was.
@@ -165,6 +178,7 @@ export function TrainingManager() {
   const send = async (url: string, method: string, body: unknown, ok: string, settle: () => Promise<void> = () => unanswered()) => {
     setBusy(true);
     setMsg(null);
+    setRetry(null);
     try {
       const r = await fetch(url, { method, headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
       const j = namingSignedOut(r.status, await r.json().catch(() => ({}))) as { error?: unknown };
@@ -188,11 +202,15 @@ export function TrainingManager() {
   };
   // The line says whether training was read again: a failed read keeps what is on screen, which may be out of date.
   const unanswered = async () => {
-    setMsg(
-      (await load())
-        ? "The server did not answer, so this may have been saved. Training was read again: check it below before trying again."
-        : "The server did not answer, so this may have been saved, and training could not be read again. Reload the page in a moment and check it before trying again.",
-    );
+    const readLine = "The server did not answer, so this may have been saved. Training was read again: check it below before trying again.";
+    const failedLine = "The server did not answer, so this may have been saved, and training could not be read again. Press Try again to read it, and check it before doing it again.";
+    if (await load()) return setMsg(readLine);
+    setMsg(failedLine);
+    setRetry(() => async () => {
+      if (!(await load())) return setMsg(failedLine);
+      setRetry(null);
+      setMsg(readLine);
+    });
   };
 
   // A scenario whose save got no answer and is not among the scenarios read again: Save scenario waits until the
@@ -220,19 +238,35 @@ export function TrainingManager() {
     };
     // No answer: training is read again. A new scenario with this title means it was saved, so the form clears and says
     // so; otherwise the form keeps its values and Save scenario waits until they change.
+    const isNew = (x: Scenario) => !before.has(x.id) && x.title.trim() === sent.title.trim();
+    const savedLine = "The server did not answer, but the scenario was saved. Assign it below.";
+    const readLine = "The server did not answer, so this scenario may have been saved. Training was read again: check it below, then change the scenario to save it again.";
+    const failedLine = "The server did not answer, so this scenario may have been saved, and training could not be read again. Press Try again to read it, and check it before saving it again.";
     const settle = async () => {
       const read = await load();
-      if (read && read.some((x) => !before.has(x.id) && x.title.trim() === sent.title.trim())) {
+      if (read && read.some(isNew)) {
         clearSent();
-        setMsg("The server did not answer, but the scenario was saved. Assign it below.");
+        setMsg(savedLine);
         return;
       }
-      const line = read
-        ? "The server did not answer, so this scenario may have been saved. Training was read again: check it below, then change the scenario to save it again."
-        : "The server did not answer, so this may have been saved, and training could not be read again. Reload the page in a moment and check it before trying again.";
+      const line = read ? readLine : failedLine;
       setUnsureScenario(scenarioKey(sent));
       setHeldSaid(line);
       setMsg(line);
+      // A failed read leaves Try again on the line: a read that finds the scenario releases the hold (sweep 2026-12-25).
+      if (!read) {
+        setRetry(() => async () => {
+          const again = await load();
+          if (!again) return setMsg(failedLine);
+          setRetry(null);
+          if (again.some(isNew)) {
+            clearSent();
+            return setMsg(savedLine);
+          }
+          setHeldSaid(readLine);
+          setMsg(readLine);
+        });
+      }
     };
     try {
       const ok = await send("/api/coach/remote/scenarios", "POST", {
@@ -268,8 +302,21 @@ export function TrainingManager() {
 
   return (
     <div className="space-y-4">
-      {msg && <p className="text-xs text-secondary" role="status">{msg}</p>}
-      {loadFailed && (
+      {msg && (
+        <p className="text-xs text-secondary" role="status">
+          {msg}
+          {retry && (
+            <>
+              {" "}
+              <button type="button" onClick={() => void runRetry()} disabled={retrying} className="underline disabled:opacity-50">
+                {retrying ? "Reading…" : "Try again"}
+              </button>
+            </>
+          )}
+        </p>
+      )}
+      {/* The line above already says training could not be read, with its own Try again (sweep 2026-12-25). */}
+      {loadFailed && !retry && (
         <p role="alert" className="rounded-2xl border border-default bg-surface p-3 text-xs text-muted">
           Couldn&apos;t refresh training. What is shown is from the last load and may be out of date.{" "}
           <button type="button" onClick={() => void load()} className="underline">Try again</button>

@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { describe, it, expect, vi, afterEach } from "vitest";
-import { render, screen, cleanup, fireEvent, waitFor } from "@testing-library/react";
+import { render, screen, cleanup, fireEvent, waitFor, within } from "@testing-library/react";
 
 vi.mock("next/navigation", () => ({
   useSearchParams: () => new URLSearchParams(""),
@@ -147,10 +147,47 @@ describe("deactivating a staff member", () => {
     render(<RosterPage />);
     fireEvent.click(await screen.findByRole("button", { name: "Deactivate" }));
     expect(await screen.findByText(
-      "The server did not answer, so Ana Lopez may have been deactivated, and the list could not be read again. Reload the page in a moment and check it before pressing again.",
+      /^The server did not answer, so Ana Lopez may have been deactivated, and the list could not be read again\. Press Try again to read it, and check it before pressing again\./,
     )).toBeTruthy();
     expect(screen.queryByText(/was read again/)).toBeNull();
     expect(screen.getByRole("button", { name: "Deactivate" })).toBeTruthy();
     expect(screen.getByText("Ana Lopez")).toBeTruthy();
+  });
+});
+
+// Sweep 2026-12-25: the line said to reload the page, which threw away an open edit. Try again reads the roster in place.
+describe("Try again after a status change whose read failed", () => {
+  function stubReads(failing: (n: number) => boolean) {
+    let reads = 0;
+    vi.stubGlobal("fetch", vi.fn(async (_url: string, init?: RequestInit) => {
+      if (init?.method === "PATCH") throw new TypeError("Failed to fetch");
+      reads += 1;
+      if (failing(reads)) throw new TypeError("Failed to fetch");
+      return new Response(JSON.stringify({ employees: [{ id: "e1", name: "Ana Lopez", role: null, skills: [], maxHoursWeek: null, status: reads >= 3 ? "inactive" : "active" }] }));
+    }));
+    return () => reads;
+  }
+
+  it("a read that works settles the line into its read-again form and shows the status read", async () => {
+    stubReads((n) => n === 2);
+    render(<RosterPage />);
+    fireEvent.click(await screen.findByRole("button", { name: "Deactivate" }));
+    const line = await screen.findByText(/may have been deactivated, and the list could not be read again/);
+    fireEvent.click(within(line).getByRole("button", { name: "Try again" }));
+    expect((await screen.findByRole("alert")).textContent).toBe(
+      "The server did not answer, so Ana Lopez may have been deactivated. The list below was read again: check it before pressing again.",
+    );
+    expect(screen.getByRole("button", { name: "Reactivate" })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
+  });
+
+  it("a read that fails again keeps the line and its Try again", async () => {
+    const reads = stubReads((n) => n > 1);
+    render(<RosterPage />);
+    fireEvent.click(await screen.findByRole("button", { name: "Deactivate" }));
+    const line = await screen.findByText(/may have been deactivated, and the list could not be read again/);
+    fireEvent.click(within(line).getByRole("button", { name: "Try again" }));
+    await waitFor(() => expect(reads()).toBe(3));
+    await waitFor(() => expect(within(screen.getByText(/may have been deactivated, and the list could not be read again/)).getByRole("button", { name: "Try again" })).toBeTruthy());
   });
 });

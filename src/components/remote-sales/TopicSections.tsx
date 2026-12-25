@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Loader2, Rows3 } from "lucide-react";
 import { errorText } from "@/lib/http/errorText";
 import LoadFailedLine from "@/components/ui/LoadFailedLine";
@@ -30,6 +30,16 @@ export function TopicSections({ sessionId, onSeek }: { sessionId: string; onSeek
   // is often still down; replacing the panel with "Couldn't load" hid the "may have been split already" line, inviting a
   // second, billed split. Only a failed FIRST read replaces the panel; a failed re-read keeps it, with a notice.
   const [refreshFailed, setRefreshFailed] = useState(false);
+  // A line whose read failed after a split with no answer, with the form it takes once a read works: Try again reads the
+  // sections in place, where reloading the page threw away a title being typed (sweep 2026-12-25). Any read that lands
+  // settles it.
+  const [failedMsg, setFailedMsg] = useState<{ said: string; whenRead: string } | null>(null);
+  const failedMsgRef = useRef<{ said: string; whenRead: string } | null>(null);
+  const [retrying, setRetrying] = useState(false);
+  const sayFailed = (f: { said: string; whenRead: string } | null) => {
+    failedMsgRef.current = f;
+    setFailedMsg(f);
+  };
 
   // Resolves to whether the sections were read, so a line after a lost answer says "read again" only when it was.
   // `isLive` lets the effect drop an answer for a call no longer shown.
@@ -43,6 +53,12 @@ export function TopicSections({ sessionId, onSeek }: { sessionId: string; onSeek
       setCanRename(j.canRename === true);
       setTitlesFailed(j.titlesFailed === true);
       setRefreshFailed(false);
+      const f = failedMsgRef.current;
+      if (f) {
+        failedMsgRef.current = null;
+        setFailedMsg(null);
+        setMsg((m) => (m === f.said ? f.whenRead : m));
+      }
       return true;
     } catch {
       if (!isLive()) return false;
@@ -62,6 +78,7 @@ export function TopicSections({ sessionId, onSeek }: { sessionId: string; onSeek
   const saveTitle = async (aiLabel: string, title: string | null) => {
     setBusy(true);
     setMsg(null);
+    sayFailed(null);
     try {
       const r = await fetch("/api/coach/remote/topic-titles", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ aiLabel, title }) });
       const j = (await r.json().catch(() => ({}))) as { error?: string };
@@ -78,17 +95,18 @@ export function TopicSections({ sessionId, onSeek }: { sessionId: string; onSeek
   const run = async () => {
     setBusy(true);
     setMsg(null);
+    sayFailed(null);
     try {
       const r = await sendJson(`/api/coach/remote/${sessionId}/topic-sections`, { method: "POST" });
       const j = r.j as { error?: string; sections?: Section[]; lines?: number; of?: number };
       // No answer: the split may have run (it is billed), so the saved sections are read again before asking twice. The
-      // line says whether that read worked: a failed one leaves the panel as it was.
+      // line says whether that read worked: a failed one leaves the panel as it was, and offers Try again (sweep 2026-12-25).
       if (r.unknown) {
-        throw new Error(
-          (await read())
-            ? "The server did not answer, so this call may have been split already. Its sections were read again: check them before splitting it again."
-            : "The server did not answer, so this call may have been split already, and its sections could not be read again. Reload the page in a moment and check them before splitting it again.",
-        );
+        const whenRead = "The server did not answer, so this call may have been split already. Its sections were read again: check them before splitting it again.";
+        const said = "The server did not answer, so this call may have been split already, and its sections could not be read again. Press Try again to read them, and check them before splitting it again.";
+        if (await read()) throw new Error(whenRead);
+        sayFailed({ said, whenRead });
+        throw new Error(said);
       }
       if (!r.ok || !Array.isArray(j.sections)) throw new Error(j.error ?? "Couldn't split this call into topics.");
       setState({ sections: j.sections, lines: j.lines ?? null, of: j.of ?? null, hasTranscript: true });
@@ -96,6 +114,17 @@ export function TopicSections({ sessionId, onSeek }: { sessionId: string; onSeek
       setMsg(errorText(e, "Couldn't split this call into topics."));
     } finally {
       setBusy(false);
+    }
+  };
+
+  const msgFailed = failedMsg !== null && msg === failedMsg.said;
+  const runRetry = async () => {
+    if (retrying) return;
+    setRetrying(true);
+    try {
+      await read();
+    } finally {
+      setRetrying(false);
     }
   };
 
@@ -159,8 +188,21 @@ export function TopicSections({ sessionId, onSeek }: { sessionId: string; onSeek
           )}
         </>
       )}
-      {msg && <p role="status" className="text-xs text-amber-700 dark:text-amber-300">{msg}</p>}
-      {refreshFailed && <LoadFailedLine onRetry={() => setReload((n) => n + 1)} className="text-xs text-amber-700 dark:text-amber-300">The last refresh of the topic sections did not finish. What is shown is from the last load and may be out of date.</LoadFailedLine>}
+      {msg && (
+        <p role="status" className="text-xs text-amber-700 dark:text-amber-300">
+          {msg}
+          {msgFailed && (
+            <>
+              {" "}
+              <button type="button" onClick={() => void runRetry()} disabled={retrying} className="underline disabled:opacity-50">
+                {retrying ? "Reading…" : "Try again"}
+              </button>
+            </>
+          )}
+        </p>
+      )}
+      {/* The split line whose read failed says the same and holds its own Try again (sweep 2026-12-25). */}
+      {refreshFailed && !msgFailed && <LoadFailedLine onRetry={() => setReload((n) => n + 1)} className="text-xs text-amber-700 dark:text-amber-300">The last refresh of the topic sections did not finish. What is shown is from the last load and may be out of date.</LoadFailedLine>}
     </section>
   );
 }

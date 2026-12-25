@@ -152,6 +152,19 @@ export default function LibraryPage() {
   const [wire, setWire] = useState<Wire | null>(null);
   const [failed, setFailed] = useState(false);
   const [note, setNote] = useState<string | null>(null);
+  // After a write whose follow-up read failed: Try again reads the list and settles the note, where reloading the page
+  // would throw away the filters and the tab (sweep 2026-12-25).
+  const [retry, setRetry] = useState<null | (() => Promise<void>)>(null);
+  const [retrying, setRetrying] = useState(false);
+  const runRetry = async () => {
+    if (!retry || retrying) return;
+    setRetrying(true);
+    try {
+      await retry();
+    } finally {
+      setRetrying(false);
+    }
+  };
   // The calls whose request got no answer: each one's Ask again button says "anyway" until a press on THAT call gets an
   // answer. One page-wide value was cleared by an answered press on another call (cross-exam round 37, D5).
   const [unsureAsk, setUnsureAsk] = useState<ReadonlySet<string>>(() => new Set());
@@ -192,11 +205,18 @@ export default function LibraryPage() {
   }, []);
   /** The no-answer sentence for a write that may have landed, by whether the list could be read again. */
   const unsure = async (what: string) => {
-    if (await load(scopeRef.current, true)) return `The server did not answer, so ${what}. The list is read again.`;
+    const readLine = `The server did not answer, so ${what}. The list is read again.`;
+    if (await load(scopeRef.current, true)) return readLine;
     // A tab switch emptied the list: nothing below is from before, and Try again is on screen.
-    return emptiedRef.current
-      ? `The server did not answer, so ${what}, and the list could not be read. Press Try again in a moment to see.`
-      : `The server did not answer, so ${what}, and the list could not be read again, so what is below is from before. Reload the page in a moment to see.`;
+    if (emptiedRef.current) return `The server did not answer, so ${what}, and the list could not be read. Press Try again in a moment to see.`;
+    const failedLine = `The server did not answer, so ${what}, and the list could not be read again, so what is below is from before. Press Try again to read it.`;
+    // A failed read leaves Try again on the note, which settles it once a read works (sweep 2026-12-25).
+    setRetry(() => async () => {
+      if (!(await load(scopeRef.current, true))) return setNote(failedLine);
+      setRetry(null);
+      setNote(readLine);
+    });
+    return failedLine;
   };
   // The linked item (0359): scrolled to once the list is in; null = not here for this person.
   // Judged on the company tab only (review 2026-11-26): the linked call is a company-library call, so "not here" on the
@@ -211,6 +231,7 @@ export default function LibraryPage() {
 
   const remove = async (id: string) => {
     setNote(null);
+    setRetry(null);
     const r = await sendJson("/api/coach/remote/library", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -224,6 +245,7 @@ export default function LibraryPage() {
   // 0346 (F12.6): archive a folder (its calls stay in Search) or bring it back.
   // 0360 (F12.6): move a folder — the server (and the database) refuse a loop or a fourth level, with a sentence.
   const moveFolder = async (folderId: string, toFolderId: string | null) => {
+    setRetry(null);
     const r = await sendJson("/api/coach/remote/library", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -238,6 +260,7 @@ export default function LibraryPage() {
     }
   };
   const setArchived = async (folderId: string, archive: boolean) => {
+    setRetry(null);
     const r = await sendJson("/api/coach/remote/library", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -252,6 +275,7 @@ export default function LibraryPage() {
     }
   };
   const ask = async (pitchId: string) => {
+    setRetry(null);
     const r = await sendJson("/api/coach/sales-session/pitch-recordings/share", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -279,6 +303,7 @@ export default function LibraryPage() {
   // and the server refuses a rep asking themselves.
   const approve = async (pitchId: string) => {
     setNote(null);
+    setRetry(null);
     const r = await sendJson("/api/coach/sales-session/pitch-recordings/share", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -369,7 +394,19 @@ export default function LibraryPage() {
           )}
           <Link href="/dashboard/remote-sales/search" className={`${scope === "company" && wire && wire.available && wire.isManager && usageReady(wire.items) ? "" : "ml-auto "}text-xs text-brand hover:underline`}>Search calls</Link>
         </div>
-        {note && <p className="text-xs text-secondary" role="status">{note}</p>}
+        {note && (
+          <p className="text-xs text-secondary" role="status">
+            {note}
+            {retry && (
+              <>
+                {" "}
+                <button type="button" onClick={() => void runRetry()} disabled={retrying} className="underline disabled:opacity-50">
+                  {retrying ? "Reading…" : "Try again"}
+                </button>
+              </>
+            )}
+          </p>
+        )}
 
         {!wire && !failed && (
           <p className="flex items-center gap-2 text-xs text-muted"><Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden /> Loading…</p>

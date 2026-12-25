@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Loader2, Plus, Sparkles } from "lucide-react";
 import { topicKey } from "@/lib/coach/remote/market";
 import { errorText } from "@/lib/http/errorText";
@@ -34,6 +34,15 @@ export function TopicGroups({ module, onChanged }: { module: "remote_sales" | "s
   const [asking, setAsking] = useState(false);
   const [note, setNote] = useState<string | null>(null);
   const [form, setForm] = useState<Form | null>(null);
+  // A note whose read failed, with the form it takes once a read works: Try again reads the list in place, where
+  // reloading the page threw away an open form (sweep 2026-12-25). Any read that lands settles it.
+  const [failedNote, setFailedNote] = useState<{ said: string; whenRead: string } | null>(null);
+  const failedNoteRef = useRef<{ said: string; whenRead: string } | null>(null);
+  const [retrying, setRetrying] = useState(false);
+  const sayFailed = (f: { said: string; whenRead: string } | null) => {
+    failedNoteRef.current = f;
+    setFailedNote(f);
+  };
 
   // Only the newest read counts (cross-exam 2026-12-24): a save, an ungroup and a Try again each reload, and a slower,
   // older answer must neither bring back groups from before the change nor clear the failure line.
@@ -47,6 +56,12 @@ export function TopicGroups({ module, onChanged }: { module: "remote_sales" | "s
       setCanManage(j.canManage);
       setGroups(j.groups);
       setLoadFailed(false);
+      const f = failedNoteRef.current;
+      if (f) {
+        failedNoteRef.current = null;
+        setFailedNote(null);
+        setNote((n) => (n === f.said ? f.whenRead : n));
+      }
       return true;
     } catch (e) {
       if (!isLatest()) return SUPERSEDED;
@@ -76,6 +91,7 @@ export function TopicGroups({ module, onChanged }: { module: "remote_sales" | "s
   const suggest = async () => {
     setAsking(true);
     setNote(null);
+    sayFailed(null);
     try {
       const r = await fetch("/api/coach/remote/market/topic-groups/suggest", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ module }) });
       const j = (await r.json()) as { suggestions?: Suggestion[]; offered?: number; suppressed?: boolean; error?: string };
@@ -149,18 +165,31 @@ export function TopicGroups({ module, onChanged }: { module: "remote_sales" | "s
   };
 
   const ungroup = async (id: string) => {
+    sayFailed(null);
     const r = await sendJson(`/api/coach/remote/market/topic-groups?id=${encodeURIComponent(id)}`, { method: "DELETE" });
     if (r.unknown) {
-      // The line says whether the list was read again: a failed read leaves the groups as they were.
-      return setNote(
-        (await load()) === true
-          ? "The server did not answer, so the group may have been ungrouped. The list was read again: check it before trying again."
-          : "The server did not answer, so the group may have been ungrouped, and the list could not be read again. Reload the page in a moment and check it before trying again.",
-      );
+      // The line says whether the list was read again: a failed read leaves the groups as they were, and the line
+      // offers Try again, which reads the list and settles it (sweep 2026-12-25).
+      const whenRead = "The server did not answer, so the group may have been ungrouped. The list was read again: check it before trying again.";
+      const said = "The server did not answer, so the group may have been ungrouped, and the list could not be read again. Press Try again to read it, and check it before trying again.";
+      if ((await load()) === true) return setNote(whenRead);
+      sayFailed({ said, whenRead });
+      return setNote(said);
     }
     if (!r.ok) return setNote((r.j as { error?: string }).error ?? "Couldn't ungroup. Try again.");
     await load();
     onChanged();
+  };
+
+  const noteFailed = failedNote !== null && note === failedNote.said;
+  const runRetry = async () => {
+    if (retrying) return;
+    setRetrying(true);
+    try {
+      await load();
+    } finally {
+      setRetrying(false);
+    }
   };
 
   return (
@@ -240,14 +269,27 @@ export function TopicGroups({ module, onChanged }: { module: "remote_sales" | "s
         </div>
       )}
 
-      {loadFailed && (
+      {/* The note whose read failed says the same and holds its own Try again (sweep 2026-12-25). */}
+      {loadFailed && !noteFailed && (
         <LoadFailedLine onRetry={() => load()} className="mt-2 text-xs text-muted">
           {groups === null
             ? `Couldn't load the topic groups${loadErrorSuffix(loadReason, "the topic groups")}.`
             : `${loadReason ? `${loadReason} ` : "Couldn't refresh the topic groups. "}What is shown is from the last load and may be out of date.`}
         </LoadFailedLine>
       )}
-      {note && <p role="status" className="mt-2 text-xs text-secondary">{note}</p>}
+      {note && (
+        <p role="status" className="mt-2 text-xs text-secondary">
+          {note}
+          {noteFailed && (
+            <>
+              {" "}
+              <button type="button" onClick={() => void runRetry()} disabled={retrying} className="underline disabled:opacity-50">
+                {retrying ? "Reading…" : "Try again"}
+              </button>
+            </>
+          )}
+        </p>
+      )}
 
       {drafts && drafts.length > 0 && (
         <ul className="mt-3 space-y-2" aria-label="Suggested groups">

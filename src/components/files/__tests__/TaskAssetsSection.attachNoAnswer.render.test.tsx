@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { describe, it, expect, vi, afterEach } from "vitest";
-import { render, screen, cleanup, fireEvent, waitFor } from "@testing-library/react";
+import { render, screen, cleanup, fireEvent, waitFor, within } from "@testing-library/react";
 
 // A file attached with no answer may be saved: saving again uploaded a second copy (round 30 sweep).
 const toasts = vi.hoisted(() => ({ error: [] as Array<[string, string?]>, success: [] as string[] }));
@@ -65,31 +65,76 @@ describe("TaskAssetsSection: attaching with no answer", () => {
     expect(screen.queryByText(/modal error/)).toBeNull();
   });
 
-  it.each([
-    ["works", "The server did not answer, so the file may have been attached. The files below were read again: check them before attaching it again.", "brief"],
-    ["fails", "The server did not answer, so the file may have been attached, and the files could not be read again. Reload the page in a moment and check them before attaching it again.", "Old deck"],
-  ])("no answer and a re-read that %s: the toast says which, and the files on screen are the newest read", async (second, line, shown) => {
-    let reads = 0;
-    const row = (id: string, title: string) => ({ id, title, description: null, mimeType: "text/plain", sizeBytes: 1, classificationLane: "casual", accessRole: "everyone", uploaderId: "u1", createdAt: "2026-12-01T00:00:00Z", departmentIds: [], taskIds: ["t1"], tags: [] });
+  const row = (id: string, title: string) => ({ id, title, description: null, mimeType: "text/plain", sizeBytes: 1, classificationLane: "casual", accessRole: "everyone", uploaderId: "u1", createdAt: "2026-12-01T00:00:00Z", departmentIds: [], taskIds: ["t1"], tags: [] });
+  /** reads: what each read of the files after the first answers ("fail" throws). */
+  function serveReads(reads: Array<"fail" | Array<ReturnType<typeof row>>>) {
+    let n = 0;
     vi.stubGlobal("fetch", vi.fn(async (u: string, init?: RequestInit) => {
       const url = String(u);
       if (url === "/api/files" && init?.method === "POST") throw new TypeError("Failed to fetch");
       if (url.startsWith("/api/files")) {
-        reads += 1;
-        if (reads === 1) return new Response(JSON.stringify({ files: [row("1", "Old deck")], casual: { remaining: 3 } }));
-        if (second === "fails") throw new TypeError("Failed to fetch");
-        return new Response(JSON.stringify({ files: [row("1", "Old deck"), row("2", "brief")], casual: { remaining: 3 } }));
+        n += 1;
+        if (n === 1) return new Response(JSON.stringify({ files: [row("1", "Old deck")], casual: { remaining: 3 } }));
+        const r = reads[Math.min(n - 2, reads.length - 1)];
+        if (r === "fail") throw new TypeError("Failed to fetch");
+        return new Response(JSON.stringify({ files: r, casual: { remaining: 3 } }));
       }
       return new Response(JSON.stringify({ departments: [], tasks: [] }));
     }));
+    return () => n;
+  }
+  async function attachOverOldDeck() {
     render(<TaskAssetsSection taskId="t1" />);
     await screen.findByText("Old deck");
     fireEvent.click(screen.getByText("pick"));
     fireEvent.click(screen.getByText("save"));
-    await waitFor(() => expect(toasts.error[0]?.[1]).toBe(line));
-    expect(screen.getByText(shown)).toBeTruthy();
+  }
+  const FAILED = /^The server did not answer, so the file may have been attached, and the files could not be read again\. Press Try again to read them, and check them before attaching it again\./;
+
+  it("no answer and a re-read that works: the toast says the files were read again, and the files on screen are the newest read", async () => {
+    serveReads([[row("1", "Old deck"), row("2", "brief")]]);
+    await attachOverOldDeck();
+    await waitFor(() => expect(toasts.error[0]?.[1]).toBe("The server did not answer, so the file may have been attached. The files below were read again: check them before attaching it again."));
+    expect(screen.getByText("brief")).toBeTruthy();
     expect(screen.getByText("Old deck")).toBeTruthy();
     expect(screen.queryByText(/Couldn.t load this task/)).toBeNull();
+  });
+
+  // Sweep 2026-12-25: the line said to reload the page, which threw away what was typed on the task.
+  it("no answer and a re-read that fails: the line stays in the panel with Try again, and the files on screen are kept", async () => {
+    serveReads(["fail"]);
+    await attachOverOldDeck();
+    const line = await screen.findByText(FAILED);
+    expect(line.getAttribute("role")).toBe("status");
+    expect(within(line).getByRole("button", { name: "Try again" })).toBeTruthy();
+    expect(screen.getByText("Old deck")).toBeTruthy();
+    expect(screen.queryByText(/Couldn.t load this task/)).toBeNull();
+    expect(toasts.error).toHaveLength(0);
+  });
+  it("Try again with a read that finds the file says it was attached and shows it", async () => {
+    const reads = serveReads(["fail", [row("1", "Old deck"), row("2", "brief")]]);
+    await attachOverOldDeck();
+    fireEvent.click(within(await screen.findByText(FAILED)).getByRole("button", { name: "Try again" }));
+    expect(await screen.findByText("The server did not answer, but the file was attached. It is in the list below.")).toBeTruthy();
+    expect(reads()).toBe(3);
+    expect(screen.getByText("brief")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
+  });
+  it("Try again with a read that works but has no new file says the files were read again", async () => {
+    serveReads(["fail", [row("1", "Old deck")]]);
+    await attachOverOldDeck();
+    fireEvent.click(within(await screen.findByText(FAILED)).getByRole("button", { name: "Try again" }));
+    expect(await screen.findByText("The server did not answer, so the file may have been attached. The files below were read again: check them before attaching it again.")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
+  });
+  it("Try again with a read that fails again keeps the line and Try again", async () => {
+    const reads = serveReads(["fail", "fail"]);
+    await attachOverOldDeck();
+    fireEvent.click(within(await screen.findByText(FAILED)).getByRole("button", { name: "Try again" }));
+    await waitFor(() => expect(reads()).toBe(3));
+    await waitFor(() => expect(screen.queryByRole("button", { name: "Reading…" })).toBeNull());
+    expect(within(await screen.findByText(FAILED)).getByRole("button", { name: "Try again" })).toBeTruthy();
+    expect(screen.getByText("Old deck")).toBeTruthy();
   });
 
   it("a refusal stays in the form with the route's sentence", async () => {

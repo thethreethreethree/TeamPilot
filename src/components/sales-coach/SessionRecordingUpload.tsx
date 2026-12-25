@@ -42,8 +42,12 @@ export function SessionRecordingUpload({
   hasSavedRecording = false,
   autoRetranscribe = false,
   requireConsent = false,
+  onTranscriptArrived,
 }: {
   sessionId: string;
+  /** Reads the call again on the screen that shows its transcript, so lines that arrived after a lost answer are shown in
+   *  place: "Reload the page" threw away whatever else was open or typed there (sweep 2026-12-25). */
+  onTranscriptArrived?: () => Promise<unknown> | void;
   /** Phone/video call (founder 2026-11-22): the rep confirms the prospect knew the call was recorded before uploading. */
   requireConsent?: boolean;
   onLabeled: () => void;
@@ -101,6 +105,16 @@ export function SessionRecordingUpload({
   // The transcript lines read just before an upload's transcription (their ids, joined), or null when that read failed.
   // A call that already had lines (a one-sided call in BlankReadRecovery) reads "arrived" only when they changed.
   const linesBeforeRef = useRef<string | null>(null);
+  const [showing, setShowing] = useState(false);
+  const showArrived = async () => {
+    if (!onTranscriptArrived || showing) return;
+    setShowing(true);
+    try {
+      await onTranscriptArrived();
+    } finally {
+      setShowing(false);
+    }
+  };
   const readLineIds = async (): Promise<string | null> => {
     try {
       const r = await fetch(`/api/coach/sales-session/${sessionId}/segments`);
@@ -412,13 +426,13 @@ export function SessionRecordingUpload({
               {lostOp === "retranscribe"
                 ? "If it finished, re-transcribing again usually opens its result with no new charge. If it is still running, re-transcribing now starts a second one, charged again, so give it a few minutes first."
                 : transcriptCheck === "arrived"
-                  ? "The transcript arrived. Reload the page to see it."
+                  ? onTranscriptArrived ? "The transcript arrived." : "The transcript arrived. It shows on the call's page."
                   : transcriptCheck === "none"
                     ? "No new transcript yet. You can build it from the saved recording, with no need to find the file."
                     : transcriptCheck === "notYet"
                       ? "The transcript is not there yet. Transcribing can take up to five minutes, so check again in a little while before transcribing again: each transcription is charged."
                     : transcriptCheck === "unclear"
-                      ? "This call has transcript lines, but whether they came from this upload could not be told. Reload the page to see them before transcribing again: each transcription is charged."
+                      ? "This call has transcript lines, but whether they came from this upload could not be told. Look at them before transcribing again: each transcription is charged."
                       : transcriptCheck === "failed"
                         ? "The call could not be read just now, so the transcript may still be on its way. Check again in a moment."
                         : "This call's recording is saved, and its transcript may still be on its way. Check for it before transcribing again."}
@@ -428,6 +442,17 @@ export function SessionRecordingUpload({
               This call&apos;s recording is saved, without a transcript yet. You can
               build it straight from the saved recording — no need to find the file.
             </p>
+          )}
+          {/* Reads the call again where its transcript is shown, in place (sweep 2026-12-25). */}
+          {savedHere && onTranscriptArrived && (transcriptCheck === "arrived" || transcriptCheck === "unclear") && (
+            <button
+              type="button"
+              disabled={showing}
+              onClick={() => void showArrived()}
+              className="mb-2 mr-2 inline-flex items-center gap-1.5 text-xs font-semibold text-primary border border-strong hover:bg-surface-raised disabled:opacity-60 px-3 py-2 rounded-lg transition-colors"
+            >
+              {showing ? "Opening…" : transcriptCheck === "arrived" ? "Show the transcript" : "Show the lines"}
+            </button>
           )}
           {retranscribeHeld && transcriptCheck !== "arrived" && (
             <button

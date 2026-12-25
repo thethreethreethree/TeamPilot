@@ -48,13 +48,58 @@ describe("LibraryComments: a post with no answer", () => {
     expect(post.disabled).toBe(false);
   });
 
-  it("treats a gateway page the same way, and says to reload when the second read fails too", async () => {
+  it("treats a gateway page the same way, and offers Try again when the second read fails too", async () => {
     await openAndType();
     fetchMock.mockImplementationOnce(gateway);
     fetchMock.mockImplementationOnce(gateway);
     fireEvent.click(screen.getByRole("button", { name: "Post" }));
-    await waitFor(() => expect(screen.getByRole("alert").textContent).toMatch(/may have been saved.*Reload the page/));
+    await waitFor(() => expect(screen.getByRole("alert").textContent).toMatch(/may have been saved, and the comments could not be read again\. Press Try again to read them/));
+    expect(screen.getByRole("alert").textContent).not.toMatch(/Reload/);
     expect(box().value).toBe("Nice close");
+  });
+
+  // (sweep 2026-12-25) The line said to reload the page, which threw away the held words; Try again reads in place.
+  it("Try again finds the comment: the box clears, the hold is released, and the line says it was posted", async () => {
+    await openAndType();
+    fetchMock.mockImplementationOnce(() => Promise.reject(new TypeError("Failed to fetch")));
+    fetchMock.mockImplementationOnce(() => Promise.reject(new TypeError("Failed to fetch")));
+    fireEvent.click(screen.getByRole("button", { name: "Post" }));
+    const tryAgain = await screen.findByRole("button", { name: "Try again" });
+    expect((screen.getByRole("button", { name: "Post" }) as HTMLButtonElement).disabled).toBe(true);
+    fetchMock.mockImplementationOnce(() => json({ comments: [saved] }));
+    fireEvent.click(tryAgain);
+    await waitFor(() => expect(screen.getByRole("alert").textContent).toBe("The server did not answer, but the comment was posted. It is in the comments above."));
+    expect(box().value).toBe("");
+    expect(screen.getByText("Nice close", { selector: "p, span, div" })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
+    fireEvent.change(box(), { target: { value: "Nice close" } });
+    expect((screen.getByRole("button", { name: "Post" }) as HTMLButtonElement).disabled).toBe(false);
+  });
+
+  it("Try again whose read works but finds nothing: the read-again line, the words and the hold stay", async () => {
+    await openAndType();
+    fetchMock.mockImplementationOnce(() => Promise.reject(new TypeError("Failed to fetch")));
+    fetchMock.mockImplementationOnce(() => Promise.reject(new TypeError("Failed to fetch")));
+    fireEvent.click(screen.getByRole("button", { name: "Post" }));
+    fetchMock.mockImplementationOnce(() => json({ comments: [] }));
+    fireEvent.click(await screen.findByRole("button", { name: "Try again" }));
+    await waitFor(() => expect(screen.getByRole("alert").textContent).toBe("The server did not answer, so the comment may have been saved. The comments were read again: check them, then change the words to post it again."));
+    expect(box().value).toBe("Nice close");
+    expect((screen.getByRole("button", { name: "Post" }) as HTMLButtonElement).disabled).toBe(true);
+  });
+
+  it("Try again whose read fails again keeps the line, the words, the hold and Try again", async () => {
+    await openAndType();
+    fetchMock.mockImplementationOnce(() => Promise.reject(new TypeError("Failed to fetch")));
+    fetchMock.mockImplementationOnce(() => Promise.reject(new TypeError("Failed to fetch")));
+    fireEvent.click(screen.getByRole("button", { name: "Post" }));
+    fetchMock.mockImplementationOnce(() => Promise.reject(new TypeError("Failed to fetch")));
+    fireEvent.click(await screen.findByRole("button", { name: "Try again" }));
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(4));
+    await waitFor(() => expect((screen.getByRole("button", { name: "Try again" }) as HTMLButtonElement).disabled).toBe(false));
+    expect(screen.getByRole("alert").textContent).toMatch(/could not be read again\. Press Try again/);
+    expect(box().value).toBe("Nice close");
+    expect((screen.getByRole("button", { name: "Post" }) as HTMLButtonElement).disabled).toBe(true);
   });
 
   it("a saved answer with no comment in it is settled by the comments read again, not shown as a failure", async () => {

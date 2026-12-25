@@ -75,6 +75,21 @@ export default function FilesLibraryPage() {
     explicitFolder || pendingItems.some((i) => i.path.includes("/"));
   const folderName = pendingItems[0]?.path.split("/")[0] || "folder";
   const toast = useToast();
+  // An upload with no answer whose follow-up read failed: said on the page with Try again, which reads the list in place
+  // and settles the line. A toast cannot hold the button, and reloading the page would throw away the search and the
+  // filters (sweep 2026-12-25).
+  const [unsureLine, setUnsureLine] = useState<{ said: string; retry: (() => Promise<void>) | null } | null>(null);
+  const [retrying, setRetrying] = useState(false);
+  const runRetry = async () => {
+    const retry = unsureLine?.retry;
+    if (!retry || retrying) return;
+    setRetrying(true);
+    try {
+      await retry();
+    } finally {
+      setRetrying(false);
+    }
+  };
 
   const beginLoad = useLatestOnly();
   // The filters as they are now. An upload awaits for seconds and then reads the list again; reading the filters it
@@ -237,8 +252,19 @@ export default function FilesLibraryPage() {
     return "saved";
   };
 
+  // A failed read after an upload with no answer: the line and its Try again stay until a read works (sweep 2026-12-25).
+  const sayUnread = (failedLine: string, readLine: string, supersededLine: string) => {
+    const retry = async () => {
+      const again = await refresh(true);
+      if (again === false) return setUnsureLine({ said: failedLine, retry });
+      setUnsureLine({ said: again === true ? readLine : supersededLine, retry: null });
+    };
+    setUnsureLine({ said: failedLine, retry });
+  };
+
   const uploadDraft = async (draft: ClassificationDraft) => {
     if (pendingItems.length === 0) return;
+    setUnsureLine(null);
     const supabase = createClient();
 
     // FOLDER → zip (structure preserved via each file's path) into ONE asset.
@@ -262,14 +288,17 @@ export default function FilesLibraryPage() {
         // The toast says whether the list was read again: a failed read leaves the cards as they were.
         void loadLists();
         const read = await refresh(true);
-        toast.error(
-          UNSURE_TITLE,
-          read === true
-            ? "The server did not answer, so the folder may have been uploaded. The list was read again: check it before uploading it again."
-            : read === SUPERSEDED
-              ? "The server did not answer, so the folder may have been uploaded. Check the list before uploading it again."
-              : "The server did not answer, so the folder may have been uploaded, and the list could not be read again. Reload the page in a moment and check it before uploading it again.",
-        );
+        const readLine = "The server did not answer, so the folder may have been uploaded. The list was read again: check it before uploading it again.";
+        const supersededLine = "The server did not answer, so the folder may have been uploaded. Check the list before uploading it again.";
+        if (read === false) {
+          sayUnread(
+            "The server did not answer, so the folder may have been uploaded, and the list could not be read again. Press Try again to read it, and check it before uploading it again.",
+            readLine,
+            supersededLine,
+          );
+          return;
+        }
+        toast.error(UNSURE_TITLE, read === true ? readLine : supersededLine);
         return;
       }
       const classified =
@@ -321,14 +350,17 @@ export default function FilesLibraryPage() {
       const read = await refresh(true);
       const some = unsure === 1 ? "a file" : `${unsure} files`;
       const them = unsure === 1 ? "it" : "them";
-      toast.error(
-        UNSURE_TITLE,
-        (read === true
-          ? `The server did not answer, so ${some} may have been saved. The list was read again: check it before uploading ${them} again.`
-          : read === SUPERSEDED
-            ? `The server did not answer, so ${some} may have been saved. Check the list before uploading ${them} again.`
-            : `The server did not answer, so ${some} may have been saved, and the list could not be read again. Reload the page in a moment and check it before uploading ${them} again.`) + refused
-      );
+      const readLine = `The server did not answer, so ${some} may have been saved. The list was read again: check it before uploading ${them} again.` + refused;
+      const supersededLine = `The server did not answer, so ${some} may have been saved. Check the list before uploading ${them} again.` + refused;
+      if (read === false) {
+        sayUnread(
+          `The server did not answer, so ${some} may have been saved, and the list could not be read again. Press Try again to read it, and check it before uploading ${them} again.` + refused,
+          readLine,
+          supersededLine,
+        );
+      } else {
+        toast.error(UNSURE_TITLE, read === true ? readLine : supersededLine);
+      }
       if (uploaded === 0) return;
     }
     if (uploaded === 0) {
@@ -527,6 +559,19 @@ export default function FilesLibraryPage() {
           </aside>
 
           <div>
+            {unsureLine && (
+              <p role="status" className="mb-3 text-xs text-amber-700 dark:text-amber-300">
+                {unsureLine.said}
+                {unsureLine.retry && (
+                  <>
+                    {" "}
+                    <button type="button" onClick={() => void runRetry()} disabled={retrying} className="underline disabled:opacity-50">
+                      {retrying ? "Reading…" : "Try again"}
+                    </button>
+                  </>
+                )}
+              </p>
+            )}
             {loading ? (
               <div className="flex items-center justify-center py-16 text-muted text-sm">
                 <Loader2 className="w-4 h-4 animate-spin mr-2" aria-hidden />

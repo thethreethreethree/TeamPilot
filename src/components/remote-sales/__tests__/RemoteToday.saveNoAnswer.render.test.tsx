@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
-import { render, screen, cleanup, fireEvent } from "@testing-library/react";
+import { render, screen, cleanup, fireEvent, waitFor, within } from "@testing-library/react";
 
 vi.mock("next/link", () => ({ default: ({ children, href }: { children: React.ReactNode; href: string }) => <a href={href}>{children}</a> }));
 vi.mock("@/components/sales-coach/StartSessionPanel", () => ({ StartSessionPanel: () => null }));
@@ -85,7 +85,59 @@ describe("Plan my day with no answer", () => {
     await screen.findByRole("button", { name: /plan my day/i });
     fireEvent.change(screen.getByLabelText("Your day"), { target: { value: "Call Michelle at 9" } });
     fireEvent.click(button());
-    expect((await screen.findByRole("status")).textContent).toMatch(/today could not be read again to check/);
+    expect((await screen.findByRole("status")).textContent).toMatch(/today could not be read again to check\. Press Try again to read it, or change the words/);
+    expect(screen.queryByText(/Reload/)).toBeNull();
     expect(button().disabled).toBe(true);
+  });
+
+  // Sweep 2026-12-25: the held line said to reload the page, which threw away the words in the box. Try again reads
+  // today in place. The page's own refresh notice also offers Try again, so the press is scoped to the held line.
+  const heldLine = () => screen.getByText(/today could not be read again to check/);
+  it("Try again on the held line: a read that finds the new plan releases the hold and shows it", async () => {
+    const NEW = { ...OLD, dump: "Call Michelle at 9", items: [{ time: "9:00", what: "Call Michelle" }], createdAt: "2026-12-25T02:00:00Z" };
+    serve([DAY(null), "FAIL", DAY(NEW)]);
+    render(<RemoteToday />);
+    await screen.findByRole("button", { name: /plan my day/i });
+    fireEvent.change(screen.getByLabelText("Your day"), { target: { value: "Call Michelle at 9" } });
+    fireEvent.click(button());
+    await screen.findByText(/today could not be read again to check/);
+    fireEvent.click(within(heldLine()).getByRole("button", { name: "Try again" }));
+    expect(await screen.findByText(/answer was lost on the way back, but your plan is below/)).toBeTruthy();
+    expect(screen.getByText("Call Michelle")).toBeTruthy();
+    expect(screen.queryByText(/may have been saved/)).toBeNull();
+    expect(screen.queryByRole("button", { name: /plan my day/i })).toBeNull();
+    expect(posts).toBe(1);
+    // The hold is gone, not only hidden with the form: Change my plan puts the same words back and Plan my day is live.
+    fireEvent.click(screen.getByRole("button", { name: /change my plan/i }));
+    expect(button().disabled).toBe(false);
+  });
+
+  it("Try again on the held line: a read that works without a new plan says today was read and still holds", async () => {
+    serve([DAY(null), "FAIL", DAY(null)]);
+    render(<RemoteToday />);
+    await screen.findByRole("button", { name: /plan my day/i });
+    fireEvent.change(screen.getByLabelText("Your day"), { target: { value: "Call Michelle at 9" } });
+    fireEvent.click(button());
+    await screen.findByText(/today could not be read again to check/);
+    fireEvent.click(within(heldLine()).getByRole("button", { name: "Try again" }));
+    expect(await screen.findByText(/your plan may have been saved\. Check your plan for today, then change the words/)).toBeTruthy();
+    expect(button().disabled).toBe(true);
+    expect((screen.getByLabelText("Your day") as HTMLTextAreaElement).value).toBe("Call Michelle at 9");
+  });
+
+  it("Try again on the held line: a read that fails again keeps the line, its Try again and the hold", async () => {
+    serve([DAY(null), "FAIL"]);
+    render(<RemoteToday />);
+    await screen.findByRole("button", { name: /plan my day/i });
+    fireEvent.change(screen.getByLabelText("Your day"), { target: { value: "Call Michelle at 9" } });
+    fireEvent.click(button());
+    await screen.findByText(/today could not be read again to check/);
+    const gets = () => fetchMock.mock.calls.filter(([u, i]) => String(u).includes("/api/coach/remote/day") && !(i as { method?: string } | undefined)?.method).length;
+    const before = gets();
+    fireEvent.click(within(heldLine()).getByRole("button", { name: "Try again" }));
+    await waitFor(() => expect(gets()).toBe(before + 1));
+    await waitFor(() => expect(within(heldLine()).getByRole("button", { name: "Try again" })).toBeTruthy());
+    expect(button().disabled).toBe(true);
+    expect((screen.getByLabelText("Your day") as HTMLTextAreaElement).value).toBe("Call Michelle at 9");
   });
 });

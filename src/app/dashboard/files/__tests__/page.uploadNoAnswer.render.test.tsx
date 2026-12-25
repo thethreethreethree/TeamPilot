@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { describe, it, expect, vi, afterEach } from "vitest";
-import { render, screen, cleanup, fireEvent, waitFor } from "@testing-library/react";
+import { render, screen, cleanup, fireEvent, waitFor, within } from "@testing-library/react";
 
 // The file record saved with no answer may exist: saving again made a second copy (round 30 sweep).
 const toasts = vi.hoisted(() => ({ error: [] as Array<[string, string?]>, success: [] as string[] }));
@@ -109,12 +109,40 @@ describe("Files library: an upload whose file record had no answer", () => {
     await screen.findByText("Old deck");
     fireEvent.click(screen.getByText("pick"));
     fireEvent.click(await screen.findByText("save"));
-    await waitFor(() => expect(toasts.error[0]?.[1]).toBe(
-      "The server did not answer, so a file may have been saved, and the list could not be read again. Reload the page in a moment and check it before uploading it again.",
-    ));
+    // Sweep 2026-12-25: said on the page with Try again (a toast cannot hold the button), never "Reload the page".
+    const line = await screen.findByText(
+      /^The server did not answer, so a file may have been saved, and the list could not be read again\. Press Try again to read it, and check it before uploading it again\./,
+    );
+    expect(within(line).getByRole("button", { name: "Try again" })).toBeTruthy();
+    expect(screen.queryByText(/Reload/)).toBeNull();
     expect(reads).toBe(2);
     expect(screen.getByText("Old deck")).toBeTruthy();
     expect(screen.queryByText(/Couldn.t load your files/)).toBeNull();
+  });
+
+  it("Try again after the failed read: a read that works settles the line and shows the file the read found", async () => {
+    let reads = 0;
+    vi.stubGlobal("fetch", vi.fn(async (u: string, init?: RequestInit) => {
+      const url = String(u);
+      if (url === "/api/files/upload-url") return new Response(JSON.stringify({ bucket: "b", storagePath: "p/x", token: "t" }));
+      if (url === "/api/files" && init?.method === "POST") throw new TypeError("Failed to fetch");
+      if (url.startsWith("/api/files?")) {
+        reads += 1;
+        if (reads === 2) throw new TypeError("Failed to fetch");
+        return new Response(JSON.stringify({ files: reads === 1 ? [file("1", "Old deck")] : [file("1", "Old deck"), file("2", "brief")] }));
+      }
+      return new Response(JSON.stringify({ departments: [], tasks: [], members: [] }));
+    }));
+    render(<FilesPage />);
+    await screen.findByText("Old deck");
+    fireEvent.click(screen.getByText("pick"));
+    fireEvent.click(await screen.findByText("save"));
+    const line = await screen.findByText(/a file may have been saved, and the list could not be read again/);
+    fireEvent.click(within(line).getByRole("button", { name: "Try again" }));
+    expect(await screen.findByText("The server did not answer, so a file may have been saved. The list was read again: check it before uploading it again.")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
+    expect(await screen.findByText("brief")).toBeTruthy();
+    expect(reads).toBe(3);
   });
 
   it("a refusal stays in the form with the route's sentence", async () => {

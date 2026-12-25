@@ -840,6 +840,7 @@ export default function AfterPitchPage() {
               <SessionRecordingUpload
                 sessionId={id}
                 onLabeled={() => void generate()}
+                onTranscriptArrived={load}
                 hasSavedRecording={!!session?.audioAssetUrl}
                 // Auto-recover (#2): if the audio was saved (live capture failed but the recording is safe),
                 // re-transcribe it automatically so the rep lands on the one-tap "which voice is you?" instead
@@ -885,6 +886,7 @@ export default function AfterPitchPage() {
               autoRecoverResolved={autoRecoverResolved}
               autoRecoverOutcome={autoRecoverOutcome}
               onRecovered={() => void generate()}
+              onTranscriptArrived={load}
             />
             <EmptyReadBanner summary={summary} />
             <Scoreboard scores={summary.scores} />
@@ -902,6 +904,7 @@ export default function AfterPitchPage() {
               autoRecoverResolved={autoRecoverResolved}
               autoRecoverOutcome={autoRecoverOutcome}
               onRecovered={() => void generate()}
+              onTranscriptArrived={load}
             />
             <EmptyReadBanner summary={summary} />
             <Timeline moments={summary.moments} />

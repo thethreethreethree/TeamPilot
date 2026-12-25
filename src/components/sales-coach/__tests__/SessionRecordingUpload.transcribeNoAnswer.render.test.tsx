@@ -61,8 +61,8 @@ function passWindow() {
   vi.spyOn(Date, "now").mockImplementation(() => realNow() + clockOffset);
 }
 
-function upload() {
-  const { container } = render(<SessionRecordingUpload sessionId="s1" onLabeled={() => {}} />);
+function upload(onTranscriptArrived?: () => Promise<unknown>) {
+  const { container } = render(<SessionRecordingUpload sessionId="s1" onLabeled={() => {}} onTranscriptArrived={onTranscriptArrived} />);
   fireEvent.change(container.querySelector('input[type="file"]') as HTMLInputElement, {
     target: { files: [new File(["x"], "call.m4a", { type: "audio/mp4" })] },
   });
@@ -120,14 +120,29 @@ describe("transcribing an uploaded recording with no answer", () => {
     expect(screen.queryByText(/re-transcribing again usually opens/)).toBeNull();
   });
 
-  it("a transcript that arrived says reload and offers no re-transcription", async () => {
+  // (sweep 2026-12-25) It said "Reload the page to see it", which threw away whatever else was open or typed on the
+  // screen. Show the transcript reads the call again in place, through the screen that shows it.
+  it("a transcript that arrived offers Show the transcript, which reads the call again in place, and no re-transcription", async () => {
+    serve();
+    const reread = vi.fn(async () => {});
+    upload(reread);
+    await screen.findByRole("alert");
+    st.segments = "new";
+    fireEvent.click(screen.getByRole("button", { name: "Check for the transcript" }));
+    expect(await screen.findByText("The transcript arrived.")).toBeTruthy();
+    expect(screen.queryByText(/Reload/)).toBeNull();
+    expect(screen.queryByRole("button", { name: /Re-transcribe from saved recording/ })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Show the transcript" }));
+    await waitFor(() => expect(reread).toHaveBeenCalledTimes(1));
+  });
+  it("a transcript that arrived on a screen with no re-read says where it shows, never to reload", async () => {
     serve();
     upload();
     await screen.findByRole("alert");
     st.segments = "new";
     fireEvent.click(screen.getByRole("button", { name: "Check for the transcript" }));
-    expect(await screen.findByText("The transcript arrived. Reload the page to see it.")).toBeTruthy();
-    expect(screen.queryByRole("button", { name: /Re-transcribe from saved recording/ })).toBeNull();
+    expect(await screen.findByText("The transcript arrived. It shows on the call's page.")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Show the transcript" })).toBeNull();
   });
 
   it("a refusal keeps its own sentence and offers no saved-recording path", async () => {
@@ -159,7 +174,8 @@ describe("transcribing an uploaded recording with no answer", () => {
     await screen.findByRole("alert");
     st.segments = "new";
     fireEvent.click(screen.getByRole("button", { name: "Check for the transcript" }));
-    expect(await screen.findByText(/whether they came from this upload could not be told/)).toBeTruthy();
+    expect(await screen.findByText(/whether they came from this upload could not be told\. Look at them before transcribing again/)).toBeTruthy();
+    expect(screen.queryByText(/Reload/)).toBeNull();
     expect(screen.queryByText(/The transcript arrived/)).toBeNull();
     expect((screen.getByRole("button", { name: "Re-transcribe again anyway" }) as HTMLButtonElement).disabled).toBe(false);
   });

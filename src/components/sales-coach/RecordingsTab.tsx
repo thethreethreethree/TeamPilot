@@ -307,15 +307,17 @@ function Player({ pitchId, isManager, module }: { pitchId: string; isManager: bo
     };
   }, [pitchId]);
   // Read the call again after a comment, so one that was saved shows on the strip. A failed re-read keeps what is shown.
-  // Reads the call again after a save. Resolves false when the read failed, and the call on screen is kept as it was.
-  const reread = useCallback(async (): Promise<boolean> => {
+  // Reads the call again after a save. Resolves to the call read, or null when the read failed, and the call on screen is
+  // kept as it was. The call read carries its share state, which a lost ask settles against (sweep 2026-12-25).
+  const reread = useCallback(async (): Promise<Wire | null> => {
     try {
       const r = await fetch(`/api/coach/sales-session/pitch-recordings?pitchId=${encodeURIComponent(pitchId)}`);
-      if (!r.ok) return false;
-      setWire((await r.json()) as Wire);
-      return true;
+      if (!r.ok) return null;
+      const d = (await r.json()) as Wire;
+      setWire(d);
+      return d;
     } catch {
-      return false;
+      return null;
     }
   }, [pitchId]);
 
@@ -708,7 +710,7 @@ function Transcript({
    The three buttons
    ═══════════════════════════════════════════════════════════════════════════════════════════ */
 
-function Actions({ wire, at, module, onSaved }: { wire: Wire; at: number; module?: "sales_coach" | "remote_sales"; onSaved?: () => Promise<boolean> | void }) {
+function Actions({ wire, at, module, onSaved }: { wire: Wire; at: number; module?: "sales_coach" | "remote_sales"; onSaved?: () => Promise<Wire | null> | void }) {
   const [text, setText] = useState("");
   // A comment whose save got no answer may be on the call: both Save buttons wait until the words change, so one press
   // never posts it twice and tells the rep twice (cross-exam round 32, D6, as the chat composer does).
@@ -720,6 +722,19 @@ function Actions({ wire, at, module, onSaved }: { wire: Wire; at: number; module
   const [busy, setBusy] = useState(false);
   const [said, setSaid] = useState<string | null>(null);
   const [share, setShare] = useState<ShareState>(wire.share);
+  // A lost ask whose read of the call failed: Try again reads the call in place and settles the line, where reloading
+  // the page threw away the comment typed in the box (sweep 2026-12-25).
+  const [retry, setRetry] = useState<null | (() => Promise<void>)>(null);
+  const [retrying, setRetrying] = useState(false);
+  const runRetry = async () => {
+    if (!retry || retrying) return;
+    setRetrying(true);
+    try {
+      await retry();
+    } finally {
+      setRetrying(false);
+    }
+  };
   // RSS F9.8 (0293): who may read the comment, and who is @mentioned (they're notified). The server checks that each
   // person named can see this call, with the database's own rule, and says who can't.
   const [visibility, setVisibility] = useState<"everyone" | "named" | "only_me">("everyone");
@@ -751,6 +766,7 @@ function Actions({ wire, at, module, onSaved }: { wire: Wire; at: number; module
     const clearSent = () => setText((t) => (t.trim() === sent ? "" : t));
     setBusy(true);
     setSaid(null);
+    setRetry(null);
     try {
       const res = await fetch("/api/coach/sales-session/pitch-recordings/comment", {
         method: "POST",
@@ -811,6 +827,7 @@ function Actions({ wire, at, module, onSaved }: { wire: Wire; at: number; module
     if (busy) return;
     setBusy(true);
     setSaid(null);
+    setRetry(null);
     try {
       const res = await fetch("/api/coach/sales-session/pitch-recordings/share", {
         method: "POST",
@@ -826,7 +843,27 @@ function Actions({ wire, at, module, onSaved }: { wire: Wire; at: number; module
         setSaid("Asked the rep. Nobody else can hear it until they say yes.");
       }
     } catch {
-      setSaid("The server did not answer, so the rep may have been asked. Reload the page to see before asking again.");
+      // The call read again says whether the rep was asked: a request waiting on them means it went (sweep 2026-12-25).
+      const failedLine = "The server did not answer, so the rep may have been asked, and the call could not be read again. Press Try again to read it, and check it before asking again.";
+      const settle = (fresh: Wire) => {
+        setShare(fresh.share);
+        setSaid(
+          fresh.share.status === "pending"
+            ? "The server did not answer, but the rep was asked. Nobody else can hear it until they say yes."
+            : "The server did not answer, and the call read again shows no request to the rep, so you can ask again.",
+        );
+      };
+      const fresh = await onSaved?.();
+      if (fresh) settle(fresh);
+      else {
+        setSaid(failedLine);
+        setRetry(() => async () => {
+          const again = await onSaved?.();
+          if (!again) return setSaid(failedLine);
+          setRetry(null);
+          settle(again);
+        });
+      }
     } finally {
       setBusy(false);
     }
@@ -932,7 +969,19 @@ function Actions({ wire, at, module, onSaved }: { wire: Wire; at: number; module
         <ShareButton share={share} busy={busy} onAsk={() => void askToShare()} />
       </div>
 
-      {said && <p role="status" className="mt-2 text-xs text-muted">{said}</p>}
+      {said && (
+        <p role="status" className="mt-2 text-xs text-muted">
+          {said}
+          {retry && (
+            <>
+              {" "}
+              <button type="button" onClick={() => void runRetry()} disabled={retrying} className="underline disabled:opacity-50">
+                {retrying ? "Reading…" : "Try again"}
+              </button>
+            </>
+          )}
+        </p>
+      )}
       {/* Another message (asking to share, say) can take the line's place while the box is still held: the reason stays
           on screen whenever the Save buttons are off for it (supervisor round 34). */}
       {held && said !== unsure?.line && (

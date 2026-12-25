@@ -60,7 +60,9 @@ export function RemoteToday() {
   const [err, setErr] = useState<string | null>(null);
   // A save that got no answer may have kept the plan. The words sent are held here, and "Plan my day" stays off while the
   // box still holds them: each press is a new organize run and a new row (2026-12-25). Changing the words frees it.
-  const [unsure, setUnsure] = useState<{ dump: string; read: boolean } | null>(null);
+  // `before`: the plan's createdAt at the press, so a Try again can tell the plan this save kept (sweep 2026-12-25).
+  const [unsure, setUnsure] = useState<{ dump: string; read: boolean; before: string | null } | null>(null);
+  const [retrying, setRetrying] = useState(false);
   const [note, setNote] = useState<string | null>(null);
   const savingRef = useRef(false);
   const held = unsure !== null && dump.trim() === unsure.dump;
@@ -137,7 +139,7 @@ export function RemoteToday() {
           setEditing(false);
           setNote("Saved. The answer was lost on the way back, but your plan is below.");
         } else {
-          setUnsure({ dump: sent, read: read !== null });
+          setUnsure({ dump: sent, read: read !== null, before });
         }
         return;
       }
@@ -153,6 +155,29 @@ export function RemoteToday() {
     } finally {
       savingRef.current = false;
       setBusy(false);
+    }
+  };
+
+  // Try again on the held line: reads today again, where reloading the page threw away the words in the box. A new plan
+  // in the words sent means the save kept it: the hold goes, and the form closes only while it still holds those words.
+  // Read without it: the line says today was read. Failed again: the line and its Try again stay (sweep 2026-12-25).
+  const retryUnsure = async () => {
+    const u = unsure;
+    if (!u || retrying) return;
+    setRetrying(true);
+    try {
+      const read = await recheck();
+      if (!read) return;
+      const kept = read.plan;
+      if (kept && (kept.dump ?? "").trim() === u.dump && (kept.createdAt ?? null) !== u.before) {
+        setUnsure(null);
+        if (dump.trim() === u.dump) setEditing(false);
+        setNote("Saved. The answer was lost on the way back, but your plan is below.");
+        return;
+      }
+      setUnsure((x) => (x === u ? { ...u, read: true } : x));
+    } finally {
+      setRetrying(false);
     }
   };
 
@@ -244,9 +269,17 @@ export function RemoteToday() {
         )}
         {showForm && held && unsure && (
           <p role="status" className="mt-2 text-xs text-amber-700 dark:text-amber-300">
-            {unsure.read
-              ? `The server did not answer, so your plan may have been saved. Check your plan for today${editing ? " (Cancel shows it)" : ""}, then change the words to plan your day again.`
-              : "The server did not answer, so your plan may have been saved, and today could not be read again to check. Reload the page, then change the words to plan your day again."}
+            {unsure.read ? (
+              `The server did not answer, so your plan may have been saved. Check your plan for today${editing ? " (Cancel shows it)" : ""}, then change the words to plan your day again.`
+            ) : (
+              <>
+                The server did not answer, so your plan may have been saved, and today could not be read again to check. Press
+                Try again to read it, or change the words to plan your day again.{" "}
+                <button type="button" onClick={() => void retryUnsure()} disabled={retrying} className="underline disabled:opacity-50">
+                  {retrying ? "Reading…" : "Try again"}
+                </button>
+              </>
+            )}
           </p>
         )}
         {note && <p role="status" className="mt-2 text-xs text-secondary">{note}</p>}

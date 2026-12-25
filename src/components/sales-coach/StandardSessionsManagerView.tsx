@@ -8,7 +8,7 @@ import Link from "next/link";
 /** A delete with no answer may have removed the audio; the row shows which once the list is read again. */
 export const DELETE_NO_ANSWER = "The server did not answer, so the recording may have been deleted. The list is read again; the row shows whether it still has a recording.";
 /** The same, when that second read also failed: the rows on screen are from before, so they cannot say. */
-export const DELETE_NO_ANSWER_UNREAD = "The server did not answer, so the recording may have been deleted, and the list could not be read again. Reload the page in a moment: the row will show whether it still has a recording.";
+export const DELETE_NO_ANSWER_UNREAD = "The server did not answer, so the recording may have been deleted, and the list could not be read again. Press Try again to read it: the row will show whether it still has a recording.";
 
 /**
  * ELOSALES Standard revision — the MANAGER view of the Standard Sessions tab: a roster of team members with each
@@ -196,10 +196,33 @@ function RepActivity({ member, onBack }: { member: Member; onBack: () => void })
   const [confirmingId, setConfirmingId] = useState<string | null>(null);
   const [deletingId, setDeletingId] = useState<string | null>(null);
   const [deleteError, setDeleteError] = useState<string | null>(null);
+  // The read after a delete with no answer failed: Try again reads the list in place and settles the line, where
+  // reloading the page lost the rep being looked at (sweep 2026-12-25).
+  const [retry, setRetry] = useState<null | (() => Promise<void>)>(null);
+  const [retrying, setRetrying] = useState(false);
+  const runRetry = async () => {
+    if (!retry || retrying) return;
+    setRetrying(true);
+    try {
+      await retry();
+    } finally {
+      setRetrying(false);
+    }
+  };
+  const noAnswer = async () => {
+    if (await load(true)) return setDeleteError(DELETE_NO_ANSWER);
+    setDeleteError(DELETE_NO_ANSWER_UNREAD);
+    setRetry(() => async () => {
+      if (!(await load(true))) return setDeleteError(DELETE_NO_ANSWER_UNREAD);
+      setRetry(null);
+      setDeleteError(DELETE_NO_ANSWER);
+    });
+  };
 
   const deleteRecording = async (s: Session) => {
     setDeletingId(s.id);
     setDeleteError(null);
+    setRetry(null);
     try {
       const res = await fetch(`/api/coach/sales-session/${s.id}/delete-recording`, { method: "POST" });
       if (!res.ok) {
@@ -209,7 +232,7 @@ function RepActivity({ member, onBack }: { member: Member; onBack: () => void })
         // A gateway page or a timeout with no sentence can come after the audio was removed, so "Nothing was changed"
         // is said only when the route said it (CLAUDE.md §2.2: one rule, answerMayHaveLanded).
         if (answerMayHaveLanded(res.status, body)) {
-          setDeleteError((await load(true)) ? DELETE_NO_ANSWER : DELETE_NO_ANSWER_UNREAD);
+          await noAnswer();
           return;
         }
         setDeleteError(body.error ?? "Couldn't delete the recording. Nothing was changed.");
@@ -219,7 +242,7 @@ function RepActivity({ member, onBack }: { member: Member; onBack: () => void })
       setConfirmingId(null);
     } catch {
       // No answer: the delete may have reached the server, so the list is read again rather than saying nothing changed.
-      setDeleteError((await load(true)) ? DELETE_NO_ANSWER : DELETE_NO_ANSWER_UNREAD);
+      await noAnswer();
     } finally {
       setDeletingId(null);
     }
@@ -269,6 +292,7 @@ function RepActivity({ member, onBack }: { member: Member; onBack: () => void })
                     onClick={() => {
                       setConfirmingId(s.id);
                       setDeleteError(null);
+                      setRetry(null);
                     }}
                     aria-label={`Delete the recording of ${s.clientLabel ?? "this session"}`}
                     className="text-[11px] px-2 py-1 rounded border border-default text-muted hover:opacity-80"
@@ -305,6 +329,14 @@ function RepActivity({ member, onBack }: { member: Member; onBack: () => void })
                   {deleteError && (
                     <p role="alert" className="mt-1 text-[11px] text-primary max-w-[16rem]">
                       {deleteError}
+                      {retry && (
+                        <>
+                          {" "}
+                          <button type="button" onClick={() => void runRetry()} disabled={retrying} className="underline disabled:opacity-50">
+                            {retrying ? "Reading…" : "Try again"}
+                          </button>
+                        </>
+                      )}
                     </p>
                   )}
                 </div>

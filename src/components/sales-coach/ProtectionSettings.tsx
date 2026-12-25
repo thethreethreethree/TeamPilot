@@ -742,12 +742,18 @@ function WebhooksPanel() {
   // would throw away the address in the box (sweep 2026-12-25).
   const [retry, setRetry] = useState<null | (() => Promise<void>)>(null);
   const [retrying, setRetrying] = useState(false);
+  // A Try again whose read fails again changes the sentence, so a screen reader hears that it did (sweep 2026-12-25).
+  const STILL = " It still did not load.";
+  // A ref latch: two presses before the re-render read once (sweep 2026-12-25).
+  const retryingRef = useRef(false);
   const runRetry = async () => {
-    if (!retry || retrying) return;
+    if (!retry || retryingRef.current) return;
+    retryingRef.current = true;
     setRetrying(true);
     try {
       await retry();
     } finally {
+      retryingRef.current = false;
       setRetrying(false);
     }
   };
@@ -803,7 +809,10 @@ function WebhooksPanel() {
         if (!read) {
           setRetry(() => async () => {
             const again = await load(true);
-            if (!again) return setMsg(failedLine);
+            if (!again) {
+              setHeldSaid(failedLine + STILL);
+              return setMsg(failedLine + STILL);
+            }
             setRetry(null);
             if (again.some(isNew)) {
               clearSent();
@@ -823,7 +832,7 @@ function WebhooksPanel() {
       if (await load(true)) return setMsg(addedLine);
       setMsg(addedFailed);
       setRetry(() => async () => {
-        if (!(await load(true))) return setMsg(addedFailed);
+        if (!(await load(true))) return setMsg(addedFailed + STILL);
         setRetry(null);
         setMsg(addedLine);
       });
@@ -854,7 +863,7 @@ function WebhooksPanel() {
       if (await load(true)) return setMsg(readLine);
       setMsg(failedLine);
       setRetry(() => async () => {
-        if (!(await load(true))) return setMsg(failedLine);
+        if (!(await load(true))) return setMsg(failedLine + STILL);
         setRetry(null);
         setMsg(readLine);
       });
@@ -971,7 +980,8 @@ function WebhooksPanel() {
           </form>
         </div>
       )}
-      {msg && (
+      {/* A held line is about the address sent: it goes once the address changes, with its Try again (sweep 2026-12-25). */}
+      {msg && !(msg === heldSaid && !held) && (
         <p className="mt-2 text-xs text-secondary" role="status">
           {msg}
           {retry && (

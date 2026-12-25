@@ -33,7 +33,10 @@ export default function ScheduleRosterPage() {
   // `read`: whether the roster was read again after it, so the sentence never points at a list that could not be read.
   // Only the name is kept: whether the roster could be read again comes from the latest read as it is now, so a Retry
   // that works stops the line claiming a failed read (cross-exam round 36, D5).
-  const [addHeld, setAddHeld] = useState<{ name: string } | null>(null);
+  // `before`: how many people by this name the roster held at the press, so a Try again can tell a new one (sweep 2026-12-25).
+  const [addHeld, setAddHeld] = useState<{ name: string; before: number } | null>(null);
+  // A plain status: a held add that a Try again found in the roster (sweep 2026-12-25).
+  const [notice, setNotice] = useState<string | null>(null);
   // Held while the form still names the person sent, not reset by an effect: a reset on every edit, then a hold set
   // after the re-read, landed on the next person typed while it saved (supervisor round 33).
   const addIsHeld = addHeld !== null && form.name.trim() === addHeld.name;
@@ -42,6 +45,19 @@ export default function ScheduleRosterPage() {
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editForm, setEditForm] = useState<FormState>(EMPTY);
   const savingEditRef = useRef(false);
+  // After a change whose follow-up read failed: Try again reads the roster and settles the line, where reloading the page
+  // would throw away what is typed in the forms (sweep 2026-12-25).
+  const [retry, setRetry] = useState<null | (() => Promise<void>)>(null);
+  const [retrying, setRetrying] = useState(false);
+  const runRetry = async (settle: (() => Promise<void>) | null) => {
+    if (!settle || retrying) return;
+    setRetrying(true);
+    try {
+      await settle();
+    } finally {
+      setRetrying(false);
+    }
+  };
 
   // Reading the roster again (after a save, or a save with no answer) keeps the list and any open edit row on screen,
   // so the person keeps their place and their cursor; only the first read shows the loading line (cross-exam round 29).
@@ -88,6 +104,8 @@ export default function ScheduleRosterPage() {
     savingRef.current = true;
     setSaving(true);
     setFormError(null);
+    setNotice(null);
+    setRetry(null);
     // No answer: the person may have been added, and "Please try again" added them twice. The roster is read again,
     // and the form keeps what was typed, so a person who really was not added is one press away (2026-12-24 sweep).
     // A fresh copy of the name in the roster read again means the add went in: the form clears.
@@ -106,7 +124,7 @@ export default function ScheduleRosterPage() {
         clearSent();
         return;
       }
-      setAddHeld({ name });
+      setAddHeld({ name, before: copiesBefore });
     };
     try {
       const res = await fetch("/api/schedule/employees", {
@@ -147,6 +165,8 @@ export default function ScheduleRosterPage() {
       maxHours: emp.maxHoursWeek != null ? String(emp.maxHoursWeek) : "",
     });
     setFormError(null);
+    setNotice(null);
+    setRetry(null);
   };
   const cancelEdit = () => setEditingId(null);
 
@@ -154,6 +174,8 @@ export default function ScheduleRosterPage() {
     if (savingEditRef.current || !editForm.name.trim()) return;
     savingEditRef.current = true;
     setFormError(null);
+    setNotice(null);
+    setRetry(null);
     // No answer: the change may have been saved. Saving the same values again does no harm, so the form stays open with
     // what was typed, and the roster is read again behind it (supervisor round 28: it said "Couldn't reach the server.").
     const editNoAnswer = async () => {
@@ -182,6 +204,19 @@ export default function ScheduleRosterPage() {
     finally { savingEditRef.current = false; }
   };
 
+  // Try again on the held add line: reads the roster again; a new person by the name sent means the add went in, so the
+  // hold is released, and the form clears only if it still holds that name (sweep 2026-12-25).
+  const retryHeld = async () => {
+    const sent = addHeld;
+    if (!sent) return;
+    const list = await load();
+    if (list && list.filter((x) => x.name.trim() === sent.name).length > sent.before) {
+      setAddHeld(null);
+      setForm((f) => (f.name.trim() === sent.name ? EMPTY : f));
+      setNotice(`The server did not answer, but ${sent.name} was added. It is in the list below.`);
+    }
+  };
+
   // Deactivate a departed employee (or reactivate). Deactivating flips status → inactive so isEligible stops
   // scheduling them. Per-id ref latch so a double-click can't double-submit the same row.
   const toggleStatus = async (emp: Employee) => {
@@ -189,18 +224,24 @@ export default function ScheduleRosterPage() {
     togglingRef.current.add(emp.id);
     setTogglingId(emp.id);
     setFormError(null);
+    setNotice(null);
+    setRetry(null);
     const next = emp.status === "active" ? "inactive" : "active";
     // No answer: the change may have landed. The roster is read again, so the button shows the status as it now stands
     // (a second press on a stale row would set the same status, which is harmless). The line says whether that read
     // worked: a failed one leaves the list as it was, and "it was read again" would send the person to an old list.
     const statusNoAnswer = async () => {
-      const read = (await load()) !== null;
       const done = next === "inactive" ? "deactivated" : "reactivated";
-      setFormError(
-        read
-          ? `The server did not answer, so ${emp.name} may have been ${done}. The list below was read again: check it before pressing again.`
-          : `The server did not answer, so ${emp.name} may have been ${done}, and the list could not be read again. Reload the page in a moment and check it before pressing again.`,
-      );
+      const readLine = `The server did not answer, so ${emp.name} may have been ${done}. The list below was read again: check it before pressing again.`;
+      const failedLine = `The server did not answer, so ${emp.name} may have been ${done}, and the list could not be read again. Press Try again to read it, and check it before pressing again.`;
+      if ((await load()) !== null) return setFormError(readLine);
+      setFormError(failedLine);
+      // A failed read leaves Try again on the line, which settles it once a read works (sweep 2026-12-25).
+      setRetry(() => async () => {
+        if ((await load()) === null) return setFormError(failedLine);
+        setRetry(null);
+        setFormError(readLine);
+      });
     };
     try {
       const res = await fetch(`/api/schedule/employees/${emp.id}`, {
@@ -265,12 +306,32 @@ export default function ScheduleRosterPage() {
             className="rounded-lg bg-surface border border-white/10 px-3 py-2 text-sm text-primary placeholder:text-muted"
           />
         </div>
-        {formError && <p role="alert" className="text-xs text-red-300">{formError}</p>}
+        {formError && (
+          <p role="alert" className="text-xs text-red-300">
+            {formError}
+            {retry && (
+              <>
+                {" "}
+                <button type="button" onClick={() => void runRetry(retry)} disabled={retrying} className="underline disabled:opacity-50">
+                  {retrying ? "Reading…" : "Try again"}
+                </button>
+              </>
+            )}
+          </p>
+        )}
+        {notice && <p role="status" className="text-xs text-secondary">{notice}</p>}
         {addIsHeld && (
           <p role="status" className="text-xs text-amber-300">
-            {!refreshFailed && !error
-              ? `The server did not answer, so ${addHeld?.name} may have been added. Check the list below; change the name to add them again.`
-              : `The server did not answer, so ${addHeld?.name} may have been added, and the list could not be read again. Reload the page in a moment and check it; change the name to add them again.`}
+            {!refreshFailed && !error ? (
+              `The server did not answer, so ${addHeld?.name} may have been added. Check the list below; change the name to add them again.`
+            ) : (
+              <>
+                {`The server did not answer, so ${addHeld?.name} may have been added, and the list could not be read again. Press Try again to read it, and check it; change the name to add them again.`}{" "}
+                <button type="button" onClick={() => void runRetry(retryHeld)} disabled={retrying} className="underline disabled:opacity-50">
+                  {retrying ? "Reading…" : "Try again"}
+                </button>
+              </>
+            )}
           </p>
         )}
         <button

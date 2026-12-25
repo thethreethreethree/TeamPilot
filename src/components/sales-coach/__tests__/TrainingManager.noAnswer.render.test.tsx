@@ -68,7 +68,7 @@ describe("TrainingManager — a save with no answer", () => {
       return json({}, 500);
     }));
     await save();
-    expect(await screen.findByText("The server did not answer, so this may have been saved, and training could not be read again. Reload the page in a moment and check it before trying again.")).toBeTruthy();
+    expect(await screen.findByText(/^The server did not answer, so this scenario may have been saved, and training could not be read again\. Press Try again to read it, and check it before saving it again\./)).toBeTruthy();
     expect(screen.queryByText(UNANSWERED)).toBeNull();
     expect(screen.getAllByText(/Already there/).length).toBeGreaterThan(0);
     expect((screen.getByPlaceholderText("The price-shopper on the phone") as HTMLInputElement).value).toBe("New one");

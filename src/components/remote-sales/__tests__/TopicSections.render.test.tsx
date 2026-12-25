@@ -88,9 +88,38 @@ describe("TopicSections", () => {
     }));
     render(<TopicSections sessionId="s1" />);
     fireEvent.click(await screen.findByRole("button", { name: /Show topic sections/ }));
-    expect(await screen.findByText("The server did not answer, so this call may have been split already, and its sections could not be read again. Reload the page in a moment and check them before splitting it again.")).toBeTruthy();
+    expect(await screen.findByText(/^The server did not answer, so this call may have been split already, and its sections could not be read again\. Press Try again to read them, and check them before splitting it again\./)).toBeTruthy();
     expect(screen.queryByText(/were read again/)).toBeNull();
     expect(screen.getByText(/Split this call by what was discussed/)).toBeTruthy();
     await waitFor(() => expect(reads).toBe(2));
+  });
+
+  // (sweep 2026-12-25) The line said to reload the page; Try again reads the sections in place and settles it.
+  it.each(["works", "fails"] as const)("Try again after a split whose read failed: a read that %s settles or keeps the line", async (third) => {
+    let reads = 0;
+    vi.stubGlobal("fetch", vi.fn(async (_u: string, init?: RequestInit) => {
+      if (init?.method === "POST") throw new TypeError("Failed to fetch");
+      reads += 1;
+      if (reads === 2 || (reads > 2 && third === "fails")) throw new TypeError("Failed to fetch");
+      return new Response(JSON.stringify({ sections: reads === 1 ? null : SECTIONS, lines: 10, of: 10, hasTranscript: true }));
+    }));
+    render(<TopicSections sessionId="s1" />);
+    fireEvent.click(await screen.findByRole("button", { name: /Show topic sections/ }));
+    const line = await screen.findByText(/could not be read again\. Press Try again/);
+    expect(line.getAttribute("role")).toBe("status");
+    // One Try again: the refresh notice says the same and stands aside while this line is on screen.
+    expect(screen.getAllByRole("button", { name: "Try again" })).toHaveLength(1);
+    expect(screen.queryByText(/The last refresh of the topic sections did not finish/)).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+    if (third === "works") {
+      expect(await screen.findByText("The server did not answer, so this call may have been split already. Its sections were read again: check them before splitting it again.")).toBeTruthy();
+      expect(screen.getByText("Pricing")).toBeTruthy();
+      expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
+    } else {
+      await waitFor(() => expect(reads).toBe(3));
+      await waitFor(() => expect(screen.getByRole("button", { name: "Try again" }).hasAttribute("disabled")).toBe(false));
+      expect(screen.getByText(/could not be read again\. Press Try again/)).toBeTruthy();
+      expect(screen.queryByText("Pricing")).toBeNull();
+    }
   });
 });

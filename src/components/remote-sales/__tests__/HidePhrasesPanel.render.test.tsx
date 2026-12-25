@@ -82,7 +82,7 @@ describe("HidePhrasesPanel", () => {
     await screen.findByText(/personal call/);
     fireEvent.change(screen.getByLabelText("Phrase"), { target: { value: "doctor appointment" } });
     fireEvent.click(screen.getByRole("button", { name: "Add phrase" }));
-    expect(await screen.findByText(/may have been saved\. The list above was read again and does not show it yet/)).toBeTruthy();
+    expect(await screen.findByText(/may have been saved\. The list above was read again and does not show it\. Add it again anyway: if it was saved, it is not added twice\./)).toBeTruthy();
     expect(screen.queryByText("That didn't work.")).toBeNull();
     expect(reads).toBe(2);
   });

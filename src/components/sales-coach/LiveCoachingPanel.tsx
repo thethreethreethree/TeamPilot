@@ -28,6 +28,7 @@ export function LiveCoachingPanel({
   sessionId,
   context,
   onRecordingSaved,
+  onTranscriptArrived,
   // Whether this session is still ACTIVE (not ended). Gates the "you're not
   // recording yet" banner so it can't misfire on an already-ended session that
   // still shows this panel (Expert stays on the page after ending). Defaults
@@ -37,6 +38,8 @@ export function LiveCoachingPanel({
   sessionId: string;
   context?: SalesContext;
   onRecordingSaved?: () => void;
+  /** Reads the call again in place when an upload's lines arrive after a lost answer (sweep 2026-12-25). */
+  onTranscriptArrived?: () => Promise<unknown> | void;
   active?: boolean;
 }) {
   const {
@@ -922,6 +925,7 @@ export function LiveCoachingPanel({
               clearRecording();
               onRecordingSaved?.();
             }}
+            onTranscriptArrived={onTranscriptArrived}
           />
         </div>
       )}

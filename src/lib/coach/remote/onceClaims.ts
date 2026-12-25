@@ -10,11 +10,14 @@ import type { SupabaseClient } from "@supabase/supabase-js";
  *   "unavailable" — 0567 isn't applied yet: the write goes ahead as it did before the claim existed, and the log says so.
  * Any other failure throws: the caller refuses rather than risk writing twice.
  */
-export type OnceScope = "checklist_review" | "callback_task" | "rep_digest" | "api_upload";
+export type OnceScope = "checklist_review" | "callback_task" | "rep_digest" | "api_upload" | "hide_phrase";
 export type OnceResult = "won" | "taken" | "unavailable";
 
 const MISSING_TABLE = new Set(["42P01", "PGRST205"]);
 const DUPLICATE = "23505";
+// The scope's migration is not applied yet (0593 adds hide_phrase to the scope check): runs unclaimed, as before the claim
+// existed, rather than refusing every write (sweep 2026-12-25).
+const SCOPE_NOT_ALLOWED = "23514";
 
 export async function claimOnce(admin: SupabaseClient, args: { scope: OnceScope; key: string; companyId: string }): Promise<OnceResult> {
   const { error } = await admin.from("once_claims").insert({ scope: args.scope, key: args.key, company_id: args.companyId });
@@ -23,6 +26,10 @@ export async function claimOnce(admin: SupabaseClient, args: { scope: OnceScope;
   if (code === DUPLICATE) return "taken";
   if (MISSING_TABLE.has(code)) {
     console.error(`[onceClaims] once_claims is missing (0567 not applied): ${args.scope} ${args.key} runs unclaimed`);
+    return "unavailable";
+  }
+  if (code === SCOPE_NOT_ALLOWED && /once_claims_scope_check/.test(error.message ?? "")) {
+    console.error(`[onceClaims] scope ${args.scope} is not allowed yet (its migration is not applied): ${args.key} runs unclaimed`);
     return "unavailable";
   }
   throw new Error(`once claim failed: ${error.message}`);

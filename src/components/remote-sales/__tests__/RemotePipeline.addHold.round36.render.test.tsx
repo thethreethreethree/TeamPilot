@@ -26,7 +26,7 @@ describe("adding a prospect after a lost answer (round 36)", () => {
     fireEvent.change(screen.getByLabelText("Prospect name"), { target: { value: "Acme" } });
     const add = () => screen.getByRole("button", { name: /Add to pipeline|Adding/ }) as HTMLButtonElement;
     fireEvent.click(add());
-    expect(await screen.findByText(/it is not there yet: check it in a moment, then change the name to add it again\./)).toBeTruthy();
+    expect(await screen.findByText(/it is not there yet: press Try again to read it once more, or change the name to add it again\./)).toBeTruthy();
     await waitFor(() => expect(add().disabled).toBe(true));
     fireEvent.click(add());
     expect(seen.posts).toBe(1);

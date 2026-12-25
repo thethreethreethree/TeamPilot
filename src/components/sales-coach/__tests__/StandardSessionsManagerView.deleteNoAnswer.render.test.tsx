@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { describe, it, expect, vi, afterEach } from "vitest";
-import { render, screen, waitFor, cleanup, fireEvent } from "@testing-library/react";
+import { render, screen, waitFor, cleanup, fireEvent, within } from "@testing-library/react";
 import { StandardSessionsManagerView, DELETE_NO_ANSWER, DELETE_NO_ANSWER_UNREAD } from "../StandardSessionsManagerView";
 
 /**
@@ -62,11 +62,37 @@ describe("deleting a recording with no answer", () => {
   it("a re-read that also fails keeps the row on screen and says the list could not be read again", async () => {
     const st = serve("throw", false, [2]);
     await deleteIt();
-    expect(await screen.findByText(DELETE_NO_ANSWER_UNREAD)).toBeTruthy();
+    expect(await screen.findByText((_c, el) => el?.tagName === "P" && (el.textContent ?? "").startsWith(DELETE_NO_ANSWER_UNREAD))).toBeTruthy();
+    expect(DELETE_NO_ANSWER_UNREAD).toMatch(/Press Try again to read it/);
     expect(st.activityReads).toBe(2);
     expect(screen.getByText(/Mrs Patel/)).toBeTruthy();
     expect(screen.queryByText(DELETE_NO_ANSWER)).toBeNull();
     expect(screen.queryByText(/Couldn't load this rep/)).toBeNull();
+  });
+});
+
+// Sweep 2026-12-25: the line said to reload the page, which lost the rep being looked at. Try again reads in place.
+describe("Try again after the read following a lost delete failed", () => {
+  const unread = () => screen.findByText((_c, el) => el?.tagName === "P" && (el.textContent ?? "").startsWith(DELETE_NO_ANSWER_UNREAD));
+  it("a read that works settles the line and the row shows the recording is gone", async () => {
+    const st = serve("throw", false, [2]);
+    await deleteIt();
+    const line = await unread();
+    fireEvent.click(within(line).getByRole("button", { name: "Try again" }));
+    await waitFor(() => expect(st.activityReads).toBe(3));
+    expect(await screen.findByText(DELETE_NO_ANSWER)).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
+    expect(screen.getByText(/no recording/)).toBeTruthy();
+  });
+  it("a read that fails again keeps the line and Try again", async () => {
+    const st = serve("throw", false, [2, 3]);
+    await deleteIt();
+    const line = await unread();
+    fireEvent.click(within(line).getByRole("button", { name: "Try again" }));
+    await waitFor(() => expect(st.activityReads).toBe(3));
+    await waitFor(() => expect(screen.queryByRole("button", { name: "Reading…" })).toBeNull());
+    expect(within(await unread()).getByRole("button", { name: "Try again" })).toBeTruthy();
+    expect(screen.queryByText(DELETE_NO_ANSWER)).toBeNull();
   });
 });
 

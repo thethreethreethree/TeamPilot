@@ -16,6 +16,16 @@ const st = vi.hoisted(() => ({
   open: 0,
   maxOpen: 0,
   activeFails: false,
+  retireErr: null as unknown,
+  claim: ["won"] as string[],
+  claims: [] as Array<{ scope: string; key: string; companyId: string }>,
+  released: [] as string[],
+  stale: false,
+}));
+vi.mock("@/lib/coach/remote/onceClaims", () => ({
+  claimOnce: vi.fn(async (_a: unknown, c: { scope: string; key: string; companyId: string }) => (st.claims.push(c), st.claim.shift() ?? "won")),
+  releaseOnce: vi.fn(async (_a: unknown, c: { key: string }) => void st.released.push(c.key)),
+  releaseStaleOnce: vi.fn(async () => st.stale),
 }));
 vi.mock("next/server", async (orig) => ({ ...(await orig<typeof import("next/server")>()), after: (fn: () => Promise<void>) => st.afters.push(fn) }));
 vi.mock("@/lib/audit/recordAudit", () => ({ recordAudit: vi.fn(async (_a: unknown, e: unknown) => (st.audits.push(e), true)) }));
@@ -51,7 +61,7 @@ vi.mock("@/lib/supabase/admin", () => ({
       q.insert = (row: unknown) => {
         st.inserts.push({ t, row });
         const r: Record<string, unknown> = { select: () => r, maybeSingle: async () => ({ data: { id: "p-new" }, error: null }) };
-        r.then = (res: (v: unknown) => unknown) => res({ error: null });
+        r.then = (res: (v: unknown) => unknown) => res({ error: t === "hide_phrase_retirements" ? st.retireErr : null });
         return r;
       };
       return q;
@@ -64,7 +74,7 @@ const req = (method: string, body?: unknown) => new Request("http://x", { method
 const P1 = "11111111-1111-4111-8111-111111111111";
 beforeEach(() => {
   who.ctx = { userId: "adm", companyId: "co1", isAdmin: true };
-  Object.assign(st, { inserts: [], audits: [], eqs: [], afters: [], scans: [], recentErr: null, phrase: { id: P1 }, recent: null, failScan: "", open: 0, maxOpen: 0, activeFails: false });
+  Object.assign(st, { inserts: [], audits: [], eqs: [], afters: [], scans: [], recentErr: null, phrase: { id: P1 }, recent: null, failScan: "", open: 0, maxOpen: 0, activeFails: false, retireErr: null, claim: ["won"], claims: [], released: [], stale: false });
 });
 
 describe("hide phrases (0337)", () => {
@@ -144,5 +154,56 @@ describe("hide phrases (0337)", () => {
     expect(((await DELETE(req("DELETE", { phraseId: P1 }))) as Response).status).toBe(200);
     expect(st.inserts).toEqual([{ t: "hide_phrase_retirements", row: { phrase_id: P1, company_id: "co1", retired_by: "adm" } }]);
     expect(st.audits).toEqual([expect.objectContaining({ action: "call.hide_phrase_retire" })]);
+  });
+  // Sweep 2026-12-25: a repeat Retire hits the retirements' unique key and writes no second audit row.
+  it("a repeat Retire answers ok and writes no second audit row", async () => {
+    st.retireErr = { code: "23505", message: "duplicate" };
+    const r = (await DELETE(req("DELETE", { phraseId: P1 }))) as Response;
+    expect(r.status).toBe(200);
+    expect(await r.json()).toEqual({ ok: true, alreadyRetired: true });
+    expect(st.audits).toEqual([]);
+  });
+  // Sweep 2026-12-25 (0593): two adds of one phrase at once both found it missing and both inserted it.
+  it("an add claims (company, phrase hash) first, never the words, and gives the claim back after", async () => {
+    const r = (await POST(req("POST", { phrase: "  Private   MATTER " }))) as Response;
+    expect(r.status).toBe(201);
+    expect(st.claims).toHaveLength(1);
+    const c = st.claims[0]!;
+    expect(c.scope).toBe("hide_phrase");
+    expect(c.companyId).toBe("co1");
+    expect(c.key).toMatch(/^co1:[0-9a-f]{64}$/);
+    expect(c.key.toLowerCase()).not.toContain("private");
+    expect(st.released).toEqual([c.key]);
+    // The same phrase spaced or cased differently claims the same key.
+    await POST(req("POST", { phrase: "private matter" }));
+    expect(st.claims[1]!.key).toBe(c.key);
+  });
+  it("another add holding the claim, with the phrase not written yet: 409 in words, nothing written, nothing given back", async () => {
+    st.claim = ["taken"];
+    const r = (await POST(req("POST", { phrase: "private matter" }))) as Response;
+    expect(r.status).toBe(409);
+    expect(await r.json()).toEqual({ error: "This phrase is being added right now, so it was not added a second time." });
+    expect(st.inserts).toEqual([]);
+    expect(st.audits).toEqual([]);
+    expect(st.released).toEqual([]);
+  });
+  it("another add holding the claim that already wrote it: answered with its row", async () => {
+    st.claim = ["taken"];
+    const r = (await POST(req("POST", { phrase: "personal call" }))) as Response;
+    expect(await r.json()).toEqual({ ok: true, phraseId: "p1", existing: true, checking: 0 });
+    expect(st.inserts).toEqual([]);
+  });
+  it("a hold left by an add that died part-way is replaced, and this add goes ahead", async () => {
+    st.claim = ["taken", "won"];
+    st.stale = true;
+    const r = (await POST(req("POST", { phrase: "private matter" }))) as Response;
+    expect(r.status).toBe(201);
+    expect(st.claims).toHaveLength(2);
+    expect(st.inserts.map((i) => i.t)).toEqual(["hide_phrases"]);
+    expect(st.released).toHaveLength(1);
+  });
+  it("an existing phrase found under the claim still gives the claim back", async () => {
+    await POST(req("POST", { phrase: "personal call" }));
+    expect(st.released).toHaveLength(1);
   });
 });

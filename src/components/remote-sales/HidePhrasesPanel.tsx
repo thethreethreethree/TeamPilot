@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { countOf } from "@/lib/format/countOf";
 import LoadFailedLine from "@/components/ui/LoadFailedLine";
 import { sendJson } from "@/lib/http/fetchJson";
+import { useLatestOnly, SUPERSEDED } from "@/lib/hooks/useLatestOnly";
 import { sameHidePhrase } from "@/lib/coach/remote/hidePhraseText";
 
 /**
@@ -31,11 +32,16 @@ export function HidePhrasesPanel() {
   const addingRef = useRef(false);
   // A line whose re-read failed: it offers Try again, which reads the list again and keeps the box as it is.
   const [retry, setRetry] = useState<null | (() => Promise<unknown>)>(null);
-  // Resolves to the phrases read, or null when the read failed, so a line after a lost answer says "read again" only
-  // when it was. A failed read keeps the phrases on screen under a notice.
-  const load = useCallback(async (): Promise<P[] | null> => {
+  // What that line does with a read that works, so a read from the panel's own Try again settles it too (sweep 2026-12-25).
+  const settleOnRead = useRef<null | ((read: P[]) => void)>(null);
+  const beginLoad = useLatestOnly();
+  // Resolves to the phrases read, null when the read failed, or SUPERSEDED when a newer read replaced it, so an older
+  // read never puts a retired phrase back (sweep 2026-12-25). A failed read keeps the phrases on screen under a notice.
+  const load = useCallback(async (): Promise<P[] | null | typeof SUPERSEDED> => {
+    const isLatest = beginLoad();
     try {
       const r = await fetch("/api/coach/remote/hide-phrases", { cache: "no-store" });
+      if (!isLatest()) return SUPERSEDED;
       if (r.status === 403) {
         setState("hidden");
         return null;
@@ -45,23 +51,41 @@ export function HidePhrasesPanel() {
         return null;
       }
       const j = (await r.json()) as { phrases?: unknown; hiddenCalls?: H[] };
+      if (!isLatest()) return SUPERSEDED;
       if (!Array.isArray(j.phrases)) throw new Error("bad shape");
       setPhrases(j.phrases as P[]);
       setCalls(j.hiddenCalls ?? []);
       setState("ok");
       return j.phrases as P[];
     } catch {
+      if (!isLatest()) return SUPERSEDED;
       setState("failed");
       return null;
     }
-  }, []);
+  }, [beginLoad]);
   useEffect(() => {
     void load();
   }, [load]);
   if (state === "hidden") return null;
-  const say = (line: string, again: null | (() => Promise<unknown>) = null) => {
+  // `onRead`: a line whose read failed settles through it once a read works, from its own Try again or the panel's.
+  const say = (line: string, onRead: null | ((read: P[] | null) => void) = null) => {
     setMsg(line || null);
-    setRetry(() => again);
+    settleOnRead.current = onRead;
+    setRetry(() =>
+      onRead
+        ? async () => {
+            const read = await load();
+            if (read === SUPERSEDED) return SUPERSEDED;
+            onRead(read);
+          }
+        : null,
+    );
+  };
+  // The panel's own Try again: a read that works also settles a line whose read failed (sweep 2026-12-25).
+  const reload = async () => {
+    const read = await load();
+    if (Array.isArray(read)) settleOnRead.current?.(read);
+    return read;
   };
   // The held line goes once the phrase changes: it is about the phrase sent, not the one in the box now.
   const shown = msg !== null && !(msg === heldSaid && !held) ? msg : null;
@@ -75,17 +99,17 @@ export function HidePhrasesPanel() {
     }
     setUnsure({ phrase: sent, read: read !== null });
     const line = read
-      ? `The server did not answer, so "${sent}" may have been saved. The list above was read again and does not show it yet: check it in a moment, or add it again anyway.`
+      ? `The server did not answer, so "${sent}" may have been saved. The list above was read again and does not show it. Add it again anyway: if it was saved, it is not added twice.`
       : `The server did not answer, so "${sent}" may have been saved, and the list could not be read again. Try again to read it before adding the phrase again.`;
     setHeldSaid(line);
-    say(line, read ? null : async () => settleAdd(sent, await load()));
+    say(line, read ? null : (again) => settleAdd(sent, again));
   };
   // After a Retire with no answer: the list is read again, and the line says whether that read worked. A second Retire
   // is harmless (the route takes a repeat), so nothing waits on it.
   const settleRetire = (read: P[] | null): void =>
     read
       ? say("The server did not answer, so the phrase may have been retired. The list above was read again: check it.")
-      : say("The server did not answer, so the phrase may have been retired, and the list could not be read again. Try again to read it.", async () => settleRetire(await load()));
+      : say("The server did not answer, so the phrase may have been retired, and the list could not be read again. Try again to read it.", settleRetire);
   const send = async (method: "POST" | "DELETE", body: unknown, done: (j: { checking?: number | null; existing?: boolean }) => string, sent?: string) => {
     setBusy(true);
     say("");
@@ -94,7 +118,8 @@ export function HidePhrasesPanel() {
       const r = await sendJson("/api/coach/remote/hide-phrases", { method, headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
       const j = r.j as { error?: string; checking?: number | null; existing?: boolean };
       if (r.unknown) {
-        const read = await load();
+        const got = await load();
+        const read = Array.isArray(got) ? got : null;
         return sent !== undefined ? settleAdd(sent, read) : settleRetire(read);
       }
       if (!r.ok) return say(j.error ?? "That didn't work.");
@@ -140,14 +165,14 @@ export function HidePhrasesPanel() {
       </p>
       {/* A reload after a change that fails keeps the phrases on screen and says so (2026-12-24 sweep). */}
       {state === "failed" && phrases !== null && (
-        <LoadFailedLine onRetry={() => load()} className="mt-2 text-xs text-muted">
+        <LoadFailedLine onRetry={reload} className="mt-2 text-xs text-muted">
           Couldn&apos;t refresh the hide phrases. What is shown is from the last load and may be out of date.
         </LoadFailedLine>
       )}
       {state === "loading" ? (
         <p className="mt-2 text-xs text-muted">Loading…</p>
       ) : state === "failed" && phrases === null ? (
-        <LoadFailedLine onRetry={() => load()} className="mt-2 text-xs text-muted">Couldn&apos;t load hide phrases.</LoadFailedLine>
+        <LoadFailedLine onRetry={reload} className="mt-2 text-xs text-muted">Couldn&apos;t load hide phrases.</LoadFailedLine>
       ) : phrases && phrases.length > 0 ? (
         <ul className="mt-2 space-y-1 text-xs">
           {phrases.map((p) => (

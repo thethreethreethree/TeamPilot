@@ -10,7 +10,7 @@ import { callSkillScores } from "@/lib/coach/remote/yesterdayMetrics";
 import { RemoteCallComments } from "@/components/remote-sales/RemoteCallComments";
 import { downloadIcs } from "@/lib/coach/remote/ics";
 import { errorText } from "@/lib/http/errorText";
-import { sendJson } from "@/lib/http/fetchJson";
+import { answerMayHaveLanded, sendJson } from "@/lib/http/fetchJson";
 import { Collapsible } from "@/components/ui/Collapsible";
 import { BaseBySection } from "@/components/sales-coach/PitchDetail";
 import type { StoredPitch } from "@/lib/coach/pitchScore/readPitchScore";
@@ -256,6 +256,9 @@ function Highlights({ sessionId, b, briefing, onPrepare, onChanged }: { sessionI
  */
 const BRIEF_OPEN_KEY = "elostate.callBrief.open";
 const BRIEF_CLAMP_CHARS = 260;
+const BRIEF_LOST_NONE = "The server did not answer, and the brief was not rewritten. Press Rewrite it shorter when you are ready.";
+const BRIEF_LOST_UNREAD =
+  "The server did not answer, so the brief may have been rewritten, and it could not be read. Rewrite it shorter waits, because pressing it again would run it twice if it went.";
 function CallBriefText({ sessionId, text, onRewritten }: { sessionId: string; text: string; onRewritten: (s: string) => void }) {
   const shown = plainBrief(text);
   const long = shown.length > BRIEF_CLAMP_CHARS || shown.includes("\n");
@@ -277,22 +280,59 @@ function CallBriefText({ sessionId, text, onRewritten }: { sessionId: string; te
     }
   };
   const [rewriting, setRewriting] = useState(false);
+  const rewritingRef = useRef(false);
   const [rewriteErr, setRewriteErr] = useState<string | null>(null);
+  const [rewriteSaid, setRewriteSaid] = useState<string | null>(null);
+  // Each rewrite is a paid AI run that stores a new brief, so a lost answer is read back before the button is offered
+  // again: the brief on screen before the press is what a new one is told apart from. A failed read holds the button
+  // behind a Try again that only reads.
+  const lostBeforeRef = useRef(text);
+  const [lostHeld, setLostHeld] = useState(false);
+  const readLost = async (): Promise<"new" | "none" | "failed"> => {
+    try {
+      const r = await fetch(`/api/coach/sales-session/${encodeURIComponent(sessionId)}/summarize`, { cache: "no-store" });
+      if (!r.ok) return "failed";
+      const d = (await r.json()) as { summary?: string | null };
+      if (d.summary && d.summary !== lostBeforeRef.current) {
+        onRewritten(d.summary);
+        return "new";
+      }
+      return "none";
+    } catch {
+      return "failed";
+    }
+  };
+  const settleLost = (seen: "new" | "none" | "failed") => {
+    setLostHeld(seen === "failed");
+    setRewriteSaid(seen === "none" ? BRIEF_LOST_NONE : seen === "new" ? "The brief was rewritten." : null);
+  };
+  const checkLost = async () => settleLost(await readLost());
   const rewrite = async () => {
-    if (rewriting) return;
+    if (rewritingRef.current || lostHeld) return;
+    rewritingRef.current = true;
     setRewriting(true);
     setRewriteErr(null);
+    setRewriteSaid(null);
+    lostBeforeRef.current = text;
     try {
-      const r = await fetch(`/api/coach/sales-session/${encodeURIComponent(sessionId)}/summarize?only=summary`, { method: "POST" });
+      let r: Response;
+      try {
+        r = await fetch(`/api/coach/sales-session/${encodeURIComponent(sessionId)}/summarize?only=summary`, { method: "POST" });
+      } catch {
+        // No answer: the new brief may have been written and stored. Read it before offering another paid run.
+        settleLost(await readLost());
+        return;
+      }
       const d = (await r.json().catch(() => null)) as { summary?: string; error?: string } | null;
       if (r.ok && d?.summary) onRewritten(d.summary);
+      // A 2xx whose body was cut off, or a gateway page or timeout with no sentence: the brief may have been written.
+      else if (r.ok || answerMayHaveLanded(r.status, d)) settleLost(await readLost());
       // A sign-in that ended says the one signed-out sentence every screen uses, not the route's "Not authenticated."
       // (supervisor round 20).
       else if (isSignedOut(r.status, d)) setRewriteErr(SIGNED_OUT);
       else setRewriteErr(typeof d?.error === "string" ? d.error : "The brief couldn't be rewritten. Try again in a moment.");
-    } catch {
-      setRewriteErr("The server could not be reached. Try again in a moment.");
     } finally {
+      rewritingRef.current = false;
       setRewriting(false);
     }
   };
@@ -306,12 +346,16 @@ function CallBriefText({ sessionId, text, onRewritten }: { sessionId: string; te
           </button>
         )}
         {briefWords(shown) > LONG_BRIEF_WORDS && (
-          <button type="button" onClick={() => void rewrite()} disabled={rewriting} className="inline-flex min-h-[44px] items-center text-secondary hover:text-primary hover:underline disabled:opacity-60">
+          <button type="button" onClick={() => void rewrite()} disabled={rewriting || lostHeld} className="inline-flex min-h-[44px] items-center text-secondary hover:text-primary hover:underline disabled:opacity-60">
             {rewriting ? "Rewriting…" : "Rewrite it shorter"}
           </button>
         )}
       </div>
       {rewriteErr && <p role="alert" className="mt-1 text-xs text-red-400">{rewriteErr}</p>}
+      {rewriteSaid && <p role="status" className="mt-1 text-xs text-secondary">{rewriteSaid}</p>}
+      {lostHeld && !rewriting && (
+        <LoadFailedLine onRetry={checkLost} className="mt-1 text-xs text-amber-700 dark:text-amber-300">{BRIEF_LOST_UNREAD}</LoadFailedLine>
+      )}
     </div>
   );
 }
