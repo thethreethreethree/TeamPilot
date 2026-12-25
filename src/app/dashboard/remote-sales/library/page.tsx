@@ -155,6 +155,8 @@ export default function LibraryPage() {
   // After a write whose follow-up read failed: Try again reads the list and settles the note, where reloading the page
   // would throw away the filters and the tab (sweep 2026-12-25).
   const [retry, setRetry] = useState<null | (() => Promise<void>)>(null);
+  // The Try again whose read failed again: its note then says so, where the same sentence came back (review round 42).
+  const [stillFor, setStillFor] = useState<null | (() => Promise<void>)>(null);
   const [retrying, setRetrying] = useState(false);
   const runRetry = async () => {
     if (!retry || retrying) return;
@@ -211,11 +213,15 @@ export default function LibraryPage() {
     if (emptiedRef.current) return `The server did not answer, so ${what}, and the list could not be read. Press Try again in a moment to see.`;
     const failedLine = `The server did not answer, so ${what}, and the list could not be read again, so what is below is from before. Press Try again to read it.`;
     // A failed read leaves Try again on the note, which settles it once a read works (sweep 2026-12-25).
-    setRetry(() => async () => {
-      if (!(await load(scopeRef.current, true))) return setNote(failedLine);
+    const run = async () => {
+      if (!(await load(scopeRef.current, true))) {
+        setStillFor(() => run);
+        return setNote(failedLine);
+      }
       setRetry(null);
       setNote(readLine);
-    });
+    };
+    setRetry(() => run);
     return failedLine;
   };
   // The linked item (0359): scrolled to once the list is in; null = not here for this person.
@@ -399,7 +405,7 @@ export default function LibraryPage() {
             {note}
             {retry && (
               <>
-                {" "}
+                {stillFor === retry && " It still did not load."}{" "}
                 <button type="button" onClick={() => void runRetry()} disabled={retrying} className="underline disabled:opacity-50">
                   {retrying ? "Reading…" : "Try again"}
                 </button>

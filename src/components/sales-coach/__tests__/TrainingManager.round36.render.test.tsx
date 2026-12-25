@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { describe, it, expect, vi, afterEach } from "vitest";
-import { render, screen, cleanup, fireEvent, act } from "@testing-library/react";
+import { render, screen, cleanup, fireEvent, act, waitFor } from "@testing-library/react";
 import { TrainingManager } from "../TrainingManager";
 
 /**
@@ -41,17 +41,18 @@ describe("TrainingManager: Save scenario (round 36)", () => {
     expect(persona().value).toBe("");
   });
 
-  it("no answer and not among the scenarios read again: Save scenario waits until the scenario changes", async () => {
+  it("no answer and not among the scenarios read again: Save scenario again anyway sends it once more", async () => {
     const seen = serve(() => Promise.reject(new TypeError("Failed to fetch")));
     render(<TrainingManager />);
     fireEvent.change(await screen.findByPlaceholderText("The price-shopper on the phone"), { target: { value: "New one" } });
     fireEvent.click(saveBtn());
-    expect(await screen.findByText(/then change the scenario to save it again\./)).toBeTruthy();
-    expect(saveBtn().disabled).toBe(true);
-    fireEvent.click(saveBtn());
-    expect(seen.posts).toBe(1);
+    expect(await screen.findByText(/so it was probably not saved\. Press Save scenario again anyway to save it\./)).toBeTruthy();
+    const again = screen.getByRole("button", { name: "Save scenario again anyway" }) as HTMLButtonElement;
+    expect(again.disabled).toBe(false);
+    fireEvent.click(again);
+    await waitFor(() => expect(seen.posts).toBe(2));
     fireEvent.change(title(), { target: { value: "New one, take two" } });
-    expect(saveBtn().disabled).toBe(false);
+    expect(saveBtn().textContent).toBe("Save scenario");
   });
   it("no answer and the scenarios read again show it: the form clears and says it was saved", async () => {
     let reads = 0;

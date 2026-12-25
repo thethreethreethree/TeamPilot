@@ -366,7 +366,7 @@ export async function PATCH(req: NextRequest) {
   // row-level security with no error, and the edit used to answer ok.
   if (!changed?.length) {
     if (checkedStatus !== null) {
-      return NextResponse.json({ error: "This task changed while you were editing it, or you can't change it. Reload and try again." }, { status: 409 });
+      return NextResponse.json({ error: "This task changed while you were editing it, or you can't change it. Check the task as it is now before changing it again." }, { status: 409 });
     }
     return NextResponse.json({ error: "Task not found, or you can't change it." }, { status: 404 });
   }

@@ -39,7 +39,7 @@ const R1 = { hasSignal: true, strengths: [{ point: "You named the street first."
 const R2 = { hasSignal: true, strengths: [{ point: "You let the silence work.", example: "After the price." }], growthAreas: [], closing: "Keep the second question short." };
 const json = (status: number, body: unknown) => new Response(JSON.stringify(body), { status });
 
-afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
+afterEach(() => { cleanup(); vi.unstubAllGlobals(); vi.useRealTimers(); });
 
 function serve(opts: { first: unknown; post: () => Promise<Response>; reads: Array<() => Response> }) {
   const state = { posts: 0, reads: 0 };
@@ -58,9 +58,29 @@ function serve(opts: { first: unknown; post: () => Promise<Response>; reads: Arr
   return state;
 }
 const dropped = async () => { throw new TypeError("Failed to fetch"); };
+/** The connection dropped after the review route's whole time had passed (review round 41). */
+const droppedLate = async () => {
+  vi.useFakeTimers({ toFake: ["Date"] });
+  vi.setSystemTime(Date.now() + 10 * 60_000);
+  throw new TypeError("Failed to fetch");
+};
 const generateButton = () => screen.findByRole("button", { name: /(Re)?[Gg]enerate growth review/ });
 
 describe("Generate growth review when its answer was lost", () => {
+  // Sweep 2026-12-25: a review already being written from an earlier press answers 409 building, and paid for nothing.
+  it("a run still working from an earlier press: its sentence is an alert, nothing is read back, and Generate stays", async () => {
+    const BUSY = "This is still being worked on from an earlier press. Try again in a minute.";
+    const state = serve({ first: null, post: async () => json(409, { error: BUSY, building: true }), reads: [() => json(200, { review: R1 })] });
+    const { SessionDetailView } = await import("../SessionDetailView");
+    render(<SessionDetailView module="sales_coach" />);
+    fireEvent.click(await generateButton());
+    expect((await screen.findByText(BUSY)).closest('[role="alert"]')).toBeTruthy();
+    expect(state.reads).toBe(0);
+    expect(screen.queryByText(/may still be being written|may have been written/)).toBeNull();
+    await waitFor(() => expect(((screen.getByRole("button", { name: /Generate growth review/ })) as HTMLButtonElement).disabled).toBe(false));
+    expect(state.posts).toBe(1);
+  });
+
   it("no answer, and the review was saved: it is shown and nothing runs twice", async () => {
     const state = serve({ first: null, post: dropped, reads: [() => json(200, { review: R1 })] });
     const { SessionDetailView } = await import("../SessionDetailView");
@@ -85,7 +105,7 @@ describe("Generate growth review when its answer was lost", () => {
   });
 
   it("no answer, and the read shows no new review: says so and the button stays free", async () => {
-    serve({ first: null, post: dropped, reads: [() => json(200, { review: null })] });
+    serve({ first: null, post: droppedLate, reads: [() => json(200, { review: null })] });
     const { SessionDetailView } = await import("../SessionDetailView");
     render(<SessionDetailView module="sales_coach" />);
     fireEvent.click(await generateButton());
@@ -94,7 +114,7 @@ describe("Generate growth review when its answer was lost", () => {
   });
 
   it("regenerating: reading back the same old review is not taken as a new one", async () => {
-    serve({ first: R1, post: dropped, reads: [() => json(200, { review: R1 })] });
+    serve({ first: R1, post: droppedLate, reads: [() => json(200, { review: R1 })] });
     const { SessionDetailView } = await import("../SessionDetailView");
     render(<SessionDetailView module="sales_coach" />);
     fireEvent.click(await screen.findByRole("button", { name: /Regenerate growth review/ }));
@@ -116,5 +136,75 @@ describe("Generate growth review when its answer was lost", () => {
     fireEvent.click(await generateButton());
     expect(await screen.findByText("This call has no transcript to review yet.")).toBeTruthy();
     expect(state.reads).toBe(0);
+  });
+});
+
+/**
+ * Review round 41: the review route runs for up to 300 s, so a lost answer read straight away usually finds nothing yet:
+ * that is "may still be being written", held behind Check again. After a failed read, the review's own Try again
+ * replaces the page's "may have been written" line with what the read showed. A 2xx cut off keeps the review on screen
+ * and reads it back. The saved review's reordered keys do not make the same review look new.
+ */
+describe("Generate growth review: a lost run that may still be going", () => {
+  it("too soon: held behind Check again; after the route's time a read showing nothing frees the button", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    const state = serve({ first: null, post: dropped, reads: [() => json(200, { review: null })] });
+    const { SessionDetailView } = await import("../SessionDetailView");
+    render(<SessionDetailView module="sales_coach" />);
+    fireEvent.click(await generateButton());
+    const line = (await screen.findByText(/the review may still be being written\. Use Check again/)).closest('[role="status"]') as HTMLElement;
+    expect(screen.queryByText(/no new review was saved/)).toBeNull();
+    await waitFor(() => expect(((screen.getByRole("button", { name: /Generate growth review/ })) as HTMLButtonElement).disabled).toBe(true));
+    fireEvent.click(within(line).getByRole("button", { name: "Check again" }));
+    await within(line).findByText(/Nothing new yet\./);
+    vi.setSystemTime(Date.now() + 6 * 60_000);
+    fireEvent.click(within(line).getByRole("button", { name: "Check again" }));
+    expect(await screen.findByText(/no new review was saved/)).toBeTruthy();
+    await waitFor(() => expect(((screen.getByRole("button", { name: /Generate growth review/ })) as HTMLButtonElement).disabled).toBe(false));
+    expect(state.posts).toBe(1);
+  });
+
+  it("a 504 and a failed read: the review's Try again replaces the page line when it shows the review", async () => {
+    serve({ first: null, post: async () => new Response("<html>timeout</html>", { status: 504 }), reads: [() => json(500, {}), () => json(200, { review: R1 })] });
+    const { SessionDetailView } = await import("../SessionDetailView");
+    render(<SessionDetailView module="sales_coach" />);
+    fireEvent.click(await generateButton());
+    await screen.findByText(/may have been written\. Use Try again to read it/);
+    const line = (await screen.findByText(/Couldn.t load this call.s review/)).closest('[role="alert"]') as HTMLElement;
+    fireEvent.click(within(line).getByRole("button", { name: "Try again" }));
+    expect(await screen.findByText("You named the street first.")).toBeTruthy();
+    expect(screen.queryByText(/may have been written/)).toBeNull();
+    expect(screen.getByText("The review the server wrote is shown below.").getAttribute("role")).toBe("status");
+  });
+
+  it("a 504 and a failed read: the review's Try again showing nothing says so plainly", async () => {
+    serve({ first: null, post: async () => new Response("<html>timeout</html>", { status: 504 }), reads: [() => json(500, {}), () => json(200, { review: null })] });
+    const { SessionDetailView } = await import("../SessionDetailView");
+    render(<SessionDetailView module="sales_coach" />);
+    fireEvent.click(await generateButton());
+    await screen.findByText(/may have been written\. Use Try again to read it/);
+    const line = (await screen.findByText(/Couldn.t load this call.s review/)).closest('[role="alert"]') as HTMLElement;
+    fireEvent.click(within(line).getByRole("button", { name: "Try again" }));
+    expect(await screen.findByText(/no new review was saved/)).toBeTruthy();
+    expect(screen.queryByText(/may have been written/)).toBeNull();
+  });
+
+  it("a 2xx cut off keeps the review on screen and reads it back", async () => {
+    const state = serve({ first: R1, post: async () => new Response('{"review":{"hasSig', { status: 200 }), reads: [() => json(200, { review: R1 })] });
+    const { SessionDetailView } = await import("../SessionDetailView");
+    render(<SessionDetailView module="sales_coach" />);
+    fireEvent.click(await screen.findByRole("button", { name: /Regenerate growth review/ }));
+    expect(await screen.findByText(/no new review was saved/)).toBeTruthy();
+    expect(screen.getByText("You named the street first.")).toBeTruthy();
+    expect(state.reads).toBe(1);
+  });
+
+  it("regenerating: the same review read back with its keys reordered is not a new one", async () => {
+    const back = { closing: R1.closing, growthAreas: [], strengths: [{ example: "On Maple.", point: "You named the street first." }], hasSignal: true };
+    serve({ first: R1, post: async () => new Response("<html>timeout</html>", { status: 504 }), reads: [() => json(200, { review: back })] });
+    const { SessionDetailView } = await import("../SessionDetailView");
+    render(<SessionDetailView module="sales_coach" />);
+    fireEvent.click(await screen.findByRole("button", { name: /Regenerate growth review/ }));
+    expect(await screen.findByText(/no new review was saved/)).toBeTruthy();
   });
 });

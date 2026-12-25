@@ -29,6 +29,8 @@ export default function CoveragePage() {
   const toast = useToast();
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(false);
+  // Whether a read of the list has ever worked: until then the empty list on screen is not a count (review round 41, D8).
+  const [loadedOnce, setLoadedOnce] = useState(false);
   const [form, setForm] = useState<Form>(EMPTY);
   const [saving, setSaving] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
@@ -49,6 +51,7 @@ export default function CoveragePage() {
         const list = (j.requirements ?? []) as CoverageRequirement[];
         setReqs(list);
         setGaps(j.gaps ?? []);
+        setLoadedOnce(true);
         return list;
       }
       setError(true);
@@ -136,7 +139,10 @@ export default function CoveragePage() {
     const timeWindow = form.start && form.end ? { start: form.start, end: form.end } : null;
     const same = (list: CoverageRequirement[]) =>
       list.filter((r) => r.appliesTo === form.appliesTo && r.minHeadcount === min && JSON.stringify(r.minByRole ?? {}) === JSON.stringify(byRole) && JSON.stringify(r.timeWindow ?? null) === JSON.stringify(timeWindow)).length;
-    const before = error ? null : same(reqs);
+    // Only a list that has loaded, is not being read again and did not fail is a count of what was there before the
+    // press: a list still on its way showed none, so a requirement already there was taken for this one (review round 41,
+    // D8). Unknown falls to "unclear".
+    const before = loadedOnce && !loading && !error ? same(reqs) : null;
     const requirementNoAnswer = () => judgeRequirement({ key: sentKey, before, same });
     try {
       const res = await fetch("/api/schedule/coverage", {

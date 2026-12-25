@@ -361,3 +361,28 @@ describe("a failed read is not an unscored pitch", () => {
     expect(console.error).not.toHaveBeenCalled();
   });
 });
+
+describe("scoredAt (review round 41)", () => {
+  it("is the newest evidence row's time, compared as a time, so a re-score that lands changes it", async () => {
+    const rows = [...ELEMENT_ROWS, ...EVENT_ROWS] as Array<Record<string, unknown>>;
+    const times = [
+      "2026-09-04T18:00:01.5+00:00",
+      "2026-09-04T18:00:01.25+00:00",
+      "2026-09-04T18:00:09+00:00",
+      // Sorts last as text, but is two hours earlier.
+      "2026-09-04T18:00:10+02:00",
+    ];
+    rows.forEach((r, i) => { r.created_at = times[i % times.length]; });
+    try {
+      const pitch = await readPitchScore("sess1");
+      expect(pitch!.scoredAt).toBe("2026-09-04T18:00:09+00:00");
+    } finally {
+      rows.forEach((r) => { delete r.created_at; });
+    }
+  });
+
+  it("is null for a score with no evidence row times", async () => {
+    const pitch = await readPitchScore("sess1");
+    expect(pitch!.scoredAt).toBeNull();
+  });
+});

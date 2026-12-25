@@ -9,7 +9,7 @@ import { TrainingManager } from "../TrainingManager";
  */
 const json = (body: unknown, status = 200) => Promise.resolve({ ok: status < 400, status, json: () => Promise.resolve(body) });
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
-const FAILED = /^The server did not answer, so this scenario may have been saved, and training could not be read again\. Press Try again to read it/;
+const FAILED = /^The server did not answer, so this scenario may have been saved, and training could not be read again\. Save scenario waits until Try again reads it/;
 const found = { id: "sc1", title: "New one", persona: "", situation: "", focus: "", channel: "phone", difficulty: "easy", length_min: 5, pass_score: null, retired_at: null, created_at: "2026-12-01T00:00:00Z" };
 
 /** reads: what each read of the scenarios after the first answers ("fail" rejects). */
@@ -35,7 +35,7 @@ async function saveUnanswered() {
   fireEvent.change(await screen.findByPlaceholderText("The price-shopper on the phone"), { target: { value: "New one" } });
   fireEvent.click(screen.getByRole("button", { name: /Save scenario/ }));
   const line = await screen.findByText(FAILED);
-  return line.closest("p") as HTMLElement;
+  return line.closest("[role=alert]") as HTMLElement;
 }
 const title = () => (screen.getByPlaceholderText("The price-shopper on the phone") as HTMLInputElement).value;
 
@@ -51,13 +51,13 @@ describe("TrainingManager — Try again after a failed read", () => {
     expect(within(saved.closest("p") as HTMLElement).queryByRole("button")).toBeNull();
     expect((screen.getByRole("button", { name: /Save scenario/ }) as HTMLButtonElement).disabled).toBe(false);
   });
-  it("a read that works but does not find it says training was read again and keeps the hold", async () => {
+  it("a read that works but does not find it offers Save scenario again anyway, keeping the form", async () => {
     serve(["fail", []]);
     const line = await saveUnanswered();
     fireEvent.click(within(line).getByRole("button", { name: "Try again" }));
-    const read = await screen.findByText(/^The server did not answer, so this scenario may have been saved\. Training was read again: check it below, then change the scenario to save it again\.$/);
+    const read = await screen.findByText("The server did not answer, and the scenarios read again do not show this one, so it was probably not saved. Press Save scenario again anyway to save it.");
     expect(title()).toBe("New one");
-    expect((screen.getByRole("button", { name: /Save scenario/ }) as HTMLButtonElement).disabled).toBe(true);
+    expect((screen.getByRole("button", { name: "Save scenario again anyway" }) as HTMLButtonElement).disabled).toBe(false);
     expect(within(read.closest("p") as HTMLElement).queryByRole("button")).toBeNull();
   });
   it("a read that fails again keeps the line, the hold and Try again", async () => {
@@ -66,9 +66,10 @@ describe("TrainingManager — Try again after a failed read", () => {
     expect(reads()).toBe(2);
     fireEvent.click(within(line).getByRole("button", { name: "Try again" }));
     await waitFor(() => expect(reads()).toBe(3));
-    await waitFor(() => expect(screen.queryByRole("button", { name: "Reading…" })).toBeNull());
-    const again = await screen.findByText(FAILED);
-    expect(within(again.closest("p") as HTMLElement).getByRole("button", { name: "Try again" })).toBeTruthy();
+    // A second failure is announced, so a screen reader hears it (sweep 2026-12-25).
+    await waitFor(() => expect((screen.getByText(FAILED).closest("[role=alert]") as HTMLElement).textContent).toMatch(/It still did not load\./));
+    const again = screen.getByText(FAILED);
+    expect(within(again.closest("[role=alert]") as HTMLElement).getByRole("button", { name: "Try again" })).toBeTruthy();
     expect(title()).toBe("New one");
     expect((screen.getByRole("button", { name: /Save scenario/ }) as HTMLButtonElement).disabled).toBe(true);
   });
@@ -89,7 +90,7 @@ describe("TrainingManager — Try again after a failed read", () => {
     render(<TrainingManager />);
     fireEvent.click(await screen.findByRole("button", { name: "Retire" }));
     const line = await screen.findByText(/^The server did not answer, so this may have been saved, and training could not be read again\. Press Try again to read it, and check it before doing it again\./);
-    fireEvent.click(within(line.closest("p") as HTMLElement).getByRole("button", { name: "Try again" }));
+    fireEvent.click(within(line.closest("[role=alert]") as HTMLElement).getByRole("button", { name: "Try again" }));
     const read = await screen.findByText(/^The server did not answer, so this may have been saved\. Training was read again: check it below before trying again\.$/);
     expect(within(read.closest("p") as HTMLElement).queryByRole("button")).toBeNull();
     expect(screen.queryByText("Old one")).toBeNull();

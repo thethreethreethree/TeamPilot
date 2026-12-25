@@ -74,15 +74,47 @@ describe("CRM notes with no answer", () => {
   const box = () => screen.getByLabelText("Internal note about this account") as HTMLTextAreaElement;
   const add = () => screen.getByRole("button", { name: "Add note" }) as HTMLButtonElement;
 
-  it("holds Add note while the words are the ones sent, and a change frees it", async () => {
+  // Sweep 2026-12-25: a read that worked and does not show the note offers Add note again anyway with the same words.
+  it("not in the notes read again: Add note again anyway sends the same note; a change frees the plain Add note", async () => {
     await openTab("Notes");
     fireEvent.change(box(), { target: { value: "CTO is skeptical about price." } });
     fireEvent.click(add());
-    expect(await screen.findByText("The server did not answer, so this note may have been saved. Check the notes below, then change the words to add it again.")).toBeTruthy();
-    await waitFor(() => expect(state.reads).toBe(2));
-    expect(add().disabled).toBe(true);
+    expect((await screen.findByText("The server did not answer, and this note is not in the notes read again, so it was probably not saved. Press Add note again anyway to add it.")).getAttribute("role")).toBe("status");
+    expect(state.reads).toBe(2);
     expect(box().value).toBe("CTO is skeptical about price.");
+    expect(screen.queryByRole("button", { name: "Add note" })).toBeNull();
     fireEvent.change(box(), { target: { value: "CTO is skeptical about price; CEO is keen." } });
+    expect(add().disabled).toBe(false);
+    fireEvent.change(box(), { target: { value: "CTO is skeptical about price." } });
+    write = { status: 200, body: { ok: true } };
+    fireEvent.click(screen.getByRole("button", { name: "Add note again anyway" }));
+    await waitFor(() => expect(posts).toHaveLength(2));
+    await waitFor(() => expect(box().value).toBe(""));
+  });
+
+  it("the notes could not be read again: Add note waits behind Try again, which only reads", async () => {
+    state.failAfterFirst = true;
+    await openTab("Notes");
+    fireEvent.change(box(), { target: { value: "CTO is skeptical about price." } });
+    fireEvent.click(add());
+    const line = await screen.findByText(/this note may have been saved, and the notes could not be read again\. Add note waits/);
+    expect(line.closest("[role=alert]")).toBeTruthy();
+    expect(add().disabled).toBe(true);
+    expect(screen.queryByRole("button", { name: "Add note again anyway" })).toBeNull();
+    state.failAfterFirst = false;
+    fireEvent.click(within(line.closest("[role=alert]") as HTMLElement).getByRole("button", { name: "Try again" }));
+    expect(await screen.findByRole("button", { name: "Add note again anyway" })).toBeTruthy();
+    expect(posts).toHaveLength(1);
+    expect(box().value).toBe("CTO is skeptical about price.");
+  });
+
+  it("the pin is part of the note held: unticking it frees the plain Add note", async () => {
+    await openTab("Notes");
+    fireEvent.change(box(), { target: { value: "Pin me." } });
+    fireEvent.click(screen.getByRole("checkbox", { name: "Pin to top" }));
+    fireEvent.click(add());
+    await screen.findByRole("button", { name: "Add note again anyway" });
+    fireEvent.click(screen.getByRole("checkbox", { name: "Pin to top" }));
     expect(add().disabled).toBe(false);
   });
 
@@ -93,7 +125,7 @@ describe("CRM notes with no answer", () => {
     fireEvent.click(add());
     expect(await screen.findByText("Saved. The answer was lost on the way back, but the note is in the list.")).toBeTruthy();
     expect(box().value).toBe("");
-    expect(screen.queryByText(/change the words to add it again/)).toBeNull();
+    expect(screen.queryByText(/probably not saved/)).toBeNull();
   });
 
   it("a success keeps words typed while it saved", async () => {

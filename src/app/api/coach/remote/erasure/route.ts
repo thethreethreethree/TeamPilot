@@ -163,7 +163,7 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: "The search failed. Nothing was erased." }, { status: 500 });
   }
   const briefsMissing = Boolean(bfErr);
-  const briefMatches = ((bfErr ? [] : briefFound) ?? []) as Array<{ entity: "deal" | "account" | "deal_note" | "contact_note" | "account_note" | "playbook_note" | "ai_field" | "engage_note" | "deal_todo"; brief_id: number | string; subject_id: string; subject_name: string | null }>;
+  const briefMatches = ((bfErr ? [] : briefFound) ?? []) as Array<{ entity: "deal" | "account" | "deal_note" | "contact_note" | "account_note" | "playbook_note" | "ai_field" | "engage_note" | "deal_todo" | "research_report"; brief_id: number | string; subject_id: string; subject_name: string | null }>;
 
   if (b.action === "find") {
     const repIds = [...new Set([...matches.map((m) => String(m.agent_id)), ...planMatches.map((p) => String(p.rep_id)), ...prospectMatches.map((p) => String(p.rep_id))])];

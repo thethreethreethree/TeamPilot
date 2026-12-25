@@ -29,7 +29,7 @@ async function save() {
   fireEvent.click(screen.getByRole("button", { name: /Save scenario/ }));
 }
 // Supervisor round 36: a scenario not found in the read stays held until it changes, and the line says so.
-const UNANSWERED = "The server did not answer, so this scenario may have been saved. Training was read again: check it below, then change the scenario to save it again.";
+const UNANSWERED = "The server did not answer, and the scenarios read again do not show this one, so it was probably not saved. Press Save scenario again anyway to save it.";
 
 describe("TrainingManager — a save with no answer", () => {
   it("says it may have been saved, reads training again and keeps the title", async () => {
@@ -68,7 +68,7 @@ describe("TrainingManager — a save with no answer", () => {
       return json({}, 500);
     }));
     await save();
-    expect(await screen.findByText(/^The server did not answer, so this scenario may have been saved, and training could not be read again\. Press Try again to read it, and check it before saving it again\./)).toBeTruthy();
+    expect((await screen.findByText(/^The server did not answer, so this scenario may have been saved, and training could not be read again\. Save scenario waits until Try again reads it, so it is not made twice\./)).closest("[role=alert]")).toBeTruthy();
     expect(screen.queryByText(UNANSWERED)).toBeNull();
     expect(screen.getAllByText(/Already there/).length).toBeGreaterThan(0);
     expect((screen.getByPlaceholderText("The price-shopper on the phone") as HTMLInputElement).value).toBe("New one");

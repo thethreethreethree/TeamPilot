@@ -21,11 +21,18 @@ const st = vi.hoisted(() => ({
   claims: [] as Array<{ scope: string; key: string; companyId: string }>,
   released: [] as string[],
   stale: false,
+  // How old the claim another add holds is, in ms; null leaves releaseStaleOnce answering `stale` (review round 42).
+  claimAgeMs: null as number | null,
+  claimThrows: false,
 }));
 vi.mock("@/lib/coach/remote/onceClaims", () => ({
-  claimOnce: vi.fn(async (_a: unknown, c: { scope: string; key: string; companyId: string }) => (st.claims.push(c), st.claim.shift() ?? "won")),
+  claimOnce: vi.fn(async (_a: unknown, c: { scope: string; key: string; companyId: string }) => {
+    if (st.claimThrows) throw new Error("once claim failed: connection reset");
+    return (st.claims.push(c), st.claim.shift() ?? "won");
+  }),
   releaseOnce: vi.fn(async (_a: unknown, c: { key: string }) => void st.released.push(c.key)),
-  releaseStaleOnce: vi.fn(async () => st.stale),
+  // Like the real one: only a claim older than the route's window is removed.
+  releaseStaleOnce: vi.fn(async (_a: unknown, _c: unknown, olderThanMs: number) => (st.claimAgeMs === null ? st.stale : st.claimAgeMs > olderThanMs)),
 }));
 vi.mock("next/server", async (orig) => ({ ...(await orig<typeof import("next/server")>()), after: (fn: () => Promise<void>) => st.afters.push(fn) }));
 vi.mock("@/lib/audit/recordAudit", () => ({ recordAudit: vi.fn(async (_a: unknown, e: unknown) => (st.audits.push(e), true)) }));
@@ -74,7 +81,7 @@ const req = (method: string, body?: unknown) => new Request("http://x", { method
 const P1 = "11111111-1111-4111-8111-111111111111";
 beforeEach(() => {
   who.ctx = { userId: "adm", companyId: "co1", isAdmin: true };
-  Object.assign(st, { inserts: [], audits: [], eqs: [], afters: [], scans: [], recentErr: null, phrase: { id: P1 }, recent: null, failScan: "", open: 0, maxOpen: 0, activeFails: false, retireErr: null, claim: ["won"], claims: [], released: [], stale: false });
+  Object.assign(st, { inserts: [], audits: [], eqs: [], afters: [], scans: [], recentErr: null, phrase: { id: P1 }, recent: null, failScan: "", open: 0, maxOpen: 0, activeFails: false, retireErr: null, claim: ["won"], claims: [], released: [], stale: false, claimAgeMs: null, claimThrows: false });
 });
 
 describe("hide phrases (0337)", () => {
@@ -182,7 +189,7 @@ describe("hide phrases (0337)", () => {
     st.claim = ["taken"];
     const r = (await POST(req("POST", { phrase: "private matter" }))) as Response;
     expect(r.status).toBe(409);
-    expect(await r.json()).toEqual({ error: "This phrase is being added right now, so it was not added a second time." });
+    expect(await r.json()).toEqual({ error: "Another add of this phrase started less than a minute ago and may not have finished, so it was not added a second time. Check the list: if it is not there in a minute, add it again." });
     expect(st.inserts).toEqual([]);
     expect(st.audits).toEqual([]);
     expect(st.released).toEqual([]);
@@ -201,6 +208,32 @@ describe("hide phrases (0337)", () => {
     expect(st.claims).toHaveLength(2);
     expect(st.inserts.map((i) => i.t)).toEqual(["hide_phrases"]);
     expect(st.released).toHaveLength(1);
+  });
+  // Review round 42 (R3): a claim held by an add that started seconds ago is live, and is never taken over.
+  it("a claim another add took five seconds ago is not replaced: 409, nothing written", async () => {
+    st.claim = ["taken", "won"];
+    st.claimAgeMs = 5_000;
+    const r = (await POST(req("POST", { phrase: "private matter" }))) as Response;
+    expect(r.status).toBe(409);
+    expect(st.claims).toHaveLength(1);
+    expect(st.inserts).toEqual([]);
+  });
+  it("a claim left two minutes ago is replaced, and this add goes ahead", async () => {
+    st.claim = ["taken", "won"];
+    st.claimAgeMs = 120_000;
+    const r = (await POST(req("POST", { phrase: "private matter" }))) as Response;
+    expect(r.status).toBe(201);
+    expect(st.inserts.map((i) => i.t)).toEqual(["hide_phrases"]);
+  });
+  // Review round 42 (R8): a claim that fails is a refusal in words, never an add that goes ahead unclaimed.
+  it("a claim that throws refuses in words, writes nothing and gives nothing back", async () => {
+    st.claimThrows = true;
+    const r = (await POST(req("POST", { phrase: "private matter" }))) as Response;
+    expect(r.status).toBe(500);
+    expect(await r.json()).toEqual({ error: "Couldn't add the phrase. Try again in a moment." });
+    expect(st.inserts).toEqual([]);
+    expect(st.audits).toEqual([]);
+    expect(st.released).toEqual([]);
   });
   it("an existing phrase found under the claim still gives the claim back", async () => {
     await POST(req("POST", { phrase: "personal call" }));

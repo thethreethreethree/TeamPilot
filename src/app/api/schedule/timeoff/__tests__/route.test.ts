@@ -19,12 +19,29 @@ function req(body: unknown): Parameters<typeof POST>[0] {
 }
 
 let rpcTypes: string[] = [];
+let rpcIds: unknown[] = [];
+let priorRequests: { payload: Record<string, unknown> }[] = [];
+let priorFilters: unknown[][] = [];
+let priorFails = false;
 function fakeSb() {
-  return { rpc: async (_fn: string, args: { p_type: string }) => { rpcTypes.push(args.p_type); return { error: null }; } };
+  const q = {
+    select: () => q,
+    eq: (...a: unknown[]) => { priorFilters.push(a); return q; },
+    order: () => q,
+    limit: async () => (priorFails ? { data: null, error: { message: "down" } } : { data: priorRequests, error: null }),
+  };
+  return {
+    rpc: async (_fn: string, args: { p_type: string; p_payload: { timeOffId?: unknown } }) => { rpcTypes.push(args.p_type); rpcIds.push(args.p_payload.timeOffId); return { error: null }; },
+    from: () => q,
+  };
 }
 
 beforeEach(() => {
   rpcTypes = [];
+  rpcIds = [];
+  priorRequests = [];
+  priorFilters = [];
+  priorFails = false;
   asMock(createClient).mockResolvedValue(fakeSb());
 });
 
@@ -59,6 +76,52 @@ describe("POST /api/schedule/timeoff", () => {
     expect((await reversed.json()).error).toMatch(/last day off can't be before the first/);
     expect((await POST(req({ ...base, start: "2026-02-30", end: "2026-03-02" }))).status).toBe(400);
     expect(rpcTypes).toEqual([]);
+  });
+
+  // A request the page named before sending (sweep 2026-12-25): sent again after a lost answer, it is not filed twice.
+  const NAMED = "22222222-2222-4222-8222-222222222222";
+  it("a named request is recorded under the page's name", async () => {
+    asMock(getCurrentAuthContext).mockResolvedValue({ userId: "u1", companyId: "c1", role: "admin", isAdmin: true });
+    const res = await POST(req({ ...base, decision: "approve", timeOffId: NAMED }));
+    expect(res.status).toBe(201);
+    expect((await res.json()).timeOffId).toBe(NAMED);
+    expect(rpcTypes).toEqual(["TIMEOFF_REQUESTED", "TIMEOFF_APPROVED"]);
+    expect(rpcIds).toEqual([NAMED, NAMED]);
+    expect(priorFilters).toContainEqual(["payload->>timeOffId", NAMED]);
+    expect(priorFilters).toContainEqual(["company_id", "c1"]);
+  });
+
+  it("a named request already on record is not filed again: only the decision is appended", async () => {
+    asMock(getCurrentAuthContext).mockResolvedValue({ userId: "u1", companyId: "c1", role: "admin", isAdmin: true });
+    priorRequests = [{ payload: { timeOffId: NAMED, ...base } }];
+    const res = await POST(req({ ...base, decision: "deny", timeOffId: NAMED }));
+    expect(res.status).toBe(201);
+    expect(await res.json()).toEqual({ timeOffId: NAMED, status: "denied" });
+    expect(rpcTypes).toEqual(["TIMEOFF_DENIED"]);
+  });
+
+  it("a name already used for other dates is refused and nothing is recorded", async () => {
+    asMock(getCurrentAuthContext).mockResolvedValue({ userId: "u1", companyId: "c1", role: "admin", isAdmin: true });
+    priorRequests = [{ payload: { timeOffId: NAMED, ...base, end: "2026-08-22" } }];
+    const res = await POST(req({ ...base, decision: "approve", timeOffId: NAMED }));
+    expect(res.status).toBe(409);
+    expect((await res.json()).error).toBe("That request was already recorded for another person or other dates, so nothing was recorded.");
+    expect(rpcTypes).toEqual([]);
+  });
+
+  it("a named request whose check could not be read records nothing", async () => {
+    asMock(getCurrentAuthContext).mockResolvedValue({ userId: "u1", companyId: "c1", role: "admin", isAdmin: true });
+    priorFails = true;
+    const res = await POST(req({ ...base, decision: "approve", timeOffId: NAMED }));
+    expect(res.status).toBe(500);
+    expect(rpcTypes).toEqual([]);
+  });
+
+  it("an unnamed request does not read the log first", async () => {
+    asMock(getCurrentAuthContext).mockResolvedValue({ userId: "u1", companyId: "c1", role: "admin", isAdmin: true });
+    await POST(req({ ...base, decision: "approve" }));
+    expect(priorFilters).toEqual([]);
+    expect(rpcIds[0]).toMatch(/^[0-9a-f-]{36}$/);
   });
 
   it("non-manager 403; unauthenticated 401", async () => {

@@ -971,6 +971,21 @@ export async function accountBriefCoach(args: { companyId?: string; systemPrompt
   });
 }
 
+/** C-AI-31 / C-AI-11: a research report on a deal or an account from its calls and its record. Stored once per
+ *  basis; the route claims the run first (once_claims "ai_run") so a second press or a reload never pays twice. */
+export async function researchReportCoach(args: { companyId?: string; systemPrompt: string; userMessage: string; sessionId: string }): Promise<CallResult> {
+  return call({
+    companyId: args.companyId,
+    expectJson: true,
+    maxTokens: 3000,
+    systemPrompt: args.systemPrompt,
+    userContent: args.userMessage,
+    controlExempt: true,
+    engine: "rss_research_report",
+    sessionId: args.sessionId,
+  });
+}
+
 /** Remote Sales Macro Mode (0303): a follow-up email or text for the rep to edit and send. Day-1 (controlExempt). */
 export async function followUpDraftCoach(args: { companyId?: string; systemPrompt: string; userMessage: string; sessionId: string }): Promise<CallResult> {
   return call({

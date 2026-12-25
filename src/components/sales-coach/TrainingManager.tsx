@@ -68,22 +68,14 @@ export function TrainingManager() {
   const [needsFailed, setNeedsFailed] = useState(false);
   // Past the route's rep limit the rest are not read; say how many were (review 2026-12-20).
   const [needsPartial, setNeedsPartial] = useState<{ read: number; total: number } | null>(null);
-  const [unsureScenario, setUnsureScenario] = useState<string | null>(null);
+  // A scenario whose save got no answer: "absent" (training read again does not show it) offers Save scenario again
+  // anyway; "failed" keeps it off until Try again reads training (sweep 2026-12-25: the only way out was to change it).
+  const [unsureScenario, setUnsureScenario] = useState<{ key: string; read: "absent" | "failed" } | null>(null);
   const [heldSaid, setHeldSaid] = useState<string | null>(null);
   const savingRef = useRef(false);
   // After a change whose read of training failed: Try again reads it in place and settles the line, where reloading the
   // page threw away the scenario typed in the form (sweep 2026-12-25).
   const [retry, setRetry] = useState<null | (() => Promise<void>)>(null);
-  const [retrying, setRetrying] = useState(false);
-  const runRetry = async () => {
-    if (!retry || retrying) return;
-    setRetrying(true);
-    try {
-      await retry();
-    } finally {
-      setRetrying(false);
-    }
-  };
 
   // Resolves to the scenarios read, or null when training could not be read, so a line after a lost answer says "read
   // again" only when it was.
@@ -217,9 +209,10 @@ export function TrainingManager() {
   // scenario's words change, so a second press cannot make it twice. A ref latch stops a double click before the
   // re-render (supervisor round 36).
   const scenarioKey = (f: typeof form) => JSON.stringify([f.title.trim(), f.persona.trim(), f.situation.trim(), f.focus.trim()]);
-  const heldScenario = unsureScenario !== null && scenarioKey(form) === unsureScenario;
+  const heldScenario = unsureScenario !== null && scenarioKey(form) === unsureScenario.key;
+  const shutScenario = heldScenario && unsureScenario?.read === "failed";
   const saveScenario = async () => {
-    if (heldScenario || savingRef.current) return;
+    if (shutScenario || savingRef.current) return;
     savingRef.current = true;
     const sent = form;
     const before = new Set((scenarios ?? []).map((x) => x.id));
@@ -240,8 +233,8 @@ export function TrainingManager() {
     // so; otherwise the form keeps its values and Save scenario waits until they change.
     const isNew = (x: Scenario) => !before.has(x.id) && x.title.trim() === sent.title.trim();
     const savedLine = "The server did not answer, but the scenario was saved. Assign it below.";
-    const readLine = "The server did not answer, so this scenario may have been saved. Training was read again: check it below, then change the scenario to save it again.";
-    const failedLine = "The server did not answer, so this scenario may have been saved, and training could not be read again. Press Try again to read it, and check it before saving it again.";
+    const readLine = "The server did not answer, and the scenarios read again do not show this one, so it was probably not saved. Press Save scenario again anyway to save it.";
+    const failedLine = "The server did not answer, so this scenario may have been saved, and training could not be read again. Save scenario waits until Try again reads it, so it is not made twice.";
     const settle = async () => {
       const read = await load();
       if (read && read.some(isNew)) {
@@ -250,7 +243,7 @@ export function TrainingManager() {
         return;
       }
       const line = read ? readLine : failedLine;
-      setUnsureScenario(scenarioKey(sent));
+      setUnsureScenario({ key: scenarioKey(sent), read: read ? "absent" : "failed" });
       setHeldSaid(line);
       setMsg(line);
       // A failed read leaves Try again on the line: a read that finds the scenario releases the hold (sweep 2026-12-25).
@@ -263,6 +256,7 @@ export function TrainingManager() {
             clearSent();
             return setMsg(savedLine);
           }
+          setUnsureScenario({ key: scenarioKey(sent), read: "absent" });
           setHeldSaid(readLine);
           setMsg(readLine);
         });
@@ -302,19 +296,16 @@ export function TrainingManager() {
 
   return (
     <div className="space-y-4">
-      {msg && (
+      {/* A line whose read of training failed is announced, and its Try again says so when it fails again (sweep 2026-12-25). */}
+      {msg && retry ? (
+        <LoadFailedLine onRetry={retry} className="text-xs text-secondary">
+          {msg}
+        </LoadFailedLine>
+      ) : msg ? (
         <p className="text-xs text-secondary" role="status">
           {msg}
-          {retry && (
-            <>
-              {" "}
-              <button type="button" onClick={() => void runRetry()} disabled={retrying} className="underline disabled:opacity-50">
-                {retrying ? "Reading…" : "Try again"}
-              </button>
-            </>
-          )}
         </p>
-      )}
+      ) : null}
       {/* The line above already says training could not be read, with its own Try again (sweep 2026-12-25). */}
       {loadFailed && !retry && (
         <p role="alert" className="rounded-2xl border border-default bg-surface p-3 text-xs text-muted">
@@ -362,15 +353,17 @@ export function TrainingManager() {
         </Collapsible>
         <button
           type="button"
-          disabled={busy || heldScenario}
+          disabled={busy || shutScenario}
           onClick={() => void saveScenario()}
           className="rounded-lg bg-ember-400 px-3 py-1.5 text-xs font-semibold text-ink-950 disabled:opacity-60"
         >
-          Save scenario
+          {heldScenario && !shutScenario ? "Save scenario again anyway" : "Save scenario"}
         </button>
         {heldScenario && msg !== heldSaid && (
           <p role="status" className="text-[11px] text-amber-700 dark:text-amber-300">
-            This scenario may have been saved already. Check the scenarios below, then change it to save it again.
+            {shutScenario
+              ? "This scenario may have been saved already, and training has not been read since. Save scenario waits until it is read."
+              : "The scenarios read after this save did not show it, so it was probably not saved: Save scenario again anyway saves it."}
           </p>
         )}
       </section>

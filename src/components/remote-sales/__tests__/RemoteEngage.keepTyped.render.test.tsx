@@ -4,7 +4,7 @@ import { render, screen, cleanup, fireEvent, act, waitFor } from "@testing-libra
 
 /**
  * Engage → Agents (sweep 2026-12-25): words changed while an agent is drafted are kept; an on-demand agent typed while
- * the first saved is kept; an add with no answer holds Add until the words change; one the list shows says so.
+ * the first saved is kept; an add with no answer that the list read does not show offers Add again anyway; one the list shows says so.
  */
 vi.mock("@/lib/hooks/useCurrentUserRole", () => ({ useIsSalesCoachManager: () => true }));
 vi.mock("next/navigation", () => ({ useRouter: () => ({ push: vi.fn(), replace: vi.fn() }), usePathname: () => "/", useSearchParams: () => new URLSearchParams() }));
@@ -84,15 +84,19 @@ describe("Engage → Agents keeps what was typed", () => {
     expect(st.posts).toBe(1);
   });
 
-  it("no answer and not in the list: Add holds until the words change", async () => {
+  it("no answer and the list read does not show it: Add turns into Add again anyway, which sends the same agent", async () => {
     const st = mount("drop");
     await openAndType();
     fireEvent.click(addBtn());
     await act(async () => { st.release(); });
-    expect(await screen.findByText(/this agent may have gone through\. Check the list below/)).toBeTruthy();
-    expect(addBtn().disabled).toBe(true);
-    fireEvent.click(addBtn());
-    expect(st.posts).toBe(1);
+    expect((await screen.findByRole("status")).textContent).toMatch(/this agent is not in the list read just now, so it was probably not added: pressing Add on-demand agent again anyway sends it once more\./);
+    expect(screen.queryByRole("button", { name: "Add on-demand agent" })).toBeNull();
+    const again = screen.getByRole("button", { name: "Add on-demand agent again anyway" }) as HTMLButtonElement;
+    expect(again.disabled).toBe(false);
+    fireEvent.click(again);
+    await act(async () => { st.release(); });
+    await waitFor(() => expect(st.posts).toBe(2));
+    // Changing the words is an ordinary new add again.
     fireEvent.change(nameBox(), { target: { value: "Risks raised 2" } });
     expect(addBtn().disabled).toBe(false);
   });

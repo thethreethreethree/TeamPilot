@@ -84,13 +84,28 @@ describe("Webhooks (round 36)", () => {
     expect(screen.queryByText(/Couldn.t refresh webhooks/)).toBeNull();
   });
 
-  it("no answer and not in the list read again: Add waits until the address changes, and says why", async () => {
+  // Sweep 2026-12-25: a read that worked and does not show it offers a deliberate "again anyway"; the only way out was to
+  // change the address.
+  it("no answer and not in the list read again: Add webhook again anyway sends it once more", async () => {
     const seen = serve({ post: async () => { throw new TypeError("Failed to fetch"); }, list: async () => res(200, { configured: true, endpoints: [] }) });
     render(<ProtectionSettings />);
     await screen.findByLabelText("Add an address");
     fireEvent.change(box(), { target: { value: EP.url } });
     fireEvent.click(addBtn());
-    expect(await screen.findByText(/check it, then change the address to add it again\./)).toBeTruthy();
+    expect(await screen.findByText(/so it was probably not added\. Press Add webhook again anyway to add it\./)).toBeTruthy();
+    expect(addBtn().textContent).toBe("Add webhook again anyway");
+    expect(addBtn().disabled).toBe(false);
+    fireEvent.submit(addBtn().closest("form")!);
+    await waitFor(() => expect(seen.posts).toBe(2));
+  });
+
+  it("no answer and a failed read: Add stays off and a press posts nothing", async () => {
+    const seen = serve({ post: async () => { throw new TypeError("Failed to fetch"); }, list: async (n) => (n === 1 ? res(200, { configured: true, endpoints: [] }) : res(500, {})) });
+    render(<ProtectionSettings />);
+    await screen.findByLabelText("Add an address");
+    fireEvent.change(box(), { target: { value: EP.url } });
+    fireEvent.click(addBtn());
+    expect(await screen.findByText(/Add webhook waits until Try again reads it/)).toBeTruthy();
     expect(addBtn().disabled).toBe(true);
     fireEvent.submit(addBtn().closest("form")!);
     expect(seen.posts).toBe(1);
@@ -114,7 +129,7 @@ describe("Webhooks (round 36)", () => {
     await waitFor(() => expect(seen.lists).toBe(2));
     expect(addBtn().disabled).toBe(true);
     await act(async () => { releaseRead(); });
-    expect(await screen.findByText(/may have been added/)).toBeTruthy();
+    expect(await screen.findByText(/so it was probably not added/)).toBeTruthy();
     expect(seen.posts).toBe(1);
   });
 });

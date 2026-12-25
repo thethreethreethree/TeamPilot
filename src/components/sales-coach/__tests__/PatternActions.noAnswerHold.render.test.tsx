@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
-import { render, screen, cleanup, fireEvent, waitFor } from "@testing-library/react";
+import { render, screen, cleanup, fireEvent, waitFor, within } from "@testing-library/react";
 import { PatternActions } from "../PatternActions";
 import type { PatternRow } from "@/lib/coach/patterns/readPatterns";
 
@@ -42,6 +42,8 @@ const addNote = () => screen.getByRole("button", { name: /Add note/ }) as HTMLBu
 
 beforeEach(() => {
   vi.clearAllMocks();
+  // The board's re-read worked (sweep 2026-12-25: PatternActions branches on it).
+  onWritten.mockResolvedValue(true);
   vi.stubGlobal("fetch", fetchMock);
 });
 afterEach(() => {
@@ -50,18 +52,46 @@ afterEach(() => {
 });
 
 describe("PatternActions: a note with no answer", () => {
-  it("holds Add note while the words are the ones sent, says so, and frees it when they change", async () => {
+  it("a read that does not show the note: Add note again anyway sends the same words once more", async () => {
     fetchMock.mockRejectedValue(new TypeError("Failed to fetch"));
     render(el());
     fireEvent.change(box(), { target: { value: "Notice first." } });
     fireEvent.click(addNote());
-    const line = await screen.findByRole("status");
-    expect(line.textContent).toMatch(/may have been recorded\. Check the notes above, then change the words to send it again\./);
+    expect(await screen.findByText(/pattern read again does not show this, so it was probably not recorded/)).toBeTruthy();
+    const again = screen.getByRole("button", { name: "Add note again anyway" }) as HTMLButtonElement;
+    expect(again.disabled).toBe(false);
+    fireEvent.click(again);
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(2));
+    expect(JSON.parse(String(fetchMock.mock.calls[1]![1].body)).body).toBe("Notice first.");
+    fireEvent.change(box(), { target: { value: "Notice first, then the question." } });
+    expect(addNote().textContent).toBe("Add note");
+  });
+
+  it("a read that failed holds Add note behind Try again; a read that then works offers again anyway", async () => {
+    fetchMock.mockRejectedValue(new TypeError("Failed to fetch"));
+    onWritten.mockResolvedValueOnce(false).mockResolvedValueOnce(false).mockResolvedValueOnce(true);
+    render(el());
+    fireEvent.change(box(), { target: { value: "Notice first." } });
+    fireEvent.click(addNote());
+    const line = (await screen.findByText(/could not be read again\. The button waits until Try again reads it/)).closest("[role=alert]") as HTMLElement;
     expect(addNote().disabled).toBe(true);
     fireEvent.click(addNote());
     expect(fetchMock).toHaveBeenCalledTimes(1);
-    fireEvent.change(box(), { target: { value: "Notice first, then the question." } });
-    expect(addNote().disabled).toBe(false);
+    fireEvent.click(within(line).getByRole("button", { name: "Try again" }));
+    await waitFor(() => expect(line.textContent).toMatch(/It still did not load\./));
+    expect(addNote().disabled).toBe(true);
+    fireEvent.click(within(line).getByRole("button", { name: /Try again/ }));
+    expect(await screen.findByRole("button", { name: "Add note again anyway" })).toBeTruthy();
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it("a one-press action whose read failed stays off", async () => {
+    fetchMock.mockRejectedValueOnce(new TypeError("Failed to fetch"));
+    onWritten.mockResolvedValueOnce(false);
+    render(el());
+    fireEvent.click(screen.getByRole("button", { name: "Mark as coached" }));
+    await screen.findByText(/“.*” may have been recorded, and the pattern could not be read again/);
+    expect((screen.getByRole("button", { name: "Mark as coached" }) as HTMLButtonElement).disabled).toBe(true);
   });
 
   it("the board's re-read showing the note means it was recorded: the box clears and the line says saved", async () => {
@@ -69,7 +99,7 @@ describe("PatternActions: a note with no answer", () => {
     const { rerender } = render(el());
     fireEvent.change(box(), { target: { value: "Notice first." } });
     fireEvent.click(addNote());
-    await screen.findByText(/change the words to send it again/);
+    await screen.findByText(/pattern read again does not show this, so it was probably not recorded/);
     rerender(el({ events: [{ kind: "note", at: "2026-12-25T10:00:00Z", actorId: "mgr-1", body: "Notice first." }] }));
     expect(await screen.findByText("Saved. The rep can see it.")).toBeTruthy();
     expect(box().value).toBe("");
@@ -79,7 +109,7 @@ describe("PatternActions: a note with no answer", () => {
     fetchMock.mockRejectedValueOnce(new TypeError("Failed to fetch"));
     render(el());
     fireEvent.click(screen.getByRole("button", { name: "Mark as coached" }));
-    expect(await screen.findByText(/pressing again records it a second time/)).toBeTruthy();
+    expect(await screen.findByText(/does not show “.*”, so it was probably not recorded\. Pressing it again anyway records it\./)).toBeTruthy();
     const again = screen.getByRole("button", { name: "Mark as coached again anyway" });
     fetchMock.mockResolvedValueOnce({ ok: true, json: async () => ({}) });
     fireEvent.click(again);
@@ -137,16 +167,16 @@ describe("PatternActions: a note with no answer", () => {
     render(el());
     fireEvent.change(box(), { target: { value: "Notice first." } });
     fireEvent.click(addNote());
-    await screen.findByText(/change the words to send it again/);
+    await screen.findByText(/pattern read again does not show this, so it was probably not recorded/);
     let answer: (v: unknown) => void = () => {};
     fetchMock.mockImplementationOnce(() => new Promise((r) => (answer = r)));
     fireEvent.click(screen.getByRole("button", { name: "Assign Role Play drill" }));
     await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(2));
-    expect(screen.getByText(/change the words to send it again/)).toBeTruthy();
+    expect(screen.getByText(/pattern read again does not show this, so it was probably not recorded/)).toBeTruthy();
     // A refusal (said before the write) replaces the message line; the held note keeps its words and its reason.
     answer({ ok: false, json: async () => ({ error: "Could not record that." }) });
     expect(await screen.findByText("Could not record that.")).toBeTruthy();
-    expect(screen.getByText(/change the words to send it again/)).toBeTruthy();
-    expect(addNote().disabled).toBe(true);
+    expect(screen.getByText(/pattern read again does not show this, so it was probably not recorded/)).toBeTruthy();
+    expect(addNote().textContent).toBe("Add note again anyway");
   });
 });

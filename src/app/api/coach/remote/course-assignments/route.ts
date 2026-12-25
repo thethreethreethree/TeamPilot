@@ -279,7 +279,7 @@ export async function PUT(req: NextRequest) {
   const steps = await stepsFor(admin, ctx.companyId, [String(a.course_id)]);
   if (!steps) return NextResponse.json({ error: "Couldn't save that." }, { status: 500 });
   const step = currentSteps(steps.get(String(a.course_id)) ?? []).find((s) => s.uid === b.stepUid);
-  if (!step) return NextResponse.json({ error: "That lesson isn't in this course any more. Reload it." }, { status: 409 });
+  if (!step) return NextResponse.json({ error: "That lesson isn't in this course any more. Check the course's current lessons." }, { status: 409 });
   if (step.kind === "practice") return NextResponse.json({ error: "A practice step is done when you practice it." }, { status: 400 });
   if (step.kind === "quiz") return NextResponse.json({ error: "A quiz is done when you pass it." }, { status: 400 });
   // A must-listen lesson (0428) is done only after a start of it has been open long enough to hear it — the verdict is

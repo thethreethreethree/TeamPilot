@@ -199,6 +199,8 @@ function RepActivity({ member, onBack }: { member: Member; onBack: () => void })
   // The read after a delete with no answer failed: Try again reads the list in place and settles the line, where
   // reloading the page lost the rep being looked at (sweep 2026-12-25).
   const [retry, setRetry] = useState<null | (() => Promise<void>)>(null);
+  // The Try again whose read failed again: its line then says so, where the same sentence came back (review round 42).
+  const [stillFor, setStillFor] = useState<null | (() => Promise<void>)>(null);
   const [retrying, setRetrying] = useState(false);
   const runRetry = async () => {
     if (!retry || retrying) return;
@@ -212,11 +214,15 @@ function RepActivity({ member, onBack }: { member: Member; onBack: () => void })
   const noAnswer = async () => {
     if (await load(true)) return setDeleteError(DELETE_NO_ANSWER);
     setDeleteError(DELETE_NO_ANSWER_UNREAD);
-    setRetry(() => async () => {
-      if (!(await load(true))) return setDeleteError(DELETE_NO_ANSWER_UNREAD);
+    const run = async () => {
+      if (!(await load(true))) {
+        setStillFor(() => run);
+        return setDeleteError(DELETE_NO_ANSWER_UNREAD);
+      }
       setRetry(null);
       setDeleteError(DELETE_NO_ANSWER);
-    });
+    };
+    setRetry(() => run);
   };
 
   const deleteRecording = async (s: Session) => {
@@ -331,7 +337,7 @@ function RepActivity({ member, onBack }: { member: Member; onBack: () => void })
                       {deleteError}
                       {retry && (
                         <>
-                          {" "}
+                          {stillFor === retry && " It still did not load."}{" "}
                           <button type="button" onClick={() => void runRetry()} disabled={retrying} className="underline disabled:opacity-50">
                             {retrying ? "Reading…" : "Try again"}
                           </button>

@@ -61,7 +61,11 @@ export function RemoteToday() {
   // A save that got no answer may have kept the plan. The words sent are held here, and "Plan my day" stays off while the
   // box still holds them: each press is a new organize run and a new row (2026-12-25). Changing the words frees it.
   // `before`: the plan's createdAt at the press, so a Try again can tell the plan this save kept (sweep 2026-12-25).
-  const [unsure, setUnsure] = useState<{ dump: string; read: boolean; before: string | null } | null>(null);
+  // `still`: a Try again whose read failed again, which the line then says (review round 42).
+  const [unsure, setUnsure] = useState<{ dump: string; read: boolean; before: string | null; still?: boolean } | null>(null);
+  // What the box holds now, read when a save or a read ends (the box stays editable meanwhile): the form closes only while
+  // it still holds the words sent, so words typed meanwhile are never closed away (review round 42).
+  const dumpRef = useRef("");
   const [retrying, setRetrying] = useState(false);
   const [note, setNote] = useState<string | null>(null);
   const savingRef = useRef(false);
@@ -136,7 +140,7 @@ export function RemoteToday() {
         const kept = read?.plan;
         if (kept && (kept.dump ?? "").trim() === sent && (kept.createdAt ?? null) !== before) {
           setUnsure(null);
-          setEditing(false);
+          if (dumpRef.current.trim() === sent) setEditing(false);
           setNote("Saved. The answer was lost on the way back, but your plan is below.");
         } else {
           setUnsure({ dump: sent, read: read !== null, before });
@@ -148,7 +152,7 @@ export function RemoteToday() {
       // Said only when the server says so: a 200 cut off before its body is not "couldn't be organized" (cross-exam
       // round 37, D12).
       if (j?.organized === false) setErr("Saved in your words — it couldn't be organized this time.");
-      setEditing(false);
+      if (dumpRef.current.trim() === sent) setEditing(false);
       await load();
     } catch (e) {
       setErr(errorText(e, "Couldn't save your plan."));
@@ -167,11 +171,14 @@ export function RemoteToday() {
     setRetrying(true);
     try {
       const read = await recheck();
-      if (!read) return;
+      if (!read) {
+        setUnsure((x) => (x === u ? { ...u, still: true } : x));
+        return;
+      }
       const kept = read.plan;
       if (kept && (kept.dump ?? "").trim() === u.dump && (kept.createdAt ?? null) !== u.before) {
         setUnsure(null);
-        if (dump.trim() === u.dump) setEditing(false);
+        if (dumpRef.current.trim() === u.dump) setEditing(false);
         setNote("Saved. The answer was lost on the way back, but your plan is below.");
         return;
       }
@@ -199,7 +206,10 @@ export function RemoteToday() {
             <textarea
               id="dump"
               value={dump}
-              onChange={(e) => setDump(e.currentTarget.value)}
+              onChange={(e) => {
+                dumpRef.current = e.currentTarget.value;
+                setDump(e.currentTarget.value);
+              }}
               rows={5}
               maxLength={4000}
               placeholder={"Today I have a call with John at 9, then follow up with Michelle. Team meeting at 11, prospect demo at 3.\nNeedle movers: close Michelle, book John's second call."}
@@ -258,6 +268,7 @@ export function RemoteToday() {
               type="button"
               onClick={() => {
                 setDump(plan.dump ?? "");
+                dumpRef.current = plan.dump ?? "";
                 setNote(null);
                 setEditing(true);
               }}
@@ -274,7 +285,7 @@ export function RemoteToday() {
             ) : (
               <>
                 The server did not answer, so your plan may have been saved, and today could not be read again to check. Press
-                Try again to read it, or change the words to plan your day again.{" "}
+                Try again to read it, or change the words to plan your day again.{unsure.still && " It still did not load."}{" "}
                 <button type="button" onClick={() => void retryUnsure()} disabled={retrying} className="underline disabled:opacity-50">
                   {retrying ? "Reading…" : "Try again"}
                 </button>

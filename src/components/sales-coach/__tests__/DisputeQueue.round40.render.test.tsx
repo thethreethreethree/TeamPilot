@@ -26,7 +26,7 @@ function serve(read: (n: number) => Promise<Response>) {
   return seen;
 }
 const notes = () => screen.getAllByLabelText(/Reply to this dispute/i) as HTMLTextAreaElement[];
-const replies = () => screen.getAllByRole("button", { name: /^Reply$/ }) as HTMLButtonElement[];
+const replies = () => screen.getAllByRole("button", { name: /^Reply( again anyway)?$/ }) as HTMLButtonElement[];
 const corrects = () => screen.getAllByRole("button", { name: /Correct and reply/i }) as HTMLButtonElement[];
 const CORRECT_UNREAD = /the score may have been corrected, and the queue could not be read again\. Try again to read it/;
 const REPLY_UNREAD = /the reply may have been saved, and the queue could not be read again\. Try again to read it before replying again\./;
@@ -42,10 +42,11 @@ describe("DisputeQueue: Try again on a held line (round 40)", () => {
     const said = await screen.findByText(CORRECT_UNREAD);
     const line = said.closest("[role=alert]") as HTMLElement;
     await act(async () => { fireEvent.click(line.querySelector("button") as HTMLButtonElement); });
-    expect(await screen.findByText(/the score may have been corrected\. The queue was read again: check the call's score, then change the note or the grade to correct it again\./)).toBeTruthy();
+    expect(await screen.findByText("The server did not answer, so the score may have been corrected. The queue was read again, but it does not show scores: check the call's score, and press Correct and reply again anyway only if it was not corrected, since each correction is logged.")).toBeTruthy();
     expect(screen.queryByText(/the reply may have been saved/)).toBeNull();
     expect(notes()[0]!.value).toBe("You were right");
-    expect(corrects()[0]!.disabled).toBe(true);
+    expect(corrects()[0]!.textContent).toBe("Correct and reply again anyway");
+    expect(corrects()[0]!.disabled).toBe(false);
   });
 
   it("a Try again that a newer read replaced says to check the queue, not that it was read", async () => {
@@ -71,8 +72,8 @@ describe("DisputeQueue: Try again on a held line (round 40)", () => {
     await act(async () => { fireEvent.click(lines[1]!.querySelector("button") as HTMLButtonElement); });
     await waitFor(() => expect(seen.reads).toBe(5));
     await act(async () => { releaseA(); });
-    expect(await screen.findByText("The server did not answer, so the reply may have been saved. Check the queue, then change the reply to send it again.")).toBeTruthy();
-    expect(screen.getByText("The server did not answer, so the reply may have been saved. The queue was read again: check it, then change the reply to send it again.")).toBeTruthy();
+    expect(await screen.findByText("The server did not answer, so the reply may have been saved. Another read of the queue replaced the one for this reply: Try again reads it before replying again.")).toBeTruthy();
+    expect(screen.getByText("The server did not answer, and the queue read just now still shows this dispute open, so the reply was probably not saved: pressing Reply again anyway sends it once more.")).toBeTruthy();
     expect(seen.posts).toHaveLength(2);
   });
 });

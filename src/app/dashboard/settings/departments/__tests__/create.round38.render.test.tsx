@@ -40,11 +40,11 @@ describe("Departments: creating one (round 38)", () => {
     await screen.findByText(/Couldn.t load your departments/);
     fireEvent.change(nameBox(), { target: { value: "Field Sales" } });
     fireEvent.click(createBtn());
-    expect(await screen.findByText(/shows a department by this name, but the list from before could not be read: check whether it is the one just created/)).toBeTruthy();
+    expect(await screen.findByText(/The list read just now shows a department named “Field Sales”, which is this create or an earlier one: either way it exists, and pressing Create again is refused while it does\./)).toBeTruthy();
     expect(screen.queryByText(/was created\. It is in the list below/)).toBeNull();
     expect(nameBox().value).toBe("Field Sales");
-    expect(createBtn().disabled).toBe(true);
-    fireEvent.click(createBtn());
+    // Names are unique (0055): Create is not held, the server refuses a second one (sweep 2026-12-25).
+    expect(createBtn().disabled).toBe(false);
     expect(seen.posts).toBe(1);
   });
 
@@ -54,9 +54,9 @@ describe("Departments: creating one (round 38)", () => {
     await waitFor(() => expect(screen.queryByText("Loading…")).toBeNull());
     fireEvent.change(nameBox(), { target: { value: "Field Sales" } });
     fireEvent.click(createBtn());
-    await screen.findByText(/may have been created\. The list below was read again: check it, then change the name/);
+    await screen.findByText(/is not in the list read just now, so it was probably not created/);
     fireEvent.change(nameBox(), { target: { value: "Field Sales East" } });
-    expect(screen.queryByText(/may have been created/)).toBeNull();
+    expect(screen.queryByText(/probably not created/)).toBeNull();
     expect(createBtn().disabled).toBe(false);
   });
 
@@ -67,10 +67,10 @@ describe("Departments: creating one (round 38)", () => {
     fireEvent.change(nameBox(), { target: { value: "Field Sales" } });
     fireEvent.change(descBox(), { target: { value: "Door to door" } });
     fireEvent.click(createBtn());
-    expect(await screen.findByText(/and the list could not be read again\. Try again to read it before creating it again\./)).toBeTruthy();
+    expect(await screen.findByText(/and the list could not be read again\. Try again to read it\. Names are unique, so pressing Create again cannot make a second one\./)).toBeTruthy();
     expect(screen.queryByText(/Reload/)).toBeNull();
     await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Try again" })); });
-    expect(await screen.findByText("The server did not answer, so “Field Sales” may have been created. The list below was read again: check it, then change the name to create it again.")).toBeTruthy();
+    expect(await screen.findByText("The server did not answer, so “Field Sales” may have been created. The list below was read again: check it. Names are unique, so pressing Create again cannot make a second one.")).toBeTruthy();
     expect(seen.reads).toBe(3);
     expect(nameBox().value).toBe("Field Sales");
     expect(descBox().value).toBe("Door to door");

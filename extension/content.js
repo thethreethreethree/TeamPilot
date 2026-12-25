@@ -569,15 +569,26 @@
   // A capture C.A.R.E did not answer may have been saved, and another press saves the thread again: the next "Capture
   // selected" reads "Capture again anyway" until a capture gets an answer (sweep 2026-12-25). Kept per page, so moving
   // to another ticket in the same panel starts plain (cross-exam round 38, D7).
-  // Every page with a capture held, keyed on origin and path, so a hash or query change on the same ticket keeps it, and
-  // an answer on one ticket frees only that ticket (cross-exam round 39, D4 and survivor 1).
+  // Every page with a capture held, keyed on origin and path, so a query change or an in-page anchor on the same ticket
+  // keeps it, and an answer on one ticket frees only that ticket (cross-exam round 39, D4 and survivor 1). A hash that
+  // is a route stays in the key: hash-routed apps (Gmail's #inbox/<id>, "#/tickets/42") keep every thread on one path,
+  // and dropping it made a lost capture on one thread hold every thread, and an answer on any thread free the one that
+  // may have saved (review round 41).
   const captureHeldPages = new Set();
+  const routeHash = (hash) => {
+    const h = String(hash || "").replace(/^#!?/, "");
+    if (!h) return "";
+    // A path ("inbox/FMfcg…", "/tickets/42") or a long opaque id with a digit in it is a route; "#reply" is an anchor.
+    return h.includes("/") || (/^[A-Za-z0-9_-]{12,}$/.test(h) && /\d/.test(h)) ? "#" + h : "";
+  };
   const capturePageKey = (href) => {
     try {
       const u = new URL(href);
-      return u.origin + u.pathname;
+      return u.origin + u.pathname + routeHash(u.hash);
     } catch {
-      return String(href).split(/[?#]/)[0];
+      const str = String(href);
+      const at = str.indexOf("#");
+      return str.split(/[?#]/)[0] + (at >= 0 ? routeHash(str.slice(at)) : "");
     }
   };
   const captureMaySavedHere = () => captureHeldPages.has(capturePageKey(location.href));

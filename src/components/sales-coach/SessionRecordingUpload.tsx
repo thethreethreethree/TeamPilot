@@ -43,11 +43,19 @@ export function SessionRecordingUpload({
   autoRetranscribe = false,
   requireConsent = false,
   onTranscriptArrived,
+  arrivedAction,
+  onAutoRetranscribe,
 }: {
   sessionId: string;
   /** Reads the call again on the screen that shows its transcript, so lines that arrived after a lost answer are shown in
    *  place: "Reload the page" threw away whatever else was open or typed there (sweep 2026-12-25). */
   onTranscriptArrived?: () => Promise<unknown> | void;
+  /** What onTranscriptArrived does, when it is more than showing: After Pitch builds the review from the lines (a paid
+   *  run the person asks for by name), so its button says so instead of "Show the transcript" (review round 42). */
+  arrivedAction?: string;
+  /** Told when the auto re-transcribe fires, so the page can disarm it: a remount (the review build swaps this card for
+   *  a spinner and back) must not start a second, charged transcription (review round 42). */
+  onAutoRetranscribe?: () => void;
   /** Phone/video call (founder 2026-11-22): the rep confirms the prospect knew the call was recorded before uploading. */
   requireConsent?: boolean;
   onLabeled: () => void;
@@ -271,6 +279,7 @@ export function SessionRecordingUpload({
   useEffect(() => {
     if (autoRetranscribe && hasSavedRecording && !autoRetranscribedRef.current) {
       autoRetranscribedRef.current = true;
+      onAutoRetranscribe?.();
       void retranscribe();
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -451,7 +460,9 @@ export function SessionRecordingUpload({
               onClick={() => void showArrived()}
               className="mb-2 mr-2 inline-flex items-center gap-1.5 text-xs font-semibold text-primary border border-strong hover:bg-surface-raised disabled:opacity-60 px-3 py-2 rounded-lg transition-colors"
             >
-              {showing ? "Opening…" : transcriptCheck === "arrived" ? "Show the transcript" : "Show the lines"}
+              {arrivedAction
+                ? showing ? "Building…" : arrivedAction
+                : showing ? "Opening…" : transcriptCheck === "arrived" ? "Show the transcript" : "Show the lines"}
             </button>
           )}
           {retranscribeHeld && transcriptCheck !== "arrived" && (

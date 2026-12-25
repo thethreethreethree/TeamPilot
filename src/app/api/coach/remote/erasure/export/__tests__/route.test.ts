@@ -57,6 +57,7 @@ vi.mock("@/lib/supabase/admin", () => ({
           deal_ai_field_values: [{ id: 12, value: { text: "Decision maker: Betty Ross" }, cites: null, created_at: "2026-12-06" }],
           engage_activities: [{ id: 13, note: "Left Betty a voicemail", created_at: "2026-12-07" }],
           remote_prospect_tasks: [{ id: 14, created_at: "2026-12-08", task: { title: "Send Betty the quote", description: null } }],
+          research_reports: [{ id: 15, report: { summary: [{ text: "Betty signs off", cites: [] }] }, created_at: "2026-12-09" }],
         };
         return res({ data: rows[table] ?? [], error: null });
       };
@@ -154,5 +155,21 @@ describe("customer data export", () => {
       { kind: "Engage step note", about: "Ross Bakery deal", written: "2026-12-07", content: "Left Betty a voicemail" },
       { kind: "To-do on a deal", about: "Ross Bakery deal", written: "2026-12-08", content: { title: "Send Betty the quote", description: null } },
     ]);
+  });
+  it("C-AI-31: a research report naming them is in the file, read by its id in the company", async () => {
+    db.briefs = [{ entity: "research_report", brief_id: 15, subject_id: "a1", subject_name: "Ross Bakery" }];
+    const r = await post({ ...base, sessionIds: ["s1"] });
+    expect(r.status).toBe(200);
+    expect((await r.json()).briefsAndNotes).toEqual([
+      { kind: "AI research report on a deal or account", about: "Ross Bakery", written: "2026-12-09", content: { summary: [{ text: "Betty signs off", cites: [] }] } },
+    ]);
+    expect(db.reads).toContainEqual(expect.objectContaining({ table: "research_reports" }));
+  });
+  it("C-AI-31: a failed research report read makes no file", async () => {
+    db.briefs = [{ entity: "research_report", brief_id: 15, subject_id: "a1", subject_name: "Ross Bakery" }];
+    db.failTable = "research_reports";
+    const r = await post({ ...base, sessionIds: ["s1"] });
+    expect(r.status).toBe(500);
+    expect(audits).toEqual([]);
   });
 });

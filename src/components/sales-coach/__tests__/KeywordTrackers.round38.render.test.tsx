@@ -38,7 +38,7 @@ describe("KeywordTrackers (round 38)", () => {
   it("the held line goes once the name changes", async () => {
     setup();
     await fillAndAdd();
-    await screen.findByText(/The list has been read again: check it, then change the name or the words to save it again\./);
+    await screen.findByText("The server did not answer, and this tracker is not in the list read just now, so it was probably not saved: pressing Add tracker again anyway sends it once more.");
     fireEvent.change(nameBox(), { target: { value: "Pricing" } });
     expect(screen.queryByText(/may have been saved/)).toBeNull();
     expect((screen.getByRole("button", { name: "Add tracker" }) as HTMLButtonElement).disabled).toBe(false);
@@ -47,10 +47,12 @@ describe("KeywordTrackers (round 38)", () => {
   it("a failed re-read offers Try again, which reads the list and keeps the form", async () => {
     const seen = setup((n) => n === 2);
     await fillAndAdd();
-    expect(await screen.findByText("The server did not answer, so the tracker may have been saved, and the list could not be read again. Try again to read it before saving again.")).toBeTruthy();
+    expect(await screen.findByText("The server did not answer, so the tracker may have been saved, and the list could not be read again. Saving it again would save it twice if the first one went.")).toBeTruthy();
     expect(screen.queryByText(/Reload/)).toBeNull();
+    expect((screen.getByRole("button", { name: "Add tracker" }) as HTMLButtonElement).disabled).toBe(true);
     await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Try again" })); });
-    expect(await screen.findByText("The server did not answer, so the tracker may have been saved. The list has been read again: check it, then change the name or the words to save it again.")).toBeTruthy();
+    expect(await screen.findByText("The server did not answer, and this tracker is not in the list read just now, so it was probably not saved: pressing Add tracker again anyway sends it once more.")).toBeTruthy();
+    expect((screen.getByRole("button", { name: "Add tracker again anyway" }) as HTMLButtonElement).disabled).toBe(false);
     await waitFor(() => expect(seen.reads).toBe(3));
     expect(nameBox().value).toBe("Price");
     expect(words().value).toBe("price");

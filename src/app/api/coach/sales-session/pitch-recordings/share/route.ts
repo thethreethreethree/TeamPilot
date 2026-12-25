@@ -10,6 +10,7 @@ import { notifyRecordingEvent } from "@/lib/coach/recordings/notifyRecording";
 import { treeAllowsRepChecked } from "@/lib/api/treeAccess";
 import { visiblePitchIds } from "@/lib/coach/pitchScore/scoreVisibility";
 import { readJsonObject } from "@/lib/api/readJsonObject";
+import { shareState, type ShareEvent } from "@/lib/coach/recordings/shareState";
 
 /**
  * POST /api/coach/sales-session/pitch-recordings/share — guide Step 4, item 7.
@@ -118,6 +119,34 @@ export async function POST(req: NextRequest) {
     // A manager's own pitch needs no permission from anyone else, and a self-addressed request
     // would sit unanswered in their own bell forever.
     return NextResponse.json({ error: "This is your own recording." }, { status: 400 });
+  }
+
+  // A request the rep has not answered yet is not asked again (sweep 2026-12-25): a press sent again after
+  // a lost answer appended a second "requested" row and told the rep twice. The open request is the answer, with no new
+  // row and no notification. Read before the insert, so two presses racing past this read can still both write; the
+  // page holds its button while it cannot tell, so that takes two tabs (sweep 2026-12-25).
+  const { data: shareRows, error: shareErr } = await admin
+    .from("recording_share_events")
+    .select("kind, actor_id, note, created_at")
+    .eq("company_id", manager.companyId)
+    .eq("pitch_id", pitchId)
+    .order("created_at", { ascending: true });
+  if (shareErr) {
+    console.error(`[recording-share] share events read failed pitch=${pitchId}: ${shareErr.message}`);
+    return NextResponse.json({ error: "Could not send the request." }, { status: 500 });
+  }
+  const current = shareState(
+    ((shareRows ?? []) as Array<Record<string, unknown>>).map(
+      (r): ShareEvent => ({
+        kind: r.kind as ShareEvent["kind"],
+        actorId: String(r.actor_id),
+        note: (r.note as string | null) ?? null,
+        createdAt: String(r.created_at),
+      })
+    )
+  );
+  if (current.status === "pending") {
+    return NextResponse.json({ ok: true, kind: "requested", notified: false, alreadyAsked: true });
   }
 
   const { error } = await admin.from("recording_share_events").insert({

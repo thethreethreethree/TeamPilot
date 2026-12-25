@@ -385,7 +385,7 @@ export default function CrmAccountDetailPage() {
           <NotesTab
             accountId={account.id}
             notes={notes}
-            onChanged={() => void load()}
+            onChanged={() => load()}
           />
         )}
       </div>
@@ -1334,15 +1334,17 @@ function NotesTab({
 }: {
   accountId: string;
   notes: CrmNote[];
-  onChanged: () => void;
+  onChanged: () => Promise<boolean> | void;
 }) {
   const [body, setBody] = useState("");
   const [pinned, setPinned] = useState(false);
   const [saving, setSaving] = useState(false);
   const toast = useToast();
-  // A note whose save got no answer (round 36): Add note waits while the box holds the words sent, so one more press
-  // cannot post it twice. The page reads the account again; one more note with these words means it was saved.
-  const [unsure, setUnsure] = useState<{ body: string; before: number } | null>(null);
+  // A note whose save got no answer (round 36): while the box holds the words sent (and the pin), Add note waits until
+  // the account is read again; one more note with these words means it was saved. A read that does not show it turns
+  // Add note into "Add note again anyway", which sends the same note; a read that failed keeps it waiting behind Try
+  // again (sweep 2026-12-25: the only way out was to change the words). `read` is "pending" until that read is back.
+  const [unsure, setUnsure] = useState<{ body: string; pinned: boolean; before: number; read: "pending" | "absent" | "failed" } | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const savingRef = useRef(false);
   const sameNotes = (text: string) => notes.filter((n) => n.body.trim() === text).length;
@@ -1351,7 +1353,8 @@ function NotesTab({
   useEffect(() => {
     bodyRef.current = body;
   });
-  const held = unsure !== null && body.trim() === unsure.body;
+  const held = unsure !== null && body.trim() === unsure.body && pinned === unsure.pinned;
+  const addAnyway = held && unsure?.read === "absent";
   if (unsure && sameNotes(unsure.body) > unsure.before) {
     const stillSent = body.trim() === unsure.body;
     setUnsure(null);
@@ -1362,9 +1365,16 @@ function NotesTab({
     }
   }
 
+  // A note found by the read has already cleared the hold during render; otherwise say what the read showed. Try again
+  // after a failed read runs this again.
+  const rereadNotes = async (text: string) => {
+    const read = await onChanged();
+    setUnsure((u) => (u && u.body === text && u.read !== "absent" ? { ...u, read: read === false ? "failed" : "absent" } : u));
+  };
+
   const submit = async () => {
     const text = body.trim();
-    if (!text || held || savingRef.current) return;
+    if (!text || (held && !addAnyway) || savingRef.current) return;
     const before = sameNotes(text);
     savingRef.current = true;
     setSaving(true);
@@ -1378,10 +1388,10 @@ function NotesTab({
     setSaving(false);
     if (!res.ok) {
       // No answer: the note may have saved. The notes are read again so the person can see it before posting it twice;
-      // the box keeps the text in case it did not, and Add note waits until the words change.
+      // the box keeps the text in case it did not.
       if (res.unknown) {
-        setUnsure({ body: text, before });
-        onChanged();
+        setUnsure({ body: text, pinned, before, read: "pending" });
+        await rereadNotes(text);
         return;
       }
       toast.error("Couldn't save the note", "Please try again.");
@@ -1421,16 +1431,23 @@ function NotesTab({
           </label>
           <button
             type="button"
-            disabled={!body.trim() || saving || held}
+            disabled={!body.trim() || saving || (held && !addAnyway)}
             onClick={() => void submit()}
             className="text-[11px] font-semibold text-[#09090B] bg-ember-400 hover:bg-ember-500 disabled:opacity-40 px-2.5 py-0.5 rounded"
           >
-            {saving ? "Saving…" : "Add note"}
+            {saving ? "Saving…" : addAnyway ? "Add note again anyway" : "Add note"}
           </button>
         </div>
-        {held && (
+        {held && unsure && unsure.read === "failed" && (
+          <LoadFailedLine onRetry={() => rereadNotes(unsure.body)} className="text-[11px] text-amber-700 dark:text-amber-300">
+            The server did not answer, so this note may have been saved, and the notes could not be read again. Add note waits, because pressing it again would post the note twice if it went.
+          </LoadFailedLine>
+        )}
+        {held && unsure && unsure.read !== "failed" && (
           <p role="status" className="text-[11px] text-amber-700 dark:text-amber-300">
-            The server did not answer, so this note may have been saved. Check the notes below, then change the words to add it again.
+            {unsure.read === "pending"
+              ? "The server did not answer, so this note may have been saved. Reading the notes again…"
+              : "The server did not answer, and this note is not in the notes read again, so it was probably not saved. Press Add note again anyway to add it."}
           </p>
         )}
         {notice && <p role="status" className="text-[11px] text-secondary">{notice}</p>}

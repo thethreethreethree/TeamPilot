@@ -96,7 +96,9 @@ function DocumentView({ doc, onBack, onRevised }: { doc: Doc; onBack: () => void
   const revisingRef = useRef(false);
   // After a revision whose follow-up read failed: Try again reads the documents and settles the line it sits in, where
   // reloading the page would throw away the instruction in the box (sweep 2026-12-25).
-  const [retry, setRetry] = useState<null | { on: "note" | "done"; run: () => Promise<void> }>(null);
+  // `still`: its read failed again, which the line then says (review round 42).
+  const [retry, setRetry] = useState<null | { on: "note" | "done"; run: () => Promise<void>; still?: boolean }>(null);
+  const failedAgain = () => setRetry((r) => (r ? { ...r, still: true } : r));
   const [retrying, setRetrying] = useState(false);
   const runRetry = async () => {
     if (!retry || retrying) return;
@@ -110,7 +112,7 @@ function DocumentView({ doc, onBack, onRevised }: { doc: Doc; onBack: () => void
   const tryAgain = (on: "note" | "done") =>
     retry?.on === on && (
       <>
-        {" "}
+        {retry.still && " It still did not load."}{" "}
         <button type="button" onClick={() => void runRetry()} disabled={retrying} className="underline disabled:opacity-50">
           {retrying ? "Reading…" : "Try again"}
         </button>
@@ -151,7 +153,10 @@ function DocumentView({ doc, onBack, onRevised }: { doc: Doc; onBack: () => void
       on: "note",
       run: async () => {
         const again = await onRevised(true);
-        if (!again) return setNote(failedLine);
+        if (!again) {
+          failedAgain();
+          return setNote(failedLine);
+        }
         setRetry(null);
         if (made(again)) {
           clearSent(sent);
@@ -188,7 +193,10 @@ function DocumentView({ doc, onBack, onRevised }: { doc: Doc; onBack: () => void
           setRetry({
             on: "done",
             run: async () => {
-              if (!(await onRevised(true))) return setDone(failedDone);
+              if (!(await onRevised(true))) {
+                failedAgain();
+                return setDone(failedDone);
+              }
               setRetry(null);
               setDone("Revised. The new version is open above.");
             },

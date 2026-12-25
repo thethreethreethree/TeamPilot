@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { FolderOpen, Loader2 } from "lucide-react";
 import { FileDropzone } from "./FileDropzone";
 import { FileCard } from "./FileCard";
@@ -12,6 +12,7 @@ import {
 } from "./ClassificationModal";
 import { useToast } from "@/components/ui/toast";
 import { sendJson, UNSURE_TITLE } from "@/lib/http/fetchJson";
+import { useCurrentUserId } from "@/lib/hooks/useCurrentUserId";
 
 /**
  * Asset System v1 — Tasks integration.
@@ -73,7 +74,17 @@ export function TaskAssetsSection({
   // files in place and settles it, where reloading the page threw away what was typed on the task (sweep 2026-12-25).
   const [note, setNote] = useState<string | null>(null);
   const [retry, setRetry] = useState<null | (() => Promise<void>)>(null);
+  // The Try again whose read failed again: its line then says so, where the same sentence came back unchanged (review
+  // round 42). Keyed to that Try again, so any new line starts without it.
+  const [stillFor, setStillFor] = useState<null | (() => Promise<void>)>(null);
   const [retrying, setRetrying] = useState(false);
+  // Whether this task's files were ever read: before then the list on screen is empty because it failed, so no file a
+  // later read finds can be told apart as new (review round 42).
+  const everRead = useRef(false);
+  const me = useCurrentUserId();
+  // The failed Retry under "Couldn't load": a read that fails again says so (review round 42).
+  const [loadFailedAgain, setLoadFailedAgain] = useState(false);
+  const [reloading, setReloading] = useState(false);
   const runRetry = async () => {
     if (!retry || retrying) return;
     setRetrying(true);
@@ -99,6 +110,7 @@ export function TaskAssetsSection({
       const data = filesRes.ok ? await filesRes.json().catch(() => null) : null;
       if (data && typeof data === "object") {
         read = (data.files ?? []) as ApiFile[];
+        everRead.current = true;
         setFiles(read);
         setCasualRemaining(data.casual?.remaining ?? 3);
         setLoadError(false);
@@ -137,6 +149,16 @@ export function TaskAssetsSection({
   useEffect(() => {
     void refresh();
   }, [refresh]);
+  // Retry under "Couldn't load": read quietly, so the line stays while it reads and can say when it failed again.
+  const reload = async () => {
+    if (reloading) return;
+    setReloading(true);
+    try {
+      setLoadFailedAgain((await refresh(true)) === null);
+    } finally {
+      setReloading(false);
+    }
+  };
 
   // Upload the held file WITH the classification collected by the
   // pre-upload modal. This task is always included in the task_ids
@@ -148,7 +170,11 @@ export function TaskAssetsSection({
     setNote(null);
     setRetry(null);
     const title = draft.title || pendingFile.name;
-    const before = new Set(files.map((f) => f.id));
+    // null when the list was never read: then a file the read finds may be an older one, and is not taken as proof.
+    const before = everRead.current ? new Set(files.map((f) => f.id)) : null;
+    // Only a file new since the press, with this title, uploaded by this person, is this attach (review round 42): an
+    // older file of the same title, or a colleague's, is not proof. With no known uploader nothing is claimed.
+    const mine = (f: ApiFile) => !!before && !before.has(f.id) && f.title === title && !!me && f.uploaderId === me;
     const taskIds = draft.taskIds.includes(taskId)
       ? draft.taskIds
       : [taskId, ...draft.taskIds];
@@ -169,22 +195,25 @@ export function TaskAssetsSection({
       // worked: a failed one keeps the files as they were.
       const readLine = "The server did not answer, so the file may have been attached. The files below were read again: check them before attaching it again.";
       const failedLine = "The server did not answer, so the file may have been attached, and the files could not be read again. Press Try again to read them, and check them before attaching it again.";
+      // The list from before the press was never read: a file by this name may be an older one (review round 42).
+      const sameNameLine = `The server did not answer, so the file may have been attached. The files below were read again and show a file named “${title}”, but the files from before could not be read: check whether it is the one just attached before attaching it again.`;
+      const lineFor = (read: ApiFile[]) => (!before && read.some((f) => f.title === title) ? sameNameLine : readLine);
       const read = await refresh(true);
       if (read) {
-        toast.error(UNSURE_TITLE, readLine);
+        toast.error(UNSURE_TITLE, lineFor(read));
         return;
       }
       setNote(failedLine);
-      setRetry(() => async () => {
+      const run = async () => {
         const again = await refresh(true);
-        if (!again) return setNote(failedLine);
+        if (!again) {
+          setStillFor(() => run);
+          return setNote(failedLine);
+        }
         setRetry(null);
-        setNote(
-          again.some((f) => !before.has(f.id) && f.title === title)
-            ? "The server did not answer, but the file was attached. It is in the list below."
-            : readLine,
-        );
-      });
+        setNote(again.some(mine) ? "The server did not answer, but the file was attached. It is in the list below." : lineFor(again));
+      };
+      setRetry(() => run);
       return;
     }
     if (!res.ok) {
@@ -242,7 +271,7 @@ export function TaskAssetsSection({
           {note}
           {retry && (
             <>
-              {" "}
+              {stillFor === retry && " It still did not load."}{" "}
               <button type="button" onClick={() => void runRetry()} disabled={retrying} className="underline disabled:opacity-50">
                 {retrying ? "Reading…" : "Try again"}
               </button>
@@ -259,11 +288,13 @@ export function TaskAssetsSection({
       ) : loadError ? (
         <div role="alert" className="py-3 mt-2 text-center">
           <p className="text-[11px] text-red-600 dark:text-red-400">
-            Couldn&apos;t load this task&apos;s files.
+            Couldn&apos;t load this task&apos;s files.{loadFailedAgain && " It still did not load."}
           </p>
           <button
-            onClick={() => void refresh()}
-            className="mt-1 text-[11px] text-muted underline hover:text-primary"
+            type="button"
+            disabled={reloading}
+            onClick={() => void reload()}
+            className="mt-1 text-[11px] text-muted underline hover:text-primary disabled:opacity-50"
           >
             Retry
           </button>

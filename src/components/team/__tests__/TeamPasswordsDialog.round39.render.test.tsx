@@ -14,7 +14,8 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 const SECRET = "Zz9!synthetic-pass-long";
-const MADE = { id: "p2", title: "Night team", secret: SECRET, created_at: "2026-12-25" };
+// No readable creation time, so the list alone cannot say whether it is this press (sweep 2026-12-25: a readable time decides it).
+const MADE = { id: "p2", title: "Night team", secret: SECRET, created_at: "" };
 
 /** List reads in order ("fail" or the rows; the last repeats). Every POST gets no answer. */
 function serve(lists: Array<"fail" | unknown[]>) {
@@ -43,6 +44,22 @@ describe("TeamPasswordsDialog, cross-exam round 39", () => {
     expect(screen.queryByText(/probably not created/)).toBeNull();
     expect(screen.getByText(/it makes a second one if this press went/)).toBeTruthy();
     expect(screen.getByRole("button", { name: "Create again anyway" })).toBeTruthy();
+  });
+
+  // Sweep 2026-12-25: the creation time decides what the list alone could not.
+  it("list never loaded, the matching one was created before the press: an earlier one, Create again anyway", async () => {
+    serve(["fail", [{ ...MADE, created_at: "2026-11-01T00:00:00Z" }]]);
+    await create(/couldn.t be loaded|could not be loaded|Couldn.t load/i);
+    expect((await screen.findByText(/but it was created before this press, so it is an earlier one and this press probably did not create it/)).getAttribute("role")).toBe("status");
+    expect((screen.getByLabelText("Title") as HTMLInputElement).value).toBe("Night team");
+    expect(screen.getByRole("button", { name: "Create again anyway" })).toBeTruthy();
+  });
+  it("list never loaded, the matching one was created since the press: it was created, and the boxes empty", async () => {
+    serve(["fail", [{ ...MADE, created_at: new Date().toISOString() }]]);
+    await create(/couldn.t be loaded|could not be loaded|Couldn.t load/i);
+    await waitFor(() => expect((screen.getByLabelText("Title") as HTMLInputElement).value).toBe(""));
+    expect(screen.queryByText(/may be this press or an earlier one/)).toBeNull();
+    expect(screen.queryByRole("button", { name: "Create again anyway" })).toBeNull();
   });
 
   it("list never loaded, the re-read shows nothing matching: Create again anyway normally", async () => {

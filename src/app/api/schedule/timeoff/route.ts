@@ -27,6 +27,9 @@ const Body = z.object({
   start: calendarDaySchema,
   end: calendarDaySchema,
   decision: z.enum(["request", "approve", "deny"]).default("request"),
+  // The page names the request before sending it, so a press whose answer was lost (or a 207 cut off) can be sent
+  // again, or decided through the events route, without filing a second request (sweep 2026-12-25).
+  timeOffId: z.string().uuid().optional(),
 });
 
 /** The company's recorded time off (derived from the log), each with the staff member's name, most-recent
@@ -78,16 +81,46 @@ export async function POST(req: NextRequest) {
   if (!ctx.isAdmin) return NextResponse.json({ error: "Only a manager can record time off." }, { status: 403 });
 
   const sb = await createClient();
-  const timeOffId = crypto.randomUUID();
+  const timeOffId = body.timeOffId ?? crypto.randomUUID();
+
+  // A named request sent again: when it is already on record it is not filed a second time, and only the decision is
+  // appended; the same name used for another person, type or dates is refused (sweep 2026-12-25). Two sends racing past
+  // this read can both append the request, and the log then holds it twice; the schedule still shows one, because the
+  // first request with an id wins (deriveState).
+  let alreadyRecorded = false;
+  if (body.timeOffId) {
+    const { data: prior, error: priorErr } = await sb
+      .from("schedule_event")
+      .select("payload")
+      .eq("company_id", ctx.companyId)
+      .eq("type", "TIMEOFF_REQUESTED")
+      .eq("payload->>timeOffId", body.timeOffId)
+      .order("seq", { ascending: true })
+      .limit(1);
+    if (priorErr) {
+      console.error("[schedule/timeoff] prior request read failed:", priorErr.message);
+      return NextResponse.json({ error: "Couldn't record the request." }, { status: 500 });
+    }
+    const first = (prior?.[0]?.payload ?? null) as Record<string, unknown> | null;
+    if (first) {
+      const same = first.employeeId === body.employeeId && first.type === body.type && first.start === body.start && first.end === body.end;
+      if (!same) {
+        return NextResponse.json({ error: "That request was already recorded for another person or other dates, so nothing was recorded." }, { status: 409 });
+      }
+      alreadyRecorded = true;
+    }
+  }
 
   // 1. The request (always recorded first).
-  const { error: reqErr } = await sb.rpc("append_schedule_event", {
-    p_type: "TIMEOFF_REQUESTED",
-    p_payload: { timeOffId, employeeId: body.employeeId, type: body.type, start: body.start, end: body.end },
-  });
-  if (reqErr) {
-    console.error("[schedule/timeoff] request append failed:", reqErr.message);
-    return NextResponse.json({ error: "Couldn't record the request." }, { status: 500 });
+  if (!alreadyRecorded) {
+    const { error: reqErr } = await sb.rpc("append_schedule_event", {
+      p_type: "TIMEOFF_REQUESTED",
+      p_payload: { timeOffId, employeeId: body.employeeId, type: body.type, start: body.start, end: body.end },
+    });
+    if (reqErr) {
+      console.error("[schedule/timeoff] request append failed:", reqErr.message);
+      return NextResponse.json({ error: "Couldn't record the request." }, { status: 500 });
+    }
   }
 
   // 2. The decision, if made now.

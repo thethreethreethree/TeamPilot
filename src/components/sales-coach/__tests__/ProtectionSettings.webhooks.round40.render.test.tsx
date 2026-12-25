@@ -38,7 +38,7 @@ const panel = () => screen.getByRole("region", { name: "Webhooks" });
 const box = () => screen.getByLabelText("Add an address") as HTMLInputElement;
 const addBtn = () => screen.getByRole("button", { name: /Add webhook|Adding/ }) as HTMLButtonElement;
 const STILL = /It still did not load\.$/;
-const FAILED_ADD = /may have been added, and the list could not be read again\. Press Try again to read it, and check it before adding it again\./;
+const FAILED_ADD = /may have been added, and the list could not be read again\. Add webhook waits until Try again reads it, because a second endpoint would get every event twice\./;
 
 async function lostAdd(seen: { lists: number }) {
   render(<ProtectionSettings />);

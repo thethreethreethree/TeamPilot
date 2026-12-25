@@ -47,7 +47,7 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: "Couldn't open the lesson — try again." }, { status: 500 });
   }
   const step = currentSteps(rows ?? []).find((s) => s.uid === b.stepUid);
-  if (!step) return NextResponse.json({ error: "That lesson isn't in this course any more. Reload it." }, { status: 409 });
+  if (!step) return NextResponse.json({ error: "That lesson isn't in this course any more. Check the course's current lessons." }, { status: 409 });
   if (!step.mustWatch || !step.libraryItemId) return NextResponse.json({ error: "This lesson isn't a must-listen lesson." }, { status: 400 });
   const item = await openListenItem({ req, admin, companyId: ctx.companyId, userId: ctx.userId, itemId: step.libraryItemId });
   if (!item.ok) return NextResponse.json({ error: item.error }, { status: item.status });

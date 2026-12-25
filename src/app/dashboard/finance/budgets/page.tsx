@@ -48,6 +48,8 @@ export default function BudgetsPage() {
   // A threshold save with no answer whose read failed: Try again reads it in place and settles the line, where
   // reloading the page threw away the budget name, line and amount typed below (sweep 2026-12-25).
   const [pctRetry, setPctRetry] = useState<null | (() => Promise<void>)>(null);
+  // The Try again whose read failed again: its line then says so, where the same sentence came back (review round 42).
+  const [pctStillFor, setPctStillFor] = useState<null | (() => Promise<void>)>(null);
   const [pctRetrying, setPctRetrying] = useState(false);
   const runPctRetry = async () => {
     if (!pctRetry || pctRetrying) return;
@@ -166,12 +168,16 @@ export default function BudgetsPage() {
         return;
       }
       setPctError(failedLine);
-      setPctRetry(() => async () => {
-        if ((await load()) !== true) return setPctError(failedLine);
+      const run = async () => {
+        if ((await load()) !== true) {
+          setPctStillFor(() => run);
+          return setPctError(failedLine);
+        }
         if (sel) void loadLines(sel);
         setPctRetry(null);
         setPctError(readLine);
-      });
+      };
+      setPctRetry(() => run);
       return;
     }
     if (!res.ok) {
@@ -310,7 +316,7 @@ export default function BudgetsPage() {
                   {pctError}
                   {pctRetry && (
                     <>
-                      {" "}
+                      {pctStillFor === pctRetry && " It still did not load."}{" "}
                       <button type="button" onClick={() => void runPctRetry()} disabled={pctRetrying} className="underline disabled:opacity-50">
                         {pctRetrying ? "Reading…" : "Try again"}
                       </button>

@@ -17,7 +17,7 @@ import TimeOffPage from "../page";
 beforeEach(() => { vi.useFakeTimers({ toFake: ["Date"] }); vi.setSystemTime(new Date("2026-12-25T12:00:00")); });
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); vi.useRealTimers(); });
 
-const ROW = { id: "t9", employeeId: "e1", employeeName: "Robin Shift", type: "vacation", start: "2026-12-28", end: "2026-12-29", status: "approved" };
+const ROW = { id: "SENT", employeeId: "e1", employeeName: "Robin Shift", type: "vacation", start: "2026-12-28", end: "2026-12-29", status: "approved" };
 
 type Opts = {
   writes: Array<"drop" | { status: number; body: unknown }>;
@@ -42,7 +42,10 @@ function serve(o: Opts) {
     if (url.includes("/api/schedule/timeoff")) {
       const l = o.lists[Math.min(r++, o.lists.length - 1)]!;
       if (l === "fail") return { ok: false, status: 500, json: async () => ({ error: "x" }) };
-      return ok(o.today ? { timeOff: l, today: o.today } : { timeOff: l });
+      // A listed row with id "SENT" is the request the page named in its first post (sweep 2026-12-25).
+      const sentId = (calls.find((c) => c.url === "/api/schedule/timeoff")?.body as { timeOffId?: string } | undefined)?.timeOffId;
+      const rows = (l as { id: string }[]).map((x) => (x.id === "SENT" ? { ...x, id: sentId } : x));
+      return ok(o.today ? { timeOff: rows, today: o.today } : { timeOff: rows });
     }
     return ok({});
   }));
@@ -61,15 +64,24 @@ async function evaluate(first = "2026-12-28", last = "2026-12-29") {
 const approve = async () => fireEvent.click(await screen.findByRole("button", { name: /^Approve$/ }));
 
 describe("Time off, cross-exam round 39", () => {
-  it("D2: list never loaded, the re-read shows a matching approved request: says it may be this press, never 'probably not recorded'", async () => {
+  // D2 is closed by the request's own name (sweep 2026-12-25): the list never loaded, and the re-read shows this request
+  // approved, so it says Approved; it shows only an older identical request, so this one was probably not recorded.
+  it("D2: list never loaded, the re-read shows this request approved: says Approved", async () => {
     serve({ writes: ["drop"], lists: ["fail", [ROW]] });
     await evaluate();
     await screen.findByText(/Recorded time off couldn't be loaded/);
     await approve();
-    expect((await screen.findByText(/now shows a request for this person and these dates marked approved, which may be this press or an earlier one/)).getAttribute("role")).toBe("status");
+    expect(await screen.findByText(/Approved/, { selector: "div" })).toBeTruthy();
     expect(screen.queryByText(/probably not recorded/)).toBeNull();
-    expect(screen.getByText(/it adds the request twice if this press went/)).toBeTruthy();
-    expect(screen.getByRole("button", { name: "Approve again anyway" })).toBeTruthy();
+  });
+
+  it("D2: list never loaded, the re-read shows only an older identical request: this one was probably not recorded", async () => {
+    serve({ writes: ["drop"], lists: ["fail", [{ ...ROW, id: "t-old" }]] });
+    await evaluate();
+    await screen.findByText(/Recorded time off couldn't be loaded/);
+    await approve();
+    expect(await screen.findByText(/so it was probably not recorded/)).toBeTruthy();
+    expect(screen.queryByText(/Approved/, { selector: "div" })).toBeNull();
   });
 
   it("D2: list never loaded, the re-read shows nothing matching: offers again anyway normally", async () => {
@@ -101,7 +113,7 @@ describe("Time off, cross-exam round 39", () => {
     const s = serve({ writes: ["drop"], lists: [[], "fail", [ROW]] });
     await evaluate();
     await approve();
-    expect(await screen.findByText(/could not be read again\. Approve and Deny wait, because pressing again would file it twice if it went\./)).toBeTruthy();
+    expect(await screen.findByText(/could not be read again\. Approve and Deny wait until Try again reads it, so this screen can say whether it went\./)).toBeTruthy();
     expect(screen.queryByRole("button", { name: /again anyway/ })).toBeNull();
     expect((screen.getByRole("button", { name: /^Approve$/ }) as HTMLButtonElement).disabled).toBe(true);
     expect((screen.getByRole("button", { name: /^Deny$/ }) as HTMLButtonElement).disabled).toBe(true);

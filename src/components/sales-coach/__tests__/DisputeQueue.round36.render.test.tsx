@@ -29,24 +29,27 @@ function serve(opts: { held?: (n: number) => Promise<void> } = {}) {
   return seen;
 }
 const notes = () => screen.getAllByLabelText(/Reply to this dispute/i) as HTMLTextAreaElement[];
-const replies = () => screen.getAllByRole("button", { name: /^Reply$/ }) as HTMLButtonElement[];
+const replies = () => screen.getAllByRole("button", { name: /^Reply( again anyway)?$/ }) as HTMLButtonElement[];
 
 describe("DisputeQueue (round 36)", () => {
-  it("a reply with no answer holds Reply until the note changes", async () => {
+  // Sweep 2026-12-25: a dispute the queue read again still shows open was not answered, so Reply again anyway sends it.
+  it("a reply with no answer, the dispute still open in the read: Reply again anyway sends the same reply", async () => {
     const seen = serve();
     render(<DisputeQueue />);
     await screen.findByText("Tone and certainty");
     fireEvent.change(notes()[0]!, { target: { value: "Listened back" } });
     fireEvent.click(replies()[0]!);
-    expect(await screen.findByText(/then change the reply to send it again\./)).toBeTruthy();
-    expect(replies()[0]!.disabled).toBe(true);
-    fireEvent.click(replies()[0]!);
-    expect(seen.posts.length).toBe(1);
-    fireEvent.change(notes()[0]!, { target: { value: "Listened back again" } });
+    expect(await screen.findByText("The server did not answer, and the queue read just now still shows this dispute open, so the reply was probably not saved: pressing Reply again anyway sends it once more.")).toBeTruthy();
+    expect(replies()[0]!.textContent).toBe("Reply again anyway");
     expect(replies()[0]!.disabled).toBe(false);
+    fireEvent.click(replies()[0]!);
+    await waitFor(() => expect(seen.posts.length).toBe(2));
+    fireEvent.change(notes()[0]!, { target: { value: "Listened back again" } });
+    expect(replies()[0]!.textContent).toBe("Reply");
   });
 
-  it("a correction with no answer holds Correct and reply until the note or the grade changes", async () => {
+  // Sweep 2026-12-25: the queue cannot show a score, so the line says to check it, and the deliberate press is offered.
+  it("a correction with no answer: says to check the call's score, and offers Correct and reply again anyway", async () => {
     const seen = serve();
     render(<DisputeQueue />);
     await screen.findByText("Tone and certainty");
@@ -54,12 +57,13 @@ describe("DisputeQueue (round 36)", () => {
     fireEvent.change(screen.getAllByLabelText(/correct it/i)[0]!, { target: { value: "hit" } });
     const correct = () => screen.getAllByRole("button", { name: /Correct and reply/i })[0] as HTMLButtonElement;
     fireEvent.click(correct());
-    expect(await screen.findByText(/then change the note or the grade to correct it again\./)).toBeTruthy();
-    expect(correct().disabled).toBe(true);
-    fireEvent.click(correct());
-    expect(seen.posts.length).toBe(1);
-    fireEvent.change(notes()[0]!, { target: { value: "You were right, fixed" } });
+    expect(await screen.findByText("The server did not answer, so the score may have been corrected. The queue was read again, but it does not show scores: check the call's score, and press Correct and reply again anyway only if it was not corrected, since each correction is logged.")).toBeTruthy();
+    expect(correct().textContent).toBe("Correct and reply again anyway");
     expect(correct().disabled).toBe(false);
+    fireEvent.click(correct());
+    await waitFor(() => expect(seen.posts.length).toBe(2));
+    fireEvent.change(notes()[0]!, { target: { value: "You were right, fixed" } });
+    expect(correct().textContent).toBe("Correct and reply");
   });
 
   it("a read after a lost reply that a newer read overtook is not said as failed", async () => {
@@ -74,7 +78,7 @@ describe("DisputeQueue (round 36)", () => {
     fireEvent.change(notes()[1]!, { target: { value: "Also listened" } });
     fireEvent.click(replies()[1]!);
     await act(async () => { releaseFirst(); });
-    expect(await screen.findByText("The server did not answer, so the reply may have been saved. Check the queue, then change the reply to send it again.")).toBeTruthy();
+    expect(await screen.findByText("The server did not answer, so the reply may have been saved. Another read of the queue replaced the one for this reply: Try again reads it before replying again.")).toBeTruthy();
     expect(screen.queryByText(/could not be read again/)).toBeNull();
   });
 });

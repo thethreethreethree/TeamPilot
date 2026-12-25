@@ -43,7 +43,7 @@ async function addOne() {
   fireEvent.click(screen.getByRole("button", { name: /Add webhook/ }));
   return box;
 }
-const MAY = /may have been added\. The list above was read again: check it, then change the address to add it again\./;
+const MAY = /the list read again does not show this address, so it was probably not added\. Press Add webhook again anyway to add it\./;
 const LANDED = "The server did not answer, but the address was added. It is in the list above.";
 
 describe("Adding a webhook with no clear answer", () => {
@@ -88,7 +88,7 @@ describe("Adding a webhook with no clear answer", () => {
       return res(200, {});
     });
     const box = await addOne();
-    expect(await screen.findByText(/^The server did not answer, so the address may have been added, and the list could not be read again\. Press Try again to read it, and check it before adding it again\./)).toBeTruthy();
+    expect(await screen.findByText(/^The server did not answer, so the address may have been added, and the list could not be read again\. Add webhook waits until Try again reads it, because a second endpoint would get every event twice\./)).toBeTruthy();
     expect(screen.getByText(OLD.url)).toBeTruthy();
     expect(screen.queryByText(/Couldn.t refresh webhooks/)).toBeNull();
     expect(box.value).toBe(ENDPOINT.url);
@@ -113,7 +113,7 @@ describe("Adding a webhook with no clear answer", () => {
         return res(200, {});
       });
       const box = await addOne();
-      await screen.findByText(/Press Try again to read it/);
+      await screen.findByText(/Add webhook waits until Try again reads it/);
       fireEvent.click(within(screen.getByRole("region", { name: "Webhooks" })).getByRole("button", { name: "Try again" }));
       if (shows) {
         expect(await screen.findByText(LANDED)).toBeTruthy();
@@ -121,7 +121,7 @@ describe("Adding a webhook with no clear answer", () => {
       } else {
         expect(await screen.findByText(MAY)).toBeTruthy();
         expect(box.value).toBe(ENDPOINT.url);
-        expect((screen.getByRole("button", { name: /Add webhook/ }) as HTMLButtonElement).disabled).toBe(true);
+        expect((screen.getByRole("button", { name: "Add webhook again anyway" }) as HTMLButtonElement).disabled).toBe(false);
       }
       expect(within(screen.getByRole("region", { name: "Webhooks" })).queryByRole("button", { name: "Try again" })).toBeNull();
       expect(lists).toBe(3);

@@ -43,7 +43,7 @@ export async function POST(req: NextRequest) {
   if (sErr) return fail("steps read", sErr.message);
   const version = currentVersion(rows ?? []);
   const step = currentSteps(rows ?? []).find((s) => s.uid === b.stepUid);
-  if (!step) return NextResponse.json({ error: "That quiz isn't in this course any more. Reload it." }, { status: 409 });
+  if (!step) return NextResponse.json({ error: "That quiz isn't in this course any more. Check the course's current lessons." }, { status: 409 });
   if (step.kind !== "quiz" || !step.quiz) return NextResponse.json({ error: "That step isn't a quiz." }, { status: 400 });
   const { data: key, error: kErr } = await admin.from("training_quiz_keys").select("answers").eq("company_id", ctx.companyId).eq("course_id", a.course_id).eq("version", version).eq("step_uid", step.uid).maybeSingle();
   if (kErr) return fail("key read", kErr.message);

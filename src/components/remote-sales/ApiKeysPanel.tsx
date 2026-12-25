@@ -5,6 +5,7 @@ import { Copy, KeyRound } from "lucide-react";
 import { API_REFERENCE, API_RULES } from "@/lib/api/apiReference";
 import { sendJson } from "@/lib/http/fetchJson";
 import { useBusyLatch } from "@/lib/hooks/useSubmitLatch";
+import { madeSincePress } from "@/lib/http/madeSincePress";
 import LoadFailedLine from "@/components/ui/LoadFailedLine";
 
 /**
@@ -74,9 +75,10 @@ export function ApiKeysPanel() {
   // broken 2: the only way out was to change the name). `before`: keys with this name listed before the press, or null
   // when the keys had never loaded, so an older key with the same name is never taken for this one (cross-exam round 39,
   // D1). `read`: "absent" (read, not there), "unclear" (read, a key by this name is there but nothing to compare it with),
-  // "failed".
+  // "failed". "older": the keys from before never loaded, and the key by this name was made before the press, so it is an
+  // earlier one (its creation time decides it, sweep 2026-12-25). `pressedAt`: this browser's time of the press.
   type Sent = { name: string; ips: string; mcp: boolean; upload: boolean; flows: boolean; meetings: boolean; activities: boolean };
-  const [unsure, setUnsure] = useState<{ sent: Sent; read: "absent" | "unclear" | "failed"; before: number | null } | null>(null);
+  const [unsure, setUnsure] = useState<{ sent: Sent; read: "absent" | "unclear" | "older" | "failed"; before: number | null; pressedAt: number } | null>(null);
   const held =
     unsure !== null &&
     name.trim() === unsure.sent.name &&
@@ -98,10 +100,11 @@ export function ApiKeysPanel() {
   const postNow = async (body: Record<string, unknown>, sent?: Sent) => {
     setMsg(null);
     const before = sent && keys !== null ? keys.filter((k) => k.name === sent.name).length : null;
+    const pressedAt = Date.now();
     const r = await sendJson("/api/coach/remote/settings/api-keys", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
     const j = r.j as { error?: string; key?: string };
     if (!r.ok) {
-      if (r.unknown && sent) return settleMake(sent, before);
+      if (r.unknown && sent) return settleMake(sent, before, pressedAt);
       if (r.unknown) await load();
       return setMsg(j.error ?? "Couldn't save that.");
     }
@@ -111,15 +114,25 @@ export function ApiKeysPanel() {
     void load();
   };
   // After no answer, and from Try again: the keys are read again. One more with this name means it was made.
-  const settleMake = async (sent: Sent, before: number | null) => {
+  const settleMake = async (sent: Sent, before: number | null, pressedAt: number) => {
     const read = await load();
-    const named = read ? read.filter((k) => k.name === sent.name).length : 0;
-    if (read && before !== null && named > before) {
+    const namedKeys = read ? read.filter((k) => k.name === sent.name) : [];
+    const named = namedKeys.length;
+    const made = () => {
       clearSent(sent);
-      return setMsg(`The key "${sent.name}" was made, but the server's answer with it was lost, so it can't be shown. Revoke it and make another.`);
+      setMsg(`The key "${sent.name}" was made, but the server's answer with it was lost, so it can't be shown. Revoke it and make another.`);
+    };
+    if (read && before !== null && named > before) return made();
+    // The keys from before never loaded: a key by this name may be an earlier one (cross-exam round 39, D1). Its creation
+    // time decides it where it can be read: made since the press (within the clock margin) is this press; all made
+    // before it are earlier keys (sweep 2026-12-25).
+    if (read && before === null && named > 0) {
+      const since = namedKeys.map((k) => madeSincePress(k.createdAt, pressedAt));
+      if (since.some((x) => x === true)) return made();
+      if (since.every((x) => x === false)) return setUnsure({ sent, read: "older", before, pressedAt });
+      return setUnsure({ sent, read: "unclear", before, pressedAt });
     }
-    // The keys from before never loaded: a key by this name may be an earlier one, so nothing is called made (cross-exam round 39, D1).
-    setUnsure({ sent, read: !read ? "failed" : before === null && named > 0 ? "unclear" : "absent", before });
+    setUnsure({ sent, read: !read ? "failed" : "absent", before, pressedAt });
   };
   const canAgain = unsure !== null && unsure.read !== "failed";
   const make = () => {
@@ -200,12 +213,16 @@ export function ApiKeysPanel() {
         <p role="status" className="mt-1 text-amber-700 dark:text-amber-300">
           The server did not answer, and this key is not in the keys read just now, so it was probably not made: pressing Make a key again anyway sends it once more.
         </p>
+      ) : unsure.read === "older" ? (
+        <p role="status" className="mt-1 text-amber-700 dark:text-amber-300">
+          The server did not answer. The keys read just now include one named &ldquo;{unsure.sent.name}&rdquo;, but it was made before this press, so it is an earlier key and this press probably did not make one: pressing Make a key again anyway sends it once more.
+        </p>
       ) : unsure.read === "unclear" ? (
         <p role="status" className="mt-1 text-amber-700 dark:text-amber-300">
           The server did not answer, and the keys read just now include one named &ldquo;{unsure.sent.name}&rdquo;, but the keys from before could not be read, so it may be an earlier key: check it before revoking anything, and pressing Make a key again anyway makes another.
         </p>
       ) : (
-        <LoadFailedLine onRetry={() => settleMake(unsure.sent, unsure.before)} className="mt-1 text-amber-700 dark:text-amber-300">
+        <LoadFailedLine onRetry={() => settleMake(unsure.sent, unsure.before, unsure.pressedAt)} className="mt-1 text-amber-700 dark:text-amber-300">
           The server did not answer, so this key may have been made, and the keys could not be read again. Check in a moment: making it again would make two if the first one went.
         </LoadFailedLine>
       ))}

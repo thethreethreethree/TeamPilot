@@ -31,6 +31,9 @@ export function BlankReadRecovery({
   autoRecoverOutcome,
   onRecovered,
   onTranscriptArrived,
+  arrivedAction,
+  autoRetranscribe = false,
+  onAutoRetranscribe,
 }: {
   sessionId: string;
   gap: CaptureGap;
@@ -41,6 +44,13 @@ export function BlankReadRecovery({
   onRecovered: () => void;
   /** Reads the call again in place when an upload's lines arrive after a lost answer (sweep 2026-12-25). */
   onTranscriptArrived?: () => Promise<unknown> | void;
+  /** The arrived button's name when onTranscriptArrived builds rather than shows (review round 42). */
+  arrivedAction?: string;
+  /** Re-transcribe the saved recording on its own, once. The page arms it from what its FIRST read of the call found,
+   *  and disarms it when it fires, so a recording that turned up later (an upload) or a remount never starts a second,
+   *  charged transcription by itself (review round 42: it followed hasSavedRecording, which a later read could turn on). */
+  autoRetranscribe?: boolean;
+  onAutoRetranscribe?: () => void;
 }) {
   /*
     IS THE TRANSCRIPT ALREADY HERE, JUST UNATTRIBUTED?
@@ -240,8 +250,10 @@ export function BlankReadRecovery({
         sessionId={sessionId}
         onLabeled={onRecovered}
         onTranscriptArrived={onTranscriptArrived}
+        arrivedAction={arrivedAction}
         hasSavedRecording={hasSavedRecording}
-        autoRetranscribe={hasSavedRecording}
+        autoRetranscribe={autoRetranscribe && hasSavedRecording}
+        onAutoRetranscribe={onAutoRetranscribe}
       />
     </section>
   );

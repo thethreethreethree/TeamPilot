@@ -152,7 +152,6 @@ export function KeywordTrackers() {
         if (h) {
           readLines.current = null;
           setMsg((m) => (m === h.said ? h.whenRead : m));
-          setHeldSaid((x) => (x === h.said ? h.whenRead : x));
           setFailedLine((f) => (f === h.said ? null : f));
         }
         return got;
@@ -164,12 +163,16 @@ export function KeywordTrackers() {
       return null;
     }
   }, []);
-  // A tracker whose save got no answer and is not in the list read again: Add tracker and Save as draft wait until the
-  // name or the words change, so a second press cannot save it twice. A ref latch stops a double click before the
-  // re-render (supervisor round 36).
-  const [unsure, setUnsure] = useState<string | null>(null);
-  const [heldSaid, setHeldSaid] = useState<string | null>(null);
-  const held = unsure !== null && `${name.trim()}\n${phrases.trim()}` === unsure;
+  // A tracker whose save got no answer and is not in the list read again: while the name and words are the ones sent,
+  // Add tracker and Save as draft turn into "… again anyway" when the list was read and does not show it, and wait behind
+  // Try again when it could not be read, so a stray press cannot save it twice and the same true tracker can still be
+  // saved without changing its words (supervisor round 36; sweep 2026-12-25). A ref latch stops a double click.
+  // "unclear": the list had never loaded before the press, and the re-read shows a tracker by this name, which may be
+  // this press or an earlier one. `before`: the tracker ids listed before the press, or null when never loaded.
+  type SentTracker = { name: string; phrases: string; side: string; windowMin: string; windowKind: string; stagesText: string; startsOn: string; endsOn: string; channels: typeof channels };
+  const [unsure, setUnsure] = useState<{ key: string; sent: SentTracker; before: Set<string> | null; read: "absent" | "unclear" | "failed" } | null>(null);
+  const held = unsure !== null && `${name.trim()}\n${phrases.trim()}` === unsure.key;
+  const shut = held && unsure?.read === "failed";
   const savingRef = useRef(false);
   useEffect(() => {
     void load();
@@ -199,6 +202,30 @@ export function KeywordTrackers() {
   };
 
   const SAVE_UNSURE = "The server did not answer, so the tracker may have been saved.";
+  const clearSentTracker = (sent: SentTracker) => {
+    setUnsure(null);
+    setName((v) => (v === sent.name ? "" : v));
+    setPhrases((v) => (v === sent.phrases ? "" : v));
+    setSide((v) => (v === sent.side ? "any" : v));
+    setWindowMin((v) => (v === sent.windowMin ? "" : v));
+    setWindowKind((v) => (v === sent.windowKind ? "whole" : v));
+    setStagesText((v) => (v === sent.stagesText ? "" : v));
+    setStartsOn((v) => (v === sent.startsOn ? "" : v));
+    setEndsOn((v) => (v === sent.endsOn ? "" : v));
+    setChannels((v) => (v === sent.channels ? "both" : v));
+    setPreview(null);
+  };
+  // After no answer, and from the held line's Try again: the list is read again (sweep 2026-12-25).
+  const settleTracker = async (key: string, sent: SentTracker, before: Set<string> | null) => {
+    const got = await load();
+    const named = got && got.available ? got.trackers.filter((t) => t.name.trim() === sent.name.trim()) : [];
+    if (got && before && named.some((t) => !before.has(t.id))) {
+      clearSentTracker(sent);
+      setMsg(`The server did not answer, but "${sent.name.trim()}" was saved. It is in the list above.`);
+      return;
+    }
+    setUnsure({ key, sent, before, read: !got ? "failed" : before === null && named.length > 0 ? "unclear" : "absent" });
+  };
   const create = async (draft = false) => {
     // A question tracker is one question: the whole box, as one line (0426).
     const list = kind === "question" ? [phrases.replace(/\s+/g, " ").trim()].filter(Boolean) : phrases.split("\n").map((p) => p.trim()).filter(Boolean);
@@ -219,26 +246,15 @@ export function KeywordTrackers() {
       setMsg("The end date can't be before the start date.");
       return;
     }
-    if (held || savingRef.current) return;
+    if (shut || savingRef.current) return;
     savingRef.current = true;
     // What was sent, field by field: only a field still holding it is cleared when the save answers, so anything changed
     // while it saved stays (supervisor round 36).
-    const sent = { name, phrases, side, windowMin, windowKind, stagesText, startsOn, endsOn, channels };
+    const sent: SentTracker = { name, phrases, side, windowMin, windowKind, stagesText, startsOn, endsOn, channels };
     const key = `${name.trim()}\n${phrases.trim()}`;
-    const before = new Set(read && read.available ? read.trackers.map((t) => t.id) : []);
-    const clearSent = () => {
-      setUnsure(null);
-      setName((v) => (v === sent.name ? "" : v));
-      setPhrases((v) => (v === sent.phrases ? "" : v));
-      setSide((v) => (v === sent.side ? "any" : v));
-      setWindowMin((v) => (v === sent.windowMin ? "" : v));
-      setWindowKind((v) => (v === sent.windowKind ? "whole" : v));
-      setStagesText((v) => (v === sent.stagesText ? "" : v));
-      setStartsOn((v) => (v === sent.startsOn ? "" : v));
-      setEndsOn((v) => (v === sent.endsOn ? "" : v));
-      setChannels((v) => (v === sent.channels ? "both" : v));
-      setPreview(null);
-    };
+    // Unknown when the list never loaded: then no tracker the read finds is proof of this save (review round 41).
+    const before = read && read.available ? new Set(read.trackers.map((t) => t.id)) : null;
+    const clearSent = () => clearSentTracker(sent);
     setBusy(true);
     setMsg(null);
     try {
@@ -246,19 +262,9 @@ export function KeywordTrackers() {
       if (!ok) {
         if (!unknown) return setMsg(j.error ?? "Couldn't save the tracker.");
         // No answer: the list is read again. A new tracker by this name means it was saved, so the form clears and says
-        // so; otherwise the form keeps what was typed and the save buttons wait until the name or words change.
-        const got = await load();
-        if (got && got.available && got.trackers.some((t) => !before.has(t.id) && t.name.trim() === sent.name.trim())) {
-          clearSent();
-          return setMsg(`The server did not answer, but "${sent.name.trim()}" was saved. It is in the list above.`);
-        }
-        const whenRead = "The server did not answer, so the tracker may have been saved. The list has been read again: check it, then change the name or the words to save it again.";
-        const line = got
-          ? whenRead
-          : failedRead("The server did not answer, so the tracker may have been saved, and the list could not be read again. Try again to read it before saving again.", whenRead);
-        setUnsure(key);
-        setHeldSaid(line);
-        return setMsg(line);
+        // so; otherwise the form keeps what was typed and the save buttons say what the read showed.
+        setMsg(null);
+        return await settleTracker(key, sent, before);
       }
       clearSent();
       setMsg(
@@ -615,20 +621,20 @@ export function KeywordTrackers() {
               <div className="flex flex-wrap gap-2 md:col-span-2">
                 <button
                   type="button"
-                  disabled={busy || held}
+                  disabled={busy || shut}
                   onClick={() => void create()}
                   className="rounded-lg bg-ember-400 px-3 py-2 text-xs font-semibold text-ink-950 disabled:opacity-50"
                 >
-                  Add tracker
+                  {held && !shut ? "Add tracker again anyway" : "Add tracker"}
                 </button>
                 {/* F11.4: save without switching it on — preview, come back, put it live when it's right. */}
                 <button
                   type="button"
-                  disabled={busy || held}
+                  disabled={busy || shut}
                   onClick={() => void create(true)}
                   className="rounded-lg border border-default px-3 py-2 text-xs text-primary hover:border-ember-400 disabled:opacity-50"
                 >
-                  Save as draft
+                  {held && !shut ? "Save as draft again anyway" : "Save as draft"}
                 </button>
                 {kind === "keyword" && (
                 <button
@@ -701,8 +707,7 @@ export function KeywordTrackers() {
           )}
         </>
       )}
-      {/* The held line is about the name and words sent: it goes once they change (supervisor round 38). */}
-      {msg && !(msg === heldSaid && !held) && (
+      {msg && (
         msg === failedLine ? (
           <LoadFailedLine onRetry={() => load()} className="mt-2 text-xs text-muted">{msg}</LoadFailedLine>
         ) : (
@@ -711,11 +716,18 @@ export function KeywordTrackers() {
           </p>
         )
       )}
-      {held && msg !== heldSaid && (
+      {/* The held line is about the name and words sent: it goes once they change (supervisor round 38). */}
+      {held && unsure && (unsure.read === "failed" ? (
+        <LoadFailedLine onRetry={() => settleTracker(unsure.key, unsure.sent, unsure.before)} className="mt-2 text-xs text-amber-700 dark:text-amber-300">
+          The server did not answer, so the tracker may have been saved, and the list could not be read again. Saving it again would save it twice if the first one went.
+        </LoadFailedLine>
+      ) : (
         <p className="mt-2 text-xs text-amber-700 dark:text-amber-300" role="status">
-          This tracker may have been saved already. Check the list above, then change the name or the words to save it again.
+          {unsure.read === "unclear"
+            ? "The server did not answer, and the list read just now shows a tracker by this name, which may be this press or an earlier one. Press Add tracker again anyway only if it is not this press: it saves the tracker twice if this press went."
+            : "The server did not answer, and this tracker is not in the list read just now, so it was probably not saved: pressing Add tracker again anyway sends it once more."}
         </p>
-      )}
+      ))}
     </section>
   );
 }

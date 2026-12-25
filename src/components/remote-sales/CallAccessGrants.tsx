@@ -25,6 +25,8 @@ export function CallAccessGrants({ sessionId }: { sessionId: string }) {
   // After a change whose follow-up read failed: Try again reads the list in place and settles the line, where reloading
   // the page threw away the teammate and reason chosen (sweep 2026-12-25).
   const [retry, setRetry] = useState<null | (() => Promise<void>)>(null);
+  // The Try again whose read failed again: its line then says so, where the same sentence came back (review round 42).
+  const [stillFor, setStillFor] = useState<null | (() => Promise<void>)>(null);
   const [retrying, setRetrying] = useState(false);
   const url = `/api/coach/remote/${encodeURIComponent(sessionId)}/grants`;
 
@@ -82,17 +84,22 @@ export function CallAccessGrants({ sessionId }: { sessionId: string }) {
     // No answer had no catch: the button stopped and nothing was said (2026-12-24). Access may have changed, so the
     // list is read again to show where it stands; the person and reason chosen stay. The line says whether that read
     // worked: a failed one leaves the list as it was, and "check it" would point at an old list.
-    // A second press is safe: the route refuses a repeat grant ("They already have access") and takes a repeat Take back.
-    const readLine = "The server did not answer, so this access change may have been saved. The list above was read again: check it. Pressing again is safe: it is never done twice.";
-    const failedLine = "The server did not answer, so this access change may have been saved, and the list could not be read again. Press Try again to read it. Pressing again is safe: it is never done twice.";
+    // A second press does not give access twice: the route refuses a repeat grant ("They already have access") and takes
+    // a repeat Take back. "Never done twice" overclaimed (review round 42).
+    const readLine = "The server did not answer, so this access change may have been saved. The list above was read again: check it. Pressing again will not give access twice.";
+    const failedLine = "The server did not answer, so this access change may have been saved, and the list could not be read again. Press Try again to read it. Pressing again will not give access twice.";
     const unanswered = async () => {
       if (await load()) return setMsg(readLine);
       setMsg(failedLine);
-      setRetry(() => async () => {
-        if (!(await load())) return setMsg(failedLine);
+      const run = async () => {
+        if (!(await load())) {
+          setStillFor(() => run);
+          return setMsg(failedLine);
+        }
         setRetry(null);
         setMsg(readLine);
-      });
+      };
+      setRetry(() => run);
     };
     try {
       const r = await fetch(url, { method, headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
@@ -163,7 +170,7 @@ export function CallAccessGrants({ sessionId }: { sessionId: string }) {
           {msg}
           {retry && (
             <>
-              {" "}
+              {stillFor === retry && " It still did not load."}{" "}
               <button type="button" onClick={() => void runRetry()} disabled={retrying} className="underline disabled:opacity-50">
                 {retrying ? "Reading…" : "Try again"}
               </button>

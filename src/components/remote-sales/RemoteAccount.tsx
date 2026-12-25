@@ -5,6 +5,7 @@ import Link from "next/link";
 import { ArrowLeft, Building2, CheckSquare, Loader2, Mail, Phone, TrendingUp, UserPlus } from "lucide-react";
 import { AddContact } from "./DealAccountContacts";
 import { AskCalls } from "./AskCalls";
+import { ResearchReport } from "./ResearchReport";
 import { AccountBrief } from "./DealBrief";
 import { AccountWhitespace } from "./AccountWhitespace";
 import { SubjectNotes } from "./SubjectNotes";
@@ -150,6 +151,8 @@ export function RemoteAccount({ id }: { id: string }) {
       <section aria-label="Account brief" className="rounded-xl border border-default bg-surface p-4">
         <AccountBrief accountId={id} />
       </section>
+      {/* C-AI-31 / C-AI-11: a deeper research report from the account's calls and its record, saved on the account. */}
+      <ResearchReport subject="account" id={id} />
       {/* C-CS-08: a won customer's onboarding checklist (0541); hidden before the first win. */}
       <AccountOnboarding accountId={id} />
       {/* RSS Phase 16a (F12.1): search this account's calls with every other filter. */}

@@ -24,30 +24,15 @@ type Evaluation = {
 
 /** What a decision with no answer says, by what reading Recorded time off again showed (supervisor round 37, broken 2). */
 // "failed" keeps Approve and Deny off and offers Try again, which reads the list again in place (cross-exam round 39, D6).
-// "unclear": the list had not loaded before the press, so a matching request it shows now may be this press or an earlier
-// one (cross-exam round 39, D2).
-type HeldRead = "absent" | "past" | "failed" | "unclear";
-const TIMEOFF_HELD: Record<Exclude<HeldRead, "unclear">, string> = {
-  absent: "The server did not answer, and this request is not in Recorded time off below, so it was probably not recorded. Press Approve again anyway or Deny again anyway to record it.",
-  past: "The server did not answer, so this may have been recorded. Recorded time off only lists time off that has not ended yet, so it cannot show this one. Press Approve again anyway or Deny again anyway only if you are sure it was not recorded: it files it twice if it went.",
-  failed: "The server did not answer, so this may have been recorded, and Recorded time off could not be read again. Approve and Deny wait, because pressing again would file it twice if it went.",
+// The page names each request before sending it, and the server files a named request once, so pressing again sends the
+// same request and cannot file it twice (sweep 2026-12-25). The earlier "may be this press or an earlier one" case is gone:
+// the list is searched for this request's own id, not for any request with the same person and dates.
+type HeldRead = "absent" | "past" | "failed";
+const TIMEOFF_HELD: Record<HeldRead, string> = {
+  absent: "The server did not answer, and this request is not in Recorded time off below, so it was probably not recorded. Press Approve again anyway or Deny again anyway to record it: it sends the same request, so it is not filed twice.",
+  past: "The server did not answer, so this may have been recorded. Recorded time off only lists time off that has not ended yet, so it cannot show this one. Press Approve again anyway or Deny again anyway to record it: it sends the same request, so it is not filed twice.",
+  failed: "The server did not answer, so this may have been recorded, and Recorded time off could not be read again. Approve and Deny wait until Try again reads it, so this screen can say whether it went.",
 };
-const unclearSaid = (status: string) =>
-  `The server did not answer. Recorded time off now shows a request for this person and these dates marked ${status}, which may be this press or an earlier one. Press Approve again anyway or Deny again anyway only if it is not this press: it adds the request twice if this press went.`;
-// A 207 whose answer was cut off: the server said it stored the request, but not which one, so the list is read the
-// same way and the line says what the server did say. A write that may have landed never invites a duplicate.
-const CUT_OFF = "The server said the request was recorded, but the decision was not, and the answer was cut off.";
-const TIMEOFF_HELD_CUT_OFF: Record<Exclude<HeldRead, "unclear">, string> = {
-  absent: `${CUT_OFF} Recorded time off below does not show it, so press Approve again anyway or Deny again anyway only if you are sure it was not recorded: it files it twice if it was.`,
-  past: `${CUT_OFF} Recorded time off only lists time off that has not ended yet, so it cannot show this one. Press Approve again anyway or Deny again anyway only if you are sure it was not recorded: it files it twice if it was.`,
-  failed: `${CUT_OFF} Recorded time off could not be read again, so Approve and Deny wait, because pressing again would file it twice.`,
-};
-const unclearCutOffSaid = (status: string) =>
-  `${CUT_OFF} Recorded time off now shows a request for this person and these dates marked ${status}, which may be this one or an earlier one. Press Approve again anyway or Deny again anyway only if it is not this one: it adds the request twice if it is.`;
-const heldSaid = (read: HeldRead, cutOff: boolean, match: string | undefined) =>
-  read === "unclear"
-    ? (cutOff ? unclearCutOffSaid : unclearSaid)(match ?? "recorded")
-    : (cutOff ? TIMEOFF_HELD_CUT_OFF : TIMEOFF_HELD)[read];
 const localToday = () => new Date().toLocaleDateString("en-CA");
 
 export default function TimeOffReviewPage() {
@@ -143,7 +128,12 @@ export default function TimeOffReviewPage() {
   // request through the events route. Pressing again re-filed the whole request, so it was recorded twice and the first
   // stayed pending (2026-12-24 sweep). Forgotten when the person, type or dates change.
   const undecidedRef = useRef<string | null>(null);
-  useEffect(() => { undecidedRef.current = null; }, [employeeId, type, start, end]);
+  // The name this page gives the request before sending it (sweep 2026-12-25). A press whose answer was lost, or a 207 cut
+  // off before it named the request, is then known by this id: the list is searched for it, the next press decides it on
+  // the events route, and pressing again sends the same name, which the server does not file twice. A new name once a
+  // request is recorded, or the person, type or dates change.
+  const requestIdRef = useRef<string | null>(null);
+  useEffect(() => { undecidedRef.current = null; requestIdRef.current = null; }, [employeeId, type, start, end]);
 
   const evaluate = async () => {
     if (!canEval) return;
@@ -162,76 +152,59 @@ export default function TimeOffReviewPage() {
   };
 
   // A decision whose write got no answer and is not in the list read again (round 36): while the person, type and
-  // dates are the ones sent, Approve and Deny turn into a deliberate "… again anyway", so one more press cannot file the
-  // request twice by accident, and the same true request can still be recorded (supervisor round 37, broken 2: the only way out
-  // was to change a fact, and time off already ended can never show in the list). The reason has its own line, which
-  // Evaluate impact does not clear. Compared with the inputs now, so changing any of them brings back the plain buttons.
+  // dates are the ones sent, Approve and Deny turn into a deliberate "… again anyway" (supervisor round 37, broken 2: the
+  // only way out was to change a fact, and time off already ended can never show in the list). The reason has its own
+  // line, which Evaluate impact does not clear. Compared with the inputs now, so changing any of them brings back the
+  // plain buttons.
   type Judge = {
     key: string;
     decision: "approve" | "deny";
-    undecided: string | null;
-    beforeIds: Set<string> | null;
-    sent: { employeeId: string; type: string; start: string; end: string };
-    /** The answer was a 207 cut off before it named the request. */
-    cutOff?: boolean;
+    /** The request this press concerns: the stored one being decided, or the one this press named. */
+    id: string;
+    /** The press decided a request already stored, through the events route. */
+    viaEvents: boolean;
+    end: string;
   };
-  const [unsureDecide, setUnsureDecide] = useState<{ key: string; read: HeldRead; match?: string; judge: Judge } | null>(null);
+  const [unsureDecide, setUnsureDecide] = useState<{ key: string; read: HeldRead; judge: Judge } | null>(null);
   const inputKey = JSON.stringify([employeeId, type, start, end]);
   const decideHeld = unsureDecide !== null && unsureDecide.key === inputKey;
   // A failed re-read keeps both buttons off until a read works (cross-exam round 39, D6).
   const decideShut = decideHeld && unsureDecide?.read === "failed";
 
-  // No answer: the request (and its decision) may have been recorded, and pressing again filed it twice. The list is
-  // read again: the request decided as asked means it went; stored without its decision, the next press decides it;
-  // otherwise the buttons wait until the inputs change. Try again on a failed read runs this again in place.
+  // No answer: the request (and its decision) may have been recorded. The list is read again and searched for this
+  // request's id: decided as asked means it went; stored without its decision, the next press decides it on the events
+  // route; not there, the buttons offer the same request again. Try again on a failed read runs this again in place.
   const judgeNoAnswer = async (jd: Judge) => {
     const want = jd.decision === "approve" ? "approved" : "denied";
-    const { undecided, beforeIds, sent } = jd;
-    const same = (t: TimeOffRow) => t.employeeId === sent.employeeId && t.type === sent.type && t.start === sent.start && t.end === sent.end;
     const got = await loadTimeOff();
     if (!got) {
       setUnsureDecide({ key: jd.key, read: "failed", judge: jd });
       return;
     }
-    const read = got.rows;
-    const decidedThere = undecided
-      ? read.some((t) => t.id === undecided && t.status === want)
-      : beforeIds !== null && read.some((t) => !beforeIds.has(t.id) && same(t) && t.status === want);
-    if (decidedThere) {
+    const mine = got.rows.find((t) => t.id === jd.id);
+    if (mine?.status === want) {
       undecidedRef.current = null;
+      requestIdRef.current = null;
       setUnsureDecide(null);
       setError(null);
       setDone(jd.decision === "approve" ? "Approved" : "Denied");
       setEvaluation(null);
       return;
     }
-    // The decision went to a request already stored, and the list shows it still undecided: one more press records
-    // the decision on that same request and cannot file a second one, so nothing waits (cross-exam round 37, D1).
-    if (undecided && read.some((t) => t.id === undecided && t.status === "requested")) {
+    // The request is stored and the list shows it without this decision: one more press records the decision on that
+    // same request through the events route and cannot file a second one, so nothing waits (cross-exam round 37, D1).
+    if (mine) {
+      undecidedRef.current = mine.id;
       setUnsureDecide(null);
-      setError("The decision was not recorded. Press Approve or Deny again to record it: it will not file a second request.");
-      return;
-    }
-    const stored = !undecided && beforeIds !== null
-      ? read.find((t) => !beforeIds.has(t.id) && same(t) && t.status === "requested")
-      : undefined;
-    if (stored) {
-      undecidedRef.current = stored.id;
-      setUnsureDecide(null);
-      setError("The request was recorded, but the decision was not. Press Approve or Deny again to record it: it will not file a second request.");
+      setError(jd.viaEvents
+        ? "The decision was not recorded. Press Approve or Deny again to record it: it will not file a second request."
+        : "The request was recorded, but the decision was not. Press Approve or Deny again to record it: it will not file a second request.");
       return;
     }
     setError(null);
     // Time off that has already ended is not in the list at all, so the list cannot say whether it was recorded. "Ended"
     // is the company's day the server filtered by, not this browser's date (cross-exam round 39, D5).
-    if (sent.end < (got.today ?? localToday())) {
-      setUnsureDecide({ key: jd.key, read: "past", judge: jd });
-      return;
-    }
-    // The list had not loaded before the press, so a matching request it shows may be this press or an earlier one
-    // (cross-exam round 39, D2).
-    const match = !undecided && beforeIds === null ? read.find(same) : undefined;
-    setUnsureDecide(match ? { key: jd.key, read: "unclear", match: match.status, judge: jd } : { key: jd.key, read: "absent", judge: jd });
+    setUnsureDecide({ key: jd.key, read: jd.end < (got.today ?? localToday()) ? "past" : "absent", judge: jd });
   };
 
   const decide = async (decision: "approve" | "deny") => {
@@ -240,10 +213,8 @@ export default function TimeOffReviewPage() {
     setBusy("decide");
     setError(null);
     const undecided = undecidedRef.current;
-    // The rows known before the write, so a row the re-read shows that was not there is this request. Unknown when the
-    // list had not loaded, and then nothing is counted as landed.
-    const beforeIds = timeOffFailed ? null : new Set(timeOff.map((t) => t.id));
-    const noAnswer = (cutOff = false) => judgeNoAnswer({ key: inputKey, decision, undecided, beforeIds, sent: { employeeId, type, start, end }, cutOff });
+    const requestId = (requestIdRef.current ??= crypto.randomUUID());
+    const noAnswer = () => judgeNoAnswer({ key: inputKey, decision, id: undecided ?? requestId, viaEvents: undecided !== null, end });
     try {
       const res = undecided
         ? await fetch("/api/schedule/events", {
@@ -252,22 +223,22 @@ export default function TimeOffReviewPage() {
           })
         : await fetch("/api/schedule/timeoff", {
             method: "POST", headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ employeeId, type, start, end, decision }),
+            body: JSON.stringify({ employeeId, type, start, end, decision, timeOffId: requestId }),
           });
       const j = ((await res.json().catch(() => null)) ?? {}) as { error?: string; timeOffId?: string };
       if (res.status === 201) {
         undecidedRef.current = null;
+        requestIdRef.current = null;
         setUnsureDecide(null);
         setDone(decision === "approve" ? "Approved" : "Denied"); setEvaluation(null); void loadTimeOff();
-      } else if (res.status === 207 && j.timeOffId) {
-        undecidedRef.current = j.timeOffId;
+      } else if (res.status === 207) {
+        // Stored without its decision. An answer cut off before it named the request is still known by the name this
+        // page gave it, so the next press decides it on the events route and never files it again (cross-exam round 28;
+        // sweep 2026-12-25: it offered "again anyway", which posted the whole request a second time).
+        undecidedRef.current = j.timeOffId ?? requestId;
         setUnsureDecide(null);
         setError("The request was recorded, but the decision was not. Press Approve or Deny again to record it: it will not file a second request.");
         void loadTimeOff();
-      } else if (res.status === 207) {
-        // Stored, but the answer naming it was cut off: pressing again would file it a second time (cross-exam round 28).
-        // The list is read and settled like no answer, so the buttons never invite that second press while it is unknown.
-        await noAnswer(true);
       } else if (answerMayHaveLanded(res.status, j)) {
         // A gateway page or a timeout can come after the request was filed: the same as no answer (supervisor round 27).
         await noAnswer();
@@ -384,11 +355,11 @@ export default function TimeOffReviewPage() {
 
           {decideHeld && unsureDecide && (unsureDecide.read === "failed" ? (
             <LoadFailedLine onRetry={() => judgeNoAnswer(unsureDecide.judge)} className="text-xs text-amber-700 dark:text-amber-300">
-              {heldSaid("failed", Boolean(unsureDecide.judge.cutOff), undefined)}
+              {TIMEOFF_HELD.failed}
             </LoadFailedLine>
           ) : (
             <p role="status" className="text-xs text-amber-700 dark:text-amber-300">
-              {heldSaid(unsureDecide.read, Boolean(unsureDecide.judge.cutOff), unsureDecide.match)}
+              {TIMEOFF_HELD[unsureDecide.read]}
             </p>
           ))}
           <div className="flex items-center gap-2 pt-1">
@@ -409,7 +380,9 @@ export default function TimeOffReviewPage() {
 
       {/* Recorded time off — who is off / pending, so a manager has the picture without evaluating each one. */}
       {timeOffFailed && (
-        <LoadFailedLine onRetry={() => loadTimeOff()} className="mt-6 text-xs text-amber-700 dark:text-amber-300">
+        // While a decision waits on this read, its Try again settles the decision too: a list that reads fine must not leave
+        // Approve and Deny shut (review round 41).
+        <LoadFailedLine onRetry={() => (decideShut && unsureDecide ? judgeNoAnswer(unsureDecide.judge) : loadTimeOff())} className="mt-6 text-xs text-amber-700 dark:text-amber-300">
           Recorded time off couldn&apos;t be loaded, so who is off or pending is not shown.
         </LoadFailedLine>
       )}

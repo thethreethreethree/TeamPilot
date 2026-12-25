@@ -57,6 +57,8 @@ export function LibraryComments({ itemId, clip = null, clipOnly = false }: { ite
   // After a post whose follow-up read failed: Try again reads the comments in place and settles the line, where
   // reloading the page threw away the words held in the box (sweep 2026-12-25).
   const [retry, setRetry] = useState<null | (() => Promise<void>)>(null);
+  // The Try again whose read failed again: its line then says so, where the same sentence came back (review round 42).
+  const [stillFor, setStillFor] = useState<null | (() => Promise<void>)>(null);
   const [retrying, setRetrying] = useState(false);
   const runRetry = async () => {
     if (!retry || retrying) return;
@@ -125,9 +127,12 @@ export function LibraryComments({ itemId, clip = null, clipOnly = false }: { ite
       if (!Array.isArray(fresh)) {
         // Try again reads the comments: a new copy of these words by me means it posted, so the box clears (if it still
         // holds them) and the hold is released (sweep 2026-12-25).
-        setRetry(() => async () => {
+        const run = async () => {
           const again = await readComments();
-          if (!Array.isArray(again)) return setSaveError(failedLine);
+          if (!Array.isArray(again)) {
+            setStillFor(() => run);
+            return setSaveError(failedLine);
+          }
           setRetry(null);
           setList(again as Comment[]);
           if (mineOf(again as Comment[]) > before) {
@@ -137,7 +142,8 @@ export function LibraryComments({ itemId, clip = null, clipOnly = false }: { ite
             return setSaveError("The server did not answer, but the comment was posted. It is in the comments above.");
           }
           setSaveError(readLine);
-        });
+        };
+        setRetry(() => run);
       }
       return;
     }
@@ -228,7 +234,7 @@ export function LibraryComments({ itemId, clip = null, clipOnly = false }: { ite
                   {saveError}
                   {retry && (
                     <>
-                      {" "}
+                      {stillFor === retry && " It still did not load."}{" "}
                       <button type="button" onClick={() => void runRetry()} disabled={retrying} className="underline disabled:opacity-50">
                         {retrying ? "Reading…" : "Try again"}
                       </button>

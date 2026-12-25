@@ -1,0 +1,78 @@
+import { describe, it, expect, vi, afterEach } from "vitest";
+import { LOST_MARGIN_MS, lossStopped, lostVerdict, markLost, stableKey, startLostRun } from "../lostAnswer";
+
+/** Review round 41: when a lost paid run's read showing nothing may be trusted, and a key that ignores jsonb key order. */
+afterEach(() => {
+  vi.useRealTimers();
+});
+
+describe("lostVerdict", () => {
+  const T0 = 1_000_000;
+
+  it("a read showing nothing before the route's time plus the margin is 'running'; at or after it, 'none'", () => {
+    const run = startLostRun(60, T0);
+    expect(lostVerdict("none", run, T0)).toBe("running");
+    expect(lostVerdict("none", run, T0 + 60_000 + LOST_MARGIN_MS - 1)).toBe("running");
+    expect(lostVerdict("none", run, T0 + 60_000 + LOST_MARGIN_MS)).toBe("none");
+  });
+
+  it("uses each route's own time (300 s for the long builds)", () => {
+    const run = startLostRun(300, T0);
+    expect(lostVerdict("none", run, T0 + 200_000)).toBe("running");
+    expect(lostVerdict("none", run, T0 + 300_000 + LOST_MARGIN_MS)).toBe("none");
+  });
+
+  it("a new copy and a failed read are never turned into 'running'", () => {
+    const run = startLostRun(60, T0);
+    expect(lostVerdict("new", run, T0)).toBe("new");
+    expect(lostVerdict("failed", run, T0)).toBe("failed");
+  });
+
+  it("a 504 or 408 (the platform stopped it) or a 2xx cut off may be read at once", () => {
+    for (const status of [504, 408, 200, 201]) {
+      expect(lostVerdict("none", markLost(startLostRun(60, T0), status), T0)).toBe("none");
+    }
+  });
+
+  it("no answer, a 502, a 503 or a 500 do not say the function stopped", () => {
+    for (const status of [0, null, undefined, 500, 502, 503]) {
+      expect(lossStopped(status)).toBe(false);
+      expect(lostVerdict("none", markLost(startLostRun(60, T0), status), T0)).toBe("running");
+    }
+  });
+
+  it("with no run recorded, the read stands as it is", () => {
+    expect(lostVerdict("none", null, T0)).toBe("none");
+  });
+
+  it("defaults to the real clock", () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(T0);
+    const run = startLostRun(60);
+    expect(run.pressedAt).toBe(T0);
+    expect(lostVerdict("none", run)).toBe("running");
+    vi.setSystemTime(T0 + 80_000);
+    expect(lostVerdict("none", run)).toBe("none");
+  });
+});
+
+describe("stableKey", () => {
+  it("is the same for the same value with its keys in another order, at every depth", () => {
+    const a = { strengths: [{ point: "p", why: "w" }], overall: "o", nested: { x: 1, y: { b: 2, a: 1 } } };
+    const b = { nested: { y: { a: 1, b: 2 }, x: 1 }, overall: "o", strengths: [{ why: "w", point: "p" }] };
+    expect(stableKey(a)).toBe(stableKey(b));
+    expect(JSON.stringify(a)).not.toBe(JSON.stringify(b));
+  });
+
+  it("tells different values apart, and keeps array order", () => {
+    expect(stableKey({ a: 1 })).not.toBe(stableKey({ a: 2 }));
+    expect(stableKey([1, 2])).not.toBe(stableKey([2, 1]));
+    expect(stableKey({ a: [{ k: "x" }] })).not.toBe(stableKey({ a: [{ k: "y" }] }));
+  });
+
+  it("drops undefined members as JSON does", () => {
+    expect(stableKey({ a: 1, b: undefined })).toBe(stableKey({ a: 1 }));
+    expect(stableKey(undefined)).toBe("null");
+    expect(stableKey(null)).toBe("null");
+  });
+});

@@ -103,8 +103,9 @@ describe("API keys: what was typed, and a key with no answer", () => {
     expect(st.posts).toBe(1);
   });
 
-  // Cross-exam round 39, D1: with the keys never loaded, an older key by the same name was taken for this one.
-  it("keys never loaded, no answer, and the read shows an older key by this name: not called made, and the line says it may be an earlier one", async () => {
+  // Cross-exam round 39, D1: with the keys never loaded, an older key by the same name was taken for this one. Sweep
+  // 2026-12-25: its creation time, made well before the press, now says outright that it is an earlier key.
+  it("keys never loaded, no answer, and the read shows an older key by this name: not called made, and the line says it is an earlier one", async () => {
     let firstListRead = true;
     const st = mount("drop");
     const inner = vi.mocked(fetch).getMockImplementation()!;
@@ -120,11 +121,72 @@ describe("API keys: what was typed, and a key with no answer", () => {
     await waitFor(() => expect(st.posts).toBe(1));
     await act(async () => { st.release(); });
     expect((await screen.findByText(/include one named/)).textContent).toBe(
-      "The server did not answer, and the keys read just now include one named \u201cWarehouse\u201d, but the keys from before could not be read, so it may be an earlier key: check it before revoking anything, and pressing Make a key again anyway makes another.",
+      "The server did not answer. The keys read just now include one named \u201cWarehouse\u201d, but it was made before this press, so it is an earlier key and this press probably did not make one: pressing Make a key again anyway sends it once more.",
     );
     expect(screen.queryByText(/was made, but the server's answer with it was lost/)).toBeNull();
     expect(nameBox().value).toBe("Warehouse");
     expect((screen.getByRole("button", { name: "Make a key again anyway" }) as HTMLButtonElement).disabled).toBe(false);
+  });
+
+  // Sweep 2026-12-25: with the keys never loaded, the creation time of the key by this name decides it where it can.
+  async function neverLoadedThenMake(listed: (typeof KEY)[]) {
+    let firstListRead = true;
+    const st = { posts: 0 };
+    vi.stubGlobal("fetch", vi.fn(async (u: string, init?: { method?: string }) => {
+      if (String(u).endsWith("/usage")) return new Response(JSON.stringify({ lines: [], partial: false }));
+      if (init?.method === "POST") { st.posts += 1; throw new TypeError("Failed to fetch"); }
+      if (firstListRead) { firstListRead = false; return new Response("{}", { status: 500 }); }
+      return new Response(JSON.stringify({ keys: listed }));
+    }));
+    render(<ApiKeysPanel />);
+    await screen.findByText("Couldn't load API keys.");
+    fireEvent.change(nameBox(), { target: { value: "Warehouse" } });
+    fireEvent.click(make());
+    return st;
+  }
+  it("keys never loaded, and the key by this name was made just now: it was made by this press", async () => {
+    await neverLoadedThenMake([{ ...KEY, createdAt: new Date().toISOString() }]);
+    expect(await screen.findByText(/The key "Warehouse" was made, but the server's answer with it was lost/)).toBeTruthy();
+    await waitFor(() => expect(nameBox().value).toBe(""));
+  });
+  it("keys never loaded, and a key made within the clock margin before the press counts as this press", async () => {
+    await neverLoadedThenMake([{ ...KEY, createdAt: new Date(Date.now() - 60_000).toISOString() }]);
+    expect(await screen.findByText(/The key "Warehouse" was made/)).toBeTruthy();
+  });
+  it("keys never loaded, and the key's time cannot be read: still unclear, never called made", async () => {
+    await neverLoadedThenMake([{ ...KEY, createdAt: "" }]);
+    expect(await screen.findByText(/so it may be an earlier key: check it before revoking anything/)).toBeTruthy();
+    expect(screen.queryByText(/was made, but the server's answer/)).toBeNull();
+    expect(nameBox().value).toBe("Warehouse");
+  });
+
+  // Review round 41, AKP3: every scope is part of what is held, so changing one is a different key and frees Make a key.
+  it.each(["Also for AI assistants (MCP)", "Also uploads calls", "Also adds people to flows", "Also books next calls", "Also logs emails and messages"])(
+    "a held key: ticking %s brings back the plain Make a key",
+    async (label) => {
+      const st = mount("drop");
+      await screen.findByText("Warehouse");
+      fireEvent.change(nameBox(), { target: { value: "Claude" } });
+      fireEvent.click(make());
+      await act(async () => { st.release(); });
+      await screen.findByRole("button", { name: "Make a key again anyway" });
+      fireEvent.click(screen.getByLabelText(label));
+      expect(screen.queryByRole("button", { name: "Make a key again anyway" })).toBeNull();
+      expect(make().disabled).toBe(false);
+      expect(screen.queryByText(/this key is not in the keys read just now/)).toBeNull();
+      fireEvent.click(screen.getByLabelText(label));
+      expect(screen.getByRole("button", { name: "Make a key again anyway" })).toBeTruthy();
+    },
+  );
+  it("a held key: changing the trusted addresses brings back the plain Make a key", async () => {
+    const st = mount("drop");
+    await screen.findByText("Warehouse");
+    fireEvent.change(nameBox(), { target: { value: "Claude" } });
+    fireEvent.click(make());
+    await act(async () => { st.release(); });
+    await screen.findByRole("button", { name: "Make a key again anyway" });
+    fireEvent.change(screen.getByLabelText("Trusted addresses"), { target: { value: "203.0.113.7" } });
+    expect(screen.queryByRole("button", { name: "Make a key again anyway" })).toBeNull();
   });
 
   it("no answer but the list shows the key: it says it was made and clears the name", async () => {

@@ -8,6 +8,8 @@ import type { PatternStatus } from "@/lib/coach/patterns/status";
 import type { Grade } from "@/lib/coach/pitchScore/rubric";
 import RepProgressBoard from "@/components/sales-coach/RepProgressBoard";
 import { PatternActions } from "@/components/sales-coach/PatternActions";
+import LoadFailedLine from "@/components/ui/LoadFailedLine";
+import { SUPERSEDED } from "@/lib/hooks/useLatestOnly";
 import type { TeamCards, RepProgressRow } from "@/lib/coach/patterns/repProgress";
 
 /**
@@ -140,9 +142,19 @@ export function PatternInterrupt() {
   // The role arrives after the first render, so a manager's board reads once as a rep and then as the team.
   // Only the latest read may land: a slow rep-scoped answer must not overwrite the team view (2026-12-10).
   const latest = useRef(0);
-  const load = useCallback(async () => {
+  // A re-read after a write keeps the board on screen (sweep 2026-12-25): it went back to "Loading patterns…", which
+  // unmounted the note box with what was typed and the hold on a write with no answer, and a failed re-read replaced the
+  // whole board. It resolves true when the read worked, false when it failed, SUPERSEDED when a newer read replaced it.
+  const [rereadFailed, setRereadFailed] = useState(false);
+  const load = useCallback(async (opts?: { keep?: boolean }): Promise<boolean | typeof SUPERSEDED> => {
     const mine = ++latest.current;
-    setState({ kind: "loading" });
+    const keep = opts?.keep === true;
+    if (!keep) setState({ kind: "loading" });
+    const failed = () => {
+      if (keep) setRereadFailed(true);
+      else setState({ kind: "failed" });
+      return false;
+    };
     try {
       // A manager asks for the team; a rep asks for nothing and gets themselves. The scope is a
       // HINT, not a permission — the `patterns` policy decides, so a rep sending scope=team is
@@ -150,17 +162,17 @@ export function PatternInterrupt() {
       const res = await fetch(
         `/api/coach/sales-session/patterns${isManager ? "?scope=team" : ""}`
       );
-      if (mine !== latest.current) return;
-      if (!res.ok) {
-        setState({ kind: "failed" });
-        return;
-      }
+      if (mine !== latest.current) return SUPERSEDED;
+      if (!res.ok) return failed();
       const wire = (await res.json()) as Wire;
-      if (mine !== latest.current) return;
+      if (mine !== latest.current) return SUPERSEDED;
       setState({ kind: "ready", wire });
+      setRereadFailed(false);
       setSelectedId((prev) => prev ?? wire.patterns[0]?.id ?? null);
+      return true;
     } catch {
-      if (mine === latest.current) setState({ kind: "failed" });
+      if (mine !== latest.current) return SUPERSEDED;
+      return failed();
     }
   }, [isManager]);
 
@@ -476,12 +488,17 @@ export function PatternInterrupt() {
                     {/* The clips, the notes and the four actions. Project 4 shipped the player
                         earlier today, so "From the tape" is a link to real markers rather than
                         the promise this line used to carry. */}
+                    {rereadFailed && (
+                      <LoadFailedLine onRetry={() => load({ keep: true })} className="mt-4 text-[11px] text-amber-700 dark:text-amber-300">
+                        The patterns could not be read again, so what is shown may be out of date.
+                      </LoadFailedLine>
+                    )}
                     <PatternActions
                       pattern={selected}
                       isManager={isManager}
                       viewerId={wire.viewerId}
                       nameByActor={wire.nameByActor}
-                      onWritten={() => void load()}
+                      onWritten={() => load({ keep: true })}
                     />
                   </div>
                 )}

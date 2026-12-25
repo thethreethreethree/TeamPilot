@@ -90,6 +90,10 @@ export default function SearchCallsPage() {
   const [reps, setReps] = useState<Array<{ id: string; full_name: string | null }>>([]);
   // Failed reads are said, not shown as "none" (2026-11-23).
   const [listFailed, setListFailed] = useState({ saved: false, trackers: false, reps: false });
+  // Whether a read of the saved searches has ever worked, and how many are on their way: until the first lands, and while
+  // one is out, the list on screen is not a count of what was there before a press (review round 41, D8).
+  const [savedLoaded, setSavedLoaded] = useState(false);
+  const [savedReads, setSavedReads] = useState(0);
   const [saveName, setSaveName] = useState("");
 
   const run = useCallback(async (filters: Filters) => {
@@ -117,12 +121,14 @@ export default function SearchCallsPage() {
   // Returns the saved searches it read, or null when the read failed.
   const loadSaved = useCallback((): Promise<Saved[] | null> => {
     setListFailed((x) => ({ ...x, saved: false }));
+    setSavedReads((n) => n + 1);
     return fetch("/api/coach/remote/saved-searches")
       .then((r) => (r.ok ? r.json() : Promise.reject(new Error(String(r.status)))))
       .then((j: { available: boolean; searches: Saved[] } | null) => {
         if (!j) return null;
         setSavedAvailable(j.available);
         setSaved(j.searches);
+        setSavedLoaded(true);
         // Opened from the bell (F12.7, 2026-11-26): ?saved=<id> names the followed search this link opens. Its new
         // calls are now seen — the same record openSaved writes; the count clears only once the server has it.
         const openedId = typeof window !== "undefined" ? new URLSearchParams(window.location.search).get("saved") : null;
@@ -141,7 +147,8 @@ export default function SearchCallsPage() {
       .catch(() => {
         setListFailed((x) => ({ ...x, saved: true }));
         return null;
-      });
+      })
+      .finally(() => setSavedReads((n) => n - 1));
   }, []);
 
   useEffect(() => {
@@ -184,7 +191,9 @@ export default function SearchCallsPage() {
   // When the saved searches were read and do not show it, "Save again anyway" sends the same search once more; when
   // they could not be read, Save waits and the line offers Try again (supervisor round 39, broken 2: the only way out was
   // to change the name). `before`: how many matching searches were listed before the press.
-  const [unsureSave, setUnsureSave] = useState<{ key: string; name: string; query: string; read: boolean; before: number | null } | null>(null);
+  // `unclear`: the list had not loaded before the press and the re-read shows a matching search, which may be this press
+  // or an earlier one (review round 41, D8).
+  const [unsureSave, setUnsureSave] = useState<{ key: string; name: string; query: string; read: boolean; before: number | null; unclear?: boolean } | null>(null);
   const saveHeld = unsureSave !== null && unsureSave.key === JSON.stringify([saveName.trim(), query]);
   const savingSearchRef = useRef(false);
   const sameSaved = (name: string, sentQuery: string) => (xs: Saved[]) => xs.filter((x) => x.mine !== false && x.name === name && x.query === sentQuery).length;
@@ -198,7 +207,8 @@ export default function SearchCallsPage() {
   const settleSave = async (name: string, sentQuery: string, before: number | null) => {
     const read = await loadSaved();
     if (read && before !== null && sameSaved(name, sentQuery)(read) > before) return clearSentSave(name);
-    setUnsureSave({ key: JSON.stringify([name, sentQuery]), name, query: sentQuery, read: read !== null, before });
+    const unclear = read !== null && before === null && sameSaved(name, sentQuery)(read) > 0;
+    setUnsureSave({ key: JSON.stringify([name, sentQuery]), name, query: sentQuery, read: read !== null, before, unclear });
   };
   const save = async (anyway = false) => {
     if (savingSearch || savingSearchRef.current) return;
@@ -206,8 +216,9 @@ export default function SearchCallsPage() {
     const name = saveName.trim();
     const sentQuery = query;
     const same = sameSaved(name, sentQuery);
-    // Unknown when the list had not loaded, and then nothing counts as landed.
-    const before = listFailed.saved ? null : same(saved);
+    // Unknown when the list had not loaded, or a read of it is still on its way (review round 41, D8), and then nothing
+    // counts as landed.
+    const before = savedLoaded && savedReads === 0 && !listFailed.saved ? same(saved) : null;
     const clearSent = () => clearSentSave(name);
     savingSearchRef.current = true;
     setSavingSearch(true);
@@ -558,7 +569,9 @@ export default function SearchCallsPage() {
             </div>
             {saveHeld && unsureSave && (unsureSave.read ? (
               <p role="status" className="text-xs text-amber-700 dark:text-amber-300">
-                The server did not answer, and this search is not in your saved searches read just now, so it was probably not saved: pressing Save again anyway sends it once more.
+                {unsureSave.unclear
+                  ? "The server did not answer, and your saved searches now show one with this name and these filters, which may be this press or an earlier one. Press Save again anyway only if it is not this press: it makes two if this press went."
+                  : "The server did not answer, and this search is not in your saved searches read just now, so it was probably not saved: pressing Save again anyway sends it once more."}
               </p>
             ) : (
               <LoadFailedLine onRetry={() => settleSave(unsureSave.name, unsureSave.query, unsureSave.before)} className="text-xs text-amber-700 dark:text-amber-300">

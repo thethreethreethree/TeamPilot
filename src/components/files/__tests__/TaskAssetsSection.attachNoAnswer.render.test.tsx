@@ -29,6 +29,8 @@ vi.mock("../ClassificationModal", async () => {
   };
 });
 vi.mock("../FileCard", () => ({ FileCard: ({ file }: { file: { title: string } }) => <div>{file.title}</div> }));
+// The person attaching: only a new file of theirs is taken as this attach (review round 42).
+vi.mock("@/lib/hooks/useCurrentUserId", () => ({ useCurrentUserId: () => "u1" }));
 
 import { TaskAssetsSection } from "../TaskAssetsSection";
 

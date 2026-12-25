@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import LoadFailedLine from "@/components/ui/LoadFailedLine";
+import { madeSincePress } from "@/lib/http/madeSincePress";
 import { namingSignedOut } from "@/lib/http/signedOut";
 import { Target } from "lucide-react";
 import type { Progress, Side } from "@/lib/coach/remote/coachingPlans";
@@ -117,8 +118,10 @@ export function CoachingPlans({ manager }: { manager: boolean }) {
   // read: "absent" = the plans read again do not have it; "unclear" = they were read, the plans before the save had not
   // loaded, and a matching plan shows, which may be an older one; "failed" = they could not be read, so Save plan waits
   // and Try again reads them in place (cross-exam round 39, D6).
-  type Judge = { key: string; before: number | null; same: (list: Plan[]) => number };
-  const [unsurePlan, setUnsurePlan] = useState<{ key: string; read: "absent" | "unclear" | "failed"; judge: Judge } | null>(null);
+  // "older": the plans before had not loaded and every matching plan was made before the press, by its creation time;
+  // one made since the press means it was saved (sweep 2026-12-25). `pressedAt`: this browser's time of the press.
+  type Judge = { key: string; before: number | null; same: (list: Plan[]) => number; matches: (list: Plan[]) => Plan[]; pressedAt: number };
+  const [unsurePlan, setUnsurePlan] = useState<{ key: string; read: "absent" | "unclear" | "older" | "failed"; judge: Judge } | null>(null);
   const planKey = (f: typeof form) => JSON.stringify([f.repId, f.goal.trim(), f.elementId, f.dueOn]);
   const planHeld = unsurePlan !== null && planKey(form) === unsurePlan.key;
   const planShut = planHeld && unsurePlan?.read === "failed";
@@ -133,20 +136,29 @@ export function CoachingPlans({ manager }: { manager: boolean }) {
   const judgePlan = async (jd: Judge) => {
     const read = await load();
     if (read === null) { setUnsurePlan({ key: jd.key, read: "failed", judge: jd }); return; }
-    if (jd.before !== null && jd.same(read) > jd.before) {
+    const saved = () => {
       clearSentPlan(jd.key);
       setMsg("Plan saved — the rep sees it on their Training page.");
+    };
+    if (jd.before !== null && jd.same(read) > jd.before) return saved();
+    if (jd.before === null && jd.same(read) > 0) {
+      const since = jd.matches(read).map((p) => madeSincePress(p.createdAt, jd.pressedAt));
+      if (since.some((x) => x === true)) return saved();
+      setUnsurePlan({ key: jd.key, read: since.every((x) => x === false) ? "older" : "unclear", judge: jd });
       return;
     }
-    setUnsurePlan({ key: jd.key, read: jd.before === null && jd.same(read) > 0 ? "unclear" : "absent", judge: jd });
+    setUnsurePlan({ key: jd.key, read: "absent", judge: jd });
   };
   const savePlan = async () => {
     if (savingRef.current || planShut) return;
     const sent = { ...form, goal: form.goal.trim() };
     const key = planKey(sent);
-    const same = (list: Plan[]) => list.filter((p) => !p.endedAt && p.repId === sent.repId && p.goal.trim() === sent.goal && p.dueOn === sent.dueOn).length;
-    // Unknown when the plans never loaded: then nothing counts as landed (cross-exam round 37, D9).
-    const before = plans === null ? null : same(plans);
+    const matches = (list: Plan[]) => list.filter((p) => !p.endedAt && p.repId === sent.repId && p.goal.trim() === sent.goal && p.dueOn === sent.dueOn);
+    const same = (list: Plan[]) => matches(list).length;
+    const pressedAt = Date.now();
+    // Unknown when the plans never loaded, or the last read of them failed and what shows may be out of date: then
+    // nothing counts as landed (cross-exam round 37, D9; review round 41).
+    const before = plans === null || failed ? null : same(plans);
     savingRef.current = true;
     setBusy(true);
     setMsg(null);
@@ -157,7 +169,7 @@ export function CoachingPlans({ manager }: { manager: boolean }) {
         body: JSON.stringify({ repId: sent.repId, goal: sent.goal, elementId: sent.elementId || null, dueOn: sent.dueOn }),
       });
       if (r.unknown) {
-        await judgePlan({ key, before, same });
+        await judgePlan({ key, before, same, matches, pressedAt });
         return;
       }
       setUnsurePlan(null);
@@ -245,7 +257,9 @@ export function CoachingPlans({ manager }: { manager: boolean }) {
             <p role="status" className="text-xs text-amber-700 dark:text-amber-300 sm:col-span-2">
               {unsurePlan.read === "absent"
                 ? "The server did not answer, and this plan is not in the plans read again, so it was probably not saved. Press Save plan again anyway to save it."
-                : "The server did not answer, and a matching plan shows above, which may be this press or an earlier one. Press Save plan again anyway only if it is not this press: it gives the rep a second one if this press went."}
+                : unsurePlan.read === "older"
+                  ? "The server did not answer. A matching plan shows above, but it was made before this press, so it is an earlier one and this press probably did not save. Press Save plan again anyway to save it."
+                  : "The server did not answer, and a matching plan shows above, which may be this press or an earlier one. Press Save plan again anyway only if it is not this press: it gives the rep a second one if this press went."}
             </p>
           ))}
           {pickFailed && (

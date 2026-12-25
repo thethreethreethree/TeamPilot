@@ -31,6 +31,6 @@ describe("Time off: a 207 whose answer was cut off (cross-exam 28)", () => {
     fireEvent.click(await screen.findByRole("button", { name: /^Approve$/ }));
     await waitFor(() => expect(screen.queryByRole("alert") ?? screen.queryByText(/recorded|Couldn't/)).toBeTruthy());
     expect(screen.queryByText("Couldn't record the decision. Try again.")).toBeNull();
-    expect(await screen.findByText(/recorded, but the decision was not, and the answer was cut off/)).toBeTruthy();
+    expect(await screen.findByText(/The request was recorded, but the decision was not\. Press Approve or Deny again to record it: it will not file a second request\./)).toBeTruthy();
   });
 });

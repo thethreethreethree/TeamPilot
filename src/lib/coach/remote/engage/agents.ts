@@ -14,6 +14,7 @@ import { askCoach } from "../askCoach";
 import { webhooksConfigured } from "../webhooks";
 import { optedOutContacts } from "./optOut";
 import { CATEGORY_WORD, REASON_WORD, categoryValue, type CategoryReason, type DealCategory } from "../revenue/dealCategory";
+import { agentPolicyVerdict, blockedDetail, POLICY_NONE, POLICY_UNREAD, readAgentPolicy } from "./agentPolicy";
 
 /**
  * Agents (Engage plan E5, 0379; Gong M27 F27.3–F27.6). One trigger — a deal reaching a stage (by status, by stage name,
@@ -665,6 +666,13 @@ export async function runAgent(admin: SupabaseClient, a: AgentRow, prospectId: s
   const { data: canSee, error: sErr } = await admin.rpc("rss_agent_can_see", { p_owner: a.owner_id, p_rep: deal.rep_id });
   if (sErr) return record(false, "Couldn't check who the agent acts for.", []);
   if (canSee !== true) return record(false, "The agent's owner can't see this deal, so it didn't act.", []);
+  // C-PLAT-03: the company's agent policy, read before any claim, so a failed read uses up no fire and nothing
+  // acts without knowing what the admin decided. Everything below branches on this one verdict (CLAUDE.md §2.2).
+  const policy = await readAgentPolicy(admin, a.company_id);
+  if (policy === "failed") return record(false, POLICY_UNREAD, []);
+  const verdict = agentPolicyVerdict(policy, a);
+  const isBlocked = (act: Action) => verdict.blocked.includes(act);
+  const refused = (act: Action): ActionResult => ({ kind: act.kind, ok: false, detail: blockedDetail(act.kind) });
   // 0469: the agent's conditions, BEFORE any claim — an unmet condition uses up no once-only fire. A real run that
   // doesn't meet them records nothing (a nightly trigger would otherwise log the same "not met" every night); a test says why.
   const stageMet = a.trigger.when?.stages?.length && deal.stage_label ? await stageConditionMet(admin, a, a.trigger.when.stages, deal.stage_label) : null;
@@ -698,11 +706,14 @@ export async function runAgent(admin: SupabaseClient, a: AgentRow, prospectId: s
     if (!won) return { ok: true, skipped: "Already done by another run.", results: [], acted: false };
     claimed = true;
   }
+  // C-PLAT-03: the policy refuses every action — nothing to run, said once with each step's reason. A real run has
+  // claimed its fire (the policy was in force for this event); an approval is used up the same way.
+  if (verdict.none) return record(false, POLICY_NONE, a.actions.map(refused));
   // 0508 (C-AI-26): an agent that needs approval acts on nothing here. Its run says what it would do, and its owner is
-  // told; approving runs it then (approveRun), once.
-  if (a.needs_approval && !test && !on?.approves) {
+  // told; approving runs it then (approveRun), once. C-PLAT-03: the company's policy can make it wait too (verdict.wait).
+  if (verdict.wait && !test && !on?.approves) {
     // The waiting run first, then the notice: the owner is never sent to approve a run that wasn't saved (review 2026-12-14).
-    const waiting = a.actions.map((act) => ({ kind: act.kind, ok: true, detail: wouldDo(act) }));
+    const waiting = a.actions.map((act) => (isBlocked(act) ? refused(act) : { kind: act.kind, ok: true, detail: wouldDo(act) }));
     let out = await record(true, WAITING, waiting);
     // The fire is already claimed and claims can't be released (0383), so a lost waiting run would never come back:
     // try once more, then say so loudly (review 2026-12-14).
@@ -721,8 +732,14 @@ export async function runAgent(admin: SupabaseClient, a: AgentRow, prospectId: s
   }
   const results: ActionResult[] = [];
   for (const act of a.actions) {
+    // C-PLAT-03: a step the policy refuses is never run, test or real; it is recorded as not done, in words.
+    if (isBlocked(act)) {
+      results.push(refused(act));
+      continue;
+    }
     if (test) {
-      results.push({ kind: act.kind, ok: true, detail: wouldDo(act) });
+      const waits = verdict.waiting.includes(act);
+      results.push({ kind: act.kind, ok: true, detail: waits ? `${wouldDo(act)} It would wait for the owner's approval first (your company's agent policy).` : wouldDo(act) });
       continue;
     }
     try {

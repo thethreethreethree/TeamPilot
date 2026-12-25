@@ -56,7 +56,7 @@ describe("RecordingsTab: a comment with no answer", () => {
     const box = await typeComment();
     const before = detailReads;
     fireEvent.click(screen.getByRole("button", { name: "Save privately" }));
-    await waitFor(() => expect(line()).toMatch(/may have been saved\. The call was read again/));
+    await waitFor(() => expect(line()).toMatch(/the call read again does not show this comment, so it was probably not saved/));
     expect(line()).not.toMatch(/Could not reach/);
     await waitFor(() => expect(detailReads).toBe(before + 1));
     expect(box.value).toBe("Slow down here");
@@ -67,25 +67,58 @@ describe("RecordingsTab: a comment with no answer", () => {
     rereadFails = true;
     const box = await typeComment();
     fireEvent.click(screen.getByRole("button", { name: "Save privately" }));
-    await waitFor(() => expect(line()).toMatch(/may have been saved, and the call could not be read again/));
-    expect(line()).not.toMatch(/The call was read again/);
+    const alert = await screen.findByText(/may have been saved, and the call could not be read again\. Save waits\s+until Try again reads it/);
+    expect(alert.closest("[role=alert]")).toBeTruthy();
+    expect(screen.queryByText(/call read again/)).toBeNull();
+    expect(box.value).toBe("Slow down here");
+    expect((screen.getByRole("button", { name: "Save privately again anyway" }) as HTMLButtonElement).disabled).toBe(true);
+    expect((screen.getByRole("button", { name: /Save and send to rep/ }) as HTMLButtonElement).disabled).toBe(true);
+  });
+
+  // Sweep 2026-12-25: a comment of yours with these words, not there before the press, counts as saved.
+  it("the call read again shows the comment: counted as saved, the box clears and Save is not held", async () => {
+    post = () => Promise.reject(new TypeError("Failed to fetch"));
+    later = { ...detail, moments: [{ id: "c1", kind: "comment", atSeconds: 0, label: "Comment", detail: "Slow down here", points: null, authorId: "mgr1" }] } as never;
+    const box = await typeComment();
+    fireEvent.click(screen.getByRole("button", { name: "Save privately" }));
+    await waitFor(() => expect(line()).toBe("The server did not answer, but the comment was saved: the call read again shows it."));
+    expect(box.value).toBe("");
+    expect(screen.queryByRole("button", { name: /again anyway/ })).toBeNull();
+  });
+
+  it.each([
+    ["another author's comment", { id: "c1", authorId: "someone", detail: "Slow down here" }],
+    ["different words", { id: "c1", authorId: "mgr1", detail: "Slow down here, saved" }],
+  ])("the call read again shows %s: not counted as saved", async (_n, m) => {
+    post = () => Promise.reject(new TypeError("Failed to fetch"));
+    later = { ...detail, moments: [{ kind: "comment", atSeconds: 0, label: "Comment", points: null, ...m }] } as never;
+    const box = await typeComment();
+    fireEvent.click(screen.getByRole("button", { name: "Save privately" }));
+    await waitFor(() => expect(line()).toMatch(/so it was probably not saved/));
     expect(box.value).toBe("Slow down here");
   });
 
-  it("the call read again shows the comment that was saved", async () => {
+  it("the same words of yours already on the call before the press are not counted as this press", async () => {
     post = () => Promise.reject(new TypeError("Failed to fetch"));
-    later = { ...detail, moments: [{ id: "c1", kind: "comment", atSeconds: 0, label: "Comment", detail: "Slow down here, saved", points: null }] } as never;
-    await typeComment();
-    expect(screen.queryByText(/Slow down here, saved/)).toBeNull();
-    fireEvent.click(screen.getByRole("button", { name: "Save privately" }));
-    expect(await screen.findByText(/Slow down here, saved/)).toBeTruthy();
+    const mine = { id: "c0", kind: "comment", atSeconds: 0, label: "Comment", detail: "Slow down here", points: null, authorId: "mgr1" };
+    const original = detail.moments;
+    detail.moments = [mine] as never;
+    later = { ...detail, moments: [mine] } as never;
+    try {
+      const box = await typeComment();
+      fireEvent.click(screen.getByRole("button", { name: "Save privately" }));
+      await waitFor(() => expect(screen.getAllByRole("status").map((x) => x.textContent).join(" ")).toMatch(/so it was probably not saved/));
+      expect(box.value).toBe("Slow down here");
+    } finally {
+      detail.moments = original;
+    }
   });
 
   it("a gateway page with no sentence is the same: not a refusal", async () => {
     post = async () => gateway();
     const box = await typeComment();
     fireEvent.click(screen.getByRole("button", { name: "Save privately" }));
-    await waitFor(() => expect(line()).toMatch(/may have been saved/));
+    await waitFor(() => expect(line()).toMatch(/so it was probably not saved/));
     expect(box.value).toBe("Slow down here");
   });
 
@@ -112,48 +145,69 @@ describe("RecordingsTab: a comment with no answer", () => {
     rereadFails = true;
     render(<RecordingsTab repId="rep1" isManager />);
     fireEvent.click(await screen.findByRole("button", { name: /Save as team example/i }));
-    await waitFor(() => expect(line()).toMatch(/may have been asked, and the call could not be read again\. Press Try again to read it, and check it before asking again\./));
-    expect(line()).not.toMatch(/Reload/);
+    const alert = await screen.findByText(/may have been asked, and the call could not be read again\. Asking waits until\s+Try again reads it/);
+    expect(alert.closest("[role=alert]")!.textContent).not.toMatch(/Reload/);
   });
 
-  // Cross-exam round 32, D6: after no answer both Save buttons stayed live, one press from posting it twice.
-  it("no answer: both Save buttons wait until the words change", async () => {
+  // Cross-exam round 32, D6: after no answer both Save buttons stayed live, one press from posting it twice. Sweep
+  // 2026-12-25: a read that worked and does not show it turns them into a deliberate "… again anyway" press.
+  it("no answer and a read that does not show it: both Save buttons say again anyway, and one press sends it once more", async () => {
     let posts = 0;
-    post = () => { posts += 1; return Promise.reject(new TypeError("Failed to fetch")); };
+    post = () => { posts += 1; return posts === 1 ? Promise.reject(new TypeError("Failed to fetch")) : Promise.resolve(json({ notified: false })); };
     const box = await typeComment();
     fireEvent.click(screen.getByRole("button", { name: "Save privately" }));
-    await waitFor(() => expect(line()).toMatch(/change the words to save it again/));
-    const priv = screen.getByRole("button", { name: "Save privately" }) as HTMLButtonElement;
-    const toRep = screen.getByRole("button", { name: /Save and send to rep/ }) as HTMLButtonElement;
+    await waitFor(() => expect(line()).toMatch(/so it was probably not saved/));
+    expect(screen.queryByRole("button", { name: "Save privately" })).toBeNull();
+    const toRep = screen.getByRole("button", { name: "Save and send to rep again anyway" }) as HTMLButtonElement;
+    expect(toRep.disabled).toBe(false);
+    const priv = screen.getByRole("button", { name: "Save privately again anyway" }) as HTMLButtonElement;
+    expect(priv.disabled).toBe(false);
+    fireEvent.click(priv);
+    await waitFor(() => expect(posts).toBe(2));
+    await waitFor(() => expect(box.value).toBe(""));
+  });
+
+  it("no answer and a failed read: Save waits; Try again reads, and one that shows nothing offers again anyway", async () => {
+    let posts = 0;
+    post = () => { posts += 1; return Promise.reject(new TypeError("Failed to fetch")); };
+    rereadFails = true;
+    const box = await typeComment();
+    fireEvent.click(screen.getByRole("button", { name: "Save privately" }));
+    const alert = (await screen.findByText(/Save waits\s+until Try again reads it/)).closest("[role=alert]") as HTMLElement;
+    const priv = screen.getByRole("button", { name: "Save privately again anyway" }) as HTMLButtonElement;
     expect(priv.disabled).toBe(true);
-    expect(toRep.disabled).toBe(true);
     fireEvent.click(priv);
     expect(posts).toBe(1);
+    rereadFails = false;
+    fireEvent.click(within(alert).getByRole("button", { name: "Try again" }));
+    await waitFor(() => expect(line()).toMatch(/so it was probably not saved/));
+    expect((screen.getByRole("button", { name: "Save privately again anyway" }) as HTMLButtonElement).disabled).toBe(false);
     fireEvent.change(box, { target: { value: "Slow down here, please" } });
-    expect(priv.disabled).toBe(false);
+    expect((screen.getByRole("button", { name: "Save privately" }) as HTMLButtonElement).disabled).toBe(false);
   });
 
   // Supervisor round 33: these boxes hold only the very words sent, so a line added below frees the Save buttons.
   it("no answer: a line added below the held words frees Save", async () => {
     post = () => Promise.reject(new TypeError("Failed to fetch"));
     const box = await typeComment();
+    rereadFails = true;
     fireEvent.click(screen.getByRole("button", { name: "Save privately" }));
-    await waitFor(() => expect(line()).toMatch(/change the words to save it again/));
+    await screen.findByText(/Save waits\s+until Try again reads it/);
     fireEvent.change(box, { target: { value: "Slow down here\nAnd breathe" } });
     expect((screen.getByRole("button", { name: "Save privately" }) as HTMLButtonElement).disabled).toBe(false);
   });
 
   // Supervisor round 34: asking the rep replaced the line, and the Save buttons stayed off with nothing saying why.
-  it("no answer, then another message: the reason the Save buttons are off stays on screen", async () => {
+  it("no answer, then another message: the reason the Save buttons are held stays on screen", async () => {
     post = () => Promise.reject(new TypeError("Failed to fetch"));
     await typeComment();
     fireEvent.click(screen.getByRole("button", { name: "Save privately" }));
-    await waitFor(() => expect(line()).toMatch(/change the words to save it again/));
+    await waitFor(() => expect(line()).toMatch(/so it was probably not saved/));
     fireEvent.click(screen.getByRole("button", { name: /Save as team example/i }));
     await waitFor(() => expect(screen.getAllByRole("status").map((p) => p.textContent).join(" ")).toMatch(/shows no request to the rep/));
     const lines = screen.getAllByRole("status").map((p) => p.textContent).join(" ");
-    expect(lines).toMatch(/may have been saved already\. Check the call's comments, then change the words to save it again\./);
-    expect((screen.getByRole("button", { name: "Save privately" }) as HTMLButtonElement).disabled).toBe(true);
+    expect(lines).toMatch(/does not show this comment, so it was probably not saved/);
+    expect(screen.getByRole("button", { name: "Save privately again anyway" })).toBeTruthy();
   });
 
   it("a save that answers keeps words typed while it was saving", async () => {
@@ -181,8 +235,9 @@ describe("RecordingsTab: a comment with no answer", () => {
     post = async () => gateway();
     render(<RecordingsTab repId="rep1" isManager />);
     fireEvent.click(await screen.findByRole("button", { name: /Save as team example/i }));
-    await waitFor(() => expect(line()).toMatch(/^The server did not answer, and the call read again shows no request to the rep, so you can ask again\.$/));
+    await waitFor(() => expect(line()).toMatch(/^The server did not answer, and the call read again shows no request to the rep, so it probably did not go\.\s+Press\s+Ask again anyway to ask\.$/));
     expect(line()).not.toMatch(/Could not send the request/);
+    expect((screen.getByRole("button", { name: "Ask again anyway" }) as HTMLButtonElement).disabled).toBe(false);
   });
 
   // Sweep 2026-12-25: the line said to reload the page, which threw away the comment typed in the box.
@@ -202,7 +257,7 @@ describe("RecordingsTab: a comment with no answer", () => {
         return json({ rows: [row], capped: false });
       });
     }
-    const failedLine = () => screen.findByText(/may have been asked, and the call could not be read again\. Press Try again/);
+    const failedLine = async () => (await screen.findByText(/may have been asked, and the call could not be read again\. Asking waits/)).closest("[role=alert]") as HTMLElement;
     it("a read that finds the request settles the line, shows it waiting, and keeps the typed comment", async () => {
       serveReads(["fail", pending as never]);
       const box = await typeComment();
@@ -220,30 +275,58 @@ describe("RecordingsTab: a comment with no answer", () => {
       fireEvent.click(within(await failedLine()).getByRole("button", { name: "Try again" }));
       await waitFor(() => expect(detailReads).toBe(3));
       await waitFor(() => expect(screen.queryByRole("button", { name: "Reading…" })).toBeNull());
-      expect(within(await failedLine()).getByRole("button", { name: "Try again" })).toBeTruthy();
+      const again = await failedLine();
+      expect(again.textContent).toMatch(/It still did not load\./);
+      expect(within(again).getByRole("button", { name: "Try again" })).toBeTruthy();
       expect(box.value).toBe("Slow down here");
+    });
+
+    // Sweep 2026-12-25: the line said to check before asking again, but the button stayed live and each
+    // press asked the rep again.
+    it("while the read has failed the ask button is off and a press sends nothing; a read showing no request offers Ask again anyway", async () => {
+      serveReads(["fail", detail]);
+      let posts = 0;
+      const inner = fetchMock.getMockImplementation()!;
+      fetchMock.mockImplementation(async (input: unknown, init?: RequestInit) => {
+        if (init?.method === "POST") posts += 1;
+        return inner(input, init);
+      });
+      render(<RecordingsTab repId="rep1" isManager />);
+      fireEvent.click(await screen.findByRole("button", { name: /Save as team example/i }));
+      const alert = await failedLine();
+      const button = screen.getByRole("button", { name: /Save as team example/i }) as HTMLButtonElement;
+      expect(button.disabled).toBe(true);
+      fireEvent.click(button);
+      expect(posts).toBe(1);
+      fireEvent.click(within(alert).getByRole("button", { name: "Try again" }));
+      const again = (await screen.findByRole("button", { name: "Ask again anyway" })) as HTMLButtonElement;
+      expect(again.disabled).toBe(false);
+      expect(screen.queryByText(/Asking waits/)).toBeNull();
+      fireEvent.click(again);
+      await waitFor(() => expect(posts).toBe(2));
     });
   });
 
   // Supervisor round 35, broken 1: the hold was keyed on the playhead too, so one playback tick (or clicking a marker to
   // check the comments, as the line says) freed Save and a second press posted the comment twice.
-  it("no answer, then the recording plays on: Save stays off and nothing posts twice", async () => {
+  it("no answer, then the recording plays on: the hold stays, and while the read has failed nothing posts twice", async () => {
     let posts = 0;
     post = () => { posts += 1; return Promise.reject(new TypeError("Failed to fetch")); };
+    rereadFails = true;
     detail.audioUrl = "https://example.test/a.mp3" as unknown as null;
     try {
       await typeComment();
       fireEvent.click(screen.getByRole("button", { name: "Save privately" }));
-      await waitFor(() => expect(screen.getAllByRole("status").some((s) => /change the words to save it again/.test(s.textContent ?? ""))).toBe(true));
+      await screen.findByText(/Save waits\s+until Try again reads it/);
       const audio = document.querySelector("audio") as HTMLAudioElement;
       Object.defineProperty(audio, "currentTime", { configurable: true, value: 3 });
       fireEvent.timeUpdate(audio);
       await screen.findByLabelText(/Comment at 0:03/);
-      const priv = screen.getByRole("button", { name: "Save privately" }) as HTMLButtonElement;
+      const priv = screen.getByRole("button", { name: "Save privately again anyway" }) as HTMLButtonElement;
       expect(priv.disabled).toBe(true);
       fireEvent.click(priv);
       expect(posts).toBe(1);
-      expect(screen.getByText(/may have been saved already|change the words to save it again/)).toBeTruthy();
+      expect(screen.getByText(/Save waits\s+until Try again reads it/)).toBeTruthy();
     } finally {
       detail.audioUrl = null;
     }

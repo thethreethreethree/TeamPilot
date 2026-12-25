@@ -63,7 +63,9 @@ describe("must-listen start", () => {
   });
   it("refused: someone else's course, a lesson no longer current, or one that isn't must-listen — nothing appended", async () => {
     expect((await post({ assignmentId: "a2", stepUid: "m1" })).status).toBe(404);
-    expect((await post({ assignmentId: "a1", stepUid: "old" })).status).toBe(409);
+    const old = await post({ assignmentId: "a1", stepUid: "old" });
+    expect(old.status).toBe(409);
+    expect((await old.json()).error).toBe("That lesson isn't in this course any more. Check the course's current lessons.");
     expect((await post({ assignmentId: "a1", stepUid: "p1" })).status).toBe(400);
     expect((await post({ assignmentId: "a1" })).status).toBe(400);
     expect(st.inserts).toHaveLength(0);

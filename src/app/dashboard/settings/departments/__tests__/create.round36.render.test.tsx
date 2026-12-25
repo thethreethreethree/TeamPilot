@@ -71,7 +71,9 @@ describe("Departments: creating one (round 36)", () => {
     expect(screen.queryByText("Create failed.")).toBeNull();
   });
 
-  it("no answer and not in the list read again: Create waits until the name changes, and says why", async () => {
+  // Sweep 2026-12-25: names are unique (0055), so a second create of the same name is refused, never made twice: Create
+  // stays live and sends the same department again.
+  it("no answer and not in the list read again: says why, and Create sends the same department again", async () => {
     let posts = 0;
     vi.stubGlobal("fetch", vi.fn(async (_u: string, init?: RequestInit) => {
       if (init?.method === "POST") { posts += 1; throw new TypeError("Failed to fetch"); }
@@ -80,12 +82,11 @@ describe("Departments: creating one (round 36)", () => {
     render(<DepartmentsSettingsPage />);
     fireEvent.change(await screen.findByLabelText("Name"), { target: { value: "Field Sales" } });
     fireEvent.click(createBtn());
-    expect(await screen.findByText(/may have been created\. The list below was read again: check it, then change the name/)).toBeTruthy();
-    expect(createBtn().disabled).toBe(true);
-    fireEvent.click(createBtn());
-    expect(posts).toBe(1);
-    fireEvent.change(nameBox(), { target: { value: "Field Sales East" } });
+    expect((await screen.findByText("The server did not answer, and “Field Sales” is not in the list read just now, so it was probably not created. Press Create to create it: names are unique, so it cannot be created twice.")).getAttribute("role")).toBe("alert");
     expect(createBtn().disabled).toBe(false);
+    fireEvent.click(createBtn());
+    await waitFor(() => expect(posts).toBe(2));
+    expect(nameBox().value).toBe("Field Sales");
   });
 
   it("a read after a lost answer that a newer read overtook is not said as failed", async () => {
@@ -108,7 +109,7 @@ describe("Departments: creating one (round 36)", () => {
     fireEvent.click(screen.getByLabelText("Show archived"));
     await waitFor(() => expect(reads).toBe(3));
     await act(async () => { releaseSecond(); });
-    expect(await screen.findByText("The server did not answer, so “Field Sales” may have been created. Check the list below, then change the name to create it again.")).toBeTruthy();
+    expect(await screen.findByText("The server did not answer, so “Field Sales” may have been created. Check the list below: names are unique, so pressing Create again cannot make a second one.")).toBeTruthy();
     expect(screen.queryByText(/could not be read again/)).toBeNull();
   });
 
@@ -125,7 +126,7 @@ describe("Departments: creating one (round 36)", () => {
     fireEvent.click(createBtn());
     expect(await screen.findByText(/and the list could not be read again/)).toBeTruthy();
     fireEvent.click(screen.getByLabelText("Show archived"));
-    expect(await screen.findByText("The server did not answer, so “Field Sales” may have been created. The list below was read again: check it, then change the name to create it again.")).toBeTruthy();
+    expect(await screen.findByText("The server did not answer, so “Field Sales” may have been created. The list below was read again: check it. Names are unique, so pressing Create again cannot make a second one.")).toBeTruthy();
     expect(screen.queryByText(/could not be read again/)).toBeNull();
   });
 

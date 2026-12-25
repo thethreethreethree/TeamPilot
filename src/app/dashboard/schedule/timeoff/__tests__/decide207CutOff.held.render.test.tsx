@@ -4,9 +4,10 @@ import { render, screen, cleanup, fireEvent, waitFor } from "@testing-library/re
 
 /**
  * A 207 ("request stored, decision not") whose answer was cut off names no request. It said to check the list while
- * Approve stayed live, so one more press filed the request twice. Now the list is read and settled: shown, it is counted
- * as recorded and the next press decides it; a read that worked and shows nothing offers the deliberate press; a failed
- * read holds both buttons behind Try again.
+ * Approve stayed live, so one more press filed the request twice; then (sweep 2026-12-25) on time off already
+ * ended it offered "Approve again anyway", which posted the whole request again although a 207 means it WAS stored.
+ * The page now names the request before sending it (sweep 2026-12-25), so a cut-off 207 is known by that name: the next
+ * press decides it on the events route, never "again anyway", whatever the list shows.
  */
 vi.mock("@/components/schedule/ScheduleNav", () => ({ ScheduleNav: () => null }));
 
@@ -54,42 +55,39 @@ async function evaluate() {
 const approve = async () => fireEvent.click(await screen.findByRole("button", { name: /^Approve$/ }));
 
 describe("Time off: a 207 whose answer was cut off", () => {
-  it("the list shows the stored request: counted as recorded, and the next press decides it without filing again", async () => {
-    const s = serve([CUT, { status: 201, body: { id: "ev1" } }], [[], [STORED]]);
+  it("the next press decides the request by the name the page gave it, without reading the list for it or filing again", async () => {
+    const s = serve([CUT, { status: 201, body: { id: "ev1" } }], [[], []]);
     await evaluate();
     await approve();
     expect(await screen.findByText("The request was recorded, but the decision was not. Press Approve or Deny again to record it: it will not file a second request.")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: /again anyway/ })).toBeNull();
     await approve();
     await waitFor(() => expect(s.calls.length).toBe(2));
-    expect(s.calls[1]).toEqual({ url: "/api/schedule/events", body: { type: "TIMEOFF_APPROVED", payload: { timeOffId: "t5" } } });
+    const named = (s.calls[0]!.body as { timeOffId: string }).timeOffId;
+    expect(named).toMatch(/^[0-9a-f-]{36}$/);
+    expect(s.calls[1]).toEqual({ url: "/api/schedule/events", body: { type: "TIMEOFF_APPROVED", payload: { timeOffId: named } } });
   });
 
-  it("a read that worked and does not show it offers the deliberate press, with the server's own words", async () => {
-    serve([CUT], [[], []]);
-    await evaluate();
+  it("time off already ended: still decided on the events route, never 'again anyway' (sweep 2026-12-25)", async () => {
+    const s = serve([CUT, { status: 201, body: { id: "ev1" } }], [[]]);
+    render(<TimeOffPage />);
+    await screen.findByRole("option", { name: "Robin Shift" });
+    fireEvent.change(screen.getByLabelText("Staff member"), { target: { value: "e1" } });
+    const [a, b] = Array.from(document.querySelectorAll('input[type="date"]'));
+    fireEvent.change(a!, { target: { value: "2026-12-01" } });
+    fireEvent.change(b!, { target: { value: "2026-12-02" } });
+    fireEvent.click(screen.getByRole("button", { name: /Evaluate impact/ }));
     await approve();
-    const line = await screen.findByText(/^The server said the request was recorded, but the decision was not, and the answer was cut off\. Recorded time off below does not show it/);
-    expect(line.getAttribute("role")).toBe("status");
-    expect(screen.queryByRole("button", { name: /^Approve$/ })).toBeNull();
-    expect((screen.getByRole("button", { name: "Approve again anyway" }) as HTMLButtonElement).disabled).toBe(false);
-  });
-
-  it("a failed read keeps Approve and Deny off; Try again reads, and a stored request is then decided on the events route", async () => {
-    const s = serve([CUT, { status: 201, body: { id: "ev1" } }], [[], "fail", [STORED]]);
-    await evaluate();
-    await approve();
-    expect(await screen.findByText(/answer was cut off\. Recorded time off could not be read again, so Approve and Deny wait/)).toBeTruthy();
-    expect(screen.queryByRole("button", { name: /again anyway/ })).toBeNull();
-    expect((screen.getByRole("button", { name: /^Approve$/ }) as HTMLButtonElement).disabled).toBe(true);
-    expect((screen.getByRole("button", { name: /^Deny$/ }) as HTMLButtonElement).disabled).toBe(true);
-    fireEvent.click(screen.getAllByRole("button", { name: "Try again" })[0]!);
     expect(await screen.findByText(/^The request was recorded, but the decision was not\. Press Approve or Deny again/)).toBeTruthy();
-    await approve();
+    expect(screen.queryByText(/only if you are sure/)).toBeNull();
+    expect(screen.queryByRole("button", { name: /again anyway/ })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: /^Deny$/ }));
     await waitFor(() => expect(s.calls.length).toBe(2));
     expect(s.calls[1]!.url).toBe("/api/schedule/events");
+    expect(s.calls.filter((c) => c.url === "/api/schedule/timeoff")).toHaveLength(1);
   });
 
-  it("an earlier held line goes when the request is shown recorded", async () => {
+  it("an earlier held line goes when a cut-off 207 answers the again-anyway press", async () => {
     serve(["drop", CUT], [[], [], [STORED]]);
     await evaluate();
     await approve();

@@ -58,6 +58,7 @@ import { CONTEXT_LABEL, isRemoteContext, micHearsRepOnly, type SalesContext } fr
 import { errorText } from "@/lib/http/errorText";
 import { namingSignedOut } from "@/lib/http/signedOut";
 import { sendJson, UNSURE_TITLE, MAY_HAVE_GONE_THROUGH, answerMayHaveLanded } from "@/lib/http/fetchJson";
+import { lostVerdict, markLost, stableKey, startLostRun, type LostRead, type LostRun } from "@/lib/http/lostAnswer";
 import { composing } from "@/components/ui/useDialog";
 
 /**
@@ -151,6 +152,16 @@ function nextDoorLabel(prev: string | null): string {
   return prev;
 }
 
+/** The after-pitch route's maxDuration (src/app/api/coach/sales-session/[id]/after-pitch/route.ts). */
+const AFTER_PITCH_MAX_S = 300;
+/** A build whose answer was lost too soon for a read showing nothing to mean nothing was saved (review round 41). */
+const STILL_BUILDING = {
+  title: "Your review may still be building",
+  detail: "The server has not answered yet, and building a review can take a few minutes. Tap Check again in a minute to look before building another, so it is not built twice.",
+  checkFirst: true,
+  running: true,
+};
+
 export default function AfterPitchPage() {
   const params = useParams<{ id: string }>();
   const id = params.id;
@@ -194,9 +205,12 @@ export default function AfterPitchPage() {
   // other flows like Start Next Door also use) so those keep their own messages.
   // checkFirst: a build whose answer was lost and whose review could not be read back. The button reads again
   // instead of building, so the same review is not built (and charged) twice (sweep 2026-12-25).
-  const [genError, setGenError] = useState<{ title: string; detail: string; checkFirst?: boolean } | null>(null);
+  const [genError, setGenError] = useState<{ title: string; detail: string; checkFirst?: boolean; running?: boolean } | null>(null);
   // The review on screen when the lost build was pressed: only a different one counts as made by that press.
   const lostBeforeRef = useRef<Summary | null>(null);
+  // When the lost build was pressed and how its answer was lost: a read that shows nothing new before the route's
+  // maxDuration has passed means the build may still be running, not that nothing was saved (review round 41).
+  const lostRunRef = useRef<LostRun | null>(null);
   const [checkingBuilt, setCheckingBuilt] = useState(false);
   // Auto-generate fires at most ONCE per session id. Its only other guard is the load()
   // dependency array, which includes `isStandard` — a value ExperienceModeProvider mutates
@@ -212,6 +226,14 @@ export default function AfterPitchPage() {
   // re-transcribe cleanly (recovering the missing side) rather than waste an LLM heal on the one-sided
   // transcript that produced the blank read.
   const autoRecoverAttemptedFor = useRef<string | null>(null);
+  // The automatic paid runs (auto-recover, the heal build, the re-transcribe of a saved recording) are decided by what
+  // the FIRST read of this call found, once (review round 42). A later read (after an upload, or a mode reconcile) can
+  // see a recording that was not there before; deciding again from it started a re-transcription or a re-diarization
+  // nobody asked for. The re-transcribe is armed from that first read and disarmed when it fires, so a remount of the
+  // upload card (the review build swaps it for a spinner and back) does not start it twice.
+  const autoFactsFor = useRef<string | null>(null);
+  const [autoRetranscribeArmed, setAutoRetranscribeArmed] = useState(false);
+  const disarmAutoRetranscribe = useCallback(() => setAutoRetranscribeArmed(false), []);
   const [autoRecovering, setAutoRecovering] = useState(false);
   const [autoRecoverResolved, setAutoRecoverResolved] = useState(false);
   // The auto-recover terminal status, kept so the UI can be honest per outcome. In particular "still-one-sided"
@@ -323,13 +345,14 @@ export default function AfterPitchPage() {
   // customer-missing read into auto-recover — 2026-08-14 finding ②). Null on latch-skip / error / 403.
   // After a build whose answer was lost: read the saved review. "new" = a review that differs from the one on screen
   // before the press is saved, so it is shown; "none" = the read worked and shows nothing new (sweep 2026-12-25).
-  const readBuilt = useCallback(async (before: Summary | null): Promise<"new" | "none" | "failed"> => {
+  const readBuilt = useCallback(async (before: Summary | null): Promise<LostRead> => {
     try {
       const r = await fetch(`/api/coach/sales-session/${id}/after-pitch`);
       if (!r.ok) return "failed";
       const d = (await r.json()) as { summary?: Summary | null; isOwner?: boolean };
       const got = d.summary ?? null;
-      if (got && JSON.stringify(got) !== JSON.stringify(before)) {
+      // Key-sorted (review round 41): the saved review comes back from jsonb with its keys reordered.
+      if (got && stableKey(got) !== stableKey(before)) {
         showSummary(got);
         setIsOwner(d.isOwner ?? true);
         return "new";
@@ -342,15 +365,17 @@ export default function AfterPitchPage() {
   const settleLostBuild = useCallback(async (
     before: Summary | null,
     ifNone: { title: string; detail: string },
+    status: number | null,
   ): Promise<Summary | null> => {
     lostBeforeRef.current = before;
-    const seen = await readBuilt(before);
+    if (lostRunRef.current) lostRunRef.current = markLost(lostRunRef.current, status);
+    const seen = lostVerdict(await readBuilt(before), lostRunRef.current);
     if (seen === "new") return summaryRef.current;
     if (seen === "none") {
       setGenError(ifNone);
       return null;
     }
-    setGenError({
+    setGenError(seen === "running" ? STILL_BUILDING : {
       title: "Your review may have been built",
       detail: "The answer was lost, and the review could not be read just now. Tap Check again to look before building another, so it is not built twice.",
       checkFirst: true,
@@ -363,9 +388,10 @@ export default function AfterPitchPage() {
     setGenerating(true);
     setCheckingBuilt(true);
     try {
-      const seen = await readBuilt(lostBeforeRef.current);
+      const seen = lostVerdict(await readBuilt(lostBeforeRef.current), lostRunRef.current);
       if (seen === "new") setGenError(null);
       else if (seen === "none") setGenError({ title: "No new review was saved", detail: "Your recording is safe. Tap Try again to build the review." });
+      else if (seen === "running") setGenError({ ...STILL_BUILDING, detail: `${STILL_BUILDING.detail} Nothing new yet.` });
       else setGenError({
         title: "Your review may have been built",
         detail: "It still could not be read. Check again in a moment before building another, so it is not built twice.",
@@ -389,15 +415,26 @@ export default function AfterPitchPage() {
     setError(null);
     setGenError(null);
     const before = summaryRef.current;
+    lostRunRef.current = startLostRun(AFTER_PITCH_MAX_S);
+    // The status the answer came with, so a body cut off after a 2xx (the build finished) is told from no answer at all.
+    let status: number | null = null;
     try {
       const res = await fetch(`/api/coach/sales-session/${id}/after-pitch`, {
         method: "POST",
       });
+      status = res.status;
       if (!res.ok) {
         // A gateway page or a timeout says nothing about whether the review was built and saved: read it before
         // offering a second, paid build (sweep 2026-12-25).
         const body: unknown = await res.clone().json().catch(() => ({}));
-        if (answerMayHaveLanded(res.status, body)) return await settleLostBuild(before, explainAfterPitchError(res.status));
+        if (answerMayHaveLanded(res.status, body)) return await settleLostBuild(before, explainAfterPitchError(res.status), res.status);
+        // A run already working from an earlier press (409, building) or a run that could not start (503) says why in
+        // its own sentence, and nothing was paid for: show that sentence, not a guessed cause (sweep 2026-12-25).
+        const said = (body as { error?: unknown } | null)?.error;
+        if ((res.status === 409 || res.status === 503) && typeof said === "string" && said.trim()) {
+          setGenError({ title: said.trim(), detail: "" });
+          return null;
+        }
         // Name the EXACT cause (a 504 timeout, an STT hiccup, a private read, …) instead of a raw HTTP code.
         setGenError(explainAfterPitchError(res.status));
         return null;
@@ -410,7 +447,7 @@ export default function AfterPitchPage() {
       // Network drop / fetch abort / an answer cut off — no HTTP status. The review may have been built: read it
       // first (sweep 2026-12-25). If the read shows nothing new, explainAfterPitchError picks a timeout message when
       // the failure text says so, else a friendly generic hiccup.
-      return await settleLostBuild(before, explainAfterPitchError(null, e instanceof Error ? e.message : String(e)));
+      return await settleLostBuild(before, explainAfterPitchError(null, e instanceof Error ? e.message : String(e)), status);
     } finally {
       generatingRef.current = false;
       setGenerating(false);
@@ -465,6 +502,9 @@ export default function AfterPitchPage() {
           ? Promise.resolve(null)
           : fetch(`/api/coach/sales-session/${id}/summarize`).catch(() => null),
       ]);
+      // Only the first read of this call may start an automatic paid run (see autoFactsFor).
+      const firstLook = autoFactsFor.current !== id;
+      autoFactsFor.current = id;
       let hasSavedRecording = false;
       let isVideoSession = false;
       if (sRes && sRes.ok) {
@@ -477,6 +517,7 @@ export default function AfterPitchPage() {
         // A phone call's mic is agent-only too (sessionContext.micHearsRepOnly), so the same reasoning holds.
         isVideoSession = micHearsRepOnly(s?.context);
       }
+      if (firstLook) setAutoRetranscribeArmed(hasSavedRecording);
       if (sumRes && sumRes.ok)
         { const sum = (await sumRes.json()).summary; setWhatHappened(typeof sum === "string" && sum.trim() ? plainBrief(sum) : null); }
       let existing: Summary | null = null;
@@ -514,6 +555,7 @@ export default function AfterPitchPage() {
       // recovers the missing customer side, so the rebuilt read has both sides. Only when auto-recover does not
       // apply (no capture gap / no saved audio) do we fall through to the LLM heal.
       if (
+        firstLook &&
         !isVideoSession &&
         afterPitchNeedsAutoRecover(existing, hasSavedRecording) &&
         autoRecoverAttemptedFor.current !== id
@@ -521,6 +563,7 @@ export default function AfterPitchPage() {
         autoRecoverAttemptedFor.current = id;
         void autoRecover();
       } else if (
+        firstLook &&
         afterPitchNeedsHeal(existing) &&
         autoGenAttemptedFor.current !== id &&
         // Share the auto-recover latch: on a mode-reconcile re-run of load(), auto-recover's `if` is skipped
@@ -760,7 +803,7 @@ export default function AfterPitchPage() {
         ) : genError ? (
           /* The EXACT cause of a generation failure — a 504 timeout, an STT hiccup, a private read — in plain
              language, so the rep knows WHAT went wrong and that their recording is safe (founder 2026-08-14). */
-          <div role="alert" className="rounded-xl border border-ember-500/40 bg-ember-500/[0.06] p-4 text-center space-y-2">
+          <div role={genError.running ? "status" : "alert"} className="rounded-xl border border-ember-500/40 bg-ember-500/[0.06] p-4 text-center space-y-2">
             <p className="text-xs text-primary font-medium">{genError.title}</p>
             {genError.detail && (
               <p className="text-[11px] text-muted leading-relaxed">{genError.detail}</p>
@@ -840,12 +883,16 @@ export default function AfterPitchPage() {
               <SessionRecordingUpload
                 sessionId={id}
                 onLabeled={() => void generate()}
-                onTranscriptArrived={load}
+                // Lines that arrived after a lost answer build the review, named so (review round 42): re-reading
+                // the call only re-read the stored review, which the lines had not built yet.
+                onTranscriptArrived={generate}
+                arrivedAction="Build my review"
                 hasSavedRecording={!!session?.audioAssetUrl}
                 // Auto-recover (#2): if the audio was saved (live capture failed but the recording is safe),
                 // re-transcribe it automatically so the rep lands on the one-tap "which voice is you?" instead
-                // of having to tap "Re-transcribe" first.
-                autoRetranscribe={!!session?.audioAssetUrl}
+                // of having to tap "Re-transcribe" first. Only when the first read of the call found it, once.
+                autoRetranscribe={autoRetranscribeArmed && !!session?.audioAssetUrl}
+                onAutoRetranscribe={disarmAutoRetranscribe}
                 // A phone/video call uploaded here asks the rep to confirm consent too (founder 2026-11-22).
                 requireConsent={isOwner && !!session && isRemoteContext(session.context)}
               />
@@ -886,7 +933,10 @@ export default function AfterPitchPage() {
               autoRecoverResolved={autoRecoverResolved}
               autoRecoverOutcome={autoRecoverOutcome}
               onRecovered={() => void generate()}
-              onTranscriptArrived={load}
+              onTranscriptArrived={generate}
+              arrivedAction="Build my review"
+              autoRetranscribe={autoRetranscribeArmed}
+              onAutoRetranscribe={disarmAutoRetranscribe}
             />
             <EmptyReadBanner summary={summary} />
             <Scoreboard scores={summary.scores} />
@@ -904,7 +954,10 @@ export default function AfterPitchPage() {
               autoRecoverResolved={autoRecoverResolved}
               autoRecoverOutcome={autoRecoverOutcome}
               onRecovered={() => void generate()}
-              onTranscriptArrived={load}
+              onTranscriptArrived={generate}
+              arrivedAction="Build my review"
+              autoRetranscribe={autoRetranscribeArmed}
+              onAutoRetranscribe={disarmAutoRetranscribe}
             />
             <EmptyReadBanner summary={summary} />
             <Timeline moments={summary.moments} />

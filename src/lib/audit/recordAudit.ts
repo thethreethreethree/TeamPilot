@@ -69,6 +69,8 @@ export const AUDIT_ACTIONS = [
   "competition.cancel",
   // 0500 (C-ENAB-41): a teammate commented on a library item. The audit keeps the length, never the words.
   "library.comment",
+  // C-PLAT-03: a company admin changed which agent actions are not allowed or always wait for approval.
+  "agent_policy.set",
 ] as const;
 export type AuditAction = (typeof AUDIT_ACTIONS)[number];
 

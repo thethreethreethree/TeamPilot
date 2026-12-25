@@ -712,29 +712,21 @@ function Transcript({
 
 function Actions({ wire, at, module, onSaved }: { wire: Wire; at: number; module?: "sales_coach" | "remote_sales"; onSaved?: () => Promise<Wire | null> | void }) {
   const [text, setText] = useState("");
-  // A comment whose save got no answer may be on the call: both Save buttons wait until the words change, so one press
-  // never posts it twice and tells the rep twice (cross-exam round 32, D6, as the chat composer does).
-  // Held by the words alone. Keying it on the moment as well freed it on the next playback tick or marker click, and the
-  // line itself says to check the call's comments by moving through them (supervisor round 35). These boxes never put
-  // words back above newer typing, so only the very words sent are held: an added line frees it (supervisor round 33).
-  const [unsure, setUnsure] = useState<{ body: string; line: string } | null>(null);
+  // A comment whose save got no answer may be on the call (cross-exam round 32, D6). Held by the words alone: keying it on
+  // the moment as well freed it on the next playback tick (supervisor round 35), and only the very words sent are held,
+  // so an added line frees it (supervisor round 33). The call is read again: a comment of yours with these words that was
+  // not there before the press counts as saved; a read that worked and does not show it turns both Save buttons into
+  // "… again anyway"; a read that failed keeps them off behind Try again (sweep 2026-12-25: the only way out was to
+  // change the words).
+  const [unsure, setUnsure] = useState<{ body: string; read: "absent" | "failed"; before: Set<string> } | null>(null);
   const held = !!unsure && heldIn(text, unsure.body) === "whole";
+  const shut = held && unsure?.read === "failed";
   const [busy, setBusy] = useState(false);
   const [said, setSaid] = useState<string | null>(null);
   const [share, setShare] = useState<ShareState>(wire.share);
-  // A lost ask whose read of the call failed: Try again reads the call in place and settles the line, where reloading
-  // the page threw away the comment typed in the box (sweep 2026-12-25).
-  const [retry, setRetry] = useState<null | (() => Promise<void>)>(null);
-  const [retrying, setRetrying] = useState(false);
-  const runRetry = async () => {
-    if (!retry || retrying) return;
-    setRetrying(true);
-    try {
-      await retry();
-    } finally {
-      setRetrying(false);
-    }
-  };
+  // A lost ask (sweep 2026-12-25): "failed" keeps the button off behind Try again, because a second request
+  // tells the rep again; "absent" (a read that worked and shows no request) offers Ask again anyway.
+  const [askUnsure, setAskUnsure] = useState<null | "absent" | "failed">(null);
   // RSS F9.8 (0293): who may read the comment, and who is @mentioned (they're notified). The server checks that each
   // person named can see this call, with the database's own rule, and says who can't.
   const [visibility, setVisibility] = useState<"everyone" | "named" | "only_me">("everyone");
@@ -759,14 +751,33 @@ function Actions({ wire, at, module, onSaved }: { wire: Wire; at: number; module
   }, [wire.viewerId, peopleAttempt]);
   const toggleMention = (id: string) => setMentions((p) => (p.includes(id) ? p.filter((x) => x !== id) : [...p, id]));
 
+  // Only a box still holding what was saved is cleared: words typed while it saved are the next comment.
+  const clearSentComment = (sent: string) => setText((t) => (t.trim() === sent ? "" : t));
+  // Reads the call after a lost save and settles the hold; Try again runs it again. Resolves true when the read worked.
+  const settleComment = async (sent: string, before: Set<string>) => {
+    const fresh = await onSaved?.();
+    if (!fresh) {
+      setUnsure({ body: sent, read: "failed", before });
+      return false;
+    }
+    const saved = fresh.moments.some((m) => m.kind === "comment" && m.authorId === wire.viewerId && m.detail === sent && !before.has(m.id));
+    if (saved) {
+      setUnsure(null);
+      clearSentComment(sent);
+      setMentions([]);
+      setSaid("The server did not answer, but the comment was saved: the call read again shows it.");
+    } else setUnsure({ body: sent, read: "absent", before });
+    return true;
+  };
+
   const comment = async (sendToRep: boolean) => {
-    if (!text.trim() || busy || held) return;
+    if (!text.trim() || busy || shut) return;
     const sent = text.trim();
-    // Only a box still holding what was saved is cleared: words typed while it saved are the next comment.
-    const clearSent = () => setText((t) => (t.trim() === sent ? "" : t));
+    const clearSent = () => clearSentComment(sent);
+    // The comments on the call before this press, so one the read shows that was not there is this press.
+    const before = new Set(wire.moments.filter((m) => m.kind === "comment").map((m) => m.id));
     setBusy(true);
     setSaid(null);
-    setRetry(null);
     try {
       const res = await fetch("/api/coach/sales-session/pitch-recordings/comment", {
         method: "POST",
@@ -810,60 +821,53 @@ function Actions({ wire, at, module, onSaved }: { wire: Wire; at: number; module
         onSaved?.();
       }
     } catch {
-      // The comment may have been saved (and the rep told): saving again would post it twice. Read the call again and
-      // keep the words, so the person checks the strip first (round 30 sweep).
-      const fresh = await onSaved?.();
-      const line = fresh
-        ? "The server did not answer, so the comment may have been saved. The call was read again: check its comments, then change the words to save it again."
-        : "The server did not answer, so the comment may have been saved, and the call could not be read again. Check its comments in a moment, then change the words to save it again.";
-      setUnsure({ body: sent, line });
-      setSaid(line);
+      // The comment may have been saved (and the rep told): the call is read again and the words kept (round 30 sweep).
+      await settleComment(sent, before);
     } finally {
       setBusy(false);
     }
   };
 
+  // Reads the call after a lost ask and settles the line; Try again runs it again. Resolves true when the read worked.
+  const settleAsk = async () => {
+    const fresh = await onSaved?.();
+    if (!fresh) {
+      setAskUnsure("failed");
+      return false;
+    }
+    setShare(fresh.share);
+    if (fresh.share.status === "pending") {
+      setAskUnsure(null);
+      setSaid("The server did not answer, but the rep was asked. Nobody else can hear it until they say yes.");
+    } else setAskUnsure("absent");
+    return true;
+  };
+
   const askToShare = async () => {
-    if (busy) return;
+    if (busy || askUnsure === "failed") return;
     setBusy(true);
     setSaid(null);
-    setRetry(null);
     try {
       const res = await fetch("/api/coach/sales-session/pitch-recordings/share", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ pitchId: wire.pitchId, kind: "requested" }),
       });
-      const d = namingSignedOut(res.status, await res.json().catch(() => null)) as { error?: string } | null;
-      // Asking twice only asks again, but a lost answer is not a refusal: say it may have gone (round 30 sweep).
+      const d = namingSignedOut(res.status, await res.json().catch(() => null)) as { error?: string; alreadyAsked?: boolean } | null;
+      // A lost answer is not a refusal: say it may have gone (round 30 sweep).
       if (answerMayHaveLanded(res.status, d)) throw new Error("no answer");
       if (!res.ok) setSaid(d?.error ?? "Could not send the request.");
       else {
-        setShare({ ...share, status: "pending", requestedAt: new Date().toISOString() });
-        setSaid("Asked the rep. Nobody else can hear it until they say yes.");
+        setAskUnsure(null);
+        setShare({ ...share, status: "pending", requestedAt: share.status === "pending" ? share.requestedAt : new Date().toISOString() });
+        // The route answers an open request with that request, and does not tell the rep twice (sweep 2026-12-25).
+        setSaid(d?.alreadyAsked
+          ? "The rep was already asked and has not answered yet. Nobody else can hear it until they say yes."
+          : "Asked the rep. Nobody else can hear it until they say yes.");
       }
     } catch {
       // The call read again says whether the rep was asked: a request waiting on them means it went (sweep 2026-12-25).
-      const failedLine = "The server did not answer, so the rep may have been asked, and the call could not be read again. Press Try again to read it, and check it before asking again.";
-      const settle = (fresh: Wire) => {
-        setShare(fresh.share);
-        setSaid(
-          fresh.share.status === "pending"
-            ? "The server did not answer, but the rep was asked. Nobody else can hear it until they say yes."
-            : "The server did not answer, and the call read again shows no request to the rep, so you can ask again.",
-        );
-      };
-      const fresh = await onSaved?.();
-      if (fresh) settle(fresh);
-      else {
-        setSaid(failedLine);
-        setRetry(() => async () => {
-          const again = await onSaved?.();
-          if (!again) return setSaid(failedLine);
-          setRetry(null);
-          settle(again);
-        });
-      }
+      await settleAsk();
     } finally {
       setBusy(false);
     }
@@ -933,21 +937,21 @@ function Actions({ wire, at, module, onSaved }: { wire: Wire; at: number; module
       <div className="mt-2 flex flex-wrap items-center gap-2">
         <button
           type="button"
-          disabled={busy || held || !text.trim() || visibility === "only_me"}
+          disabled={busy || shut || !text.trim() || visibility === "only_me"}
           title={visibility === "only_me" ? "A note only you can see isn't sent to the rep." : undefined}
           onClick={() => void comment(true)}
           className="flex items-center gap-1.5 rounded-lg bg-ember-400 px-3 py-1.5 text-xs font-medium text-ink-950 disabled:opacity-50"
         >
           <Send className="h-3.5 w-3.5" aria-hidden />
-          Save and send to rep
+          {held ? "Save and send to rep again anyway" : "Save and send to rep"}
         </button>
         <button
           type="button"
-          disabled={busy || held || !text.trim()}
+          disabled={busy || shut || !text.trim()}
           onClick={() => void comment(false)}
           className="rounded-lg border border-subtle px-3 py-1.5 text-xs text-muted hover:text-strong disabled:opacity-50"
         >
-          Save privately
+          {held ? "Save privately again anyway" : "Save privately"}
         </button>
 
         {/* Adjust score is the DISPUTE QUEUE's write path, not a second one. The override log is
@@ -966,29 +970,38 @@ function Actions({ wire, at, module, onSaved }: { wire: Wire; at: number; module
           Adjust score
         </a>
 
-        <ShareButton share={share} busy={busy} onAsk={() => void askToShare()} />
+        <ShareButton share={share} busy={busy || askUnsure === "failed"} again={askUnsure === "absent"} onAsk={() => void askToShare()} />
       </div>
 
       {said && (
         <p role="status" className="mt-2 text-xs text-muted">
           {said}
-          {retry && (
-            <>
-              {" "}
-              <button type="button" onClick={() => void runRetry()} disabled={retrying} className="underline disabled:opacity-50">
-                {retrying ? "Reading…" : "Try again"}
-              </button>
-            </>
-          )}
         </p>
       )}
-      {/* Another message (asking to share, say) can take the line's place while the box is still held: the reason stays
-          on screen whenever the Save buttons are off for it (supervisor round 34). */}
-      {held && said !== unsure?.line && (
+      {askUnsure === "failed" && (
+        <LoadFailedLine onRetry={settleAsk} className="mt-2 text-xs text-muted">
+          The server did not answer, so the rep may have been asked, and the call could not be read again. Asking waits until
+          Try again reads it, because a second request would tell the rep again.
+        </LoadFailedLine>
+      )}
+      {askUnsure === "absent" && share.status !== "pending" && (
         <p role="status" className="mt-2 text-xs text-muted">
-          This comment may have been saved already. Check the call&apos;s comments, then change the words to save it again.
+          The server did not answer, and the call read again shows no request to the rep, so it probably did not go. Press
+          Ask again anyway to ask.
         </p>
       )}
+      {/* The reason the Save buttons are held stays on screen whatever else the line above says (supervisor round 34). */}
+      {held && unsure && (unsure.read === "failed" ? (
+        <LoadFailedLine onRetry={() => settleComment(unsure.body, unsure.before)} className="mt-2 text-xs text-muted">
+          The server did not answer, so the comment may have been saved, and the call could not be read again. Save waits
+          until Try again reads it, so the comment is not posted twice.
+        </LoadFailedLine>
+      ) : (
+        <p role="status" className="mt-2 text-xs text-muted">
+          The server did not answer, and the call read again does not show this comment, so it was probably not saved.
+          Press Save privately again anyway or Save and send to rep again anyway to save it.
+        </p>
+      ))}
     </div>
   );
 }
@@ -1001,7 +1014,7 @@ function Actions({ wire, at, module, onSaved }: { wire: Wire; at: number; module
  * recording of them. The button asks, and `shareState().shareable` — replayed from the
  * append-only log, not recomputed here — decides whether it may actually be played.
  */
-function ShareButton({ share, busy, onAsk }: { share: ShareState; busy: boolean; onAsk: () => void }) {
+function ShareButton({ share, busy, again, onAsk }: { share: ShareState; busy: boolean; again: boolean; onAsk: () => void }) {
   if (share.shareable) {
     return (
       <span className="flex items-center gap-1.5 rounded-lg bg-emerald-500/15 px-3 py-1.5 text-xs font-medium text-emerald-700 dark:text-emerald-400">
@@ -1025,9 +1038,11 @@ function ShareButton({ share, busy, onAsk }: { share: ShareState; busy: boolean;
       className="flex items-center gap-1.5 rounded-lg border border-subtle px-3 py-1.5 text-xs text-muted hover:text-strong disabled:opacity-50"
     >
       <Share2 className="h-3.5 w-3.5" aria-hidden />
-      {share.status === "declined" || share.status === "revoked"
-        ? "Ask again to use as a team example"
-        : "Save as team example"}
+      {again
+        ? "Ask again anyway"
+        : share.status === "declined" || share.status === "revoked"
+          ? "Ask again to use as a team example"
+          : "Save as team example"}
     </button>
   );
 }

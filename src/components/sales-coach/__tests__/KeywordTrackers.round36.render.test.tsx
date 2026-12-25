@@ -38,7 +38,8 @@ describe("KeywordTrackers: saving one (round 36)", () => {
     expect(nameBox().value).toBe("");
   });
 
-  it("no answer and not in the list read again: the save buttons wait until the name or words change", async () => {
+  // Sweep 2026-12-25: a read that worked and does not show it offers the same save again, on purpose.
+  it("no answer and not in the list read again: the save buttons turn into … again anyway, which send it once more", async () => {
     let writes = 0;
     vi.stubGlobal("fetch", vi.fn(async (_u: string, init?: { method?: string }) => {
       if (init?.method) { writes += 1; throw new TypeError("Failed to fetch"); }
@@ -47,11 +48,13 @@ describe("KeywordTrackers: saving one (round 36)", () => {
     render(<KeywordTrackers />);
     await fill();
     fireEvent.click(draftBtn());
-    expect(await screen.findByText(/then change the name or the words to save it again\./)).toBeTruthy();
-    expect(draftBtn().disabled).toBe(true);
-    expect((screen.getByRole("button", { name: "Add tracker" }) as HTMLButtonElement).disabled).toBe(true);
-    fireEvent.click(draftBtn());
-    expect(writes).toBe(1);
+    expect((await screen.findByText("The server did not answer, and this tracker is not in the list read just now, so it was probably not saved: pressing Add tracker again anyway sends it once more.")).getAttribute("role")).toBe("status");
+    expect(screen.queryByRole("button", { name: "Save as draft" })).toBeNull();
+    const again = screen.getByRole("button", { name: "Save as draft again anyway" }) as HTMLButtonElement;
+    expect(again.disabled).toBe(false);
+    expect((screen.getByRole("button", { name: "Add tracker again anyway" }) as HTMLButtonElement).disabled).toBe(false);
+    fireEvent.click(again);
+    await waitFor(() => expect(writes).toBe(2));
     fireEvent.change(words(), { target: { value: "pricing" } });
     expect(draftBtn().disabled).toBe(false);
   });

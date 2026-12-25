@@ -85,7 +85,9 @@ describe("course assignments", () => {
   it("only the rep marks a lesson done, and only a lesson in the current version", async () => {
     expect((await put({ assignmentId: "a1", stepUid: "u2" })).status).toBe(200);
     expect(st.inserts).toEqual([["training_step_completions", { company_id: "co1", assignment_id: "a1", step_uid: "u2", rep_id: "rep1" }]]);
-    expect((await put({ assignmentId: "a1", stepUid: "old" })).status).toBe(409);
+    const old = await put({ assignmentId: "a1", stepUid: "old" });
+    expect(old.status).toBe(409);
+    expect((await old.json()).error).toBe("That lesson isn't in this course any more. Check the course's current lessons.");
     expect((await put({ assignmentId: "a2", stepUid: "u2" })).status).toBe(404); // someone else's course
     expect(st.inserts).toHaveLength(1);
   });

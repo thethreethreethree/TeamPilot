@@ -109,7 +109,7 @@ export default function ExtensionDownloadPage() {
             </svg>
             Download the extension
           </a>
-          <span className="text-xs text-muted">Version {VERSION} · ~37&nbsp;KB · .zip</span>
+          <span className="text-xs text-muted">Version {VERSION} · .zip</span>
         </div>
 
         <p className="text-xs text-muted mb-12">

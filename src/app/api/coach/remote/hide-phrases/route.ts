@@ -28,6 +28,8 @@ const BACKFILL_DAYS = 90;
 const SCAN_LANES = 5;
 // A hold left by an add that died part-way is replaced after this long.
 const STALE_HOLD_MS = 60_000;
+const HELD_ELSEWHERE =
+  "Another add of this phrase started less than a minute ago and may not have finished, so it was not added a second time. Check the list: if it is not there in a minute, add it again.";
 
 async function adminCtx(req: NextRequest) {
   const ctx = await resolveApiAuth(req);
@@ -116,7 +118,9 @@ export async function POST(req: NextRequest) {
     const existing = active.find((p) => sameHidePhrase(p.phrase, body.phrase));
     if (existing) return NextResponse.json({ ok: true, phraseId: existing.id, existing: true, checking: 0 });
     // Another add of this phrase holds the claim and has not written it yet: this one writes nothing.
-    if (held === "taken") return NextResponse.json({ error: "This phrase is being added right now, so it was not added a second time." }, { status: 409 });
+    // That add may also have died part-way within the last minute (its claim is replaced only after STALE_HOLD_MS), so the
+    // sentence does not say it is running now (review round 42).
+    if (held === "taken") return NextResponse.json({ error: HELD_ELSEWHERE }, { status: 409 });
     const { data, error } = await g.admin.from("hide_phrases").insert({ company_id: g.ctx.companyId, phrase: body.phrase, created_by: g.ctx.userId }).select("id").maybeSingle();
     if (error || !data) {
       console.error(`[hide-phrases] insert failed company=${g.ctx.companyId}: ${error?.message ?? "no row"}`);

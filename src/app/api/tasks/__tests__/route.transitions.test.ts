@@ -139,7 +139,10 @@ describe("PATCH task status transitions", () => {
     mock(fakeSb({ currentStatus: "To Do", updatedRows: [] }));
     const res = await PATCH(req({ id: ID, status: "In Progress" }));
     expect(res.status).toBe(409);
-    expect((await res.json()).error).toMatch(/can't change it/);
+    const said = (await res.json()).error as string;
+    expect(said).toMatch(/can't change it/);
+    // Review round 41: never advises a reload, which would discard what the person typed.
+    expect(said).not.toMatch(/reload/i);
   });
 
   it("writes a status move only from the status it checked, so two moves sent together can't both land (2026-12-21)", async () => {

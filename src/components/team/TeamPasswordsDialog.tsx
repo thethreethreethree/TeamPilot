@@ -5,6 +5,7 @@ import { Loader2, KeyRound, X, Plus, Trash2, Copy, Check } from "lucide-react";
 import { validateStrongPassword, PASSWORD_POLICY_TEXT } from "@/lib/auth/passwordPolicy";
 import { useDialog } from "@/components/ui/useDialog";
 import { sendJson } from "@/lib/http/fetchJson";
+import { madeSincePress } from "@/lib/http/madeSincePress";
 import LoadFailedLine from "@/components/ui/LoadFailedLine";
 import { useLatestOnly, SUPERSEDED } from "@/lib/hooks/useLatestOnly";
 import { getJson, ServerSaid } from "@/lib/finance/getJson";
@@ -86,8 +87,10 @@ export function TeamPasswordsDialog({ open, onClose }: { open: boolean; onClose:
   // read: "absent" = the list read again does not have it; "unclear" = it was read, the list before the create had not
   // loaded, and a matching one shows, which may be an older one; "failed" = it could not be read, so Create waits and
   // Try again reads in place (cross-exam round 39, D6 and survivor 12).
-  type Judge = { title: string; secret: string; before: number | null };
-  const [unsure, setUnsure] = useState<{ key: string; read: "absent" | "unclear" | "failed"; judge: Judge } | null>(null);
+  // "older": the list before had not loaded, and every matching one was created before the press, by its creation time
+  // (sweep 2026-12-25); one created since the press means it was created. `pressedAt`: this browser's time of the press.
+  type Judge = { title: string; secret: string; before: number | null; pressedAt: number };
+  const [unsure, setUnsure] = useState<{ key: string; read: "absent" | "unclear" | "older" | "failed"; judge: Judge } | null>(null);
   const held = unsure !== null && unsure.key === JSON.stringify([title.trim(), secret]);
   const shut = held && unsure?.read === "failed";
   const creatingRef = useRef(false);
@@ -109,7 +112,13 @@ export function TeamPasswordsDialog({ open, onClose }: { open: boolean; onClose:
     const key = JSON.stringify([jd.title, jd.secret]);
     if (rows === null) { setUnsure({ key, read: "failed", judge: jd }); return; }
     if (jd.before !== null && sameAs(jd, rows) > jd.before) { clearSentPassword(jd); return; }
-    setUnsure({ key, read: jd.before === null && sameAs(jd, rows) > 0 ? "unclear" : "absent", judge: jd });
+    if (jd.before === null && sameAs(jd, rows) > 0) {
+      const since = rows.filter((p) => p.title.trim() === jd.title && p.secret === jd.secret).map((p) => madeSincePress(p.created_at, jd.pressedAt));
+      if (since.some((x) => x === true)) { clearSentPassword(jd); return; }
+      setUnsure({ key, read: since.every((x) => x === false) ? "older" : "unclear", judge: jd });
+      return;
+    }
+    setUnsure({ key, read: "absent", judge: jd });
   };
 
   // While a create waits on a failed read, the list's own Try again settles it too (cross-exam round 39, D6).
@@ -123,7 +132,7 @@ export function TeamPasswordsDialog({ open, onClose }: { open: boolean; onClose:
     if (!check.ok) { setError(check.error); return; }
     const sent = { title: title.trim(), secret };
     // Unknown when the list had not loaded, and then nothing counts as landed.
-    const jd: Judge = { ...sent, before: null };
+    const jd: Judge = { ...sent, before: null, pressedAt: Date.now() };
     jd.before = list ? sameAs(jd, list) : null;
     creatingRef.current = true;
     setBusy(true); setError(null);
@@ -227,7 +236,9 @@ export function TeamPasswordsDialog({ open, onClose }: { open: boolean; onClose:
             <p role="status" className="text-[11px] text-amber-700 dark:text-amber-300">
               {unsure.read === "absent"
                 ? "The server did not answer, and this team password is not in the list read again, so it was probably not created. Press Create again anyway to create it."
-                : "The server did not answer, and a team password with this title and password shows below, which may be this press or an earlier one. Press Create again anyway only if it is not this press: it makes a second one if this press went."}
+                : unsure.read === "older"
+                  ? "The server did not answer. A team password with this title and password shows below, but it was created before this press, so it is an earlier one and this press probably did not create it. Press Create again anyway to create it."
+                  : "The server did not answer, and a team password with this title and password shows below, which may be this press or an earlier one. Press Create again anyway only if it is not this press: it makes a second one if this press went."}
             </p>
           ))}
           {error && <p role="alert" className="text-[11px] text-rose-400">{error}</p>}

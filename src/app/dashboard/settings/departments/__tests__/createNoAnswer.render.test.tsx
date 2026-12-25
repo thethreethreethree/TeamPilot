@@ -33,7 +33,7 @@ describe("Departments: creating one", () => {
   it("no answer says it may have been created, reads the list again and keeps the name", async () => {
     const reads = serve("drop");
     await createOne();
-    expect(await screen.findByText("The server did not answer, so “Field Sales” may have been created. The list below was read again: check it, then change the name to create it again.")).toBeTruthy();
+    expect(await screen.findByText("The server did not answer, and “Field Sales” is not in the list read just now, so it was probably not created. Press Create to create it: names are unique, so it cannot be created twice.")).toBeTruthy();
     await waitFor(() => expect(reads()).toBe(2));
     expect((screen.getByLabelText("Name") as HTMLInputElement).value).toBe("Field Sales");
   });
@@ -61,7 +61,7 @@ describe("Departments: creating one", () => {
       return new Response(JSON.stringify({ departments: [{ id: "d0", name: "Support", description: null, archivedAt: null, createdAt: "2026-12-01T00:00:00Z" }] }));
     }));
     await createOne();
-    expect(await screen.findByText("The server did not answer, so “Field Sales” may have been created, and the list could not be read again. Try again to read it before creating it again.")).toBeTruthy();
+    expect(await screen.findByText("The server did not answer, so “Field Sales” may have been created, and the list could not be read again. Try again to read it. Names are unique, so pressing Create again cannot make a second one.")).toBeTruthy();
     expect(screen.getByText("Support")).toBeTruthy();
     expect(screen.queryByText(/Couldn.t load your departments/)).toBeNull();
     expect((screen.getByLabelText("Name") as HTMLInputElement).value).toBe("Field Sales");
@@ -70,7 +70,7 @@ describe("Departments: creating one", () => {
   it("a gateway failure with no sentence is treated the same way", async () => {
     const reads = serve(new Response("<html>Bad gateway</html>", { status: 502 }));
     await createOne();
-    expect(await screen.findByText(/may have been created/)).toBeTruthy();
+    expect(await screen.findByText(/so it was probably not created/)).toBeTruthy();
     await waitFor(() => expect(reads()).toBe(2));
   });
 

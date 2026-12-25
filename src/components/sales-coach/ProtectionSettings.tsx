@@ -53,6 +53,7 @@ const ACTION_WORDS: Record<string, string> = {
   "redaction.health_set": "Changed health-detail redaction",
   "redaction.terms_set": "Changed the custom redaction terms",
   "voice_practice.set": "Changed voice practice minutes",
+  "agent_policy.set": "Changed the agent policy",
 };
 // Actions the system takes on its own (actor_id null) — named as such, not as "someone no longer on the team".
 const SYSTEM_ACTIONS = new Set(["recording.orphan_purge"]);
@@ -71,6 +72,11 @@ function detail(r: AuditRow): string {
       return m.useDefault ? (m.defaultDays == null ? "Back to the standard: keep everything" : `Back to the standard ${String(m.defaultDays)} days`) : `Keep the last ${String(m.keepLastPerRep)} per rep`;
     case "voice_practice.set":
       return m.off ? "Turned off" : `${Number(m.minutesPerMonth).toLocaleString()} minutes a month`;
+    case "agent_policy.set": {
+      // C-PLAT-03: how many action kinds the admin turned off for agents, and how many always wait.
+      const n = (v: unknown) => (Array.isArray(v) ? v.length : 0);
+      return `${n(m.blocked)} not allowed, ${n(m.approval)} waiting for approval`;
+    }
     case "vocabulary.set":
       return Number(m.count) ? `${String(m.count)} term${m.count === 1 ? "" : "s"}` : "Turned off";
     case "recording.trim":
@@ -333,8 +339,8 @@ type ProspectMatch = { id: string; repName: string | null; name: string | null; 
 type PersonMatch = { id: string; name: string | null; title?: string | null };
 /** A deal or account brief whose AI text names the customer (0456), a deal or contact note that does (0464), or a deal's
  * playbook note, AI field answer or Engage step note that does (0516). Not picked one by one: every one goes. */
-type BriefMatch = { entity: "deal" | "account" | "deal_note" | "contact_note" | "account_note" | "playbook_note" | "ai_field" | "engage_note" | "deal_todo"; name: string | null };
-const BRIEF_WORD: Record<BriefMatch["entity"], string> = { deal: "Deal brief", account: "Account brief", deal_note: "Note on deal", contact_note: "Note on contact", account_note: "Note on account", playbook_note: "Playbook note on deal", ai_field: "AI field answer on deal", engage_note: "Engage step note on deal", deal_todo: "To-do on deal" };
+type BriefMatch = { entity: "deal" | "account" | "deal_note" | "contact_note" | "account_note" | "playbook_note" | "ai_field" | "engage_note" | "deal_todo" | "research_report"; name: string | null };
+const BRIEF_WORD: Record<BriefMatch["entity"], string> = { deal: "Deal brief", account: "Account brief", deal_note: "Note on deal", contact_note: "Note on contact", account_note: "Note on account", playbook_note: "Playbook note on deal", ai_field: "AI field answer on deal", engage_note: "Engage step note on deal", deal_todo: "To-do on deal", research_report: "Research report on deal or account" };
 
 function ErasurePanel() {
   const [kind, setKind] = useState<keyof typeof KIND_WORDS>("phone");
@@ -731,12 +737,15 @@ function WebhooksPanel() {
     else if (!quiet) setMsg("Couldn't refresh webhooks. What is shown is from the last load.");
     return null;
   }, []);
-  // An address whose add got no answer and is not in the list read again: Add webhook waits until the address changes,
-  // since a second add makes a second endpoint and every event reaches the receiver twice. A ref latch stops a double
-  // click before the re-render (supervisor round 36).
-  const [unsure, setUnsure] = useState<string | null>(null);
+  // An address whose add got no answer: a second add makes a second endpoint and every event reaches the receiver twice,
+  // so Add webhook is held while the box holds the address sent. A ref latch stops a double click before the re-render
+  // (supervisor round 36).
+  // `read` is the list read after the add: "absent" (it worked and does not show the address) offers Add webhook again
+  // anyway; "failed" keeps Add off until Try again reads it (sweep 2026-12-25: the only way out was to change the address).
+  const [unsure, setUnsure] = useState<{ url: string; read: "absent" | "failed" } | null>(null);
   const [heldSaid, setHeldSaid] = useState<string | null>(null);
-  const held = unsure !== null && url.trim() === unsure;
+  const held = unsure !== null && url.trim() === unsure.url;
+  const shut = held && unsure?.read === "failed";
   const addingRef = useRef(false);
   // After a change whose follow-up read failed: Try again reads the list and settles the line, where reloading the page
   // would throw away the address in the box (sweep 2026-12-25).
@@ -777,7 +786,7 @@ function WebhooksPanel() {
 
   const add = async () => {
     const sent = url.trim();
-    if (!sent || held || addingRef.current) return;
+    if (!sent || shut || addingRef.current) return;
     addingRef.current = true;
     try {
       // The route stores the address as the browser's URL spells it ("https://a.example" becomes "https://a.example/").
@@ -801,10 +810,10 @@ function WebhooksPanel() {
           clearSent();
           return setMsg("The server did not answer, but the address was added. It is in the list above.");
         }
-        const readLine = "The server did not answer, so the address may have been added. The list above was read again: check it, then change the address to add it again.";
-        const failedLine = "The server did not answer, so the address may have been added, and the list could not be read again. Press Try again to read it, and check it before adding it again.";
+        const readLine = "The server did not answer, and the list read again does not show this address, so it was probably not added. Press Add webhook again anyway to add it.";
+        const failedLine = "The server did not answer, so the address may have been added, and the list could not be read again. Add webhook waits until Try again reads it, because a second endpoint would get every event twice.";
         const line = read ? readLine : failedLine;
-        setUnsure(sent);
+        setUnsure({ url: sent, read: read ? "absent" : "failed" });
         setHeldSaid(line);
         if (!read) {
           setRetry(() => async () => {
@@ -818,6 +827,7 @@ function WebhooksPanel() {
               clearSent();
               return setMsg("The server did not answer, but the address was added. It is in the list above.");
             }
+            setUnsure({ url: sent, read: "absent" });
             setHeldSaid(readLine);
             setMsg(readLine);
           });
@@ -968,13 +978,15 @@ function WebhooksPanel() {
                 </label>
               ))}
             </fieldset>
-            <button type="submit" disabled={!!busy || held || !url.trim() || events.size === 0}
+            <button type="submit" disabled={!!busy || shut || !url.trim() || events.size === 0}
               className="rounded-lg bg-ember-400 px-3 py-1.5 text-xs font-semibold text-ink-950 disabled:opacity-50">
-              {busy === "add" ? "Adding…" : "Add webhook"}
+              {busy === "add" ? "Adding…" : held && !shut ? "Add webhook again anyway" : "Add webhook"}
             </button>
             {held && msg !== heldSaid && (
               <p role="status" className="text-xs text-amber-700 dark:text-amber-300">
-                This address may have been added already. Check the list above, then change the address to add it again.
+                {shut
+                  ? "This address may have been added already, and the list has not been read since. Add webhook waits until it is read."
+                  : "The list read after this add did not show the address, so it was probably not added: Add webhook again anyway adds it."}
               </p>
             )}
           </form>

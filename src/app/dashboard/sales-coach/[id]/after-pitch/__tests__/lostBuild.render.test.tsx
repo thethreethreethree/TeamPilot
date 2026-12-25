@@ -23,7 +23,7 @@ vi.mock("@/components/experience/ExperienceModeProvider", () => ({
 }));
 import AfterPitchPage from "../page";
 
-afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
+afterEach(() => { cleanup(); vi.unstubAllGlobals(); vi.useRealTimers(); });
 
 const SESSION = {
   id: "sess-1", context: "in_person", clientLabel: "Door 17", audioDurationSeconds: 163, audioAssetUrl: null, territory: null,
@@ -62,6 +62,12 @@ function serve(posts: Post[], reads: Read[], first: unknown = null) {
   return state;
 }
 const dropped: Post = async () => { throw new TypeError("Failed to fetch"); };
+/** The connection dropped after the after-pitch route's whole time had passed (review round 41). */
+const droppedLate: Post = async () => {
+  vi.useFakeTimers({ toFake: ["Date"] });
+  vi.setSystemTime(Date.now() + 10 * 60_000);
+  throw new TypeError("Failed to fetch");
+};
 const gateway: Post = async () => new Response("<html>An error occurred</html>", { status: 504 });
 const saved: Read = async () => new Response(JSON.stringify({ summary: SUMMARY, isOwner: true }), { status: 200 });
 const nothing: Read = async () => new Response(JSON.stringify({ summary: null, isOwner: true }), { status: 200 });
@@ -90,7 +96,7 @@ describe("After Pitch: a review build whose answer was lost", () => {
 
   it("no answer, and the read shows no new review: Try again builds once more", async () => {
     stubBrowserApis();
-    const state = serve([dropped, async () => new Response(JSON.stringify({ summary: SUMMARY, isOwner: true }), { status: 200 })], [nothing]);
+    const state = serve([droppedLate, async () => new Response(JSON.stringify({ summary: SUMMARY, isOwner: true }), { status: 200 })], [nothing]);
     render(<AfterPitchPage />);
     const again = await screen.findByRole("button", { name: "Try again" }, { timeout: 8000 });
     expect(state.readsAfterLoad).toBe(1);
@@ -102,7 +108,7 @@ describe("After Pitch: a review build whose answer was lost", () => {
   it("an old blank review being rebuilt: reading back that same old review is not taken as the new one", async () => {
     stubBrowserApis();
     const BLANK = { hasSignal: false, narrative: { hasSignal: false, strengths: [], growthAreas: [], closing: "" }, moments: [], scores: [], cueLoop: [], focus: null };
-    const state = serve([dropped], [async () => new Response(JSON.stringify({ summary: BLANK, isOwner: true }), { status: 200 })], BLANK);
+    const state = serve([droppedLate], [async () => new Response(JSON.stringify({ summary: BLANK, isOwner: true }), { status: 200 })], BLANK);
     render(<AfterPitchPage />);
     expect(await screen.findByRole("button", { name: "Try again" }, { timeout: 8000 })).toBeTruthy();
     expect(state.posts).toBe(1);
@@ -115,5 +121,88 @@ describe("After Pitch: a review build whose answer was lost", () => {
     render(<AfterPitchPage />);
     expect(await screen.findByRole("button", { name: "Try again" }, { timeout: 8000 })).toBeTruthy();
     expect(state.readsAfterLoad).toBe(0);
+  });
+});
+
+/**
+ * Review round 41: the build route runs for up to 300 s, so a lost answer read straight away usually finds nothing yet.
+ * That is "may still be building", held behind Check again, until a read shows the review or the route's time is up.
+ * Check again compares with the review shown before the press, and the saved review's reordered keys do not make it new.
+ */
+describe("After Pitch: a lost build that may still be running", () => {
+  const BLANK = { hasSignal: false, narrative: { hasSignal: false, strengths: [], growthAreas: [], closing: "" }, moments: [], scores: [], cueLoop: [], focus: null };
+  const blankRead: Read = async () => new Response(JSON.stringify({ summary: BLANK, isOwner: true }), { status: 200 });
+
+  it("too soon: says it may still be building, with Check again and no build; after the route's time, Try again", async () => {
+    stubBrowserApis();
+    vi.useFakeTimers({ toFake: ["Date"] });
+    const state = serve([dropped], [nothing]);
+    render(<AfterPitchPage />);
+    expect(await screen.findByText("Your review may still be building", undefined, { timeout: 8000 })).toBeTruthy();
+    expect(screen.getByText("Your review may still be building").closest('[role="status"]')).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Check again" }));
+    expect(await screen.findByText(/Nothing new yet\./)).toBeTruthy();
+    vi.setSystemTime(Date.now() + 6 * 60_000);
+    fireEvent.click(screen.getByRole("button", { name: "Check again" }));
+    expect(await screen.findByText("No new review was saved")).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Try again" })).toBeTruthy();
+    expect(state.posts).toBe(1);
+  });
+
+  it("a 2xx whose body was cut off: the build finished, so a read showing nothing says so at once, not that it may still be building", async () => {
+    stubBrowserApis();
+    vi.useFakeTimers({ toFake: ["Date"] });
+    const state = serve([async () => new Response('{"summary":{"hasSig', { status: 200 })], [nothing]);
+    render(<AfterPitchPage />);
+    const lines = await screen.findAllByText("We couldn't build your review just now", undefined, { timeout: 8000 });
+    expect(lines[0]!.closest('[role="alert"]')).toBeTruthy();
+    expect(screen.queryByText("Your review may still be building")).toBeNull();
+    expect(screen.queryByRole("button", { name: "Check again" })).toBeNull();
+    expect(screen.getAllByRole("button", { name: "Try again" }).length).toBeGreaterThan(0);
+    expect(state.posts).toBe(1);
+    expect(state.readsAfterLoad).toBe(1);
+  });
+
+  it("Check again after a failed read compares with the review shown before the press, not with nothing", async () => {
+    stubBrowserApis();
+    const state = serve([gateway], [readFails, blankRead], BLANK);
+    render(<AfterPitchPage />);
+    expect(await screen.findByText("Your review may have been built", undefined, { timeout: 8000 })).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Check again" }));
+    expect(await screen.findByText("No new review was saved")).toBeTruthy();
+    expect(state.posts).toBe(1);
+  });
+
+  it("the saved review read back with its keys reordered is the same review, not a new one", async () => {
+    stubBrowserApis();
+    const reordered = { focus: null, cueLoop: [], scores: [], moments: [], narrative: { closing: "", growthAreas: [], strengths: [], hasSignal: false }, hasSignal: false };
+    const state = serve([gateway], [async () => new Response(JSON.stringify({ isOwner: true, summary: reordered }), { status: 200 })], BLANK);
+    render(<AfterPitchPage />);
+    expect(await screen.findByRole("button", { name: "Try again" }, { timeout: 8000 })).toBeTruthy();
+    expect(state.posts).toBe(1);
+  });
+});
+
+/**
+ * Sweep 2026-12-25: a build already working from an earlier press answers 409 with building:true, and a build that
+ * could not start answers 503 with its sentence. Neither paid for anything: the route's own sentence is the alert (not a
+ * guessed "brief hiccup" or "transcription unavailable"), nothing is read back, and Try again is the normal build.
+ */
+describe("After Pitch: a build refused before it ran", () => {
+  it.each([
+    [409, { error: "This is still being worked on from an earlier press. Try again in a minute.", building: true }],
+    [503, { error: "Couldn't start this right now. Please try again." }],
+  ] as const)("%s: the route's sentence is shown as an alert, with no read-back", async (code, body) => {
+    stubBrowserApis();
+    const state = serve([async () => new Response(JSON.stringify(body), { status: code })], [saved]);
+    render(<AfterPitchPage />);
+    const line = await screen.findByText(body.error, undefined, { timeout: 8000 });
+    expect(line.closest('[role="alert"]')).toBeTruthy();
+    expect(screen.queryByText(/Transcription is temporarily unavailable|brief hiccup|may still be building|may have been built/)).toBeNull();
+    expect(screen.queryByRole("button", { name: "Check again" })).toBeNull();
+    expect(screen.getByRole("button", { name: "Try again" })).toBeTruthy();
+    expect(state.readsAfterLoad).toBe(0);
+    expect(state.posts).toBe(1);
   });
 });

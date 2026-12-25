@@ -9,6 +9,7 @@ import { resolveApiAuth } from "@/lib/api/resolveApiAuth";
 import { readBody } from "@/lib/api/validate";
 import { approveRun, canUseFlow, runAgent, WAITING, type Action, type Trigger } from "@/lib/coach/remote/engage/agents";
 import { fetchAllPagedInResult, fetchAllPagedResult } from "@/lib/supabase/paginate";
+import { agentPolicyVerdict, policySaveNotice, policySaveRefusal, readAgentPolicy } from "@/lib/coach/remote/engage/agentPolicy";
 
 export const maxDuration = 90;
 
@@ -21,6 +22,8 @@ export const maxDuration = 90;
  *   0508 (C-AI-26): POST { name, …, needs_approval: true } → its runs wait for the owner's approval instead of acting.
  *   POST { decide: runId, decision: "approve" | "decline" } → the owner's decision on a waiting run, recorded through
  *   their own client (only the agent's owner, only a waiting run, only once); approving then runs its actions.
+ *   C-PLAT-03: a new agent is checked against the company's agent policy. One whose every action the policy
+ *   refuses is not saved (400, in words); one the policy limits is saved and the answer carries `notice` saying how.
  */
 const Body = z.union([
   z.object({ name: z.string().trim().min(1).max(80), trigger: TriggerZ, actions: z.array(ActionZ).min(1).max(5), needs_approval: z.boolean().optional() }),
@@ -133,6 +136,13 @@ export async function POST(req: NextRequest) {
       if (fErr) return NextResponse.json({ error: "Couldn't check the flow." }, { status: 500 });
       if (!canUseFlow(f as Parameters<typeof canUseFlow>[0], { company_id: ctx.companyId, owner_id: ctx.userId })) return NextResponse.json({ error: "Pick a live flow — a company flow or one of yours." }, { status: 400 });
     }
+    // C-PLAT-03: the company's agent policy, read as the caller (the company's managers may read it), and its one
+    // verdict (CLAUDE.md §2.2). A failed read saves nothing: an agent the policy refuses must not be saved unseen.
+    const policy = await readAgentPolicy(db, ctx.companyId);
+    if (policy === "failed") return NextResponse.json({ error: "Couldn't check your company's agent policy, so the agent wasn't saved. Try again." }, { status: 500 });
+    const verdict = agentPolicyVerdict(policy, { actions: body.actions, needs_approval: body.needs_approval });
+    if (verdict.none) return NextResponse.json({ error: policySaveRefusal(verdict) }, { status: 400 });
+    const notice = policySaveNotice(verdict);
     const { data, error } = await db.from("agents").insert({ company_id: ctx.companyId, owner_id: ctx.userId, name: body.name, trigger: body.trigger, actions: body.actions, ...(body.needs_approval ? { needs_approval: true } : {}) }).select("id").single();
     if (error || !data) {
       if (error?.code === "42501") return NextResponse.json({ error: "Only a manager or admin can make agents." }, { status: 403 });
@@ -140,7 +150,7 @@ export async function POST(req: NextRequest) {
       console.error(`[agents] create failed company=${ctx.companyId}: ${error?.message}`);
       return NextResponse.json({ error: "Couldn't save the agent." }, { status: 500 });
     }
-    return NextResponse.json({ id: String(data.id) });
+    return NextResponse.json({ id: String(data.id), ...(notice ? { notice } : {}) });
   }
   if ("enabled" in body || "retire" in body) {
     const id = "retire" in body ? body.retire : body.id;

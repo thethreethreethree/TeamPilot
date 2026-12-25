@@ -174,7 +174,8 @@ describe("CoachingPlans: a save with no answer", () => {
       if (u.includes("/coaching-plans")) {
         reads += 1;
         if (reads === 1) return new Response("{}", { status: 500 });
-        const older = { ...P, id: "p-old", goal: "Say who you are first", progress: null, elementId: null };
+        // No readable creation time: the list alone cannot say (sweep 2026-12-25: a readable time decides it).
+        const older = { ...P, id: "p-old", goal: "Say who you are first", progress: null, elementId: null, createdAt: "" };
         return new Response(JSON.stringify({ available: true, plans: [older] }));
       }
       if (u.includes("/assignable-reps")) return new Response(JSON.stringify({ members: [{ id: "r1", full_name: "Ana" }] }));
@@ -185,6 +186,35 @@ describe("CoachingPlans: a save with no answer", () => {
     expect(await screen.findByText(/a matching plan shows above, which may be this press or an earlier one/)).toBeTruthy();
     expect(screen.queryByText("Plan saved — the rep sees it on their Training page.")).toBeNull();
     expect((screen.getByLabelText("Plan goal") as HTMLTextAreaElement).value).toBe("Say who you are first");
+  });
+  // Sweep 2026-12-25: with the plans never loaded, the matching plan's creation time decides it.
+  it.each([
+    ["made before the press: an earlier one", "2026-12-01T00:00:00Z", "older"],
+    ["made since the press: it was saved", "NOW", "saved"],
+  ])("plans that never loaded, the matching plan was %s", async (_l, createdAt, outcome) => {
+    let reads = 0;
+    vi.stubGlobal("fetch", vi.fn(async (url: string, init?: RequestInit) => {
+      const u = String(url);
+      if (init?.method === "POST") throw new TypeError("Failed to fetch");
+      if (u.includes("/coaching-plans")) {
+        reads += 1;
+        if (reads === 1) return new Response("{}", { status: 500 });
+        const match = { ...P, id: "p-m", goal: "Say who you are first", progress: null, elementId: null, createdAt: createdAt === "NOW" ? new Date().toISOString() : createdAt };
+        return new Response(JSON.stringify({ available: true, plans: [match] }));
+      }
+      if (u.includes("/assignable-reps")) return new Response(JSON.stringify({ members: [{ id: "r1", full_name: "Ana" }] }));
+      if (u.includes("/scenarios/elements")) return new Response(JSON.stringify({ items: [{ id: "intro.who", label: "Who and what" }] }));
+      return new Response("{}");
+    }));
+    await save();
+    if (outcome === "older") {
+      expect(await screen.findByText(/but it was made before this press, so it is an earlier one and this press probably did not save/)).toBeTruthy();
+      expect((screen.getByLabelText("Plan goal") as HTMLTextAreaElement).value).toBe("Say who you are first");
+      expect(screen.getByRole("button", { name: "Save plan again anyway" })).toBeTruthy();
+    } else {
+      expect(await screen.findByText("Plan saved — the rep sees it on their Training page.")).toBeTruthy();
+      expect((screen.getByLabelText("Plan goal") as HTMLTextAreaElement).value).toBe("");
+    }
   });
   // Cross-exam round 39, D6: a failed re-read offered Save plan again anyway; now it waits and Try again reads in place.
   it("a failed re-read keeps Save plan waiting; Try again reads in place and then offers again anyway", async () => {
@@ -212,6 +242,31 @@ describe("CoachingPlans: a save with no answer", () => {
     await waitFor(() => expect((screen.getByRole("button", { name: "Save plan again anyway" }) as HTMLButtonElement).disabled).toBe(false));
     expect(posts).toBe(1);
   });
+  // Review round 41, CP3: the list's own Try again (Couldn't load coaching plans) settles a plan waiting on it.
+  it("the plans list's Try again settles a plan waiting on a failed read", async () => {
+    let reads = 0;
+    let posts = 0;
+    vi.stubGlobal("fetch", vi.fn(async (url: string, init?: RequestInit) => {
+      const u = String(url);
+      if (init?.method === "POST") { posts += 1; throw new TypeError("Failed to fetch"); }
+      if (u.includes("/coaching-plans")) {
+        reads += 1;
+        if (reads === 2) return new Response("{}", { status: 500 });
+        return new Response(JSON.stringify({ available: true, plans: [P] }));
+      }
+      if (u.includes("/assignable-reps")) return new Response(JSON.stringify({ members: [{ id: "r1", full_name: "Ana" }] }));
+      if (u.includes("/scenarios/elements")) return new Response(JSON.stringify({ items: [{ id: "intro.who", label: "Who and what" }] }));
+      return new Response("{}");
+    }));
+    await save();
+    await screen.findByText(/Save plan waits/);
+    const listLine = screen.getByText(/Couldn.t load coaching plans\./).closest("[role=alert]") as HTMLElement;
+    fireEvent.click(listLine.querySelector("button")!);
+    expect(await screen.findByText(/this plan is not in the plans read again, so it was probably not saved/)).toBeTruthy();
+    await waitFor(() => expect((screen.getByRole("button", { name: "Save plan again anyway" }) as HTMLButtonElement).disabled).toBe(false));
+    expect(posts).toBe(1);
+  });
+
   it("plans that never loaded and a re-read with no match: Save plan again anyway normally (cross-exam round 39, D6)", async () => {
     let reads = 0;
     vi.stubGlobal("fetch", vi.fn(async (url: string, init?: RequestInit) => {

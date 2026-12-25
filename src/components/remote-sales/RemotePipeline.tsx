@@ -22,6 +22,7 @@ import { DealPlaybook } from "./DealPlaybook";
 import { DealAiFields } from "./DealAiFields";
 import { DealBrief } from "./DealBrief";
 import { AskCalls } from "./AskCalls";
+import { ResearchReport } from "./ResearchReport";
 import { fieldChanges, type HistoryEvent } from "@/lib/coach/remote/revenue/fieldHistory";
 import { DealSplit } from "./DealSplit";
 import { DealMove, DealMoves } from "./DealMove";
@@ -566,6 +567,8 @@ function NewProspect({ onDone, onUnsure, org0 = "", known = null }: { onDone: (i
   // After an add whose follow-up read failed: Try again reads the list in place and settles the line, where reloading the
   // page threw away the form as typed (sweep 2026-12-25).
   const [retry, setRetry] = useState<null | (() => Promise<void>)>(null);
+  // The Try again whose read failed again: its line then says so, where the same sentence came back (review round 42).
+  const [stillFor, setStillFor] = useState<null | (() => Promise<void>)>(null);
   const [retrying, setRetrying] = useState(false);
   const runRetry = async () => {
     if (!retry || retrying) return;
@@ -606,6 +609,8 @@ function NewProspect({ onDone, onUnsure, org0 = "", known = null }: { onDone: (i
       if (!r || (r.ok && !d.id) || (!r.ok && !d.id && answerMayHaveLanded(r.status, d))) {
         // A new deal by this name in the list read again is the one just added: the form closes on it. Try again runs
         // this on a later read, when this one failed (sweep 2026-12-25).
+        // The line settle last said, so a Try again can tell a read that failed again from one that failed after a read.
+        let lastLine: string | null = null;
         const settle = (read: Prospect[] | null | typeof SUPERSEDED | void) => {
           const named = Array.isArray(read) ? read.filter((x) => (x.name ?? "").trim() === sent) : [];
           const found = before ? named.find((x) => !before.has(x.id)) : undefined;
@@ -623,12 +628,17 @@ function NewProspect({ onDone, onUnsure, org0 = "", known = null }: { onDone: (i
           setUnsure(sent);
           setHeldSaid(line);
           setErr(line);
+          lastLine = line;
           return line !== PROSPECT_NO_ANSWER_UNREAD && line !== PROSPECT_NO_ANSWER;
         };
         if (settle(await onUnsure?.())) return;
-        setRetry(() => async () => {
-          if (settle(await onUnsure?.())) setRetry(null);
-        });
+        const run = async () => {
+          const before = lastLine;
+          if (settle(await onUnsure?.())) return setRetry(null);
+          // Failed again: the line says so (review round 42). A read that worked is said by the line itself.
+          setStillFor(before === PROSPECT_NO_ANSWER_UNREAD && lastLine === PROSPECT_NO_ANSWER_UNREAD ? () => run : null);
+        };
+        setRetry(() => run);
         return;
       }
       // Added, but a later step failed (its account): the deal exists, so the form closes on it and the warning goes
@@ -670,7 +680,7 @@ function NewProspect({ onDone, onUnsure, org0 = "", known = null }: { onDone: (i
           {err}
           {retry && (err === PROSPECT_NO_ANSWER_UNREAD || err === PROSPECT_NO_ANSWER) && (
             <>
-              {" "}
+              {err === PROSPECT_NO_ANSWER_UNREAD && stillFor === retry && " It still did not load."}{" "}
               <button type="button" onClick={() => void runRetry()} disabled={retrying} className="underline disabled:opacity-50">
                 {retrying ? "Reading…" : "Try again"}
               </button>
@@ -1170,6 +1180,8 @@ function ProspectDetail({ id, listed, all, onChanged, onClose, day }: { id: stri
               return ok ? taskId : null;
             }}
           />
+          {/* C-AI-31 / C-AI-11: a deeper research report from the deal's calls and its record, saved on the deal. */}
+          <ResearchReport subject="deal" id={p.id} />
           <AskCalls
             title="Ask about this deal"
             calls={d.calls.map((c) => ({ sessionId: c.id, label: `${shortDate(c.startedAt)}${c.label ? ` · ${c.label}` : ""}`, at: c.startedAt }))}

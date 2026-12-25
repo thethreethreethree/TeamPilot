@@ -65,6 +65,44 @@ describe("Coverage, cross-exam round 39", () => {
     expect(seen.posts).toBe(1);
   });
 
+  it("review round 41, D8: pressed while the first read is still on its way, a matching requirement read after is 'unclear', never saved", async () => {
+    const seen = { posts: 0, reads: 0 };
+    let releaseFirst: () => void = () => {};
+    vi.stubGlobal("fetch", vi.fn(async (_url: string, init?: RequestInit) => {
+      if (init?.method === "POST") { seen.posts += 1; throw new TypeError("Failed to fetch"); }
+      seen.reads += 1;
+      if (seen.reads === 1) await new Promise<void>((r) => { releaseFirst = r; });
+      return { ok: true, status: 200, json: async () => ({ requirements: [MADE], gaps: [] }) };
+    }));
+    render(<CoveragePage />);
+    await screen.findByText(/Loading…/);
+    fireEvent.change(screen.getByLabelText("Minimum people"), { target: { value: "2" } });
+    fireEvent.click(screen.getByRole("button", { name: /^Add$/ }));
+    expect(await screen.findByText(/which may be this press or an earlier one/)).toBeTruthy();
+    expect((screen.getByLabelText("Minimum people") as HTMLInputElement).value).toBe("2");
+    releaseFirst();
+    expect(seen.posts).toBe(1);
+  });
+
+  it("COV4: the page's Retry over a failed re-read settles the hold once the list reads", async () => {
+    const seen = serve([[], "fail", []]);
+    await add(/No coverage requirements yet/);
+    await screen.findByText(/Add waits/);
+    fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+    expect(await screen.findByText(/so it was probably not saved/)).toBeTruthy();
+    await waitFor(() => expect((screen.getByRole("button", { name: "Add again anyway" }) as HTMLButtonElement).disabled).toBe(false));
+    expect(seen.posts).toBe(1);
+  });
+
+  it("COV4: the page's Retry whose read shows the requirement empties the form", async () => {
+    serve([[], "fail", [MADE]]);
+    await add(/No coverage requirements yet/);
+    await screen.findByText(/Add waits/);
+    fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+    await waitFor(() => expect((screen.getByLabelText("Minimum people") as HTMLInputElement).value).toBe(""));
+    expect(screen.queryByText(/may have been saved/)).toBeNull();
+  });
+
   it("D6: Try again whose read shows the requirement empties the form", async () => {
     serve([[], "fail", [MADE]]);
     await add(/No coverage requirements yet/);

@@ -31,7 +31,9 @@ function serve(writes: Array<"drop" | { status: number; body: unknown }>, afterW
       if (w === "drop") throw new TypeError("Failed to fetch");
       return { ok: w.status < 300, status: w.status, json: async () => w.body };
     }
-    if (url.includes("/api/schedule/timeoff")) { listReads += 1; return ok({ timeOff: calls.length > 0 ? afterWrite : [] }); }
+    // A listed row with id "SENT" is the request the page named in its first post (sweep 2026-12-25).
+    const sentId = (calls.find((c) => c.url === "/api/schedule/timeoff")?.body as { timeOffId?: string } | undefined)?.timeOffId;
+    if (url.includes("/api/schedule/timeoff")) { listReads += 1; return ok({ timeOff: calls.length > 0 ? (afterWrite as { id: string }[]).map((r) => (r.id === "SENT" ? { ...r, id: sentId } : r)) : [] }); }
     return ok({});
   }));
   return { calls, listReads: () => listReads };
@@ -105,7 +107,7 @@ describe("Time off: recording a decision", () => {
     await evaluate();
     const before = s.listReads();
     await approve();
-    expect((await screen.findByText("The server did not answer, and this request is not in Recorded time off below, so it was probably not recorded. Press Approve again anyway or Deny again anyway to record it.")).getAttribute("role")).toBe("status");
+    expect((await screen.findByText("The server did not answer, and this request is not in Recorded time off below, so it was probably not recorded. Press Approve again anyway or Deny again anyway to record it: it sends the same request, so it is not filed twice.")).getAttribute("role")).toBe("status");
     await waitFor(() => expect(s.listReads()).toBe(before + 1));
   });
 
@@ -123,12 +125,31 @@ describe("Time off: recording a decision", () => {
     fireEvent.click(again);
     await waitFor(() => expect(s.calls.length).toBe(2));
     expect(s.calls[1]!.url).toBe("/api/schedule/timeoff");
+    // The same request, by the same name, so the server cannot file it twice (sweep 2026-12-25).
+    const named = (s.calls[0]!.body as { timeOffId: string }).timeOffId;
+    expect(named).toMatch(/^[0-9a-f-]{36}$/);
+    expect((s.calls[1]!.body as { timeOffId: string }).timeOffId).toBe(named);
     await screen.findByText(/Approved/, { selector: "div" });
     const [, last] = Array.from(container.querySelectorAll('input[type="date"]'));
     fireEvent.change(last!, { target: { value: "2026-12-30" } });
     fireEvent.click(screen.getByRole("button", { name: /Evaluate impact/ }));
     await approve();
     await waitFor(() => expect(s.calls.length).toBe(3));
+    expect((s.calls[2]!.body as { timeOffId: string }).timeOffId).not.toBe(named);
+  });
+
+  // Sweep 2026-12-25: the name belongs to one person, type and dates; changing the dates after a lost answer names a new request.
+  it("after a lost answer, changing the dates sends a request under a new name", async () => {
+    const s = serve(["drop", { status: 201, body: { timeOffId: "x" } }]);
+    const container = await evaluate();
+    await approve();
+    await screen.findByText(/so it was probably not recorded/);
+    const [, last] = Array.from(container.querySelectorAll('input[type="date"]'));
+    fireEvent.change(last!, { target: { value: "2026-12-30" } });
+    fireEvent.click(screen.getByRole("button", { name: /Evaluate impact/ }));
+    await approve();
+    await waitFor(() => expect(s.calls.length).toBe(2));
+    expect((s.calls[1]!.body as { timeOffId: string }).timeOffId).not.toBe((s.calls[0]!.body as { timeOffId: string }).timeOffId);
   });
 
   // Supervisor round 37, broken 1: the reason lived in the page's error line, which Evaluate impact cleared, leaving
@@ -158,7 +179,7 @@ describe("Time off: recording a decision", () => {
   });
 
   it("a re-read that shows the request approved says Approved", async () => {
-    serve(["drop"], [{ id: "t9", employeeId: "e1", employeeName: "Robin Shift", type: "vacation", start: "2026-12-28", end: "2026-12-29", status: "approved" }]);
+    serve(["drop"], [{ id: "SENT", employeeId: "e1", employeeName: "Robin Shift", type: "vacation", start: "2026-12-28", end: "2026-12-29", status: "approved" }]);
     await evaluate();
     await approve();
     expect(await screen.findByText(/Approved/, { selector: "div" })).toBeTruthy();
@@ -166,13 +187,23 @@ describe("Time off: recording a decision", () => {
   });
 
   it("a re-read that shows the request stored without its decision: the next press decides it on the events route", async () => {
-    const s = serve(["drop", { status: 201, body: { id: "ev1" } }], [{ id: "t9", employeeId: "e1", employeeName: "Robin Shift", type: "vacation", start: "2026-12-28", end: "2026-12-29", status: "requested" }]);
+    const s = serve(["drop", { status: 201, body: { id: "ev1" } }], [{ id: "SENT", employeeId: "e1", employeeName: "Robin Shift", type: "vacation", start: "2026-12-28", end: "2026-12-29", status: "requested" }]);
     await evaluate();
     await approve();
     expect(await screen.findByText(/The request was recorded, but the decision was not\. Press Approve or Deny again/)).toBeTruthy();
     await approve();
     await waitFor(() => expect(s.calls.length).toBe(2));
-    expect(s.calls[1]).toEqual({ url: "/api/schedule/events", body: { type: "TIMEOFF_APPROVED", payload: { timeOffId: "t9" } } });
+    const named = (s.calls[0]!.body as { timeOffId: string }).timeOffId;
+    expect(s.calls[1]).toEqual({ url: "/api/schedule/events", body: { type: "TIMEOFF_APPROVED", payload: { timeOffId: named } } });
+  });
+
+  // Sweep 2026-12-25: the list is searched for this request's own id, so an older identical request is not taken for it.
+  it("a re-read showing only another request for the same person and dates says this one was probably not recorded", async () => {
+    serve(["drop"], [{ id: "t-old", employeeId: "e1", employeeName: "Robin Shift", type: "vacation", start: "2026-12-28", end: "2026-12-29", status: "approved" }]);
+    await evaluate();
+    await approve();
+    expect(await screen.findByText(/so it was probably not recorded/)).toBeTruthy();
+    expect(screen.queryByText(/Approved/, { selector: "div" })).toBeNull();
   });
 
   // Cross-exam round 37, D1: after a 207, a decision with no answer whose re-read shows the stored request still
@@ -201,7 +232,7 @@ describe("Time off: recording a decision", () => {
     await evaluate();
     const before = s.listReads();
     await approve();
-    expect(await screen.findByText("The server did not answer, and this request is not in Recorded time off below, so it was probably not recorded. Press Approve again anyway or Deny again anyway to record it.")).toBeTruthy();
+    expect(await screen.findByText("The server did not answer, and this request is not in Recorded time off below, so it was probably not recorded. Press Approve again anyway or Deny again anyway to record it: it sends the same request, so it is not filed twice.")).toBeTruthy();
     await waitFor(() => expect(s.listReads()).toBe(before + 1));
   });
 

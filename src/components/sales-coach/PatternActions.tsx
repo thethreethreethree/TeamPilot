@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import { MessageSquarePlus, CheckCircle2, Dumbbell, CalendarClock, Flag, Film } from "lucide-react";
 import Link from "next/link";
+import LoadFailedLine from "@/components/ui/LoadFailedLine";
 import type { PatternRow } from "@/lib/coach/patterns/readPatterns";
 import { isNote } from "@/lib/coach/patterns/eventPermission";
 
@@ -37,8 +38,11 @@ type Props = {
   /** The signed-in user, so the rep's own entries can be named and their actions offered. */
   viewerId: string | null;
   nameByActor: Record<string, string>;
-  /** Re-read after a write rather than patching a local copy — the server owns the log. */
-  onWritten: () => void;
+  /**
+   * Re-read after a write rather than patching a local copy — the server owns the log. Resolves true when the read
+   * worked, so a write with no answer can tell "not there" from "could not look" (sweep 2026-12-25).
+   */
+  onWritten: () => Promise<unknown> | void;
 };
 
 const day = (iso: string) =>
@@ -97,7 +101,10 @@ export function PatternActions({ pattern, isManager, viewerId, nameByActor, onWr
   // append-only, so the same press again records it twice: a button that needs words waits until the words change, and
   // a one-press action turns into a deliberate "… again anyway". A one-press hold is keyed on the pattern and kind
   // alone: keyed on the note box, typing a note freed "Mark as coached" (cross-exam round 37, D7).
-  const [unsure, setUnsure] = useState<Record<string, { patternId: string; kind: string; body: string; before: number }>>({});
+  // `read`: the board's re-read after the write. "absent" (it worked and does not show the entry) offers the same press
+  // again anyway; "pending" and "failed" keep the button off, and a failed read offers Try again (sweep 2026-12-25: a
+  // button with words waited until the words changed).
+  const [unsure, setUnsure] = useState<Record<string, { patternId: string; kind: string; body: string; before: number; read: "pending" | "absent" | "failed" }>>({});
   const unsureKey = (patternId: string, kind: string) => `${patternId}:${kind}`;
   const sendingRef = useRef(false);
   const matching = (kind: string, body: string) =>
@@ -121,11 +128,21 @@ export function PatternActions({ pattern, isManager, viewerId, nameByActor, onWr
   }
   // The reason for each hold, on its own line: the shared message line is cleared by the next press (supervisor round 37, broken 1).
   const heldKinds = HOLDABLE.filter((k) => isHeld(k));
+  // Held and not yet shown missing by a read that worked: the button is off.
+  const shut = (kind: string) => isHeld(kind) && unsure[unsureKey(pattern.id, kind)]?.read !== "absent";
+  const readFor = (key: string, read: "absent" | "failed") =>
+    setUnsure((all) => (all[key] ? { ...all, [key]: { ...all[key]!, read } } : all));
+  // Try again on a failed read: the board reads again; a read that shows the entry ends the hold where it renders.
+  const retryRead = async (key: string) => {
+    const r = await onWritten();
+    if (r === true) readFor(key, "absent");
+    return r;
+  };
 
   const append = async (kind: string, withBody: boolean) => {
     if (busy || sendingRef.current) return;
     if (withBody && !draft.trim()) return;
-    if (withBody && isHeld(kind)) return;
+    if (shut(kind)) return;
     const body = draft.trim();
     const sentOn = pattern.id;
     const before = matching(kind, body);
@@ -135,9 +152,10 @@ export function PatternActions({ pattern, isManager, viewerId, nameByActor, onWr
     // No answer, or a crash with no sentence: the entry may already be in the log, which is append-only. The log is
     // read again (the board re-reads), and what was sent is held until the words change or the entry shows up. The
     // hold's own line says why.
-    const unconfirmed = () => {
-      onWritten();
-      setUnsure((all) => ({ ...all, [unsureKey(sentOn, kind)]: { patternId: sentOn, kind, body, before } }));
+    const unconfirmed = async () => {
+      const key = unsureKey(sentOn, kind);
+      setUnsure((all) => ({ ...all, [key]: { patternId: sentOn, kind, body, before, read: "pending" } }));
+      readFor(key, (await onWritten()) === true ? "absent" : "failed");
     };
     try {
       const res = await fetch("/api/coach/sales-session/patterns/event", {
@@ -153,7 +171,7 @@ export function PatternActions({ pattern, isManager, viewerId, nameByActor, onWr
       if (!res.ok && !d.error) {
         // The route's refusals all carry a sentence and come before the write. A failure without one is a crash,
         // which can come after it (closing and notifying run later), so it is treated as unconfirmed.
-        unconfirmed();
+        await unconfirmed();
         return;
       }
       if (res.ok)
@@ -178,7 +196,7 @@ export function PatternActions({ pattern, isManager, viewerId, nameByActor, onWr
       // "Mark as coached" — the pattern moves from New to Coaching and the manager sees it.
       onWritten();
     } catch {
-      unconfirmed();
+      await unconfirmed();
     } finally {
       sendingRef.current = false;
       if (showing.current === sentOn) setBusy(false);
@@ -302,30 +320,30 @@ export function PatternActions({ pattern, isManager, viewerId, nameByActor, onWr
               <>
                 <button
                   type="button"
-                  disabled={busy}
+                  disabled={busy || shut("drill_assigned")}
                   onClick={() => void append("drill_assigned", false)}
                   className="inline-flex items-center gap-1.5 rounded-lg bg-ink-950 px-3 py-1.5 text-xs font-medium text-white disabled:opacity-50 dark:bg-white dark:text-ink-950"
                 >
                   <Dumbbell className="h-3.5 w-3.5" aria-hidden />
-                  {isHeld("drill_assigned") ? "Assign the drill again anyway" : "Assign Role Play drill"}
+                  {isHeld("drill_assigned") && !shut("drill_assigned") ? "Assign the drill again anyway" : "Assign Role Play drill"}
                 </button>
                 <button
                   type="button"
-                  disabled={busy || !draft.trim() || isHeld("note")}
+                  disabled={busy || !draft.trim() || shut("note")}
                   onClick={() => void append("note", true)}
                   className="inline-flex items-center gap-1.5 rounded-lg border border-default px-3 py-1.5 text-xs text-secondary hover:text-primary disabled:opacity-50"
                 >
                   <MessageSquarePlus className="h-3.5 w-3.5" aria-hidden />
-                  Add note
+                  {isHeld("note") && !shut("note") ? "Add note again anyway" : "Add note"}
                 </button>
                 <button
                   type="button"
-                  disabled={busy}
+                  disabled={busy || shut("coached")}
                   onClick={() => void append("coached", false)}
                   className="inline-flex items-center gap-1.5 rounded-lg border border-default px-3 py-1.5 text-xs text-secondary hover:text-primary disabled:opacity-50"
                 >
                   <CheckCircle2 className="h-3.5 w-3.5" aria-hidden />
-                  {isHeld("coached") ? "Mark as coached again anyway" : "Mark as coached"}
+                  {isHeld("coached") && !shut("coached") ? "Mark as coached again anyway" : "Mark as coached"}
                 </button>
                 <button
                   type="button"
@@ -346,45 +364,54 @@ export function PatternActions({ pattern, isManager, viewerId, nameByActor, onWr
                 {pattern.coachedAt !== null && !pattern.repReviewed && (
                   <button
                     type="button"
-                    disabled={busy}
+                    disabled={busy || shut("rep_reviewed")}
                     onClick={() => void append("rep_reviewed", false)}
                     className="inline-flex items-center gap-1.5 rounded-lg bg-ember-400 px-3 py-1.5 text-xs font-medium text-ink-950 disabled:opacity-50"
                   >
                     <CheckCircle2 className="h-3.5 w-3.5" aria-hidden />
-                    {isHeld("rep_reviewed") ? "Say reviewed again anyway" : "Reviewed"}
+                    {isHeld("rep_reviewed") && !shut("rep_reviewed") ? "Say reviewed again anyway" : "Reviewed"}
                   </button>
                 )}
                 {!isManager && (
                   <button
                     type="button"
-                    disabled={busy || !draft.trim() || isHeld("note")}
+                    disabled={busy || !draft.trim() || shut("note")}
                     onClick={() => void append("note", true)}
                     className="inline-flex items-center gap-1.5 rounded-lg border border-default px-3 py-1.5 text-xs text-secondary hover:text-primary disabled:opacity-50"
                   >
                     <MessageSquarePlus className="h-3.5 w-3.5" aria-hidden />
-                    Reply
+                    {isHeld("note") && !shut("note") ? "Reply again anyway" : "Reply"}
                   </button>
                 )}
                 <button
                   type="button"
-                  disabled={busy || !draft.trim() || isHeld("clip_disputed")}
+                  disabled={busy || !draft.trim() || shut("clip_disputed")}
                   onClick={() => void append("clip_disputed", true)}
                   className="inline-flex items-center gap-1.5 rounded-lg border border-default px-3 py-1.5 text-xs text-muted hover:text-primary disabled:opacity-50"
                 >
                   <Flag className="h-3.5 w-3.5" aria-hidden />
-                  This looks wrong
+                  {isHeld("clip_disputed") && !shut("clip_disputed") ? "Say it looks wrong again anyway" : "This looks wrong"}
                 </button>
               </>
             )}
           </div>
 
-          {heldKinds.map((k) => (
-            <p key={k} role="status" className="mt-2 text-[11px] text-amber-700 dark:text-amber-300">
-              {WITH_WORDS.has(k)
-                ? "The server did not answer, so this may have been recorded. Check the notes above, then change the words to send it again."
-                : `The server did not answer, so “${ACTION_NAME[k]}” may have been recorded. Check the pattern first: pressing again records it a second time.`}
-            </p>
-          ))}
+          {heldKinds.map((k) => {
+            const key = unsureKey(pattern.id, k);
+            const what = WITH_WORDS.has(k) ? "this" : `“${ACTION_NAME[k]}”`;
+            const read = unsure[key]?.read;
+            return read === "failed" ? (
+              <LoadFailedLine key={k} onRetry={() => retryRead(key)} className="mt-2 text-[11px] text-amber-700 dark:text-amber-300">
+                {`The server did not answer, so ${what} may have been recorded, and the pattern could not be read again. The button waits until Try again reads it, because the log is permanent and a second press records it twice.`}
+              </LoadFailedLine>
+            ) : (
+              <p key={k} role="status" className="mt-2 text-[11px] text-amber-700 dark:text-amber-300">
+                {read === "absent"
+                  ? `The server did not answer, and the pattern read again does not show ${what}, so it was probably not recorded. Pressing it again anyway records it.`
+                  : `The server did not answer, so ${what} may have been recorded. Reading the pattern again.`}
+              </p>
+            );
+          })}
           {said && <p role="status" className="mt-2 text-[11px] text-muted">{said}</p>}
 
           {isManager && (

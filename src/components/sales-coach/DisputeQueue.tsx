@@ -42,16 +42,21 @@ const ENDPOINT = "/api/coach/sales-session/pitch-score/disputes";
 const OVERRIDE_ENDPOINT = "/api/coach/sales-session/pitch-score/override";
 
 const NOTHING_RECORDED = "That didn't save. Nothing was recorded — please try again.";
+// A reply the queue read again does not show: a reply answers the dispute, and an answered dispute shows as Answered, so
+// one still open was probably not answered, and Reply again anyway sends it once more (sweep 2026-12-25: the only way
+// out was to change the reply).
 const REPLY_UNKNOWN =
-  "The server did not answer, so the reply may have been saved. The queue was read again: check it, then change the reply to send it again.";
+  "The server did not answer, and the queue read just now still shows this dispute open, so the reply was probably not saved: pressing Reply again anyway sends it once more.";
+// The queue does not carry scores, so it cannot show whether a correction landed: the person checks the call's score,
+// and Correct and reply again anyway is there for a correction that did not land (sweep 2026-12-25).
 const CORRECT_UNKNOWN =
-  "The server did not answer, so the score may have been corrected. The queue was read again: check the call's score, then change the note or the grade to correct it again.";
+  "The server did not answer, so the score may have been corrected. The queue was read again, but it does not show scores: check the call's score, and press Correct and reply again anyway only if it was not corrected, since each correction is logged.";
 // A newer read of the queue replaced the one after the write: that is not a failed read, so nothing says it could not be
-// read (cross-exam round 36, D6).
+// read (cross-exam round 36, D6). Its line offers Try again, which reads the queue for this card.
 const REPLY_NEWER =
-  "The server did not answer, so the reply may have been saved. Check the queue, then change the reply to send it again.";
+  "The server did not answer, so the reply may have been saved. Another read of the queue replaced the one for this reply: Try again reads it before replying again.";
 const CORRECT_NEWER =
-  "The server did not answer, so the score may have been corrected. Check the call's score, then change the note or the grade to correct it again.";
+  "The server did not answer, so the score may have been corrected. Another read of the queue replaced the one for this correction: Try again reads it before correcting again.";
 // The same, when the queue could not be read again either: the list on screen is the old one, so it is not offered as
 // the thing to check. The line offers Try again, which reads the queue and keeps the note; reloading the page, which it
 // used to advise, threw the note away (supervisor round 38).
@@ -278,14 +283,19 @@ function DisputeCard({
 
   const kind = itemKindOf(dispute.itemId);
 
-  // A reply or correction that may have landed (its answer was lost) holds its button until what it sent changes: the
-  // reply on the note, the correction on the note and the grade. A second press is a second reply on record or a second
-  // logged override. A ref latch stops a double click before the re-render (supervisor round 36).
-  const [heldReply, setHeldReply] = useState<string | null>(null);
-  const [heldCorrect, setHeldCorrect] = useState<string | null>(null);
+  // A reply or correction that may have landed (its answer was lost) holds its button while what it sent is unchanged:
+  // the reply on the note, the correction on the note and the grade. A second press is a second reply on record or a
+  // second logged override. A ref latch stops a double click before the re-render (supervisor round 36).
+  // `read`: whether the queue was read after it. A read that worked turns the button into "… again anyway" (sweep
+  // 2026-12-25); one that failed, or was replaced, keeps it waiting behind Try again. A correction known to have landed
+  // ("landed") is never offered again.
+  const [heldReply, setHeldReply] = useState<{ text: string; read: boolean } | null>(null);
+  const [heldCorrect, setHeldCorrect] = useState<{ key: string; read: "read" | "unread" | "landed" } | null>(null);
   const [heldSaid, setHeldSaid] = useState<string | null>(null);
-  const replyHeld = heldReply !== null && note.trim() === heldReply;
-  const correctHeld = heldCorrect !== null && `${newValue}\n${note.trim()}` === heldCorrect;
+  const replyHeld = heldReply !== null && note.trim() === heldReply.text;
+  const replyAgain = replyHeld && heldReply?.read === true;
+  const correctHeld = heldCorrect !== null && `${newValue}\n${note.trim()}` === heldCorrect.key;
+  const correctAgain = correctHeld && heldCorrect?.read === "read";
   const writingRef = useRef(false);
   const holdWith = (line: string) => {
     setHeldSaid(line);
@@ -293,7 +303,7 @@ function DisputeCard({
   };
 
   const send = async () => {
-    if (!note.trim() || sending || replyHeld || writingRef.current) return;
+    if (!note.trim() || sending || (replyHeld && !replyAgain) || writingRef.current) return;
     writingRef.current = true;
     const sent = note.trim();
     setSending(true);
@@ -316,9 +326,9 @@ function DisputeCard({
       setFailed(why);
     } catch {
       // The reply may have been saved: replying again would put a second reply on record (2026-12-24). A read that shows
-      // it answered settles the card on its own; otherwise Reply waits until the note changes.
+      // it answered settles the card on its own; otherwise Reply says what the read showed.
       const read = await onCheck();
-      setHeldReply(sent);
+      setHeldReply({ text: sent, read: read === true });
       holdWith(read === true ? REPLY_UNKNOWN : read === SUPERSEDED ? REPLY_NEWER : REPLY_UNREAD);
     } finally {
       setSending(false);
@@ -337,13 +347,13 @@ function DisputeCard({
    * field becomes "asdf" — and this particular required field is the one the rep reads.
    */
   const correct = async () => {
-    if (!note.trim() || !newValue || !kind || !dispute.itemId || sending || correctHeld || writingRef.current) return;
+    if (!note.trim() || !newValue || !kind || !dispute.itemId || sending || (correctHeld && !correctAgain) || writingRef.current) return;
     writingRef.current = true;
     const sent = note.trim();
     const sentKey = `${newValue}\n${sent}`;
     const lostCorrection = async () => {
       const read = await onCheck();
-      setHeldCorrect(sentKey);
+      setHeldCorrect({ key: sentKey, read: read === true ? "read" : "unread" });
       holdWith(read === true ? CORRECT_UNKNOWN : read === SUPERSEDED ? CORRECT_NEWER : CORRECT_UNREAD);
     };
     setSending(true);
@@ -377,7 +387,7 @@ function DisputeCard({
         return;
       }
       // The score moved: Correct and reply stays off for these words, so it is never corrected twice.
-      setHeldCorrect(sentKey);
+      setHeldCorrect({ key: sentKey, read: "landed" });
       // The score has moved. From here nothing can un-move it, so no later failure may be
       // reported as though the correction did not happen.
       const answered: true | "refused" | "unknown" = await fetch(ENDPOINT, {
@@ -396,9 +406,11 @@ function DisputeCard({
       if (answered === true) onAnswered();
       else if (answered === "refused") setCorrectedButUnreplied("refused");
       else {
-        // The reply may have been saved too: Reply waits until the note changes.
-        setHeldReply(sent);
+        // The reply may have been saved too: Reply waits for the queue to be read, and once a read still shows the
+        // dispute open it offers Reply again anyway.
+        setHeldReply({ text: sent, read: false });
         const read = await onCheck();
+        if (read === true) setHeldReply({ text: sent, read: true });
         setCorrectedButUnreplied(read === false ? "unread" : read === SUPERSEDED ? "newer" : "unknown");
       }
     } finally {
@@ -408,20 +420,28 @@ function DisputeCard({
   };
 
   const who = repName?.(dispute.repId) ?? "A rep";
-  // Try again on a line whose read failed: reads the queue again, keeping the note, and says what that read found.
+  // Try again on a line whose read failed (or was replaced): reads the queue again, keeping the note, and says what that
+  // read found; a read that worked offers the button again on purpose.
   const retryHeld = async () => {
     const read = await onCheck();
-    const reply = failed === REPLY_UNREAD;
-    if (read === true) holdWith(reply ? REPLY_UNKNOWN : CORRECT_UNKNOWN);
-    else if (read === SUPERSEDED) holdWith(reply ? REPLY_NEWER : CORRECT_NEWER);
+    const reply = failed === REPLY_UNREAD || failed === REPLY_NEWER || (failed === null && replyHeld);
+    if (read === true) {
+      if (reply) setHeldReply((h) => (h ? { ...h, read: true } : h));
+      else setHeldCorrect((h) => (h && h.read === "unread" ? { ...h, read: "read" } : h));
+      holdWith(reply ? REPLY_UNKNOWN : CORRECT_UNKNOWN);
+    } else if (read === SUPERSEDED) holdWith(reply ? REPLY_NEWER : CORRECT_NEWER);
+    else holdWith(reply ? REPLY_UNREAD : CORRECT_UNREAD);
     return read;
   };
   const retryCorrected = async () => {
     const read = await onCheck();
-    if (read === true) setCorrectedButUnreplied("unknown");
-    else if (read === SUPERSEDED) setCorrectedButUnreplied("newer");
+    if (read === true) {
+      setHeldReply((h) => (h ? { ...h, read: true } : h));
+      setCorrectedButUnreplied("unknown");
+    } else if (read === SUPERSEDED) setCorrectedButUnreplied("newer");
     return read;
   };
+  const readFailedLine = (line: string) => line === REPLY_UNREAD || line === CORRECT_UNREAD || line === REPLY_NEWER || line === CORRECT_NEWER;
   // A held line is about the words sent: it goes once the note (or the grade) changes (supervisor round 38).
   const shownFailed = failed !== null && !(failed === heldSaid && !replyHeld && !correctHeld) ? failed : null;
 
@@ -471,7 +491,7 @@ function DisputeCard({
             placeholder="What did you find when you listened back?"
             className="w-full rounded-lg border border-default bg-base p-2.5 text-[12px] text-primary"
           />
-          {shownFailed && (shownFailed === REPLY_UNREAD || shownFailed === CORRECT_UNREAD) ? (
+          {shownFailed && readFailedLine(shownFailed) ? (
             <LoadFailedLine onRetry={retryHeld} className="mt-1 text-[11px] text-amber-700 dark:text-amber-400">
               {shownFailed}
             </LoadFailedLine>
@@ -513,11 +533,11 @@ function DisputeCard({
                 <button
                   type="button"
                   onClick={correct}
-                  disabled={!note.trim() || !newValue || sending || correctHeld}
+                  disabled={!note.trim() || !newValue || sending || (correctHeld && !correctAgain)}
                   className="inline-flex items-center gap-2 rounded-lg border border-brand/50 px-3 py-1.5 text-[12px] font-semibold text-brand hover:bg-brand/10 disabled:opacity-50"
                 >
                   {sending && <Loader2 className="w-3 h-3 animate-spin" aria-hidden />}
-                  Correct and reply
+                  {correctAgain ? "Correct and reply again anyway" : "Correct and reply"}
                 </button>
               </div>
               {/*
@@ -533,11 +553,17 @@ function DisputeCard({
           )}
 
           {(replyHeld || correctHeld) && !correctedButUnreplied && failed !== heldSaid && (
-            <p role="status" className="mt-1 text-[11px] text-amber-700 dark:text-amber-400">
-              {replyHeld
-                ? "This reply may have been saved already. Check the queue, then change the reply to send it again."
-                : "This correction may have been made already. Check the call's score, then change the note or the grade to correct it again."}
-            </p>
+            (replyHeld ? replyAgain : correctAgain) ? (
+              <p role="status" className="mt-1 text-[11px] text-amber-700 dark:text-amber-400">
+                {replyHeld ? REPLY_UNKNOWN : CORRECT_UNKNOWN}
+              </p>
+            ) : (
+              <LoadFailedLine onRetry={retryHeld} className="mt-1 text-[11px] text-amber-700 dark:text-amber-400">
+                {replyHeld
+                  ? "This reply may have been saved already, and the queue has not been read since. Reply waits, because pressing it again would put a second reply on record if it went."
+                  : "This correction may have been made already, and the queue has not been read since. Correct and reply waits, because each correction is logged."}
+              </LoadFailedLine>
+            )
           )}
 
           {correctedButUnreplied === "unread" && (
@@ -547,17 +573,23 @@ function DisputeCard({
             </LoadFailedLine>
           )}
 
-          {correctedButUnreplied && correctedButUnreplied !== "unread" && (
+          {/* A newer read replaced the one for this reply: Try again reads the queue for it, where "check the queue" had no
+              button to do so (sweep 2026-12-25). */}
+          {correctedButUnreplied === "newer" && (
+            <LoadFailedLine onRetry={retryCorrected} className="mt-2 text-[11px] text-amber-700 dark:text-amber-400">
+              The score was corrected and {who} will see it. The server did not answer the reply, so it may have been
+              saved. Another read of the queue replaced the one for this reply: Try again reads it before replying, and
+              don&apos;t correct it again.
+            </LoadFailedLine>
+          )}
+
+          {correctedButUnreplied && correctedButUnreplied !== "unread" && correctedButUnreplied !== "newer" && (
             <p role="status" className="mt-2 text-[11px] text-amber-700 dark:text-amber-400">
               {correctedButUnreplied === "unknown" ? (
                 <>
-                  The score was corrected and {who} will see it. The server did not answer the reply, so it may have
-                  been saved: the queue was read again. Check it before replying, and don&apos;t correct it again.
-                </>
-              ) : correctedButUnreplied === "newer" ? (
-                <>
-                  The score was corrected and {who} will see it. The server did not answer the reply, so it may have
-                  been saved. Check the queue before replying, and don&apos;t correct it again.
+                  The score was corrected and {who} will see it. The server did not answer the reply, and the queue read
+                  just now still shows this dispute open, so the reply was probably not saved: pressing Reply again anyway
+                  sends it once more. Don&apos;t correct it again.
                 </>
               ) : (
                 <>
@@ -577,11 +609,11 @@ function DisputeCard({
             <button
               type="button"
               onClick={send}
-              disabled={!note.trim() || sending || replyHeld}
+              disabled={!note.trim() || sending || (replyHeld && !replyAgain)}
               className="shrink-0 inline-flex items-center gap-2 rounded-lg bg-ember-400 px-3 py-1.5 text-[12px] font-semibold text-ink-950 hover:bg-ember-500 disabled:opacity-50"
             >
               {sending && <Loader2 className="w-3 h-3 animate-spin" aria-hidden />}
-              Reply
+              {replyAgain ? "Reply again anyway" : "Reply"}
             </button>
           </div>
         </div>

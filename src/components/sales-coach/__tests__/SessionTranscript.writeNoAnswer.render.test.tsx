@@ -151,9 +151,47 @@ describe("Transcript writes with no clear answer", () => {
     render(<SessionTranscript sessionId="s1" />);
     fireEvent.click(screen.getByRole("button", { name: /Full transcript/ }));
     fireEvent.click(await screen.findByRole("button", { name: "Refresh the AI notes with these corrections" }));
-    const line = await screen.findByText(/notes may be refreshing already\. Reload the call in a minute before asking again/);
-    expect(line.textContent).not.toMatch(/try again/i);
+    const line = await screen.findByText(/notes may be refreshing already\. A refresh takes about a minute and is several paid AI calls: press Check the notes/);
+    expect(line.closest("[role=status]")).toBeTruthy();
+    // Never advises a reload, which would throw away a comment being typed (sweep 2026-12-25).
+    expect(line.textContent).not.toMatch(/try again|reload/i);
     expect(screen.queryByRole("button", { name: "Refresh the AI notes with these corrections" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Refresh again anyway" })).toBeNull();
     expect(seen.puts).toBe(1);
+  });
+
+  // Sweep 2026-12-25: Check the notes reads whether they were rewritten; not yet offers Refresh again anyway, a failed
+  // read waits behind Try again, and a rewrite says so.
+  it("Check the notes: not rewritten offers Refresh again anyway, a failed read waits behind Try again, a rewrite says so", async () => {
+    const seen = { puts: 0, gets: 0, built: "2026-11-23T09:00:00Z" as string, getFails: false };
+    vi.stubGlobal("fetch", vi.fn(async (url: string, init?: { method?: string }) => {
+      if (url.includes("transcript-edit") && init?.method === "PUT") { seen.puts += 1; throw new TypeError("Failed to fetch"); }
+      if (url.includes("transcript-edit")) {
+        seen.gets += 1;
+        if (seen.getFails) return new Response("{}", { status: 500 });
+        return new Response(JSON.stringify({ canEdit: true, notesBuiltAt: seen.built, edits: [{ seq: 1, original: "x", editedAt: "2026-11-23T10:00:00Z", editedByName: "Rob", count: 1 }] }), { status: 200 });
+      }
+      return new Response(JSON.stringify({ segments: SEGS }), { status: 200 });
+    }));
+    render(<SessionTranscript sessionId="s1" />);
+    fireEvent.click(screen.getByRole("button", { name: /Full transcript/ }));
+    fireEvent.click(await screen.findByRole("button", { name: "Refresh the AI notes with these corrections" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Check the notes" }));
+    expect(await screen.findByText(/The notes read just now have not been rewritten yet/)).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Refresh again anyway" }));
+    await screen.findByText(/notes may be refreshing already/);
+    expect(seen.puts).toBe(2);
+    seen.getFails = true;
+    fireEvent.click(screen.getByRole("button", { name: "Check the notes" }));
+    const failed = await screen.findByText(/they could not be read to check/);
+    expect(failed.closest("[role=alert]")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Refresh again anyway" })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+    expect(await screen.findByText(/It still did not load\./)).toBeTruthy();
+    seen.getFails = false;
+    seen.built = "2026-11-23T10:05:00Z";
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+    expect(await screen.findByText(/The AI notes were rewritten from the corrected transcript/)).toBeTruthy();
+    expect(seen.puts).toBe(2);
   });
 });

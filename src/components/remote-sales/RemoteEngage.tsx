@@ -18,6 +18,7 @@ import { EngageTemplateResults } from "./EngageTemplateResults";
 import { EngageCollateralPick } from "./EngageCollateralPick";
 import { EngageBriefAside } from "./EngageBriefAside";
 import { EngageDealAsk } from "./EngageDealAsk";
+import { AgentPolicyPanel } from "./AgentPolicy";
 import { AGENT_TEMPLATES, type AgentTemplate } from "@/lib/coach/remote/engage/agentTemplates";
 import { QUIET_DAYS } from "@/lib/coach/remote/dealRisk";
 import { AGENT_TAG, CALL_OUTCOME_KEYS, callOutcomeWord } from "@/lib/coach/remote/engage/agentSchema";
@@ -1104,7 +1105,7 @@ function Agents() {
   return (
     <div className="space-y-3 text-xs">
       {failed && <LoadFailedLine onRetry={() => load()} className="text-xs text-amber-700 dark:text-amber-300">The last refresh did not finish. What is shown is from the last load and may be out of date.</LoadFailedLine>}
-      {editing ? <AgentEditor key={start?.key ?? "blank"} start={start} onSaved={() => { setEditing(false); setStart(null); void load(); }} onMaybeSaved={() => void load()} onCancel={() => { setEditing(false); setStart(null); }} /> : (
+      {editing ? <AgentEditor key={start?.key ?? "blank"} start={start} onSaved={(notice) => { setEditing(false); setStart(null); if (notice) setMsg(`Saved. ${notice}`); void load(); }} onMaybeSaved={() => void load()} onCancel={() => { setEditing(false); setStart(null); }} /> : (
         <div className="space-y-1.5">
           <button type="button" onClick={() => setEditing(true)} className="inline-flex items-center gap-1 rounded-lg bg-brand px-3 py-1.5 font-semibold text-black"><Plus className="h-3.5 w-3.5" aria-hidden /> New agent</button>
           {/* Engage plan E8 (Gong F27.9): a template only fills the editor; nothing is saved until Save. */}
@@ -1173,6 +1174,8 @@ function Agents() {
           ))}
         </ul>
       )}
+      {/* C-PLAT-03: what agents in this company may do at all, and what always waits for approval. */}
+      <AgentPolicyPanel />
       <OnDemandAgents onAutomate={(od) => { setStart({ key: `od-${od.id}-${Date.now()}`, name: `${od.name} (automatic)`.slice(0, 80), why: od.name, trigger: { kind: "call_linked" }, actions: [{ kind: "on_demand", agent_id: od.id }] }); setEditing(true); }} />
     </div>
   );
@@ -1216,13 +1219,22 @@ function OnDemandAgents({ onAutomate }: { onAutomate?: (a: { id: string; name: s
   useEffect(() => {
     void load();
   }, [load]);
-  // An add with no answer that is not in the list read again: Add waits until the name or instruction changes, so one
-  // more press cannot add it twice. A ref latch stops a double click, which had nothing to stop it (sweep 2026-12-25).
+  // An add with no answer that is not in the list read again: while the boxes hold what was sent, Add turns into "Add
+  // on-demand agent again anyway" when the list was read and does not show it, and waits behind Try again when the list
+  // could not be read, so one press cannot add it twice by accident and the same true agent can still be added without
+  // changing its words (sweep 2026-12-25). A ref latch stops a double click.
   type Sent = { name: string; instruction: string; docName: string; docText: string };
   // "unclear": the list had not loaded before the press, so an agent the re-read shows may be this press or an earlier
-  // one, and nothing is counted as landed (cross-exam round 39, D1).
-  const [unsure, setUnsure] = useState<(Sent & { read: "absent" | "failed" | "unclear" }) | null>(null);
-  const held = unsure !== null && name.trim() === unsure.name && instruction.trim() === unsure.instruction;
+  // one, and nothing is counted as landed (cross-exam round 39, D1). `before`: matching agents listed before the press.
+  const [unsure, setUnsure] = useState<(Sent & { read: "absent" | "failed" | "unclear"; before: number | null }) | null>(null);
+  const held =
+    unsure !== null &&
+    name.trim() === unsure.name &&
+    instruction.trim() === unsure.instruction &&
+    docName.trim() === unsure.docName &&
+    docText.trim() === unsure.docText;
+  // Held behind a failed read: nothing is sent until Try again reads the list (sweep 2026-12-25).
+  const shut = held && unsure?.read === "failed";
   const postingRef = useRef(false);
   const same = (a: OnDemand, sent: Sent) => a.name === sent.name && a.instruction === sent.instruction;
   // Only boxes still holding what was sent are cleared: words typed while it saved stay (sweep 2026-12-25).
@@ -1232,6 +1244,16 @@ function OnDemandAgents({ onAutomate }: { onAutomate?: (a: { id: string; name: s
     setInstruction((v) => (v.trim() === sent.instruction ? "" : v));
     setDocName((v) => (v.trim() === sent.docName ? "" : v));
     setDocText((v) => (v.trim() === sent.docText ? "" : v));
+  };
+  // After no answer, and from Try again: the list is read again. A new matching agent means it was added.
+  const settle = async (sent: Sent, before: number | null): Promise<void> => {
+    const read = await load();
+    if (read && before !== null && read.filter((a) => same(a, sent)).length > before) {
+      clearSent(sent);
+      setMsg("Added. The server was slow to answer, but the agent is in the list below.");
+      return;
+    }
+    setUnsure({ ...sent, before, read: !read ? "failed" : before === null && read.some((a) => same(a, sent)) ? "unclear" : "absent" });
   };
   const post = async (body: Record<string, unknown>, sent?: Sent) => {
     if (postingRef.current) return;
@@ -1243,14 +1265,7 @@ function OnDemandAgents({ onAutomate }: { onAutomate?: (a: { id: string; name: s
       const r = await sendJson("/api/coach/remote/on-demand-agents", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
       const j = r.j as { error?: string };
       if (!r.ok) {
-        if (r.unknown && sent) {
-          const read = await load();
-          if (read && before !== null && read.filter((a) => same(a, sent)).length > before) {
-            clearSent(sent);
-            return setMsg("Added. The server was slow to answer, but the agent is in the list below.");
-          }
-          return setUnsure({ ...sent, read: !read ? "failed" : before === null && read.some((a) => same(a, sent)) ? "unclear" : "absent" });
-        }
+        if (r.unknown && sent) return await settle(sent, before);
         if (r.unknown) await load();
         return setMsg(j.error ?? "Couldn't save that.");
       }
@@ -1263,7 +1278,7 @@ function OnDemandAgents({ onAutomate }: { onAutomate?: (a: { id: string; name: s
     }
   };
   const add = () => {
-    if (held) return;
+    if (shut) return;
     const sent: Sent = { name: name.trim(), instruction: instruction.trim(), docName: docName.trim(), docText: docText.trim() };
     void post({ name: sent.name, instruction: sent.instruction, ...(sent.docName && sent.docText ? { reference: { name: sent.docName, text: sent.docText } } : {}) }, sent);
   };
@@ -1300,17 +1315,19 @@ function OnDemandAgents({ onAutomate }: { onAutomate?: (a: { id: string; name: s
         </div>
       </details>
       {docHalf && <p className="text-amber-700 dark:text-amber-300">{docName.trim() ? "Add the document's text (at least 20 characters), or clear its name." : "Give the document a name, or clear its text."}</p>}
-      <button type="button" disabled={!name.trim() || instruction.trim().length < 10 || docHalf || held} onClick={add} className="rounded-lg bg-brand px-3 py-1 font-semibold text-black disabled:opacity-50">Add on-demand agent</button>
+      <button type="button" disabled={!name.trim() || instruction.trim().length < 10 || docHalf || shut} onClick={add} className="rounded-lg bg-brand px-3 py-1 font-semibold text-black disabled:opacity-50">{held && !shut ? "Add on-demand agent again anyway" : "Add on-demand agent"}</button>
       {msg && <p role="status" className="text-amber-700 dark:text-amber-300">{msg}</p>}
-      {held && (
+      {held && unsure && (unsure.read === "failed" ? (
+        <LoadFailedLine onRetry={() => settle(unsure, unsure.before)} className="text-amber-700 dark:text-amber-300">
+          The server did not answer, so this agent may have gone through, and the list could not be read again. Adding it again would add it twice if the first one went.
+        </LoadFailedLine>
+      ) : (
         <p role="status" className="text-amber-700 dark:text-amber-300">
-          {unsure?.read === "unclear"
-            ? "The server did not answer, and an agent with this name and instruction shows in the list below, which may be this press or an earlier one. Change the name or instruction to add another."
-            : unsure?.read === "absent"
-              ? "The server did not answer, so this agent may have gone through. Check the list below, then change the name or instruction to add it again."
-              : "The server did not answer, so this agent may have gone through, and the list could not be read again. Change the name or instruction to add it again."}
+          {unsure.read === "unclear"
+            ? "The server did not answer, and an agent with this name and instruction shows in the list below, which may be this press or an earlier one. Press Add on-demand agent again anyway only if it is not this press: it adds the agent twice if this press went."
+            : "The server did not answer, and this agent is not in the list read just now, so it was probably not added: pressing Add on-demand agent again anyway sends it once more."}
         </p>
-      )}
+      ))}
       {refreshFailed && Array.isArray(list) && <LoadFailedLine onRetry={() => load()} className="text-amber-700 dark:text-amber-300">The last refresh of the on-demand agents did not finish. What is shown is from the last load and may be out of date.</LoadFailedLine>}
       {list === "failed" ? <LoadFailedLine onRetry={() => load()} className="text-secondary">Couldn&apos;t load on-demand agents.</LoadFailedLine> : list && list.length > 0 && (
         <ul className="space-y-1">
@@ -1338,7 +1355,7 @@ function OnDemandAgents({ onAutomate }: { onAutomate?: (a: { id: string; name: s
   );
 }
 
-function AgentEditor({ start, onSaved, onMaybeSaved, onCancel }: { start?: AgentTemplate | null; onSaved: () => void; onMaybeSaved?: () => void; onCancel: () => void }) {
+function AgentEditor({ start, onSaved, onMaybeSaved, onCancel }: { start?: AgentTemplate | null; onSaved: (notice?: string) => void; onMaybeSaved?: () => void; onCancel: () => void }) {
   const trackers = useTrackers();
   // A template (E8) only sets where the editor starts; every field stays the manager's to change.
   const t = start?.trigger;
@@ -1408,7 +1425,7 @@ function AgentEditor({ start, onSaved, onMaybeSaved, onCancel }: { start?: Agent
   const save = async () => {
     setErr(null);
     const r = await sendJson("/api/coach/remote/agents", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ name: name.trim(), trigger: { ...(when === "tag" ? { kind: "comment_tagged", tag: tagClean } : when === "new" ? { kind: "deal_created" } : when === "outcome" ? { kind: "call_outcome", outcomes } : when === "contact" ? { kind: "contact_added", ...(contactRole ? { role: contactRole } : {}) } : when === "field" ? (fieldName.startsWith("custom:") ? { kind: "field_changed", field: "custom", field_id: fieldName.slice(7) } : { kind: "field_changed", field: fieldName }) : when === "call" ? { kind: "call_linked" } : when === "prep" ? { kind: "next_call_tomorrow" } : when === "quiet" ? { kind: "deal_gone_quiet" } : when === "close" ? { kind: "close_date_near", days: closeDays } : when === "tracker" ? { kind: "tracker_heard", tracker_id: trackerId } : { kind: "deal_stage", ...(status ? { status } : {}), ...(label.trim() ? { label: label.trim() } : {}) }), ...whenBody }, actions, ...(needsApproval ? { needs_approval: true } : {}) }) });
-    const j = r.j as { error?: string };
+    const j = r.j as { error?: string; notice?: string };
     // Saving creates an agent: with no answer the list is read again and the editor stays filled in (as for a flow).
     if (r.unknown) {
       setErr(AGENT_NO_ANSWER);
@@ -1416,7 +1433,8 @@ function AgentEditor({ start, onSaved, onMaybeSaved, onCancel }: { start?: Agent
       return;
     }
     if (!r.ok) { return setErr(j.error ?? "Couldn't save the agent."); }
-    onSaved();
+    // C-PLAT-03: how the company's agent policy limits the agent just saved, said once on the list.
+    onSaved(typeof j.notice === "string" ? j.notice : undefined);
   };
   return (
     <div className="space-y-2 rounded-xl border border-default bg-surface p-3">

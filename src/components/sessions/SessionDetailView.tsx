@@ -32,6 +32,8 @@ import { LearningHint } from "@/components/learning/LearningHint";
 import { speakerName } from "@/lib/coach/v5/speakerName";
 import { isSalesCall } from "@/lib/coach/v5/salesOnly";
 import LoadFailedLine from "@/components/ui/LoadFailedLine";
+import StillRunningLine from "@/components/ui/StillRunningLine";
+import { lostVerdict, markLost, stableKey, startLostRun, type LostRead, type LostRun } from "@/lib/http/lostAnswer";
 import { useLatestOnly } from "@/lib/hooks/useLatestOnly";
 import { useExperienceMode } from "@/components/experience/ExperienceModeProvider";
 import {
@@ -136,6 +138,14 @@ const homeOf = (m: SessionModule, id: string) => (m === "remote_sales" ? `/dashb
 
 /** How long a call dialed from EloState waits for its recording before the page offers an upload. */
 const DIALED_WAIT_MS = 5 * 60_000;
+/** The review route's maxDuration (src/app/api/coach/sales-session/review/route.ts). */
+const REVIEW_MAX_S = 300;
+const REVIEW_LOST_NONE = "The server did not answer, and no new review was saved. Generate it again when you are ready.";
+const REVIEW_LOST_UNREAD =
+  "The server did not answer, so the review may have been written. Use Try again to read it before generating another, so it is not written twice.";
+const REVIEW_LOST_RUNNING =
+  "The server has not answered yet, so the review may still be being written. Use Check again in a minute to read it before generating another, so it is not written twice.";
+const REVIEW_LOST_NEW = "The review the server wrote is shown below.";
 
 export function SessionDetailView({ module }: { module: SessionModule }) {
   const params = useParams<{ id: string }>();
@@ -348,13 +358,19 @@ export function SessionDetailView({ module }: { module: SessionModule }) {
   const reviewSubmitRef = useRef(false);
   // A review is a paid AI run that is saved. When its answer is lost, the saved review is read before another run is
   // offered: a review that differs from the one on screen before the press is shown; a failed read holds the button
-  // behind the review's own Try again (sweep 2026-12-25).
+  // behind the review's own Try again (sweep 2026-12-25). A read that shows nothing new before the route's maxDuration
+  // has passed holds it behind Check again instead, because the review may still be being written (review round 41).
+  const reviewLostRef = useRef<{ before: Review | null; run: LostRun } | null>(null);
+  const [reviewRunning, setReviewRunning] = useState(false);
+  const [reviewNote, setReviewNote] = useState<string | null>(null);
   const generateReview = async () => {
     if (reviewSubmitRef.current) return;
     reviewSubmitRef.current = true;
     setGenerating(true);
     setError(null);
+    setReviewNote(null);
     const before = review;
+    const run = startLostRun(REVIEW_MAX_S);
     try {
       const res = await sendJson("/api/coach/sales-session/review", {
         method: "POST",
@@ -370,25 +386,27 @@ export function SessionDetailView({ module }: { module: SessionModule }) {
         setError(typeof res.j?.error === "string" ? res.j.error : "The review couldn't be written. Try again in a moment.");
         return;
       }
-      // No answer, a gateway page or timeout, or an answer cut off: it may have been written.
-      const seen = await readReviewBack(before);
-      if (seen === "none") setError("The server did not answer, and no new review was saved. Generate it again when you are ready.");
-      else if (seen === "failed") setError("The server did not answer, so the review may have been written. Use Try again to read it before generating another, so it is not written twice.");
+      // No answer, a gateway page or timeout, or an answer cut off: it may have been written, or may still be being
+      // written. The review on screen stays while it is read back.
+      reviewLostRef.current = { before, run: markLost(run, res.status) };
+      settleLostReview(await readReviewBack());
     } finally {
       setGenerating(false);
       reviewSubmitRef.current = false;
     }
   };
+  // Key-sorted (review round 41): the saved review comes back from jsonb with its keys reordered.
   const reviewKey = (r: Review | null | undefined) =>
-    r ? JSON.stringify([r.strengths ?? [], r.growthAreas ?? [], r.closing ?? null]) : "";
-  const readReviewBack = async (before: Review | null): Promise<"new" | "none" | "failed"> => {
+    r ? stableKey([r.strengths ?? [], r.growthAreas ?? [], r.closing ?? null]) : "";
+  const readReviewBack = async (): Promise<LostRead> => {
+    const before = reviewLostRef.current?.before ?? null;
     try {
       const r = await fetch(`/api/coach/sales-session/review?sessionId=${id}`);
       if (!r.ok) throw new Error(String(r.status));
       const got = ((await r.json()) as { review?: Review | null }).review ?? null;
+      setPartFailed((p) => ({ ...p, review: false }));
       if (got && reviewKey(got) !== reviewKey(before)) {
         setReview(got);
-        setPartFailed((p) => ({ ...p, review: false }));
         return "new";
       }
       return "none";
@@ -396,6 +414,18 @@ export function SessionDetailView({ module }: { module: SessionModule }) {
       setPartFailed((p) => ({ ...p, review: true }));
       return "failed";
     }
+  };
+  // One read of a lost review, said plainly, replacing whatever the last read said (review round 41: after a failed
+  // read, the review's own Try again showed the review or nothing while the page still said "may have been written").
+  const settleLostReview = (seen: LostRead) => {
+    const v = lostVerdict(seen, reviewLostRef.current?.run ?? null);
+    setReviewRunning(v === "running");
+    if (v === "new" || v === "none") reviewLostRef.current = null;
+    setReviewNote(v === "new" ? REVIEW_LOST_NEW : null);
+    setError(v === "none" ? REVIEW_LOST_NONE : v === "failed" ? REVIEW_LOST_UNREAD : null);
+  };
+  const checkLostReview = async () => {
+    settleLostReview(await readReviewBack());
   };
 
   // Phase 4 (founder 2026-08-01): finishing a session opens a REQUIRED naming gate — the rep must name the
@@ -533,6 +563,8 @@ export function SessionDetailView({ module }: { module: SessionModule }) {
     }
   };
   const reloadReview = async () => {
+    // A review whose answer was lost is read against the one on screen before the press.
+    if (reviewLostRef.current) return checkLostReview();
     try {
       const r = await fetch(`/api/coach/sales-session/review?sessionId=${id}`);
       if (!r.ok) throw new Error(String(r.status));
@@ -926,6 +958,7 @@ export function SessionDetailView({ module }: { module: SessionModule }) {
         ) : (
           <>
             {error && <p role="alert" className="text-xs text-amber-700 dark:text-amber-300">{error}</p>}
+            {reviewNote && <p role="status" className="text-xs text-secondary">{reviewNote}</p>}
 
             {/* Coaching (slim): the actions, Ask the coach, outcome, review and live coaching are hidden for a rep's finished call. */}
             {!slim && (
@@ -991,7 +1024,7 @@ export function SessionDetailView({ module }: { module: SessionModule }) {
                 <LoadingButton
                   pending={generating}
                   onClick={() => void generateReview()}
-                  disabled={transcript.length === 0 || partFailed.review}
+                  disabled={transcript.length === 0 || partFailed.review || reviewRunning}
                   title={partFailed.review ? "Couldn't check whether this call already has a review. Use Try again first." : undefined}
                   icon={<Sparkles className="w-3.5 h-3.5" aria-hidden />}
                   className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#09090B] bg-ember-400 hover:bg-ember-500 disabled:opacity-50 px-3 py-1.5 rounded-lg transition-colors"
@@ -1002,6 +1035,9 @@ export function SessionDetailView({ module }: { module: SessionModule }) {
               )}
               {!isStandard && partFailed.review && (!session || isSalesCall(session.sessionKind)) && (
                 <LoadFailedLine onRetry={reloadReview} className="self-center text-[11px] text-muted">Couldn&apos;t load this call&apos;s review, so generating one waits until it loads.</LoadFailedLine>
+              )}
+              {!isStandard && reviewRunning && !partFailed.review && (
+                <StillRunningLine onCheck={checkLostReview} className="self-center text-[11px] text-amber-700 dark:text-amber-300">{REVIEW_LOST_RUNNING}</StillRunningLine>
               )}
               {/* After Pitch Summary — the rep's private "between doors" debrief
                   (timeline + private scores + one focus + Start Next Door). L3

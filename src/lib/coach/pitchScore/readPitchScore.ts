@@ -98,6 +98,12 @@ export type StoredPitch = {
    * disagree about whether a thread is still open.
    */
   disputes: DisputeRow[];
+  /**
+   * When this score was last stored: the newest of its evidence rows' created_at. A re-score deletes and re-inserts
+   * them (store_pitch_score, 0254), so this changes when one lands; the screen reads it after a re-score whose answer
+   * was lost, to tell whether it landed (review round 41). Null for a score with no evidence rows.
+   */
+  scoredAt?: string | null;
 };
 
 const num = (v: unknown): number => (typeof v === "number" ? v : Number(v ?? 0) || 0);
@@ -264,5 +270,21 @@ export async function readPitchScore(
     events,
     overrides,
     disputes,
+    scoredAt: newestCreatedAt([...(elementRows ?? []), ...(eventRows ?? [])]),
   };
+}
+
+/** The newest created_at among rows, compared as times (ISO strings of different precision sort wrongly as text). */
+function newestCreatedAt(rows: Array<{ created_at?: unknown }>): string | null {
+  let best: string | null = null;
+  let bestMs = -Infinity;
+  for (const r of rows) {
+    if (typeof r.created_at !== "string") continue;
+    const ms = Date.parse(r.created_at);
+    if (Number.isFinite(ms) && ms > bestMs) {
+      bestMs = ms;
+      best = r.created_at;
+    }
+  }
+  return best;
 }

@@ -91,25 +91,43 @@ export function HidePhrasesPanel() {
   const shown = msg !== null && !(msg === heldSaid && !held) ? msg : null;
   // After an add with no answer, from what the list read again shows (null: the read failed). The box is cleared only
   // when it still holds the phrase sent and the list shows it; otherwise the phrase stays and Add phrase waits.
-  const settleAdd = (sent: string, read: P[] | null): void => {
-    if (read && read.some((p) => sameHidePhrase(p.phrase, sent))) {
+  // SUPERSEDED: a newer read took this one's place, so it says nothing about the list; the line asks to check the list
+  // and holds Add, and its Try again reads (review round 42: it was taken as a failed read).
+  const settleAdd = (sent: string, read: P[] | null | typeof SUPERSEDED): void => {
+    if (Array.isArray(read) && read.some((p) => sameHidePhrase(p.phrase, sent))) {
       setUnsure(null);
       setText((t) => (t.trim() === sent ? "" : t));
       return say(`The server did not answer, but "${sent}" is on the list above.`);
     }
-    setUnsure({ phrase: sent, read: read !== null });
-    const line = read
+    const wasRead = Array.isArray(read);
+    setUnsure({ phrase: sent, read: wasRead });
+    const line = wasRead
       ? `The server did not answer, so "${sent}" may have been saved. The list above was read again and does not show it. Add it again anyway: if it was saved, it is not added twice.`
-      : `The server did not answer, so "${sent}" may have been saved, and the list could not be read again. Try again to read it before adding the phrase again.`;
+      : read === SUPERSEDED
+        ? `The server did not answer, so "${sent}" may have been saved. Check the list above before adding the phrase again.`
+        : `The server did not answer, so "${sent}" may have been saved, and the list could not be read again. Try again to read it before adding the phrase again.`;
     setHeldSaid(line);
-    say(line, read ? null : (again) => settleAdd(sent, again));
+    say(line, wasRead ? null : (again) => settleAdd(sent, again));
+  };
+  // After a refusal because another add of this phrase holds it (409): the list is read again, so the person sees
+  // whether the phrase is there (review round 42).
+  const settleHeldElsewhere = (sent: string, said: string, read: P[] | null | typeof SUPERSEDED): void => {
+    if (Array.isArray(read) && read.some((p) => sameHidePhrase(p.phrase, sent))) {
+      setText((t) => (t.trim() === sent ? "" : t));
+      return say(`"${sent}" is on the list above.`);
+    }
+    if (read === null) return say(`${said} The list could not be read again. Try again to read it.`, (again) => settleHeldElsewhere(sent, said, again));
+    say(said);
   };
   // After a Retire with no answer: the list is read again, and the line says whether that read worked. A second Retire
   // is harmless (the route takes a repeat), so nothing waits on it.
-  const settleRetire = (read: P[] | null): void =>
-    read
+  // A read a newer one replaced says nothing either way: the line asks to check the list (review round 42).
+  const settleRetire = (read: P[] | null | typeof SUPERSEDED): void =>
+    Array.isArray(read)
       ? say("The server did not answer, so the phrase may have been retired. The list above was read again: check it.")
-      : say("The server did not answer, so the phrase may have been retired, and the list could not be read again. Try again to read it.", settleRetire);
+      : read === SUPERSEDED
+        ? say("The server did not answer, so the phrase may have been retired. Check the list above.")
+        : say("The server did not answer, so the phrase may have been retired, and the list could not be read again. Try again to read it.", settleRetire);
   const send = async (method: "POST" | "DELETE", body: unknown, done: (j: { checking?: number | null; existing?: boolean }) => string, sent?: string) => {
     setBusy(true);
     say("");
@@ -119,9 +137,9 @@ export function HidePhrasesPanel() {
       const j = r.j as { error?: string; checking?: number | null; existing?: boolean };
       if (r.unknown) {
         const got = await load();
-        const read = Array.isArray(got) ? got : null;
-        return sent !== undefined ? settleAdd(sent, read) : settleRetire(read);
+        return sent !== undefined ? settleAdd(sent, got) : settleRetire(got);
       }
+      if (r.status === 409 && sent !== undefined && typeof j.error === "string") return settleHeldElsewhere(sent, j.error, await load());
       if (!r.ok) return say(j.error ?? "That didn't work.");
       say(done(j));
       if (sent !== undefined) {

@@ -76,7 +76,7 @@ describe("dispute reply with no answer", () => {
     reply = lost;
     await open();
     fireEvent.click(screen.getByRole("button", { name: /^Reply$/ }));
-    expect(await screen.findByText("The server did not answer, so the reply may have been saved. The queue was read again: check it, then change the reply to send it again.")).toBeTruthy();
+    expect(await screen.findByText("The server did not answer, and the queue read just now still shows this dispute open, so the reply was probably not saved: pressing Reply again anyway sends it once more.")).toBeTruthy();
     await waitFor(() => expect(reads).toBe(2));
     expect(screen.getByText("Pace and pausing")).toBeTruthy();
     expect(note()).toBe("Listened back");
@@ -87,7 +87,7 @@ describe("dispute reply with no answer", () => {
     reply = () => Promise.resolve(new Response("<html>502</html>", { status: 502 }));
     await open();
     fireEvent.click(screen.getByRole("button", { name: /^Reply$/ }));
-    expect(await screen.findByText(/the reply may have been saved/)).toBeTruthy();
+    expect(await screen.findByText(/the reply was probably not saved/)).toBeTruthy();
   });
 
   it.each(["lost", "500"] as const)("a quiet read that fails (%s) keeps the list and the note", async (how) => {
@@ -122,7 +122,7 @@ describe("correction with no answer", () => {
     reply = () => ok({ ok: true });
     await open();
     correct();
-    expect(await screen.findByText("The server did not answer, so the score may have been corrected. The queue was read again: check the call's score, then change the note or the grade to correct it again.")).toBeTruthy();
+    expect(await screen.findByText("The server did not answer, so the score may have been corrected. The queue was read again, but it does not show scores: check the call's score, and press Correct and reply again anyway only if it was not corrected, since each correction is logged.")).toBeTruthy();
     expect(posts).toEqual([OVERRIDE]);
     await waitFor(() => expect(reads).toBe(2));
     expect(screen.getByText("Pace and pausing")).toBeTruthy();
@@ -163,8 +163,8 @@ describe("correction with no answer", () => {
     reply = lost;
     await open();
     correct();
-    expect(await screen.findByText(/server did not answer the reply, so it may have\s+been saved: the queue was read again\./)).toBeTruthy();
-    expect(screen.getByText(/don't correct it again/)).toBeTruthy();
+    expect(await screen.findByText(/server did not answer the reply, and the queue read\s+just now still shows this dispute open, so the reply was probably not saved/)).toBeTruthy();
+    expect(screen.getByText(/Don't correct it again/)).toBeTruthy();
     await waitFor(() => expect(reads).toBe(2));
   });
 

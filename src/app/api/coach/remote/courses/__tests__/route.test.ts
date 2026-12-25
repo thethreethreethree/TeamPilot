@@ -73,7 +73,12 @@ describe("courses", () => {
   });
   it("two saves at once: the second is a 409; failed lessons on create retire the empty course", async () => {
     st.stepsError = { code: "23505", message: "dup" };
-    expect((await call(PUT, { courseId: "k1", steps: [{ title: "a", body: "b" }] })).status).toBe(409);
+    const clash = await call(PUT, { courseId: "k1", steps: [{ title: "a", body: "b" }] });
+    expect(clash.status).toBe(409);
+    // Review round 41: says the save was not made and never advises a reload over the open editor.
+    const said = (await clash.json()).error as string;
+    expect(said).toBe("Someone saved this course at the same moment, so this save was not made. Check the course as it is now, then save again.");
+    expect(said).not.toMatch(/reload/i);
     st.stepsError = { message: "boom" };
     expect((await call(POST, { title: "Discovery", steps: [{ title: "a", body: "b" }] })).status).toBe(500);
     expect(st.updates[0]![0]).toBe("training_courses");

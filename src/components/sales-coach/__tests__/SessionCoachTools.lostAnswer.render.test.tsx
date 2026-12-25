@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { describe, it, expect, vi, afterEach } from "vitest";
-import { render, screen, cleanup, fireEvent, within, waitFor } from "@testing-library/react";
+import { render, screen, cleanup, fireEvent, within, waitFor, act } from "@testing-library/react";
 import { SessionCoachTools } from "../SessionCoachTools";
 
 /**
@@ -12,7 +12,13 @@ import { SessionCoachTools } from "../SessionCoachTools";
 afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
+  vi.useRealTimers();
 });
+/** The connection dropped after the route's whole time had passed (review round 41): a read then can say nothing was saved. */
+const afterRouteTime = () => {
+  vi.useFakeTimers({ toFake: ["Date"] });
+  vi.setSystemTime(Date.now() + 10 * 60_000);
+};
 const ok = (body: unknown) => new Response(JSON.stringify(body));
 const gateway = () => new Response("<html>504 Gateway Timeout</html>", { status: 504 });
 const bad = () => new Response("{}", { status: 503 });
@@ -48,7 +54,10 @@ describe("Dissect after a lost answer", () => {
 
   it("a read that works and shows nothing new says so and lets you run it again", async () => {
     const f = vi.fn(async (url: string, init?: RequestInit) => {
-      if (String(url).includes("/dissect") && init?.method === "POST") throw new TypeError("Failed to fetch");
+      if (String(url).includes("/dissect") && init?.method === "POST") {
+        afterRouteTime();
+        throw new TypeError("Failed to fetch");
+      }
       if (String(url).includes("/dissect")) return ok({ dissect: null });
       return ok({ available: true, chats: [] });
     });
@@ -186,6 +195,10 @@ describe("Ask coach after a lost answer", () => {
   const box = () => screen.getByRole("textbox") as HTMLTextAreaElement;
   const askButton = () => screen.getByRole("button", { name: "Ask" }) as HTMLButtonElement;
   const Q = "Why did they stall on price?";
+  const listLoaded = async (f: ReturnType<typeof vi.fn>) => {
+    await waitFor(() => expect(f.mock.calls.some((c) => String(c[0]).includes("/api/coach/remote/ask"))).toBe(true));
+    await act(async () => {});
+  };
 
   it("finds the answer the coach saved and shows it, without asking twice", async () => {
     let chats: unknown[] = [];
@@ -200,6 +213,7 @@ describe("Ask coach after a lost answer", () => {
     vi.stubGlobal("fetch", f);
     render(<SessionCoachTools sessionId="s1" />);
     fireEvent.click(screen.getByRole("button", { name: "Ask coach" }));
+    await listLoaded(f);
     fireEvent.change(box(), { target: { value: Q } });
     fireEvent.click(askButton());
     expect(await screen.findByText(/They wanted a smaller first order\./)).toBeTruthy();

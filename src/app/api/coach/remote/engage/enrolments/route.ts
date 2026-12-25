@@ -99,7 +99,7 @@ export async function POST(req: NextRequest) {
       if (error?.code === "23505") return NextResponse.json({ error: "This person is already in that flow." }, { status: 409 });
       // The enrol trigger refuses a flow retired since the list loaded (P0001); RLS refuses a flow this person may not
       // use (42501). Both are answers, not failures (review 2026-12-14).
-      if (error?.code === "P0001") return NextResponse.json({ error: "That flow can't take new people now — it may have been retired. Reload and pick another." }, { status: 409 });
+      if (error?.code === "P0001") return NextResponse.json({ error: "That flow can't take new people now: it may have been retired. Pick another flow." }, { status: 409 });
       if (error?.code === "42501") return NextResponse.json({ error: "You can't add people to that flow." }, { status: 403 });
       console.error(`[engage] enrol failed deal=${body.prospectId}: ${error?.message}`);
       return NextResponse.json({ error: "Couldn't add them to the flow." }, { status: 500 });

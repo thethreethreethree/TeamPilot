@@ -104,7 +104,9 @@ describe("POST quiz", () => {
   it("someone else's assignment is 404; a lesson is 400; a step gone from the course is 409", async () => {
     expect((await take({ assignmentId: "a2", stepUid: "q1", answers: [1, 0] })).status).toBe(404);
     expect((await take({ assignmentId: "a1", stepUid: "l1", answers: [0] })).status).toBe(400);
-    expect((await take({ assignmentId: "a1", stepUid: "gone", answers: [0] })).status).toBe(409);
+    const gone = await take({ assignmentId: "a1", stepUid: "gone", answers: [0] });
+    expect(gone.status).toBe(409);
+    expect((await gone.json()).error).toBe("That quiz isn't in this course any more. Check the course's current lessons.");
     expect(st.inserts).toEqual([]);
   });
   it("unanswered or out-of-range answers are not graded; no key is a 409; nothing written", async () => {

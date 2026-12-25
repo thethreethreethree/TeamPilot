@@ -52,7 +52,7 @@ describe("KeywordTrackers when a write gets no answer", () => {
     await fillForm();
     const before = seen.reads;
     fireEvent.click(screen.getByRole("button", { name: "Save as draft" }));
-    expect(await screen.findByText(/The server did not answer, so the tracker may have been saved/)).toBeTruthy();
+    expect(await screen.findByText(/The server did not answer, and this tracker is not in the list read just now/)).toBeTruthy();
     await waitFor(() => expect(seen.reads).toBe(before + 1));
     expect((screen.getByPlaceholderText("e.g. Competitors") as HTMLInputElement).value).toBe("Price");
     expect((screen.getByLabelText(/Words or phrases/) as HTMLTextAreaElement).value).toBe("price");
@@ -84,8 +84,8 @@ describe("KeywordTrackers when a write gets no answer", () => {
     render(<KeywordTrackers />);
     await fillForm();
     fireEvent.click(screen.getByRole("button", { name: "Save as draft" }));
-    // Supervisor round 36: the read found a tracker by another name, so this one stays held until the words change.
-    expect(await screen.findByText("The server did not answer, so the tracker may have been saved. The list has been read again: check it, then change the name or the words to save it again.")).toBeTruthy();
+    // Supervisor round 36: the read found a tracker by another name, so this one is not counted as saved.
+    expect(await screen.findByText("The server did not answer, and this tracker is not in the list read just now, so it was probably not saved: pressing Add tracker again anyway sends it once more.")).toBeTruthy();
     expect(screen.getByText("Price talk")).toBeTruthy();
   });
 
@@ -100,7 +100,8 @@ describe("KeywordTrackers when a write gets no answer", () => {
     render(<KeywordTrackers />);
     await fillForm();
     fireEvent.click(screen.getByRole("button", { name: "Save as draft" }));
-    expect(await screen.findByText("The server did not answer, so the tracker may have been saved, and the list could not be read again. Try again to read it before saving again.")).toBeTruthy();
+    expect(await screen.findByText("The server did not answer, so the tracker may have been saved, and the list could not be read again. Saving it again would save it twice if the first one went.")).toBeTruthy();
+    expect((screen.getByRole("button", { name: "Save as draft" }) as HTMLButtonElement).disabled).toBe(true);
     expect(reads).toBe(2);
     expect(screen.getByText("Disclosure")).toBeTruthy();
     expect((screen.getByPlaceholderText("e.g. Competitors") as HTMLInputElement).value).toBe("Price");

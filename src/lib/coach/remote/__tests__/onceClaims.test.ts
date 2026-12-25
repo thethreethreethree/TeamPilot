@@ -34,6 +34,8 @@ describe("claimOnce", () => {
   it("a scope the check does not allow yet is unavailable; any other check failure still throws", async () => {
     expect(await claimOnce(admin({ error: { code: "23514", message: 'new row violates check constraint "once_claims_scope_check"' } }).client, C)).toBe("unavailable");
     await expect(claimOnce(admin({ error: { code: "23514", message: 'new row violates check constraint "once_claims_key_check"' } }).client, C)).rejects.toThrow(/once claim failed/);
+    // Review round 42 (O2): the constraint's name alone is not enough; another failure that merely mentions it throws.
+    await expect(claimOnce(admin({ error: { code: "XX000", message: 'internal error near "once_claims_scope_check"' } }).client, C)).rejects.toThrow(/once claim failed/);
   });
 });
 

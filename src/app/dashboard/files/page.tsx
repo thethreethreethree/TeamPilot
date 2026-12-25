@@ -78,7 +78,8 @@ export default function FilesLibraryPage() {
   // An upload with no answer whose follow-up read failed: said on the page with Try again, which reads the list in place
   // and settles the line. A toast cannot hold the button, and reloading the page would throw away the search and the
   // filters (sweep 2026-12-25).
-  const [unsureLine, setUnsureLine] = useState<{ said: string; retry: (() => Promise<void>) | null } | null>(null);
+  // `still`: its Try again read failed again, which the line then says (review round 42).
+  const [unsureLine, setUnsureLine] = useState<{ said: string; retry: (() => Promise<void>) | null; still?: boolean } | null>(null);
   const [retrying, setRetrying] = useState(false);
   const runRetry = async () => {
     const retry = unsureLine?.retry;
@@ -256,7 +257,7 @@ export default function FilesLibraryPage() {
   const sayUnread = (failedLine: string, readLine: string, supersededLine: string) => {
     const retry = async () => {
       const again = await refresh(true);
-      if (again === false) return setUnsureLine({ said: failedLine, retry });
+      if (again === false) return setUnsureLine({ said: failedLine, retry, still: true });
       setUnsureLine({ said: again === true ? readLine : supersededLine, retry: null });
     };
     setUnsureLine({ said: failedLine, retry });
@@ -564,7 +565,7 @@ export default function FilesLibraryPage() {
                 {unsureLine.said}
                 {unsureLine.retry && (
                   <>
-                    {" "}
+                    {unsureLine.still && " It still did not load."}{" "}
                     <button type="button" onClick={() => void runRetry()} disabled={retrying} className="underline disabled:opacity-50">
                       {retrying ? "Reading…" : "Try again"}
                     </button>

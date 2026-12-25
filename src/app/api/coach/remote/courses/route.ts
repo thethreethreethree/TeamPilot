@@ -205,9 +205,9 @@ export async function PUT(req: NextRequest) {
     return NextResponse.json({ error: "Couldn't save the course." }, { status: 500 });
   }
   const version = currentVersion((top ?? []) as Array<{ version: number }>) + 1;
-  // Two managers saving at once: the second insert meets the unique (course, version, position) and is told to reload.
+  // Two managers saving at once: the second insert meets the unique (course, version, position) and is told it was not made (review round 41: the sentence no longer advises a reload, which would discard the open editor).
   const { error } = await insertVersion(admin, mgr.companyId, course.id, version, parsed.steps, mgr.userId);
-  if (error?.code === "23505") return NextResponse.json({ error: "Someone saved this course at the same moment. Reload it and try again." }, { status: 409 });
+  if (error?.code === "23505") return NextResponse.json({ error: "Someone saved this course at the same moment, so this save was not made. Check the course as it is now, then save again." }, { status: 409 });
   if (error) {
     console.error(`[courses] new version failed: ${error.message}`);
     return NextResponse.json({ error: "Couldn't save the course." }, { status: 500 });

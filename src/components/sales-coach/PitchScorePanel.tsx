@@ -14,6 +14,9 @@ import { REMOTE_RUBRIC_VERSION } from "@/lib/coach/pitchScore/rubricRemote";
 import { RUBRIC_VERSION } from "@/lib/coach/pitchScore/rubric";
 import { VISIBILITY_BADGE, VISIBILITY_LABEL, type ScoreVisibility } from "@/lib/coach/pitchScore/scoreVisibility";
 import { sendJson } from "@/lib/http/fetchJson";
+import { lostVerdict, markLost, startLostRun, type LostRead, type LostRun } from "@/lib/http/lostAnswer";
+import LoadFailedLine from "@/components/ui/LoadFailedLine";
+import StillRunningLine from "@/components/ui/StillRunningLine";
 
 /**
  * The Pitch Score, on the session it came from.
@@ -37,10 +40,12 @@ type State =
   | { kind: "unscored" }
   | { kind: "hidden"; visibility: ScoreVisibility }
   | { kind: "scoring" }
-  | { kind: "failed"; message: string; retryable: boolean }
+  // `reread`: the failure was a read, so Try again reads again rather than running a paid scoring (review round 41).
+  | { kind: "failed"; message: string; retryable: boolean; reread?: boolean }
   | { kind: "scored"; pitch: StoredPitch };
 
 const ENDPOINT = "/api/coach/sales-session/pitch-score";
+type ReadBody = { pitch: StoredPitch | null; visibility?: ScoreVisibility; hidden?: { visibility: ScoreVisibility } };
 
 export function PitchScorePanel({
   sessionId,
@@ -65,27 +70,28 @@ export function PitchScorePanel({
   const [disputing, setDisputing] = useState<{ itemId?: string; timestampS?: number } | null>(null);
   const [badge, setBadge] = useState<string | null>(null);
 
-  const load = useCallback(async () => {
+  const show = useCallback((body: ReadBody) => {
+    setState(body.pitch ? { kind: "scored", pitch: body.pitch } : body.hidden ? { kind: "hidden", visibility: body.hidden.visibility } : { kind: "unscored" });
+    // The badge: who sees this score, when its scorecard (the call's channel) isn't on today's rule (0401/0402).
+    setBadge(body.visibility ? VISIBILITY_BADGE[body.visibility] ?? null : null);
+  }, []);
+  // A read of the stored score: shown when it works, null when it failed (the screen keeps what it had).
+  const reread = useCallback(async (): Promise<ReadBody | null> => {
     try {
       const res = await fetch(`${ENDPOINT}?sessionId=${encodeURIComponent(sessionId)}`);
-      if (!res.ok) {
-        // A failed READ is not an unscored pitch. Showing "Not scored yet" here would invite the
-        // rep to spend an LLM call re-scoring a pitch that is already scored and simply unreadable.
-        setState({
-          kind: "failed",
-          message: "Could not load this pitch's score.",
-          retryable: true,
-        });
-        return;
-      }
-      const body = (await res.json()) as { pitch: StoredPitch | null; visibility?: ScoreVisibility; hidden?: { visibility: ScoreVisibility } };
-      setState(body.pitch ? { kind: "scored", pitch: body.pitch } : body.hidden ? { kind: "hidden", visibility: body.hidden.visibility } : { kind: "unscored" });
-      // The badge: who sees this score, when its scorecard (the call's channel) isn't on today's rule (0401/0402).
-      setBadge(body.visibility ? VISIBILITY_BADGE[body.visibility] ?? null : null);
+      if (!res.ok) return null;
+      const body = (await res.json()) as ReadBody;
+      show(body);
+      return body;
     } catch {
-      setState({ kind: "failed", message: "Could not load this pitch's score.", retryable: true });
+      return null;
     }
-  }, [sessionId]);
+  }, [sessionId, show]);
+  const load = useCallback(async () => {
+    // A failed READ is not an unscored pitch. Showing "Not scored yet" here would invite the
+    // rep to spend an LLM call re-scoring a pitch that is already scored and simply unreadable.
+    if (!(await reread())) setState({ kind: "failed", message: "Could not load this pitch's score.", retryable: true, reread: true });
+  }, [reread]);
 
   useEffect(() => {
     // A call started without the rubric has no score to read.
@@ -193,7 +199,7 @@ export function PitchScorePanel({
           {state.retryable && (
             <button
               type="button"
-              onClick={score}
+              onClick={state.reread ? () => void load() : score}
               className="mt-2 text-[11px] font-semibold text-brand hover:underline"
             >
               Try again
@@ -233,7 +239,7 @@ export function PitchScorePanel({
               resources (0453): the phone & video rubric's, or the in-person one's. */}
           {state.pitch.rubricVersion === REMOTE_RUBRIC_VERSION && <LowScoreResources elements={state.pitch.elements} rubric="remote" />}
           {state.pitch.rubricVersion === RUBRIC_VERSION && <LowScoreResources elements={state.pitch.elements} rubric="in_person" />}
-          <RescoreControl sessionId={sessionId} onDone={load} />
+          <RescoreControl sessionId={sessionId} scoredAt={state.pitch.scoredAt ?? null} read={reread} />
         </>
       )}
 
@@ -265,24 +271,69 @@ export function PitchScorePanel({
  * for an override, and the copy says what happens: the current score is kept in the history first, and
  * earlier overrides are not carried over — the count comes back so the manager knows to review them.
  */
-function RescoreControl({ sessionId, onDone }: { sessionId: string; onDone: () => Promise<void> | void }) {
+const RESCORE_LOST_UNREAD =
+  "The server did not answer, so this pitch may have been re-scored, and the score could not be read to check. Use Try again to read it before re-scoring, so it is not re-scored twice.";
+const RESCORE_LOST_RUNNING =
+  "The server has not answered yet, so the re-score may still be running. Use Check again in a minute to read the score before re-scoring, so it is not re-scored twice.";
+const RESCORE_LOST_NONE =
+  "The server did not answer, and the score was read again: it was not re-scored. Re-score again anyway to run it once more, with the current score kept in its history.";
+/** The pitch-score route's maxDuration (src/app/api/coach/sales-session/pitch-score/route.ts). */
+const RESCORE_MAX_S = 60;
+
+function RescoreControl({
+  sessionId,
+  scoredAt,
+  read,
+}: {
+  sessionId: string;
+  /** When the score on screen was stored (StoredPitch.scoredAt): a re-score stores it anew. */
+  scoredAt: string | null;
+  /** Read the score again; on a read that works the panel shows it. Null when the read failed (the panel keeps its score). */
+  read: () => Promise<ReadBody | null>;
+}) {
   const isManager = useIsSalesCoachManager();
   const [open, setOpen] = useState(false);
   const [reason, setReason] = useState("");
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<string | null>(null);
-  // A re-score that got no answer may have run, and the score read again cannot show whether it did (a re-score keeps the
-  // pitch's id). While the reason is the one sent, the button reads "Re-score again anyway" with a line saying so, so
-  // one press cannot run it twice by accident and the same re-score can still be asked for (supervisor round 39, broken
-  // 2: the only way out was to change the reason). A ref stops a double click before the re-render.
-  const [held, setHeld] = useState<string | null>(null);
+  // A re-score that got no answer may have run, or may still be running (review round 41). It is read first: the score's
+  // stored time (scoredAt) changes when a re-score lands. While a read fails or the run may still be going, Re-score is
+  // held behind a read-only Try again / Check again; only a read that works and shows it did not land, after the route's
+  // time is up, offers "Re-score again anyway". The hold lives here and the panel keeps this control on screen while a
+  // read fails, so it is never lost (it was, when the read after a re-score failed). A ref stops a double click.
+  const [lost, setLost] = useState<{ phase: "failed" | "running" | "none"; reason: string } | null>(null);
+  const lostRef = useRef<{ before: string | null; run: LostRun } | null>(null);
+  const [reloadFailed, setReloadFailed] = useState(false);
   const sending = useRef(false);
-  const isHeld = held !== null && reason.trim() === held;
+  const held = lost !== null && lost.phase !== "none";
 
   if (!isManager) return null;
 
+  const readLost = async (): Promise<LostRead> => {
+    const body = await read();
+    if (!body) return "failed";
+    const now = body.pitch?.scoredAt ?? null;
+    return now && now !== (lostRef.current?.before ?? null) ? "new" : "none";
+  };
+  const settle = (seen: LostRead, sent: string) => {
+    const v = lostVerdict(seen, lostRef.current?.run ?? null);
+    if (v === "new") {
+      lostRef.current = null;
+      setLost(null);
+      setOpen(false);
+      setReason((cur) => (cur.trim() === sent ? "" : cur));
+      setMsg("Re-scored. The new score is shown above, and the previous one is kept in its history.");
+      return;
+    }
+    setLost({ phase: v, reason: sent });
+  };
+  const checkLost = async () => {
+    if (!lost) return;
+    settle(await readLost(), lost.reason);
+  };
+
   const submit = async () => {
-    if (sending.current) return;
+    if (sending.current || held) return;
     if (reason.trim().length < 3) {
       setMsg("Say why it needs re-scoring (at least a few words).");
       return;
@@ -291,6 +342,9 @@ function RescoreControl({ sessionId, onDone }: { sessionId: string; onDone: () =
     sending.current = true;
     setBusy(true);
     setMsg(null);
+    setReloadFailed(false);
+    const run = startLostRun(RESCORE_MAX_S);
+    const before = scoredAt;
     try {
       const res = await sendJson(ENDPOINT, {
         method: "POST",
@@ -299,15 +353,16 @@ function RescoreControl({ sessionId, onDone }: { sessionId: string; onDone: () =
       });
       const body = res.j as { error?: string; earlierOverrides?: number };
       if (res.unknown) {
-        setHeld(sent);
-        void Promise.resolve(onDone()).catch(() => {});
+        lostRef.current = { before, run: markLost(run, res.status) };
+        settle(await readLost(), sent);
         return;
       }
       if (!res.ok) {
         setMsg(body.error ?? "This pitch could not be re-scored.");
         return;
       }
-      setHeld(null);
+      lostRef.current = null;
+      setLost(null);
       setOpen(false);
       setReason("");
       const n = body.earlierOverrides ?? 0;
@@ -316,19 +371,21 @@ function RescoreControl({ sessionId, onDone }: { sessionId: string; onDone: () =
           ? `Re-scored. The previous score is kept in its history. ${n} earlier ${n === 1 ? "override was" : "overrides were"} not carried over — review ${n === 1 ? "it" : "them"} against the new grades.`
           : "Re-scored. The previous score is kept in its history."
       );
-      await onDone();
-    } catch {
-      // The re-score was saved; only the read after it failed.
+      // The re-score was saved; a read after it that fails keeps the old score on screen and says so.
+      if (!(await read())) setReloadFailed(true);
     } finally {
       sending.current = false;
       setBusy(false);
     }
   };
+  const reloadAfter = async () => {
+    if (await read()) setReloadFailed(false);
+  };
 
   return (
     <div className="mt-3 border-t border-default pt-3">
       {!open ? (
-        <button type="button" onClick={() => setOpen(true)} className="text-[11px] font-semibold text-brand hover:underline">
+        <button type="button" disabled={held} onClick={() => setOpen(true)} className="text-[11px] font-semibold text-brand hover:underline disabled:opacity-50">
           Re-score this pitch
         </button>
       ) : (
@@ -348,12 +405,12 @@ function RescoreControl({ sessionId, onDone }: { sessionId: string; onDone: () =
           <div className="flex gap-2">
             <button
               type="button"
-              disabled={busy}
+              disabled={busy || held}
               onClick={() => void submit()}
               className="inline-flex items-center gap-1.5 rounded-lg bg-ember-400 px-3 py-1.5 text-xs font-semibold text-ink-950 disabled:opacity-50"
             >
               {busy && <Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden />}
-              {isHeld ? "Re-score again anyway" : "Re-score"}
+              {lost?.phase === "none" && reason.trim() === lost.reason ? "Re-score again anyway" : "Re-score"}
             </button>
             <button type="button" disabled={busy} onClick={() => setOpen(false)} className="rounded-lg border border-default px-3 py-1.5 text-xs text-muted hover:text-primary">
               Cancel
@@ -366,9 +423,20 @@ function RescoreControl({ sessionId, onDone }: { sessionId: string; onDone: () =
           {msg}
         </p>
       )}
-      {isHeld && (
+      {reloadFailed && (
+        <LoadFailedLine onRetry={reloadAfter} className="mt-2 text-[11px] text-amber-700 dark:text-amber-300">
+          The new score could not be loaded, so the score above is the one from before.
+        </LoadFailedLine>
+      )}
+      {lost?.phase === "failed" && !busy && (
+        <LoadFailedLine onRetry={checkLost} className="mt-2 text-[11px] text-amber-700 dark:text-amber-300">{RESCORE_LOST_UNREAD}</LoadFailedLine>
+      )}
+      {lost?.phase === "running" && !busy && (
+        <StillRunningLine onCheck={checkLost} className="mt-2 text-[11px] text-amber-700 dark:text-amber-300">{RESCORE_LOST_RUNNING}</StillRunningLine>
+      )}
+      {lost?.phase === "none" && !busy && (
         <p className="mt-2 text-[11px] text-amber-700 dark:text-amber-300" role="status">
-          The server did not answer, so this pitch may have been re-scored, and the score above cannot show whether it was: pressing Re-score again anyway re-scores it once more, with the current score kept in its history.
+          {RESCORE_LOST_NONE}
         </p>
       )}
     </div>

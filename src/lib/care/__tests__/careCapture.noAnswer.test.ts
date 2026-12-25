@@ -218,6 +218,44 @@ describe("C.A.R.E panel: a capture with no answer", () => {
     expect($("capDo")!.textContent).toBe("Capture again anyway");
   });
 
+  // Review round 41: a hash that is a route names the thread, so each thread keeps its own hold.
+  it("hash-routed threads each keep their own hold, and an answer on one does not free another (review round 41)", async () => {
+    store.careToken = jwt("person-a");
+    mount();
+    await flush();
+    history.pushState({}, "", "/mail/u/0/#inbox/FMfcgzQXJWDsKmlTkxw");
+    await capture({ status: 502, data: {} });
+    ($("capDo") as HTMLButtonElement).click();
+    await flush();
+    history.pushState({}, "", "/mail/u/0/#inbox/FMfcgzQXJWDsKmlTzzz");
+    await capture({ status: 200, data: {} });
+    expect($("capDo")!.textContent).toBe("Capture selected");
+    expect($("capMaySaved")).toBeNull();
+    await capture({ status: 200, data: { conversationId: "c2", uploads: [] } });
+    ($("capDo") as HTMLButtonElement).click();
+    await flush();
+    expect($("selInfo")!.textContent).toMatch(/^Captured 1 message\(s\)/);
+    history.pushState({}, "", "/mail/u/0/#inbox/FMfcgzQXJWDsKmlTkxw");
+    await capture({ status: 200, data: {} });
+    expect($("capDo")!.textContent).toBe("Capture again anyway");
+  });
+
+  it("a #/ route is part of the page, a plain anchor is not (review round 41)", async () => {
+    store.careToken = jwt("person-a");
+    mount();
+    await flush();
+    history.pushState({}, "", "/app#/tickets/41");
+    await capture({ status: 502, data: {} });
+    ($("capDo") as HTMLButtonElement).click();
+    await flush();
+    history.pushState({}, "", "/app#/tickets/42");
+    await capture({ status: 200, data: {} });
+    expect($("capDo")!.textContent).toBe("Capture selected");
+    history.pushState({}, "", "/app#/tickets/41");
+    await capture({ status: 200, data: {} });
+    expect($("capDo")!.textContent).toBe("Capture again anyway");
+  });
+
   it("an answered capture on another ticket does not free this one (cross-exam round 39, survivor 1)", async () => {
     store.careToken = jwt("person-a");
     mount();

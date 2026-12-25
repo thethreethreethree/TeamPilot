@@ -49,7 +49,7 @@ describe("CallAccessGrants", () => {
     fireEvent.change(screen.getByLabelText("Teammate"), { target: { value: "u2" } });
     fireEvent.change(screen.getByLabelText("Reason"), { target: { value: "Shadowing" } });
     fireEvent.click(screen.getByRole("button", { name: "Give access" }));
-    expect(await screen.findByText("The server did not answer, so this access change may have been saved. The list above was read again: check it. Pressing again is safe: it is never done twice.")).toBeTruthy();
+    expect(await screen.findByText("The server did not answer, so this access change may have been saved. The list above was read again: check it. Pressing again will not give access twice.")).toBeTruthy();
     await waitFor(() => expect(reads).toBe(2));
     expect(screen.getByText(/Shadowing · by Max/)).toBeTruthy();
     expect((screen.getByLabelText("Reason") as HTMLInputElement).value).toBe("Shadowing");
@@ -67,7 +67,7 @@ describe("CallAccessGrants", () => {
     render(<CallAccessGrants sessionId="s1" />);
     expect(await screen.findByText("Sam Rep")).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Take back" }));
-    expect(await screen.findByText(/^The server did not answer, so this access change may have been saved, and the list could not be read again\. Press Try again to read it\. Pressing again is safe: it is never done twice\./)).toBeTruthy();
+    expect(await screen.findByText(/^The server did not answer, so this access change may have been saved, and the list could not be read again\. Press Try again to read it\. Pressing again will not give access twice\./)).toBeTruthy();
     expect(screen.queryByText(/was read again/)).toBeNull();
     expect(screen.getByText("Sam Rep")).toBeTruthy();
   });
@@ -94,7 +94,7 @@ describe("CallAccessGrants", () => {
     expect(screen.queryByText(/The last refresh did not finish/)).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "Try again" }));
     if (third === "works") {
-      expect(await screen.findByText("The server did not answer, so this access change may have been saved. The list above was read again: check it. Pressing again is safe: it is never done twice.")).toBeTruthy();
+      expect(await screen.findByText("The server did not answer, so this access change may have been saved. The list above was read again: check it. Pressing again will not give access twice.")).toBeTruthy();
       expect(screen.getByText(/Shadowing · by Max/)).toBeTruthy();
       expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
     } else {

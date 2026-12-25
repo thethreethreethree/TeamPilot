@@ -344,3 +344,25 @@ describe("only the latest read lands", () => {
     expect(fetchMock.mock.calls.at(-1)?.[0]).toMatch(/scope=team/);
   });
 });
+
+// Sweep 2026-12-25: a write's re-read put the board back to "Loading patterns…", which unmounted the note box (and the
+// words in it), and a failed re-read replaced the board with "could not be loaded".
+describe("the re-read after a write keeps the board", () => {
+  it("a note with no answer whose re-read fails keeps the words, the panel and a Try again", async () => {
+    isManagerMock.mockReturnValue(true);
+    const w = { ...wire({ repProgress: { cards: {}, reps: [] } }), viewerId: "mgr-1", nameByActor: {} };
+    fetchMock.mockImplementation(async (url: string, init?: { method?: string }) => {
+      if (init?.method === "POST") throw new TypeError("Failed to fetch");
+      return { ok: fetchMock.mock.calls.filter((c) => c[1]?.method === "POST").length === 0, json: async () => w };
+    });
+    render(<PatternInterrupt />);
+    const box = (await screen.findByRole("textbox")) as HTMLTextAreaElement;
+    fireEvent.change(box, { target: { value: "Notice first." } });
+    fireEvent.click(screen.getByRole("button", { name: /Add note/ }));
+    expect(await screen.findByText(/The patterns could not be read again, so what is shown may be out of date\./)).toBeTruthy();
+    expect(screen.queryByText(/Loading patterns/)).toBeNull();
+    expect(screen.queryByText("Patterns could not be loaded")).toBeNull();
+    expect((screen.getByRole("textbox") as HTMLTextAreaElement).value).toBe("Notice first.");
+    expect((screen.getByRole("button", { name: /Add note/ }) as HTMLButtonElement).disabled).toBe(true);
+  });
+});

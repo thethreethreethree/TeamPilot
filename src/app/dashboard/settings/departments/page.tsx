@@ -29,8 +29,10 @@ export default function DepartmentsSettingsPage() {
   const [error, setError] = useState<string | null>(null);
   // A plain status, not an error: the department was made, though the list could not show it (supervisor round 36).
   const [notice, setNotice] = useState<string | null>(null);
-  // A name whose create got no answer and is not in the list read again: Create waits until the name changes, so a
-  // second press cannot make it twice (cross-exam round 36, D3).
+  // A name whose create got no answer and is not in the list read again: its line stays while the name is the one sent
+  // (cross-exam round 36, D3). Create is not held: names are unique among active departments
+  // (departments_company_name_active_uniq, 0055), so a second create of the same name is refused, never made twice, and
+  // the same true department can be created without changing its name (sweep 2026-12-25).
   const [unsure, setUnsure] = useState<string | null>(null);
   const held = unsure !== null && newName.trim().toLowerCase() === unsure;
   // The line the hold was set with, in both forms: a later read that works turns "could not be read again" into the
@@ -106,7 +108,6 @@ export default function DepartmentsSettingsPage() {
       setError("Name is required.");
       return;
     }
-    if (held) return;
     setCreating(true);
     setError(null);
     setNotice(null);
@@ -129,26 +130,26 @@ export default function DepartmentsSettingsPage() {
       // sendJson's verdict alone decides "may have landed" (CLAUDE.md §2.2): a refusal with no sentence (a platform 429 or
       // 413 page) was refused, not created (cross-exam round 29).
       if (res.unknown) {
-        // No answer, or a gateway failure with no sentence: the department may have been created, and pressing again
-        // made a second one. The list is read again: a new department by this name means it was made, so the form
-        // clears and says so; otherwise the form keeps its values and Create waits until the name changes (2026-12-24
-        // sweep; cross-exam round 36, D3).
+        // No answer, or a gateway failure with no sentence: the department may have been created. The list is read
+        // again: a new department by this name means it was made, so the form clears and says so; otherwise the form
+        // keeps its values and the line says what the read showed. Create stays live, since the unique name refuses a
+        // second one (2026-12-24 sweep; cross-exam round 36, D3; sweep 2026-12-25).
         const read = await refresh(true);
         if (before && Array.isArray(read) && read.some((d) => !before.has(d.id) && sameName(d, name))) {
           clearSent();
           setNotice(`The server did not answer, but “${name}” was created. It is in the list below.`);
         } else {
           const whenRead =
-            !before && Array.isArray(read) && read.some((d) => sameName(d, name))
-              ? `The server did not answer, so “${name}” may have been created. The list below was read again and shows a department by this name, but the list from before could not be read: check whether it is the one just created, then change the name to create it again.`
-              : `The server did not answer, so “${name}” may have been created. The list below was read again: check it, then change the name to create it again.`;
+            Array.isArray(read) && read.some((d) => sameName(d, name))
+              ? `The server did not answer. The list read just now shows a department named “${name}”, which is this create or an earlier one: either way it exists, and pressing Create again is refused while it does.`
+              : `The server did not answer, and “${name}” is not in the list read just now, so it was probably not created. Press Create to create it: names are unique, so it cannot be created twice.`;
           const line = Array.isArray(read)
             ? whenRead
             : read === SUPERSEDED
-              ? `The server did not answer, so “${name}” may have been created. Check the list below, then change the name to create it again.`
-              : `The server did not answer, so “${name}” may have been created, and the list could not be read again. Try again to read it before creating it again.`;
+              ? `The server did not answer, so “${name}” may have been created. Check the list below: names are unique, so pressing Create again cannot make a second one.`
+              : `The server did not answer, so “${name}” may have been created, and the list could not be read again. Try again to read it. Names are unique, so pressing Create again cannot make a second one.`;
           // Only the line whose read failed has another form: once a read works it says the list was read again.
-          sayRead(line, read === null ? `The server did not answer, so “${name}” may have been created. The list below was read again: check it, then change the name to create it again.` : line);
+          sayRead(line, read === null ? `The server did not answer, so “${name}” may have been created. The list below was read again: check it. Names are unique, so pressing Create again cannot make a second one.` : line);
           setUnsure(name.toLowerCase());
           setHeldSaid(line);
           setError(line);
@@ -276,14 +277,14 @@ export default function DepartmentsSettingsPage() {
               )}
               {held && error !== heldSaid && (
                 <p role="status" className="text-xs text-amber-300">
-                  This department may have been created already. Check the list below, then change the name to create it again.
+                  This department may have been created already. Check the list below: names are unique, so pressing Create again cannot make a second one.
                 </p>
               )}
               <div className="flex items-center justify-end">
                 <button
                   type="button"
                   onClick={create}
-                  disabled={creating || held || !newName.trim()}
+                  disabled={creating || !newName.trim()}
                   className="bg-ember-400 hover:bg-ember-500 disabled:opacity-40 text-[#09090B] font-semibold text-xs px-3 py-1.5 rounded-md flex items-center gap-1.5"
                 >
                   {creating && <Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden />}

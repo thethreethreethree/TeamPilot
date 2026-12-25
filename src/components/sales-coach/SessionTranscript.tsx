@@ -162,22 +162,47 @@ export function SessionTranscript({
   };
   // Corrections redo the free reads at once; the AI notes only when asked (several paid calls) — 2026-11-23.
   const [refreshing, setRefreshing] = useState<"idle" | "sending" | "sent">("idle");
+  // A refresh with no answer: the notes' build time before the press, and what the last check of them found. "waiting":
+  // not checked yet; "absent": read, not rewritten yet; "failed": the read failed (sweep 2026-12-25). It said "Reload the
+  // call in a minute", which threw away any comment being typed on a line.
+  const [refreshUnsure, setRefreshUnsure] = useState<{ builtAt: string | null; read: "waiting" | "absent" | "failed" } | null>(null);
+  const checkNotes = async (builtAt: string | null): Promise<void> => {
+    let now: string | null | undefined;
+    try {
+      const res = await fetch(`/api/coach/sales-session/${sessionId}/transcript-edit`, { cache: "no-store" });
+      now = res.ok ? (((await res.json()) as { notesBuiltAt?: string | null }).notesBuiltAt ?? null) : undefined;
+    } catch {
+      now = undefined;
+    }
+    if (now === undefined) return setRefreshUnsure({ builtAt, read: "failed" });
+    if (now && (!builtAt || Date.parse(now) > Date.parse(builtAt))) {
+      setNotesBuiltAt(now);
+      setRefreshUnsure(null);
+      setNote("The AI notes were rewritten from the corrected transcript. They show the next time this call is opened.");
+      return;
+    }
+    setRefreshUnsure({ builtAt, read: "absent" });
+  };
   const refreshNotes = async () => {
     setRefreshing("sending");
+    setNote(null);
+    const builtAt = notesBuiltAt;
     const r = await sendJson(`/api/coach/sales-session/${sessionId}/transcript-edit`, { method: "PUT" });
     // No answer: the refresh may be running already, and each one is several paid AI calls with no guard against a
-    // second, so "Try again" could pay twice (round 28 sweep). Say so and hold the button as if it was sent.
+    // second, so a plain "Try again" could pay twice (round 28 sweep). The button is held; Check the notes reads whether
+    // they were rewritten, and "Refresh again anyway" asks once more on purpose (sweep 2026-12-25).
     if (r.unknown) {
-      setNote("The server did not answer, so the notes may be refreshing already. Reload the call in a minute before asking again.");
+      setRefreshUnsure({ builtAt, read: "waiting" });
       setRefreshing("sent");
       return;
     }
+    setRefreshUnsure(null);
     if (!r.ok) {
       setNote((r.j as { error?: string } | null)?.error ?? "Couldn't refresh the notes. Try again.");
       setRefreshing("idle");
       return;
     }
-    setNote("Refreshing the summary, review and follow-through from the corrected transcript — reload the call in a minute to see them.");
+    setNote("Refreshing the summary, review and follow-through from the corrected transcript. They take about a minute and show the next time this call is opened.");
     setRefreshing("sent");
   };
 
@@ -323,6 +348,27 @@ export function SessionTranscript({
                   {note}
                 </p>
               )}
+              {refreshUnsure && (refreshUnsure.read === "failed" ? (
+                <LoadFailedLine onRetry={() => checkNotes(refreshUnsure.builtAt)} className="text-xs text-amber-700 dark:text-amber-300">
+                  The server did not answer, so the notes may be refreshing already, and they could not be read to check. Each refresh is several paid AI calls, so asking again could pay twice.
+                </LoadFailedLine>
+              ) : (
+                <div role="status" className="flex flex-wrap items-center gap-2 text-xs text-amber-700 dark:text-amber-300">
+                  <span>
+                    {refreshUnsure.read === "waiting"
+                      ? "The server did not answer, so the notes may be refreshing already. A refresh takes about a minute and is several paid AI calls: press Check the notes to read whether they were rewritten before asking again."
+                      : "The notes read just now have not been rewritten yet. A refresh takes about a minute, so check again shortly; press Refresh again anyway only if it has been longer: it pays for the AI notes twice if the first refresh is running."}
+                  </span>
+                  <button type="button" onClick={() => void checkNotes(refreshUnsure.builtAt)} className="rounded-lg border border-default px-2 py-0.5 text-primary hover:bg-base">
+                    Check the notes
+                  </button>
+                  {refreshUnsure.read === "absent" && (
+                    <button type="button" onClick={() => void refreshNotes()} className="rounded-lg border border-default px-2 py-0.5 text-primary hover:bg-base">
+                      Refresh again anyway
+                    </button>
+                  )}
+                </div>
+              ))}
               {canEdit && aiNotes && refreshing !== "sent" && notesPredateCorrections([...[...marks.values()].map((m) => m.editedAt), ...(latestEditAt ? [latestEditAt] : [])], notesBuiltAt) && (
                 <span className="text-[11px] text-secondary">The AI notes (summary, review, follow-through) were made before your latest correction.</span>
               )}
