@@ -9,6 +9,8 @@ import { rateLimit } from "@/lib/api/rateLimit";
 import { runAndStoreDissect } from "@/lib/coach/v5/salesDissect";
 import { getSession, getSessionTranscript } from "@/lib/data/salesCoach";
 import { withAiRunClaim } from "@/lib/api/aiRunClaim";
+// The server's own post-call run holds this key too, for up to its 300 s (review round 45).
+import { SESSION_RUN_HOLDER_MAX_S } from "@/lib/coach/v5/sessionRunWindow";
 
 /**
  * POST /api/coach/sales-session/dissect  { sessionId }
@@ -76,7 +78,7 @@ export async function POST(req: NextRequest) {
 
   // One paid run per call at a time (sweep 2026-12-25): a second press while one is working pays for nothing.
   return withAiRunClaim(
-    { key: `sales_dissect:${body.sessionId}`, companyId, maxDurationSeconds: maxDuration, label: "sales-dissect" },
+    { key: `sales_dissect:${body.sessionId}`, companyId, maxDurationSeconds: maxDuration, label: "sales-dissect", holderMaxSeconds: SESSION_RUN_HOLDER_MAX_S },
     async () => {
       // One mechanism — same generate+store the server-side finalize uses (§A21).
       const dissect = await runAndStoreDissect({

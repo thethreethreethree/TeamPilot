@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, afterEach } from "vitest";
-import { LOST_MARGIN_MS, lossStopped, lostVerdict, markLost, stableKey, startLostRun } from "../lostAnswer";
+import { BUSY_RUN_LINE, LOST_MARGIN_MS, busyRunSentence, lossStopped, lostVerdict, markLost, stableKey, startLostRun } from "../lostAnswer";
 
 /** Review round 41: when a lost paid run's read showing nothing may be trusted, and a key that ignores jsonb key order. */
 afterEach(() => {
@@ -74,5 +74,27 @@ describe("stableKey", () => {
     expect(stableKey({ a: 1, b: undefined })).toBe(stableKey({ a: 1 }));
     expect(stableKey(undefined)).toBe("null");
     expect(stableKey(null)).toBe("null");
+  });
+});
+
+// Cross-exam round 45: busyRunSentence had no test. Only a 409 that says another run is going holds the paid button; any
+// other refusal (not a sales call, couldn't start) is an ordinary failure and must not be held behind Check again.
+describe("busyRunSentence", () => {
+  it("a 409 with building: true gives the route's sentence, trimmed", () => {
+    expect(busyRunSentence(409, { building: true, error: "  Still going. Check again soon.  " })).toBe("Still going. Check again soon.");
+  });
+  it("a 409 with building: true and no sentence gives the shared line", () => {
+    expect(busyRunSentence(409, { building: true })).toBe(BUSY_RUN_LINE);
+    expect(busyRunSentence(409, { building: true, error: "   " })).toBe(BUSY_RUN_LINE);
+    expect(busyRunSentence(409, { building: true, error: 5 })).toBe(BUSY_RUN_LINE);
+  });
+  it("a 409 for any other reason is not busy", () => {
+    expect(busyRunSentence(409, { error: "This is not a sales call." })).toBeNull();
+    expect(busyRunSentence(409, { building: "true", error: "x" })).toBeNull();
+    expect(busyRunSentence(409, null)).toBeNull();
+    expect(busyRunSentence(409, "busy")).toBeNull();
+  });
+  it("another status is not busy, even with building: true", () => {
+    for (const st of [200, 202, 400, 500, 503, 504]) expect(busyRunSentence(st, { building: true, error: "x" }), String(st)).toBeNull();
   });
 });

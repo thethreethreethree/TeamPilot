@@ -53,15 +53,25 @@ export function SessionReadCard({ sessionId, segments }: { sessionId: string; se
   const [attemptFailed, setAttemptFailed] = useState(false);
   /** The rep asked in THIS sitting and it came back empty - a different sentence from 'nobody asked'. */
   const [justTried, setJustTried] = useState(false);
+  /**
+   * The rep pressed Check again on the failure line and that read failed too (sweep 2026-12-25).
+   *
+   * The line used to be a dead end with no button: after a lost answer to the paid read the only way on
+   * was to leave the screen. Check again only READS (load, never make), so a run that did go through is
+   * found instead of paid for a second time, and a second failure says so rather than repeating itself.
+   */
+  const [againFailed, setAgainFailed] = useState(false);
 
-  const load = useCallback(async () => {
+  const load = useCallback(async (again = false) => {
     try {
       const res = await coachGet<{ dissect: SessionRead | null }>(
         `/api/coach/sales-session/dissect?sessionId=${sessionId}`,
       );
       setRead(res?.dissect ?? null);
+      setAgainFailed(false);
       setPhase('ready');
     } catch (e) {
+      setAgainFailed(again);
       // A missing read is NOT an error state — the card has honest words for it. Only a failed
       // REQUEST lands here, and it says so rather than showing "no read yet" over a network fault.
       const why = (e as { authFailure?: 'signed-out' | 'route' })?.authFailure;
@@ -178,7 +188,21 @@ export function SessionReadCard({ sessionId, segments }: { sessionId: string; se
         accessibilityLiveRegion="polite"
         className="mt-6 rounded-md border border-destructive px-4 py-3"
       >
-        <Text className="font-body text-sm leading-relaxed text-destructive">{message}</Text>
+        <Text className="font-body text-sm leading-relaxed text-destructive">
+          {message}
+          {againFailed ? ' It still did not load.' : ''}
+        </Text>
+        <Pressable
+          onPress={() => {
+            setPhase('loading');
+            void load(true);
+          }}
+          accessibilityRole="button"
+          accessibilityLabel="Check again"
+          className="mt-3 min-h-7 justify-center self-start rounded-md border border-border-control px-4 py-2 active:bg-surface"
+        >
+          <Text className="font-emphasis text-sm text-foreground">Check again</Text>
+        </Pressable>
       </View>
     );
   }

@@ -17,8 +17,9 @@ import { runFollowThrough } from "@/lib/coach/remote/followThrough";
 import { runCallBrief } from "@/lib/coach/remote/callBrief";
 import { notifyCallReady } from "@/lib/coach/gamification/notify";
 import { aiRunStaleMs, claimServerRun } from "@/lib/api/aiRunClaim";
+import { SESSION_RUN_HOLDER_MAX_S } from "@/lib/coach/v5/sessionRunWindow";
 
-/** The dissect and summarize routes' maxDuration (a drift test reads both routes): the stale window their claims share. */
+/** The dissect and summarize routes' maxDuration (a drift test reads both routes). Both are at most SESSION_RUN_HOLDER_MAX_S, the window every holder of these claims uses (review round 45). */
 export const DISSECT_ROUTE_MAX_S = 60;
 export const SUMMARIZE_ROUTE_MAX_S = 60;
 
@@ -57,6 +58,15 @@ export async function generateSessionArtifacts(args: {
    * rep, so an agent's AI read mustn't add to that request. Every other caller already runs this after its reply.
    */
   agentsLater?: boolean;
+  /**
+   * Skip an engine whose claim a press already holds (review round 45). ONLY for callers whose transcript has not
+   * changed since that press read it — /finalize and the dissect backfill — so the press's result is as good as this
+   * one's. Every other caller changed the transcript (an edit, a trim, a relabel, a re-attribution, a vocabulary
+   * reapply, a recovery) and must run anyway: a press that started before the change stores a result read from the
+   * old words, and skipping here would leave it standing with nothing to say so. Off by default, so a new caller
+   * re-runs rather than silently keeping a stale read.
+   */
+  skipIfHeld?: boolean;
 }) {
   const { companyId, actorId, sessionId, session, segments } = args;
 
@@ -111,14 +121,25 @@ export async function generateSessionArtifacts(args: {
   // that run stores its own result. Each claim is given back when its engines have SETTLED, not when the time bound gave
   // up on them: an engine the bound abandoned may still be paying and storing.
   const [dissectHold, summaryHold] = await Promise.all([
-    claimServerRun({ key: `sales_dissect:${sessionId}`, companyId, staleMs: aiRunStaleMs(DISSECT_ROUTE_MAX_S), label: "generateSessionArtifacts" }),
-    claimServerRun({ key: `sales_summary:${sessionId}`, companyId, staleMs: aiRunStaleMs(SUMMARIZE_ROUTE_MAX_S), label: "generateSessionArtifacts" }),
+    claimServerRun({ key: `sales_dissect:${sessionId}`, companyId, staleMs: aiRunStaleMs(SESSION_RUN_HOLDER_MAX_S), label: "generateSessionArtifacts" }),
+    claimServerRun({ key: `sales_summary:${sessionId}`, companyId, staleMs: aiRunStaleMs(SESSION_RUN_HOLDER_MAX_S), label: "generateSessionArtifacts" }),
   ]);
+  const skipIfHeld = args.skipIfHeld === true;
   const skipped: string[] = [];
-  if (!dissectHold) skipped.push("dissect");
-  if (!summaryHold) skipped.push("summary", "moments", "pivot", "intel");
+  const overHeld: string[] = [];
+  if (!dissectHold) (skipIfHeld ? skipped : overHeld).push("dissect");
+  if (!summaryHold) (skipIfHeld ? skipped : overHeld).push("summary", "moments", "pivot", "intel");
+  if (skipped.length) {
+    console.warn(`[generateSessionArtifacts] skipped, a press holds the run session=${sessionId} engines=${skipped.join(",")}`);
+  }
+  if (overHeld.length) {
+    // The transcript changed under a press that is still running: run on the new words anyway (review round 45).
+    console.warn(`[generateSessionArtifacts] running over a held claim, the transcript changed session=${sessionId} engines=${overHeld.join(",")}`);
+  }
+  const runDissect = dissectHold !== null || !skipIfHeld;
+  const runSummary = summaryHold !== null || !skipIfHeld;
 
-  const dissectRun = dissectHold
+  const dissectRun = runDissect
     ? runAndStoreDissect({
         companyId,
         actorId,
@@ -130,7 +151,7 @@ export async function generateSessionArtifacts(args: {
       }).catch(engineFailed("dissect", sessionId, null))
     : null;
   if (dissectRun && dissectHold) void dissectRun.finally(dissectHold);
-  const summaryRuns = summaryHold
+  const summaryRuns = runSummary
     ? {
         summary: runAndStoreSummary({ companyId, actorId, sessionId, segments }).catch(engineFailed("summary", sessionId, null)),
         moments: runAndStoreMoments({

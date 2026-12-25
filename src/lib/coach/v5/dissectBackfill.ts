@@ -229,6 +229,8 @@ export async function runDissectBackfill(args: {
       // runs, each engine self-storing + independently guarded, so a partial failure still lands what it can.
       // dissect.hasSignal is still the "was it reviewed?" signal (drives the generated count + the marker).
       const { dissect } = await generateSessionArtifacts({
+        // Nothing changed the transcript, so a press's run stands (review round 45).
+        skipIfHeld: true,
         companyId: s.company_id as string,
         actorId: s.agent_id as string,
         sessionId: s.id as string,

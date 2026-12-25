@@ -25,7 +25,9 @@ export function aiRunStaleMs(maxDurationSeconds: number): number {
 }
 
 export async function withAiRunClaim(
-  args: { key: string; companyId: string; maxDurationSeconds: number; label: string },
+  // holderMaxSeconds (review round 45): a key that a longer run also holds, such as the post-call generation the server
+  // starts, is cleared as stale by that run's window, not this route's, or a press would clear a live claim and pay twice.
+  args: { key: string; companyId: string; maxDurationSeconds: number; label: string; holderMaxSeconds?: number },
   run: (claimed: OnceResult) => Promise<NextResponse>,
 ): Promise<NextResponse> {
   const claim = { scope: "ai_run" as const, key: args.key, companyId: args.companyId };
@@ -33,7 +35,7 @@ export async function withAiRunClaim(
   let admin: ReturnType<typeof createAdminClient>;
   try {
     admin = createAdminClient();
-    await releaseStaleOnce(admin, claim, aiRunStaleMs(args.maxDurationSeconds));
+    await releaseStaleOnce(admin, claim, aiRunStaleMs(Math.max(args.maxDurationSeconds, args.holderMaxSeconds ?? 0)));
     claimed = await claimOnce(admin, claim);
   } catch (err) {
     console.error(`[${args.label}] run claim failed for ${args.key}: ${err instanceof Error ? err.message : String(err)}`);

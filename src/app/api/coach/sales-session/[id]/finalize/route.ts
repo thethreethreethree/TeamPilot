@@ -194,6 +194,8 @@ export async function POST(
   // is the shared generateSessionArtifacts (A16 drift-guard) so the UPLOADED-recording path (/label-transcript)
   // produces the identical artifact set from ONE definition — no copy-paste to drift.
   const { dissect, summary, moments, pivot, intel } = await generateSessionArtifacts({
+    // The transcript a press read is the one this run reads, so a press's run stands (review round 45).
+    skipIfHeld: true,
     companyId,
     actorId: auth.user.id,
     sessionId: id,

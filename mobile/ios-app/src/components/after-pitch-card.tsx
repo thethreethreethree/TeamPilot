@@ -136,6 +136,13 @@ export function AfterPitchCard({
   const [why, setWhy] = useState<AuthFailure | null>(null);
   const [message, setMessage] = useState<string | null>(null);
   /**
+   * The rep pressed Check again on the failure line and that read failed too (sweep 2026-12-25).
+   *
+   * The line used to be a dead end. Check again only READS (open, never make): after a lost answer to the
+   * paid build the debrief may already be saved, and a read finds it where a second build would pay again.
+   */
+  const [againFailed, setAgainFailed] = useState(false);
+  /**
    * The points this call banked, if any.
    *
    * SHOWN ONLY TO THE OWNER. The ledger's policy already scopes the read, and
@@ -146,9 +153,10 @@ export function AfterPitchCard({
    */
   const [banked, setBanked] = useState<{ points: number; band: string | null } | null>(null);
 
-  const open = useCallback(async () => {
+  const open = useCallback(async (again = false) => {
     setPhase('loading');
     const result = await readAfterPitch(sessionId);
+    setAgainFailed(!result.ok && again);
     if (result.ok) {
       setSummary(result.summary);
       setIsOwner(result.isOwner);
@@ -321,7 +329,7 @@ export function AfterPitchCard({
   if (phase === 'idle') {
     return (
       <Pressable
-        onPress={open}
+        onPress={() => void open()}
         accessibilityRole="button"
         accessibilityLabel="See how this call went"
         className="mt-4 min-h-7 justify-center rounded-md border border-border-control px-4 py-3 active:bg-surface"
@@ -379,7 +387,7 @@ export function AfterPitchCard({
       <View accessibilityLiveRegion="polite" className="mt-4 rounded-md border border-border-control px-4 py-3">
         <Text className="font-body text-sm leading-relaxed text-foreground">{message}</Text>
         <Pressable
-          onPress={open}
+          onPress={() => void open()}
           accessibilityRole="button"
           accessibilityLabel="Check again"
           className="mt-3 min-h-7 justify-center self-start rounded-md border border-border-control px-4 py-2 active:bg-surface"
@@ -399,7 +407,16 @@ export function AfterPitchCard({
       >
         <Text className="font-body text-sm leading-relaxed text-destructive">
           {message ?? reachFallback('the debrief', failureCause(null, online))}
+          {againFailed ? ' It still did not load.' : ''}
         </Text>
+        <Pressable
+          onPress={() => void open(true)}
+          accessibilityRole="button"
+          accessibilityLabel="Check again"
+          className="mt-3 min-h-7 justify-center self-start rounded-md border border-border-control px-4 py-2 active:bg-surface"
+        >
+          <Text className="font-emphasis text-sm text-foreground">Check again</Text>
+        </Pressable>
       </View>
     );
   }

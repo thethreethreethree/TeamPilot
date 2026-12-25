@@ -47,6 +47,7 @@ import { runAndStorePivot } from "@/lib/coach/v5/salesPivot";
 import { runAndStoreMoments } from "@/lib/coach/v5/salesMoments";
 import { runAndStoreIntel } from "@/lib/coach/v5/salesIntel";
 import { generateSessionArtifacts, DISSECT_ROUTE_MAX_S, SUMMARIZE_ROUTE_MAX_S } from "../generateSessionArtifacts";
+import { SESSION_RUN_HOLDER_MAX_S } from "../sessionRunWindow";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 
@@ -179,22 +180,26 @@ describe("generateSessionArtifacts — the run claims a press shares", () => {
   };
   const flush = () => new Promise((r) => setTimeout(r, 0));
 
-  it("claims sales_dissect and sales_summary for this call, with the routes' stale window, and gives both back", async () => {
+  it("claims sales_dissect and sales_summary for this call, with the window every holder shares, and gives both back", async () => {
     all();
     await generateSessionArtifacts(args);
     await flush();
     expect(runClaims.calls).toEqual([
-      { key: "sales_dissect:sess1", staleMs: (DISSECT_ROUTE_MAX_S + 60) * 1000 },
-      { key: "sales_summary:sess1", staleMs: (SUMMARIZE_ROUTE_MAX_S + 60) * 1000 },
+      { key: "sales_dissect:sess1", staleMs: (SESSION_RUN_HOLDER_MAX_S + 60) * 1000 },
+      { key: "sales_summary:sess1", staleMs: (SESSION_RUN_HOLDER_MAX_S + 60) * 1000 },
     ]);
     expect([...runClaims.released].sort()).toEqual(["sales_dissect:sess1", "sales_summary:sess1"]);
   });
 
-  it("a dissect a press is running is skipped, not run again, and is not recorded as empty", async () => {
+  it("finalize or the backfill (skipIfHeld): a dissect a press is running is skipped, not run again, and is not recorded as empty", async () => {
     all();
     runClaims.taken.add("sales_dissect:sess1");
     const err = vi.spyOn(console, "error").mockImplementation(() => {});
-    const out = await generateSessionArtifacts(args);
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const out = await generateSessionArtifacts({ ...args, skipIfHeld: true });
+    // The skip is logged, never silent (review round 45).
+    expect(warn.mock.calls.map((c) => String(c[0])).some((l) => l.includes("skipped") && l.includes("engines=dissect"))).toBe(true);
+    warn.mockRestore();
     expect(runAndStoreDissect).not.toHaveBeenCalled();
     expect(out.dissect).toBeNull();
     expect(out.summary).toBe("s");
@@ -204,12 +209,90 @@ describe("generateSessionArtifacts — the run claims a press shares", () => {
     expect(runClaims.released).toEqual(["sales_summary:sess1"]);
   });
 
-  it("a summary a press is running skips the summary, moments, pivot and intel", async () => {
+  it("finalize or the backfill (skipIfHeld): a summary a press is running skips the summary, moments, pivot and intel", async () => {
     all();
     runClaims.taken.add("sales_summary:sess1");
-    const out = await generateSessionArtifacts(args);
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const out = await generateSessionArtifacts({ ...args, skipIfHeld: true });
+    warn.mockRestore();
     for (const fn of [runAndStoreSummary, runAndStoreMoments, runAndStorePivot, runAndStoreIntel]) expect(fn).not.toHaveBeenCalled();
     expect(out).toEqual({ dissect: { hasSignal: true }, summary: null, moments: [], pivot: null, intel: null });
+  });
+
+  // Cross-exam round 45: the summary half of the skip had no test, so a skip of any of the four recorded as "produced
+  // nothing" (a false coach.engines_empty), or a skip of only some of them, passed.
+  it("skipIfHeld: none of the four skipped engines is recorded as empty, and only the dissect claim this run took is given back", async () => {
+    all();
+    runClaims.taken.add("sales_summary:sess1");
+    const err = vi.spyOn(console, "error").mockImplementation(() => {});
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    await generateSessionArtifacts({ ...args, skipIfHeld: true });
+    expect(warn.mock.calls.map((c) => String(c[0])).some((l) => l.includes("skipped") && l.includes("engines=summary,moments,pivot,intel"))).toBe(true);
+    expect(err.mock.calls.map((c) => String(c[0])).some((l) => l.includes("produced nothing"))).toBe(false);
+    err.mockRestore();
+    warn.mockRestore();
+    await flush();
+    expect(runClaims.released).toEqual(["sales_dissect:sess1"]);
+  });
+
+  // Cross-exam round 45: the summary claim covers what the summarize route writes, all four. Given back when the summary
+  // alone settled, a press would pay again for moments, pivot and intel still running.
+  it("the summary claim is held until the summary, moments, pivot and intel have all settled", async () => {
+    all();
+    const finish: Record<string, (v: unknown) => void> = {};
+    mock(runAndStoreMoments).mockReturnValue(new Promise((r) => (finish.moments = r)));
+    mock(runAndStorePivot).mockReturnValue(new Promise((r) => (finish.pivot = r)));
+    mock(runAndStoreIntel).mockReturnValue(new Promise((r) => (finish.intel = r)));
+    const run = generateSessionArtifacts(args);
+    for (const k of ["moments", "pivot", "intel"]) {
+      await flush();
+      expect(runClaims.released, k).not.toContain("sales_summary:sess1");
+      finish[k]!(k === "moments" ? [{ m: 1 }] : { x: 1 });
+    }
+    await run;
+    await flush();
+    expect(runClaims.released).toContain("sales_summary:sess1");
+  });
+
+  /*
+    Review round 45: a caller that changed the transcript (an edit, a trim, a relabel, a recovery) must not skip. A press
+    that started before the change stores a result read from the old words; skipping left it standing, quoting words a
+    manager had trimmed out, with nothing to say so.
+  */
+  it("a caller that changed the transcript runs every engine even while a press holds both claims, logs it, and releases nothing it does not hold", async () => {
+    all();
+    runClaims.taken.add("sales_dissect:sess1");
+    runClaims.taken.add("sales_summary:sess1");
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const out = await generateSessionArtifacts(args);
+    for (const fn of [runAndStoreDissect, runAndStoreSummary, runAndStoreMoments, runAndStorePivot, runAndStoreIntel]) expect(fn).toHaveBeenCalledTimes(1);
+    expect(out).toEqual({ dissect: { hasSignal: true }, summary: "s", moments: [{ m: 1 }], pivot: { p: 1 }, intel: { i: 1 } });
+    expect(warn.mock.calls.map((c) => String(c[0])).some((l) => l.includes("running over a held claim") && l.includes("engines=dissect,summary,moments,pivot,intel"))).toBe(true);
+    warn.mockRestore();
+    await flush();
+    // The press's claims are the press's to give back.
+    expect(runClaims.released).toEqual([]);
+  });
+
+  it("only finalize and the dissect backfill skip a held run; every caller that changed the transcript does not", () => {
+    const src = (rel: string) => readFileSync(path.join(process.cwd(), rel), "utf8");
+    const skippers = [
+      "src/app/api/coach/sales-session/[id]/finalize/route.ts",
+      "src/lib/coach/v5/dissectBackfill.ts",
+    ];
+    const rerunners = [
+      "src/app/api/coach/sales-session/[id]/transcript-edit/route.ts",
+      "src/app/api/coach/sales-session/[id]/label-transcript/route.ts",
+      "src/app/api/coach/sales-session/[id]/attribute-unlabelled/route.ts",
+      "src/app/api/coach/remote/settings/vocabulary/reapply/route.ts",
+      "src/app/api/coach/remote/[id]/trim/route.ts",
+      "src/lib/coach/v5/transcriptRecovery.ts",
+    ];
+    for (const f of skippers) expect(src(f), f).toMatch(/generateSessionArtifacts\(\{[\s\S]{0,200}skipIfHeld: true/);
+    for (const f of rerunners) {
+      expect(src(f), f).toMatch(/generateSessionArtifacts\(/);
+      expect(src(f), f).not.toMatch(/skipIfHeld/);
+    }
   });
 
   it("a claim is given back only once its engine has settled", async () => {
@@ -229,5 +312,33 @@ describe("generateSessionArtifacts — the run claims a press shares", () => {
     const maxOf = (rel: string) => Number(/export const maxDuration = (\d+)/.exec(readFileSync(path.join(process.cwd(), rel), "utf8"))?.[1]);
     expect(maxOf("src/app/api/coach/sales-session/dissect/route.ts")).toBe(DISSECT_ROUTE_MAX_S);
     expect(maxOf("src/app/api/coach/sales-session/[id]/summarize/route.ts")).toBe(SUMMARIZE_ROUTE_MAX_S);
+  });
+
+  // Review round 45: every holder of these claims clears a stale one by the same, longest window, or a press clears the
+  // server's live claim and pays twice.
+  it("every route that runs the post-call generation fits the shared window, and both press routes pass it", () => {
+    const read = (rel: string) => readFileSync(path.join(process.cwd(), rel), "utf8");
+    const hosts = [
+      "src/app/api/coach/sales-session/[id]/finalize/route.ts",
+      "src/app/api/coach/sales-session/[id]/auto-recover/route.ts",
+      "src/app/api/coach/sales-session/[id]/transcript-edit/route.ts",
+      "src/app/api/coach/sales-session/[id]/label-transcript/route.ts",
+      "src/app/api/coach/sales-session/[id]/attribute-unlabelled/route.ts",
+      "src/app/api/coach/sales-session/backfill-dissects/route.ts",
+      "src/app/api/coach/sales-session/backfill-dissects-cron/route.ts",
+      "src/app/api/coach/sales-session/recover-transcripts-cron/route.ts",
+      "src/app/api/coach/remote/settings/vocabulary/reapply/route.ts",
+      "src/app/api/coach/remote/[id]/trim/route.ts",
+    ];
+    for (const h of hosts) {
+      const max = Number(/export const maxDuration = (\d+)/.exec(read(h))?.[1]);
+      expect(max, h).toBeGreaterThan(0);
+      expect(max, h).toBeLessThanOrEqual(SESSION_RUN_HOLDER_MAX_S);
+    }
+    expect(DISSECT_ROUTE_MAX_S).toBeLessThanOrEqual(SESSION_RUN_HOLDER_MAX_S);
+    expect(SUMMARIZE_ROUTE_MAX_S).toBeLessThanOrEqual(SESSION_RUN_HOLDER_MAX_S);
+    for (const p of ["src/app/api/coach/sales-session/dissect/route.ts", "src/app/api/coach/sales-session/[id]/summarize/route.ts"]) {
+      expect(read(p), p).toMatch(/withAiRunClaim\(\s*\{ key: `sales_(dissect|summary):[^\n]*holderMaxSeconds: SESSION_RUN_HOLDER_MAX_S \}/);
+    }
   });
 });

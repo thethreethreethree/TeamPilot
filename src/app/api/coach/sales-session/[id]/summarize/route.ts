@@ -1,5 +1,7 @@
 import { isSalesCall, NOT_A_SALES_CALL } from "@/lib/coach/v5/salesOnly";
 import { withAiRunClaim } from "@/lib/api/aiRunClaim";
+// The server's own post-call run holds this key too, for up to its 300 s (review round 45).
+import { SESSION_RUN_HOLDER_MAX_S } from "@/lib/coach/v5/sessionRunWindow";
 import { NextRequest, NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
 import { getCurrentCompanyId } from "@/lib/supabase/auth-helpers";
@@ -80,7 +82,7 @@ export async function POST(
 
   // One paid run per call at a time (sweep 2026-12-25): a second press while one is working pays for nothing.
   return withAiRunClaim(
-    { key: `sales_summary:${id}`, companyId: companyId, maxDurationSeconds: maxDuration, label: "sales-summarize" },
+    { key: `sales_summary:${id}`, companyId: companyId, maxDurationSeconds: maxDuration, label: "sales-summarize", holderMaxSeconds: SESSION_RUN_HOLDER_MAX_S },
     async () => {
       // ?only=summary (2026-12-24): rewrite just the call brief, for a brief written before the shorter prompt. One AI call,
       // not four: the timeline, pivot and intel already stored are left as they are.

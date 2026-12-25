@@ -15,7 +15,9 @@ on:
 jobs:
   check:
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    # 30, not 15 (review round 45): the gates plus the production build passed 15 minutes on 8e8873f and 3232c14 and the
+    # job was cancelled during Build, so a push reported nothing either way.
+    timeout-minutes: 30
 
     # A real Postgres, for the migration apply audit. Added 2026-09-21 after a migration that
     # could not apply to production passed every other gate — 4,696 tests, six audits and a

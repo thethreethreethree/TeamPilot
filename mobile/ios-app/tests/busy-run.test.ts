@@ -45,7 +45,8 @@ test('the debrief card holds a busy answer behind a Check again that only reads'
   const card = read('src/components/after-pitch-card.tsx');
   assert.match(card, /result\.reason === 'busy'[\s\S]{0,200}setPhase\('busy'\)/);
   const block = busyBlock(card);
-  assert.match(block, /onPress=\{open\}/);
+  // open() with no argument: a busy read is a first read, not a second failure (sweep 2026-12-25).
+  assert.match(block, /onPress=\{\(\) => void open\(\)\}/);
   assert.match(block, /Check again/);
   assert.doesNotMatch(block, /make/);
 });
@@ -63,4 +64,40 @@ test('both coach-api throw sites carry the route\'s building flag onto the error
   const api = read('src/lib/coach-api.ts');
   assert.equal(api.match(/\(data as any\)\?\.building === true,/g)?.length, 2);
   assert.match(api, /this\.building = building;/);
+});
+
+/*
+  Sweep 2026-12-25: the failure line on both cards was a dead end with no button. A failed paid build or read may have
+  been saved, so the line offers Check again, which only READS; a second failure says " It still did not load.".
+*/
+const errorBlock = (src: string) => {
+  const at = src.indexOf("if (phase === 'error')");
+  assert.ok(at >= 0, 'the card has no error branch');
+  const end = src.indexOf('\n  }\n', at);
+  return src.slice(at, end);
+};
+
+test('the debrief card\'s failure line offers a Check again that only reads, and says a second failure', () => {
+  const card = read('src/components/after-pitch-card.tsx');
+  const block = errorBlock(card);
+  assert.match(block, /onPress=\{\(\) => void open\(true\)\}/);
+  assert.match(block, /Check again/);
+  assert.match(block, /againFailed \? ' It still did not load\.' : ''/);
+  assert.doesNotMatch(block, /make/);
+  // The second-failure flag is set only by a failed read that was itself a Check again, and cleared by one that worked.
+  assert.match(card, /setAgainFailed\(!result\.ok && again\)/);
+  // No other press passes the event in as `again`.
+  assert.doesNotMatch(card, /onPress=\{open\}/);
+});
+
+test('the read card\'s failure line offers a Check again that only reads, and says a second failure', () => {
+  const card = read('src/components/session-read-card.tsx');
+  const block = errorBlock(card);
+  assert.match(block, /void load\(true\)/);
+  assert.match(block, /Check again/);
+  assert.match(block, /againFailed \? ' It still did not load\.' : ''/);
+  assert.doesNotMatch(block, /make/);
+  assert.match(card, /setAgainFailed\(false\);\s*setPhase\('ready'\)/);
+  assert.match(card, /\} catch \(e\) \{\s*setAgainFailed\(again\);/);
+  assert.doesNotMatch(card, /onPress=\{load\}/);
 });

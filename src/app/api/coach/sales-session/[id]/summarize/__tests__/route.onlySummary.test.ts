@@ -79,9 +79,9 @@ describe("POST summarize run claim (sweep 2026-12-25)", () => {
     await post(null);
     expect(claimOnce).toHaveBeenLastCalledWith(expect.anything(), { scope: "ai_run", key: "sales_summary:s1", companyId: "co1" });
     expect(releaseOnce).toHaveBeenCalledTimes(2);
-    // Review round 43: the stale window is this route's own time limit plus a minute.
+    // Review round 45: the stale window is the longest holder's (the server's 300 s post-call run) plus a minute.
     expect(maxDuration).toBe(60);
-    expect(releaseStaleOnce).toHaveBeenLastCalledWith(expect.anything(), { scope: "ai_run", key: "sales_summary:s1", companyId: "co1" }, (maxDuration + 60) * 1000);
+    expect(releaseStaleOnce).toHaveBeenLastCalledWith(expect.anything(), { scope: "ai_run", key: "sales_summary:s1", companyId: "co1" }, (300 + 60) * 1000);
     vi.clearAllMocks();
     mock(createClient).mockResolvedValue({ auth: { getUser: async () => ({ data: { user: { id: "u1" } } }) } });
     mock(claimOnce).mockResolvedValueOnce("taken");

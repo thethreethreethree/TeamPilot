@@ -40,6 +40,16 @@ describe("withAiRunClaim (sweep 2026-12-25)", () => {
     expect(aiRunStaleMs(60)).toBe(120_000);
   });
 
+  // Review round 45: a 60 s press route clearing a claim the server's 300 s post-call run still holds paid twice.
+  it("a key a longer run also holds is cleared only after that run's window, never the shorter route's", async () => {
+    const run = vi.fn(async () => NextResponse.json({ ok: 1 }));
+    await withAiRunClaim({ ...args, maxDurationSeconds: 60, holderMaxSeconds: 300 }, run);
+    expect(claims.releaseStaleOnce).toHaveBeenCalledWith(admin, claim, 360_000);
+    claims.releaseStaleOnce.mockClear();
+    await withAiRunClaim({ ...args, maxDurationSeconds: 60 }, run);
+    expect(claims.releaseStaleOnce).toHaveBeenCalledWith(admin, claim, 120_000);
+  });
+
   it("a run already working: 409 with the sentence, and nothing is paid for or given back", async () => {
     claims.claimOnce.mockResolvedValue("taken");
     const run = vi.fn(async () => NextResponse.json({ ok: 1 }));

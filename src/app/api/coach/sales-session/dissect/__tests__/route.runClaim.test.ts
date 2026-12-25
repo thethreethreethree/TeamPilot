@@ -35,12 +35,12 @@ describe("POST /dissect run claim", () => {
     expect(releaseOnce).toHaveBeenCalledTimes(1);
   });
 
-  // Review round 43: the stale window is this route's own time limit plus a minute; a window of 0 would let a second
-  // press clear a claim a run still holds and pay twice.
-  it("clears only a claim older than this route's time limit plus a minute", async () => {
+  // Review round 43: a window of 0 would let a second press clear a claim a run still holds and pay twice. Review round
+  // 45: the server's own post-call run holds this key for up to 300 s, so the window is the longest holder's plus a minute.
+  it("clears only a claim older than the longest holder's time limit plus a minute", async () => {
     await post();
     expect(maxDuration).toBe(60);
-    expect(releaseStaleOnce).toHaveBeenCalledWith({}, { scope: "ai_run", key: `sales_dissect:${SID}`, companyId: "co1" }, (maxDuration + 60) * 1000);
+    expect(releaseStaleOnce).toHaveBeenCalledWith({}, { scope: "ai_run", key: `sales_dissect:${SID}`, companyId: "co1" }, (300 + 60) * 1000);
   });
 
   it("a second press while one is working answers 409 and pays for nothing", async () => {

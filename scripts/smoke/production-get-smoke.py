@@ -23,6 +23,8 @@ PUBLIC = {
     "/api/health": "deploy health and capabilities, no tenant data",
     "/api/me/identity": "answers userId: null for a stranger; that is its job",
     "/api/me/landing": "which page to land on; no data",
+    "/api/me/theme": "signed out it answers an empty theme on purpose (supervisor 2026-12-21: asked on every page, the "
+    "sign-in pages included); no saved choice, no data. Missing here, the post-deploy smoke failed on every deploy (review round 45)",
     "/api/team/accept": "an invite link's state before sign-up (4d4f08e2c); random 32-character codes, rate-limited, "
     "the email only for a usable link; with no code it answers not_found",
 }
