@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
-import { render, screen, cleanup, fireEvent, waitFor } from "@testing-library/react";
+import { render, screen, cleanup, fireEvent, waitFor, act } from "@testing-library/react";
 
 /**
  * Round 36: adding a contact, a note or a stub invoice with no answer said it may have gone through, and left the same
@@ -21,7 +21,7 @@ const ACCOUNT = {
   accountOwnerUserId: null, healthScore: 70, healthReason: null, industry: null, sizeBracket: null, region: null,
   primaryContactEmail: null, billingStatus: "not_collecting", isTestAccount: false, createdAt: "2026-12-01T00:00:00Z", updatedAt: "2026-12-01T00:00:00Z",
 };
-const state = { reads: 0, notes: [] as unknown[], contacts: [] as unknown[], invoices: [] as unknown[], afterFirst: {} as Record<string, unknown[]> };
+const state = { reads: 0, notes: [] as unknown[], contacts: [] as unknown[], invoices: [] as unknown[], afterFirst: {} as Record<string, unknown[]>, failAfterFirst: false };
 type Answer = "drop" | { status: number; body: unknown } | (() => Promise<Response>);
 let write: Answer = "drop";
 const posts: string[] = [];
@@ -32,6 +32,7 @@ beforeEach(() => {
   state.contacts = [];
   state.invoices = [];
   state.afterFirst = {};
+  state.failAfterFirst = false;
   posts.length = 0;
   write = "drop";
   toastError.mockReset();
@@ -43,6 +44,7 @@ beforeEach(() => {
       return new Response(JSON.stringify(write.body), { status: write.status });
     }
     state.reads += 1;
+    if (state.failAfterFirst && state.reads > 1) return new Response("{}", { status: 500 });
     const pick = (k: "notes" | "contacts" | "invoices") => (state.reads > 1 && state.afterFirst[k] ? state.afterFirst[k] : state[k]);
     return new Response(JSON.stringify({ account: ACCOUNT, subscription: null, subscriptions: [], contacts: pick("contacts"), notes: pick("notes"), invoices: pick("invoices"), activity: [] }));
   }));
@@ -105,18 +107,88 @@ describe("CRM notes with no answer", () => {
     await waitFor(() => expect(state.reads).toBe(2));
     expect(box().value).toBe("Second note.");
   });
+
+  it("a note found by the read after no answer also unticks Pin to top", async () => {
+    state.afterFirst.notes = [{ id: "n1", accountId: "acc1", authorUserId: null, body: "Pin me.", pinned: true, createdAt: "2026-12-25T10:00:00Z", updatedAt: "2026-12-25T10:00:00Z" }];
+    await openTab("Notes");
+    fireEvent.change(box(), { target: { value: "Pin me." } });
+    fireEvent.click(screen.getByRole("checkbox", { name: "Pin to top" }));
+    fireEvent.click(add());
+    expect(await screen.findByText("Saved. The answer was lost on the way back, but the note is in the list.")).toBeTruthy();
+    expect(box().value).toBe("");
+    expect((screen.getByRole("checkbox", { name: "Pin to top" }) as HTMLInputElement).checked).toBe(false);
+  });
 });
 
 describe("CRM contacts with no answer", () => {
-  it("holds Add while the details are the ones sent; a re-read that shows the contact says it was added", async () => {
+  async function addDana() {
     await openTab("Contacts");
     fireEvent.click(screen.getByRole("button", { name: /Add contact/ }));
     fireEvent.change(screen.getByLabelText("Full name"), { target: { value: "Dana Reyes" } });
     fireEvent.click(screen.getByRole("button", { name: "Add" }));
-    expect(await screen.findByText("The server did not answer, so this contact may have been added. Check the contacts, then change the details to add it again.")).toBeTruthy();
-    expect((screen.getByRole("button", { name: "Add" }) as HTMLButtonElement).disabled).toBe(true);
+  }
+
+  // Round 37 (BROKEN 2): once the account read again does not show the contact, Add turns into a deliberate
+  // "Add again anyway"; a change to the details still frees the plain Add.
+  it("not in the list read again: Add again anyway sends it; a change frees the plain Add", async () => {
+    await addDana();
+    expect(await screen.findByText("The server did not answer, and this contact is not in the list read again, so it was probably not added. Press Add again anyway to add it.")).toBeTruthy();
+    expect(state.reads).toBe(2);
     fireEvent.change(screen.getByLabelText("Role"), { target: { value: "CTO" } });
     expect((screen.getByRole("button", { name: "Add" }) as HTMLButtonElement).disabled).toBe(false);
+    fireEvent.change(screen.getByLabelText("Role"), { target: { value: "" } });
+    write = { status: 200, body: { ok: true } };
+    fireEvent.click(screen.getByRole("button", { name: "Add again anyway" }));
+    await waitFor(() => expect(posts.length).toBe(2));
+    await waitFor(() => expect(screen.queryByLabelText("Full name")).toBeNull());
+  });
+
+  it("while the account is read again, Add waits", async () => {
+    let finish: (r: Response) => void = () => {};
+    const real = globalThis.fetch;
+    await openTab("Contacts");
+    vi.stubGlobal("fetch", vi.fn(async (url: string, init?: RequestInit) => {
+      if (init?.method === "POST") { posts.push(String(url)); throw new TypeError("Failed to fetch"); }
+      return new Promise<Response>((r) => (finish = r));
+    }));
+    fireEvent.click(screen.getByRole("button", { name: /Add contact/ }));
+    fireEvent.change(screen.getByLabelText("Full name"), { target: { value: "Dana Reyes" } });
+    fireEvent.click(screen.getByRole("button", { name: "Add" }));
+    expect(await screen.findByText(/may have been added\. Reading the contacts again/)).toBeTruthy();
+    const btn = screen.getByRole("button", { name: "Add" }) as HTMLButtonElement;
+    expect(btn.disabled).toBe(true);
+    fireEvent.click(btn);
+    expect(posts.length).toBe(1);
+    vi.stubGlobal("fetch", real);
+    await act(async () => finish(new Response(JSON.stringify({ account: ACCOUNT, subscription: null, subscriptions: [], contacts: [], notes: [], invoices: [], activity: [] }))));
+    expect(await screen.findByRole("button", { name: "Add again anyway" })).toBeTruthy();
+  });
+
+  it("a read that fails says it is not known, and offers Add again anyway", async () => {
+    state.failAfterFirst = true;
+    await addDana();
+    expect(await screen.findByText(/the contacts could not be read again, so it is not known whether this contact was added/)).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Add again anyway" })).toBeTruthy();
+  });
+
+  // Only a new row counts: a Dana Reyes already on the account is not this add landing.
+  it("a contact with the same name already there is not taken as added", async () => {
+    const dana = { id: "c0", accountId: "acc1", fullName: "Dana Reyes", email: null, role: null, isPrimary: false, isDecisionMaker: false, notes: null, lastContactedAt: null, createdAt: "x", updatedAt: "x" };
+    state.contacts = [dana];
+    await addDana();
+    expect(await screen.findByText(/so it was probably not added/)).toBeTruthy();
+    expect(screen.queryByText(/Added\. The answer was lost/)).toBeNull();
+  });
+
+  it("a success keeps details typed while it saved", async () => {
+    let answer: (r: Response) => void = () => {};
+    write = () => new Promise<Response>((r) => (answer = r));
+    await addDana();
+    fireEvent.change(screen.getByLabelText("Role"), { target: { value: "CTO" } });
+    answer(new Response(JSON.stringify({ ok: true })));
+    await waitFor(() => expect(state.reads).toBe(2));
+    expect((screen.getByLabelText("Full name") as HTMLInputElement).value).toBe("Dana Reyes");
+    expect((screen.getByLabelText("Role") as HTMLInputElement).value).toBe("CTO");
   });
 
   it("a re-read that shows the contact means it was added: the form closes", async () => {
@@ -151,5 +223,32 @@ describe("CRM stub invoice with no answer", () => {
     fireEvent.click(screen.getByRole("button", { name: "Generate" }));
     expect(await screen.findByText("Generated. The answer was lost on the way back, but the invoice is in the list.")).toBeTruthy();
     expect(screen.queryByRole("button", { name: "Generate again anyway" })).toBeNull();
+  });
+
+  it("a success keeps an amount typed while it was made", async () => {
+    let answer: (r: Response) => void = () => {};
+    write = () => new Promise<Response>((r) => (answer = r));
+    await openTab("Subscription");
+    const amount = () => screen.getByLabelText("Stub invoice amount (USD)") as HTMLInputElement;
+    fireEvent.change(amount(), { target: { value: "120" } });
+    fireEvent.click(screen.getByRole("button", { name: "Generate" }));
+    fireEvent.change(amount(), { target: { value: "150" } });
+    answer(new Response(JSON.stringify({ ok: true })));
+    await waitFor(() => expect(state.reads).toBe(2));
+    expect(amount().value).toBe("150");
+  });
+
+  it("two presses in the same tick make one invoice", async () => {
+    write = () => new Promise<Response>(() => {});
+    await openTab("Subscription");
+    fireEvent.change(screen.getByLabelText("Stub invoice amount (USD)"), { target: { value: "120" } });
+    const b = screen.getByRole("button", { name: "Generate" });
+    act(() => {
+      b.click();
+      b.click();
+    });
+    await waitFor(() => expect(posts.length).toBe(1));
+    await new Promise((r) => setTimeout(r, 20));
+    expect(posts.length).toBe(1);
   });
 });

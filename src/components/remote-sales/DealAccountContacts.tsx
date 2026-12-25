@@ -256,9 +256,27 @@ export function AddContact({
   // A new contact whose save got no clear answer (round 36): New contact waits while the name and title are the ones
   // sent, so one more press cannot make a second one; the search runs again so a made contact shows to pick. Kept as
   // what was sent and compared with the boxes now, so a change frees it. A ref latch stops a double click.
-  const [unsureNew, setUnsureNew] = useState<string | null>(null);
+  // Its own reason line, and once the search read again cannot show the contact, "New contact again anyway"
+  // (supervisor round 37, broken 1 and 2). `seq` is how many searches had come back when it was held: a later one is
+  // the search read again; only a contact of that name not already shown when it was pressed counts as made. A cut-off
+  // answer that made it is never offered again.
+  const [unsureNew, setUnsureNew] = useState<{ key: string; name: string; seq: number; cutOff: boolean; before: string[] } | null>(null);
+  const [foundSeq, setFoundSeq] = useState(0);
+  const foundSeqRef = useRef(0);
   const newKey = JSON.stringify([q.trim(), title.trim()]);
-  const newHeld = unsureNew === newKey;
+  const newHeld = unsureNew?.key === newKey;
+  const reread: "pending" | "shown" | "absent" | "failed" | null = !newHeld || !unsureNew
+    ? null
+    : unsureNew.cutOff
+      ? "shown"
+      : foundSeq <= unsureNew.seq
+        ? "pending"
+        : foundFailed
+          ? "failed"
+          : found.some((c) => sameName(c.name, unsureNew.name) && !unsureNew.before.includes(c.id))
+            ? "shown"
+            : "absent";
+  const newAnyway = reread === "absent" || reread === "failed";
   const creatingRef = useRef(false);
 
   useEffect(() => {
@@ -274,11 +292,15 @@ export function AddContact({
           if (!live) return;
           setFound((j.contacts ?? []).filter((c) => !exclude?.has(c.id)).slice(0, 8));
           setFoundFailed(false);
+          foundSeqRef.current += 1;
+          setFoundSeq(foundSeqRef.current);
         })
         .catch(() => {
           if (!live) return;
           setFound([]);
           setFoundFailed(true);
+          foundSeqRef.current += 1;
+          setFoundSeq(foundSeqRef.current);
         });
     }, 200);
     return () => {
@@ -301,9 +323,10 @@ export function AddContact({
   };
 
   const create = async () => {
-    if (newHeld || creatingRef.current) return;
+    if ((newHeld && !newAnyway) || creatingRef.current) return;
     creatingRef.current = true;
     const sentKey = newKey;
+    const shownBefore = found;
     setSaving(true);
     onError(null);
     try {
@@ -315,18 +338,20 @@ export function AddContact({
       // No answer, or a made contact whose answer was cut off: it may exist, and New contact again made a second one
       // (round 30 sweep). Search again with the name kept, so a contact that was made shows above to pick.
       if (r.unknown || (r.ok && !(r.j as { id?: unknown }).id)) {
+        const sentName = JSON.parse(sentKey)[0] as string;
+        setUnsureNew({
+          key: sentKey,
+          name: sentName,
+          seq: foundSeqRef.current,
+          cutOff: !r.unknown,
+          before: shownBefore.filter((c) => sameName(c.name, sentName)).map((c) => c.id),
+        });
         setFoundTry((n) => n + 1);
-        setUnsureNew(sentKey);
-        onError(
-          r.unknown
-            ? "The server did not answer, so the contact may have been made. If it shows in the list above, pick it rather than making it again. To make a new one anyway, change the name or title."
-            : "The contact was made, but the answer was cut off. Pick it from the list above rather than making it again.",
-        );
         return;
       }
       const j = r.j as { id?: string; error?: string };
-      if (!r.ok || !j.id) throw new Error(j.error ?? "Couldn't add the contact.");
       setUnsureNew(null);
+      if (!r.ok || !j.id) throw new Error(j.error ?? "Couldn't add the contact.");
       // It exists now: never offer to make it again. Shown as a pick, so a failed add below is retried by picking it.
       setMade({ id: j.id, name: q.trim(), title: title.trim() || null });
       // `q` and `title` here are what was sent: a box changed while it saved keeps the new words.
@@ -375,10 +400,23 @@ export function AddContact({
       {q.trim() && (
         <div className="flex flex-wrap gap-2">
           <input value={title} onChange={(e) => setTitle(e.currentTarget.value)} maxLength={80} placeholder="Job title (optional)" aria-label="Job title" className={`${field} min-w-0 flex-1`} />
-          <button type="button" disabled={saving || newHeld} onClick={() => void create()} className="rounded-lg border border-default px-2 py-1 text-xs text-primary disabled:opacity-50">
-            {saving ? "Adding…" : `New contact “${q.trim()}”${accountId ? " on this account" : ""}`}
+          <button type="button" disabled={saving || (newHeld && !newAnyway)} onClick={() => void create()} className="rounded-lg border border-default px-2 py-1 text-xs text-primary disabled:opacity-50">
+            {saving ? "Adding…" : `New contact “${q.trim()}”${accountId ? " on this account" : ""}${newAnyway ? " again anyway" : ""}`}
           </button>
         </div>
+      )}
+      {newHeld && reread && (
+        <p role="status" className="text-[11px] text-amber-700 dark:text-amber-300">
+          {reread === "pending"
+            ? "The server did not answer, so the contact may have been made. Looking for it in the list again…"
+            : unsureNew?.cutOff
+              ? "The contact was made, but the answer was cut off. Pick it from the list above rather than making it again."
+              : reread === "shown"
+                ? "The server did not answer, and a contact with this name now shows above, so it was probably made. Pick it rather than making it again."
+                : reread === "failed"
+                  ? "The server did not answer, and the contacts could not be read again, so it is not known whether the contact was made. Press New contact again anyway to make it."
+                  : "The server did not answer, and no contact with this name shows above, so it was probably not made. Press New contact again anyway to make it."}
+        </p>
       )}
     </div>
   );
@@ -455,6 +493,8 @@ function ContactReach({ dealId, contact, onSaved }: { dealId: string; contact: D
     </div>
   );
 }
+
+const sameName = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase();
 
 const day = (iso: string) => new Date(iso).toLocaleDateString(undefined, { month: "short", day: "numeric" });
 

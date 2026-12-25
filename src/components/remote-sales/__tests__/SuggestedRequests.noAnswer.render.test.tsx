@@ -62,4 +62,48 @@ describe("SuggestedRequests: filing with no answer", () => {
     await waitFor(() => expect(screen.queryByLabelText("What they asked for")).toBeNull());
     expect(st.posts).toBe(1);
   });
+
+  // Cross-exam round 37: nothing failed when "a filed line drops out" was trusted on a list cut at 40.
+  it("a re-read cut short (more lines than shown) without the line is not taken as filed", async () => {
+    let posts = 0;
+    vi.stubGlobal("fetch", vi.fn(async (_u: string, init?: RequestInit) => {
+      if (init?.method === "POST") { posts += 1; throw new TypeError("Failed to fetch"); }
+      return new Response(JSON.stringify({ available: true, calls: 3, more: posts > 0, suggestions: posts > 0 ? [] : [LINE] }));
+    }));
+    await fileIt("Outlook sync");
+    expect(await screen.findByText(/this request may have been filed\. Check the requests above/)).toBeTruthy();
+    expect(screen.queryByText(/Filed\. The answer was lost/)).toBeNull();
+  });
+
+  // Cross-exam round 37: nothing failed when a success cleared words typed while it filed.
+  it("a success keeps words typed while it filed, and says what was filed", async () => {
+    let answer: (r: Response) => void = () => {};
+    serve(() => new Promise<Response>((r) => (answer = r)), true);
+    await fileIt("Outlook sync");
+    fireEvent.change(screen.getByLabelText("What they asked for"), { target: { value: "Outlook calendar sync" } });
+    answer(new Response(JSON.stringify({ ok: true })));
+    expect(await screen.findByText(/Filed as “Outlook sync”\. What you typed since is kept/)).toBeTruthy();
+    expect((screen.getByLabelText("What they asked for") as HTMLInputElement).value).toBe("Outlook calendar sync");
+  });
+
+  // Cross-exam round 37, D13: opening another line wiped the words typed on the first, and its "may have been filed" line.
+  it("opening another line keeps the first line's words and its reason", async () => {
+    const OTHER = { ...LINE, seq: 5, text: "Any plans for a mobile app?" };
+    vi.stubGlobal("fetch", vi.fn(async (_u: string, init?: RequestInit) => {
+      if (init?.method === "POST") throw new TypeError("Failed to fetch");
+      return new Response(JSON.stringify({ available: true, calls: 3, more: false, suggestions: [LINE, OTHER] }));
+    }));
+    render(<SuggestedRequests days={90} onFiled={onFiled} />);
+    const opens = await screen.findAllByRole("button", { name: "File as a request" });
+    fireEvent.click(opens[0]!);
+    fireEvent.change(screen.getByLabelText("What they asked for"), { target: { value: "Outlook sync" } });
+    fireEvent.click(screen.getByRole("button", { name: "File" }));
+    await screen.findByText(/this request may have been filed/);
+    fireEvent.click(screen.getByRole("button", { name: "File as a request" }));
+    expect((screen.getByLabelText("What they asked for") as HTMLInputElement).value).toBe("");
+    expect(screen.getByText(/this request may have been filed/)).toBeTruthy();
+    fireEvent.click(screen.getAllByRole("button", { name: "File as a request" })[0]!);
+    expect((screen.getByLabelText("What they asked for") as HTMLInputElement).value).toBe("Outlook sync");
+    expect((screen.getByRole("button", { name: "File" }) as HTMLButtonElement).disabled).toBe(true);
+  });
 });

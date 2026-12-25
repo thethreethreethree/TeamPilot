@@ -50,10 +50,11 @@ describe("ForecastBoard: the read after a save with no answer", () => {
     mount(true);
     await submit("9000");
     expect(await screen.findByText(/and the forecast could not be read again/)).toBeTruthy();
-    expect(screen.queryByText(/The forecast was read again/)).toBeNull();
+    expect(screen.queryByText(/read again, so it was probably not saved/)).toBeNull();
     expect(screen.queryByText(/Couldn.t load the forecast/)).toBeNull();
     expect((screen.getByLabelText("Amount") as HTMLInputElement).value).toBe("9000");
-    expect((screen.getByRole("button", { name: "Save" }) as HTMLButtonElement).disabled).toBe(true);
+    // Round 37 (BROKEN 2): a read that cannot show it offers a deliberate Save again anyway.
+    expect(screen.getByRole("button", { name: "Save again anyway" })).toBeTruthy();
   });
 
   it("works: the forecast is read once more than before the save", async () => {
@@ -62,7 +63,7 @@ describe("ForecastBoard: the read after a save with no answer", () => {
     const before = st.reads;
     fireEvent.change(screen.getByLabelText("Amount"), { target: { value: "9000" } });
     fireEvent.click(screen.getByRole("button", { name: "Save" }));
-    expect(await screen.findByText(/The forecast was read again/)).toBeTruthy();
+    expect(await screen.findByText(/is not in the forecast read again/)).toBeTruthy();
     expect(st.reads).toBe(before + 1);
   });
 });

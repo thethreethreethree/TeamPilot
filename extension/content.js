@@ -567,8 +567,11 @@
   // the fallback); the request-path finally releases the latch the primary took.
   let careToolBusy = false;
   // A capture C.A.R.E did not answer may have been saved, and another press saves the thread again: the next "Capture
-  // selected" reads "Capture again anyway" until a capture gets an answer (sweep 2026-12-25).
-  let captureMaySaved = false;
+  // selected" reads "Capture again anyway" until a capture gets an answer (sweep 2026-12-25). Kept per page, so moving
+  // to another ticket in the same panel starts plain (cross-exam round 38, D7).
+  let captureMaySavedAt = null;
+  const captureMaySavedHere = () => captureMaySavedAt !== null && captureMaySavedAt === location.href;
+  const MAY_HAVE_SAVED = "C.A.R.E did not answer, so the capture may have been saved. Check the C.A.R.E app before capturing it again.";
   async function runTool(tool, inputValue, noStream) {
     const out = $("result");
     if (!out || !alive()) return;
@@ -1014,7 +1017,8 @@
       <div style="display:flex;gap:8px;margin-bottom:6px;"><button id="capAll" style="${mini}">All</button><button id="capNone" style="${mini}">None</button></div>
       <div style="max-height:210px;overflow-y:auto;border:1px solid rgba(255,255,255,0.08);border-radius:8px;padding:0 6px;margin-bottom:8px;">${rows}</div>
       <div id="capImgPerm" style="display:none;font-size:10px;color:#a1a1aa;background:rgba(250,204,21,0.08);border:1px solid rgba(250,204,21,0.25);border-radius:8px;padding:7px 9px;margin-bottom:8px;line-height:1.4;">This thread has images. Third-party images need a one-time permission to capture — otherwise they save as filenames only. <button id="capEnableImg" style="${mini}margin-top:5px;color:#FACC15;border-color:rgba(250,204,21,0.4);">Enable image capture</button></div>
-      <div style="display:flex;gap:8px;"><button id="capDo" class="ghost" style="flex:1;">${captureMaySaved ? "Capture again anyway" : "Capture selected"}</button><button id="capCancel" class="ghost" style="flex:0 0 auto;">Cancel</button></div>`;
+      ${captureMaySavedHere() ? `<div id="capMaySaved" role="status" style="font-size:10px;color:#FACC15;margin-bottom:6px;line-height:1.4;">The last capture of this page got no answer and may have been saved. Check the C.A.R.E app before capturing it again.</div>` : ""}
+      <div style="display:flex;gap:8px;"><button id="capDo" class="ghost" style="flex:1;">${captureMaySavedHere() ? "Capture again anyway" : "Capture selected"}</button><button id="capCancel" class="ghost" style="flex:0 0 auto;">Cancel</button></div>`;
     // Only nudge for the permission when the thread actually has images AND it isn't already granted (asking
     // the worker, since chrome.permissions isn't reachable here). The grant itself must happen on an
     // extension page — the worker opens permission.html — because the user gesture can't cross the message hop.
@@ -1115,13 +1119,16 @@
       messages: payloadMessages,
     };
 
+    const capHref = location.href;
     let resp;
     try {
       resp = await chrome.runtime.sendMessage({ type: "care-rcd-ingest", payload });
     } catch {
       if (!extensionGone()) await new Promise((r) => setTimeout(r, STALE_SETTLE_MS));
       if (stale || extensionGone()) return goStale();
-      say("Couldn't reach C.A.R.E to save the capture.");
+      // The worker may have sent the capture before the message channel closed (supervisor round 38).
+      captureMaySavedAt = capHref;
+      say(MAY_HAVE_SAVED);
       return;
     }
     if (stale) {
@@ -1139,14 +1146,16 @@
       showSignInBar();
       return;
     }
-    if (!resp || resp.status === 0 || resp.status >= 500) {
-      // No answer, or a server failure after the request went out: the capture may be saved. Never the worker's own
-      // "network" word as the sentence.
-      captureMaySaved = true;
-      say("C.A.R.E did not answer, so the capture may have been saved. Check the C.A.R.E app before capturing it again.");
+    const sentence = resp && resp.data && typeof resp.data.error === "string" ? resp.data.error.trim() : "";
+    if (!resp || resp.status === 0 || ((resp.status >= 500 || resp.status === 408) && !sentence)) {
+      // No answer, or a gateway failure with no sentence after the request went out: the capture may be saved. Never
+      // the worker's own "network" word as the sentence. A 5xx that says what failed is C.A.R.E answering, and its
+      // sentence is shown (cross-exam round 38, D3).
+      captureMaySavedAt = capHref;
+      say(MAY_HAVE_SAVED);
       return;
     }
-    captureMaySaved = false;
+    if (captureMaySavedAt === capHref) captureMaySavedAt = null;
     if (resp.status < 200 || resp.status >= 300) {
       say((resp.data && resp.data.error) || "Couldn't save the capture.");
       return;

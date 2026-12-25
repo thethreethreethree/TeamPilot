@@ -49,9 +49,11 @@ export function RemoteCompetition() {
   const [cancelErr, setCancelErr] = useState<string | null>(null);
   const [now, setNow] = useState(() => Date.now());
   const seq = useRef(0);
+  // The newest read, so a read that a newer one took over can wait for that one's answer.
+  const latestRead = useRef<Promise<Comp[] | null | typeof SUPERSEDED> | null>(null);
 
-  // Returns the competitions it read, null when the read failed, or SUPERSEDED when a newer read took over.
-  const load = useCallback(async (): Promise<Comp[] | null | typeof SUPERSEDED> => {
+  // One read of the list: the competitions it read, null when it failed, or SUPERSEDED when a newer read took over.
+  const readOnce = useCallback(async (): Promise<Comp[] | null | typeof SUPERSEDED> => {
     const mine = ++seq.current;
     try {
       const r = await fetch("/api/coach/remote/competitions");
@@ -70,6 +72,18 @@ export function RemoteCompetition() {
       return null;
     }
   }, []);
+  const load = useCallback((): Promise<Comp[] | null | typeof SUPERSEDED> => {
+    const p = readOnce();
+    latestRead.current = p;
+    return p;
+  }, [readOnce]);
+  // A read after a set-up with no answer: when a newer read took over (the live refresh), its answer is the one used,
+  // so "the list could not be read again" is never said over a read that worked (cross-exam round 37, D8).
+  const recheck = useCallback(async (): Promise<Comp[] | null> => {
+    let r = await load();
+    while (r === SUPERSEDED && latestRead.current) r = await latestRead.current;
+    return r === SUPERSEDED ? null : r;
+  }, [load]);
   useEffect(() => { void load(); }, [load]);
   const anyLive = Boolean(wire?.competitions.some((c) => c.status === "live"));
   useEffect(() => {
@@ -116,7 +130,7 @@ export function RemoteCompetition() {
         )}
       </div>
       {failed && <LoadFailedLine onRetry={load} className="text-[11px] text-amber-700 dark:text-amber-400">Couldn&apos;t refresh, so these are the last results.</LoadFailedLine>}
-      {creating && <NewCompetition people={wire.people} knownIds={wire.competitions.map((c) => c.id)} onDone={(made) => { setCreating(false); if (made) void load(); }} onRecheck={load} />}
+      {creating && <NewCompetition people={wire.people} knownIds={wire.competitions.map((c) => c.id)} onDone={(made) => { setCreating(false); if (made) void load(); }} onRecheck={recheck} />}
 
       {active.length === 0 && !creating && (
         <p className="text-xs text-muted">
@@ -200,7 +214,7 @@ function Card({ c, name, meId, now, canCancel, onCancel }: { c: Comp; name: (id:
   );
 }
 
-function NewCompetition({ people, knownIds, onDone, onRecheck }: { people: Array<{ id: string; name: string }>; knownIds: string[]; onDone: (made: boolean) => void; onRecheck: () => Promise<Comp[] | null | typeof SUPERSEDED> }) {
+function NewCompetition({ people, knownIds, onDone, onRecheck }: { people: Array<{ id: string; name: string }>; knownIds: string[]; onDone: (made: boolean) => void; onRecheck: () => Promise<Comp[] | null> }) {
   const today = new Date();
   // Local YYYY-MM-DD (en-CA), not toISOString(): submit reads these as LOCAL days, and the UTC date pre-filled
   // tomorrow for a US evening and yesterday for an Asian morning (2026-12-15).
@@ -217,11 +231,13 @@ function NewCompetition({ people, knownIds, onDone, onRecheck }: { people: Array
   const [error, setError] = useState<string | null>(null);
 
   const repsOn = (k: "a" | "b") => Object.entries(sides).filter(([, v]) => v === k).map(([id]) => id);
-  // A competition whose set-up got no answer and is not in the list read again (round 36): Start waits while the form
-  // holds what was sent, so one more press cannot give the team two. Compared with the form now, so a change frees it.
+  // A competition whose set-up got no answer and is not in the list read again (round 36): while the form holds what
+  // was sent, Start turns into a deliberate "Start again anyway" with its own reason line, so one more press cannot
+  // give the team two by accident, and the same true competition can still be set up (supervisor round 37, broken 2: the only
+  // way out was to change a fact). Compared with the form now, so a change brings back the plain button.
   const formKey = JSON.stringify([title.trim(), measure, prize.trim(), start, end, aName, bName, repsOn("a").sort(), repsOn("b").sort()]);
-  const [unsure, setUnsure] = useState<string | null>(null);
-  const held = unsure !== null && unsure === formKey;
+  const [unsure, setUnsure] = useState<{ key: string; listRead: boolean } | null>(null);
+  const held = unsure !== null && unsure.key === formKey;
   const sendingRef = useRef(false);
   // A cleared date field is "", and new Date("T00:00:00") throws on toISOString — after the button had already said
   // "Starting…", so it stayed that way with nothing said (2026-12-15). Checked before anything is built or sent.
@@ -229,7 +245,7 @@ function NewCompetition({ people, knownIds, onDone, onRecheck }: { people: Array
   const submit = async () => {
     if (!start || !end) return setError("Set a first and a last day.");
     if (reversed) return setError("The last day can't be before the first.");
-    if (held || sendingRef.current) return;
+    if (sendingRef.current) return;
     sendingRef.current = true;
     const sentKey = formKey;
     const known = new Set(knownIds);
@@ -252,18 +268,14 @@ function NewCompetition({ people, knownIds, onDone, onRecheck }: { people: Array
     // again: a new competition with this name and these days means it was, and the form closes. Otherwise the form stays,
     // and Start waits until something in it changes. A failed re-read keeps the last results, with a notice.
     if (r.unknown) {
-      const read = await onRecheck();
+      const list = await onRecheck();
       sendingRef.current = false;
       setBusy(false);
-      const list = Array.isArray(read) ? read : null;
       if (list && list.some((c) => !known.has(c.id) && c.title.trim() === title.trim() && Date.parse(c.startsAt) === Date.parse(startsAt) && Date.parse(c.endsAt) === Date.parse(endsAt))) return onDone(true);
-      setUnsure(sentKey);
-      return setError(
-        list
-          ? "The server did not answer, so the competition may have been set up. Check the list, then change something here to set it up again."
-          : "The server did not answer, so the competition may have been set up, and the list could not be read again. Change something here to set it up again.",
-      );
+      setUnsure({ key: sentKey, listRead: list !== null });
+      return;
     }
+    setUnsure(null);
     sendingRef.current = false;
     setBusy(false);
     setError((r.j as { error?: string }).error ?? "Couldn't set it up.");
@@ -316,8 +328,15 @@ function NewCompetition({ people, knownIds, onDone, onRecheck }: { people: Array
           browser's own bubble to say why. */}
       {reversed && <p role="alert" className="text-[11px] text-amber-700 dark:text-amber-400">The last day can&apos;t be before the first.</p>}
       {error && !reversed && <p role="alert" className="text-[11px] text-amber-700 dark:text-amber-400">{error}</p>}
+      {held && (
+        <p role="status" className="text-[11px] text-amber-700 dark:text-amber-400">
+          {unsure?.listRead
+            ? "The server did not answer, and this competition is not in the list read again, so it was probably not set up. Press Start again anyway to set it up."
+            : "The server did not answer, so the competition may have been set up, and the list could not be read again. Check the list in a moment: pressing Start again anyway sets up a second one if it went."}
+        </p>
+      )}
       <div className="flex gap-2">
-        <button type="submit" disabled={busy || held} className="rounded-full bg-brand px-3 py-1.5 text-xs font-semibold text-white disabled:opacity-50">{busy ? "Starting…" : "Start competition"}</button>
+        <button type="submit" disabled={busy} className="rounded-full bg-brand px-3 py-1.5 text-xs font-semibold text-white disabled:opacity-50">{busy ? "Starting…" : held ? "Start again anyway" : "Start competition"}</button>
         <button type="button" onClick={() => onDone(false)} className="text-xs text-muted hover:text-primary">Cancel</button>
       </div>
     </form>

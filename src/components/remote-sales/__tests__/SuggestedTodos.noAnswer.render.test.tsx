@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { describe, it, expect, vi, afterEach, beforeEach } from "vitest";
-import { render, screen, cleanup, fireEvent, waitFor } from "@testing-library/react";
+import { render, screen, cleanup, fireEvent, waitFor, act } from "@testing-library/react";
 import { SuggestedTodos } from "../SuggestedTodos";
 import type { Suggestion } from "@/lib/coach/remote/revenue/suggestedTodos";
 
@@ -78,5 +78,31 @@ describe("SuggestedTodos after Add", () => {
     expect(alert.textContent).not.toMatch(NO_ANSWER);
     expect(onAdded).not.toHaveBeenCalled();
     expect(screen.getByText("Book the next meeting with Acme")).toBeTruthy();
+  });
+
+  // Cross-exam round 37, D5: an answered press on another card cleared the first card's "Add again anyway".
+  it("an answered add on another card keeps the first card's Add again anyway, with its own reason", async () => {
+    let n = 0;
+    vi.stubGlobal("fetch", vi.fn(async () => (n++ === 0 ? Promise.reject(new TypeError("Failed to fetch")) : new Response(JSON.stringify({ ok: true })))));
+    render(<SuggestedTodos suggestions={[S(), S({ key: "follow_up:p2:2026-12-10", prospectId: "p2", title: "Follow up with Beta" })]} today="2026-12-12" onAdded={vi.fn()} />);
+    fireEvent.click(screen.getAllByRole("button", { name: "Add as to-do" })[0]!);
+    await screen.findByRole("button", { name: "Add again anyway" });
+    fireEvent.click(screen.getByRole("button", { name: "Add as to-do" }));
+    await waitFor(() => expect(screen.queryByText("Follow up with Beta")).toBeNull());
+    expect(screen.getByRole("button", { name: "Add again anyway" })).toBeTruthy();
+    expect(screen.getByText("This to-do may have been added already. Check the deal's to-dos first.")).toBeTruthy();
+  });
+
+  // Cross-exam round 37: nothing failed when the same-tick latch was removed.
+  it("two presses in the same tick send one add", async () => {
+    const fetchMock = vi.fn(() => new Promise<Response>(() => {}));
+    vi.stubGlobal("fetch", fetchMock);
+    render(<SuggestedTodos suggestions={[S()]} today="2026-12-12" onAdded={vi.fn()} />);
+    const add = screen.getByRole("button", { name: "Add as to-do" });
+    act(() => {
+      add.click();
+      add.click();
+    });
+    expect(fetchMock).toHaveBeenCalledTimes(1);
   });
 });

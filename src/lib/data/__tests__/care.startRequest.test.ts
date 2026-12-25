@@ -32,6 +32,25 @@ describe("createCareConversation with a start id", () => {
     expect(c).toMatchObject({ id: "c1", sessionToken: "t1", replayed: true });
   });
 
+  it("a clash on an id older than the window makes a new conversation without the id, never a failure (supervisor round 38)", async () => {
+    const NEW = { ...ROW, id: "c2", session_token: "t2" };
+    const seq = [{ data: null, error: { code: "23505", message: "duplicate key" } }, { data: null, error: null }, { data: NEW, error: null }];
+    mock({ support_conversations: () => seq.shift() });
+    const c = await createCareConversation({ companyId: "co", startRequestId: "abcdefgh-1" });
+    expect(c).toMatchObject({ id: "c2", sessionToken: "t2" });
+    expect(c?.replayed).toBeUndefined();
+    const inserts = calls.filter(([m]) => m === "insert").map(([, a]) => a[0] as Record<string, unknown>);
+    expect(inserts).toHaveLength(2);
+    expect(inserts[1]).not.toHaveProperty("start_request_id");
+  });
+
+  it("a clash whose lookup failed makes nothing more and answers null", async () => {
+    const seq = [{ data: null, error: { code: "23505", message: "duplicate key" } }, { data: null, error: { message: "timeout" } }];
+    mock({ support_conversations: () => seq.shift() });
+    expect(await createCareConversation({ companyId: "co", startRequestId: "abcdefgh-1" })).toBeNull();
+    expect(calls.filter(([m]) => m === "insert")).toHaveLength(1);
+  });
+
   it("a clash with no id is a failure, as before", async () => {
     mock({ support_conversations: { data: null, error: { code: "23505", message: "duplicate key" } } });
     expect(await createCareConversation({ companyId: "co" })).toBeNull();

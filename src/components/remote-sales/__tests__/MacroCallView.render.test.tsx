@@ -333,6 +333,53 @@ describe("Send to CRM (0330 — the PDF's CRM integration, via the company's web
     expect(screen.getByRole("button", { name: "Send again anyway" })).toBeTruthy();
     expect(posts).toHaveLength(1);
   });
+  // Cross-exam round 37, D6: only the latest press's id was kept, so Check again missed an earlier press that landed later.
+  it("two lost presses: Check again looks for both, and the earlier one found means it went", async () => {
+    const reads: string[] = [];
+    const sentIds: string[] = [];
+    let earlierLanded = false;
+    const base = fetchMock.getMockImplementation()!;
+    fetchMock.mockImplementation((url: string, init?: { method?: string; body?: string }) => {
+      if (url.includes("/send-to-crm") && init?.method === "POST") {
+        sentIds.push((JSON.parse(init.body ?? "{}") as { requestId?: string }).requestId ?? "");
+        return Promise.reject(new TypeError("Failed to fetch"));
+      }
+      if (url.includes("/send-to-crm")) {
+        reads.push(url);
+        const first = url.endsWith(`?requestId=${encodeURIComponent(sentIds[0] ?? "")}`);
+        return Promise.resolve(new Response(JSON.stringify({ deliveries: first && earlierLanded ? 1 : 0 })));
+      }
+      return base(url, init);
+    });
+    render(<MacroCallView sessionId="s1" onFullView={() => {}} />);
+    await screen.findByText("Needs it live before March");
+    await press();
+    await screen.findByText(/not in the queue yet/);
+    await press("Send again anyway");
+    await waitFor(() => expect(sentIds).toHaveLength(2));
+    await screen.findByText(/not in the queue yet/);
+    earlierLanded = true;
+    fireEvent.click(screen.getByRole("button", { name: "Check again" }));
+    expect(await screen.findByText(/the server's answer was lost, but the delivery is queued/)).toBeTruthy();
+    expect(reads.some((u) => u.endsWith(`?requestId=${encodeURIComponent(sentIds[0]!)}`))).toBe(true);
+  });
+  // Supervisor round 37: past the send route's time limit, nothing queued for any lost press truthfully means not sent.
+  it("past the send route's time limit, a count of 0 says it was not sent and offers Send to CRM", async () => {
+    const realNow = Date.now.bind(Date);
+    withCrm("drop", null, [0, 0]);
+    render(<MacroCallView sessionId="s1" onFullView={() => {}} />);
+    await screen.findByText("Needs it live before March");
+    await press();
+    await screen.findByText(/not in the queue yet/);
+    const spy = vi.spyOn(Date, "now").mockImplementation(() => realNow() + 311_000);
+    try {
+      fireEvent.click(screen.getByRole("button", { name: "Check again" }));
+      expect(await screen.findByText("It was not sent: the delivery never reached the queue. You can send it again.")).toBeTruthy();
+      expect(screen.getByRole("button", { name: "Send to CRM" })).toBeTruthy();
+    } finally {
+      spy.mockRestore();
+    }
+  });
   it("a gateway page with no sentence is the same as no answer", async () => {
     withCrm(504, {});
     render(<MacroCallView sessionId="s1" onFullView={() => {}} />);

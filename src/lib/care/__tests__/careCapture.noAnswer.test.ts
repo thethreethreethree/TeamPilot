@@ -123,6 +123,70 @@ describe("C.A.R.E panel: a capture with no answer", () => {
     });
   }
 
+  it("a closed message channel may have saved: the same sentence, and the picker says why it reads again anyway (supervisor round 38)", async () => {
+    store.careToken = jwt("person-a");
+    mount();
+    await flush();
+    runtime().sendMessage = async (m: Record<string, unknown>) => {
+      sent.push(m);
+      if (m.type === "care-rcd-ingest") throw new Error("The message port closed before a response was received.");
+      return { ok: true };
+    };
+    $("readSelBtn")!.dispatchEvent(new MouseEvent("mousedown", { bubbles: true }));
+    await flush();
+    $("captureBtn")!.dispatchEvent(new MouseEvent("mousedown", { bubbles: true }));
+    await flush();
+    ($("capDo") as HTMLButtonElement).click();
+    // The panel waits a moment to tell a closed channel from an extension that was removed.
+    await new Promise((r) => setTimeout(r, 700));
+    await flush();
+    expect($("selInfo")!.textContent).toBe("C.A.R.E did not answer, so the capture may have been saved. Check the C.A.R.E app before capturing it again.");
+    await capture({ status: 200, data: {} });
+    expect($("capDo")!.textContent).toBe("Capture again anyway");
+    expect($("capMaySaved")?.getAttribute("role")).toBe("status");
+    expect($("capMaySaved")!.textContent).toMatch(/may have been saved/);
+  });
+
+  it("a server failure that says what failed shows that sentence and keeps the plain label (cross-exam round 38, D3)", async () => {
+    store.careToken = jwt("person-a");
+    mount();
+    await flush();
+    await capture({ status: 503, data: { error: "RCD isn't enabled on this deployment yet (pending migration)." } });
+    ($("capDo") as HTMLButtonElement).click();
+    await flush();
+    expect($("selInfo")!.textContent).toBe("RCD isn't enabled on this deployment yet (pending migration).");
+    await capture({ status: 200, data: {} });
+    expect($("capDo")!.textContent).toBe("Capture selected");
+    expect($("capMaySaved")).toBeNull();
+  });
+
+  it("a 408 with no sentence may have saved", async () => {
+    store.careToken = jwt("person-a");
+    mount();
+    await flush();
+    await capture({ status: 408, data: {} });
+    ($("capDo") as HTMLButtonElement).click();
+    await flush();
+    expect($("selInfo")!.textContent).toMatch(/may have been saved/);
+  });
+
+  it("the hold is for the page it happened on: another ticket in the same panel starts plain (cross-exam round 38, D7)", async () => {
+    store.careToken = jwt("person-a");
+    mount();
+    await flush();
+    await capture({ status: 502, data: {} });
+    ($("capDo") as HTMLButtonElement).click();
+    await flush();
+    const first = location.href;
+    history.pushState({}, "", "/ticket/2");
+    await capture({ status: 200, data: {} });
+    expect($("capDo")!.textContent).toBe("Capture selected");
+    expect($("capMaySaved")).toBeNull();
+    history.pushState({}, "", first);
+    await capture({ status: 200, data: {} });
+    expect($("capDo")!.textContent).toBe("Capture again anyway");
+  });
+
   it("a refusal says the server's sentence and keeps the plain label", async () => {
     store.careToken = jwt("person-a");
     mount();

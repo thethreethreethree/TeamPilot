@@ -105,10 +105,12 @@ describe("quiz answers with no answer", () => {
     fireEvent.click(screen.getByLabelText("Discovery"));
     const before = reads;
     fireEvent.click(screen.getByRole("button", { name: "Check answers" }));
-    // 2026-12-25: the same answers stay held, so a second press can't count a second try.
-    expect(await screen.findByText(/your answers may have been checked and counted as a try\. Check your tries above, then change an answer/)).toBeTruthy();
-    expect((screen.getByRole("button", { name: "Check answers" }) as HTMLButtonElement).disabled).toBe(true);
+    // 2026-12-25: the same answers stay held while the course is read again, so a second press can't count a second
+    // try. Supervisor round 37: once the read shows no new try, the same answers may be sent again, but only on purpose.
     await waitFor(() => expect(reads).toBe(before + 1));
+    expect(await screen.findByText(/your tries above show no new try, so these answers were probably not checked/)).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Check answers" })).toBeNull();
+    expect((screen.getByRole("button", { name: "Check answers again anyway" }) as HTMLButtonElement).disabled).toBe(false);
     expect(screen.queryByText(/Couldn.t reach the server/)).toBeNull();
   });
 });

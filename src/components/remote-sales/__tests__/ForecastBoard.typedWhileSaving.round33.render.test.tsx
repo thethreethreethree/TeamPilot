@@ -47,11 +47,12 @@ describe("ForecastBoard: an amount changed while the save is out", () => {
     const st = mount("drop");
     await saveThenType("15000", "150000");
     await act(async () => { st.release(); });
-    await screen.findByText(/may have been saved/);
-    const save = screen.getByRole("button", { name: "Save" }) as HTMLButtonElement;
-    expect(save.disabled).toBe(false);
+    expect(await screen.findByRole("button", { name: "Save" })).toBeTruthy();
+    // The changed amount is not held: a plain Save. Typing back what was sent turns it into Save again anyway.
+    expect(screen.getByRole("button", { name: "Save" })).toBeTruthy();
+    expect(screen.queryByText(/probably not saved|may have been saved/)).toBeNull();
     fireEvent.change(screen.getByLabelText("Amount"), { target: { value: "15000" } });
-    expect(save.disabled).toBe(true);
+    expect(screen.getByRole("button", { name: "Save again anyway" })).toBeTruthy();
   });
 
   it("a save that answers with a failed read closes the editor and still says so", async () => {

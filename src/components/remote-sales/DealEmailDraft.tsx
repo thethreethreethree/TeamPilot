@@ -22,8 +22,9 @@ export function DealEmailDraft({ dealId, contacts, endpoint, words }: { dealId: 
   // to the new draft is never lost by Put back (supervisor round 33).
   const [replaced, setReplaced] = useState<{ text: string; kind: "mine" | "draft" } | null>(null);
   // A put-back draft the rep had added to, which a later draft would otherwise drop: kept as an earlier version with
-  // their changes, one press away (cross-exam round 35, D12).
-  const [earlier, setEarlier] = useState<string | null>(null);
+  // their changes, one press away (cross-exam round 35, D12). A list: a second round of put-back-and-add used to write
+  // over the first earlier version, losing what the rep wrote there (cross-exam round 37, D3).
+  const [earlier, setEarlier] = useState<string[]>([]);
   // The offer as last rendered: a Put back pressed while the coach writes is seen when the draft lands.
   const replacedRef = useRef(replaced);
   useEffect(() => {
@@ -58,7 +59,10 @@ export function DealEmailDraft({ dealId, contacts, endpoint, words }: { dealId: 
       const prev = replacedRef.current;
       const kept = edited ? { text: now, kind: "mine" as const } : prev && prev.kind === "mine" ? prev : null;
       // An offered draft that differs from what the coach wrote holds the rep's own lines: never dropped.
-      if (prev && prev.kind === "draft" && prev.text !== writtenRef.current && prev.text.trim() && kept?.text !== prev.text) setEarlier(prev.text);
+      if (prev && prev.kind === "draft" && prev.text !== writtenRef.current && prev.text.trim() && kept?.text !== prev.text) {
+        const keep = prev.text;
+        setEarlier((list) => (list.includes(keep) ? list : [...list, keep]));
+      }
       setReplaced(kept);
       writtenRef.current = next;
       showDraft(next);
@@ -103,22 +107,31 @@ export function DealEmailDraft({ dealId, contacts, endpoint, words }: { dealId: 
           </button>
         </p>
       )}
-      {earlier !== null && (
-        <p role="status" className="flex flex-wrap items-center gap-2 text-xs text-secondary">
-          An earlier version with your changes is kept.
+      {earlier.map((text, i) => (
+        <p key={`${i}:${text}`} role="status" className="flex flex-wrap items-center gap-2 text-xs text-secondary">
+          {earlier.length === 1 ? "An earlier version with your changes is kept." : `Earlier version ${i + 1} with your changes is kept.`}
           <button
             type="button"
             onClick={() => {
               const now = draftRef.current;
-              showDraft(earlier);
-              setEarlier(now !== null && now.trim() && now !== writtenRef.current && now !== earlier ? now : null);
+              showDraft(text);
+              // What the box held goes in its place when it has the rep's own lines, so nothing they wrote is dropped.
+              const keepNow = now !== null && now.trim() !== "" && now !== writtenRef.current && now !== text && !earlier.includes(now);
+              setEarlier((list) => {
+                const at = list.indexOf(text);
+                if (at < 0) return list;
+                const next = [...list];
+                if (keepNow) next[at] = now;
+                else next.splice(at, 1);
+                return next;
+              });
             }}
             className="font-semibold text-primary underline"
           >
-            Put back the earlier version
+            {earlier.length === 1 ? "Put back the earlier version" : `Put back earlier version ${i + 1}`}
           </button>
         </p>
-      )}
+      ))}
       {draft !== null && (
         <>
           <textarea value={draft} onChange={(e) => showDraft(e.currentTarget.value)} rows={8} aria-label={words.textarea} className="w-full rounded-lg border border-default bg-surface p-2 text-sm text-primary" />

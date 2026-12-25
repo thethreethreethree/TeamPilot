@@ -76,23 +76,26 @@ export default function CrmAccountDetailPage() {
     "overview" | "contacts" | "subscription" | "activity" | "notes"
   >("overview");
 
-  const load = useCallback(async () => {
+  // Returns whether the account was read, so a write with no answer can tell "not in the list" from "not read".
+  const load = useCallback(async (): Promise<boolean> => {
     setLoading(true);
     setLoadError(false);
     try {
       const res = await fetch(`/api/admin/crm/accounts/${accountId}`);
       if (res.status === 403) {
         setForbidden(true);
-        return;
+        return false;
       }
       if (!res.ok) {
         setLoadError(true); // 404/500/etc — an error, not a perpetual "Loading…"
-        return;
+        return false;
       }
       const data = (await res.json()) as Detail;
       setDetail(data);
+      return true;
     } catch {
       setLoadError(true); // network — same, don't spin forever
+      return false;
     } finally {
       setLoading(false);
     }
@@ -361,7 +364,7 @@ export default function CrmAccountDetailPage() {
             key={account.id}
             accountId={account.id}
             contacts={contacts}
-            onChanged={() => void load()}
+            onChanged={() => load()}
           />
         )}
         {tab === "subscription" && (
@@ -754,7 +757,7 @@ function ContactsTab({
 }: {
   accountId: string;
   contacts: CrmContact[];
-  onChanged: () => void;
+  onChanged: () => Promise<boolean> | void;
 }) {
   const [confirm, confirmDialog] = useConfirmDialog();
   const [adding, setAdding] = useState(false);
@@ -770,7 +773,9 @@ function ContactsTab({
   // A contact whose add got no answer (round 36): the details sent are kept, and while the form still holds them Add
   // waits, so one more press cannot add the contact twice. The page reads the account again; a new contact with this
   // name and email in it means it was added. A ref latch stops a double click before the re-render.
-  const [unsure, setUnsure] = useState<{ key: string; name: string; email: string; before: number } | null>(null);
+  // Once the account is read again without it (or cannot be read), Add turns into a deliberate "Add again anyway"
+  // (supervisor round 37, broken 2). `read` is "pending" until that read comes back.
+  const [unsure, setUnsure] = useState<{ key: string; name: string; email: string; before: number; read: "pending" | "absent" | "failed" } | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const savingRef = useRef(false);
   // The form as last rendered, read after the save's await to tell whether it still holds what was sent.
@@ -781,6 +786,7 @@ function ContactsTab({
   const keyOf = (f: typeof form) => JSON.stringify([f.fullName.trim(), f.email.trim(), f.role.trim(), f.isPrimary, f.isDecisionMaker]);
   const sameContacts = (name: string, email: string) => contacts.filter((c) => c.fullName.trim() === name && (c.email ?? "").trim() === email).length;
   const held = unsure !== null && keyOf(form) === unsure.key;
+  const addAnyway = held && unsure?.read !== "pending";
   const EMPTY_CONTACT = { fullName: "", email: "", role: "", isPrimary: false, isDecisionMaker: false };
   if (unsure && sameContacts(unsure.name, unsure.email) > unsure.before) {
     const stillSent = keyOf(form) === unsure.key;
@@ -793,7 +799,7 @@ function ContactsTab({
   }
 
   const submit = async () => {
-    if (!form.fullName.trim() || held || savingRef.current) return;
+    if (!form.fullName.trim() || (held && !addAnyway) || savingRef.current) return;
     const sentKey = keyOf(form);
     const name = form.fullName.trim();
     const email = form.email.trim();
@@ -818,10 +824,13 @@ function ContactsTab({
       // No answer: the contact may have been added. The account is read again so the person can see it; the form stays
       // filled in case it was not, and Add waits until the details change.
       if (res.unknown) {
-        setUnsure({ key: sentKey, name, email, before });
-        onChanged();
+        setUnsure({ key: sentKey, name, email, before, read: "pending" });
+        const read = await onChanged();
+        // A contact found by the read has already cleared the hold during render; otherwise say what the read showed.
+        setUnsure((u) => (u && u.key === sentKey && u.read === "pending" ? { ...u, read: read === false ? "failed" : "absent" } : u));
         return;
       }
+      setUnsure(null);
       toast.error("Couldn't add the contact", "Please try again.");
       return;
     }
@@ -924,16 +933,20 @@ function ContactsTab({
             </button>
             <button
               type="button"
-              disabled={saving || held || !form.fullName.trim()}
+              disabled={saving || (held && !addAnyway) || !form.fullName.trim()}
               onClick={() => void submit()}
               className="text-[11px] font-semibold text-[#09090B] bg-ember-400 hover:bg-ember-500 disabled:opacity-40 px-2.5 py-0.5 rounded"
             >
-              {saving ? "Saving…" : "Add"}
+              {saving ? "Saving…" : addAnyway ? "Add again anyway" : "Add"}
             </button>
           </div>
-          {held && (
+          {held && unsure && (
             <p role="status" className="text-[11px] text-amber-700 dark:text-amber-300">
-              The server did not answer, so this contact may have been added. Check the contacts, then change the details to add it again.
+              {unsure.read === "pending"
+                ? "The server did not answer, so this contact may have been added. Reading the contacts again…"
+                : unsure.read === "failed"
+                  ? "The server did not answer, and the contacts could not be read again, so it is not known whether this contact was added. Check the contacts in a moment, or press Add again anyway to add it."
+                  : "The server did not answer, and this contact is not in the list read again, so it was probably not added. Press Add again anyway to add it."}
             </p>
           )}
         </div>

@@ -318,6 +318,9 @@ function CallBriefText({ sessionId, text, onRewritten }: { sessionId: string; te
 
 type Draft = { id: string | null; channel: "email" | "text"; subject: string | null; body: string; createdAt: string };
 
+/** The longest the send-to-CRM route can run on our host (300 s), plus a little. */
+const CRM_SEND_WINDOW_MS = 310_000;
+
 function FollowUp({ sessionId }: { sessionId: string }) {
   const [drafts, setDrafts] = useState<Draft[]>([]);
   const [busy, setBusy] = useState<"email" | "text" | null>(null);
@@ -330,7 +333,9 @@ function FollowUp({ sessionId }: { sessionId: string }) {
   const crmSendingRef = useRef(false);
   // Each press carries its own id, kept in the queued delivery, so a lost answer is checked for that press alone: a
   // colleague's send of the same call is not this one, and a POST still running is "not there yet" (cross-exam round 35).
-  const crmRequestRef = useRef<string | null>(null);
+  // Every press whose answer was lost is kept, with when it went: an earlier press can land after a later one, so Check
+  // again looks for all of them, and any one found means it went (cross-exam round 37, D6).
+  const crmUnconfirmedRef = useRef<Array<{ id: string; sentAt: number }>>([]);
   // How many deliveries this press queued, or null when that could not be read.
   const crmFound = async (requestId: string): Promise<number | null> => {
     try {
@@ -341,10 +346,29 @@ function FollowUp({ sessionId }: { sessionId: string }) {
       return null;
     }
   };
+  // Every unconfirmed press read; the total queued, or null when any read failed and none was found.
+  const crmFoundAny = async (): Promise<number | null> => {
+    let total = 0;
+    let unreadable = false;
+    for (const p of crmUnconfirmedRef.current) {
+      const n = await crmFound(p.id);
+      if (n === null) unreadable = true;
+      else total += n;
+    }
+    return total > 0 ? total : unreadable ? null : 0;
+  };
   const CRM_LOST_SENT = "Sent to your CRM: the server's answer was lost, but the delivery is queued. It reaches your company's connection within a few minutes.";
-  // Never "not sent": a press still running on the server is queued a moment later.
+  // "Not sent" only once every lost press is past the longest time the send route can run (our host's 300 s limit, plus
+  // a little): before that, a press still running on the server is queued a moment later (cross-exam round 37, D6).
   const crmLostResult = (found: number | null, after: "press" | "check") => {
-    if (found !== null && found > 0) return setCrm({ state: "sent", note: CRM_LOST_SENT });
+    if (found !== null && found > 0) {
+      crmUnconfirmedRef.current = [];
+      return setCrm({ state: "sent", note: CRM_LOST_SENT });
+    }
+    if (found === 0 && crmUnconfirmedRef.current.every((p) => Date.now() - p.sentAt >= CRM_SEND_WINDOW_MS)) {
+      crmUnconfirmedRef.current = [];
+      return setCrm({ state: "failed", note: "It was not sent: the delivery never reached the queue. You can send it again." });
+    }
     if (found === 0) {
       return setCrm({
         state: "unsure",
@@ -364,7 +388,7 @@ function FollowUp({ sessionId }: { sessionId: string }) {
       typeof crypto !== "undefined" && typeof crypto.randomUUID === "function"
         ? crypto.randomUUID()
         : `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 12)}`;
-    crmRequestRef.current = requestId;
+    const sentAt = Date.now();
     try {
       const r = await sendJson(`/api/coach/remote/${sessionId}/send-to-crm`, {
         method: "POST",
@@ -374,20 +398,28 @@ function FollowUp({ sessionId }: { sessionId: string }) {
       // No answer: the delivery may be queued already, and every press queues another, so "try again" sent the call to
       // the company's CRM twice (supervisor round 28). This press is looked up by its id: found means it went; not
       // found yet or unreadable keeps sending again a deliberate second press.
-      if (r.unknown) return crmLostResult(await crmFound(requestId), "press");
-      if (!r.ok) return setCrm({ state: "failed", note: (r.j as { error?: string } | null)?.error ?? "Couldn't send it. Try again." });
+      if (r.unknown) {
+        crmUnconfirmedRef.current = [...crmUnconfirmedRef.current, { id: requestId, sentAt }];
+        return crmLostResult(await crmFoundAny(), "press");
+      }
+      if (!r.ok) {
+        const said = (r.j as { error?: string } | null)?.error ?? "Couldn't send it. Try again.";
+        // An earlier press whose answer was lost may still have gone, so it stays one Check again away.
+        if (crmUnconfirmedRef.current.length > 0) return setCrm({ state: "unsure", note: `${said} An earlier press may still have gone: press Check again before sending.` });
+        return setCrm({ state: "failed", note: said });
+      }
+      crmUnconfirmedRef.current = [];
       setCrm({ state: "sent", note: "Sent to your CRM — the brief, key points, next steps and follow-up go to your company's connection within a few minutes." });
     } finally {
       crmSendingRef.current = false;
     }
   };
   const checkCrm = async () => {
-    const requestId = crmRequestRef.current;
-    if (!requestId || crmSendingRef.current) return;
+    if (crmUnconfirmedRef.current.length === 0 || crmSendingRef.current) return;
     crmSendingRef.current = true;
     setCrm((c) => ({ state: "checking", note: c.note }));
     try {
-      crmLostResult(await crmFound(requestId), "check");
+      crmLostResult(await crmFoundAny(), "check");
     } finally {
       crmSendingRef.current = false;
     }

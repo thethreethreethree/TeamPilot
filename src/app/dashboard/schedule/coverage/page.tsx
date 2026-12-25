@@ -93,16 +93,20 @@ export default function CoveragePage() {
     finally { coverRef.current = false; setCovering(null); }
   };
 
-  // A requirement whose save got no answer and is not in the list read again (round 36): Add waits while the form holds
-  // what was sent, so one more press cannot add the same floor twice. Compared with the form now, so a change frees it.
-  const [unsureForm, setUnsureForm] = useState<string | null>(null);
-  const formHeld = unsureForm !== null && unsureForm === JSON.stringify(form);
+  // A requirement whose save got no answer and is not in the list read again (round 36): while the form holds what was
+  // sent, Add turns into a deliberate "Add again anyway" with its own reason line, so one more press cannot add the same
+  // floor twice by accident, and the same true floor can still be added (supervisor round 37, broken 2: the only way out was to
+  // change the form, and the reason sat in the error line that Remove cleared). Compared with the form now, so a change
+  // brings back Add.
+  // read: "absent" = not in the list read again; "unclear" = read, but the list before had not loaded; "failed".
+  const [unsureForm, setUnsureForm] = useState<{ key: string; read: "absent" | "unclear" | "failed" } | null>(null);
+  const formHeld = unsureForm !== null && unsureForm.key === JSON.stringify(form);
 
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
     const min = Number(form.minHeadcount);
     const isRole = form.appliesTo === "role";
-    if (!form.minHeadcount.trim() || Number.isNaN(min) || min < 0 || saving || savingRef.current || formHeld) return;
+    if (!form.minHeadcount.trim() || Number.isNaN(min) || min < 0 || saving || savingRef.current) return;
     if (isRole && !form.role.trim()) { setFormError("Name the role this requirement is for."); return; }
     savingRef.current = true;
     setSaving(true);
@@ -124,12 +128,7 @@ export default function CoveragePage() {
     const requirementNoAnswer = async () => {
       const read = await load();
       if (read && before !== null && same(read) > before) return clearSent();
-      setUnsureForm(sentKey);
-      setFormError(
-        read
-          ? "The server did not answer, so the requirement may have been saved. Check the list below, then change the form to add it again."
-          : "The server did not answer, so the requirement may have been saved, and the list could not be read again. Change the form to add it again.",
-      );
+      setUnsureForm({ key: sentKey, read: read === null ? "failed" : before === null ? "unclear" : "absent" });
     };
     try {
       const res = await fetch("/api/schedule/coverage", {
@@ -208,10 +207,19 @@ export default function CoveragePage() {
             className="rounded-lg bg-surface border border-white/10 px-3 py-2 text-sm text-primary placeholder:text-muted" />
         </div>
         {formError && <p role="alert" className="text-xs text-red-300">{formError}</p>}
-        <button type="submit" disabled={!form.minHeadcount.trim() || saving || formHeld}
+        {formHeld && unsureForm && (
+          <p role="status" className="text-xs text-amber-700 dark:text-amber-300">
+            {unsureForm.read === "absent"
+              ? "The server did not answer, and this requirement is not in the list below, so it was probably not saved. Press Add again anyway to add it."
+              : unsureForm.read === "unclear"
+                ? "The server did not answer, so the requirement may have been saved. Check the list below: pressing Add again anyway adds it twice if it went."
+                : "The server did not answer, so the requirement may have been saved, and the list could not be read again. Check it in a moment: pressing Add again anyway adds it twice if it went."}
+          </p>
+        )}
+        <button type="submit" disabled={!form.minHeadcount.trim() || saving}
           className="inline-flex items-center gap-2 rounded-lg bg-brand px-4 py-2 text-sm font-semibold text-black disabled:opacity-50">
           {saving ? <Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden /> : <Plus className="w-3.5 h-3.5" aria-hidden />}
-          Add
+          {formHeld ? "Add again anyway" : "Add"}
         </button>
       </form>
 

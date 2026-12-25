@@ -553,3 +553,11 @@ html {
   html[data-print-only] [data-print-target] { position: absolute; left: 0; top: 0; width: 100%; }
   html[data-print-only] [data-print-target] [data-print="hide"] { display: none !important; }
 }
+
+/* The embedded Care widget runs in an iframe on a customer's own site (public/care-widget.js asks for a transparent
+ * iframe). Its page is drawn on the root layout's body, so the page background is cleared here whenever the widget's
+ * marker is on the page, leaving only the bubble and the panel visible over the host site (supervisor round 37). */
+html:has([data-embedded-widget-root]),
+html:has([data-embedded-widget-root]) body {
+  background: transparent;
+}

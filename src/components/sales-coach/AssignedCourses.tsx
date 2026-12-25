@@ -188,7 +188,7 @@ export function AssignedCourses() {
                             </p>
                           )}
                           {s.kind === "quiz" && s.quiz && (
-                            <QuizTake key={s.uid} assignmentId={c.id} step={s} onPassed={() => void advance(c)} onChanged={() => void load()} />
+                            <QuizTake key={s.uid} assignmentId={c.id} step={s} onPassed={() => void advance(c)} onChanged={() => load()} />
                           )}
                           {s.kind !== "practice" && s.kind !== "quiz" && !s.done && !s.mustWatch && (
                             <button type="button" disabled={busy} onClick={() => void markDone(c, s)} className="rounded-lg bg-ember-400 px-3 py-1 text-xs font-semibold text-ink-950 disabled:opacity-60">
@@ -341,7 +341,14 @@ type Graded = { correct: number; total: number; passed: boolean; pass: number };
  * never has the answers — and keeps every try. A pass finishes the step and opens the next one; a miss says the score,
  * which questions were wrong (not what the right choice was), and offers another try.
  */
-export function QuizTake({ assignmentId, step, onPassed, onChanged }: { assignmentId: string; step: Step; onPassed: () => void; onChanged: () => void }) {
+export function QuizTake({ assignmentId, step, onPassed, onChanged }: {
+  assignmentId: string;
+  step: Step;
+  onPassed: () => void;
+  /** Reads the course again. When it returns the read (the list, or null when the read failed), a lost check whose
+   *  re-read shows no new try can be sent again on purpose. */
+  onChanged: () => Promise<unknown[] | null> | void;
+}) {
   const quiz = step.quiz!;
   const [picked, setPicked] = useState<Array<number | null>>(() => quiz.questions.map(() => null));
   const [graded, setGraded] = useState<Graded | null>(null);
@@ -351,7 +358,10 @@ export function QuizTake({ assignmentId, step, onPassed, onChanged }: { assignme
   // Answers sent with no answer back may have been checked, and every check is a counted try. The answers sent are held,
   // and "Check answers" stays off while the same ones are picked (2026-12-25). Changing an answer frees it; the course
   // read again showing one more try means it landed.
-  const [unsure, setUnsure] = useState<{ key: string; triesBefore: number } | null>(null);
+  // reread: what reading the course again after the lost check showed. "same" (no new try) or "failed" offers a
+  // deliberate "Check answers again anyway", so the same true answers are never stuck behind a wrong one (supervisor
+  // round 37: changing an answer to free the button spent a counted try on a wrong answer).
+  const [unsure, setUnsure] = useState<{ key: string; triesBefore: number; reread: "pending" | "same" | "failed" } | null>(null);
   const [note, setNote] = useState<string | null>(null);
   const submittingRef = useRef(false);
   const tries = r?.tries ?? 0;
@@ -360,8 +370,10 @@ export function QuizTake({ assignmentId, step, onPassed, onChanged }: { assignme
     setNote("Checked. The answer was lost on the way back, but the try is counted above.");
   }
   const held = unsure !== null && JSON.stringify(picked) === unsure.key;
+  const anyway = held && unsure?.reread !== "pending";
   const submit = async () => {
     if (submittingRef.current) return;
+    if (held && !anyway) return;
     submittingRef.current = true;
     const sent = picked;
     const triesBefore = tries;
@@ -371,22 +383,28 @@ export function QuizTake({ assignmentId, step, onPassed, onChanged }: { assignme
     try {
       const res = await sendJson("/api/coach/remote/course-assignments/quiz", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ assignmentId, stepUid: step.uid, answers: picked }) });
       const j = res.j as Partial<Graded> & { error?: string };
-      if (res.unknown) {
+      // A 200 whose body was cut off has no score to show ("(NaN%) You need undefined% to pass"): the try was counted,
+      // but what it scored is not known, so it is held like a lost answer and the try count decides (cross-exam round 37, D4).
+      const unreadable = res.ok && !(typeof j.correct === "number" && typeof j.total === "number" && j.total > 0 && typeof j.pass === "number" && typeof j.passed === "boolean");
+      if (res.unknown || unreadable) {
         // No answer: the answers may have been graded and counted as a try. Hold them and read the course again, which
         // shows one more try if it landed.
-        setUnsure({ key: JSON.stringify(sent), triesBefore });
-        onChanged();
+        setUnsure({ key: JSON.stringify(sent), triesBefore, reread: "pending" });
+        const read = await onChanged();
+        // The read's new try count reaches this screen as props and lifts the hold on the next render; otherwise the
+        // same answers may be sent again, but only on purpose.
+        if (read !== undefined) setUnsure((u) => (u && u.key === JSON.stringify(sent) ? { ...u, reread: read === null ? "failed" : "same" } : u));
         return;
       }
       setUnsure(null);
       if (!res.ok) {
         setErr(j.error ?? "Couldn't check your answers — try again.");
-        if (res.status === 409) onChanged();
+        if (res.status === 409) void onChanged();
         return;
       }
       setGraded(j as Graded);
       if (j.passed) onPassed();
-      else onChanged();
+      else void onChanged();
     } catch {
       setErr("Couldn't reach the server.");
     } finally {
@@ -429,14 +447,18 @@ export function QuizTake({ assignmentId, step, onPassed, onChanged }: { assignme
       )}
       {held && (
         <p role="status" className="text-secondary">
-          The server did not answer, so your answers may have been checked and counted as a try. Check your tries above, then change an answer to check again.
+          {unsure?.reread === "same"
+            ? "The server did not answer, and your tries above show no new try, so these answers were probably not checked. Press Check answers again anyway to check them."
+            : unsure?.reread === "failed"
+              ? "The server did not answer, so your answers may have been checked and counted as a try, and your tries could not be read again. Check answers again anyway only if your tries above did not go up."
+              : "The server did not answer, so your answers may have been checked and counted as a try. Check your tries above, then change an answer to check again."}
         </p>
       )}
       {note && <p role="status" className="text-secondary">{note}</p>}
       {err && <p role="alert" className="text-secondary">{err}</p>}
       {!graded?.passed && (
-        <button type="button" disabled={busy || held || picked.some((p) => p === null)} onClick={() => void submit()} className="rounded-lg bg-ember-400 px-3 py-1 font-semibold text-ink-950 disabled:opacity-60">
-          {busy ? "Checking…" : "Check answers"}
+        <button type="button" disabled={busy || (held && !anyway) || picked.some((p) => p === null)} onClick={() => void submit()} className="rounded-lg bg-ember-400 px-3 py-1 font-semibold text-ink-950 disabled:opacity-60">
+          {busy ? "Checking…" : anyway ? "Check answers again anyway" : "Check answers"}
         </button>
       )}
     </div>

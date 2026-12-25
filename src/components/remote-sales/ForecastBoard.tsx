@@ -64,22 +64,23 @@ export function ForecastBoard({ deals, people, isManager, nameOf, today, timeZon
   const beginLoad = useLatestOnly();
   // `quiet`: a read after a save keeps the board (and the editor) on screen when it fails, and says whether it worked
   // (supervisor round 32: a failed re-read replaced the whole board, and the line said it had been read).
-  const load = useCallback(async (quiet = false): Promise<boolean> => {
+  // Returns the forecast it read, or null when the read failed or a newer one replaced it.
+  const load = useCallback(async (quiet = false): Promise<Data | null> => {
     const isLatest = beginLoad();
     if (!quiet) setFailed(false);
     try {
       const r = await fetch(`/api/coach/remote/forecast?period=${period}`, { cache: "no-store" });
-      if (!isLatest()) return false;
+      if (!isLatest()) return null;
       if (!r.ok) throw new Error(String(r.status));
       const j = (await r.json()) as Partial<Data>;
-      if (!isLatest()) return false;
+      if (!isLatest()) return null;
       // A reply in any other shape is a failed read, said as one — never a board built on nothing.
       if (!Array.isArray(j.submissions) || !Array.isArray(j.targets) || typeof j.viewerId !== "string") throw new Error("shape");
       setData(j as Data);
-      return true;
+      return j as Data;
     } catch {
       if (isLatest() && !quiet) setFailed(true);
-      return false;
+      return null;
     }
   }, [period, beginLoad]);
   useEffect(() => {
@@ -103,11 +104,13 @@ export function ForecastBoard({ deals, people, isManager, nameOf, today, timeZon
   // the same forecast is never one stray press from being sent twice (round 31).
   // The values that were sent, not a flag reset by an effect: a flag set after the re-read landed on an amount typed
   // while it saved, and held a correction that was never sent (supervisor round 33).
+  // Its reason is its own line under Save, and Save turns into a deliberate "Save again anyway" (cross-exam round 37,
+  // BROKEN 1 and 2). A submission is a new row, so a re-read with one more row of this amount means it was saved.
   const formKey = JSON.stringify([editing, amount.trim(), split]);
-  const [heldKey, setHeldKey] = useState<string | null>(null);
-  const saveHeld = heldKey !== null && heldKey === formKey;
+  const [held, setHeld] = useState<{ key: string; read: "absent" | "failed" | "target" } | null>(null);
+  const saveHeld = held !== null && held.key === formKey;
   const save = async () => {
-    if (!editing || !data || saveHeld) return;
+    if (!editing || !data) return;
     const sentKey = formKey;
     const sentAmount = amount;
     const sentSplit = JSON.stringify(split);
@@ -132,19 +135,27 @@ export function ForecastBoard({ deals, people, isManager, nameOf, today, timeZon
       const body = editing.col === "target" || editing.col === "team_target"
         ? { kind: "target", period, userId: editing.userId, amount: v, ...(editing.col === "team_target" ? { team: true } : {}) }
         : { kind: "submit", period, category: editing.col, amount: v, ...(months ? { months } : {}) };
+      const isTarget = editing.col === "target" || editing.col === "team_target";
+      const sentCol = editing.col;
+      const rowsOf = (d: Data) => d.submissions.filter((x) => x.userId === d.viewerId && x.period === period && x.category === sentCol && x.amount === v).length;
+      const before = rowsOf(data);
       const res = await sendJson("/api/coach/remote/forecast", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
       if (res.unknown) {
         const read = await load(true);
-        setHeldKey(sentKey);
-        setMsg(
-          read
-            ? "The server did not answer, so this may have been saved. The forecast was read again: check it, and change the amount to save again."
-            : "The server did not answer, so this may have been saved, and the forecast could not be read again. Reload in a moment to check it, or change the amount to save again.",
-        );
+        if (read && !isTarget && rowsOf(read) > before) {
+          setHeld(null);
+          if (amountRef.current === sentAmount && JSON.stringify(splitRef.current) === sentSplit) {
+            setEditing(null);
+            setAmount("");
+          }
+          setMsg(`Saved ${money(v)}. The answer was lost on the way back, but it is in the forecast.`);
+          return;
+        }
+        setHeld({ key: sentKey, read: !read ? "failed" : isTarget ? "target" : "absent" });
         return;
       }
+      setHeld(null);
       if (!res.ok) throw new Error((res.j as { error?: string }).error ?? "Couldn't save that.");
-      setHeldKey(null);
       // The editor closes only while it still holds what was sent: an amount changed during the save stays, with a line
       // saying the first one was saved (supervisor round 33: the correction was wiped and the typo kept).
       // A month of the split counts too: closing the editor reset a split edited while it saved (cross-exam round 35, D7).
@@ -502,7 +513,7 @@ export function ForecastBoard({ deals, people, isManager, nameOf, today, timeZon
           {(editing.col === "target" || editing.col === "team_target" ? isManager : editing.userId === data.viewerId) ? (
             <div className="flex flex-wrap gap-2">
               <input autoFocus value={amount} onChange={(e) => setAmount(e.currentTarget.value)} inputMode="decimal" aria-label="Amount" placeholder="Amount" className="w-32 rounded-lg border border-default bg-base px-2 py-1 text-xs text-primary" />
-              <button type="button" disabled={busy || saveHeld} onClick={() => void save()} className="rounded-lg bg-brand px-3 py-1 font-semibold text-black disabled:opacity-50">{busy ? "Saving…" : "Save"}</button>
+              <button type="button" disabled={busy} onClick={() => void save()} className="rounded-lg bg-brand px-3 py-1 font-semibold text-black disabled:opacity-50">{busy ? "Saving…" : saveHeld ? "Save again anyway" : "Save"}</button>
               <button type="button" onClick={() => setEditing(null)} className="px-2 text-muted hover:text-primary">Cancel</button>
               {editing.col !== "target" && editing.col !== "team_target" && (
                 split ? (
@@ -524,6 +535,15 @@ export function ForecastBoard({ deals, people, isManager, nameOf, today, timeZon
             </div>
           ) : (
             <button type="button" onClick={() => setEditing(null)} className="text-muted hover:text-primary">Close</button>
+          )}
+          {saveHeld && held && (
+            <p role="status" className="w-full text-[11px] text-amber-700 dark:text-amber-300">
+              {held.read === "absent"
+                ? "The server did not answer, and this amount is not in the forecast read again, so it was probably not saved. Press Save again anyway to save it."
+                : held.read === "target"
+                  ? "The server did not answer, so this target may have been saved. The forecast was read again: check it. Saving it again anyway sets the same target, so nothing is counted twice."
+                  : "The server did not answer, so this may have been saved, and the forecast could not be read again. Reload in a moment to check it, or press Save again anyway to save it."}
+            </p>
           )}
         </div>
       )}

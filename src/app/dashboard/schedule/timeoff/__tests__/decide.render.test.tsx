@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { describe, it, expect, vi, afterEach } from "vitest";
+import { describe, it, expect, vi, afterEach, beforeEach } from "vitest";
 import { render, screen, cleanup, fireEvent, waitFor } from "@testing-library/react";
 
 /**
@@ -12,7 +12,9 @@ vi.mock("@/components/schedule/ScheduleNav", () => ({ ScheduleNav: () => null })
 
 import TimeOffPage from "../page";
 
-afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
+// "Today" is fixed so the dates below are ahead of it: time off already ended is said differently (supervisor round 37, broken 2).
+beforeEach(() => { vi.useFakeTimers({ toFake: ["Date"] }); vi.setSystemTime(new Date("2026-12-25T12:00:00")); });
+afterEach(() => { cleanup(); vi.unstubAllGlobals(); vi.useRealTimers(); });
 
 type Call = { url: string; body: unknown };
 function serve(writes: Array<"drop" | { status: number; body: unknown }>, afterWrite: unknown[] = []) {
@@ -98,28 +100,61 @@ describe("Time off: recording a decision", () => {
     expect(calls[1]!.url).toBe("/api/schedule/timeoff");
   });
 
-  it("no answer says it may have been recorded and reads the list again", async () => {
+  it("no answer reads the list again and, when it is not there, says so on its own line", async () => {
     const s = serve(["drop"]);
     await evaluate();
     const before = s.listReads();
     await approve();
-    expect(await screen.findByText("The server did not answer, so this may have been recorded. Check Recorded time off below. To record it again, change the person, type or dates.")).toBeTruthy();
+    expect((await screen.findByText("The server did not answer, and this request is not in Recorded time off below, so it was probably not recorded. Press Approve again anyway or Deny again anyway to record it.")).getAttribute("role")).toBe("status");
     await waitFor(() => expect(s.listReads()).toBe(before + 1));
   });
 
   // Round 36: after no answer, Approve stayed live for the same request, so one more press filed it twice.
-  it("no answer holds Approve and Deny for the same person and dates; changing the dates frees them", async () => {
-    const s = serve(["drop", { status: 201, body: { timeOffId: "t2" } }]);
+  // Supervisor round 37: they then waited until a fact changed, so the same true request could never be recorded.
+  it("no answer turns Approve and Deny into a deliberate again-anyway press; changing the dates brings back Approve", async () => {
+    const s = serve(["drop", { status: 201, body: { id: "x" } }, { status: 201, body: { timeOffId: "t2" } }]);
     const container = await evaluate();
     await approve();
-    await screen.findByText(/To record it again, change the person, type or dates\./);
-    expect((screen.getByRole("button", { name: /^Approve$/ }) as HTMLButtonElement).disabled).toBe(true);
-    expect((screen.getByRole("button", { name: /Deny/ }) as HTMLButtonElement).disabled).toBe(true);
+    await screen.findByText(/so it was probably not recorded/);
+    expect(screen.queryByRole("button", { name: /^Approve$/ })).toBeNull();
+    expect(screen.getByRole("button", { name: "Deny again anyway" })).toBeTruthy();
+    const again = screen.getByRole("button", { name: "Approve again anyway" }) as HTMLButtonElement;
+    expect(again.disabled).toBe(false);
+    fireEvent.click(again);
+    await waitFor(() => expect(s.calls.length).toBe(2));
+    expect(s.calls[1]!.url).toBe("/api/schedule/timeoff");
+    await screen.findByText(/Approved/, { selector: "div" });
     const [, last] = Array.from(container.querySelectorAll('input[type="date"]'));
     fireEvent.change(last!, { target: { value: "2026-12-30" } });
     fireEvent.click(screen.getByRole("button", { name: /Evaluate impact/ }));
     await approve();
-    await waitFor(() => expect(s.calls.length).toBe(2));
+    await waitFor(() => expect(s.calls.length).toBe(3));
+  });
+
+  // Supervisor round 37, broken 1: the reason lived in the page's error line, which Evaluate impact cleared, leaving
+  // held buttons under "safe to approve" with no reason.
+  it("the reason stays on screen after Evaluate impact clears the error line", async () => {
+    serve(["drop"]);
+    await evaluate();
+    await approve();
+    await screen.findByText(/so it was probably not recorded/);
+    fireEvent.click(screen.getByRole("button", { name: /Evaluate impact/ }));
+    await screen.findByText(/No coverage impact/);
+    expect(screen.getByText(/so it was probably not recorded/)).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Approve again anyway" })).toBeTruthy();
+  });
+
+  // Supervisor round 37: Recorded time off lists only time off not yet ended, so "check the list" could never work.
+  it("time off that has already ended says the list cannot show it, and offers the deliberate press", async () => {
+    serve(["drop"]);
+    const container = await evaluate();
+    const [first, last] = Array.from(container.querySelectorAll('input[type="date"]'));
+    fireEvent.change(first!, { target: { value: "2026-12-01" } });
+    fireEvent.change(last!, { target: { value: "2026-12-02" } });
+    fireEvent.click(screen.getByRole("button", { name: /Evaluate impact/ }));
+    await approve();
+    expect(await screen.findByText(/only lists time off that has not ended yet, so it cannot show this one/)).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Approve again anyway" })).toBeTruthy();
   });
 
   it("a re-read that shows the request approved says Approved", async () => {
@@ -140,13 +175,33 @@ describe("Time off: recording a decision", () => {
     expect(s.calls[1]).toEqual({ url: "/api/schedule/events", body: { type: "TIMEOFF_APPROVED", payload: { timeOffId: "t9" } } });
   });
 
+  // Cross-exam round 37, D1: after a 207, a decision with no answer whose re-read shows the stored request still
+  // undecided held the buttons and said to change the dates, which would file a second request.
+  it("after a 207, a decision with no answer that the re-read shows undecided keeps the stored id and does not hold", async () => {
+    const s = serve(
+      [{ status: 207, body: { timeOffId: "t1", status: "requested" } }, "drop", { status: 201, body: { id: "ev1" } }],
+      [{ id: "t1", employeeId: "e1", employeeName: "Robin Shift", type: "vacation", start: "2026-12-28", end: "2026-12-29", status: "requested" }],
+    );
+    await evaluate();
+    await approve();
+    await screen.findByText(/The request was recorded, but the decision was not/);
+    await approve();
+    expect(await screen.findByText("The decision was not recorded. Press Approve or Deny again to record it: it will not file a second request.")).toBeTruthy();
+    expect(screen.queryByText(/probably not recorded/)).toBeNull();
+    const button = screen.getByRole("button", { name: /^Approve$/ }) as HTMLButtonElement;
+    await waitFor(() => expect(button.disabled).toBe(false));
+    fireEvent.click(button);
+    await waitFor(() => expect(s.calls.length).toBe(3));
+    expect(s.calls[2]).toEqual({ url: "/api/schedule/events", body: { type: "TIMEOFF_APPROVED", payload: { timeOffId: "t1" } } });
+  });
+
   // Supervisor round 27: a gateway page with no sentence can come after the request was filed.
   it("a gateway page with no sentence is read as no answer, not as a refusal", async () => {
     const s = serve([{ status: 504, body: null }]);
     await evaluate();
     const before = s.listReads();
     await approve();
-    expect(await screen.findByText("The server did not answer, so this may have been recorded. Check Recorded time off below. To record it again, change the person, type or dates.")).toBeTruthy();
+    expect(await screen.findByText("The server did not answer, and this request is not in Recorded time off below, so it was probably not recorded. Press Approve again anyway or Deny again anyway to record it.")).toBeTruthy();
     await waitFor(() => expect(s.listReads()).toBe(before + 1));
   });
 

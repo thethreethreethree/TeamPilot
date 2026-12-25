@@ -291,6 +291,9 @@ export async function createCareConversation(args: {
     // Two attempts with the same id at once: the other one made it, so this one answers with that conversation.
     const made = await findCareConversationByStartRequest(args.companyId, args.startRequestId);
     if (made && made !== "failed") return { ...made, replayed: true };
+    // The id belongs to a conversation older than the window: this is a new start, so it is made without the id,
+    // rather than answering "try again" to every press after (supervisor round 38).
+    if (made === null) ({ data, error } = await insert(false));
   }
   if (error || !data) {
     // Log in ALL environments — the dev-only warn was hiding

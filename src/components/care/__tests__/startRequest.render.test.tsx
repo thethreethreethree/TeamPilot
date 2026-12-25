@@ -5,7 +5,7 @@ import { render, screen, cleanup, fireEvent, waitFor } from "@testing-library/re
 /**
  * 0592: a conversation start whose answer was lost left an empty conversation behind, and the next press made another.
  * Both widgets now send the same start id again after a lost answer or a server error, so the route answers with the
- * first conversation; a refusal or a start that answered drops the id, so a later start is a new one.
+ * first conversation. Only a start that answers with its conversation drops the id (cross-exam round 38, D2).
  */
 vi.mock("next/navigation", () => ({ usePathname: () => "/" }));
 vi.mock("../voice/VoiceSurface", () => ({ VoiceSurface: () => null }));
@@ -28,7 +28,7 @@ afterEach(() => {
 });
 
 /** Each start answers with the next of `starts`; returns the start ids sent. */
-function serve(starts: Array<"drop" | number>) {
+function serve(starts: Array<"drop" | "cut" | number>, sends: number[] = []) {
   const ids: string[] = [];
   vi.stubGlobal("fetch", vi.fn((url: string, init?: { method?: string; body?: string }) => {
     if (url.includes("/api/care/widget/bootstrap")) return json({ ok: true, widget: {} });
@@ -36,10 +36,15 @@ function serve(starts: Array<"drop" | number>) {
       ids.push(String(JSON.parse(init.body ?? "{}").requestId));
       const a = starts.shift() ?? 200;
       if (a === "drop") return Promise.reject(new TypeError("Failed to fetch"));
+      if (a === "cut") return Promise.resolve(new Response('{"conversationId":"c1","sessio', { status: 200 }));
       if (a !== 200) return json({ error: "No." }, a);
       return json({ conversationId: "c1", sessionToken: "t1" });
     }
-    if (url.endsWith("/messages") && init?.method === "POST") return json({ messages: [{ id: "m1", authorType: "customer", body: "hello", createdAt: "2026-12-25T00:00:00Z" }] });
+    if (url.endsWith("/messages") && init?.method === "POST") {
+      const st = sends.shift();
+      if (st) return json({ error: "Conversation not found" }, st);
+      return json({ messages: [{ id: "m1", authorType: "customer", body: "hello", createdAt: "2026-12-25T00:00:00Z" }] });
+    }
     return json({ messages: [] });
   }));
   return ids;
@@ -72,18 +77,34 @@ describe.each(widgets)("%s: starting a conversation", (_name, mount, sendLabel) 
     expect(ids[1]).toBe(ids[0]);
   });
 
-  it("a server error keeps the id; a refusal drops it, so the next start is a new one", async () => {
+  it("a server error, a 408, a refusal and a cut-off answer all keep the id; a start that answers drops it", async () => {
     vi.spyOn(console, "error").mockImplementation(() => {});
-    const ids = serve([502, 400, 200]);
+    const ids = serve([502, 408, 429, "cut", 200]);
     const box = await typeAndSend();
-    await waitFor(() => expect(ids).toHaveLength(1));
-    for (let i = 0; i < 2; i += 1) {
-      await screen.findByText(/Couldn't start a conversation/);
+    for (let i = 1; i < 5; i += 1) {
+      await waitFor(() => expect(ids).toHaveLength(i));
+      await screen.findByText(/Couldn't start a conversation|Couldn't reach the server/);
       if (box.value !== "hello") fireEvent.change(box, { target: { value: "hello" } });
       fireEvent.click(screen.getByLabelText(sendLabel));
-      await waitFor(() => expect(ids).toHaveLength(i + 2));
     }
-    expect(ids[1]).toBe(ids[0]);
-    expect(ids[2]).not.toBe(ids[1]);
+    await waitFor(() => expect(ids).toHaveLength(5));
+    expect(new Set(ids).size).toBe(1);
+    await screen.findByText("hello");
+  });
+
+  it("after a start that answered, the next conversation in the same window gets a new id", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    // The first conversation is gone by the time the message is sent (404), so a second one is started.
+    const ids = serve([200, 200], [404]);
+    const box = await typeAndSend();
+    await waitFor(() => expect(ids.length).toBeGreaterThanOrEqual(1));
+    // The site widget starts again on its own; the embedded one on the next press.
+    await new Promise((r) => setTimeout(r, 50));
+    if (ids.length < 2) {
+      if (box.value !== "hello") fireEvent.change(box, { target: { value: "hello" } });
+      fireEvent.click(screen.getByLabelText(sendLabel));
+    }
+    await waitFor(() => expect(ids).toHaveLength(2));
+    expect(ids[1]).not.toBe(ids[0]);
   });
 });

@@ -180,8 +180,9 @@ export default function SearchCallsPage() {
   const [savingSearch, setSavingSearch] = useState(false);
   // A save that got no answer and is not in the saved searches read again (round 36): Save waits while the name and the
   // filters are the ones sent, so one more press cannot make two. Compared with the screen now, so a change frees it.
-  const [unsureSave, setUnsureSave] = useState<string | null>(null);
-  const saveHeld = unsureSave !== null && unsureSave === JSON.stringify([saveName.trim(), query]);
+  // The reason has its own line: in the shared error line, Search cleared it while Save stayed held (supervisor round 37, broken 1).
+  const [unsureSave, setUnsureSave] = useState<{ key: string; read: boolean } | null>(null);
+  const saveHeld = unsureSave !== null && unsureSave.key === JSON.stringify([saveName.trim(), query]);
   const savingSearchRef = useRef(false);
   const save = async () => {
     if (savingSearch || saveHeld || savingSearchRef.current) return;
@@ -211,12 +212,7 @@ export default function SearchCallsPage() {
       savingSearchRef.current = false;
       setSavingSearch(false);
       if (read && before !== null && same(read) > before) return clearSent();
-      setUnsureSave(JSON.stringify([name, sentQuery]));
-      setErr(
-        read
-          ? "The server did not answer, so the search may have been saved. Check your saved searches, then change the name to save it again."
-          : "The server did not answer, so the search may have been saved, and your saved searches could not be read again. Change the name to save it again.",
-      );
+      setUnsureSave({ key: JSON.stringify([name, sentQuery]), read: read !== null });
       return;
     }
     savingSearchRef.current = false;
@@ -541,6 +537,13 @@ export default function SearchCallsPage() {
                 </button>
               )}
             </div>
+            {saveHeld && unsureSave && (
+              <p role="status" className="text-xs text-amber-700 dark:text-amber-300">
+                {unsureSave.read
+                  ? "The server did not answer, so the search may have been saved. Check your saved searches, then change the name to save it again."
+                  : "The server did not answer, so the search may have been saved, and your saved searches could not be read again. Change the name to save it again."}
+              </p>
+            )}
             {err && <p role="alert" className="text-xs text-amber-700 dark:text-amber-300">{err}</p>}
             {busy && !rows && <Loader2 className="h-4 w-4 animate-spin text-muted" aria-hidden />}
             {rows && rows.length === 0 && !busy && <p className="text-xs text-muted">No calls match.</p>}

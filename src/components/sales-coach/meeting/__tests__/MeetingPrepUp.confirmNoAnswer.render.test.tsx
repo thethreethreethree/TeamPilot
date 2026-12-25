@@ -189,4 +189,47 @@ describe("a prep document save with no answer", () => {
     expect((await screen.findByRole("alert")).textContent).toMatch(/may already be added/);
     expect(st.confirms).toBe(2);
   });
+
+  // Cross-exam round 37: nothing failed when a second document with no answer dropped the first one's hold.
+  it("two documents both with no answer: the first stays held after the second", async () => {
+    serve();
+    await pick(pdf());
+    await screen.findByRole("alert");
+    fireEvent.change(document.querySelector('input[type="file"]') as HTMLInputElement, { target: { files: [new File(["n"], "notes.pdf", { type: "application/pdf" })] } });
+    await waitFor(() => expect(st.confirms).toBe(2));
+    await screen.findByText(/“notes\.pdf” may still be added/);
+    fireEvent.change(document.querySelector('input[type="file"]') as HTMLInputElement, { target: { files: [pdf()] } });
+    expect((await screen.findByRole("alert")).textContent).toMatch(/“agenda\.pdf” may already be added/);
+    expect(st.confirms).toBe(2);
+  });
+
+  // Cross-exam round 37, D11: Check again over two held files kept only the last file's sentence, so the first file's
+  // "you can add it again" was lost when the second was found.
+  it("Check again over two held files says what happened to each", async () => {
+    serve();
+    await pick(pdf());
+    await screen.findByRole("alert");
+    fireEvent.change(document.querySelector('input[type="file"]') as HTMLInputElement, { target: { files: [new File(["n"], "notes.pdf", { type: "application/pdf" })] } });
+    await screen.findByText(/“notes\.pdf” may still be added/);
+    const now = Date.now();
+    vi.spyOn(Date, "now").mockReturnValue(now + 131_000);
+    st.docs = [doc("d2", "notes.pdf")];
+    fireEvent.click(screen.getByRole("button", { name: "Check again" }));
+    expect(await screen.findByText(/“agenda\.pdf” is not in the list, so it was not added\. You can add it again/)).toBeTruthy();
+    expect(screen.getByText("notes.pdf")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Check again" })).toBeNull();
+  });
+
+  it("Check again over two held files that are both missing names each one", async () => {
+    serve();
+    await pick(pdf());
+    await screen.findByRole("alert");
+    fireEvent.change(document.querySelector('input[type="file"]') as HTMLInputElement, { target: { files: [new File(["n"], "notes.pdf", { type: "application/pdf" })] } });
+    await screen.findByText(/“notes\.pdf” may still be added/);
+    const now = Date.now();
+    vi.spyOn(Date, "now").mockReturnValue(now + 131_000);
+    fireEvent.click(screen.getByRole("button", { name: "Check again" }));
+    const line = await screen.findByText(/“agenda\.pdf” is not in the list, so it was not added/);
+    expect(line.textContent).toMatch(/“notes\.pdf” is not in the list, so it was not added/);
+  });
 });

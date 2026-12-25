@@ -12,7 +12,7 @@ import { StartSessionPanel } from "@/components/sales-coach/StartSessionPanel";
 import { useRemoteMacroMode } from "@/lib/hooks/useRemoteMacroMode";
 import { markTodaySeen } from "@/lib/coach/remote/todayShown";
 import { errorText } from "@/lib/http/errorText";
-import { useLatestOnly } from "@/lib/hooks/useLatestOnly";
+import { useLatestOnly, SUPERSEDED } from "@/lib/hooks/useLatestOnly";
 import { sendJson } from "@/lib/http/fetchJson";
 
 /**
@@ -72,23 +72,38 @@ export function RemoteToday() {
   const tz = new Date().getTimezoneOffset();
 
   const beginLoad = useLatestOnly();
-  /** The day as read, or null when it couldn't be read (or a later read took over). */
-  const load = useCallback(async (): Promise<DayRes | null> => {
+  // The newest read, so a read that a newer one took over can wait for that one's answer.
+  const latestRead = useRef<Promise<DayRes | null | typeof SUPERSEDED> | null>(null);
+  /** The day as read, null when it couldn't be read, or SUPERSEDED when a later read took over. */
+  const readOnce = useCallback(async (): Promise<DayRes | null | typeof SUPERSEDED> => {
     const isLatest = beginLoad();
     try {
       const r = await fetch(`/api/coach/remote/day?day=${day}&tz=${tz}`, { cache: "no-store" });
-      if (!isLatest()) return null;
+      if (!isLatest()) return SUPERSEDED;
       if (!r.ok) throw new Error(String(r.status));
       const j = (await r.json()) as DayRes;
-      if (!isLatest()) return null;
+      if (!isLatest()) return SUPERSEDED;
       setD(j);
       setFailed(false); // a later success clears an earlier failure (2026-11-23)
       return j;
     } catch {
-      if (isLatest()) setFailed(true);
+      if (!isLatest()) return SUPERSEDED;
+      setFailed(true);
       return null;
     }
   }, [day, tz, beginLoad]);
+  const load = useCallback((): Promise<DayRes | null | typeof SUPERSEDED> => {
+    const p = readOnce();
+    latestRead.current = p;
+    return p;
+  }, [readOnce]);
+  // A read after a save with no answer: when a later read took over (a to-do added, Try again), its answer is the one
+  // used, so "today could not be read again" is never said over a read that worked (cross-exam round 37, D8).
+  const recheck = useCallback(async (): Promise<DayRes | null> => {
+    let r = await load();
+    while (r === SUPERSEDED && latestRead.current) r = await latestRead.current;
+    return r === SUPERSEDED ? null : r;
+  }, [load]);
   useEffect(() => {
     void load();
     fetch("/api/me/identity")
@@ -115,7 +130,7 @@ export function RemoteToday() {
       const j = r.j as { error?: string; organized?: boolean };
       if (!r.ok && r.unknown) {
         // No answer: the plan may have been saved. Read the day again; a new plan in these words means it was.
-        const read = await load();
+        const read = await recheck();
         const kept = read?.plan;
         if (kept && (kept.dump ?? "").trim() === sent && (kept.createdAt ?? null) !== before) {
           setUnsure(null);
@@ -128,7 +143,9 @@ export function RemoteToday() {
       }
       if (!r.ok) throw new Error(j.error ?? "Couldn't save your plan.");
       setUnsure(null);
-      if (!j.organized) setErr("Saved in your words — it couldn't be organized this time.");
+      // Said only when the server says so: a 200 cut off before its body is not "couldn't be organized" (cross-exam
+      // round 37, D12).
+      if (j?.organized === false) setErr("Saved in your words — it couldn't be organized this time.");
       setEditing(false);
       await load();
     } catch (e) {

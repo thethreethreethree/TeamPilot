@@ -23,6 +23,9 @@ const fromMock = (): DecisionRecord[] =>
 export async function fetchDecisions(): Promise<{
   decisions: DecisionRecord[];
   isMock: boolean;
+  /** The table was read and holds no decisions yet. The sample list is still shown, but a caller counting records
+   *  knows the real count is zero, which a failed read cannot tell it (cross-exam round 37, D8). */
+  empty?: boolean;
 }> {
   if (!supabaseEnabled) return { decisions: fromMock(), isMock: true };
 
@@ -33,7 +36,7 @@ export async function fetchDecisions(): Promise<{
     .order("created_at", { ascending: false });
 
   if (error || !data || data.length === 0) {
-    return { decisions: fromMock(), isMock: true };
+    return { decisions: fromMock(), isMock: true, empty: !error && Array.isArray(data) && data.length === 0 };
   }
 
   const decisions: DecisionRecord[] = data.map((row) => {

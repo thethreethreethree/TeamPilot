@@ -25,9 +25,12 @@ export default function WidgetLayout({
 }: {
   children: React.ReactNode;
 }) {
+  // The root layout owns <html> and <body>; a second pair here was dropped by the browser along with its transparent
+  // background, so the iframe on a customer's site painted an opaque square around the bubble and the panel's rounded
+  // corners. The marker below turns the page background transparent instead (globals.css; supervisor round 37).
   return (
-    <html lang="en">
-      <body className="bg-transparent text-primary antialiased">{children}</body>
-    </html>
+    <div data-embedded-widget-root="" className="text-primary antialiased">
+      {children}
+    </div>
   );
 }

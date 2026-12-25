@@ -38,7 +38,21 @@ export function SuggestedRequests({ days, onFiled }: { days: 90 | 365; onFiled: 
   // Bumped by Try again: the read runs again for the same period.
   const [attempt, setAttempt] = useState(0);
   const [filing, setFiling] = useState<string | null>(null);
-  const [title, setTitle] = useState("");
+  // The words typed on each line, so opening another line never wipes what was typed on this one (cross-exam round 37,
+  // D13: opening another line ran setTitle("")).
+  const [titles, setTitles] = useState<Record<string, string>>({});
+  const title = filing ? (titles[filing] ?? "") : "";
+  // The words as last rendered, for a filing that answers after the box changed.
+  const titlesRef = useRef(titles);
+  titlesRef.current = titles;
+  // Lines filed while their box was changed: the row stays open with the newer words, and says what was filed.
+  const [filedAs, setFiledAs] = useState<Record<string, string>>({});
+  const setTitleFor = (k: string, next: (cur: string) => string) =>
+    setTitles((all) => {
+      const cur = all[k] ?? "";
+      const v = next(cur);
+      return v === cur ? all : { ...all, [k]: v };
+    });
   const [busy, setBusy] = useState(false);
   const busyRef = useRef(false);
   const [msg, setMsg] = useState<string | null>(null);
@@ -58,11 +72,13 @@ export function SuggestedRequests({ days, onFiled }: { days: 90 | 365; onFiled: 
     };
   }, [days, attempt]);
 
-  // A request whose filing got no answer and whose line is still listed (round 36): File waits while the box holds the
-  // words sent, so one more press cannot file it twice. Kept as the line and the words, so changing the words frees it.
-  const [unsure, setUnsure] = useState<string | null>(null);
+  // Requests whose filing got no answer and whose line is still listed (round 36), one per line: File waits while that
+  // line's box holds the words sent, so one more press cannot file it twice; changing the words frees it. Its reason
+  // has its own line, kept per line, so opening another line does not wipe it (cross-exam round 37, D13).
+  const [unsure, setUnsure] = useState<Record<string, { words: string; read: boolean }>>({});
   const [notice, setNotice] = useState<string | null>(null);
-  const held = filing !== null && unsure === `${filing}|${title.trim()}`;
+  const heldOn = (k: string) => unsure[k] !== undefined && unsure[k]!.words === (titles[k] ?? "").trim();
+  const held = filing !== null && heldOn(filing);
 
   const file = async (s: Suggestion) => {
     const words = title.trim();
@@ -75,10 +91,21 @@ export function SuggestedRequests({ days, onFiled }: { days: 90 | 365; onFiled: 
     const k = keyOf(s);
     // Only a box still holding the words sent is cleared.
     const closeSent = () => {
-      setUnsure(null);
+      setUnsure((all) => {
+        if (!(k in all)) return all;
+        const next = { ...all };
+        delete next[k];
+        return next;
+      });
+      // Words typed while it filed are never wiped: the row stays open with them and says what was filed.
+      if ((titlesRef.current[k] ?? "").trim() !== words) {
+        setFiledAs((all) => ({ ...all, [k]: words }));
+        return;
+      }
       setFiled((f) => new Set(f).add(k));
-      setFiling(null);
-      setTitle((t) => (t.trim() === words ? "" : t));
+      // Only this line closes: another line opened while it filed stays open with its words.
+      setFiling((f) => (f === k ? null : f));
+      setTitleFor(k, () => "");
     };
     try {
       const r = await sendJson(`/api/coach/remote/${s.sessionId}/feature-requests`, {
@@ -98,12 +125,7 @@ export function SuggestedRequests({ days, onFiled }: { days: 90 | 365; onFiled: 
           setNotice("Filed. The answer was lost on the way back, but the line is no longer waiting here.");
           return;
         }
-        setUnsure(`${k}|${words}`);
-        setMsg(
-          read
-            ? "The server did not answer, so this request may have been filed. Check the requests above, then change the words to file it again."
-            : "The server did not answer, so this request may have been filed, and the list could not be read again. Change the words to file it again.",
-        );
+        setUnsure((all) => ({ ...all, [k]: { words, read: read !== null } }));
         return;
       }
       if (!r.ok) throw new Error(j.error ?? "Couldn't save the feature request.");
@@ -146,7 +168,7 @@ export function SuggestedRequests({ days, onFiled }: { days: 90 | 365; onFiled: 
                     {s.label ?? "A call"} · {new Date(s.startedAt).toLocaleDateString(undefined, { month: "short", day: "numeric" })}{s.t !== null ? ` at ${clock(s.t)}` : ""}
                   </Link>
                   {filing !== k && (
-                    <button type="button" onClick={() => { setFiling(k); setTitle(""); setMsg(null); }} className="rounded border border-default px-1.5 py-0.5 text-secondary hover:text-primary">
+                    <button type="button" onClick={() => { setFiling(k); setMsg(null); }} className="rounded border border-default px-1.5 py-0.5 text-secondary hover:text-primary">
                       File as a request
                     </button>
                   )}
@@ -157,7 +179,10 @@ export function SuggestedRequests({ days, onFiled }: { days: 90 | 365; onFiled: 
                       autoFocus
                       value={title}
                       maxLength={TITLE_MAX}
-                      onChange={(e) => setTitle(e.currentTarget.value)}
+                      onChange={(e) => {
+                        const v = e.currentTarget.value;
+                        setTitleFor(k, () => v);
+                      }}
                       aria-label="What they asked for"
                       placeholder="What they asked for, e.g. Outlook calendar sync"
                       className="min-w-0 flex-1 rounded border border-default bg-base px-2 py-1 text-primary"
@@ -168,6 +193,18 @@ export function SuggestedRequests({ days, onFiled }: { days: 90 | 365; onFiled: 
                     <button type="button" onClick={() => setFiling(null)} className="text-secondary hover:text-primary">Cancel</button>
                     {msg && <p role="alert" className="w-full text-[11px] text-amber-700 dark:text-amber-300">{msg}</p>}
                   </div>
+                )}
+                {filedAs[k] !== undefined && (
+                  <p role="status" className="mt-1 text-[11px] text-secondary">
+                    Filed as &ldquo;{filedAs[k]}&rdquo;. What you typed since is kept: press File only to file it as another request.
+                  </p>
+                )}
+                {heldOn(k) && (
+                  <p role="status" className="mt-1 text-[11px] text-amber-700 dark:text-amber-300">
+                    {unsure[k]!.read
+                      ? "The server did not answer, so this request may have been filed. Check the requests above, then change the words to file it again."
+                      : "The server did not answer, so this request may have been filed, and the list could not be read again. Change the words to file it again."}
+                  </p>
                 )}
               </li>
             );

@@ -45,3 +45,28 @@ describe("Library: asking again with no answer", () => {
     expect(screen.getByRole("button", { name: "Ask again" })).toBeTruthy();
   });
 });
+
+// Cross-exam round 37, D5: the "anyway" label was one page-wide value, so an answered press on another call cleared it.
+describe("Library: Ask again anyway is kept per call", () => {
+  it("an answered ask on another call leaves the first call's Ask again anyway", async () => {
+    window.history.replaceState(null, "", "/x?scope=company");
+    const other = { ...item, id: "b", sessionId: "s-b", callLabel: "Beta", pitchId: "p-b" };
+    let n = 0;
+    vi.stubGlobal("fetch", vi.fn(async (_url: string, init?: { method?: string }) => {
+      if (init?.method === "POST") {
+        n += 1;
+        if (n === 1) throw new TypeError("Failed to fetch");
+        return new Response(JSON.stringify({ ok: true }), { status: 200 });
+      }
+      return new Response(JSON.stringify({ available: true, isManager: true, items: [item, other], folders: [] }));
+    }));
+    render(<LibraryPage />);
+    const asks = await screen.findAllByRole("button", { name: "Ask again" });
+    expect(asks.length).toBe(2);
+    fireEvent.click(asks[0]!);
+    await screen.findByRole("button", { name: "Ask again anyway" });
+    fireEvent.click(screen.getByRole("button", { name: "Ask again" }));
+    expect(await screen.findByText("Asked. The rep sees the request in their notifications.")).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Ask again anyway" })).toBeTruthy();
+  });
+});

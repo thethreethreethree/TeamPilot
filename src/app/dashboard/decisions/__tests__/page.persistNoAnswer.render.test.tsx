@@ -22,11 +22,14 @@ vi.mock("@/lib/hooks/useCompany", () => ({ useCompanyName: () => "Acme" }));
 vi.mock("@/lib/coach/useCoachEnabled", () => ({ useCoachEnabled: () => false }));
 // jsdom has no scrollIntoView; the page scrolls its next-action button into view a frame after a save.
 Element.prototype.scrollIntoView = vi.fn();
-const memory = { reads: 0, fail: false, after: [] as unknown[] };
+type Read = { decisions: unknown[]; isMock: boolean; empty?: boolean };
+const memory = { reads: 0, fail: false, after: [] as unknown[], first: null as Read | null, later: null as Read | null };
 vi.mock("@/lib/data/decisions", () => ({
   fetchDecisions: async () => {
     memory.reads++;
     if (memory.fail && memory.reads > 1) throw new Error("read failed");
+    if (memory.reads === 1 && memory.first) return memory.first;
+    if (memory.reads > 1 && memory.later) return memory.later;
     return { decisions: memory.reads > 1 ? memory.after : [], isMock: false };
   },
 }));
@@ -49,6 +52,8 @@ beforeEach(() => {
   memory.reads = 0;
   memory.fail = false;
   memory.after = [];
+  memory.first = null;
+  memory.later = null;
 });
 afterEach(() => {
   cleanup();
@@ -92,6 +97,8 @@ describe("Decision Dialogue — persisting with no answer", () => {
     memory.after = [{ id: "d1", title: "Split the owners.", date: "2026-12-25", outcome: "Split the owners.", executionStatus: "In Progress", hasDialogue: true }];
     serve("throw");
     render(<DecisionsPage />);
+    // The count before the press comes from Decision Memory's first read; pressed before it, nothing counts as landed.
+    await waitFor(() => expect(memory.reads).toBe(1));
     fireEvent.click(persistButton());
     expect(await screen.findByText("Persisted. The answer was lost on the way back, but it's in Decision Memory below.")).toBeTruthy();
     expect(persistButton().disabled).toBe(true);
@@ -120,5 +127,52 @@ describe("Decision Dialogue — persisting with no answer", () => {
     expect(await screen.findByText("Persisted (id 01234567…).")).toBeTruthy();
     await waitFor(() => expect(memory.reads).toBeGreaterThanOrEqual(2));
     expect(screen.queryByText(/Not persisted/)).toBeNull();
+  });
+
+  // Cross-exam round 37, D8: an empty table reads as the sample list, so a company's first lost persist said
+  // "Decision Memory could not be read again".
+  const SAMPLE = [{ id: "m1", title: "Sample", date: "2026-01-01", outcome: "Sample", executionStatus: "Done", hasDialogue: false }];
+  const RECORD = { id: "d1", title: "Split the owners.", date: "2026-12-25", outcome: "Split the owners.", executionStatus: "In Progress", hasDialogue: true };
+  it("a company with no decisions yet: a re-read still empty says to check, not that it could not be read", async () => {
+    memory.first = { decisions: SAMPLE, isMock: true, empty: true };
+    memory.later = { decisions: SAMPLE, isMock: true, empty: true };
+    serve("throw");
+    render(<DecisionsPage />);
+    await waitFor(() => expect(memory.reads).toBe(1));
+    fireEvent.click(persistButton());
+    expect(await screen.findByText(NO_ANSWER)).toBeTruthy();
+    expect(screen.queryByText(/could not be read again/)).toBeNull();
+  });
+  it("a company with no decisions yet: a re-read showing the record means it landed", async () => {
+    memory.first = { decisions: SAMPLE, isMock: true, empty: true };
+    memory.later = { decisions: [RECORD], isMock: false };
+    serve("throw");
+    render(<DecisionsPage />);
+    await waitFor(() => expect(memory.reads).toBe(1));
+    fireEvent.click(persistButton());
+    expect(await screen.findByText("Persisted. The answer was lost on the way back, but it's in Decision Memory below.")).toBeTruthy();
+  });
+  // Supervisor round 37: a sample list from a failed first read counted as zero, so an older real record with the same
+  // title and outcome read as this press landing.
+  it("a sample list from a failed first read: an older real record with the same title is not taken as this press", async () => {
+    memory.first = { decisions: SAMPLE, isMock: true, empty: false };
+    memory.later = { decisions: [RECORD], isMock: false };
+    serve("throw");
+    render(<DecisionsPage />);
+    await waitFor(() => expect(memory.reads).toBe(1));
+    fireEvent.click(persistButton());
+    expect(await screen.findByText(NO_ANSWER)).toBeTruthy();
+    expect(screen.queryByText(/The answer was lost on the way back, but it's in Decision Memory/)).toBeNull();
+    expect(screen.getByRole("button", { name: "Persist again anyway" })).toBeTruthy();
+  });
+  // Cross-exam round 37: nothing failed when the count before the press was ignored.
+  it("an older record with the same title and outcome already in Decision Memory is not taken as this press", async () => {
+    memory.first = { decisions: [RECORD], isMock: false };
+    memory.later = { decisions: [RECORD], isMock: false };
+    serve("throw");
+    render(<DecisionsPage />);
+    await waitFor(() => expect(memory.reads).toBe(1));
+    fireEvent.click(persistButton());
+    expect(await screen.findByText(NO_ANSWER)).toBeTruthy();
   });
 });

@@ -112,4 +112,16 @@ describe("Search — saving a search with no answer", () => {
     release();
     await waitFor(() => expect(screen.getByText("Price talk")).toBeTruthy());
   });
+
+  // Supervisor round 37, broken 1: the reason lived in the shared error line, which Search cleared while Save stayed held.
+  it("the hold's reason stays after Search clears the error line", async () => {
+    serve("throw");
+    await pressSave();
+    const line = await screen.findByText(NO_ANSWER);
+    expect(line.getAttribute("role")).toBe("status");
+    fireEvent.click(screen.getAllByRole("button", { name: /^Search$/ })[0]!);
+    await new Promise((r) => setTimeout(r, 20));
+    expect(screen.getByText(NO_ANSWER)).toBeTruthy();
+    expect((screen.getByRole("button", { name: "Save search" }) as HTMLButtonElement).disabled).toBe(true);
+  });
 });

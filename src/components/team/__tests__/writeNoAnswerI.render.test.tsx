@@ -68,9 +68,11 @@ describe("team password create", () => {
     fireEvent.change(screen.getByLabelText("Password"), { target: { value: "Quartz-Harbor-91!lamp" } });
     const before = reads;
     fireEvent.submit(screen.getByLabelText("Title").closest("form")!);
-    // 2026-12-25: the list read again shows no such password, so Create stays held until the title or password changes.
-    expect(await screen.findByText(/this team password may have been created\. Check the list below, then change the title or password/)).toBeTruthy();
-    expect((screen.getByRole("button", { name: "Create" }) as HTMLButtonElement).disabled).toBe(true);
+    // 2026-12-25: the list read again shows no such password. Supervisor round 37: a second press is then a deliberate
+    // "Create again anyway", never a plain Create.
+    expect(await screen.findByText(/this team password is not in the list read again, so it was probably not created/)).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Create" })).toBeNull();
+    expect(screen.getByRole("button", { name: "Create again anyway" })).toBeTruthy();
     await waitFor(() => expect(reads).toBe(before + 1));
     expect((screen.getByLabelText("Title") as HTMLInputElement).value).toBe("Sales Team");
     expect(screen.queryByText(/Couldn.t reach the server/)).toBeNull();

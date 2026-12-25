@@ -11,7 +11,7 @@ import { DEFAULT_BUSINESS_TYPE, type BusinessType } from "@/lib/care/handoverTop
 import { WIDGET_HOST_HEADER, embeddingSiteOrigin } from "@/lib/care/widgetCaller";
 import { answerMayHaveLanded } from "@/lib/http/fetchJson";
 import { copiesOf, readBackSent, unsentLine, switchedUnsentLine, restoreUnsent, KEPT_NO_REPLY, saidSaved, heldIn, heldNote } from "@/lib/care/sendReadBack";
-import { newStartRequestId, startMayHaveLanded } from "@/lib/care/startRequestId";
+import { startIdFor, type KeptStartId } from "@/lib/care/startRequestId";
 
 /** The site this widget is embedded on, for the server allowed-list check (widgetCaller.ts). */
 function hostHeader(): Record<string, string> {
@@ -415,22 +415,24 @@ export function CareEmbeddedWidget({ embedToken }: { embedToken: string }) {
   }, [open, session, loadMessages]);
 
   // The id of a start whose answer was lost, sent again by the next start so it finds that conversation (0592).
-  const startIdRef = useRef<string | null>(null);
+  const startIdRef = useRef<KeptStartId | null>(null);
   const ensureSession = useCallback(async (): Promise<StoredSession | null> => {
     if (session) return session;
     try {
-      const requestId = (startIdRef.current ??= newStartRequestId());
+      const requestId = startIdFor(startIdRef);
       const res = await fetch("/api/care/conversations", {
         method: "POST",
         headers: { "Content-Type": "application/json", ...hostHeader() },
         body: JSON.stringify({ embedToken, requestId }),
       });
-      if (!startMayHaveLanded(res.status)) startIdRef.current = null;
+      // The id is kept until a start answers with its conversation (or it expires): a cut-off answer, a 408 or a
+      // refusal after a lost answer can each follow a start that was made (cross-exam round 38, D2).
       if (!res.ok) {
         setError("Couldn't start a conversation.");
         return null;
       }
       const data = (await res.json()) as StoredSession;
+      startIdRef.current = null;
       safeLS.set(storageKey, JSON.stringify(data));
       setSession(data);
       return data;

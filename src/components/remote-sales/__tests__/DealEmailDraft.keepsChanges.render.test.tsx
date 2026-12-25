@@ -110,6 +110,30 @@ describe("deal email drafts keep the rep's changes", () => {
     expect(screen.queryByRole("button", { name: "Put back the earlier version" })).toBeNull();
   });
 
+  // Cross-exam round 37, D3: a second round of put-back-and-add wrote over the first earlier version, losing its words.
+  it("two rounds of put-back-and-add keep both earlier versions, each offered back", async () => {
+    const box = await firstDraft();
+    fireEvent.change(box, { target: { value: "My own words" } });
+    fetchMock.mockResolvedValueOnce(ok({ draft: "Second draft" }));
+    fireEvent.click(screen.getByRole("button", { name: /Draft again/ }));
+    await waitFor(() => expect(box.value).toBe("Second draft"));
+    fireEvent.change(box, { target: { value: "Second draft\nP.S. first added line" } });
+    fireEvent.click(screen.getByRole("button", { name: "Put back your changes" }));
+    fetchMock.mockResolvedValueOnce(ok({ draft: "Third draft" }));
+    fireEvent.click(screen.getByRole("button", { name: /Draft again/ }));
+    await waitFor(() => expect(box.value).toBe("Third draft"));
+    fireEvent.change(box, { target: { value: "Third draft\nP.S. second added line" } });
+    fireEvent.click(screen.getByRole("button", { name: "Put back your changes" }));
+    expect(box.value).toBe("My own words");
+    fetchMock.mockResolvedValueOnce(ok({ draft: "Fourth draft" }));
+    fireEvent.click(screen.getByRole("button", { name: /Draft again/ }));
+    await waitFor(() => expect(box.value).toBe("Fourth draft"));
+    fireEvent.click(screen.getByRole("button", { name: "Put back earlier version 1" }));
+    expect(box.value).toBe("Second draft\nP.S. first added line");
+    fireEvent.click(screen.getByRole("button", { name: "Put back the earlier version" }));
+    expect(box.value).toBe("Third draft\nP.S. second added line");
+  });
+
   it("the rescue draft behaves the same", async () => {
     fetchMock.mockResolvedValueOnce(ok({ draft: "First draft" }));
     render(<RescueDraft dealId="d1" contacts={[]} />);

@@ -97,14 +97,14 @@ describe("CoachingPlans: a save with no answer", () => {
   it("no answer says the plan may have been saved, reads the list again and keeps the form", async () => {
     const reads = serve("drop");
     await save();
-    expect(await screen.findByText("The server did not answer, so the plan may have been saved. Check the plans above, then change the plan to save it again.")).toBeTruthy();
+    expect(await screen.findByText("The server did not answer, and this plan is not in the plans read again, so it was probably not saved. Press Save plan again anyway to save it.")).toBeTruthy();
     await waitFor(() => expect(reads()).toBe(2));
     expect((screen.getByLabelText("Plan goal") as HTMLTextAreaElement).value).toBe("Say who you are first");
   });
   it("a gateway failure with no sentence reads the same way", async () => {
     const reads = serve(new Response("<html>504</html>", { status: 504 }));
     await save();
-    expect(await screen.findByText(/the plan may have been saved/)).toBeTruthy();
+    expect(await screen.findByText(/this plan is not in the plans read again/)).toBeTruthy();
     await waitFor(() => expect(reads()).toBe(2));
   });
   it("the route's sentence is shown; signed out reads the shared sentence", async () => {
@@ -117,15 +117,74 @@ describe("CoachingPlans: a save with no answer", () => {
     expect(await screen.findByText("Your sign-in has ended. Sign in again.")).toBeTruthy();
   });
   // Round 36: the same button stayed live with the same plan, so one more press gave the rep the plan twice.
-  it("no answer holds Save plan while the form holds the plan sent; a change frees it", async () => {
+  // Supervisor round 37: a second press is a deliberate "Save plan again anyway", never stuck until the plan changes.
+  it("no answer turns Save plan into Save plan again anyway while the form holds the plan sent; a change brings Save plan back", async () => {
     serve("drop");
     await save();
-    await screen.findByText(/change the plan to save it again/);
-    const btn = screen.getByRole("button", { name: "Save plan" }) as HTMLButtonElement;
-    expect(btn.disabled).toBe(true);
-    expect(screen.getByRole("status").textContent).toMatch(/may have been saved/);
+    await screen.findByText(/not in the plans read again/);
+    expect(screen.queryByRole("button", { name: "Save plan" })).toBeNull();
+    const again = screen.getByRole("button", { name: "Save plan again anyway" }) as HTMLButtonElement;
+    expect(again.disabled).toBe(false);
     fireEvent.change(screen.getByLabelText("Plan goal"), { target: { value: "Say who you are first, then why" } });
-    expect(btn.disabled).toBe(false);
+    expect(screen.getByRole("button", { name: "Save plan" })).toBeTruthy();
+    expect(screen.queryByText(/not in the plans read again/)).toBeNull();
+  });
+  it("Save plan again anyway sends the same plan", async () => {
+    let posts = 0;
+    vi.stubGlobal("fetch", vi.fn(async (url: string, init?: RequestInit) => {
+      const u = String(url);
+      if (init?.method === "POST") { posts += 1; throw new TypeError("Failed to fetch"); }
+      if (u.includes("/coaching-plans")) return new Response(JSON.stringify({ available: true, plans: [P] }));
+      if (u.includes("/assignable-reps")) return new Response(JSON.stringify({ members: [{ id: "r1", full_name: "Ana" }] }));
+      if (u.includes("/scenarios/elements")) return new Response(JSON.stringify({ items: [{ id: "intro.who", label: "Who and what" }] }));
+      return new Response("{}");
+    }));
+    await save();
+    fireEvent.click(await screen.findByRole("button", { name: "Save plan again anyway" }));
+    await waitFor(() => expect(posts).toBe(2));
+  });
+  // Supervisor round 37, broken 1: the reason for the hold lived in the message line, which End plan cleared.
+  it("the hold's reason stays after End plan clears the message line", async () => {
+    let posts = 0;
+    vi.stubGlobal("fetch", vi.fn(async (url: string, init?: RequestInit) => {
+      const u = String(url);
+      if (init?.method === "POST") {
+        posts += 1;
+        if (posts === 1) throw new TypeError("Failed to fetch");
+        return new Response(JSON.stringify({ ok: true }));
+      }
+      if (u.includes("/coaching-plans")) return new Response(JSON.stringify({ available: true, plans: [P] }));
+      if (u.includes("/assignable-reps")) return new Response(JSON.stringify({ members: [{ id: "r1", full_name: "Ana" }] }));
+      if (u.includes("/scenarios/elements")) return new Response(JSON.stringify({ items: [{ id: "intro.who", label: "Who and what" }] }));
+      return new Response("{}");
+    }));
+    await save();
+    await screen.findByText(/not in the plans read again/);
+    fireEvent.click(screen.getByRole("button", { name: "End plan" }));
+    expect(await screen.findByText(/Ended the plan for/)).toBeTruthy();
+    expect(screen.getByText(/not in the plans read again/)).toBeTruthy();
+  });
+  // Cross-exam round 37, D9: with the plans never loaded, the count before the save was 0, so an older plan with the
+  // same goal read as this save landing.
+  it("plans that never loaded: a matching plan in the re-read is not taken as this save", async () => {
+    let reads = 0;
+    vi.stubGlobal("fetch", vi.fn(async (url: string, init?: RequestInit) => {
+      const u = String(url);
+      if (init?.method === "POST") throw new TypeError("Failed to fetch");
+      if (u.includes("/coaching-plans")) {
+        reads += 1;
+        if (reads === 1) return new Response("{}", { status: 500 });
+        const older = { ...P, id: "p-old", goal: "Say who you are first", progress: null, elementId: null };
+        return new Response(JSON.stringify({ available: true, plans: [older] }));
+      }
+      if (u.includes("/assignable-reps")) return new Response(JSON.stringify({ members: [{ id: "r1", full_name: "Ana" }] }));
+      if (u.includes("/scenarios/elements")) return new Response(JSON.stringify({ items: [{ id: "intro.who", label: "Who and what" }] }));
+      return new Response("{}");
+    }));
+    await save();
+    expect(await screen.findByText(/may have been saved\. Check the plans above: pressing Save plan again anyway/)).toBeTruthy();
+    expect(screen.queryByText("Plan saved — the rep sees it on their Training page.")).toBeNull();
+    expect((screen.getByLabelText("Plan goal") as HTMLTextAreaElement).value).toBe("Say who you are first");
   });
   it("a re-read that shows the new plan means it was saved: the form empties", async () => {
     let reads = 0;

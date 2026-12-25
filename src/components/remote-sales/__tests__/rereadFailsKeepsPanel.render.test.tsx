@@ -167,7 +167,8 @@ describe("supervisor B2: a write with no answer reads the list again", () => {
     fireEvent.click(await screen.findByRole("button", { name: "New competition" }));
     fireEvent.change(screen.getByPlaceholderText("December sprint"), { target: { value: "Q1 push" } });
     fireEvent.click(screen.getByRole("button", { name: /Start|Set it up/ }));
-    expect(await screen.findByText(/the competition may have been set up\. Check the list/)).toBeTruthy();
+    // Cross-exam round 37: the read worked and does not show it, so the line says so and offers Start again anyway.
+    expect(await screen.findByText(/this competition is not in the list read again, so it was probably not set up/)).toBeTruthy();
     await waitFor(() => expect(reads).toBe(2));
     expect((screen.getByPlaceholderText("December sprint") as HTMLInputElement).value).toBe("Q1 push");
   });

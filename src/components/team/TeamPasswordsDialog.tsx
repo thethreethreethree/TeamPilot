@@ -37,8 +37,10 @@ export function TeamPasswordsDialog({ open, onClose }: { open: boolean; onClose:
   // Only the newest read counts (cross-exam 2026-12-24): a Try again or a reload after a delete can overlap, and a
   // slower, older answer must neither put back a list from before the change nor clear the failure line.
   const latest = useLatestOnly();
-  // Returns the list it read, null when the read failed, or SUPERSEDED when a newer read took over.
-  const load = useCallback(async (): Promise<TeamPassword[] | null | typeof SUPERSEDED> => {
+  // The newest read, so a read that a newer one took over can wait for that one's answer.
+  const latestRead = useRef<Promise<TeamPassword[] | null | typeof SUPERSEDED> | null>(null);
+  // One read: the list it read, null when the read failed, or SUPERSEDED when a newer read took over.
+  const readOnce = useCallback(async (): Promise<TeamPassword[] | null | typeof SUPERSEDED> => {
     const isLatest = latest();
     let body: { passwords?: TeamPassword[] } | null = null;
     let reason: string | null = null;
@@ -57,6 +59,18 @@ export function TeamPasswordsDialog({ open, onClose }: { open: boolean; onClose:
     setLoadFailed(true);
     return null;
   }, [latest]);
+  const load = useCallback((): Promise<TeamPassword[] | null | typeof SUPERSEDED> => {
+    const p = readOnce();
+    latestRead.current = p;
+    return p;
+  }, [readOnce]);
+  // A read after a create with no answer: when a newer read took over (a Try again), its answer is the one used, so
+  // "the list could not be read again" is never said over a read that worked (cross-exam round 37, D8).
+  const recheck = useCallback(async (): Promise<TeamPassword[] | null> => {
+    let r = await load();
+    while (r === SUPERSEDED && latestRead.current) r = await latestRead.current;
+    return r === SUPERSEDED ? null : r;
+  }, [load]);
 
   useEffect(() => {
     if (!open) return;
@@ -64,11 +78,15 @@ export function TeamPasswordsDialog({ open, onClose }: { open: boolean; onClose:
     void load();
   }, [open, load]);
 
-  // A team password whose create got no answer and is not in the list read again (round 36): Create waits while the
-  // title and password are the ones sent, so one more press cannot make it twice. Kept as what was sent and compared
-  // with the boxes now, so a change frees it. A ref latch stops a double click before the re-render.
-  const [unsure, setUnsure] = useState<string | null>(null);
-  const held = unsure !== null && unsure === JSON.stringify([title.trim(), secret]);
+  // A team password whose create got no answer and is not in the list read again (round 36): while the title and
+  // password are the ones sent, Create turns into a deliberate "Create again anyway" with its own reason line, so one
+  // more press cannot make it twice by accident and the same true password can still be created (supervisor round 37, broken 2:
+  // the only way out was to change it). Compared with the boxes now, so a change brings back Create. A ref latch stops
+  // a double click before the re-render.
+  // read: "absent" = the list read again does not have it; "unclear" = it was read, but the list before the create had
+  // not loaded, so whether a match is new cannot be told; "failed" = it could not be read.
+  const [unsure, setUnsure] = useState<{ key: string; read: "absent" | "unclear" | "failed" } | null>(null);
+  const held = unsure !== null && unsure.key === JSON.stringify([title.trim(), secret]);
   const creatingRef = useRef(false);
 
   const dialogRef = useDialog(onClose, open);
@@ -76,7 +94,7 @@ export function TeamPasswordsDialog({ open, onClose }: { open: boolean; onClose:
 
   const create = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (busy || held || creatingRef.current) return;
+    if (busy || creatingRef.current) return;
     if (!title.trim()) { setError("Give the team password a title."); return; }
     const check = validateStrongPassword(secret);
     if (!check.ok) { setError(check.error); return; }
@@ -100,15 +118,12 @@ export function TeamPasswordsDialog({ open, onClose }: { open: boolean; onClose:
       // No answer: it may have been created. The list is read again: one more with this title and password means it
       // was; otherwise what was typed stays and Create waits until it changes.
       if (res.unknown) {
-        const read = await load();
-        const rows = Array.isArray(read) ? read : null;
+        const rows = await recheck();
         if (rows && before !== null && same(rows) > before) { clearSent(); return; }
-        setUnsure(JSON.stringify([sent.title, sent.secret]));
-        setError(rows
-          ? "The server did not answer, so this team password may have been created. Check the list below, then change the title or password to create it again."
-          : "The server did not answer, so this team password may have been created, and the list could not be read again. Change the title or password to create it again.");
+        setUnsure({ key: JSON.stringify([sent.title, sent.secret]), read: rows === null ? "failed" : before === null ? "unclear" : "absent" });
         return;
       }
+      setUnsure(null);
       if (!res.ok) { setError(res.j.error ?? "Couldn't create it."); return; }
       clearSent();
       await load();
@@ -184,13 +199,22 @@ export function TeamPasswordsDialog({ open, onClose }: { open: boolean; onClose:
           <div className="flex gap-2">
             <input aria-label="Password" value={secret} onChange={(e) => setSecret(e.target.value)} placeholder="Password" maxLength={200}
               className="flex-1 rounded-lg bg-base border border-default px-3 py-2 text-xs font-mono text-primary placeholder:text-muted" />
-            <button type="submit" disabled={busy || held}
+            <button type="submit" disabled={busy}
               className="inline-flex items-center gap-1.5 text-xs font-semibold bg-ember-400 text-[#09090B] px-3 py-2 rounded-lg disabled:opacity-50 hover:bg-ember-300 transition-colors">
               {busy ? <Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden /> : <Plus className="w-3.5 h-3.5" aria-hidden />}
-              Create
+              {held ? "Create again anyway" : "Create"}
             </button>
           </div>
           <p className="text-[10px] text-muted">{PASSWORD_POLICY_TEXT}</p>
+          {held && (
+            <p role="status" className="text-[11px] text-amber-700 dark:text-amber-300">
+              {unsure?.read === "absent"
+                ? "The server did not answer, and this team password is not in the list read again, so it was probably not created. Press Create again anyway to create it."
+                : unsure?.read === "unclear"
+                  ? "The server did not answer, so this team password may have been created. Check the list below: pressing Create again anyway makes a second one if it went."
+                  : "The server did not answer, so this team password may have been created, and the list could not be read again. Check the list in a moment: pressing Create again anyway makes a second one if it went."}
+            </p>
+          )}
           {error && <p role="alert" className="text-[11px] text-rose-400">{error}</p>}
         </form>
 

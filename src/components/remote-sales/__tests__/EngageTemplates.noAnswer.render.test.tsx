@@ -13,7 +13,7 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 const made = { id: "t9", kind: "snippet", name: "Sign-off", subject: null, body: "Thanks, talk soon", isCompany: false, mine: true, updatedAt: "2026-12-25T00:00:00Z" };
-function serve(post: "drop" | (() => Promise<Response>), after: unknown[] = []) {
+function serve(post: "drop" | (() => Promise<Response>), after: unknown[] = [], first: unknown[] = []) {
   const st = { posts: 0, reads: 0 };
   vi.stubGlobal("fetch", vi.fn(async (u: string, init?: RequestInit) => {
     if (String(u).includes("/booking-link")) return new Response(JSON.stringify({ url: null }));
@@ -23,7 +23,7 @@ function serve(post: "drop" | (() => Promise<Response>), after: unknown[] = []) 
       return post();
     }
     st.reads += 1;
-    return new Response(JSON.stringify({ templates: st.posts > 0 ? after : [] }));
+    return new Response(JSON.stringify({ templates: st.posts > 0 ? after : first }));
   }));
   return st;
 }
@@ -45,6 +45,33 @@ describe("EngageTemplates: a new one saved with no answer", () => {
     expect(saveBtn().disabled).toBe(true);
     fireEvent.change(screen.getByLabelText("Template text"), { target: { value: "Thanks, talk soon!" } });
     expect(saveBtn().disabled).toBe(false);
+  });
+
+  // Only new rows count as landed: one with the same name and text that was already there is not this save.
+  it("an older one with the same name and text already in the list is not taken as saved", async () => {
+    const old = { ...made, id: "t1" };
+    serve("drop", [old], [old]);
+    await draft();
+    expect(await screen.findByText(/this snippet may have been saved\. Check the list below/)).toBeTruthy();
+    expect(screen.queryByText(/Saved\. The answer was lost/)).toBeNull();
+    expect(screen.getByLabelText("Template text")).toBeTruthy();
+    expect(saveBtn().disabled).toBe(true);
+  });
+
+  // BROKEN 1: the reason is its own line, so Remove clearing the error line does not take it away.
+  it("the reason stays after Remove clears the error line", async () => {
+    const other = { ...made, id: "t2", name: "Intro", body: "Hello" };
+    let n = 0;
+    const st = serve(() => (++n === 1 ? Promise.reject(new TypeError("Failed to fetch")) : Promise.resolve(new Response(JSON.stringify({ ok: true })))), [other], [other]);
+    await draft();
+    const reason = await screen.findByRole("status");
+    expect(reason.textContent).toMatch(/may have been saved/);
+    fireEvent.click(screen.getByRole("button", { name: "Remove" }));
+    await waitFor(() => expect(st.posts).toBe(2));
+    await waitFor(() => expect(saveBtn().textContent).toBe("Save"));
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(screen.getByRole("status").textContent).toMatch(/may have been saved/);
+    expect(saveBtn().disabled).toBe(true);
   });
 
   it("a re-read that shows it means it was saved: the editor closes", async () => {

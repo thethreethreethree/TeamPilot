@@ -102,3 +102,29 @@ describe("Library: a write with no answer, then the list is read again", () => {
     expect(screen.queryByText(/CompanyCall/)).toBeNull();
   });
 });
+
+// Cross-exam round 37: nothing failed when the read after a remove that WAS answered used the tab the remove started on.
+describe("Library: the read after an answered remove", () => {
+  it("is for the tab on screen, not the one the remove started on", async () => {
+    window.history.replaceState(null, "", "/x?scope=company");
+    let answerPost: () => void = () => {};
+    const st = { answered: false, readsAfter: [] as string[] };
+    vi.stubGlobal("fetch", vi.fn(async (url: string, init?: { method?: string }) => {
+      if (init?.method === "POST") {
+        await new Promise<void>((r) => { answerPost = r; });
+        st.answered = true;
+        return new Response(JSON.stringify({ ok: true }), { status: 200 });
+      }
+      const u = String(url);
+      if (!u.startsWith("/api/coach/remote/library?")) return { ok: true, json: async () => ({}) };
+      if (st.answered) st.readsAfter.push(u);
+      return { ok: true, json: async () => ({ available: true, isManager: false, items: [item], folders: [] }) };
+    }));
+    render(<LibraryPage />);
+    fireEvent.click(await screen.findByRole("button", { name: "Take out of the library" }));
+    fireEvent.click(screen.getByRole("tab", { name: "Mine" }));
+    answerPost();
+    await waitFor(() => expect(st.readsAfter.length).toBeGreaterThan(0));
+    expect(st.readsAfter.every((u) => u.includes("scope=mine"))).toBe(true);
+  });
+});

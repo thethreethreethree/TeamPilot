@@ -22,8 +22,13 @@ type Evaluation = {
   proposal: string | null;
 };
 
-const TIMEOFF_NO_ANSWER = "The server did not answer, so this may have been recorded. Check Recorded time off below. To record it again, change the person, type or dates.";
-const TIMEOFF_NO_ANSWER_UNREAD = "The server did not answer, so this may have been recorded, and Recorded time off could not be read again. To record it again, change the person, type or dates.";
+/** What a decision with no answer says, by what reading Recorded time off again showed (supervisor round 37, broken 2). */
+const TIMEOFF_HELD: Record<"absent" | "past" | "failed", string> = {
+  absent: "The server did not answer, and this request is not in Recorded time off below, so it was probably not recorded. Press Approve again anyway or Deny again anyway to record it.",
+  past: "The server did not answer, so this may have been recorded. Recorded time off below only lists time off that has not ended yet, so it cannot show this one. If you are sure it was not recorded, press Approve again anyway or Deny again anyway.",
+  failed: "The server did not answer, so this may have been recorded, and Recorded time off could not be read again. Check it in a moment: pressing Approve again anyway or Deny again anyway files it twice if it went.",
+};
+const localToday = () => new Date().toLocaleDateString("en-CA");
 
 export default function TimeOffReviewPage() {
   const [roster, setRoster] = useState<Employee[]>([]);
@@ -135,15 +140,17 @@ export default function TimeOffReviewPage() {
     finally { setBusy(null); }
   };
 
-  // A decision whose write got no answer and is not in the list read again (round 36): Approve and Deny wait while the
-  // person, type and dates are the ones sent, so one more press cannot file the request twice. Kept as what was sent and
-  // compared with the inputs now, so changing any of them frees it.
-  const [unsureDecide, setUnsureDecide] = useState<string | null>(null);
+  // A decision whose write got no answer and is not in the list read again (round 36): while the person, type and
+  // dates are the ones sent, Approve and Deny turn into a deliberate "… again anyway", so one more press cannot file the
+  // request twice by accident, and the same true request can still be recorded (supervisor round 37, broken 2: the only way out
+  // was to change a fact, and time off already ended can never show in the list). The reason has its own line, which
+  // Evaluate impact does not clear. Compared with the inputs now, so changing any of them brings back the plain buttons.
+  const [unsureDecide, setUnsureDecide] = useState<{ key: string; read: "absent" | "past" | "failed" } | null>(null);
   const inputKey = JSON.stringify([employeeId, type, start, end]);
-  const decideHeld = unsureDecide === inputKey;
+  const decideHeld = unsureDecide !== null && unsureDecide.key === inputKey;
 
   const decide = async (decision: "approve" | "deny") => {
-    if (decidingRef.current || decideHeld) return;
+    if (decidingRef.current) return;
     decidingRef.current = true;
     setBusy("decide");
     setError(null);
@@ -170,6 +177,12 @@ export default function TimeOffReviewPage() {
           setEvaluation(null);
           return;
         }
+        // The decision went to a request already stored, and the list shows it still undecided: one more press records
+        // the decision on that same request and cannot file a second one, so nothing waits (cross-exam round 37, D1).
+        if (undecided && read.some((t) => t.id === undecided && t.status === "requested")) {
+          setError("The decision was not recorded. Press Approve or Deny again to record it: it will not file a second request.");
+          return;
+        }
         const stored = !undecided && beforeIds !== null
           ? read.find((t) => !beforeIds.has(t.id) && t.employeeId === sent.employeeId && t.type === sent.type && t.start === sent.start && t.end === sent.end && t.status === "requested")
           : undefined;
@@ -179,8 +192,8 @@ export default function TimeOffReviewPage() {
           return;
         }
       }
-      setUnsureDecide(sentKey);
-      setError(read ? TIMEOFF_NO_ANSWER : TIMEOFF_NO_ANSWER_UNREAD);
+      // Time off that has already ended is not in the list at all, so the list cannot say whether it was recorded.
+      setUnsureDecide({ key: sentKey, read: !read ? "failed" : sent.end < localToday() ? "past" : "absent" });
     };
     try {
       const res = undecided
@@ -199,6 +212,7 @@ export default function TimeOffReviewPage() {
         setDone(decision === "approve" ? "Approved" : "Denied"); setEvaluation(null); void loadTimeOff();
       } else if (res.status === 207 && j.timeOffId) {
         undecidedRef.current = j.timeOffId;
+        setUnsureDecide(null);
         setError("The request was recorded, but the decision was not. Press Approve or Deny again to record it: it will not file a second request.");
         void loadTimeOff();
       } else if (res.status === 207) {
@@ -319,15 +333,18 @@ export default function TimeOffReviewPage() {
             <p className="text-sm text-secondary bg-surface rounded-lg p-3 leading-relaxed">{evaluation!.proposal}</p>
           )}
 
+          {decideHeld && unsureDecide && (
+            <p role="status" className="text-xs text-amber-700 dark:text-amber-300">{TIMEOFF_HELD[unsureDecide.read]}</p>
+          )}
           <div className="flex items-center gap-2 pt-1">
-            <button type="button" onClick={() => void decide("approve")} disabled={!v.approvable || busy !== null || decideHeld}
+            <button type="button" onClick={() => void decide("approve")} disabled={!v.approvable || busy !== null}
               className="inline-flex items-center gap-1.5 rounded-lg bg-brand px-4 py-2 text-sm font-semibold text-black disabled:opacity-50">
               {busy === "decide" ? <Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden /> : <CheckCircle2 className="w-3.5 h-3.5" aria-hidden />}
-              {v.autoApprovable ? "Approve" : "Approve anyway"}
+              {decideHeld ? "Approve again anyway" : v.autoApprovable ? "Approve" : "Approve anyway"}
             </button>
-            <button type="button" onClick={() => void decide("deny")} disabled={busy !== null || decideHeld}
+            <button type="button" onClick={() => void decide("deny")} disabled={busy !== null}
               className="inline-flex items-center gap-1.5 rounded-lg bg-surface border border-white/10 px-4 py-2 text-sm font-semibold text-primary disabled:opacity-50">
-              <XCircle className="w-3.5 h-3.5" aria-hidden /> Deny
+              <XCircle className="w-3.5 h-3.5" aria-hidden /> {decideHeld ? "Deny again anyway" : "Deny"}
             </button>
           </div>
         </div>

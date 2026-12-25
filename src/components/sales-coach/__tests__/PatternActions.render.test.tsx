@@ -185,7 +185,7 @@ describe("an unconfirmed write", () => {
     fetchMock.mockImplementation(async () => ({ ok: false, status: 500, json: async () => { throw new SyntaxError("Unexpected token <"); } }));
     view();
     fireEvent.click(screen.getByRole("button", { name: /Mark as coached/i }));
-    expect(await screen.findByText(/The server did not answer, so this may have been recorded/i)).toBeTruthy();
+    expect(await screen.findByText(/The server did not answer, so “Mark as coached” may have been recorded/i)).toBeTruthy();
     expect(onWritten).toHaveBeenCalled();
   });
 });

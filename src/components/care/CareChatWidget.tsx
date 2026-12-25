@@ -18,7 +18,7 @@ import { HandoffCard, type HandoffCardPayload } from "./HandoffCard";
 import { DEFAULT_BUSINESS_TYPE, type BusinessType } from "@/lib/care/handoverTopics";
 import { answerMayHaveLanded } from "@/lib/http/fetchJson";
 import { copiesOf, readBackSent, unsentLine, switchedUnsentLine, restoreUnsent, KEPT_NO_REPLY, saidSaved, heldIn, heldNote } from "@/lib/care/sendReadBack";
-import { newStartRequestId, startMayHaveLanded } from "@/lib/care/startRequestId";
+import { startIdFor, type KeptStartId } from "@/lib/care/startRequestId";
 
 /**
  * Route prefixes where the customer-facing Care widget MUST NOT
@@ -296,17 +296,16 @@ export function CareChatWidget() {
   }, [open, session, loadMessages]);
 
   // The id of a start whose answer was lost, sent again by the next start so it finds that conversation (0592).
-  const startIdRef = useRef<string | null>(null);
-  // null when nothing answered; the id is then kept, since the start may have been made.
+  const startIdRef = useRef<KeptStartId | null>(null);
+  // null when nothing answered. The id is kept until a start answers with its conversation (or it expires): a cut-off
+  // answer, a 408 or a refusal after a lost answer can each follow a start that was made (cross-exam round 38, D2).
   const startConversation = useCallback(async (): Promise<Response | null> => {
-    const requestId = (startIdRef.current ??= newStartRequestId());
-    const res = await fetch("/api/care/conversations", {
+    const requestId = startIdFor(startIdRef);
+    return fetch("/api/care/conversations", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ requestId }),
     }).catch(() => null);
-    if (res && !startMayHaveLanded(res.status)) startIdRef.current = null;
-    return res;
   }, []);
   const ensureSession = useCallback(async (): Promise<StoredSession | null> => {
     if (session) return session;
@@ -321,6 +320,7 @@ export function CareChatWidget() {
         return null;
       }
       const data = (await res.json()) as StoredSession;
+      startIdRef.current = null;
       saveSession(data);
       setSession(data);
       return data;
@@ -591,6 +591,7 @@ export function CareChatWidget() {
             if (!sessRes) throw new Error("no answer from POST /conversations");
             if (sessRes.ok) {
               const started = (await sessRes.json()) as StoredSession;
+              startIdRef.current = null;
               fresh = started;
               saveSession(started);
               setSession(started);

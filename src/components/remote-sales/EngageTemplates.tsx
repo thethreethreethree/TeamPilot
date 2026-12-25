@@ -89,11 +89,13 @@ export function EngageTemplates({ isManager }: { isManager: boolean }) {
   // A new template whose save got no answer and is not in the library read again (round 36): Save waits while the
   // editor holds what was sent, so one more press cannot make it twice. Kept as what was sent and compared with the
   // editor now, so a change frees it. A change to an existing one is the same change again, so it is not held.
-  const [unsure, setUnsure] = useState<string | null>(null);
+  // Its reason is its own line under Save, driven by the hold (supervisor round 37, broken 1), so another press that
+  // clears the error line does not take it away. `read` says whether the library could be read again.
+  const [unsure, setUnsure] = useState<{ key: string; read: boolean } | null>(null);
   const [note, setNote] = useState<string | null>(null);
   const savingRef = useRef(false);
   const draftKey = (d: Draft) => JSON.stringify([d.kind, d.name.trim(), d.subject.trim(), d.persona.trim(), d.body, d.isCompany]);
-  const held = editing !== null && !editing.id && unsure === draftKey(editing);
+  const held = editing !== null && !editing.id && unsure?.key === draftKey(editing);
   const save = async () => {
     if (!editing || held || savingRef.current) return;
     const sent = editing;
@@ -124,14 +126,10 @@ export function EngageTemplates({ isManager }: { isManager: boolean }) {
           setNote(`Saved. The answer was lost on the way back, but the ${KIND_WORDS[sent.kind].one} is in the list.`);
           return;
         }
-        setUnsure(key);
-        setMsg(
-          read
-            ? `The server did not answer, so this ${KIND_WORDS[sent.kind].one} may have been saved. Check the list below, then change it to save it again.`
-            : `The server did not answer, so this ${KIND_WORDS[sent.kind].one} may have been saved, and the list could not be read again. Change it to save it again.`,
-        );
+        setUnsure({ key, read: read !== null });
         return;
       }
+      setUnsure(null);
       if (!r.ok) return setMsg((r.j as { error?: string }).error ?? "Couldn't save the template.");
       closeSent();
       await reload();
@@ -189,6 +187,13 @@ export function EngageTemplates({ isManager }: { isManager: boolean }) {
             <button type="button" disabled={busy || held || !editing.name.trim() || !editing.body.trim()} onClick={() => void save()} className="rounded-lg bg-brand px-2 py-1 font-semibold text-black disabled:opacity-50">{busy ? "Saving…" : "Save"}</button>
             <button type="button" onClick={() => { setEditing(null); setMsg(null); }} className="px-2 text-muted hover:text-primary">Cancel</button>
           </div>
+          {held && unsure && (
+            <p role="status" className="text-amber-700 dark:text-amber-300">
+              {unsure.read
+                ? `The server did not answer, so this ${KIND_WORDS[editing.kind].one} may have been saved. Check the list below, then change it to save it again.`
+                : `The server did not answer, so this ${KIND_WORDS[editing.kind].one} may have been saved, and the list could not be read again. Change it to save it again.`}
+            </p>
+          )}
         </div>
       )}
       {msg && <p role="alert" className="text-xs text-amber-700 dark:text-amber-300">{msg}</p>}

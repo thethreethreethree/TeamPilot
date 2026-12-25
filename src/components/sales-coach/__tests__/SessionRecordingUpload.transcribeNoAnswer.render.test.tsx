@@ -15,7 +15,10 @@ vi.mock("@/components/learning/LearningHint", () => ({ LearningHint: ({ children
 
 import { SessionRecordingUpload } from "../SessionRecordingUpload";
 
-const st = { finalize: "drop" as "drop" | "gateway" | "refuse", retrans: 0, segments: "none" as "none" | "some" | "new" | "fail" };
+const st = { finalize: "drop" as "drop" | "gateway" | "refuse" | "ok", retrans: 0, retransOk: false, segments: "none" as "none" | "some" | "new" | "fail" };
+/** Moves Date.now() past upload-recording's run window (cross-exam round 37, D2). */
+let clockOffset = 0;
+const realNow = Date.now.bind(Date);
 /** Lines on the call: "some" are lines it already had; "new" are the lines an upload's transcription saved. */
 const LINES = { some: [{ id: "a1", seq: 1, text: "hi" }], new: [{ id: "b1", seq: 0, text: "hello" }, { id: "b2", seq: 1, text: "hi" }] };
 function serve() {
@@ -26,10 +29,12 @@ function serve() {
       if (url.endsWith("/upload-recording")) {
         if (st.finalize === "drop") throw new TypeError("Failed to fetch");
         if (st.finalize === "gateway") return new Response("<html>Gateway Timeout</html>", { status: 504 });
+        if (st.finalize === "ok") return new Response(JSON.stringify({ segments: [{ speakerId: "s0", text: "hi", seq: 0 }], speakers: [{ speakerId: "s0", sample: "hi" }] }));
         return new Response(JSON.stringify({ error: "That file type isn't supported." }), { status: 400 });
       }
       if (url.endsWith("/retranscribe")) {
         st.retrans += 1;
+        if (st.retransOk) return new Response(JSON.stringify({ segments: [{ speakerId: "s0", text: "hi", seq: 0 }], speakers: [{ speakerId: "s0", sample: "hi" }] }));
         throw new TypeError("Failed to fetch");
       }
       if (url.endsWith("/segments")) {
@@ -47,7 +52,14 @@ afterEach(() => {
   st.finalize = "drop";
   st.retrans = 0;
   st.segments = "none";
+  st.retransOk = false;
+  clockOffset = 0;
+  vi.restoreAllMocks();
 });
+function passWindow() {
+  clockOffset = 311_000;
+  vi.spyOn(Date, "now").mockImplementation(() => realNow() + clockOffset);
+}
 
 function upload() {
   const { container } = render(<SessionRecordingUpload sessionId="s1" onLabeled={() => {}} />);
@@ -80,10 +92,32 @@ describe("transcribing an uploaded recording with no answer", () => {
     expect(await screen.findByText(/could not be read just now/)).toBeTruthy();
     expect(re.disabled).toBe(true);
     st.segments = "none";
+    // Inside upload-recording's 300 s run, no lines yet does not mean none are coming (cross-exam round 37, D2).
+    fireEvent.click(screen.getByRole("button", { name: "Check for the transcript" }));
+    expect(await screen.findByText(/The transcript is not there yet\. Transcribing can take up to five minutes/)).toBeTruthy();
+    expect(re.disabled).toBe(true);
+    passWindow();
     fireEvent.click(screen.getByRole("button", { name: "Check for the transcript" }));
     expect(await screen.findByText(/No new transcript yet/)).toBeTruthy();
     expect(re.disabled).toBe(false);
     expect(screen.queryByRole("button", { name: "Check for the transcript" })).toBeNull();
+  });
+
+  // Cross-exam round 37: a later transcription that answered clears the lost one, so the card no longer speaks of it.
+  it("a later successful transcription resets the lost state", async () => {
+    serve();
+    render(<SessionRecordingUpload sessionId="s1" onLabeled={() => {}} hasSavedRecording />);
+    fireEvent.click(screen.getByRole("button", { name: /Re-transcribe from saved recording/ }));
+    await screen.findByRole("button", { name: "Re-transcribe again anyway" });
+    st.retransOk = true;
+    fireEvent.click(screen.getByRole("button", { name: "Re-transcribe again anyway" }));
+    expect(await screen.findByText("Which voice is you?")).toBeTruthy();
+    // Once the voice is picked the card comes back: the earlier lost press no longer decides what it says.
+    fireEvent.click(screen.getByRole("button", { name: /That's me/ }));
+    expect(await screen.findByRole("button", { name: "Re-transcribe from saved recording" })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Re-transcribe again anyway" })).toBeNull();
+    expect(screen.queryByText(/may still be running/)).toBeNull();
+    expect(screen.queryByText(/re-transcribing again usually opens/)).toBeNull();
   });
 
   it("a transcript that arrived says reload and offers no re-transcription", async () => {
@@ -111,6 +145,7 @@ describe("transcribing an uploaded recording with no answer", () => {
     serve();
     upload();
     await screen.findByRole("alert");
+    passWindow();
     fireEvent.click(screen.getByRole("button", { name: "Check for the transcript" }));
     expect(await screen.findByText(/No new transcript yet/)).toBeTruthy();
     expect(screen.queryByText(/The transcript arrived/)).toBeNull();
@@ -140,7 +175,7 @@ describe("transcribing an uploaded recording with no answer", () => {
     await waitFor(() => expect(st.retrans).toBe(1));
     expect((await screen.findByRole("alert")).textContent).toBe("Re-transcribing got no answer, so it may still be running.");
     const status = screen.getByRole("status");
-    expect(status.textContent).toMatch(/If it finished, its result is kept, so re-transcribing again opens it with no new charge\. If it is still running, re-transcribing now starts a second one, charged again/);
+    expect(status.textContent).toMatch(/If it finished, re-transcribing again usually opens its result with no new charge\. If it is still running, re-transcribing now starts a second one, charged again/);
     expect(status.textContent).not.toMatch(/transcript may still|arrived/);
     expect(screen.queryByRole("button", { name: "Check for the transcript" })).toBeNull();
     const again = screen.getByRole("button", { name: "Re-transcribe again anyway" }) as HTMLButtonElement;

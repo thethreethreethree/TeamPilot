@@ -34,9 +34,18 @@ export function SuggestedTodos({ suggestions, today, onAdded }: { suggestions: S
   const [hidden, setHidden] = useState<Hidden>({});
   const [busy, setBusy] = useState<string | null>(null);
   const [err, setErr] = useState<string | null>(null);
-  // The card whose add got no answer (round 36). The suggestion stays true of the deal until a call is booked, so Today
-  // read again cannot tell whether the to-do was made: its button says "Add again anyway" until a press gets an answer.
-  const [unsureKey, setUnsureKey] = useState<string | null>(null);
+  // The cards whose add got no answer (round 36). The suggestion stays true of the deal until a call is booked, so Today
+  // read again cannot tell whether the to-do was made: its button says "Add again anyway" until a press on THAT card gets
+  // an answer. One page-wide value was cleared by an answered press on another card (cross-exam round 37, D5).
+  const [unsureKeys, setUnsureKeys] = useState<ReadonlySet<string>>(() => new Set());
+  const markUnsure = (key: string, on: boolean) =>
+    setUnsureKeys((was) => {
+      if (was.has(key) === on) return was;
+      const next = new Set(was);
+      if (on) next.add(key);
+      else next.delete(key);
+      return next;
+    });
   const addingRef = useRef(false);
   useEffect(() => setHidden(readHidden(today)), [today]);
   const shown = suggestions.filter((s) => !hidden[s.key]);
@@ -61,12 +70,12 @@ export function SuggestedTodos({ suggestions, today, onAdded }: { suggestions: S
       // No answer, or a gateway page or 5xx with no sentence: the to-do may exist. The list is read again and this card
       // stays, so a second press is a choice made after looking at the deal.
       if (!r || answerMayHaveLanded(r.status, j)) {
-        setUnsureKey(s.key);
+        markUnsure(s.key, true);
         setErr(TODO_NO_ANSWER);
         onAdded();
         return;
       }
-      setUnsureKey(null);
+      markUnsure(s.key, false);
       if (!r.ok) throw new Error(j.error ?? "Couldn't add that to-do — try again.");
       // Accepted: the card goes. "Book the next meeting" stays true of the deal until a call is booked, so without this
       // it stayed on screen after the to-do was made and a second press made a second one.
@@ -90,9 +99,13 @@ export function SuggestedTodos({ suggestions, today, onAdded }: { suggestions: S
               {s.why} · <Link href={`/dashboard/remote-sales/pipeline?p=${s.prospectId}`} className="hover:underline">{s.dealName ?? "the deal"}</Link> · expires {shortDay(s.expires)}
             </p>
             <div className="mt-1.5 flex gap-2">
-              <button type="button" disabled={busy !== null} onClick={() => void add(s)} className="rounded-lg bg-brand px-2 py-1 font-semibold text-black disabled:opacity-50">{busy === s.key ? "Adding…" : unsureKey === s.key ? "Add again anyway" : "Add as to-do"}</button>
+              <button type="button" disabled={busy !== null} onClick={() => void add(s)} className="rounded-lg bg-brand px-2 py-1 font-semibold text-black disabled:opacity-50">{busy === s.key ? "Adding…" : unsureKeys.has(s.key) ? "Add again anyway" : "Add as to-do"}</button>
               <button type="button" disabled={busy !== null} onClick={() => hide(s)} className="rounded-lg border border-default px-2 py-1 text-secondary disabled:opacity-50">Not now</button>
             </div>
+            {/* The card keeps its own reason once the shared line below moves on to another card. */}
+            {unsureKeys.has(s.key) && err !== TODO_NO_ANSWER && (
+              <p role="status" className="mt-1 text-[11px] text-amber-700 dark:text-amber-300">This to-do may have been added already. Check the deal&apos;s to-dos first.</p>
+            )}
           </li>
         ))}
       </ul>

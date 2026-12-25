@@ -102,6 +102,11 @@ export default function DecisionsPage() {
   const [persistedCutOff, setPersistedCutOff] = useState(false);
   const [decisions, setDecisions] = useState<DecisionRecord[]>([]);
   const [decisionsAreMock, setDecisionsAreMock] = useState(true);
+  // What the shown list says about the real records: "real" = the list is Decision Memory; "empty" = the table was read
+  // and holds none (the sample is shown); "unknown" = it could not be read. Only the first two give a count to compare a
+  // re-read with (cross-exam round 37, D8, and supervisor round 37, improve 2: a sample list counted as zero made an older real record
+  // with the same title read as this press landing).
+  const [memoryKnown, setMemoryKnown] = useState<"real" | "empty" | "unknown">("unknown");
   // Coach is a growth-aware participant in the user's own thinking
   // here (A8) — same mirror frame (A11) applies to the user writing
   // their diagnosis as to a message they send someone else.
@@ -148,9 +153,10 @@ export default function DecisionsPage() {
       setDecision(persisted.state.decision);
       setRestoredFrom(persisted.savedAt);
     }
-    fetchDecisions().then(({ decisions, isMock }) => {
+    fetchDecisions().then(({ decisions, isMock, empty }) => {
       setDecisions(decisions);
       setDecisionsAreMock(isMock);
+      setMemoryKnown(!isMock ? "real" : empty ? "empty" : "unknown");
     });
   }, []);
 
@@ -246,14 +252,15 @@ export default function DecisionsPage() {
 
   // Decision Memory read again after a write. A failed refresh leaves the list as it was: it never turns a recorded
   // decision into "Not persisted".
-  // Returns the real list it read, or null when it could not read one (a failure, or the sample list shown when the
-  // table could not be read), so a caller never counts the sample as Decision Memory.
+  // Returns the real list it read (empty when the table holds none yet), or null when it could not read one, so a
+  // caller never counts the sample as Decision Memory, and a company's first decision is not "could not be read".
   const refreshMemory = async (): Promise<DecisionRecord[] | null> => {
     try {
       const refreshed = await fetchDecisions();
       setDecisions(refreshed.decisions);
       setDecisionsAreMock(refreshed.isMock);
-      return refreshed.isMock ? null : refreshed.decisions;
+      setMemoryKnown(!refreshed.isMock ? "real" : refreshed.empty ? "empty" : "unknown");
+      return refreshed.isMock ? (refreshed.empty ? [] : null) : refreshed.decisions;
     } catch {
       /* the list keeps its last load */
       return null;
@@ -286,7 +293,8 @@ export default function DecisionsPage() {
       const outcome = decision.kind === "defer" ? "Deferred — understanding not yet earned" : decision.note;
       const sentKey = persistKey;
       const same = (list: DecisionRecord[]) => list.filter((d) => d.title === title && d.outcome === outcome).length;
-      const before = decisionsAreMock ? 0 : same(decisions);
+      // Unknown when the list on screen is the sample from a failed read: then nothing counts as landed.
+      const before = memoryKnown === "real" ? same(decisions) : memoryKnown === "empty" ? 0 : null;
       const res = await sendJson("/api/decisions", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -307,7 +315,7 @@ export default function DecisionsPage() {
       // A new record with this title and outcome in the list read again means it landed: the button is spent.
       if (res.unknown) {
         const read = await refreshMemory();
-        if (read && same(read) > before) {
+        if (read && before !== null && same(read) > before) {
           setUnsurePersist(null);
           setPersistedCutOff(true);
           setPersistMsg("Persisted. The answer was lost on the way back, but it's in Decision Memory below.");

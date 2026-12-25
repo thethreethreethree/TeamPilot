@@ -15,6 +15,9 @@ const TRANSCRIBE_NO_ANSWER =
 // Re-transcribing writes no transcript lines: its result is only kept for a repeat press once it finishes, so "the
 // transcript may still arrive" was false for it (cross-exam round 35).
 const RETRANSCRIBE_NO_ANSWER = "Re-transcribing got no answer, so it may still be running.";
+/** How long an upload's transcription may run on the server (upload-recording's 300 s limit, plus a little). It writes
+ *  the transcript lines at the end, so a check inside this time that finds none does not mean none are coming. */
+const TRANSCRIBE_WINDOW_MS = 310_000;
 
 
 /**
@@ -83,12 +86,16 @@ export function SessionRecordingUpload({
   // says to upload again (2026-12-25 sweep). Which call went unanswered decides what is true next (cross-exam round 35):
   //   "upload": upload-recording saves the words as transcript lines the moment they exist, so they may still arrive,
   //     and re-transcribing waits until a read shows no new lines (supervisor round 33: one press paid twice).
-  //   "retranscribe": no lines are written; a finished result is kept and a repeat press returns it with no new charge,
+  //   "retranscribe": no lines are written; a finished result is usually kept (the route saves it best effort) and a
+  //     repeat press then returns it with no new charge,
   //     while a press during the first run starts a second, charged one. So the button says "again anyway".
   const [lostOp, setLostOp] = useState<null | "upload" | "retranscribe">(null);
   const savedHere = lostOp !== null;
   // "unclear": lines are there, but the read before the upload failed, so whether they are new cannot be told.
-  const [transcriptCheck, setTranscriptCheck] = useState<null | "checking" | "none" | "arrived" | "unclear" | "failed">(null);
+  // "notYet": no new lines, but the transcription may still be running on the server, so re-transcribing still waits.
+  const [transcriptCheck, setTranscriptCheck] = useState<null | "checking" | "none" | "notYet" | "arrived" | "unclear" | "failed">(null);
+  // When the lost upload's transcription was sent (cross-exam round 37, D2).
+  const lostSentAtRef = useRef(0);
   const retranscribeHeld = lostOp === "upload" && transcriptCheck !== "none" && transcriptCheck !== "unclear";
   const retranscribeAnyway = lostOp === "retranscribe" || (lostOp === "upload" && transcriptCheck === "unclear");
   // The transcript lines read just before an upload's transcription (their ids, joined), or null when that read failed.
@@ -110,11 +117,13 @@ export function SessionRecordingUpload({
     const now = await readLineIds();
     const before = linesBeforeRef.current;
     if (now === null) setTranscriptCheck("failed");
-    else if (now === "" || now === before) setTranscriptCheck("none");
+    else if (now === "" || now === before) setTranscriptCheck(Date.now() - lostSentAtRef.current < TRANSCRIBE_WINDOW_MS ? "notYet" : "none");
     else setTranscriptCheck(before === null ? "unclear" : "arrived");
   };
   const transcribeAnswer = async (op: "upload" | "retranscribe", call: () => Promise<Response>): Promise<Response> => {
+    const sentAt = Date.now();
     const lost = () => {
+      lostSentAtRef.current = sentAt;
       setLostOp(op);
       setTranscriptCheck(null);
       return new Error(op === "upload" ? TRANSCRIBE_NO_ANSWER : RETRANSCRIBE_NO_ANSWER);
@@ -401,11 +410,13 @@ export function SessionRecordingUpload({
           {savedHere ? (
             <p role="status" className="text-[11px] text-muted mb-2">
               {lostOp === "retranscribe"
-                ? "If it finished, its result is kept, so re-transcribing again opens it with no new charge. If it is still running, re-transcribing now starts a second one, charged again, so give it a few minutes first."
+                ? "If it finished, re-transcribing again usually opens its result with no new charge. If it is still running, re-transcribing now starts a second one, charged again, so give it a few minutes first."
                 : transcriptCheck === "arrived"
                   ? "The transcript arrived. Reload the page to see it."
                   : transcriptCheck === "none"
                     ? "No new transcript yet. You can build it from the saved recording, with no need to find the file."
+                    : transcriptCheck === "notYet"
+                      ? "The transcript is not there yet. Transcribing can take up to five minutes, so check again in a little while before transcribing again: each transcription is charged."
                     : transcriptCheck === "unclear"
                       ? "This call has transcript lines, but whether they came from this upload could not be told. Reload the page to see them before transcribing again: each transcription is charged."
                       : transcriptCheck === "failed"

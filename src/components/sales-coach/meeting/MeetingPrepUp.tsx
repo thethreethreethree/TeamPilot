@@ -166,17 +166,18 @@ export function MeetingPrepUp({ onStart }: { onStart?: (prepId: string) => void 
     }
   }, [prepId]);
 
-  // A fresh copy of the file's name in the list means the save went in; otherwise it is held with a sentence.
+  // A fresh copy of the file's name in the list means the save went in; otherwise it is held. Returns what to say about
+  // this file, or null when it went in. The caller shows it: Check again collects one sentence per held file, so file
+  // A's "you can add it again" is not lost when file B is found (cross-exam round 37, D11).
   const settleAdd = useCallback(
-    async (filename: string, before: number, sentAt: number, checked = false) => {
+    async (filename: string, before: number, sentAt: number, checked = false): Promise<string | null> => {
       const list = await rereadDocs();
       if (list) setDocuments(list);
       if (list && list.filter((d) => d.filename === filename).length > before) {
         // Only this file's pending image goes: a different image picked meanwhile, and its note, stay (cross-exam round 34, D3).
         setPending((p) => (p?.file.name === filename ? null : p));
         release(filename);
-        setUploadError(null);
-        return;
+        return null;
       }
       // Check again read the list and the file is still not there. Once the save's time is up it was not added, so it
       // may be added again (the hold used to last until a reload, supervisor round 33); before that it may still be
@@ -184,18 +185,14 @@ export function MeetingPrepUp({ onStart }: { onStart?: (prepId: string) => void 
       if (checked && list) {
         if (Date.now() - sentAt >= CONFIRM_WINDOW_MS) {
           release(filename);
-          setUploadError(`“${filename}” is not in the list, so it was not added. You can add it again.`);
-        } else {
-          setUploadError(`“${filename}” is not in the list yet: reading a file can take up to two minutes. Check again in a moment before adding it again.`);
+          return `“${filename}” is not in the list, so it was not added. You can add it again.`;
         }
-        return;
+        return `“${filename}” is not in the list yet: reading a file can take up to two minutes. Check again in a moment before adding it again.`;
       }
       setHeld((h) => ({ ...h, [filename]: { before, sentAt } }));
-      setUploadError(
-        list
-          ? `The server did not answer, so “${filename}” may still be added: reading a file can take a moment. It is not in the list yet. Check again before adding it again.`
-          : `The server did not answer, so “${filename}” may have been added, and the list could not be read again. Check again before adding it again.`,
-      );
+      return list
+        ? `The server did not answer, so “${filename}” may still be added: reading a file can take a moment. It is not in the list yet. Check again before adding it again.`
+        : `The server did not answer, so “${filename}” may have been added, and the list could not be read again. Check again before adding it again.`;
     },
     [rereadDocs],
   );
@@ -205,7 +202,12 @@ export function MeetingPrepUp({ onStart }: { onStart?: (prepId: string) => void 
     if (entries.length === 0 || checking) return;
     setChecking(true);
     try {
-      for (const [filename, h] of entries) await settleAdd(filename, h.before, h.sentAt, true);
+      const said: string[] = [];
+      for (const [filename, h] of entries) {
+        const sentence = await settleAdd(filename, h.before, h.sentAt, true);
+        if (sentence) said.push(sentence);
+      }
+      setUploadError(said.length > 0 ? said.join(" ") : null);
     } finally {
       setChecking(false);
     }
@@ -241,7 +243,7 @@ export function MeetingPrepUp({ onStart }: { onStart?: (prepId: string) => void 
           body: JSON.stringify({ kind: "confirm", storagePath, filename: file.name, mimeType: file.type, note }),
         });
         // The save may have gone in: decided from the list, never by adding the file a second time.
-        if (confirmRes.unknown) return void (await settleAdd(file.name, before, sentAt));
+        if (confirmRes.unknown) return void setUploadError(await settleAdd(file.name, before, sentAt));
         if (!confirmRes.ok) {
           const said = (confirmRes.j as { error?: unknown }).error;
           setUploadError(typeof said === "string" && said.trim() ? said : "Couldn't add that file. Try again.");
@@ -249,7 +251,7 @@ export function MeetingPrepUp({ onStart }: { onStart?: (prepId: string) => void 
         }
         const document = (confirmRes.j as { document?: PrepDocument }).document;
         // Saved, but the answer was cut off: the list says what was added.
-        if (!document || typeof document.id !== "string") return void (await settleAdd(file.name, before, sentAt));
+        if (!document || typeof document.id !== "string") return void setUploadError(await settleAdd(file.name, before, sentAt));
         setDocuments((d) => [...d, document]);
         setPending(null);
       } catch {

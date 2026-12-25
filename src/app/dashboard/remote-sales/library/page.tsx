@@ -152,8 +152,9 @@ export default function LibraryPage() {
   const [wire, setWire] = useState<Wire | null>(null);
   const [failed, setFailed] = useState(false);
   const [note, setNote] = useState<string | null>(null);
-  // The call whose request got no answer: its Ask again button says "anyway" until a press gets an answer.
-  const [unsureAsk, setUnsureAsk] = useState<string | null>(null);
+  // The calls whose request got no answer: each one's Ask again button says "anyway" until a press on THAT call gets an
+  // answer. One page-wide value was cleared by an answered press on another call (cross-exam round 37, D5).
+  const [unsureAsk, setUnsureAsk] = useState<ReadonlySet<string>>(() => new Set());
 
   // Only the newest load writes (2026-11-26): switching tabs, or opening on ?scope=company, starts a second load, and an
   // older answer arriving last must not put the other tab's calls on screen.
@@ -258,7 +259,13 @@ export default function LibraryPage() {
     });
     // No answer: the rep may already have the request, and asking again sends a second one. Nothing on this page shows
     // a request, so the button on that call turns into a deliberate "Ask again anyway" (round 36).
-    setUnsureAsk(r.unknown ? pitchId : null);
+    setUnsureAsk((was) => {
+      if (r.unknown === was.has(pitchId)) return was;
+      const next = new Set(was);
+      if (r.unknown) next.add(pitchId);
+      else next.delete(pitchId);
+      return next;
+    });
     setNote(
       r.ok
         ? "Asked. The rep sees the request in their notifications."
@@ -464,7 +471,7 @@ export default function LibraryPage() {
                         )}
                         {/* Only a manager can ask (the share route refuses anyone else). */}
                         {i.pitchId && !i.mine && wire && wire.available && wire.isManager && (
-                          <button type="button" onClick={() => void latch.run(async () => ask(i.pitchId!))} disabled={latch.busy} className="ml-2 text-brand hover:underline disabled:opacity-50">{unsureAsk === i.pitchId ? "Ask again anyway" : "Ask again"}</button>
+                          <button type="button" onClick={() => void latch.run(async () => ask(i.pitchId!))} disabled={latch.busy} className="ml-2 text-brand hover:underline disabled:opacity-50">{unsureAsk.has(i.pitchId!) ? "Ask again anyway" : "Ask again"}</button>
                         )}
                       </p>
                     )}

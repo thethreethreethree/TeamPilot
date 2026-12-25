@@ -51,7 +51,7 @@ describe("Coverage: a write with no answer", () => {
     await screen.findByRole("button", { name: /Sam Cover/ });
     fireEvent.change(screen.getByLabelText("Minimum people"), { target: { value: "2" } });
     fireEvent.click(screen.getByRole("button", { name: /^Add$/ }));
-    expect(await screen.findByText("The server did not answer, so the requirement may have been saved. Check the list below, then change the form to add it again.")).toBeTruthy();
+    expect(await screen.findByText("The server did not answer, and this requirement is not in the list below, so it was probably not saved. Press Add again anyway to add it.")).toBeTruthy();
     expect(reads()).toBe(2);
     expect((screen.getByLabelText("Minimum people") as HTMLInputElement).value).toBe("2");
   });
@@ -63,7 +63,7 @@ describe("Coverage: a write with no answer", () => {
     await screen.findByRole("button", { name: /Sam Cover/ });
     fireEvent.change(screen.getByLabelText("Minimum people"), { target: { value: "2" } });
     fireEvent.click(screen.getByRole("button", { name: /^Add$/ }));
-    expect(await screen.findByText("The server did not answer, so the requirement may have been saved. Check the list below, then change the form to add it again.")).toBeTruthy();
+    expect(await screen.findByText("The server did not answer, and this requirement is not in the list below, so it was probably not saved. Press Add again anyway to add it.")).toBeTruthy();
     expect(reads()).toBe(2);
     expect(screen.queryByText("Couldn't save. Try again.")).toBeNull();
   });
@@ -77,16 +77,45 @@ describe("Coverage: a write with no answer", () => {
   });
 
   // Round 36: Add stayed live with the same form, so one more press added the same floor twice.
-  it("adding with no answer holds Add while the form is the one sent; a change frees it", async () => {
-    serve(noAnswer);
+  // Supervisor round 37: Add then waited until the form changed, so the same true floor could never be added.
+  it("adding with no answer turns Add into Add again anyway while the form is the one sent; a change brings back Add", async () => {
+    let posts = 0;
+    serve(async () => { posts += 1; throw new TypeError("Failed to fetch"); });
     render(<CoveragePage />);
     await screen.findByRole("button", { name: /Sam Cover/ });
     fireEvent.change(screen.getByLabelText("Minimum people"), { target: { value: "2" } });
     fireEvent.click(screen.getByRole("button", { name: /^Add$/ }));
-    await screen.findByText(/then change the form to add it again/);
-    expect((screen.getByRole("button", { name: /^Add$/ }) as HTMLButtonElement).disabled).toBe(true);
+    await screen.findByText(/so it was probably not saved/);
+    expect(screen.queryByRole("button", { name: /^Add$/ })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Add again anyway" }));
+    await waitFor(() => expect(posts).toBe(2));
+    await screen.findByRole("button", { name: "Add again anyway" });
     fireEvent.change(screen.getByLabelText("Minimum people"), { target: { value: "3" } });
     expect((screen.getByRole("button", { name: /^Add$/ }) as HTMLButtonElement).disabled).toBe(false);
+    expect(screen.queryByText(/so it was probably not saved/)).toBeNull();
+  });
+
+  // Supervisor round 37, broken 1: the reason lived in the form's error line, which Remove cleared while Add stayed held.
+  it("the hold's reason stays after Remove clears the error line", async () => {
+    const REQ = { id: "r1", appliesTo: "shift", minHeadcount: 5, minByRole: {}, timeWindow: null };
+    let deleted = false;
+    let readsAfterDelete = 0;
+    vi.stubGlobal("fetch", vi.fn(async (_url: string, init?: RequestInit) => {
+      if (init?.method === "POST") throw new TypeError("Failed to fetch");
+      if (init?.method === "DELETE") { deleted = true; return { ok: true, status: 200, json: async () => ({ ok: true }) }; }
+      if (deleted) readsAfterDelete += 1;
+      return { ok: true, status: 200, json: async () => ({ requirements: [REQ], gaps: [] }) };
+    }));
+    render(<CoveragePage />);
+    await screen.findByRole("button", { name: "Remove" });
+    fireEvent.change(screen.getByLabelText("Minimum people"), { target: { value: "2" } });
+    fireEvent.click(screen.getByRole("button", { name: /^Add$/ }));
+    await screen.findByText(/so it was probably not saved/);
+    fireEvent.click(screen.getByRole("button", { name: "Remove" }));
+    await waitFor(() => expect(readsAfterDelete).toBe(1));
+    await waitFor(() => expect((screen.getByRole("button", { name: "Remove" }) as HTMLButtonElement).disabled).toBe(false));
+    expect(screen.getByText(/so it was probably not saved/)).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Add again anyway" })).toBeTruthy();
   });
 
   it("a re-read that shows the new requirement means it was saved: the form empties", async () => {

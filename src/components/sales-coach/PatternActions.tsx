@@ -45,16 +45,24 @@ const day = (iso: string) =>
   new Date(iso).toLocaleDateString(undefined, { month: "short", day: "numeric" });
 
 export function PatternActions({ pattern, isManager, viewerId, nameByActor, onWritten }: Props) {
-  const [draft, setDraft] = useState("");
+  // One note box per pattern. The board keeps this panel mounted and swaps the pattern: a note typed on one pattern
+  // stayed in the box after the manager clicked another, and any action then appended it to the wrong pattern's
+  // permanent log (review 2026-12-15). Clearing the box on a switch fixed that but wiped what was typed (cross-exam
+  // round 37, D13), so each pattern keeps its own words and gets them back when it is opened again.
+  const [drafts, setDrafts] = useState<Record<string, string>>({});
+  const draft = drafts[pattern.id] ?? "";
+  const setDraftFor = (id: string, next: (cur: string) => string) =>
+    setDrafts((d) => {
+      const cur = d[id] ?? "";
+      const v = next(cur);
+      return v === cur ? d : { ...d, [id]: v };
+    });
   const [busy, setBusy] = useState(false);
   const [said, setSaid] = useState<string | null>(null);
-  // The board keeps this panel mounted and swaps the pattern. Without this reset, a note typed on one pattern stayed
-  // in the box after the manager clicked another, and any action then appended it to the wrong pattern's permanent
-  // log; "Recorded." stayed too (review 2026-12-15). Adjusted during render, so the old text is never shown.
+  // "Recorded." belongs to the pattern it was said on. Adjusted during render, so the old text is never shown.
   const [forPattern, setForPattern] = useState(pattern.id);
   if (forPattern !== pattern.id) {
     setForPattern(pattern.id);
-    setDraft("");
     setSaid(null);
     setBusy(false);
   }
@@ -85,22 +93,34 @@ export function PatternActions({ pattern, isManager, viewerId, nameByActor, onWr
     .filter((e) => e.kind === "drill_assigned")
     .sort((a, b) => b.at.localeCompare(a.at))[0];
 
-  // An entry whose write got no answer, kept as what was sent (round 36). The log is append-only, so the same press
-  // again records it twice: a button that needs words waits until the words change, and a one-press action turns into
-  // a deliberate "… again anyway". Compared with what is on screen now, never a flag, so new typing is never held.
-  const [unsure, setUnsure] = useState<{ patternId: string; kind: string; body: string; before: number } | null>(null);
+  // Entries whose write got no answer, kept as what was sent (round 36), one per pattern and kind. The log is
+  // append-only, so the same press again records it twice: a button that needs words waits until the words change, and
+  // a one-press action turns into a deliberate "… again anyway". A one-press hold is keyed on the pattern and kind
+  // alone: keyed on the note box, typing a note freed "Mark as coached" (cross-exam round 37, D7).
+  const [unsure, setUnsure] = useState<Record<string, { patternId: string; kind: string; body: string; before: number }>>({});
+  const unsureKey = (patternId: string, kind: string) => `${patternId}:${kind}`;
   const sendingRef = useRef(false);
   const matching = (kind: string, body: string) =>
     (pattern.events ?? []).filter((e) => e.kind === kind && (e.body ?? "").trim() === body).length;
-  const isHeld = (kind: string) =>
-    unsure !== null && unsure.patternId === pattern.id && unsure.kind === kind && draft.trim() === unsure.body;
+  const isHeld = (kind: string) => {
+    const u = unsure[unsureKey(pattern.id, kind)];
+    if (!u || u.patternId !== pattern.id) return false;
+    return WITH_WORDS.has(kind) ? draft.trim() === u.body : true;
+  };
   // The board's re-read shows the entry: it was recorded. The hold ends and the box clears if it still holds those words.
-  if (unsure && unsure.patternId === pattern.id && matching(unsure.kind, unsure.body) > unsure.before) {
-    const sent = unsure;
-    setUnsure(null);
+  const landed = Object.entries(unsure).filter(([, u]) => u.patternId === pattern.id && matching(u.kind, u.body) > u.before);
+  if (landed.length > 0) {
+    setUnsure((all) => {
+      const next = { ...all };
+      for (const [k] of landed) delete next[k];
+      return next;
+    });
+    const sent = landed[landed.length - 1]![1];
     setSaid(SAID[sent.kind] ?? "Recorded.");
-    setDraft((d) => (d.trim() === sent.body ? "" : d));
+    for (const [, u] of landed) setDraftFor(u.patternId, (d) => (d.trim() === u.body ? "" : d));
   }
+  // The reason for each hold, on its own line: the shared message line is cleared by the next press (supervisor round 37, broken 1).
+  const heldKinds = HOLDABLE.filter((k) => isHeld(k));
 
   const append = async (kind: string, withBody: boolean) => {
     if (busy || sendingRef.current) return;
@@ -113,16 +133,11 @@ export function PatternActions({ pattern, isManager, viewerId, nameByActor, onWr
     setBusy(true);
     setSaid(null);
     // No answer, or a crash with no sentence: the entry may already be in the log, which is append-only. The log is
-    // read again (the board re-reads), and what was sent is held until the words change or the entry shows up.
+    // read again (the board re-reads), and what was sent is held until the words change or the entry shows up. The
+    // hold's own line says why.
     const unconfirmed = () => {
       onWritten();
-      setUnsure({ patternId: sentOn, kind, body, before });
-      if (showing.current === sentOn)
-        setSaid(
-          withBody
-            ? "The server did not answer, so this may have been recorded. Check the notes above, then change the words to send it again."
-            : "The server did not answer, so this may have been recorded. Check the pattern first: pressing again records it a second time.",
-        );
+      setUnsure((all) => ({ ...all, [unsureKey(sentOn, kind)]: { patternId: sentOn, kind, body, before } }));
     };
     try {
       const res = await fetch("/api/coach/sales-session/patterns/event", {
@@ -141,7 +156,15 @@ export function PatternActions({ pattern, isManager, viewerId, nameByActor, onWr
         unconfirmed();
         return;
       }
-      if (res.ok) setUnsure((u) => (u && u.patternId === sentOn && u.kind === kind ? null : u));
+      if (res.ok)
+        setUnsure((all) => {
+          if (!(unsureKey(sentOn, kind) in all)) return all;
+          const next = { ...all };
+          delete next[unsureKey(sentOn, kind)];
+          return next;
+        });
+      // Only a box still holding what was sent is cleared: words typed while it saved stay.
+      if (res.ok) setDraftFor(sentOn, (cur) => (cur.trim() === body ? "" : cur));
       if (showing.current !== sentOn) {
         onWritten(); // the board still re-reads, so the other pattern's status is right
         return;
@@ -150,8 +173,6 @@ export function PatternActions({ pattern, isManager, viewerId, nameByActor, onWr
         setSaid(d.error ?? null);
         return;
       }
-      // Only a box still holding what was sent is cleared: words typed while it saved stay.
-      setDraft((cur) => (cur.trim() === body ? "" : cur));
       setSaid(SAID[kind] ?? "Recorded.");
       // The log is the server's. Re-reading also refreshes the STATUS, which is the point of
       // "Mark as coached" — the pattern moves from New to Coaching and the manager sees it.
@@ -262,7 +283,10 @@ export function PatternActions({ pattern, isManager, viewerId, nameByActor, onWr
           <textarea
             id={`note-${pattern.id}`}
             value={draft}
-            onChange={(e) => setDraft(e.currentTarget.value)}
+            onChange={(e) => {
+              const v = e.currentTarget.value;
+              setDraftFor(pattern.id, () => v);
+            }}
             rows={2}
             maxLength={2000}
             placeholder={
@@ -354,6 +378,13 @@ export function PatternActions({ pattern, isManager, viewerId, nameByActor, onWr
             )}
           </div>
 
+          {heldKinds.map((k) => (
+            <p key={k} role="status" className="mt-2 text-[11px] text-amber-700 dark:text-amber-300">
+              {WITH_WORDS.has(k)
+                ? "The server did not answer, so this may have been recorded. Check the notes above, then change the words to send it again."
+                : `The server did not answer, so “${ACTION_NAME[k]}” may have been recorded. Check the pattern first: pressing again records it a second time.`}
+            </p>
+          ))}
           {said && <p role="status" className="mt-2 text-[11px] text-muted">{said}</p>}
 
           {isManager && (
@@ -369,6 +400,15 @@ export function PatternActions({ pattern, isManager, viewerId, nameByActor, onWr
     </div>
   );
 }
+
+/** The kinds whose button sends the note box's words; the others are one press. */
+const WITH_WORDS = new Set(["note", "clip_disputed"]);
+const HOLDABLE = ["drill_assigned", "note", "coached", "rep_reviewed", "clip_disputed"] as const;
+const ACTION_NAME: Record<string, string> = {
+  drill_assigned: "Assign Role Play drill",
+  coached: "Mark as coached",
+  rep_reviewed: "Reviewed",
+};
 
 /** What each action says back, in the words the board uses for it. */
 const SAID: Record<string, string> = {

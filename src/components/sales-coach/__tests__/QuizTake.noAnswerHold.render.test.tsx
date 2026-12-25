@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { describe, it, expect, vi, afterEach } from "vitest";
-import { render, screen, cleanup, fireEvent } from "@testing-library/react";
+import { render, screen, cleanup, fireEvent, waitFor } from "@testing-library/react";
 import { QuizTake } from "../AssignedCourses";
 
 /**
@@ -14,9 +14,10 @@ const json = (status: number, body: unknown) =>
   Promise.resolve({ ok: status < 400, status, json: () => Promise.resolve(body), text: () => Promise.resolve(JSON.stringify(body)) });
 
 let posts = 0;
-const serve = (answer: "none" | "graded") =>
+const serve = (answer: "none" | "graded" | "cut") =>
   vi.stubGlobal("fetch", vi.fn(() => {
     posts += 1;
+    if (answer === "cut") return json(200, {});
     return answer === "none" ? Promise.reject(new TypeError("Failed to fetch")) : json(200, { correct: 0, total: 1, passed: false, pass: 100 });
   }));
 
@@ -71,5 +72,40 @@ describe("QuizTake with no answer", () => {
     fireEvent.click(screen.getByLabelText("Pitch"));
     expect(screen.queryByText(HELD)).toBeNull();
     expect(check().disabled).toBe(false);
+  });
+
+  // Cross-exam round 37, D4: a 200 whose body was cut off showed "(NaN%) You need undefined% to pass".
+  it("a 200 with a cut-off body is held like a lost answer and reads the course again", async () => {
+    serve("cut");
+    const onChanged = vi.fn();
+    render(<QuizTake assignmentId="a1" step={step(0)} onPassed={vi.fn()} onChanged={onChanged} />);
+    fireEvent.click(screen.getByLabelText("Pitch"));
+    fireEvent.click(check());
+    expect(await screen.findByText(HELD)).toBeTruthy();
+    expect(onChanged).toHaveBeenCalled();
+    expect(screen.queryByText(/NaN|undefined/)).toBeNull();
+    expect(check().disabled).toBe(true);
+  });
+
+  // Supervisor round 37: the only way to free the button was to change an answer, which spent a counted try on a wrong one.
+  it("a re-read that shows no new try offers Check answers again anyway, which sends the same answers", async () => {
+    serve("none");
+    render(<QuizTake assignmentId="a1" step={step(0)} onPassed={vi.fn()} onChanged={() => Promise.resolve([])} />);
+    fireEvent.click(screen.getByLabelText("Pitch"));
+    fireEvent.click(check());
+    expect(await screen.findByText(/your tries above show no new try, so these answers were probably not checked/)).toBeTruthy();
+    const again = screen.getByRole("button", { name: "Check answers again anyway" }) as HTMLButtonElement;
+    expect(again.disabled).toBe(false);
+    fireEvent.click(again);
+    await waitFor(() => expect(posts).toBe(2));
+  });
+
+  it("a re-read that failed says so and offers the deliberate press", async () => {
+    serve("none");
+    render(<QuizTake assignmentId="a1" step={step(0)} onPassed={vi.fn()} onChanged={() => Promise.resolve(null)} />);
+    fireEvent.click(screen.getByLabelText("Pitch"));
+    fireEvent.click(check());
+    expect(await screen.findByText(/your tries could not be read again/)).toBeTruthy();
+    expect((screen.getByRole("button", { name: "Check answers again anyway" }) as HTMLButtonElement).disabled).toBe(false);
   });
 });
