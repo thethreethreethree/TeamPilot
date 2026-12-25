@@ -185,24 +185,84 @@ describe("After Pitch: a lost build that may still be running", () => {
 });
 
 /**
- * Sweep 2026-12-25: a build already working from an earlier press answers 409 with building:true, and a build that
- * could not start answers 503 with its sentence. Neither paid for anything: the route's own sentence is the alert (not a
- * guessed "brief hiccup" or "transcription unavailable"), nothing is read back, and Try again is the normal build.
+ * Review round 43. A build already going answers 409 with building:true: Try again from there built (and paid for) a
+ * second review once the first was stored. Its sentence now shows with Check again, which only reads. A build that could
+ * not start (503 with its sentence) paid for nothing: its own sentence is the alert, and Try again builds.
  */
 describe("After Pitch: a build refused before it ran", () => {
-  it.each([
-    [409, { error: "This is still being worked on from an earlier press. Try again in a minute.", building: true }],
-    [503, { error: "Couldn't start this right now. Please try again." }],
-  ] as const)("%s: the route's sentence is shown as an alert, with no read-back", async (code, body) => {
+  const BUSY = "This is still being worked on. Check again in a minute.";
+  it("409 busy: the sentence with Check again, which reads and shows the stored review, with no second build", async () => {
     stubBrowserApis();
-    const state = serve([async () => new Response(JSON.stringify(body), { status: code })], [saved]);
+    const state = serve([async () => new Response(JSON.stringify({ error: BUSY, building: true }), { status: 409 })], [nothing, saved]);
     render(<AfterPitchPage />);
-    const line = await screen.findByText(body.error, undefined, { timeout: 8000 });
+    const line = await screen.findByText(BUSY, undefined, { timeout: 8000 });
+    expect(line.closest('[role="status"]')).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
+    expect(state.readsAfterLoad).toBe(0);
+    fireEvent.click(screen.getByRole("button", { name: "Check again" }));
+    expect(await screen.findByText("Nothing new yet.", undefined, { timeout: 8000 })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Check again" }));
+    expect(await screen.findByText(/You opened with the street/, undefined, { timeout: 8000 })).toBeTruthy();
+    expect(state.posts).toBe(1);
+  });
+
+  it("409 busy, checked after the route's time with nothing stored: its own line, and Try again builds", async () => {
+    stubBrowserApis();
+    const state = serve([async () => new Response(JSON.stringify({ error: BUSY, building: true }), { status: 409 })], [nothing]);
+    render(<AfterPitchPage />);
+    await screen.findByText(BUSY, undefined, { timeout: 8000 });
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(Date.now() + 10 * 60_000);
+    fireEvent.click(screen.getByRole("button", { name: "Check again" }));
+    const line = await screen.findByText("Nothing new has been saved. You can run it again now.", undefined, { timeout: 8000 });
+    expect(line.closest('[role="alert"]')).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Try again" })).toBeTruthy();
+    expect(state.posts).toBe(1);
+  });
+
+  it("503 that could not start: the route's sentence is the alert, with no read-back, and Try again builds", async () => {
+    stubBrowserApis();
+    const SAID = "Couldn't start this right now. Please try again.";
+    const state = serve([async () => new Response(JSON.stringify({ error: SAID }), { status: 503 })], [saved]);
+    render(<AfterPitchPage />);
+    const line = await screen.findByText(SAID, undefined, { timeout: 8000 });
     expect(line.closest('[role="alert"]')).toBeTruthy();
     expect(screen.queryByText(/Transcription is temporarily unavailable|brief hiccup|may still be building|may have been built/)).toBeNull();
     expect(screen.queryByRole("button", { name: "Check again" })).toBeNull();
     expect(screen.getByRole("button", { name: "Try again" })).toBeTruthy();
     expect(state.readsAfterLoad).toBe(0);
     expect(state.posts).toBe(1);
+  });
+});
+
+/**
+ * Review round 43: a failed read of the stored review on open was taken as "none stored", and the automatic heal built
+ * (and paid for) a review that may exist. Nothing is built until a read works; Try again only reads.
+ */
+describe("After Pitch: the stored review could not be read on open", () => {
+  it("builds nothing, says so, and Try again reads; a read that shows nothing then builds once", async () => {
+    stubBrowserApis();
+    let gets = 0;
+    let posts = 0;
+    vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      const method = init?.method ?? "GET";
+      if (url.endsWith("/after-pitch") && method === "POST") { posts += 1; return new Response(JSON.stringify({ summary: SUMMARY, isOwner: true }), { status: 200 }); }
+      if (url.endsWith("/after-pitch")) { gets += 1; return gets <= 2 ? new Response("{}", { status: 500 }) : new Response(JSON.stringify({ summary: null, isOwner: true }), { status: 200 }); }
+      if (url.endsWith("/sales-session/sess-1")) return new Response(JSON.stringify({ session: SESSION }), { status: 200 });
+      return new Response("{}", { status: 200 });
+    }));
+    render(<AfterPitchPage />);
+    const line = (await screen.findByText(/Couldn.t load your review, so building one waits until it loads\./, undefined, { timeout: 8000 })).closest('[role="alert"]') as HTMLElement;
+    expect(line).toBeTruthy();
+    expect(posts).toBe(0);
+    expect(screen.queryByRole("button", { name: "Rebuild summary" })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+    expect(await screen.findByText(/It still did not load\./, undefined, { timeout: 8000 })).toBeTruthy();
+    expect(posts).toBe(0);
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+    expect(await screen.findByText(/You opened with the street/, undefined, { timeout: 8000 })).toBeTruthy();
+    expect(posts).toBe(1);
   });
 });

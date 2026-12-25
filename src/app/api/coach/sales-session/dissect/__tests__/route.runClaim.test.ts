@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
-import { claimOnce, releaseOnce } from "@/lib/coach/remote/onceClaims";
+import { claimOnce, releaseOnce, releaseStaleOnce } from "@/lib/coach/remote/onceClaims";
 
 // POST /dissect: one paid run per call at a time (sweep 2026-12-25).
 vi.mock("@/lib/coach/remote/onceClaims", () => ({ claimOnce: vi.fn(async () => "won"), releaseOnce: vi.fn(async () => {}), releaseStaleOnce: vi.fn(async () => false) }));
@@ -15,7 +15,7 @@ vi.mock("@/lib/data/salesCoach", () => ({
 vi.mock("@/lib/coach/v5/salesDissect", () => ({ runAndStoreDissect: vi.fn(async () => ({ hasSignal: true, strengths: [] })) }));
 
 import { runAndStoreDissect } from "@/lib/coach/v5/salesDissect";
-import { POST } from "../route";
+import { POST, maxDuration } from "../route";
 
 const SID = "11111111-1111-4111-8111-111111111111";
 const post = () => POST({ json: async () => ({ sessionId: SID }) } as unknown as Parameters<typeof POST>[0]);
@@ -33,6 +33,14 @@ describe("POST /dissect run claim", () => {
     expect(claimOnce).toHaveBeenCalledWith({}, { scope: "ai_run", key: `sales_dissect:${SID}`, companyId: "co1" });
     expect(runAndStoreDissect).toHaveBeenCalledTimes(1);
     expect(releaseOnce).toHaveBeenCalledTimes(1);
+  });
+
+  // Review round 43: the stale window is this route's own time limit plus a minute; a window of 0 would let a second
+  // press clear a claim a run still holds and pay twice.
+  it("clears only a claim older than this route's time limit plus a minute", async () => {
+    await post();
+    expect(maxDuration).toBe(60);
+    expect(releaseStaleOnce).toHaveBeenCalledWith({}, { scope: "ai_run", key: `sales_dissect:${SID}`, companyId: "co1" }, (maxDuration + 60) * 1000);
   });
 
   it("a second press while one is working answers 409 and pays for nothing", async () => {

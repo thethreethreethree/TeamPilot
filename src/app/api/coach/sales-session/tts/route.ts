@@ -7,6 +7,7 @@ import { readBody } from "@/lib/api/validate";
 import { rateLimit } from "@/lib/api/rateLimit";
 import { synthesizeSpeechStream } from "@/lib/care/voice/elevenlabs";
 import { meteredSpeech, TTS_FORMAT } from "@/lib/care/voice/meterSpeech";
+import { isCuratedVoiceId } from "@/lib/care/voice/curated-client";
 
 /**
  * POST /api/coach/sales-session/tts (Live Sales Coach S1b)
@@ -55,19 +56,28 @@ export async function POST(req: NextRequest) {
   // Read once: the voice below and the usage meter both need it (review 2026-12-15).
   const companyId = await getCurrentCompanyId();
   let voiceId: string | null = body.voiceId ?? null;
-  if (!voiceId) {
+  // A named voice must be one people may choose (cross-exam round 43, D5): a curated voice, or one this company already
+  // has set (the Settings preview of "Follow C.A.R.E" names the C.A.R.E voice). Any other id reached the paid speech
+  // service unchecked, past the curated list the role-play voice route enforces.
+  const curatedOrNone = !voiceId || isCuratedVoiceId(voiceId);
+  if (!voiceId || !curatedOrNone) {
+    let tenant: { sales_coach_voice_id?: unknown; voice_id?: unknown } | null = null;
     if (companyId) {
       const admin = createAdminClient();
-      const { data: tenant } = await admin
+      const { data, error } = await admin
         .from("care_tenant_config")
         .select("sales_coach_voice_id, voice_id")
         .eq("company_id", companyId)
         .maybeSingle();
-      voiceId =
-        (tenant?.sales_coach_voice_id as string | null) ??
-        (tenant?.voice_id as string | null) ??
-        null;
+      if (error && !curatedOrNone) {
+        console.error(`[coach/tts] voice settings read failed: ${error.message}`);
+        return NextResponse.json({ error: "Couldn't check that voice right now. Try again in a moment." }, { status: 503 });
+      }
+      tenant = data;
     }
+    const own = [tenant?.sales_coach_voice_id, tenant?.voice_id].filter((v): v is string => typeof v === "string" && v.length > 0);
+    if (!voiceId) voiceId = own[0] ?? null;
+    else if (!own.includes(voiceId)) return NextResponse.json({ error: "That voice isn't one you can choose." }, { status: 400 });
   }
 
   let stream: ReadableStream<Uint8Array>;

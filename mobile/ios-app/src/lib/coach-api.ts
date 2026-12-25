@@ -83,6 +83,11 @@ class ApiError extends Error {
    * can mistake its absence for a value.
    */
   readonly serverStatus: string | null;
+  /**
+   * The route's `building: true`: a paid run for the same call is already going, so this press paid for nothing and
+   * the run already going will store its result (review round 43). The screen offers a read, never the paid press again.
+   */
+  readonly building: boolean;
 
   constructor(
     status: number,
@@ -90,12 +95,14 @@ class ApiError extends Error {
     authFailure: AuthFailure | null = null,
     kind: string | null = null,
     serverStatus: string | null = null,
+    building = false,
   ) {
     super(message);
     this.status = status;
     this.kind = kind;
     this.authFailure = authFailure;
     this.serverStatus = serverStatus;
+    this.building = building;
   }
 }
 
@@ -156,6 +163,7 @@ async function coachWrite<T>(method: "POST" | "PATCH", path: string, body: unkno
       res.status === 401 ? await why401() : null,
       typeof (data as any)?.kind === "string" ? (data as any).kind : null,
       typeof (data as any)?.status === "string" ? (data as any).status : null,
+      (data as any)?.building === true,
     );
   }
   return data as T;
@@ -192,6 +200,7 @@ export async function coachGet<T>(path: string): Promise<T> {
       res.status === 401 ? await why401() : null,
       typeof (data as any)?.kind === "string" ? (data as any).kind : null,
       typeof (data as any)?.status === "string" ? (data as any).status : null,
+      (data as any)?.building === true,
     );
   }
   return data as T;

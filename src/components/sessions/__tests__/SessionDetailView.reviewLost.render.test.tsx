@@ -67,18 +67,40 @@ const droppedLate = async () => {
 const generateButton = () => screen.findByRole("button", { name: /(Re)?[Gg]enerate growth review/ });
 
 describe("Generate growth review when its answer was lost", () => {
-  // Sweep 2026-12-25: a review already being written from an earlier press answers 409 building, and paid for nothing.
-  it("a run still working from an earlier press: its sentence is an alert, nothing is read back, and Generate stays", async () => {
-    const BUSY = "This is still being worked on from an earlier press. Try again in a minute.";
-    const state = serve({ first: null, post: async () => json(409, { error: BUSY, building: true }), reads: [() => json(200, { review: R1 })] });
+  // Review round 43: a review already being written answers 409 building. Generate again from there paid twice once that
+  // review landed; the sentence now shows with a Check again that only reads, and Generate waits.
+  it("a review already being written: its sentence, Check again that only reads, and the review once it lands", async () => {
+    const BUSY = "This is still being worked on. Check again in a minute.";
+    const state = serve({ first: null, post: async () => json(409, { error: BUSY, building: true }), reads: [() => json(200, { review: null }), () => json(200, { review: R1 })] });
     const { SessionDetailView } = await import("../SessionDetailView");
     render(<SessionDetailView module="sales_coach" />);
     fireEvent.click(await generateButton());
-    expect((await screen.findByText(BUSY)).closest('[role="alert"]')).toBeTruthy();
+    const line = (await screen.findByText(BUSY)).closest('[role="status"]') as HTMLElement;
+    expect(line).toBeTruthy();
     expect(state.reads).toBe(0);
     expect(screen.queryByText(/may still be being written|may have been written/)).toBeNull();
-    await waitFor(() => expect(((screen.getByRole("button", { name: /Generate growth review/ })) as HTMLButtonElement).disabled).toBe(false));
+    expect(((screen.getByRole("button", { name: /Generate growth review/ })) as HTMLButtonElement).disabled).toBe(true);
+    fireEvent.click(within(line).getByRole("button", { name: "Check again" }));
+    await within(line).findByText(/Nothing new yet\./);
+    expect(((screen.getByRole("button", { name: /Generate growth review/ })) as HTMLButtonElement).disabled).toBe(true);
+    fireEvent.click(within(line).getByRole("button", { name: "Check again" }));
+    expect(await screen.findByText("You named the street first.")).toBeTruthy();
+    expect(screen.queryByText(BUSY)).toBeNull();
     expect(state.posts).toBe(1);
+  });
+
+  it("a review already being written, checked after its time is up with nothing new: Generate comes back with its own line", async () => {
+    const BUSY = "This is still being worked on. Check again in a minute.";
+    serve({ first: null, post: async () => json(409, { error: BUSY, building: true }), reads: [() => json(200, { review: null })] });
+    const { SessionDetailView } = await import("../SessionDetailView");
+    render(<SessionDetailView module="sales_coach" />);
+    fireEvent.click(await generateButton());
+    const line = (await screen.findByText(BUSY)).closest('[role="status"]') as HTMLElement;
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(Date.now() + 10 * 60_000);
+    fireEvent.click(within(line).getByRole("button", { name: "Check again" }));
+    expect((await screen.findByText("Nothing new has been saved. You can run it again now.")).closest('[role="alert"]')).toBeTruthy();
+    await waitFor(() => expect(((screen.getByRole("button", { name: /Generate growth review/ })) as HTMLButtonElement).disabled).toBe(false));
   });
 
   it("no answer, and the review was saved: it is shown and nothing runs twice", async () => {

@@ -19,9 +19,30 @@ const DUPLICATE = "23505";
 // existed, rather than refusing every write (sweep 2026-12-25).
 const SCOPE_NOT_ALLOWED = "23514";
 
-export async function claimOnce(admin: SupabaseClient, args: { scope: OnceScope; key: string; companyId: string }): Promise<OnceResult> {
-  const { error } = await admin.from("once_claims").insert({ scope: args.scope, key: args.key, company_id: args.companyId });
-  if (!error) return "won";
+type OnceArgs = { scope: OnceScope; key: string; companyId: string };
+
+/**
+ * The time each won claim was stamped with, by the args object it was won with (cross-exam round 43, D4). releaseOnce
+ * deletes a claim only with that stamp, so it gives back this request's own claim and never another's: before, press A's
+ * finally deleted press B's claim after B had cleared A's as stale, and a third press then ran beside B. Callers pass the
+ * same args object to claimOnce and releaseOnce, as every caller does; one that passes a copy releases by key alone.
+ */
+const stamps = new WeakMap<OnceArgs, string>();
+let lastStampMs = 0;
+/** A stamp no earlier claim from this instance has: the clock in ms, moved on by one when two claims share a ms. */
+function nextStamp(): string {
+  lastStampMs = Math.max(Date.now(), lastStampMs + 1);
+  return new Date(lastStampMs).toISOString();
+}
+
+export async function claimOnce(admin: SupabaseClient, args: OnceArgs): Promise<OnceResult> {
+  const stamp = nextStamp();
+  const { error } = await admin.from("once_claims").insert({ scope: args.scope, key: args.key, company_id: args.companyId, created_at: stamp });
+  if (!error) {
+    stamps.set(args, stamp);
+    return "won";
+  }
+  stamps.delete(args);
   const code = String((error as { code?: unknown }).code ?? "");
   if (code === DUPLICATE) return "taken";
   if (MISSING_TABLE.has(code)) {
@@ -37,8 +58,12 @@ export async function claimOnce(admin: SupabaseClient, args: { scope: OnceScope;
 
 /** Gives a claim back when the write made nothing, so the person can try again. A failure is logged: the claim then
  *  stays, and the route's own answer already told the person what happened. */
-export async function releaseOnce(admin: SupabaseClient, args: { scope: OnceScope; key: string; companyId: string }): Promise<void> {
-  const { error } = await admin.from("once_claims").delete().eq("scope", args.scope).eq("key", args.key).eq("company_id", args.companyId);
+export async function releaseOnce(admin: SupabaseClient, args: OnceArgs): Promise<void> {
+  const stamp = stamps.get(args);
+  stamps.delete(args);
+  let q = admin.from("once_claims").delete().eq("scope", args.scope).eq("key", args.key).eq("company_id", args.companyId);
+  if (stamp) q = q.eq("created_at", stamp);
+  const { error } = await q;
   if (error) console.error(`[onceClaims] releasing ${args.scope} ${args.key} failed: ${error.message}`);
 }
 
@@ -47,7 +72,7 @@ export async function releaseOnce(admin: SupabaseClient, args: { scope: OnceScop
  *  Returns whether one was removed; a failure is logged and counts as none removed. */
 export async function releaseStaleOnce(
   admin: SupabaseClient,
-  args: { scope: OnceScope; key: string; companyId: string },
+  args: OnceArgs,
   olderThanMs: number,
 ): Promise<boolean> {
   const cutoff = new Date(Date.now() - olderThanMs).toISOString();

@@ -15,6 +15,8 @@ import { Collapsible } from "@/components/ui/Collapsible";
 import { BaseBySection } from "@/components/sales-coach/PitchDetail";
 import type { StoredPitch } from "@/lib/coach/pitchScore/readPitchScore";
 import LoadFailedLine from "@/components/ui/LoadFailedLine";
+import StillRunningLine from "@/components/ui/StillRunningLine";
+import { BUSY_RUN_NONE, BUSY_RUN_UNREAD, busyRunSentence, lostVerdict, markLost, startLostRun, type LostRead, type LostRun } from "@/lib/http/lostAnswer";
 import { useLatestOnly, SUPERSEDED } from "@/lib/hooks/useLatestOnly";
 import { getJson, ServerSaid } from "@/lib/finance/getJson";
 import { loadErrorSuffix } from "@/lib/finance/loadErrorText";
@@ -259,6 +261,10 @@ const BRIEF_CLAMP_CHARS = 260;
 const BRIEF_LOST_NONE = "The server did not answer, and the brief was not rewritten. Press Rewrite it shorter when you are ready.";
 const BRIEF_LOST_UNREAD =
   "The server did not answer, so the brief may have been rewritten, and it could not be read. Rewrite it shorter waits, because pressing it again would run it twice if it went.";
+const BRIEF_LOST_RUNNING =
+  "The server has not answered yet, so the brief may still be being rewritten. Use Check again in a minute to read it before rewriting again, so it is not run twice.";
+/** The summarize route's maxDuration (src/app/api/coach/sales-session/[id]/summarize/route.ts). */
+const SUMMARIZE_MAX_S = 60;
 function CallBriefText({ sessionId, text, onRewritten }: { sessionId: string; text: string; onRewritten: (s: string) => void }) {
   const shown = plainBrief(text);
   const long = shown.length > BRIEF_CLAMP_CHARS || shown.includes("\n");
@@ -287,7 +293,13 @@ function CallBriefText({ sessionId, text, onRewritten }: { sessionId: string; te
   // again: the brief on screen before the press is what a new one is told apart from. A failed read holds the button
   // behind a Try again that only reads.
   const lostBeforeRef = useRef(text);
-  const [lostHeld, setLostHeld] = useState(false);
+  // "failed": the read-back failed; "running": the rewrite may still be going (review round 43: a read straight after a
+  // lost answer freed the button while the run was still paying). `busy`: the brief or the full summary was already being
+  // written for this call (the two share one claim), so this press paid for nothing and the route's sentence shows.
+  const [lostHeld, setLostHeld] = useState<null | "failed" | "running">(null);
+  const lostRunRef = useRef<LostRun | null>(null);
+  const busyRef = useRef<string | null>(null);
+  const [busyLine, setBusyLine] = useState<string | null>(null);
   const readLost = async (): Promise<"new" | "none" | "failed"> => {
     try {
       const r = await fetch(`/api/coach/sales-session/${encodeURIComponent(sessionId)}/summarize`, { cache: "no-store" });
@@ -302,9 +314,15 @@ function CallBriefText({ sessionId, text, onRewritten }: { sessionId: string; te
       return "failed";
     }
   };
-  const settleLost = (seen: "new" | "none" | "failed") => {
-    setLostHeld(seen === "failed");
-    setRewriteSaid(seen === "none" ? BRIEF_LOST_NONE : seen === "new" ? "The brief was rewritten." : null);
+  const settleLost = (seen: LostRead) => {
+    const v = lostVerdict(seen, lostRunRef.current);
+    const busy = busyRef.current;
+    setLostHeld(v === "failed" || v === "running" ? v : null);
+    if (v === "new" || v === "none") {
+      busyRef.current = null;
+      setBusyLine(null);
+    }
+    setRewriteSaid(v === "none" ? (busy ? BUSY_RUN_NONE : BRIEF_LOST_NONE) : v === "new" ? "The brief was rewritten." : null);
   };
   const checkLost = async () => settleLost(await readLost());
   const rewrite = async () => {
@@ -314,6 +332,9 @@ function CallBriefText({ sessionId, text, onRewritten }: { sessionId: string; te
     setRewriteErr(null);
     setRewriteSaid(null);
     lostBeforeRef.current = text;
+    lostRunRef.current = startLostRun(SUMMARIZE_MAX_S);
+    busyRef.current = null;
+    setBusyLine(null);
     try {
       let r: Response;
       try {
@@ -323,10 +344,20 @@ function CallBriefText({ sessionId, text, onRewritten }: { sessionId: string; te
         settleLost(await readLost());
         return;
       }
-      const d = (await r.json().catch(() => null)) as { summary?: string; error?: string } | null;
+      const d = (await r.json().catch(() => null)) as { summary?: string; error?: string; building?: boolean } | null;
+      const busy = busyRunSentence(r.status, d);
       if (r.ok && d?.summary) onRewritten(d.summary);
+      else if (busy) {
+        // Already being written (review round 43): its sentence, and a Check again that only reads.
+        busyRef.current = busy;
+        setBusyLine(busy);
+        setLostHeld("running");
+      }
       // A 2xx whose body was cut off, or a gateway page or timeout with no sentence: the brief may have been written.
-      else if (r.ok || answerMayHaveLanded(r.status, d)) settleLost(await readLost());
+      else if (r.ok || answerMayHaveLanded(r.status, d)) {
+        if (lostRunRef.current) lostRunRef.current = markLost(lostRunRef.current, r.status);
+        settleLost(await readLost());
+      }
       // A sign-in that ended says the one signed-out sentence every screen uses, not the route's "Not authenticated."
       // (supervisor round 20).
       else if (isSignedOut(r.status, d)) setRewriteErr(SIGNED_OUT);
@@ -346,15 +377,18 @@ function CallBriefText({ sessionId, text, onRewritten }: { sessionId: string; te
           </button>
         )}
         {briefWords(shown) > LONG_BRIEF_WORDS && (
-          <button type="button" onClick={() => void rewrite()} disabled={rewriting || lostHeld} className="inline-flex min-h-[44px] items-center text-secondary hover:text-primary hover:underline disabled:opacity-60">
+          <button type="button" onClick={() => void rewrite()} disabled={rewriting || lostHeld !== null} className="inline-flex min-h-[44px] items-center text-secondary hover:text-primary hover:underline disabled:opacity-60">
             {rewriting ? "Rewriting…" : "Rewrite it shorter"}
           </button>
         )}
       </div>
       {rewriteErr && <p role="alert" className="mt-1 text-xs text-red-400">{rewriteErr}</p>}
       {rewriteSaid && <p role="status" className="mt-1 text-xs text-secondary">{rewriteSaid}</p>}
-      {lostHeld && !rewriting && (
-        <LoadFailedLine onRetry={checkLost} className="mt-1 text-xs text-amber-700 dark:text-amber-300">{BRIEF_LOST_UNREAD}</LoadFailedLine>
+      {lostHeld === "failed" && !rewriting && (
+        <LoadFailedLine onRetry={checkLost} className="mt-1 text-xs text-amber-700 dark:text-amber-300">{busyLine ? BUSY_RUN_UNREAD : BRIEF_LOST_UNREAD}</LoadFailedLine>
+      )}
+      {lostHeld === "running" && !rewriting && (
+        <StillRunningLine onCheck={checkLost} className="mt-1 text-xs text-amber-700 dark:text-amber-300">{busyLine ?? BRIEF_LOST_RUNNING}</StillRunningLine>
       )}
     </div>
   );
@@ -563,6 +597,13 @@ function FollowUp({ sessionId }: { sessionId: string }) {
 /* ── Coaching ───────────────────────────────────────────────────────────────────────────────── */
 
 type Review = { strengths: Array<{ point: string; example: string }>; growthAreas: Array<{ opportunity: string; nextStep: string }>; closing?: string };
+/** The review route's maxDuration (src/app/api/coach/sales-session/review/route.ts). */
+const REVIEW_ROUTE_MAX_S = 300;
+const COACHING_LOST_NONE = "The server did not answer, and no coaching was saved. Prepare it again when you are ready.";
+const COACHING_LOST_UNREAD =
+  "The server did not answer, so your coaching may have been written, and it could not be read. Use Try again to read it before preparing it again, so it is not run twice.";
+const COACHING_LOST_RUNNING =
+  "The server has not answered yet, so your coaching may still be being written. Use Check again in a minute to read it before preparing it again, so it is not run twice.";
 
 /** isOwner (pre-Zoom review 2026-12-01): a manager reading a rep's call sees neutral wording and no "Prepare my coaching"
  *  — a paid AI run the rep starts for their own call. */
@@ -590,7 +631,13 @@ function Coaching({ sessionId, isOwner, onSeek }: { sessionId: string; isOwner: 
     }
   };
   const [busy, setBusy] = useState(false);
+  const busyRef = useRef(false);
   const [err, setErr] = useState<string | null>(null);
+  // A coaching run whose answer was lost, or one already being written for this call (review round 43): the paid button
+  // is held behind a read-only Check again until a read shows the coaching, or shows nothing once the route's time is up.
+  // Before, a lost answer said "Couldn't prepare your coaching" and the button ran it again, and a 409 said "Try again".
+  const [hold, setHold] = useState<null | { phase: "failed" | "running"; line: string; busy: boolean }>(null);
+  const holdRunRef = useRef<LostRun | null>(null);
   useEffect(() => {
     let live = true;
     fetch(`/api/coach/sales-session/pitch-score?sessionId=${encodeURIComponent(sessionId)}`, { cache: "no-store" })
@@ -617,22 +664,73 @@ function Coaching({ sessionId, isOwner, onSeek }: { sessionId: string; isOwner: 
       live = false;
     };
   }, [sessionId, reviewAttempt]);
+  // A read of the stored coaching after a lost or busy run. The page shows none before the press, so any stored coaching
+  // is new.
+  const readBack = async (): Promise<LostRead> => {
+    try {
+      const r = await fetch(`/api/coach/sales-session/review?sessionId=${encodeURIComponent(sessionId)}`, { cache: "no-store" });
+      if (!r.ok) return "failed";
+      const d = (await r.json()) as { review?: Review | null };
+      if (d.review) {
+        setReview(d.review);
+        return "new";
+      }
+      return "none";
+    } catch {
+      return "failed";
+    }
+  };
+  const settleHold = (seen: LostRead, wasBusy: boolean, busyLine: string) => {
+    const v = lostVerdict(seen, holdRunRef.current);
+    if (v === "new") return setHold(null);
+    if (v === "none") {
+      setHold(null);
+      return setErr(wasBusy ? BUSY_RUN_NONE : COACHING_LOST_NONE);
+    }
+    setErr(null);
+    setHold({
+      phase: v,
+      busy: wasBusy,
+      line: v === "failed" ? (wasBusy ? BUSY_RUN_UNREAD : COACHING_LOST_UNREAD) : wasBusy ? busyLine : COACHING_LOST_RUNNING,
+    });
+  };
+  const checkHold = async () => {
+    if (!hold) return;
+    const { busy: wasBusy, line } = hold;
+    settleHold(await readBack(), wasBusy, line);
+  };
   const generate = async () => {
+    if (busyRef.current || hold) return;
+    busyRef.current = true;
     setBusy(true);
     setErr(null);
+    holdRunRef.current = startLostRun(REVIEW_ROUTE_MAX_S);
     try {
-      const r = await fetch("/api/coach/sales-session/review", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ sessionId }),
-      });
-      const d = (await r.json().catch(() => ({}))) as { review?: Review & { hasSignal?: boolean }; error?: string };
-      if (!r.ok) throw new Error(d.error ?? "Couldn't prepare your coaching.");
-      if (!d.review?.hasSignal) throw new Error("There isn't enough of your side of the call to coach from yet.");
+      let r: Response;
+      try {
+        r = await fetch("/api/coach/sales-session/review", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ sessionId }),
+        });
+      } catch {
+        // No answer: the coaching may have been written, or may still be. Read it before offering another paid run.
+        return settleHold(await readBack(), false, "");
+      }
+      const d = (await r.json().catch(() => null)) as { review?: Review & { hasSignal?: boolean }; error?: string } | null;
+      const busyLine = busyRunSentence(r.status, d);
+      if (busyLine) return settleHold("none", true, busyLine);
+      if ((r.ok && !d) || answerMayHaveLanded(r.status, d)) {
+        holdRunRef.current = markLost(holdRunRef.current, r.status);
+        return settleHold(await readBack(), false, "");
+      }
+      if (!r.ok) throw new Error(d?.error ?? "Couldn't prepare your coaching.");
+      if (!d?.review?.hasSignal) throw new Error("There isn't enough of your side of the call to coach from yet.");
       setReview(d.review);
     } catch (e) {
       setErr(errorText(e, "Couldn't prepare your coaching."));
     } finally {
+      busyRef.current = false;
       setBusy(false);
     }
   };
@@ -682,7 +780,13 @@ function Coaching({ sessionId, isOwner, onSeek }: { sessionId: string; isOwner: 
         <div className="rounded-lg border border-dashed border-default p-3 text-xs text-secondary">
           <p>What you did well and what to work on next — prepare your coaching from this call.</p>
           {err && <p role="alert" className="mt-1 text-amber-700 dark:text-amber-300">{err}</p>}
-          <button type="button" onClick={() => void generate()} disabled={busy} className="mt-2 inline-flex items-center gap-1.5 rounded-lg bg-brand px-3 py-1.5 text-xs font-semibold text-black disabled:opacity-50">
+          {hold?.phase === "running" && !busy && (
+            <StillRunningLine onCheck={checkHold} className="mt-1 text-amber-700 dark:text-amber-300">{hold.line}</StillRunningLine>
+          )}
+          {hold?.phase === "failed" && !busy && (
+            <LoadFailedLine onRetry={checkHold} className="mt-1 text-amber-700 dark:text-amber-300">{hold.line}</LoadFailedLine>
+          )}
+          <button type="button" onClick={() => void generate()} disabled={busy || hold !== null} className="mt-2 inline-flex items-center gap-1.5 rounded-lg bg-brand px-3 py-1.5 text-xs font-semibold text-black disabled:opacity-50">
             {busy ? <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden /> : <Sparkles className="h-3.5 w-3.5" aria-hidden />}
             Prepare my coaching
           </button>

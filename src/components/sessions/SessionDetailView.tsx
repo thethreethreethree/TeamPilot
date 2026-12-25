@@ -33,7 +33,7 @@ import { speakerName } from "@/lib/coach/v5/speakerName";
 import { isSalesCall } from "@/lib/coach/v5/salesOnly";
 import LoadFailedLine from "@/components/ui/LoadFailedLine";
 import StillRunningLine from "@/components/ui/StillRunningLine";
-import { lostVerdict, markLost, stableKey, startLostRun, type LostRead, type LostRun } from "@/lib/http/lostAnswer";
+import { BUSY_RUN_NONE, BUSY_RUN_UNREAD, busyRunSentence, lostVerdict, markLost, stableKey, startLostRun, type LostRead, type LostRun } from "@/lib/http/lostAnswer";
 import { useLatestOnly } from "@/lib/hooks/useLatestOnly";
 import { useExperienceMode } from "@/components/experience/ExperienceModeProvider";
 import {
@@ -360,8 +360,11 @@ export function SessionDetailView({ module }: { module: SessionModule }) {
   // offered: a review that differs from the one on screen before the press is shown; a failed read holds the button
   // behind the review's own Try again (sweep 2026-12-25). A read that shows nothing new before the route's maxDuration
   // has passed holds it behind Check again instead, because the review may still be being written (review round 41).
-  const reviewLostRef = useRef<{ before: Review | null; run: LostRun } | null>(null);
+  // `busy`: another press's review is still being written (review round 43). This press paid for nothing; the route's
+  // sentence shows with a Check again that only reads, since generating again would pay twice once that review landed.
+  const reviewLostRef = useRef<{ before: Review | null; run: LostRun; busy?: string } | null>(null);
   const [reviewRunning, setReviewRunning] = useState(false);
+  const [reviewBusy, setReviewBusy] = useState<string | null>(null);
   const [reviewNote, setReviewNote] = useState<string | null>(null);
   const generateReview = async () => {
     if (reviewSubmitRef.current) return;
@@ -380,6 +383,13 @@ export function SessionDetailView({ module }: { module: SessionModule }) {
       const written = (res.j as { review?: Review | null } | null)?.review;
       if (res.ok && written) {
         setReview(written);
+        return;
+      }
+      const busy = busyRunSentence(res.status, res.j);
+      if (busy) {
+        reviewLostRef.current = { before, run, busy };
+        setReviewBusy(busy);
+        setReviewRunning(true);
         return;
       }
       if (!res.unknown && !res.ok) {
@@ -419,10 +429,12 @@ export function SessionDetailView({ module }: { module: SessionModule }) {
   // read, the review's own Try again showed the review or nothing while the page still said "may have been written").
   const settleLostReview = (seen: LostRead) => {
     const v = lostVerdict(seen, reviewLostRef.current?.run ?? null);
+    const busy = reviewLostRef.current?.busy ?? null;
     setReviewRunning(v === "running");
     if (v === "new" || v === "none") reviewLostRef.current = null;
-    setReviewNote(v === "new" ? REVIEW_LOST_NEW : null);
-    setError(v === "none" ? REVIEW_LOST_NONE : v === "failed" ? REVIEW_LOST_UNREAD : null);
+    setReviewBusy(v === "new" || v === "none" ? null : busy);
+    setReviewNote(v === "new" ? (busy ? null : REVIEW_LOST_NEW) : null);
+    setError(v === "none" ? (busy ? BUSY_RUN_NONE : REVIEW_LOST_NONE) : v === "failed" ? (busy ? BUSY_RUN_UNREAD : REVIEW_LOST_UNREAD) : null);
   };
   const checkLostReview = async () => {
     settleLostReview(await readReviewBack());
@@ -1037,7 +1049,7 @@ export function SessionDetailView({ module }: { module: SessionModule }) {
                 <LoadFailedLine onRetry={reloadReview} className="self-center text-[11px] text-muted">Couldn&apos;t load this call&apos;s review, so generating one waits until it loads.</LoadFailedLine>
               )}
               {!isStandard && reviewRunning && !partFailed.review && (
-                <StillRunningLine onCheck={checkLostReview} className="self-center text-[11px] text-amber-700 dark:text-amber-300">{REVIEW_LOST_RUNNING}</StillRunningLine>
+                <StillRunningLine onCheck={checkLostReview} className="self-center text-[11px] text-amber-700 dark:text-amber-300">{reviewBusy ?? REVIEW_LOST_RUNNING}</StillRunningLine>
               )}
               {/* After Pitch Summary — the rep's private "between doors" debrief
                   (timeline + private scores + one focus + Start Next Door). L3

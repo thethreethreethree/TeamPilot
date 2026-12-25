@@ -11,7 +11,7 @@ vi.mock("@/lib/coach/remote/onceClaims", () => claims);
 const admin = vi.hoisted(() => ({ tag: "admin" }));
 vi.mock("@/lib/supabase/admin", () => ({ createAdminClient: vi.fn(() => admin) }));
 
-import { withAiRunClaim, AI_RUN_BUSY, AI_RUN_CANT_START } from "../aiRunClaim";
+import { withAiRunClaim, claimServerRun, aiRunStaleMs, AI_RUN_BUSY, AI_RUN_CANT_START } from "../aiRunClaim";
 
 const args = { key: "sales_review:s1", companyId: "co1", maxDurationSeconds: 300, label: "t" };
 const claim = { scope: "ai_run", key: "sales_review:s1", companyId: "co1" };
@@ -30,6 +30,14 @@ describe("withAiRunClaim (sweep 2026-12-25)", () => {
     expect(claims.claimOnce).toHaveBeenCalledWith(admin, claim);
     expect(run).toHaveBeenCalledTimes(1);
     expect(claims.releaseOnce).toHaveBeenCalledWith(admin, claim);
+    // The same args object is given back, so onceClaims releases this run's own claim, never another's (review round 43).
+    expect(claims.releaseOnce.mock.calls[0]![1]).toBe(claims.claimOnce.mock.calls[0]![1]);
+  });
+
+  // Review round 43: true after a reload or from another tab, and it never invites a second paid press.
+  it("the busy sentence says the run is still going and to check, not to try again", () => {
+    expect(AI_RUN_BUSY).toBe("This is still being worked on. Check again in a minute.");
+    expect(aiRunStaleMs(60)).toBe(120_000);
   });
 
   it("a run already working: 409 with the sentence, and nothing is paid for or given back", async () => {
@@ -73,5 +81,47 @@ describe("withAiRunClaim (sweep 2026-12-25)", () => {
     const res = await withAiRunClaim(args, run);
     expect(res.status).toBe(503);
     expect(run).not.toHaveBeenCalled();
+  });
+});
+
+/** Review round 43: a run the server starts takes the same claim, and is skipped (not failed) when a press holds it. */
+describe("claimServerRun", () => {
+  const sargs = { key: "sales_dissect:s1", companyId: "co1", staleMs: 120_000, label: "t" };
+  const sclaim = { scope: "ai_run", key: "sales_dissect:s1", companyId: "co1" };
+  it("won: clears a stale claim with the given window, claims, and its release gives back the same claim", async () => {
+    const release = await claimServerRun(sargs);
+    expect(claims.releaseStaleOnce).toHaveBeenCalledWith(admin, sclaim, 120_000);
+    expect(release).toBeTypeOf("function");
+    expect(claims.releaseOnce).not.toHaveBeenCalled();
+    await release!();
+    expect(claims.releaseOnce).toHaveBeenCalledWith(admin, sclaim);
+    expect(claims.releaseOnce.mock.calls[0]![1]).toBe(claims.claimOnce.mock.calls[0]![1]);
+  });
+  it("taken: null, so the run is skipped", async () => {
+    claims.claimOnce.mockResolvedValue("taken");
+    expect(await claimServerRun(sargs)).toBeNull();
+  });
+  it("a claim that cannot be made: runs without one, so the call still gets its review", async () => {
+    claims.claimOnce.mockRejectedValue(new Error("db down"));
+    const err = vi.spyOn(console, "error").mockImplementation(() => {});
+    const release = await claimServerRun(sargs);
+    expect(release).toBeTypeOf("function");
+    await release!();
+    expect(claims.releaseOnce).not.toHaveBeenCalled();
+    expect(err).toHaveBeenCalled();
+    err.mockRestore();
+  });
+  it("unavailable: runs, and its release gives nothing back", async () => {
+    claims.claimOnce.mockResolvedValue("unavailable");
+    const release = await claimServerRun(sargs);
+    await release!();
+    expect(claims.releaseOnce).not.toHaveBeenCalled();
+  });
+  it("a release that throws is logged, never thrown into the run", async () => {
+    claims.releaseOnce.mockRejectedValueOnce(new Error("db down"));
+    const err = vi.spyOn(console, "error").mockImplementation(() => {});
+    const release = await claimServerRun(sargs);
+    await expect(release!()).resolves.toBeUndefined();
+    err.mockRestore();
   });
 });

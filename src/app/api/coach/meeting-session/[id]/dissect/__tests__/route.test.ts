@@ -222,7 +222,7 @@ describe("POST meeting-session dissect", () => {
     expect(res.status).toBe(503);
     const json = await res.json();
     expect(json).toMatchObject({ retryable: true, building: true });
-    expect(json.error).toBe("This review is still being built from an earlier press. Try again in a minute.");
+    expect(json.error).toBe("This review is still being built. Check again in a minute.");
     expect(transcribeWithDiarization).not.toHaveBeenCalled();
     expect(generateAndStoreMeetingDissect).not.toHaveBeenCalled();
     expect(state.claimLog.some((l) => l.startsWith("release:"))).toBe(false);

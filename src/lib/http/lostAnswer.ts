@@ -74,3 +74,24 @@ function canonical(value: unknown): unknown {
   }
   return value;
 }
+
+/**
+ * Another press's run is still going (review round 43). The paid routes answer 409 with `building: true` when a run for
+ * the same call already holds its claim: nothing was paid for, and the run already going will store its result. The
+ * screen says the route's sentence and offers only a read-only Check again; pressing the paid button again from there
+ * would pay twice once the first run had stored its result. Null for any other answer.
+ */
+export function busyRunSentence(status: number, body: unknown): string | null {
+  if (status !== 409 || !body || typeof body !== "object") return null;
+  const b = body as { building?: unknown; error?: unknown };
+  if (b.building !== true) return null;
+  return typeof b.error === "string" && b.error.trim() ? b.error.trim() : BUSY_RUN_LINE;
+}
+
+/** What a busy answer says when the route gave no sentence of its own (the same words as aiRunClaim's AI_RUN_BUSY). */
+export const BUSY_RUN_LINE = "This is still being worked on. Check again in a minute.";
+/** A busy run's read-back failed: the button stays held behind a Try again that only reads. */
+export const BUSY_RUN_UNREAD =
+  "Couldn't check whether the run already going has saved anything. Use Try again to read it before running another, so it is not run twice.";
+/** A busy run's read-back worked, after the run could have finished, and showed nothing new. */
+export const BUSY_RUN_NONE = "Nothing new has been saved. You can run it again now.";

@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
-import { claimOnce, releaseOnce } from "@/lib/coach/remote/onceClaims";
+import { claimOnce, releaseOnce, releaseStaleOnce } from "@/lib/coach/remote/onceClaims";
 // The run claim (sweep 2026-12-25) is exercised in aiRunClaim.test.ts; here every run wins it.
 vi.mock("@/lib/coach/remote/onceClaims", () => ({ claimOnce: vi.fn(async () => "won"), releaseOnce: vi.fn(async () => {}), releaseStaleOnce: vi.fn(async () => false) }));
 vi.mock("@/lib/supabase/admin", () => ({ createAdminClient: () => ({}) }));
@@ -30,7 +30,7 @@ import { runAndStoreSummary } from "@/lib/coach/v5/salesSummary";
 import { runAndStorePivot } from "@/lib/coach/v5/salesPivot";
 import { runAndStoreMoments } from "@/lib/coach/v5/salesMoments";
 import { runAndStoreIntel } from "@/lib/coach/v5/salesIntel";
-import { POST } from "../route";
+import { POST, maxDuration } from "../route";
 
 const post = (only: string | null) =>
   POST(
@@ -79,6 +79,9 @@ describe("POST summarize run claim (sweep 2026-12-25)", () => {
     await post(null);
     expect(claimOnce).toHaveBeenLastCalledWith(expect.anything(), { scope: "ai_run", key: "sales_summary:s1", companyId: "co1" });
     expect(releaseOnce).toHaveBeenCalledTimes(2);
+    // Review round 43: the stale window is this route's own time limit plus a minute.
+    expect(maxDuration).toBe(60);
+    expect(releaseStaleOnce).toHaveBeenLastCalledWith(expect.anything(), { scope: "ai_run", key: "sales_summary:s1", companyId: "co1" }, (maxDuration + 60) * 1000);
     vi.clearAllMocks();
     mock(createClient).mockResolvedValue({ auth: { getUser: async () => ({ data: { user: { id: "u1" } } }) } });
     mock(claimOnce).mockResolvedValueOnce("taken");

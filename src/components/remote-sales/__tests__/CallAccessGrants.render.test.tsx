@@ -88,7 +88,7 @@ describe("CallAccessGrants", () => {
     fireEvent.change(screen.getByLabelText("Reason"), { target: { value: "Shadowing" } });
     fireEvent.click(screen.getByRole("button", { name: "Give access" }));
     const line = await screen.findByText(/could not be read again\. Press Try again/);
-    expect(line.getAttribute("role")).toBe("status");
+    expect(line.getAttribute("role")).toBe("alert");
     // One Try again: the refresh notice says the same and stands aside while this line is on screen.
     expect(screen.getAllByRole("button", { name: "Try again" })).toHaveLength(1);
     expect(screen.queryByText(/The last refresh did not finish/)).toBeNull();

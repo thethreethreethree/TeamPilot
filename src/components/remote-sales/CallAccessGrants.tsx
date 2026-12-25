@@ -21,6 +21,8 @@ export function CallAccessGrants({ sessionId }: { sessionId: string }) {
   const [who, setWho] = useState("");
   const [reason, setReason] = useState("");
   const [msg, setMsg] = useState<string | null>(null);
+  // Whether the line says a change was made (status) or something went wrong or is unsure (alert): review round 43.
+  const [msgOk, setMsgOk] = useState(false);
   const [busy, setBusy] = useState(false);
   // After a change whose follow-up read failed: Try again reads the list in place and settles the line, where reloading
   // the page threw away the teammate and reason chosen (sweep 2026-12-25).
@@ -80,6 +82,7 @@ export function CallAccessGrants({ sessionId }: { sessionId: string }) {
   const send = async (method: "POST" | "DELETE", body: unknown, done: string, sent?: { who: string; reason: string }) => {
     setBusy(true);
     setMsg(null);
+    setMsgOk(false);
     setRetry(null);
     // No answer had no catch: the button stopped and nothing was said (2026-12-24). Access may have changed, so the
     // list is read again to show where it stands; the person and reason chosen stay. The line says whether that read
@@ -106,7 +109,14 @@ export function CallAccessGrants({ sessionId }: { sessionId: string }) {
       const j = (await r.json().catch(() => null)) as { error?: string } | null;
       // A gateway page or a timeout with no sentence can come after the change was made: as unknown as no answer.
       if (answerMayHaveLanded(r.status, j)) return await unanswered();
-      if (!r.ok) return setMsg(j?.error ?? "That didn't work.");
+      if (!r.ok) {
+        setMsg(j?.error ?? "That didn't work.");
+        // "They already have access" or another press giving it now (review round 43): the list is read again so it
+        // shows who has access, rather than the list from before.
+        if (r.status === 409) await load();
+        return;
+      }
+      setMsgOk(true);
       setMsg(done);
       if (sent) {
         setWho((w) => (w === sent.who ? "" : w));
@@ -166,7 +176,7 @@ export function CallAccessGrants({ sessionId }: { sessionId: string }) {
         <LoadFailedLine onRetry={loadTeam} className="mt-2 text-xs text-amber-700 dark:text-amber-300">Couldn&apos;t load your team, so no one can be picked yet.</LoadFailedLine>
       )}
       {msg && (
-        <p role="status" className="mt-2 text-xs text-secondary">
+        <p role={msgOk ? "status" : "alert"} className="mt-2 text-xs text-secondary">
           {msg}
           {retry && (
             <>

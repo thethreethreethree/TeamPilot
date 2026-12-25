@@ -237,7 +237,7 @@ export async function POST(req: NextRequest, context: { params: Promise<{ id: st
   }
   if (claimed === "taken") {
     return NextResponse.json(
-      { dissect: null, retryable: true, building: true, error: "This review is still being built from an earlier press. Try again in a minute." },
+      { dissect: null, retryable: true, building: true, error: "This review is still being built. Check again in a minute." },
       { status: 503 }
     );
   }

@@ -28,12 +28,15 @@ function serve(postAnswers: Array<() => Promise<unknown>>, reads: string[]) {
   }));
 }
 beforeEach(() => window.localStorage.clear());
-afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
+afterEach(() => { cleanup(); vi.unstubAllGlobals(); vi.useRealTimers(); });
 
 describe("MacroCallView: a second rewrite (review round 42)", () => {
   it("M5: after one rewrite, a second with no answer whose read shows the same brief says it was not rewritten", async () => {
     // The first press answers with LONG2; the second gets no answer, and the read shows LONG2 still.
-    serve([() => res({ summary: LONG2 }), () => Promise.reject(new TypeError("Failed to fetch"))], [LONG, LONG2]);
+    // The second answer is lost after the route's whole time has passed, so a read showing nothing new means nothing was
+    // saved (review round 43: sooner, the rewrite may still be running and the button is held).
+    vi.useFakeTimers({ toFake: ["Date"] });
+    serve([() => res({ summary: LONG2 }), () => { vi.setSystemTime(Date.now() + 5 * 60_000); return Promise.reject(new TypeError("Failed to fetch")); }], [LONG, LONG2]);
     render(<MacroCallView sessionId="s1" onFullView={() => {}} />);
     fireEvent.click(await screen.findByRole("button", { name: "Rewrite it shorter" }));
     await screen.findByText(/asked about pricing/);

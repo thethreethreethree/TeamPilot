@@ -67,6 +67,12 @@ export function explainAfterPitchError(
   raw?: string | null
 ): { title: string; detail: string } {
   const text = raw ?? "";
+  // A build already going (409) or one that could not start (503) answered in its own sentence, and nothing was paid
+  // for (review round 43). That sentence is the cause: a 503 that says so is not a transcription outage.
+  const said = text.trim();
+  if ((status === 409 || status === 503) && said && !/^HTTP \d+$/.test(said)) {
+    return { title: said, detail: "" };
+  }
   if (status === 504 || status === 408 || /timed?[ -]?out|timeout/i.test(text)) {
     return {
       title: "That took too long to build",

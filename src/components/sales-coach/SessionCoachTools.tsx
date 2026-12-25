@@ -23,7 +23,17 @@ import {
   type SalesIntel,
 } from "@/components/sales-coach/PivotAndScores";
 import { answerMayHaveLanded } from "@/lib/http/fetchJson";
-import { lostVerdict, markLost, stableKey, startLostRun, type LostRead, type LostRun } from "@/lib/http/lostAnswer";
+import {
+  BUSY_RUN_NONE,
+  BUSY_RUN_UNREAD,
+  busyRunSentence,
+  lostVerdict,
+  markLost,
+  stableKey,
+  startLostRun,
+  type LostRead,
+  type LostRun,
+} from "@/lib/http/lostAnswer";
 import StillRunningLine from "@/components/ui/StillRunningLine";
 import { plainBrief } from "@/lib/coach/v5/briefText";
 import { namingSignedOut } from "@/lib/http/signedOut";
@@ -231,6 +241,10 @@ function DissectPanel({ sessionId }: { sessionId: string }) {
   const lostBeforeRef = useRef<string>(dissectKey(null));
   const lostRunRef = useRef<LostRun | null>(null);
   const [lostHold, setLostHold] = useState<null | "failed" | "running">(null);
+  // Another press's run is still going (review round 43): the route's sentence, held behind a read-only Check again in
+  // place of the lost-answer lines, since this press paid for nothing. Null when the hold is a lost answer.
+  const busyRef = useRef<string | null>(null);
+  const [busyLine, setBusyLine] = useState<string | null>(null);
 
   // A failed read of a saved dissect is said (2026-11-23), not shown as "run a dissect". Try again reads the stored
   // one again, at no cost (2026-12-24 sweep: the line said to refresh). Only the newest read lands, and running a
@@ -281,9 +295,15 @@ function DissectPanel({ sessionId }: { sessionId: string }) {
     const v = lostVerdict(seen, lostRunRef.current);
     setLostHold(v === "failed" || v === "running" ? v : null);
     setReadFailed(false);
-    setError(v === "none" ? DISSECT_LOST_NONE : null);
+    setError(v === "none" ? (busyRef.current ? BUSY_RUN_NONE : DISSECT_LOST_NONE) : null);
+    if (v === "new" || v === "none") {
+      busyRef.current = null;
+      setBusyLine(null);
+    }
   }, []);
   const lose = useCallback(async (status: number | null) => {
+    busyRef.current = null;
+    setBusyLine(null);
     if (lostRunRef.current) lostRunRef.current = markLost(lostRunRef.current, status);
     settleLost(await readLost());
   }, [readLost, settleLost]);
@@ -320,6 +340,15 @@ function DissectPanel({ sessionId }: { sessionId: string }) {
       if (!res.ok) {
         if (answerMayHaveLanded(res.status, d)) {
           await lose(res.status);
+          return;
+        }
+        // A run already going for this call (review round 43): nothing was paid for, and pressing again would pay once
+        // that run had stored its dissect. Its sentence, and a Check again that only reads.
+        const busy = busyRunSentence(res.status, d);
+        if (busy) {
+          busyRef.current = busy;
+          setBusyLine(busy);
+          setLostHold("running");
           return;
         }
         const b = namingSignedOut(res.status, d);
@@ -364,10 +393,10 @@ function DissectPanel({ sessionId }: { sessionId: string }) {
 
       {error && <p role="alert" className="text-xs text-amber-300">{error}</p>}
       {lostHold === "failed" && !loading && (
-        <LoadFailedLine onRetry={checkLost} className="text-xs text-amber-300">{DISSECT_LOST_UNREAD}</LoadFailedLine>
+        <LoadFailedLine onRetry={checkLost} className="text-xs text-amber-300">{busyLine ? BUSY_RUN_UNREAD : DISSECT_LOST_UNREAD}</LoadFailedLine>
       )}
       {lostHold === "running" && !loading && (
-        <StillRunningLine onCheck={checkLost} className="text-xs text-amber-300">{DISSECT_LOST_RUNNING}</StillRunningLine>
+        <StillRunningLine onCheck={checkLost} className="text-xs text-amber-300">{busyLine ?? DISSECT_LOST_RUNNING}</StillRunningLine>
       )}
 
       {readFailed && !hasContent && !loading && !error && (
@@ -504,6 +533,9 @@ function SummarizePanel({ sessionId }: { sessionId: string }) {
   const lostBeforeRef = useRef<string>(summaryKey({}));
   const lostRunRef = useRef<LostRun | null>(null);
   const [lostHold, setLostHold] = useState<null | "failed" | "running">(null);
+  // Another press's run is still going (review round 43): its sentence, held behind a read-only Check again.
+  const busyRef = useRef<string | null>(null);
+  const [busyLine, setBusyLine] = useState<string | null>(null);
   const apply = useCallback((d: Record<string, unknown>) => {
     shownRef.current = summaryKey(d);
     setSummary((d.summary as string | null) ?? null);
@@ -534,9 +566,15 @@ function SummarizePanel({ sessionId }: { sessionId: string }) {
   const settleLost = useCallback((seen: LostRead) => {
     const v = lostVerdict(seen, lostRunRef.current);
     setLostHold(v === "failed" || v === "running" ? v : null);
-    setError(v === "none" ? SUMMARY_LOST_NONE : null);
+    setError(v === "none" ? (busyRef.current ? BUSY_RUN_NONE : SUMMARY_LOST_NONE) : null);
+    if (v === "new" || v === "none") {
+      busyRef.current = null;
+      setBusyLine(null);
+    }
   }, []);
   const lose = useCallback(async (status: number | null) => {
+    busyRef.current = null;
+    setBusyLine(null);
     if (lostRunRef.current) lostRunRef.current = markLost(lostRunRef.current, status);
     settleLost(await readLost());
   }, [readLost, settleLost]);
@@ -569,6 +607,15 @@ function SummarizePanel({ sessionId }: { sessionId: string }) {
       if (!res.ok) {
         if (answerMayHaveLanded(res.status, d)) {
           await lose(res.status);
+          return;
+        }
+        // A run already going for this call (review round 43): its sentence, and a Check again that only reads, since a
+        // second press would pay again once that run had stored its summary.
+        const busy = busyRunSentence(res.status, d);
+        if (busy) {
+          busyRef.current = busy;
+          setBusyLine(busy);
+          setLostHold("running");
           return;
         }
         const b = namingSignedOut(res.status, d) as { error?: string } | null;
@@ -664,10 +711,10 @@ function SummarizePanel({ sessionId }: { sessionId: string }) {
         </p>
       )}
       {lostHold === "failed" && !loading && (
-        <LoadFailedLine onRetry={checkLost} className="text-xs text-amber-300">{SUMMARY_LOST_UNREAD}</LoadFailedLine>
+        <LoadFailedLine onRetry={checkLost} className="text-xs text-amber-300">{busyLine ? BUSY_RUN_UNREAD : SUMMARY_LOST_UNREAD}</LoadFailedLine>
       )}
       {lostHold === "running" && !loading && (
-        <StillRunningLine onCheck={checkLost} className="text-xs text-amber-300">{SUMMARY_LOST_RUNNING}</StillRunningLine>
+        <StillRunningLine onCheck={checkLost} className="text-xs text-amber-300">{busyLine ?? SUMMARY_LOST_RUNNING}</StillRunningLine>
       )}
       {summary && (
         <p className="text-xs text-secondary leading-relaxed whitespace-pre-wrap">

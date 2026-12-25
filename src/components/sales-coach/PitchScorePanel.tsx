@@ -13,7 +13,7 @@ import type { SalesContext } from "@/lib/coach/sessionContext";
 import { REMOTE_RUBRIC_VERSION } from "@/lib/coach/pitchScore/rubricRemote";
 import { RUBRIC_VERSION } from "@/lib/coach/pitchScore/rubric";
 import { VISIBILITY_BADGE, VISIBILITY_LABEL, type ScoreVisibility } from "@/lib/coach/pitchScore/scoreVisibility";
-import { sendJson } from "@/lib/http/fetchJson";
+import { answerMayHaveLanded, sendJson } from "@/lib/http/fetchJson";
 import { lostVerdict, markLost, startLostRun, type LostRead, type LostRun } from "@/lib/http/lostAnswer";
 import LoadFailedLine from "@/components/ui/LoadFailedLine";
 import StillRunningLine from "@/components/ui/StillRunningLine";
@@ -42,9 +42,19 @@ type State =
   | { kind: "scoring" }
   // `reread`: the failure was a read, so Try again reads again rather than running a paid scoring (review round 41).
   | { kind: "failed"; message: string; retryable: boolean; reread?: boolean }
+  // A first score whose answer was lost (review round 43): it may have been stored, or may still be running. The paid
+  // button is held behind a read-only Check again ("running") or Try again ("unread") until a read settles it.
+  | { kind: "lost"; phase: "running" | "unread" }
   | { kind: "scored"; pitch: StoredPitch };
 
 const ENDPOINT = "/api/coach/sales-session/pitch-score";
+/** The pitch-score route's maxDuration (src/app/api/coach/sales-session/pitch-score/route.ts). */
+const SCORE_MAX_S = 60;
+const SCORE_LOST_RUNNING =
+  "The server has not answered yet, so this pitch may still be being scored. Use Check again in a minute to read the score before scoring again, so it is not scored twice.";
+const SCORE_LOST_UNREAD =
+  "The server did not answer, so this pitch may have been scored, and the score could not be read. Use Try again to read it before scoring again, so it is not scored twice.";
+const SCORE_LOST_NONE = "The server did not answer, and the pitch was not scored. You can score it now.";
 type ReadBody = { pitch: StoredPitch | null; visibility?: ScoreVisibility; hidden?: { visibility: ScoreVisibility } };
 
 export function PitchScorePanel({
@@ -98,23 +108,57 @@ export function PitchScorePanel({
     if (!rubricOff) void load();
   }, [load, rubricOff]);
 
+  // After a first score whose answer was lost: a read that shows a score (or a hidden one) settles it; a read that shows
+  // none before the route's time is up means it may still be running, after it that nothing was stored.
+  const lostRunRef = useRef<LostRun | null>(null);
+  const settleLost = useCallback(async () => {
+    let seen: LostRead;
+    try {
+      const res = await fetch(`${ENDPOINT}?sessionId=${encodeURIComponent(sessionId)}`);
+      if (!res.ok) throw new Error(String(res.status));
+      const body = (await res.json()) as ReadBody;
+      if (body.pitch || body.hidden) {
+        show(body);
+        seen = "new";
+      } else seen = "none";
+    } catch {
+      seen = "failed";
+    }
+    const v = lostVerdict(seen, lostRunRef.current);
+    if (v === "new") return;
+    if (v === "none") return setState({ kind: "failed", message: SCORE_LOST_NONE, retryable: true });
+    setState({ kind: "lost", phase: v === "running" ? "running" : "unread" });
+  }, [sessionId, show]);
   const score = async () => {
     setState({ kind: "scoring" });
+    lostRunRef.current = startLostRun(SCORE_MAX_S);
+    let res: Response;
     try {
-      const res = await fetch(ENDPOINT, {
+      res = await fetch(ENDPOINT, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ sessionId }),
       });
-      const body = (await res.json().catch(() => ({}))) as { error?: string; failure?: string };
-      if (!res.ok) {
+    } catch {
+      // No answer: the score may have been stored, or may still be running. Read it before offering another paid run.
+      await settleLost();
+      return;
+    }
+    try {
+      const body = (await res.json().catch(() => null)) as { error?: string; failure?: string } | null;
+      if ((res.ok && !body) || answerMayHaveLanded(res.status, body)) {
+        if (lostRunRef.current) lostRunRef.current = markLost(lostRunRef.current, res.status);
+        await settleLost();
+        return;
+      }
+      if (!res.ok || !body) {
         setState({
           // The route's own message, not a generic one — it is the only thing that distinguishes
           // "nothing to grade" from "our scorer broke".
           kind: "failed",
-          message: body.error ?? "This pitch could not be scored.",
+          message: body?.error ?? "This pitch could not be scored.",
           // no_agent_turns will not change on a retry; the rest might.
-          retryable: body.failure !== "no_agent_turns",
+          retryable: body?.failure !== "no_agent_turns",
         });
         return;
       }
@@ -179,6 +223,13 @@ export function PitchScorePanel({
             Score this pitch
           </button>
         </div>
+      )}
+
+      {state.kind === "lost" && state.phase === "running" && (
+        <StillRunningLine onCheck={settleLost} className="text-xs text-amber-700 dark:text-amber-300">{SCORE_LOST_RUNNING}</StillRunningLine>
+      )}
+      {state.kind === "lost" && state.phase === "unread" && (
+        <LoadFailedLine onRetry={settleLost} className="text-xs text-amber-700 dark:text-amber-300">{SCORE_LOST_UNREAD}</LoadFailedLine>
       )}
 
       {state.kind === "scoring" && (

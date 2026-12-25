@@ -33,7 +33,7 @@ vi.mock("@/lib/supabase/admin", () => ({
     },
   }),
 }));
-import { POST, DELETE } from "../route";
+import { POST, DELETE, maxDuration } from "../route";
 
 const post = async (body: unknown): Promise<Response> => (await POST(new Request("http://x", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) }) as never, { params: Promise.resolve({ id: "s1" }) })) as Response;
 const del = async (body: unknown): Promise<Response> => (await DELETE(new Request("http://x", { method: "DELETE", headers: { "content-type": "application/json" }, body: JSON.stringify(body) }) as never, { params: Promise.resolve({ id: "s1" }) })) as Response;
@@ -89,13 +89,21 @@ describe("call grants (0336)", () => {
     expect(res.status).toBe(409);
     expect((await res.json()).error).toBe("Access for them is being given by another press right now, so it was not given twice.");
     expect(st.inserts).toEqual([]);
-    expect(cl.log).toEqual([`claim:call_grant:s1:${U2}`, `stale:s1:${U2}:60000`]);
+    expect(cl.log).toEqual([`claim:call_grant:s1:${U2}`, `stale:s1:${U2}:90000`]);
+  });
+  // Review round 43: the stale window is the route's declared time limit plus a minute, so a grant still running is never
+  // replaced; the flat minute it was before was shorter than the route could run.
+  it("a claim is replaced as stale only after the route's time limit plus a minute", async () => {
+    expect(maxDuration).toBeGreaterThan(0);
+    cl.result = "taken";
+    await post({ granteeId: U2, reason: "training" });
+    expect(cl.log[1]).toBe(`stale:s1:${U2}:${(maxDuration + 60) * 1000}`);
   });
   it("a claim left by a press that died is replaced, and the grant is made and the claim given back", async () => {
     cl.result = "taken";
     cl.staleFreed = true;
     expect((await post({ granteeId: U2, reason: "training" })).status).toBe(201);
-    expect(cl.log).toEqual([`claim:call_grant:s1:${U2}`, `stale:s1:${U2}:60000`, `claim:call_grant:s1:${U2}`, `release:s1:${U2}`]);
+    expect(cl.log).toEqual([`claim:call_grant:s1:${U2}`, `stale:s1:${U2}:90000`, `claim:call_grant:s1:${U2}`, `release:s1:${U2}`]);
   });
   it("the claim is given back when the person already has access", async () => {
     st.grants = [{ id: "g1", active: true, granteeId: U2, grantedBy: "adm" }];

@@ -48,6 +48,14 @@ describe("explainAfterPitchError", () => {
     expect(explainAfterPitchError(503).detail.toLowerCase()).toContain("saved");
   });
 
+  // Review round 43: a build already going (409) and one that could not start (503) answer in their own sentence.
+  it("409 busy and a 503 with the route's sentence → that sentence, not a transcription outage", () => {
+    expect(explainAfterPitchError(409, "This is still being worked on. Check again in a minute.")).toEqual({ title: "This is still being worked on. Check again in a minute.", detail: "" });
+    expect(explainAfterPitchError(503, "Couldn't start this right now. Please try again.").title).toBe("Couldn't start this right now. Please try again.");
+    expect(explainAfterPitchError(503, "HTTP 503").title.toLowerCase()).toContain("transcription");
+    expect(explainAfterPitchError(502, "Bad gateway text").title.toLowerCase()).toContain("transcription");
+  });
+
   it("403 → private to the rep", () => {
     expect(explainAfterPitchError(403).title.toLowerCase()).toContain("private");
   });

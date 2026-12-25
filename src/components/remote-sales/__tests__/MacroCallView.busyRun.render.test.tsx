@@ -1,0 +1,145 @@
+// @vitest-environment jsdom
+import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
+import { render, screen, cleanup, fireEvent, waitFor, within } from "@testing-library/react";
+
+/**
+ * Review round 43. "Rewrite it shorter" and "Prepare my coaching" are paid runs. A run already going for the call answers
+ * 409 with building:true; the screen said "Try again in a minute" and the button paid again once that run had stored its
+ * result. Now the route's sentence shows with a read-only Check again, and the paid button waits. A lost answer to
+ * Prepare my coaching used to say it failed and offer the run again; it now reads the stored coaching first, and holds
+ * the button while the run may still be going.
+ */
+vi.mock("@/lib/hooks/useCurrentUserRole", () => ({ useIsSalesCoachManager: () => false, useCurrentUserRole: () => "Member", isCompanyAdminRole: () => false }));
+import { MacroCallView } from "../MacroCallView";
+
+const BUSY = "This is still being worked on. Check again in a minute.";
+const LONG = "**Overview.** " + "Ben runs a gate shop and wants a second rep. ".repeat(20);
+const SHORT = "Ben wants a second rep by March.";
+const BRIEF = { available: true, brief: null, review: null, prospect: null, label: "Ben", isOwner: true, reason: null };
+const REVIEW = { strengths: [{ point: "You asked about the fence first.", example: "" }], growthAreas: [], closing: "" };
+const res = (body: unknown, status = 200) => Promise.resolve({ ok: status < 300, status, json: () => Promise.resolve(body) });
+
+const st = { rewritePosts: 0, reviewPosts: 0, briefs: [LONG] as string[], reviews: [null] as Array<unknown>, reviewFails: false };
+function serve(opts: { rewrite?: () => Promise<unknown>; review?: () => Promise<unknown> }) {
+  st.rewritePosts = 0;
+  st.reviewPosts = 0;
+  let b = 0;
+  let r = 0;
+  vi.stubGlobal("fetch", vi.fn((url: string, init?: { method?: string }) => {
+    if (url.includes("/summarize?only=summary") && init?.method === "POST") { st.rewritePosts += 1; return opts.rewrite!(); }
+    if (url.includes("/summarize")) return res({ summary: st.briefs[Math.min(b++, st.briefs.length - 1)] });
+    if (url.includes("/sales-session/review") && init?.method === "POST") { st.reviewPosts += 1; return opts.review!(); }
+    if (url.includes("/sales-session/review")) {
+      if (st.reviewFails && r > 0) return res({ error: "x" }, 500);
+      return res({ review: st.reviews[Math.min(r++, st.reviews.length - 1)] });
+    }
+    if (url.includes("/pitch-score")) return res({ pitch: null });
+    if (url.includes("/pipeline-link")) return res({ remote: true, live: false, isOwner: true, label: "Ben", prospect: null, options: [] });
+    if (url.includes("/brief")) return res(BRIEF);
+    if (url.includes("/followup")) return res({ drafts: [] });
+    return res({}, 404);
+  }));
+}
+beforeEach(() => {
+  window.localStorage.clear();
+  st.briefs = [LONG];
+  st.reviews = [null];
+  st.reviewFails = false;
+  vi.useFakeTimers({ toFake: ["Date"] });
+  vi.setSystemTime(new Date("2026-12-25T10:00:00Z"));
+});
+afterEach(() => { cleanup(); vi.unstubAllGlobals(); vi.useRealTimers(); });
+const statusOf = async (text: string) => (await screen.findByText(text)).closest('[role="status"]') as HTMLElement;
+
+describe("Rewrite it shorter: a run already going", () => {
+  it("shows the sentence with Check again, holds the button, and shows the new brief once it is stored", async () => {
+    serve({ rewrite: () => res({ error: BUSY, building: true }, 409) });
+    render(<MacroCallView sessionId="s1" onFullView={() => {}} />);
+    fireEvent.click(await screen.findByRole("button", { name: "Rewrite it shorter" }));
+    const line = await statusOf(BUSY);
+    expect((screen.getByRole("button", { name: "Rewrite it shorter" }) as HTMLButtonElement).disabled).toBe(true);
+    st.briefs = [SHORT];
+    fireEvent.click(within(line).getByRole("button", { name: "Check again" }));
+    expect(await screen.findByText(SHORT)).toBeTruthy();
+    expect(screen.queryByText(BUSY)).toBeNull();
+    expect(st.rewritePosts).toBe(1);
+  });
+
+  it("no answer and nothing new yet, too soon to mean nothing was saved: held behind Check again", async () => {
+    serve({ rewrite: () => Promise.reject(new TypeError("Failed to fetch")) });
+    render(<MacroCallView sessionId="s1" onFullView={() => {}} />);
+    fireEvent.click(await screen.findByRole("button", { name: "Rewrite it shorter" }));
+    await statusOf("The server has not answered yet, so the brief may still be being rewritten. Use Check again in a minute to read it before rewriting again, so it is not run twice.");
+    expect(screen.queryByText(/the brief was not rewritten/)).toBeNull();
+    expect((screen.getByRole("button", { name: "Rewrite it shorter" }) as HTMLButtonElement).disabled).toBe(true);
+    expect(st.rewritePosts).toBe(1);
+  });
+});
+
+describe("Prepare my coaching", () => {
+  it("a run already going: the sentence with Check again, the button held, and the coaching once it is stored", async () => {
+    serve({ review: () => res({ error: BUSY, building: true }, 409) });
+    render(<MacroCallView sessionId="s1" onFullView={() => {}} />);
+    fireEvent.click(await screen.findByRole("tab", { name: "Coaching" }));
+    const btn = await screen.findByRole("button", { name: "Prepare my coaching" });
+    fireEvent.click(btn);
+    const line = await statusOf(BUSY);
+    expect((screen.getByRole("button", { name: "Prepare my coaching" }) as HTMLButtonElement).disabled).toBe(true);
+    expect(screen.queryByText(/Couldn't prepare your coaching/)).toBeNull();
+    fireEvent.click(within(line).getByRole("button", { name: "Check again" }));
+    await within(line).findByText(/Nothing new yet\./);
+    st.reviews = [REVIEW];
+    fireEvent.click(within(line).getByRole("button", { name: "Check again" }));
+    expect(await screen.findByText("You asked about the fence first.")).toBeTruthy();
+    expect(st.reviewPosts).toBe(1);
+  });
+
+  it("a run already going, checked after its time with nothing stored: the button comes back with its own line", async () => {
+    serve({ review: () => res({ error: BUSY, building: true }, 409) });
+    render(<MacroCallView sessionId="s1" onFullView={() => {}} />);
+    fireEvent.click(await screen.findByRole("tab", { name: "Coaching" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Prepare my coaching" }));
+    const line = await statusOf(BUSY);
+    vi.setSystemTime(Date.now() + 10 * 60_000);
+    fireEvent.click(within(line).getByRole("button", { name: "Check again" }));
+    expect((await screen.findByText("Nothing new has been saved. You can run it again now.")).getAttribute("role")).toBe("alert");
+    await waitFor(() => expect((screen.getByRole("button", { name: "Prepare my coaching" }) as HTMLButtonElement).disabled).toBe(false));
+  });
+
+  it("no answer: the stored coaching is read first and shown, with no second run", async () => {
+    serve({ review: () => Promise.reject(new TypeError("Failed to fetch")) });
+    render(<MacroCallView sessionId="s1" onFullView={() => {}} />);
+    fireEvent.click(await screen.findByRole("tab", { name: "Coaching" }));
+    const btn = await screen.findByRole("button", { name: "Prepare my coaching" });
+    st.reviews = [null, REVIEW];
+    fireEvent.click(btn);
+    expect(await screen.findByText("You asked about the fence first.")).toBeTruthy();
+    expect(screen.queryByText(/Couldn't prepare your coaching/)).toBeNull();
+    expect(st.reviewPosts).toBe(1);
+  });
+
+  it("no answer and a read that fails: held behind a Try again that only reads", async () => {
+    serve({ review: () => Promise.reject(new TypeError("Failed to fetch")) });
+    render(<MacroCallView sessionId="s1" onFullView={() => {}} />);
+    fireEvent.click(await screen.findByRole("tab", { name: "Coaching" }));
+    const btn = await screen.findByRole("button", { name: "Prepare my coaching" });
+    st.reviewFails = true;
+    fireEvent.click(btn);
+    const line = (await screen.findByText(/your coaching may have been written, and it could not be read/)).closest('[role="alert"]') as HTMLElement;
+    expect((screen.getByRole("button", { name: "Prepare my coaching" }) as HTMLButtonElement).disabled).toBe(true);
+    st.reviewFails = false;
+    st.reviews = [REVIEW];
+    fireEvent.click(within(line).getByRole("button", { name: "Try again" }));
+    expect(await screen.findByText("You asked about the fence first.")).toBeTruthy();
+    expect(st.reviewPosts).toBe(1);
+  });
+
+  it("no answer and nothing stored, too soon: held behind Check again", async () => {
+    serve({ review: () => Promise.reject(new TypeError("Failed to fetch")) });
+    render(<MacroCallView sessionId="s1" onFullView={() => {}} />);
+    fireEvent.click(await screen.findByRole("tab", { name: "Coaching" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Prepare my coaching" }));
+    await statusOf("The server has not answered yet, so your coaching may still be being written. Use Check again in a minute to read it before preparing it again, so it is not run twice.");
+    expect((screen.getByRole("button", { name: "Prepare my coaching" }) as HTMLButtonElement).disabled).toBe(true);
+  });
+});

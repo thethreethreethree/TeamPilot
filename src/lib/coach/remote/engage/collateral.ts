@@ -7,7 +7,9 @@
 /** A collateral link: https only, no spaces, at most 2000 characters (the 0596 check). Null when it isn't one. */
 export function collateralLink(raw: string | null | undefined): string | null {
   const v = (raw ?? "").trim();
-  if (!v || /\s/.test(v) || v.length > 2000) return null;
+  // The literal lowercase "https://" the 0596 check demands (review round 43): "HTTPS://x" or "https:x" parse as https
+  // URLs, passed here, and failed the database check as a 500 instead of the route's own sentence.
+  if (!v || !/^https:\/\/\S+$/.test(v) || v.length > 2000) return null;
   try {
     return new URL(v).protocol === "https:" ? v : null;
   } catch {

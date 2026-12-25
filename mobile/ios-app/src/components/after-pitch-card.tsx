@@ -55,7 +55,7 @@ import {
 } from '@/lib/debrief-availability';
 import { transcriptOverdue } from '@/lib/transcript-wait';
 
-type Phase = 'idle' | 'loading' | 'working' | 'ready' | 'blocked' | 'error';
+type Phase = 'idle' | 'loading' | 'working' | 'ready' | 'blocked' | 'error' | 'busy';
 
 /**
  * What a recovery cost, when it cost something.
@@ -186,6 +186,13 @@ export function AfterPitchCard({
     if (result.reason === 'needs-shim') {
       setWhy(result.why);
       setPhase('blocked');
+      return;
+    }
+    if (result.reason === 'busy') {
+      // Another press is already building it and will store it. Offer a read, never this paid press
+      // again (review round 43).
+      setMessage(result.message);
+      setPhase('busy');
       return;
     }
     setMessage(result.message ?? null);
@@ -363,6 +370,22 @@ export function AfterPitchCard({
         <Text className="mt-1 font-body text-sm leading-relaxed text-muted-foreground">
           {blocked.body}
         </Text>
+      </View>
+    );
+  }
+
+  if (phase === 'busy') {
+    return (
+      <View accessibilityLiveRegion="polite" className="mt-4 rounded-md border border-border-control px-4 py-3">
+        <Text className="font-body text-sm leading-relaxed text-foreground">{message}</Text>
+        <Pressable
+          onPress={open}
+          accessibilityRole="button"
+          accessibilityLabel="Check again"
+          className="mt-3 min-h-7 justify-center self-start rounded-md border border-border-control px-4 py-2 active:bg-surface"
+        >
+          <Text className="font-emphasis text-sm text-foreground">Check again</Text>
+        </Pressable>
       </View>
     );
   }

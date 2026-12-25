@@ -182,32 +182,95 @@ describe("Summarize: a lost run that may still be going", () => {
 });
 
 /**
- * Sweep 2026-12-25: a run already working for this call from an earlier press answers 409 with building:true, and a run
- * that could not start answers 503 with its sentence. Neither paid for anything, so neither is a lost answer: the
- * route's sentence is an alert, nothing is read back, and the normal button stays.
+ * Review round 43: a run already going for this call answers 409 with building:true. Pressing the paid button again
+ * from there paid twice once that run had stored its result. The route's sentence now shows with a read-only Check
+ * again; the paid button stays held until a read shows the new copy, or shows nothing once the route's time is up. A run
+ * that could not start (503 with its sentence) paid for nothing and is said as an alert.
  */
-describe("Dissect and Summarize: a run still working from an earlier press", () => {
-  const BUSY = "This is still being worked on from an earlier press. Try again in a minute.";
-  it("dissect: the 409 sentence is an alert, nothing is held or read back, and the button stays", async () => {
-    let reads = 0;
+describe("Dissect and Summarize: a run already going", () => {
+  const BUSY = "This is still being worked on. Check again in a minute.";
+  it("dissect: the sentence, a Check again that only reads, and the stored dissect once it lands", async () => {
+    let stored: unknown = null;
     const f = vi.fn(async (url: string, init?: RequestInit) => {
       if (String(url).includes("/dissect") && init?.method === "POST") return new Response(JSON.stringify({ error: BUSY, building: true }), { status: 409 });
-      if (String(url).includes("/dissect")) { reads += 1; return ok({ dissect: null }); }
+      if (String(url).includes("/dissect")) return ok({ dissect: stored });
       return ok({ available: true, chats: [] });
     });
     vi.stubGlobal("fetch", f);
     render(<SessionCoachTools sessionId="s1" />);
     fireEvent.click(screen.getByRole("button", { name: "Dissect" }));
     await screen.findByText(/Run a dissect once the conversation/);
-    const readsBefore = reads;
     fireEvent.click(runButton());
-    const line = await screen.findByText(BUSY);
-    expect(line.closest('[role="alert"]')).toBeTruthy();
-    expect(reads).toBe(readsBefore);
-    expect(screen.queryByText(/may still be running|may have been saved|again anyway/)).toBeNull();
-    expect(screen.queryByRole("button", { name: "Check again" })).toBeNull();
+    const line = await statusLine(new RegExp(BUSY.replace(/\./g, "\\.")));
+    expect(screen.queryByText(/may still be running|may have been saved|The dissect couldn't be run/)).toBeNull();
+    expect(runButton().disabled).toBe(true);
+    fireEvent.click(within(line).getByRole("button", { name: "Check again" }));
+    await within(line).findByText(/Nothing new yet\./);
+    expect(runButton().disabled).toBe(true);
+    stored = { hasSignal: true, strengths: [], growthAreas: [], standoutStrategy: null, overall: "Stored by the other run." };
+    fireEvent.click(within(line).getByRole("button", { name: "Check again" }));
+    expect(await screen.findByText(/Stored by the other run\./)).toBeTruthy();
+    expect(screen.queryByText(BUSY)).toBeNull();
     expect(runButton().disabled).toBe(false);
     expect(posts(f, "/dissect")).toBe(1);
+  });
+
+  it("dissect: once the route's time is up and nothing new was saved, the button comes back with its own line", async () => {
+    const f = vi.fn(async (url: string, init?: RequestInit) => {
+      if (String(url).includes("/dissect") && init?.method === "POST") return new Response(JSON.stringify({ error: BUSY, building: true }), { status: 409 });
+      if (String(url).includes("/dissect")) return ok({ dissect: null });
+      return ok({ available: true, chats: [] });
+    });
+    vi.stubGlobal("fetch", f);
+    render(<SessionCoachTools sessionId="s1" />);
+    fireEvent.click(screen.getByRole("button", { name: "Dissect" }));
+    await screen.findByText(/Run a dissect once the conversation/);
+    fireEvent.click(runButton());
+    const line = await statusLine(new RegExp(BUSY.replace(/\./g, "\\.")));
+    pastRouteTime();
+    fireEvent.click(within(line).getByRole("button", { name: "Check again" }));
+    expect(await alertLine(/^Nothing new has been saved\. You can run it again now\.$/)).toBeTruthy();
+    expect(runButton().disabled).toBe(false);
+    expect(posts(f, "/dissect")).toBe(1);
+  });
+
+  it("dissect: a check that cannot read holds the button behind its own Try again", async () => {
+    let fail = false;
+    const f = vi.fn(async (url: string, init?: RequestInit) => {
+      if (String(url).includes("/dissect") && init?.method === "POST") return new Response(JSON.stringify({ error: BUSY, building: true }), { status: 409 });
+      if (String(url).includes("/dissect")) return fail ? bad() : ok({ dissect: null });
+      return ok({ available: true, chats: [] });
+    });
+    vi.stubGlobal("fetch", f);
+    render(<SessionCoachTools sessionId="s1" />);
+    fireEvent.click(screen.getByRole("button", { name: "Dissect" }));
+    await screen.findByText(/Run a dissect once the conversation/);
+    fireEvent.click(runButton());
+    const line = await statusLine(new RegExp(BUSY.replace(/\./g, "\\.")));
+    fail = true;
+    fireEvent.click(within(line).getByRole("button", { name: "Check again" }));
+    expect(await alertLine(/Couldn't check whether the run already going has saved anything/)).toBeTruthy();
+    expect(runButton().disabled).toBe(true);
+    expect(posts(f, "/dissect")).toBe(1);
+  });
+
+  it("summarize: opening it while a run is going shows the sentence and Check again, and never posts again", async () => {
+    let stored: Record<string, unknown> = { summary: null, moments: [], pivot: null, intel: null };
+    const f = vi.fn(async (url: string, init?: RequestInit) => {
+      if (String(url).includes("/summarize") && init?.method === "POST") return new Response(JSON.stringify({ error: BUSY, building: true }), { status: 409 });
+      if (String(url).includes("/summarize")) return ok(stored);
+      return ok({});
+    });
+    vi.stubGlobal("fetch", f);
+    render(<SessionCoachTools sessionId="s1" />);
+    fireEvent.click(screen.getByRole("button", { name: "Summarize" }));
+    const line = await statusLine(new RegExp(BUSY.replace(/\./g, "\\.")));
+    expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
+    stored = { summary: "The other run's summary.", moments: [], pivot: null, intel: null };
+    fireEvent.click(within(line).getByRole("button", { name: "Check again" }));
+    expect(await screen.findByText(/The other run's summary\./)).toBeTruthy();
+    expect(screen.queryByText(BUSY)).toBeNull();
+    expect(posts(f, "/summarize")).toBe(1);
   });
 
   it("summarize: a 503 that could not start says so as an alert and is not read back", async () => {

@@ -24,20 +24,43 @@ vi.mock("@/lib/coach/v5/salesSummary", () => ({ runAndStoreSummary: vi.fn() }));
 vi.mock("@/lib/coach/v5/salesPivot", () => ({ runAndStorePivot: vi.fn() }));
 vi.mock("@/lib/coach/v5/salesMoments", () => ({ runAndStoreMoments: vi.fn() }));
 vi.mock("@/lib/coach/v5/salesIntel", () => ({ runAndStoreIntel: vi.fn() }));
+// The run claims (review round 43): each key resolves to a release, or null when a press's run holds it.
+const runClaims = vi.hoisted(() => ({
+  taken: new Set<string>(),
+  calls: [] as Array<{ key: string; staleMs: number }>,
+  released: [] as string[],
+}));
+vi.mock("@/lib/api/aiRunClaim", () => ({
+  aiRunStaleMs: (s: number) => (s + 60) * 1000,
+  claimServerRun: vi.fn(async (a: { key: string; staleMs: number }) => {
+    runClaims.calls.push({ key: a.key, staleMs: a.staleMs });
+    if (runClaims.taken.has(a.key)) return null;
+    return async () => {
+      runClaims.released.push(a.key);
+    };
+  }),
+}));
 
 import { runAndStoreDissect } from "@/lib/coach/v5/salesDissect";
 import { runAndStoreSummary } from "@/lib/coach/v5/salesSummary";
 import { runAndStorePivot } from "@/lib/coach/v5/salesPivot";
 import { runAndStoreMoments } from "@/lib/coach/v5/salesMoments";
 import { runAndStoreIntel } from "@/lib/coach/v5/salesIntel";
-import { generateSessionArtifacts } from "../generateSessionArtifacts";
+import { generateSessionArtifacts, DISSECT_ROUTE_MAX_S, SUMMARIZE_ROUTE_MAX_S } from "../generateSessionArtifacts";
+import { readFileSync } from "node:fs";
+import path from "node:path";
 
 const mock = (fn: unknown) => fn as unknown as ReturnType<typeof vi.fn>;
 const session = { clientLabel: "Acme", context: "in_person" as const, outcome: null, sessionKind: "sales" };
 const segments = [{ speaker: "agent", text: "Hi", seq: 0 }] as never;
 const args = { companyId: "co1", actorId: "rep1", sessionId: "sess1", session, segments };
 
-beforeEach(() => vi.clearAllMocks());
+beforeEach(() => {
+  vi.clearAllMocks();
+  runClaims.taken.clear();
+  runClaims.calls.length = 0;
+  runClaims.released.length = 0;
+});
 
 describe("generateSessionArtifacts", () => {
   it("runs all five engines with the session-scoped args and returns their results", async () => {
@@ -138,5 +161,73 @@ describe("generateSessionArtifacts — not a sales call", () => {
     for (const fn of [runAndStoreDissect, runAndStoreSummary, runAndStoreMoments, runAndStorePivot, runAndStoreIntel]) {
       expect(fn).not.toHaveBeenCalled();
     }
+  });
+});
+
+/**
+ * Review round 43: a server-started run took no claim, so a press during finalize paid for the same dissect or summary
+ * twice. It now takes the same keys a press takes, skips (not fails) a key a press's run holds, and gives each claim
+ * back once its engines have settled.
+ */
+describe("generateSessionArtifacts — the run claims a press shares", () => {
+  const all = () => {
+    mock(runAndStoreDissect).mockResolvedValue({ hasSignal: true });
+    mock(runAndStoreSummary).mockResolvedValue("s");
+    mock(runAndStoreMoments).mockResolvedValue([{ m: 1 }]);
+    mock(runAndStorePivot).mockResolvedValue({ p: 1 });
+    mock(runAndStoreIntel).mockResolvedValue({ i: 1 });
+  };
+  const flush = () => new Promise((r) => setTimeout(r, 0));
+
+  it("claims sales_dissect and sales_summary for this call, with the routes' stale window, and gives both back", async () => {
+    all();
+    await generateSessionArtifacts(args);
+    await flush();
+    expect(runClaims.calls).toEqual([
+      { key: "sales_dissect:sess1", staleMs: (DISSECT_ROUTE_MAX_S + 60) * 1000 },
+      { key: "sales_summary:sess1", staleMs: (SUMMARIZE_ROUTE_MAX_S + 60) * 1000 },
+    ]);
+    expect([...runClaims.released].sort()).toEqual(["sales_dissect:sess1", "sales_summary:sess1"]);
+  });
+
+  it("a dissect a press is running is skipped, not run again, and is not recorded as empty", async () => {
+    all();
+    runClaims.taken.add("sales_dissect:sess1");
+    const err = vi.spyOn(console, "error").mockImplementation(() => {});
+    const out = await generateSessionArtifacts(args);
+    expect(runAndStoreDissect).not.toHaveBeenCalled();
+    expect(out.dissect).toBeNull();
+    expect(out.summary).toBe("s");
+    expect(err.mock.calls.map((c) => String(c[0])).some((l) => l.includes("produced nothing") && l.includes("dissect"))).toBe(false);
+    err.mockRestore();
+    await flush();
+    expect(runClaims.released).toEqual(["sales_summary:sess1"]);
+  });
+
+  it("a summary a press is running skips the summary, moments, pivot and intel", async () => {
+    all();
+    runClaims.taken.add("sales_summary:sess1");
+    const out = await generateSessionArtifacts(args);
+    for (const fn of [runAndStoreSummary, runAndStoreMoments, runAndStorePivot, runAndStoreIntel]) expect(fn).not.toHaveBeenCalled();
+    expect(out).toEqual({ dissect: { hasSignal: true }, summary: null, moments: [], pivot: null, intel: null });
+  });
+
+  it("a claim is given back only once its engine has settled", async () => {
+    all();
+    let finish: (v: unknown) => void = () => {};
+    mock(runAndStoreDissect).mockReturnValue(new Promise((r) => (finish = r)));
+    const run = generateSessionArtifacts(args);
+    await flush();
+    expect(runClaims.released).not.toContain("sales_dissect:sess1");
+    finish({ hasSignal: true });
+    await run;
+    await flush();
+    expect(runClaims.released).toContain("sales_dissect:sess1");
+  });
+
+  it("the stale windows follow the dissect and summarize routes' maxDuration", () => {
+    const maxOf = (rel: string) => Number(/export const maxDuration = (\d+)/.exec(readFileSync(path.join(process.cwd(), rel), "utf8"))?.[1]);
+    expect(maxOf("src/app/api/coach/sales-session/dissect/route.ts")).toBe(DISSECT_ROUTE_MAX_S);
+    expect(maxOf("src/app/api/coach/sales-session/[id]/summarize/route.ts")).toBe(SUMMARIZE_ROUTE_MAX_S);
   });
 });

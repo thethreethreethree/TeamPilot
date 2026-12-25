@@ -23,6 +23,7 @@ import { readIssueForSession } from '@/lib/sync/sessions';
 import { authFailureMessage } from '@/lib/auth-failure';
 import { reachError } from '@/lib/reach-failure';
 import { useOnline } from '@/lib/use-online';
+import { busyRunMessage } from '@/lib/busy-run';
 import {
   canRetryRead,
   noReadReason,
@@ -32,7 +33,7 @@ import {
   type SessionRead,
 } from '@/lib/session-read';
 
-type Phase = 'loading' | 'ready' | 'working' | 'error';
+type Phase = 'loading' | 'ready' | 'working' | 'error' | 'busy';
 
 export function SessionReadCard({ sessionId, segments }: { sessionId: string; segments: ReadSegment[] }) {
   const online = useOnline();
@@ -124,6 +125,14 @@ export function SessionReadCard({ sessionId, segments }: { sessionId: string; se
       setJustTried(!got?.hasSignal);
       setPhase('ready');
     } catch (e) {
+      // Another press is already writing this read and will store it. Offer a read, never this paid
+      // press again (review round 43).
+      const busy = busyRunMessage(e);
+      if (busy) {
+        setMessage(busy);
+        setPhase('busy');
+        return;
+      }
       const why = (e as { authFailure?: 'signed-out' | 'route' })?.authFailure;
       setMessage(
         why === 'signed-out'
@@ -139,6 +148,25 @@ export function SessionReadCard({ sessionId, segments }: { sessionId: string; se
       <View className="mt-6 flex-row items-center gap-2">
         <ActivityIndicator accessibilityLabel="Loading your read" />
         <Text className="font-body text-base text-muted-foreground">Loading your read…</Text>
+      </View>
+    );
+  }
+
+  if (phase === 'busy') {
+    return (
+      <View accessibilityLiveRegion="polite" className="mt-6 rounded-md border border-border-control px-4 py-3">
+        <Text className="font-body text-sm leading-relaxed text-foreground">{message}</Text>
+        <Pressable
+          onPress={() => {
+            setPhase('loading');
+            void load();
+          }}
+          accessibilityRole="button"
+          accessibilityLabel="Check again"
+          className="mt-3 min-h-7 justify-center self-start rounded-md border border-border-control px-4 py-2 active:bg-surface"
+        >
+          <Text className="font-emphasis text-sm text-foreground">Check again</Text>
+        </Pressable>
       </View>
     );
   }

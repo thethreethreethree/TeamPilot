@@ -27,6 +27,7 @@ vi.mock("@/lib/coach/v5/salesSummary", () => ({ runAndStoreSummary: vi.fn(async 
 vi.mock("@/lib/coach/v5/salesPivot", () => ({ runAndStorePivot: vi.fn(async () => null) }));
 vi.mock("@/lib/coach/v5/salesMoments", () => ({ runAndStoreMoments: vi.fn(async () => []) }));
 vi.mock("@/lib/coach/v5/salesIntel", () => ({ runAndStoreIntel: vi.fn(async () => null) }));
+vi.mock("@/lib/api/aiRunClaim", () => ({ aiRunStaleMs: (s: number) => (s + 60) * 1000, claimServerRun: vi.fn(async () => async () => {}) }));
 
 import { generateSessionArtifacts } from "../generateSessionArtifacts";
 

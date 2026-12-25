@@ -60,6 +60,9 @@ export function MeetingReview({
   const [pdfError, setPdfError] = useState(false);
   const [errorMsg, setErrorMsg] = useState("");
   const [retryable, setRetryable] = useState(true); // is the current error worth a Retry? (5xx/network yes; 4xx no — audit L3)
+  // The review is still being built by another press or tab (review round 43): the button checks for it. The route
+  // answers a stored review without paying again, so this check never builds a second one while the first is stored.
+  const [building, setBuilding] = useState(false);
   const pendingRetriesRef = useRef(0); // consecutive 409s → hard terminal at MAX_PENDING_RETRIES (audit D5)
   // Guard state updates after the (potentially long — batch transcription) fetch settles post-unmount.
   const mountedRef = useRef(true);
@@ -83,9 +86,10 @@ export function MeetingReview({
       }
       pendingRetriesRef.current = 0; // any non-409 result ends the pending-audio sequence
       if (!res.ok) {
-        const d = (await res.json().catch(() => null)) as { error?: string } | null;
+        const d = (await res.json().catch(() => null)) as { error?: string; building?: boolean } | null;
         if (!mountedRef.current) return;
         setErrorMsg(d?.error ?? "Couldn't load the review.");
+        setBuilding(d?.building === true);
         // 5xx (incl. the 503 transient-dissect) is worth retrying; a 4xx (403 not-facilitator / 404 / 400 not-a-
         // meeting) is permanent — offering Retry there just re-fails (audit L3).
         setRetryable(res.status >= 500);
@@ -100,6 +104,7 @@ export function MeetingReview({
       if (!mountedRef.current) return;
       pendingRetriesRef.current = 0; // a network error is a different failure, not a pending-audio tick
       setErrorMsg("Couldn't load the review.");
+      setBuilding(false);
       setRetryable(true); // a network error is worth retrying
       setState("error");
     }
@@ -168,7 +173,7 @@ export function MeetingReview({
               onClick={load}
               className="mt-3 rounded-lg border border-default px-3 py-2 text-sm text-secondary hover:border-strong"
             >
-              Retry
+              {building ? "Check again" : "Retry"}
             </button>
           )}
           <BackToMeetingCoach />

@@ -58,7 +58,8 @@ import { CONTEXT_LABEL, isRemoteContext, micHearsRepOnly, type SalesContext } fr
 import { errorText } from "@/lib/http/errorText";
 import { namingSignedOut } from "@/lib/http/signedOut";
 import { sendJson, UNSURE_TITLE, MAY_HAVE_GONE_THROUGH, answerMayHaveLanded } from "@/lib/http/fetchJson";
-import { lostVerdict, markLost, stableKey, startLostRun, type LostRead, type LostRun } from "@/lib/http/lostAnswer";
+import { BUSY_RUN_NONE, BUSY_RUN_UNREAD, busyRunSentence, lostVerdict, markLost, stableKey, startLostRun, type LostRead, type LostRun } from "@/lib/http/lostAnswer";
+import LoadFailedLine from "@/components/ui/LoadFailedLine";
 import { composing } from "@/components/ui/useDialog";
 
 /**
@@ -212,6 +213,12 @@ export default function AfterPitchPage() {
   // maxDuration has passed means the build may still be running, not that nothing was saved (review round 41).
   const lostRunRef = useRef<LostRun | null>(null);
   const [checkingBuilt, setCheckingBuilt] = useState(false);
+  // A build already going for this call (review round 43): its sentence. Check again reads, and only a read after the
+  // route's time showing nothing frees Try again; a second build pressed from here paid twice once the first was stored.
+  const busyBuildRef = useRef<string | null>(null);
+  // The stored review could not be read on open (review round 43): the automatic heal build waited for nothing and paid
+  // for a review that may exist. Nothing is built until a read works; Try again only reads.
+  const [apReadFailed, setApReadFailed] = useState(false);
   // Auto-generate fires at most ONCE per session id. Its only other guard is the load()
   // dependency array, which includes `isStandard` — a value ExperienceModeProvider mutates
   // AFTER mount (the server-rendered initialMode can default to "standard" then reconcile to
@@ -375,6 +382,11 @@ export default function AfterPitchPage() {
       setGenError(ifNone);
       return null;
     }
+    const busy = busyBuildRef.current;
+    if (busy) {
+      setGenError(seen === "running" ? { title: busy, detail: "", checkFirst: true, running: true } : { title: BUSY_RUN_UNREAD, detail: "", checkFirst: true });
+      return null;
+    }
     setGenError(seen === "running" ? STILL_BUILDING : {
       title: "Your review may have been built",
       detail: "The answer was lost, and the review could not be read just now. Tap Check again to look before building another, so it is not built twice.",
@@ -389,8 +401,11 @@ export default function AfterPitchPage() {
     setCheckingBuilt(true);
     try {
       const seen = lostVerdict(await readBuilt(lostBeforeRef.current), lostRunRef.current);
+      const busy = busyBuildRef.current;
+      if (seen === "new" || seen === "none") busyBuildRef.current = null;
       if (seen === "new") setGenError(null);
-      else if (seen === "none") setGenError({ title: "No new review was saved", detail: "Your recording is safe. Tap Try again to build the review." });
+      else if (seen === "none") setGenError(busy ? { title: BUSY_RUN_NONE, detail: "" } : { title: "No new review was saved", detail: "Your recording is safe. Tap Try again to build the review." });
+      else if (busy) setGenError(seen === "running" ? { title: busy, detail: "Nothing new yet.", checkFirst: true, running: true } : { title: BUSY_RUN_UNREAD, detail: "It still did not load.", checkFirst: true });
       else if (seen === "running") setGenError({ ...STILL_BUILDING, detail: `${STILL_BUILDING.detail} Nothing new yet.` });
       else setGenError({
         title: "Your review may have been built",
@@ -414,6 +429,7 @@ export default function AfterPitchPage() {
     setGenerating(true);
     setError(null);
     setGenError(null);
+    busyBuildRef.current = null;
     const before = summaryRef.current;
     lostRunRef.current = startLostRun(AFTER_PITCH_MAX_S);
     // The status the answer came with, so a body cut off after a 2xx (the build finished) is told from no answer at all.
@@ -428,15 +444,19 @@ export default function AfterPitchPage() {
         // offering a second, paid build (sweep 2026-12-25).
         const body: unknown = await res.clone().json().catch(() => ({}));
         if (answerMayHaveLanded(res.status, body)) return await settleLostBuild(before, explainAfterPitchError(res.status), res.status);
-        // A run already working from an earlier press (409, building) or a run that could not start (503) says why in
-        // its own sentence, and nothing was paid for: show that sentence, not a guessed cause (sweep 2026-12-25).
-        const said = (body as { error?: unknown } | null)?.error;
-        if ((res.status === 409 || res.status === 503) && typeof said === "string" && said.trim()) {
-          setGenError({ title: said.trim(), detail: "" });
+        // A build already going (review round 43): its sentence, held behind a Check again that reads the stored review,
+        // since Try again here built a second review once the first was stored.
+        const busy = busyRunSentence(res.status, body);
+        if (busy) {
+          busyBuildRef.current = busy;
+          lostBeforeRef.current = before;
+          setGenError({ title: busy, detail: "", checkFirst: true, running: true });
           return null;
         }
-        // Name the EXACT cause (a 504 timeout, an STT hiccup, a private read, …) instead of a raw HTTP code.
-        setGenError(explainAfterPitchError(res.status));
+        // Name the EXACT cause (a 504 timeout, an STT hiccup, a private read, a build that could not start in its own
+        // words, …) instead of a raw HTTP code.
+        const said = (body as { error?: unknown } | null)?.error;
+        setGenError(explainAfterPitchError(res.status, typeof said === "string" ? said : null));
         return null;
       }
       const d = await res.json();
@@ -502,9 +522,12 @@ export default function AfterPitchPage() {
           ? Promise.resolve(null)
           : fetch(`/api/coach/sales-session/${id}/summarize`).catch(() => null),
       ]);
+      // A failed read of the stored review is not "none stored" (review round 43): it used to start the heal build, a paid
+      // run over a review that may exist. The first look is spent only on a read that worked.
+      const apOk = !!(apRes && apRes.ok);
       // Only the first read of this call may start an automatic paid run (see autoFactsFor).
-      const firstLook = autoFactsFor.current !== id;
-      autoFactsFor.current = id;
+      const firstLook = apOk && autoFactsFor.current !== id;
+      if (apOk) autoFactsFor.current = id;
       let hasSavedRecording = false;
       let isVideoSession = false;
       if (sRes && sRes.ok) {
@@ -521,11 +544,24 @@ export default function AfterPitchPage() {
       if (sumRes && sumRes.ok)
         { const sum = (await sumRes.json()).summary; setWhatHappened(typeof sum === "string" && sum.trim() ? plainBrief(sum) : null); }
       let existing: Summary | null = null;
-      if (apRes && apRes.ok) {
+      if (!apOk || !apRes) {
+        // The review on screen (a reload after a mode switch) stays; nothing is built from a read that failed.
+        if (!summaryRef.current) setApReadFailed(true);
+        setLoading(false);
+        return;
+      }
+      try {
         const d = await apRes.json();
         existing = d.summary;
         setIsOwner(d.isOwner ?? true);
+      } catch {
+        // An answer cut off is a failed read too: the first look is not spent on it.
+        if (firstLook) autoFactsFor.current = null;
+        if (!summaryRef.current) setApReadFailed(true);
+        setLoading(false);
+        return;
       }
+      setApReadFailed(false);
       showSummary(existing);
       setLoading(false);
       // Auto-generate on arrival if none stored yet — "ready before the next
@@ -600,6 +636,7 @@ export default function AfterPitchPage() {
   useEffect(() => {
     setLoading(true);
     showSummary(null);
+    setApReadFailed(false);
     setWhatHappened(null);
     setError(null);
     setAutoRecoverResolved(false);
@@ -800,6 +837,10 @@ export default function AfterPitchPage() {
               {checkingBuilt ? "Checking for your review…" : generating ? "Building your summary…" : "Loading…"}
             </p>
           </div>
+        ) : apReadFailed && !summary ? (
+          <LoadFailedLine onRetry={load} className="justify-center py-10 text-xs text-amber-700 dark:text-amber-300">
+            Couldn&apos;t load your review, so building one waits until it loads.
+          </LoadFailedLine>
         ) : genError ? (
           /* The EXACT cause of a generation failure — a 504 timeout, an STT hiccup, a private read — in plain
              language, so the rep knows WHAT went wrong and that their recording is safe (founder 2026-08-14). */

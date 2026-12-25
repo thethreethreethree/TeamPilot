@@ -16,6 +16,11 @@ import { storeInteractionStats } from "@/lib/coach/remote/interactionStats";
 import { runFollowThrough } from "@/lib/coach/remote/followThrough";
 import { runCallBrief } from "@/lib/coach/remote/callBrief";
 import { notifyCallReady } from "@/lib/coach/gamification/notify";
+import { aiRunStaleMs, claimServerRun } from "@/lib/api/aiRunClaim";
+
+/** The dissect and summarize routes' maxDuration (a drift test reads both routes): the stale window their claims share. */
+export const DISSECT_ROUTE_MAX_S = 60;
+export const SUMMARIZE_ROUTE_MAX_S = 60;
 
 /**
  * generateSessionArtifacts — the shared "post-call generation" for a Sales Coach session.
@@ -100,9 +105,21 @@ export async function generateSessionArtifacts(args: {
   // for door calls.
   const callBrief = withEngineTimeout(runCallBrief(sessionId), null, note("call_brief"));
 
-  const [dissect, summary, moments, pivot, intel] = await Promise.all([
-    withEngineTimeout(
-      runAndStoreDissect({
+  // The same run claims a press takes (review round 43): the dissect under sales_dissect:<id>, and the summary, moments,
+  // pivot and intel (what the summarize route writes) under sales_summary:<id>. A press while this runs is told the run is
+  // still being worked on instead of paying for it again; a run a press already holds is skipped here, not failed, since
+  // that run stores its own result. Each claim is given back when its engines have SETTLED, not when the time bound gave
+  // up on them: an engine the bound abandoned may still be paying and storing.
+  const [dissectHold, summaryHold] = await Promise.all([
+    claimServerRun({ key: `sales_dissect:${sessionId}`, companyId, staleMs: aiRunStaleMs(DISSECT_ROUTE_MAX_S), label: "generateSessionArtifacts" }),
+    claimServerRun({ key: `sales_summary:${sessionId}`, companyId, staleMs: aiRunStaleMs(SUMMARIZE_ROUTE_MAX_S), label: "generateSessionArtifacts" }),
+  ]);
+  const skipped: string[] = [];
+  if (!dissectHold) skipped.push("dissect");
+  if (!summaryHold) skipped.push("summary", "moments", "pivot", "intel");
+
+  const dissectRun = dissectHold
+    ? runAndStoreDissect({
         companyId,
         actorId,
         sessionId,
@@ -110,56 +127,42 @@ export async function generateSessionArtifacts(args: {
         sessionTitle: session.clientLabel ?? undefined,
         context: session.context,
         rubric: session.rubricScored,
-      }).catch(engineFailed("dissect", sessionId, null)),
-      null,
-      note("dissect")
-    ),
-    withEngineTimeout(
-      runAndStoreSummary({
-        companyId,
-        actorId,
-        sessionId,
-        segments,
-      }).catch(engineFailed("summary", sessionId, null)),
-      null,
-      note("summary")
-    ),
-    withEngineTimeout(
-      runAndStoreMoments({
-        companyId,
-        actorId,
-        sessionId,
-        context: session.context,
-        outcome: session.outcome,
-        segments,
-        rubric: session.rubricScored,
-      }).catch(engineFailed("moments", sessionId, [])),
-      [],
-      note("moments")
-    ),
-    withEngineTimeout(
-      runAndStorePivot({
-        companyId,
-        actorId,
-        sessionId,
-        context: session.context,
-        outcome: session.outcome,
-        segments,
-      }).catch(engineFailed("pivot", sessionId, null)),
-      null,
-      note("pivot")
-    ),
-    withEngineTimeout(
-      runAndStoreIntel({
-        companyId,
-        actorId,
-        sessionId,
-        context: session.context,
-        segments,
-      }).catch(engineFailed("intel", sessionId, null)),
-      null,
-      note("intel")
-    ),
+      }).catch(engineFailed("dissect", sessionId, null))
+    : null;
+  if (dissectRun && dissectHold) void dissectRun.finally(dissectHold);
+  const summaryRuns = summaryHold
+    ? {
+        summary: runAndStoreSummary({ companyId, actorId, sessionId, segments }).catch(engineFailed("summary", sessionId, null)),
+        moments: runAndStoreMoments({
+          companyId,
+          actorId,
+          sessionId,
+          context: session.context,
+          outcome: session.outcome,
+          segments,
+          rubric: session.rubricScored,
+        }).catch(engineFailed("moments", sessionId, [])),
+        pivot: runAndStorePivot({
+          companyId,
+          actorId,
+          sessionId,
+          context: session.context,
+          outcome: session.outcome,
+          segments,
+        }).catch(engineFailed("pivot", sessionId, null)),
+        intel: runAndStoreIntel({ companyId, actorId, sessionId, context: session.context, segments }).catch(engineFailed("intel", sessionId, null)),
+      }
+    : null;
+  if (summaryRuns && summaryHold) {
+    void Promise.allSettled([summaryRuns.summary, summaryRuns.moments, summaryRuns.pivot, summaryRuns.intel]).then(summaryHold);
+  }
+
+  const [dissect, summary, moments, pivot, intel] = await Promise.all([
+    dissectRun ? withEngineTimeout(dissectRun, null, note("dissect")) : null,
+    summaryRuns ? withEngineTimeout(summaryRuns.summary, null, note("summary")) : null,
+    summaryRuns ? withEngineTimeout(summaryRuns.moments, [], note("moments")) : [],
+    summaryRuns ? withEngineTimeout(summaryRuns.pivot, null, note("pivot")) : null,
+    summaryRuns ? withEngineTimeout(summaryRuns.intel, null, note("intel")) : null,
   ]);
 
   await followThrough;
@@ -223,7 +226,8 @@ export async function generateSessionArtifacts(args: {
   if (!moments || moments.length === 0) empty.push("moments");
   if (!pivot) empty.push("pivot");
   if (!intel) empty.push("intel");
-  const emptyNotTimedOut = empty.filter((e) => !timedOut.includes(e));
+  // An engine skipped because a press's run holds its claim did not run here, so it is not recorded as empty.
+  const emptyNotTimedOut = empty.filter((e) => !timedOut.includes(e) && !skipped.includes(e));
 
   if (emptyNotTimedOut.length > 0) {
     // eslint-disable-next-line no-console

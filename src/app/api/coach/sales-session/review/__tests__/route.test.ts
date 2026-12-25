@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
-import { claimOnce, releaseOnce } from "@/lib/coach/remote/onceClaims";
+import { claimOnce, releaseOnce, releaseStaleOnce } from "@/lib/coach/remote/onceClaims";
 // The run claim (sweep 2026-12-25) is exercised in aiRunClaim.test.ts; here every run wins it.
 vi.mock("@/lib/coach/remote/onceClaims", () => ({ claimOnce: vi.fn(async () => "won"), releaseOnce: vi.fn(async () => {}), releaseStaleOnce: vi.fn(async () => false) }));
 
@@ -26,7 +26,7 @@ import { createClient } from "@/lib/supabase/server";
 import { getCurrentCompanyId } from "@/lib/supabase/auth-helpers";
 import { getSession } from "@/lib/data/salesCoach";
 import { generateSalesReview } from "@/lib/coach/v5/salesReview";
-import { POST, GET } from "../route";
+import { POST, GET, maxDuration } from "../route";
 
 // A chainable events-query stub that terminates in maybeSingle → { data }.
 const eventsChain = (payload: unknown) => {
@@ -166,6 +166,9 @@ describe("POST /review run claim (sweep 2026-12-25)", () => {
     expect(ok.status).toBe(200);
     expect(claimOnce).toHaveBeenLastCalledWith(expect.anything(), { scope: "ai_run", key: `sales_review:${sid}`, companyId: "co1" });
     expect(releaseOnce).toHaveBeenCalledTimes(1);
+    // Review round 43: the stale window is this route's own time limit plus a minute.
+    expect(maxDuration).toBe(300);
+    expect(releaseStaleOnce).toHaveBeenLastCalledWith(expect.anything(), { scope: "ai_run", key: `sales_review:${sid}`, companyId: "co1" }, (maxDuration + 60) * 1000);
     (claimOnce as unknown as ReturnType<typeof vi.fn>).mockResolvedValueOnce("taken");
     const calls = (generateSalesReview as unknown as ReturnType<typeof vi.fn>).mock.calls.length;
     const busy = await POST(req({ sessionId: sid }));

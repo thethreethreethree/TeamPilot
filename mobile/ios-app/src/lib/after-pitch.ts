@@ -27,6 +27,7 @@ import { humanError } from '@/lib/error-message';
 import { coachGet, coachPost } from '@/lib/coach-api';
 import { authFailureOf, type AuthFailure } from '@/lib/auth-failure';
 import { type RecoveryResult, isRecoveryStatus } from '@/lib/transcript-recovery';
+import { busyRunMessage } from '@/lib/busy-run';
 
 export type Strength = { point: string; example: string };
 export type Growth = { opportunity: string; nextStep: string };
@@ -50,6 +51,8 @@ export type AfterPitch = {
 export type AfterPitchResult =
   | { ok: true; summary: AfterPitch | null; isOwner: boolean }
   | { ok: false; reason: 'needs-shim'; why: AuthFailure | null }
+  /** Another press is already building this debrief; nothing was paid for (review round 43). */
+  | { ok: false; reason: 'busy'; message: string }
   | { ok: false; reason: 'failed'; message?: string };
 
 function classify(e: unknown): AfterPitchResult {
@@ -57,6 +60,8 @@ function classify(e: unknown): AfterPitchResult {
   if (status === 401 || status === 403 || status === 404) {
     return { ok: false, reason: 'needs-shim', why: authFailureOf(e) };
   }
+  const busy = busyRunMessage(e);
+  if (busy) return { ok: false, reason: 'busy', message: busy };
   return {
     ok: false,
     reason: 'failed',

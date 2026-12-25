@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
-import { claimOnce, releaseOnce } from "@/lib/coach/remote/onceClaims";
+import { claimOnce, releaseOnce, releaseStaleOnce } from "@/lib/coach/remote/onceClaims";
 // The run claim (sweep 2026-12-25) is exercised in aiRunClaim.test.ts; here every run wins it.
 vi.mock("@/lib/coach/remote/onceClaims", () => ({ claimOnce: vi.fn(async () => "won"), releaseOnce: vi.fn(async () => {}), releaseStaleOnce: vi.fn(async () => false) }));
 vi.mock("@/lib/supabase/admin", () => ({ createAdminClient: () => ({}) }));
@@ -23,7 +23,7 @@ vi.mock("@/lib/coach/v5/generateAndStoreAfterPitch", () => ({ generateAndStoreAf
 import { createClient } from "@/lib/supabase/server";
 import { getSession, getLatestAfterPitchSummaryAdmin } from "@/lib/data/salesCoach";
 import { generateAndStoreAfterPitch } from "@/lib/coach/v5/generateAndStoreAfterPitch";
-import { GET, POST } from "../route";
+import { GET, POST, maxDuration } from "../route";
 
 const SESSION = { companyId: "co1", agentId: "rep1", context: "in_person", outcome: null, sessionKind: "sales" };
 const STORED = { hasSignal: true, scores: [{ key: "opener", display: "8/10" }], moments: [], narrative: {} };
@@ -157,5 +157,8 @@ describe("POST after-pitch run claim (sweep 2026-12-25)", () => {
     expect(res.status).toBe(500);
     expect(claimOnce).toHaveBeenCalledWith(expect.anything(), { scope: "ai_run", key: "after_pitch:sess1", companyId: "co1" });
     expect(releaseOnce).toHaveBeenCalledTimes(1);
+    // Review round 43: the stale window is this route's own time limit plus a minute.
+    expect(maxDuration).toBe(300);
+    expect(releaseStaleOnce).toHaveBeenCalledWith(expect.anything(), { scope: "ai_run", key: "after_pitch:sess1", companyId: "co1" }, (maxDuration + 60) * 1000);
   });
 });

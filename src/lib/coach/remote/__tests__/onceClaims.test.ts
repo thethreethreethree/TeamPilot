@@ -59,9 +59,39 @@ describe("releaseStaleOnce", () => {
 });
 
 describe("releaseOnce", () => {
-  it("deletes by scope, key and company", async () => {
+  it("a claim never won here is deleted by scope, key and company", async () => {
     const a = admin({});
-    await releaseOnce(a.client, C);
+    await releaseOnce(a.client, { ...C });
     expect(a.calls.filter((c) => c.op === "eq").map((c) => c.args)).toEqual([["scope", "api_upload"], ["key", C.key], ["company_id", "co1"]]);
+  });
+
+  // Cross-exam round 43 (D4): press A's finally deleted press B's claim after B had cleared A's as stale. A release now
+  // matches the stamp its own claim was inserted with, so another request's claim under the same key is left alone.
+  it("gives back only its own claim: the stamp it was inserted with", async () => {
+    const a = admin({});
+    const mine = { ...C };
+    expect(await claimOnce(a.client, mine)).toBe("won");
+    const row = a.calls.find((c) => c.op === "insert")!.args[0] as Record<string, unknown>;
+    expect(typeof row.created_at).toBe("string");
+    expect(Number.isNaN(Date.parse(String(row.created_at)))).toBe(false);
+    await releaseOnce(a.client, mine);
+    const eqs = a.calls.filter((c) => c.op === "eq").map((c) => c.args);
+    expect(eqs).toEqual([["scope", "api_upload"], ["key", C.key], ["company_id", "co1"], ["created_at", row.created_at]]);
+  });
+
+  it("two claims in the same instance never share a stamp, and a lost claim carries none", async () => {
+    const a = admin({});
+    const first = { ...C };
+    const second = { ...C, key: "k2" };
+    await claimOnce(a.client, first);
+    await claimOnce(a.client, second);
+    const [r1, r2] = a.calls.filter((c) => c.op === "insert").map((c) => (c.args[0] as Record<string, unknown>).created_at);
+    expect(r1).not.toBe(r2);
+    const taken = admin({ error: { code: "23505", message: "dup" } });
+    const lost = { ...C };
+    expect(await claimOnce(taken.client, lost)).toBe("taken");
+    const b = admin({});
+    await releaseOnce(b.client, lost);
+    expect(b.calls.filter((c) => c.op === "eq").map((c) => c.args)).toEqual([["scope", "api_upload"], ["key", C.key], ["company_id", "co1"]]);
   });
 });

@@ -61,21 +61,21 @@ describe("MeetingReview — pending-audio auto-terminal (audit D5)", () => {
 });
 
 describe("MeetingReview — a review still being built from an earlier press (sweep 2026-12-25)", () => {
-  it("announces the server's sentence and keeps Retry, which asks again without counting as a pending-audio try", async () => {
+  it("announces the server's sentence and offers Check again, which asks again without counting as a pending-audio try", async () => {
     let calls = 0;
     vi.stubGlobal(
       "fetch",
       vi.fn(async () => {
         calls += 1;
         if (calls === 1) {
-          return { ok: false, status: 503, json: async () => ({ building: true, retryable: true, error: "This review is still being built from an earlier press. Try again in a minute." }) };
+          return { ok: false, status: 503, json: async () => ({ building: true, retryable: true, error: "This review is still being built. Check again in a minute." }) };
         }
         return { ok: true, status: 200, json: async () => ({ dissect: { hasSignal: true, decisions: [{ decision: "Ship it", context: "" }], actions: [], openItems: [], effectiveness: null }, cached: true }) };
       })
     );
     render(<MeetingReview sessionId="s1" />);
-    expect((await screen.findByRole("alert")).textContent).toBe("This review is still being built from an earlier press. Try again in a minute.");
-    fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+    expect((await screen.findByRole("alert")).textContent).toBe("This review is still being built. Check again in a minute.");
+    fireEvent.click(screen.getByRole("button", { name: "Check again" }));
     expect(await screen.findByText(/Ship it/)).toBeTruthy();
     expect(calls).toBe(2);
   });

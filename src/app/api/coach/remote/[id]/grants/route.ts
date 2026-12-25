@@ -19,8 +19,11 @@ import { claimOnce, releaseOnce, releaseStaleOnce, type OnceResult } from "@/lib
  */
 const Post = z.object({ granteeId: z.string().uuid(), reason: z.string().trim().min(1).max(300) });
 const Del = z.object({ grantId: z.string().uuid() });
-/** A claim left by a grant that died part-way is replaced after this long (sweep 2026-12-25). */
-const STALE_HOLD_MS = 60_000;
+/** The longest a grant may run here, declared so the claim below is never older than a grant still running. */
+export const maxDuration = 30;
+/** A claim left by a grant that died part-way is replaced after this long (sweep 2026-12-25): the route's time limit, plus
+ *  a minute (review round 43: at a flat minute a slow grant still running could have its claim replaced). */
+const STALE_HOLD_MS = (maxDuration + 60) * 1000;
 
 async function gate(req: NextRequest, id: string) {
   const ctx = await resolveApiAuth(req);
