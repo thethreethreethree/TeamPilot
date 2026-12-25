@@ -27,6 +27,8 @@ const gateway = () => new Response("<html>504 Gateway Timeout</html>", { status:
 const badGateway = () => new Response("<html>502 Bad Gateway</html>", { status: 502 });
 const bad = () => new Response("{}", { status: 503 });
 const pastRouteTime = () => vi.setSystemTime(Date.now() + 80_000);
+// After pastRouteTime: past SESSION_RUN_HOLDER_MAX_S (300 s) plus the margin from the press (review round 46).
+const pastHolderTime = () => vi.setSystemTime(Date.now() + 240_000);
 const posts = (f: ReturnType<typeof vi.fn>, part: string) =>
   f.mock.calls.filter((c) => String(c[0]).includes(part) && (c[1] as RequestInit | undefined)?.method === "POST").length;
 const statusLine = async (re: RegExp) => (await screen.findByText(re)).closest('[role="status"]') as HTMLElement;
@@ -215,7 +217,9 @@ describe("Dissect and Summarize: a run already going", () => {
     expect(posts(f, "/dissect")).toBe(1);
   });
 
-  it("dissect: once the route's time is up and nothing new was saved, the button comes back with its own line", async () => {
+  // Review round 46: the run holding the claim may be the server's own post-call run (SESSION_RUN_HOLDER_MAX_S, 300 s),
+  // so a busy hold lasts that window plus the margin from the press, not the pressed route's minute.
+  it("dissect: past the route's minute a busy hold still holds; once the holder's window is up and nothing new was saved, the button comes back with its own line", async () => {
     const f = vi.fn(async (url: string, init?: RequestInit) => {
       if (String(url).includes("/dissect") && init?.method === "POST") return new Response(JSON.stringify({ error: BUSY, building: true }), { status: 409 });
       if (String(url).includes("/dissect")) return ok({ dissect: null });
@@ -228,6 +232,10 @@ describe("Dissect and Summarize: a run already going", () => {
     fireEvent.click(runButton());
     const line = await statusLine(new RegExp(BUSY.replace(/\./g, "\\.")));
     pastRouteTime();
+    fireEvent.click(within(line).getByRole("button", { name: "Check again" }));
+    await within(line).findByText(/Nothing new yet\./);
+    expect(runButton().disabled).toBe(true);
+    pastHolderTime();
     fireEvent.click(within(line).getByRole("button", { name: "Check again" }));
     expect(await alertLine(/^Nothing new has been saved yet\. You can run it again; if the earlier run is still going, you will be told, and nothing is run twice\.$/)).toBeTruthy();
     expect(runButton().disabled).toBe(false);
@@ -274,7 +282,7 @@ describe("Dissect and Summarize: a run already going", () => {
   });
 
   // Review round 45 (mutation survivors): the summary's settled busy lines are the busy line's own words.
-  it("summarize: a run already going, checked after its time with nothing new, says so in the busy line's words", async () => {
+  it("summarize: a run already going, checked after the holder's window with nothing new, says so in the busy line's words", async () => {
     const f = vi.fn(async (url: string, init?: RequestInit) => {
       if (String(url).includes("/summarize") && init?.method === "POST") return new Response(JSON.stringify({ error: BUSY, building: true }), { status: 409 });
       if (String(url).includes("/summarize")) return ok({ summary: null, moments: [], pivot: null, intel: null });
@@ -285,6 +293,10 @@ describe("Dissect and Summarize: a run already going", () => {
     fireEvent.click(screen.getByRole("button", { name: "Summarize" }));
     const line = await statusLine(new RegExp(BUSY.replace(/\./g, "\\.")));
     pastRouteTime();
+    fireEvent.click(within(line).getByRole("button", { name: "Check again" }));
+    await within(line).findByText(/Nothing new yet\./);
+    expect(screen.queryByText(/^Nothing new has been saved yet/)).toBeNull();
+    pastHolderTime();
     fireEvent.click(within(line).getByRole("button", { name: "Check again" }));
     expect(await alertLine(/^Nothing new has been saved yet\. You can run it again; if the earlier run is still going, you will be told, and nothing is run twice\.$/)).toBeTruthy();
     expect(screen.queryByText(/no new summary was saved/)).toBeNull();

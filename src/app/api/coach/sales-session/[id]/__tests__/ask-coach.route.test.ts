@@ -1,17 +1,18 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { askRunKey } from "@/lib/coach/remote/askRunKey";
 // The run claim (sweep 2026-12-25): the real withAiRunClaim over a stand-in once_claims store.
-const claims = vi.hoisted(() => ({ held: new Set<string>(), calls: [] as Array<[string, string]> }));
+const claims = vi.hoisted(() => ({ held: new Set<string>(), calls: [] as Array<[string, string]>, staleMs: [] as number[] }));
 vi.mock("@/lib/coach/remote/onceClaims", () => ({
   claimOnce: async (_db: unknown, c: { key: string }) => (claims.calls.push(["claim", c.key]), claims.held.has(c.key) ? "taken" : "won"),
   releaseOnce: async (_db: unknown, c: { key: string }) => void claims.calls.push(["release", c.key]),
-  releaseStaleOnce: async () => false,
+  releaseStaleOnce: async (_db: unknown, _c: unknown, ms: number) => (claims.staleMs.push(ms), false),
 }));
 vi.mock("@/lib/supabase/admin", () => ({ createAdminClient: () => ({ admin: true }) }));
 vi.mock("server-only", () => ({}));
 beforeEach(() => {
   claims.held.clear();
   claims.calls = [];
+  claims.staleMs = [];
 });
 
 /**
@@ -98,6 +99,16 @@ describe("POST /ask-coach run claim (sweep 2026-12-25)", () => {
     expect(await r.json()).toEqual({ error: "This is still being worked on. Check again in a minute.", building: true });
     expect(mock(askCoach)).not.toHaveBeenCalled();
     expect(claims.calls).toEqual([["claim", key]]);
+  });
+  it("a claim the cross-call Ask holds is cleared as stale only after that Ask's own window (review round 46)", async () => {
+    // The cross-call Ask (maxDuration 120) holds the same key. Clearing by this route's shorter window let a press
+    // 121 to 180 s into a still-running Ask clear its live claim and pay twice.
+    mock(askCoach).mockResolvedValue({ ok: true, suppressed: false, chatId: "ch1", answer: "Lead with ROI.", citations: [] });
+    await call();
+    const { readFileSync } = await import("node:fs");
+    const askMax = Number(readFileSync("src/app/api/coach/remote/ask/route.ts", "utf8").match(/export const maxDuration = (\d+);/)?.[1]);
+    expect(askMax).toBeGreaterThan(0);
+    expect(claims.staleMs).toEqual([(Math.max(askMax, 0) + 60) * 1000]);
   });
   it("released when the run fails; a meeting takes no claim", async () => {
     mock(askCoach).mockRejectedValueOnce(new Error("model down"));

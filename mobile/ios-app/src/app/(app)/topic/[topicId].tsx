@@ -74,7 +74,7 @@ import { durabilityIsWarning, durabilityLine } from '@/lib/chat/durability';
 import { canSeeAiAssisted } from '@/lib/chat/ai-assisted';
 import { readMyProfile } from '@/lib/profile';
 import { markRead } from '@/lib/chat/read-marks';
-import { ALREADY_SENT_LINE, draftAction, landedCopy, restoreMessage, UNCHECKED_LINE, type HeldDraft } from '@/lib/chat/draft';
+import { ALREADY_SENT_LINE, boxAfterLanded, draftAction, heldAfterFailure, landedCopy, pressBaseline, restoreMessage, UNCHECKED_LINE, type HeldDraft } from '@/lib/chat/draft';
 import { readDebrief, type Debrief } from '@/lib/chat/debrief';
 import { hasChanged, needsNames } from '@/lib/chat/poll';
 import { buildRoster, rosterLine } from '@/lib/chat/roster';
@@ -164,7 +164,7 @@ export default function TopicScreen() {
       if (!userId || !topicId) return;
       pending.current = null;
       seenAtPress.current = null;
-      setDraft((d) => (d.trim() === held.body.trim() ? '' : d));
+      setDraft((d) => boxAfterLanded(d, held));
       setReplyTo((r) => (r === (held.replyToId ?? null) ? null : r));
       setNotice(ALREADY_SENT_LINE);
       await clearDraft(userId, topicId);
@@ -282,7 +282,9 @@ export default function TopicScreen() {
     // Words held from a send that failed may have been saved with only the answer lost. The thread is read first,
     // and nothing is sent blind (sweep 2026-12-26).
     const held = pending.current && pending.current.body.trim() === body ? pending.current : null;
-    const before = held ? seenAtPress.current : new Set((messages ?? []).map((m) => m.id));
+    // What the thread showed at the first press, kept across retries (review round 46).
+    const base = pressBaseline(held, seenAtPress.current, messages);
+    const before = base.seen;
     try {
       if (held) {
         let rows;
@@ -307,12 +309,12 @@ export default function TopicScreen() {
       // The draft STAYS, and the message is remembered with the moment it was
       // FIRST pressed (a retry keeps it), so the retry can stop being useful and a copy saved by the
       // first press is still recognized.
-      const at = held?.at ?? Date.now();
-      pending.current = { body, at, replyToId: replyTo };
-      seenAtPress.current = before;
+      const next = heldAfterFailure(held, body, replyTo, Date.now(), base.afterAt);
+      pending.current = next;
+      seenAtPress.current = before ? new Set(before) : null;
       // On DISK, not just in this component. The sentence below promises the
       // message is safe; before this it died the moment the rep backed out.
-      await holdDraft(userId, topicId, body, at, replyTo);
+      await holdDraft(userId, topicId, body, next.at, replyTo, next.afterAt ?? null);
       setNotice(
         humanError(
           e,

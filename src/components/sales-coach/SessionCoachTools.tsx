@@ -27,6 +27,7 @@ import {
   BUSY_RUN_NONE,
   BUSY_RUN_UNREAD,
   busyRunSentence,
+  holdForHolder,
   lostVerdict,
   markLost,
   stableKey,
@@ -34,6 +35,7 @@ import {
   type LostRead,
   type LostRun,
 } from "@/lib/http/lostAnswer";
+import { SESSION_RUN_HOLDER_MAX_S } from "@/lib/coach/v5/sessionRunWindow";
 import StillRunningLine from "@/components/ui/StillRunningLine";
 import { plainBrief } from "@/lib/coach/v5/briefText";
 import { namingSignedOut } from "@/lib/http/signedOut";
@@ -346,6 +348,9 @@ function DissectPanel({ sessionId }: { sessionId: string }) {
         // that run had stored its dissect. Its sentence, and a Check again that only reads.
         const busy = busyRunSentence(res.status, d);
         if (busy) {
+          // The run holding the claim may be the server's own post-call run, so the hold lasts its window, not this
+          // route's minute (review round 46).
+          if (lostRunRef.current) lostRunRef.current = holdForHolder(lostRunRef.current, SESSION_RUN_HOLDER_MAX_S);
           busyRef.current = busy;
           setBusyLine(busy);
           setLostHold("running");
@@ -510,6 +515,11 @@ const SUMMARY_LOST_RUNNING =
 const SUMMARY_MAX_S = 60;
 /** The ask-coach route's maxDuration (src/app/api/coach/sales-session/[id]/ask-coach/route.ts). */
 const ASK_MAX_S = 60;
+/**
+ * The cross-call Ask's maxDuration (src/app/api/coach/remote/ask/route.ts). It holds the same key (the ask-coach route's
+ * holderMaxSeconds), so a busy answer may come from a run that goes on this long (sweep 2026-12-26).
+ */
+const ASK_HOLDER_MAX_S = 120;
 function hasStoredSummary(d: Record<string, unknown>): boolean {
   return Boolean(d.summary || (Array.isArray(d.moments) && d.moments.length) || d.pivot || d.intel);
 }
@@ -613,6 +623,8 @@ function SummarizePanel({ sessionId }: { sessionId: string }) {
         // second press would pay again once that run had stored its summary.
         const busy = busyRunSentence(res.status, d);
         if (busy) {
+          // The server's own post-call run may hold this claim: hold for its window (review round 46).
+          if (lostRunRef.current) lostRunRef.current = holdForHolder(lostRunRef.current, SESSION_RUN_HOLDER_MAX_S);
           busyRef.current = busy;
           setBusyLine(busy);
           setLostHold("running");
@@ -971,7 +983,7 @@ function AskCoachPanel({ sessionId, onSeek }: { sessionId: string; onSeek?: (sec
       // saved. The route's sentence and a Check again that reads the saved chats, never a second paid press.
       const busy = busyRunSentence(res.status, body);
       if (busy) {
-        putLost([...lostRef.current.filter((l) => l.q !== q), { ...entry, busy }]);
+        putLost([...lostRef.current.filter((l) => l.q !== q), { ...entry, run: holdForHolder(entry.run, ASK_HOLDER_MAX_S), busy }]);
         settle(q, await readChats());
         return;
       }

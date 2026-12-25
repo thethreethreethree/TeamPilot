@@ -16,7 +16,8 @@ import { BaseBySection } from "@/components/sales-coach/PitchDetail";
 import type { StoredPitch } from "@/lib/coach/pitchScore/readPitchScore";
 import LoadFailedLine from "@/components/ui/LoadFailedLine";
 import StillRunningLine from "@/components/ui/StillRunningLine";
-import { BUSY_RUN_NONE, BUSY_RUN_UNREAD, busyRunSentence, lostVerdict, markLost, startLostRun, type LostRead, type LostRun } from "@/lib/http/lostAnswer";
+import { BUSY_RUN_NONE, BUSY_RUN_UNREAD, busyRunSentence, holdForHolder, lostVerdict, markLost, startLostRun, type LostRead, type LostRun } from "@/lib/http/lostAnswer";
+import { SESSION_RUN_HOLDER_MAX_S } from "@/lib/coach/v5/sessionRunWindow";
 import { useLatestOnly, SUPERSEDED } from "@/lib/hooks/useLatestOnly";
 import { getJson, ServerSaid } from "@/lib/finance/getJson";
 import { loadErrorSuffix } from "@/lib/finance/loadErrorText";
@@ -348,7 +349,9 @@ function CallBriefText({ sessionId, text, onRewritten }: { sessionId: string; te
       const busy = busyRunSentence(r.status, d);
       if (r.ok && d?.summary) onRewritten(d.summary);
       else if (busy) {
-        // Already being written (review round 43): its sentence, and a Check again that only reads.
+        // Already being written (review round 43): its sentence, and a Check again that only reads. The server's own
+        // post-call run may hold this claim, so the hold lasts its window, not this route's minute (review round 46).
+        if (lostRunRef.current) lostRunRef.current = holdForHolder(lostRunRef.current, SESSION_RUN_HOLDER_MAX_S);
         busyRef.current = busy;
         setBusyLine(busy);
         setLostHeld("running");

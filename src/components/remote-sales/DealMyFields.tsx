@@ -129,7 +129,7 @@ export function DealMyFields({ dealId }: { dealId: string }) {
   return (
     <div>
       <p className="mb-1 flex items-center gap-1 text-[11px] font-semibold uppercase tracking-wider text-muted"><Lock className="h-3 w-3" aria-hidden /> My fields</p>
-      <p className="mb-2 text-[11px] text-muted">Only you see these, on every deal you open. Not your manager, not exports, agents or the AI.</p>
+      <p className="mb-2 text-[11px] text-muted">Only you see these in EloState, on every deal you open: not your manager, agents or the AI. If an admin makes a copy of a customer&apos;s data for that customer, text you wrote that names them is in it.</p>
       {failed && <LoadFailedLine onRetry={() => load()} className="mb-1 text-xs text-amber-700 dark:text-amber-300">The last refresh did not finish. What is shown is from the last load.</LoadFailedLine>}
       {fields.length === 0 ? (
         <p className="text-xs text-secondary">No fields yet. Add one below: a name and a type.</p>
@@ -198,7 +198,7 @@ export function DealMyFields({ dealId }: { dealId: string }) {
       {pending?.read === "checking" && <p role="status" className="mt-1 text-xs text-secondary">The server did not answer, so this may have gone through. Checking…</p>}
       {pending?.read === "failed" && (
         <LoadFailedLine onRetry={() => readBack(pending.body, true)} className="mt-1 text-xs text-amber-700 dark:text-amber-300">
-          The server did not answer, so this may have gone through, and it could not be checked. Pressing again could save it twice.
+          The server did not answer, so this may have gone through, and it could not be checked. Try again only checks; nothing is saved twice.
         </LoadFailedLine>
       )}
       {pending?.read === "absent" && (

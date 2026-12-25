@@ -5,8 +5,10 @@ import { coerceValue, valueWord, type FieldValue } from "./aiFields";
  * only to you. Add / Remove Fields"). Pure: the list rules (rss_valid_personal_fields mirrored), a value in its field's
  * type (0470's coerceValue, so the database's rss_valid_ai_field_value accepts it), and the field id a press makes.
  *
- * Only the owner reads or writes these (owner-only RLS). Nothing else in the product reads them: the route reads with the
- * caller's own client, and no export, agent, Ask, AI prompt or manager view names these tables.
+ * Only the owner reads or writes these in the product (owner-only RLS): the route reads with the caller's own client, and
+ * no agent, Ask, AI prompt or manager view names these tables. The one exception is the customer data copy and erasure
+ * (erasure/export, the erasure search), which read a text value that names the customer with the service role; the
+ * panel says so (review round 46).
  */
 export const PERSONAL_TYPES = ["text", "yes_no", "number", "date"] as const;
 export type PersonalType = (typeof PERSONAL_TYPES)[number];

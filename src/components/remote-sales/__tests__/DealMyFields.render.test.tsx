@@ -69,7 +69,10 @@ describe("My fields on a deal", () => {
     mount();
     expect(screen.getByText(/Loading your fields/)).toBeTruthy();
     await screen.findByText(/No fields yet/);
-    expect(screen.getByText(/Only you see these/)).toBeTruthy();
+    const promise = screen.getByText(/Only you see these/).textContent ?? "";
+    // A customer data copy includes a matching text value, so the panel never promises "not exports" (review round 46).
+    expect(promise).not.toMatch(/export/i);
+    expect(promise).toContain("If an admin makes a copy of a customer's data for that customer, text you wrote that names them is in it.");
     expect(addBtn().disabled).toBe(true);
   });
 
@@ -138,7 +141,10 @@ describe("My fields on a deal", () => {
     fireEvent.change(screen.getByLabelText("Note (text)"), { target: { value: "x" } });
     await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Save" })); });
     const line = await screen.findByText(/it could not be checked/);
-    expect(line).toBeTruthy();
+    // The resend carries the same key and is refused as already saved, so the line never says it could save twice
+    // (review round 46).
+    expect(line.textContent).toContain("Try again only checks; nothing is saved twice.");
+    expect(line.textContent).not.toMatch(/save it twice/);
     expect((screen.getByRole("button", { name: "Save" }) as HTMLButtonElement).disabled).toBe(true);
     expect(screen.queryByRole("button", { name: /again anyway/ })).toBeNull();
     await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Try again" })); });

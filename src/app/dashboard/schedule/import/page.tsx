@@ -9,6 +9,8 @@ import { to24h, normalizeCodeMap, autoTimeRangeCodeMap } from "@/lib/schedule/im
 import { oversizeMessage } from "@/lib/schedule/uploadLimits";
 import { namingSignedOut } from "@/lib/http/signedOut";
 import { answerMayHaveLanded } from "@/lib/http/fetchJson";
+import { freedRunLine, heldRunLine, usePaidRunHold } from "@/lib/http/usePaidRunHold";
+import { PROPOSE_MAX_S, proposeKey } from "@/lib/schedule/proposeHold";
 
 /**
  * Schedule Management System — file-import screen (Phase 5, S3 + the VA presence-grid follow-up).
@@ -102,6 +104,9 @@ function importRefusal(status: number, body: unknown): string {
 export default function ScheduleImportPage() {
   const [mode, setMode] = useState<"csv" | "va">("csv");
   const [busy, setBusy] = useState<null | "propose" | "preview" | "commit">(null);
+  // The reading is never saved, so a lost answer holds Analyze for that file until the run has had time to finish
+  // (sweep 2026-12-26): a second press used to pay for a second reading while the first was still going.
+  const proposeRun = usePaidRunHold(PROPOSE_MAX_S);
   const [error, setError] = useState<string | null>(null);
   const [done, setDone] = useState<Done | null>(null);
 
@@ -161,12 +166,19 @@ export default function ScheduleImportPage() {
     if (!src.trim()) return;
     setBusy("propose"); setError(null); setGridWarnings([]); // pasted CSV → any prior PDF-extraction warnings are stale
     try {
-      const res = await fetch("/api/schedule/upload/propose", {
-        method: "POST", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ csv: src, contextHint: contextHint.trim() || undefined }),
-      });
-      if (!res.ok) { setError("Couldn't analyze the file. You can map the dates and codes by hand, or try again."); return; }
-      const p: Proposal = await res.json();
+      const out = await proposeRun.send<Proposal & { error?: string }>(proposeKey(src, contextHint), () =>
+        fetch("/api/schedule/upload/propose", {
+          method: "POST", headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ csv: src, contextHint: contextHint.trim() || undefined }),
+        }),
+      );
+      // No answer, a gateway page or a busy answer: the held line under Analyze says so. A refusal says its sentence.
+      if (out.kind === "skipped" || out.kind === "held") return;
+      if (out.kind === "refused") {
+        setError(out.body?.error ?? "Couldn't analyze the file. You can map the dates and codes by hand, or try again.");
+        return;
+      }
+      const p: Proposal = out.body;
       // Deterministic explicit-"HH:mm-HH:mm"/OFF cells (incl. anything WE exported) override the LLM proposal —
       // a re-imported export maps without depending on the model.
       setProp(p); setDates(p.headerDates.join(", "));
@@ -206,11 +218,14 @@ export default function ScheduleImportPage() {
         let extra = "";
         if (d.codes.some((code) => !codeMap[code])) {
           try {
-            const pr = await fetch("/api/schedule/upload/propose", {
-              method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ csv: d.csv }),
-            });
+            // Through the same hold as Analyze (sweep 2026-12-26): a lost answer here holds Analyze for this file.
+            const pr = await proposeRun.send<Proposal>(proposeKey(d.csv, ""), () =>
+              fetch("/api/schedule/upload/propose", {
+                method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ csv: d.csv }),
+              }),
+            );
             // LLM fills gaps; the deterministic explicit-time/OFF maps keep precedence.
-            if (pr.ok) { const pj = await pr.json(); codeMap = { ...normalizeCodeMap(pj.codeMap ?? {}), ...codeMap }; extra = pj.notes ? ` ${pj.notes}` : ""; }
+            if (pr.kind === "answer") { const pj = pr.body; codeMap = { ...normalizeCodeMap(pj.codeMap ?? {}), ...codeMap }; extra = pj.notes ? ` ${pj.notes}` : ""; }
           } catch { /* LLM unavailable — fall back to manual mapping, still fully functional */ }
         }
         // Off-family codes are universal ("no shift", regardless of business) — belt-and-braces over the above.
@@ -407,11 +422,18 @@ export default function ScheduleImportPage() {
             <input aria-label="Context" value={contextHint} onChange={(e) => setContextHint(e.target.value)}
               placeholder="Context (optional), e.g. the title row: SCHEDULE AUGUST 16-30 2026"
               className="w-full rounded-lg bg-surface border border-white/10 px-3 py-2 text-sm text-primary placeholder:text-muted" />
-            <button type="button" onClick={() => propose()} disabled={!csv.trim() || busy !== null}
+            <button type="button" onClick={() => propose()} disabled={!csv.trim() || busy !== null || proposeRun.held(proposeKey(csv, contextHint))}
               className="inline-flex items-center gap-2 rounded-lg bg-brand px-4 py-2 text-sm font-semibold text-black disabled:opacity-50">
               {busy === "propose" ? <Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden /> : <ArrowRight className="w-3.5 h-3.5" aria-hidden />}
               Analyze
             </button>
+            {(() => {
+              const key = proposeKey(csv, contextHint);
+              const hold = proposeRun.holds[key];
+              if (hold && busy !== "propose") return <p role="status" className="text-xs text-amber-300">{heldRunLine(hold, "The reading of this file", "Analyze stays off")}</p>;
+              if (proposeRun.freed === key && busy !== "propose") return <p role="alert" className="text-xs text-amber-300">{freedRunLine("The reading of this file")}</p>;
+              return null;
+            })()}
             {/* Or upload a staff x date grid file — CSV loads directly; PDF/DOCX/XLSX are extracted to the same
                 CSV flow. A .csv the manager EXPORTED from this system re-imports by picking the file here. */}
             <div className="border-t border-white/10 pt-3">

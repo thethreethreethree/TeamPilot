@@ -35,7 +35,10 @@ beforeEach(() => {
           repId: "rep1",
         });
       }
-      if ((url === POST || url === REPLY) && init?.method === "POST") return post();
+      if ((url === POST || url === REPLY) && init?.method === "POST") {
+        late();
+        return post();
+      }
       if (url === "/api/team") return ok({ members: [] });
       return ok({}, 500);
     }),
@@ -44,6 +47,18 @@ beforeEach(() => {
 afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
+});
+// Review round 46: each lost answer here comes back after the comment route's time (10 s) plus the margin, so a read
+// that works and shows nothing means it was probably not saved. A read inside that time: RemoteCallComments.window.round46.
+let clock = Date.parse("2026-12-26T10:00:00Z");
+const late = () => {
+  clock += 30_000;
+};
+beforeEach(() => {
+  vi.spyOn(Date, "now").mockImplementation(() => clock);
+});
+afterEach(() => {
+  vi.restoreAllMocks();
 });
 
 async function writeComment() {
@@ -197,7 +212,10 @@ describe("what the read after a lost answer found", () => {
         const moments = n === 1 ? [moment("c1", "Slow down here", 65)] : [moment("c1", "Slow down here", 65), moment("c2", "Ask about budget", 0)];
         return ok({ moments, viewerId: "mgr", pitchId: "p1", repId: "rep1" });
       }
-      if ((url === POST || url === REPLY) && init?.method === "POST") return write();
+      if ((url === POST || url === REPLY) && init?.method === "POST") {
+        late();
+        return write();
+      }
       if (url === "/api/team") return ok({ members: [] });
       return ok({}, 500);
     }));

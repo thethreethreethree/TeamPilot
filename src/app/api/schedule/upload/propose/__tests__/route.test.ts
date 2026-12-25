@@ -8,6 +8,18 @@ vi.mock("@/lib/supabase/auth-helpers", () => ({ getCurrentAuthContext: vi.fn() }
 vi.mock("@/lib/api/rateLimit", () => ({ rateLimit: () => null }));
 vi.mock("@/lib/schedule/ai", () => ({ proposeImportMapping: vi.fn() }));
 vi.mock("@/lib/supabase/server", () => ({ createClient: vi.fn(async () => ({})) }));
+const claims = vi.hoisted(() => ({ keys: [] as string[], held: new Set<string>() }));
+vi.mock("@/lib/api/aiRunClaim", async () => {
+  const { NextResponse } = await import("next/server");
+  return {
+    withAiRunClaim: async (a: { key: string; maxDurationSeconds: number }, run: () => Promise<unknown>) => {
+      claims.keys.push(a.key);
+      if (claims.held.has(a.key)) return NextResponse.json({ error: "This is still being worked on. Check again in a minute.", building: true }, { status: 409 });
+      claims.held.add(a.key);
+      try { return await run(); } finally { claims.held.delete(a.key); }
+    },
+  };
+});
 vi.mock("@/lib/schedule/settings", async (orig) => {
   const actual = await (orig() as Promise<Record<string, unknown>>);
   return { ...actual, getScheduleSettings: vi.fn(async () => ({ timezone: "UTC", workweekStart: 1 })) }; // todayInTz stays real
@@ -23,7 +35,7 @@ function req(body: unknown): Parameters<typeof POST>[0] {
 }
 const CSV = ["NAME,d1,d2", "ALICE,6-3,OFF", "ABRIL,6-3,GY"].join("\n");
 
-beforeEach(() => vi.clearAllMocks());
+beforeEach(() => { vi.clearAllMocks(); claims.keys = []; claims.held.clear(); });
 
 describe("POST /api/schedule/upload/propose", () => {
   it("a manager gets a proposal; distinct codes are handed to the proposer", async () => {
@@ -65,5 +77,30 @@ describe("POST /api/schedule/upload/propose", () => {
     expect((await POST(req({ csv: CSV }))).status).toBe(403);
     asMock(getCurrentAuthContext).mockResolvedValue(null);
     expect((await POST(req({ csv: CSV }))).status).toBe(401);
+  });
+
+  it("a second Analyze of the same file while the first is still being read gets the busy answer and is not paid (sweep 2026-12-26)", async () => {
+    asMock(getCurrentAuthContext).mockResolvedValue({ userId: "u1", companyId: "c1", role: "admin", isAdmin: true });
+    let finish: (v: unknown) => void = () => {};
+    asMock(proposeImportMapping).mockImplementationOnce(() => new Promise((r) => { finish = r; }));
+    const first = POST(req({ csv: CSV }));
+    await vi.waitFor(() => expect(proposeImportMapping).toHaveBeenCalledTimes(1));
+    const second = await POST(req({ csv: CSV }));
+    expect(second.status).toBe(409);
+    expect((await second.json()).building).toBe(true);
+    expect(proposeImportMapping).toHaveBeenCalledTimes(1);
+    finish({ headerDates: ["", ""], codeMap: {}, notes: "" });
+    expect((await first).status).toBe(200);
+    // Ids and one hash only: never the file's words, and inside the 200-character key limit.
+    expect(claims.keys[0]).toMatch(/^schedule-propose:u1:[0-9a-f]{64}$/);
+    expect(claims.keys[0]).not.toContain("ALICE");
+  });
+
+  it("another file is another run, never held by the first", async () => {
+    asMock(getCurrentAuthContext).mockResolvedValue({ userId: "u1", companyId: "c1", role: "admin", isAdmin: true });
+    asMock(proposeImportMapping).mockResolvedValue({ headerDates: ["", ""], codeMap: {}, notes: "" });
+    await POST(req({ csv: CSV }));
+    await POST(req({ csv: CSV + "\nBEA,OFF,OFF" }));
+    expect(new Set(claims.keys).size).toBe(2);
   });
 });

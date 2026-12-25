@@ -98,15 +98,20 @@ function RepProfile({ member, onBack }: { member: Member; onBack: () => void }) 
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(false);
 
-  const load = useCallback(async () => {
-    setLoading(true);
-    setError(false);
+  // A retry keeps the failure line on screen while it reads, so a second failure says it still did not load
+  // (sweep 2026-12-26).
+  const load = useCallback(async (retry = false) => {
+    if (!retry) {
+      setLoading(true);
+      setError(false);
+    }
     try {
       const r = await fetch(`/api/coach/sales-session/skills?agentId=${encodeURIComponent(member.id)}`);
       if (!r.ok) throw new Error("skills read failed");
       const d = await r.json();
       setSkills(d.skills ?? []);
       setSampleSessions(d.sampleSessions ?? 0);
+      setError(false);
     } catch {
       // §3.4: a failed read must NOT read as "still accumulating" (an honest-empty). Say it failed.
       setError(true);
@@ -131,7 +136,11 @@ function RepProfile({ member, onBack }: { member: Member; onBack: () => void }) 
       {loading ? (
         <p className="text-sm text-muted">Loading…</p>
       ) : error ? (
-        <p role="alert" className="text-sm text-muted">Couldn&apos;t load this rep&apos;s skills — try again.</p>
+        // A Try again that reads only this rep's skills; the line used to say "try again" with nothing to press
+        // (sweep 2026-12-26).
+        <LoadFailedLine onRetry={() => load(true)} className="text-sm text-muted">
+          Couldn&apos;t load this rep&apos;s skills.
+        </LoadFailedLine>
       ) : scored.length === 0 ? (
         // §3.5/§3.6 honest-empty: not enough sessions yet is not a bad grade.
         <p className="text-sm text-muted">

@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { describe, it, expect, vi, afterEach } from "vitest";
+import { describe, it, expect, vi, afterEach, beforeEach } from "vitest";
 import { render, screen, cleanup, fireEvent, waitFor, within } from "@testing-library/react";
 
 /**
@@ -13,6 +13,18 @@ vi.mock("@/lib/hooks/useCurrentUserRole", () => ({ useIsSalesCoachManager: () =>
 import { RemoteCallComments } from "../RemoteCallComments";
 
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
+// Review round 46: each lost answer here comes back after the comment route's time (10 s) plus the margin, so a read
+// that works and shows nothing means it was probably not saved. A read inside that time: RemoteCallComments.window.round46.
+let clock = Date.parse("2026-12-26T10:00:00Z");
+const late = () => {
+  clock += 30_000;
+};
+beforeEach(() => {
+  vi.spyOn(Date, "now").mockImplementation(() => clock);
+});
+afterEach(() => {
+  vi.restoreAllMocks();
+});
 const READ = "/api/coach/sales-session/pitch-recordings/comment?sessionId=";
 type M = Record<string, unknown>;
 const c1: M = { id: "c1", kind: "comment", atSeconds: 65, label: "Max", detail: "Slow down here", points: null };
@@ -30,6 +42,7 @@ function serve(reads: Array<M[] | "fail">) {
     }
     if (init?.method === "POST") {
       st.posts.push(String((JSON.parse(String(init.body)) as { body: string }).body));
+      late();
       throw new TypeError("Failed to fetch");
     }
     if (url === "/api/team") return new Response(JSON.stringify({ members: [] }));

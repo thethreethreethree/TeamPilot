@@ -23,7 +23,7 @@ import { readIssueForSession } from '@/lib/sync/sessions';
 import { authFailureMessage } from '@/lib/auth-failure';
 import { reachError } from '@/lib/reach-failure';
 import { useOnline } from '@/lib/use-online';
-import { BUSY_RUN_LINE, DISSECT_MAX_S, busyCheck, busyHoldUntil, busyRunMessage } from '@/lib/busy-run';
+import { BUSY_RUN_LINE, SESSION_RUN_HOLDER_MAX_S, busyCheck, busyHoldUntil, busyRunMessage } from '@/lib/busy-run';
 import {
   canRetryRead,
   noReadReason,
@@ -158,7 +158,7 @@ export function SessionReadCard({ sessionId, segments }: { sessionId: string; se
       // press again (review round 43).
       const busy = busyRunMessage(e);
       if (busy) {
-        holdUntilRef.current = busyHoldUntil(pressedAt, DISSECT_MAX_S);
+        holdUntilRef.current = busyHoldUntil(pressedAt, SESSION_RUN_HOLDER_MAX_S);
         busyLineRef.current = busy;
         setMessage(busy);
         setNothingYet(false);

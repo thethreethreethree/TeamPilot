@@ -12,6 +12,11 @@ import type {
 import { LearningHint } from "@/components/learning/LearningHint";
 import { errorText } from "@/lib/http/errorText";
 import { sendJson } from "@/lib/http/fetchJson";
+import { freedRunLine, heldRunLine, usePaidRunHold } from "@/lib/http/usePaidRunHold";
+
+/** /api/tasks/spawn's maxDuration: how long a draft whose answer was lost may still be being written. */
+export const SPAWN_MAX_S = 60;
+const DRAFT_KEY = "draft";
 
 /**
  * TaskRefinementPanel — shared review surface for the Task Spawn
@@ -60,6 +65,10 @@ export default function TaskRefinementPanel({
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [adjustmentPrompt, setAdjustmentPrompt] = useState("");
+  // A draft is never saved until Save, so a lost answer holds the draft buttons until that run has had time to finish
+  // (sweep 2026-12-26): a second press used to pay for a second draft while the first was still being written.
+  const draftRun = usePaidRunHold(SPAWN_MAX_S);
+  const hold = draftRun.holds[DRAFT_KEY];
 
   const generate = useCallback(
     async (opts?: { withAdjustment?: boolean }) => {
@@ -74,17 +83,20 @@ export default function TaskRefinementPanel({
           body.previousTaskDraft = draft;
           body.adjustmentPrompt = adjustmentPrompt;
         }
-        const res = await fetch("/api/tasks/spawn", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify(body),
-        });
-        // A gateway page or a cut-off answer is not JSON: say so in a sentence, never the parser's error. A draft stores
-        // nothing, so asking again is safe.
-        const json = (await res.json().catch(() => null)) ?? {};
-        if (!res.ok) {
-          throw new Error(json.error ?? "Couldn't draft the task. Try again.");
+        const out = await draftRun.send<{ task?: SpawnedTaskDraft; suppressed?: boolean; reason?: string; error?: string }>(DRAFT_KEY, () =>
+          fetch("/api/tasks/spawn", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify(body),
+          }),
+        );
+        // No answer, a gateway page or a cut-off answer: the hold line says so (and frees it once the run has had time to
+        // finish). A refusal says its own sentence, never the parser's error.
+        if (out.kind === "skipped" || out.kind === "held") return;
+        if (out.kind === "refused") {
+          throw new Error(out.body?.error ?? "Couldn't draft the task. Try again.");
         }
+        const json = out.body ?? {};
         // A draft the safety gate held back arrives with no task, so it is read first: otherwise it read as cut off and
         // invited a retry the gate refuses again (cross-exam round 28).
         if (json.suppressed) {
@@ -108,7 +120,7 @@ export default function TaskRefinementPanel({
         setGenerating(false);
       }
     },
-    [contextType, contextPayload, draft, adjustmentPrompt]
+    [contextType, contextPayload, draft, adjustmentPrompt, draftRun]
   );
 
   // First-mount generation. Re-runs only when the panel is opened
@@ -194,13 +206,33 @@ export default function TaskRefinementPanel({
         </div>
       )}
 
+      {hold && !generating && (
+        <p role="status" className="mb-4 rounded-md border border-amber-500/30 bg-amber-500/10 p-3 text-sm text-primary">
+          {heldRunLine(hold, "The draft", "drafting stays off")}
+        </p>
+      )}
+
+      {draftRun.freed === DRAFT_KEY && !hold && !generating && (
+        <div role="alert" className="mb-4 rounded-md border border-amber-500/30 bg-amber-500/10 p-3 text-sm text-primary">
+          {freedRunLine("The draft")}
+          <button
+            type="button"
+            onClick={() => void generate()}
+            className="ml-2 underline hover:text-white"
+          >
+            Draft it again
+          </button>
+        </div>
+      )}
+
       {error && (
         <div role="alert" className="mb-4 rounded-md border border-red-500/30 bg-red-500/10 p-3 text-sm text-primary">
           {error}
           <button
             type="button"
             onClick={() => void generate()}
-            className="ml-2 underline hover:text-white"
+            disabled={!!hold}
+            className="ml-2 underline hover:text-white disabled:opacity-40 disabled:cursor-not-allowed"
           >
             Retry
           </button>
@@ -350,7 +382,7 @@ export default function TaskRefinementPanel({
               type="button"
               onClick={() => void generate({ withAdjustment: true })}
               disabled={
-                generating || saving || !adjustmentPrompt.trim()
+                generating || saving || !!hold || !adjustmentPrompt.trim()
               }
               className="mt-2 inline-flex items-center gap-1.5 rounded-md bg-white/5 hover:bg-white/10 border border-white/10 px-3 py-1.5 text-xs text-primary disabled:opacity-40 disabled:cursor-not-allowed"
             >

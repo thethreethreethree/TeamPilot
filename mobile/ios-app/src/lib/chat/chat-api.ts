@@ -26,6 +26,7 @@
  * than showing an empty thread, which would read as "nobody has said anything".
  */
 import { supabase } from '@/lib/supabase';
+import { writeMayHaveLanded } from '@/lib/no-answer';
 import type { TopicDecisionRow } from './topic-decision';
 import type { TopicRole } from './close-topic';
 import { byActivity } from './topic-order';
@@ -638,7 +639,7 @@ export async function setPinned(input: {
         .from('chat_pins')
         .delete()
         .eq('message_id', input.messageId);
-      if (error && status === 0) return PIN_NO_ANSWER.unpin;
+      if (error && writeMayHaveLanded(status)) return PIN_NO_ANSWER.unpin;
       return error ? 'That pin could not be removed. Try again in a moment.' : null;
     }
     const { error, status } = await supabase.from('chat_pins').insert({
@@ -653,7 +654,7 @@ export async function setPinned(input: {
     // rep asked for. `unique (message_id)` makes this the ordinary race when
     // two people pin the same message at once.
     if ((error as { code?: string }).code === '23505') return null;
-    if (status === 0) return PIN_NO_ANSWER.pin;
+    if (writeMayHaveLanded(status)) return PIN_NO_ANSWER.pin;
     return 'That could not be pinned. You may not be a member of this topic.';
   } catch {
     return 'That did not save — the request did not reach the server. Try again.';
@@ -696,8 +697,9 @@ export async function closeTopic(topicId: string, summary: string): Promise<stri
       p_summary: summary.trim(),
     });
     if (!error) return null;
-    // A failed fetch arrives here with status 0 and its raw exception as the message ("TypeError: …").
-    if (status === 0) return CLOSE_NO_ANSWER;
+    // A failed fetch arrives here with status 0 and its raw exception as the message ("TypeError: …"); a gateway's
+    // 502/503/504 or a 408 says nothing about the database either (review round 46).
+    if (writeMayHaveLanded(status)) return CLOSE_NO_ANSWER;
     // The function raises plain-language exceptions ("Topic already closed",
     // "Only topic admins or company CEO/COO can close a topic"). Passing them
     // through beats a generic failure, because they say what to do next.

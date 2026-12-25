@@ -14,6 +14,7 @@ import {
   BUSY_RUN_LINE,
   DISSECT_MAX_S,
   LOST_MARGIN_MS,
+  SESSION_RUN_HOLDER_MAX_S,
   busyCheck,
   busyHoldUntil,
   busyRunMessage,
@@ -140,6 +141,8 @@ test('the windows are the routes\' own maxDuration and the web\'s margin', () =>
   assert.equal(DISSECT_MAX_S, maxOf('src/app/api/coach/sales-session/dissect/route.ts'));
   assert.equal(AFTER_PITCH_MAX_S, maxOf('src/app/api/coach/sales-session/[id]/after-pitch/route.ts'));
   const web = readFileSync(join(root, 'src/lib/http/lostAnswer.ts'), 'utf8');
+  const holder = readFileSync(join(root, 'src/lib/coach/v5/sessionRunWindow.ts'), 'utf8');
+  assert.equal(SESSION_RUN_HOLDER_MAX_S, Number(holder.match(/export const SESSION_RUN_HOLDER_MAX_S = (\d+);/)?.[1]));
   assert.equal(LOST_MARGIN_MS, Number(web.match(/export const LOST_MARGIN_MS = ([\d_]+);/)?.[1].replace(/_/g, '')));
 });
 
@@ -153,9 +156,11 @@ const holdShape = (card: string, maxName: string) => {
   assert.match(card, /\{nothingYet \? ' Nothing new yet\.' : ''\}/);
 };
 
-test('the read card holds its paid button for the dissect route\'s window after a busy answer', () => {
+test('the read card holds its paid button for the server run holder\'s window after a busy answer', () => {
   const card = read('src/components/session-read-card.tsx');
-  holdShape(card, 'DISSECT_MAX_S');
+  // A busy answer may come from the server's own post-call run, which can go on for 300 s, not the press's 60 s.
+  holdShape(card, 'SESSION_RUN_HOLDER_MAX_S');
+  assert.doesNotMatch(card, /busyHoldUntil\(pressedAt, DISSECT_MAX_S\)/);
   assert.match(card, /busyCheck\(!!got\?\.hasSignal, holdUntilRef\.current\)/);
   // Every busy answer takes the busy branch: nothing gates it but the answer itself.
   assert.match(card, /const busy = busyRunMessage\(e\);\s*if \(busy\) \{\s*holdUntilRef\.current = busyHoldUntil/);

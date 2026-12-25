@@ -1,12 +1,13 @@
 // @vitest-environment jsdom
 import { describe, it, expect, vi, afterEach } from "vitest";
 import { render, screen, cleanup, fireEvent, waitFor, within, act } from "@testing-library/react";
-import { PERSONA_FREED, PERSONA_READ_FAILED, PERSONA_RUNNING, PERSONA_SOURCES, PERSONA_UNREAD, PersonaResearch } from "../PersonaResearch";
+import { PERSONA_FREED, PERSONA_READ_FAILED, PERSONA_SCAN_FAILED, PERSONA_SOURCES, PersonaResearch } from "../PersonaResearch";
 
 /**
  * Research before you reach out (C-ACCT-12): a free read on open and nothing paid until pressed; says it reads only the
  * company's own calls and record; cited, counted points; a lost answer holds Run research until the route's time is up
- * since the press, then frees it with one sentence; a failed read holds it behind Try again.
+ * since the press, saying when it comes back and offering no Check again (nothing is saved), then frees it with one
+ * alert; a failed title scan still shows the record (review round 46).
  */
 afterEach(() => {
   cleanup();
@@ -88,32 +89,10 @@ describe("PersonaResearch", () => {
     expect(screen.getByText(/not saved — it.s gone when you leave this page/)).toBeTruthy();
     expect(screen.getByRole("button", { name: "Run it again" })).toBeTruthy();
   });
-  it("a lost answer holds Run research until the route's time is up since the press, then frees it with one sentence", async () => {
-    let now = 1_000_000;
-    vi.spyOn(Date, "now").mockImplementation(() => now);
-    stub({ post: "drop" });
-    render(<PersonaResearch contactId="c1" name="Dana" account={null} />);
-    await screen.findByText(/2 people match/);
-    fireEvent.click(runButton());
-    const line = await screen.findByText(PERSONA_RUNNING);
-    expect(line.closest("[role=status]")).toBeTruthy();
-    expect((runButton() as HTMLButtonElement).disabled).toBe(true);
-    // 90 s + 15 s from the press: a check at 100 s keeps it held.
-    now += 100_000;
-    fireEvent.click(screen.getByRole("button", { name: "Check again" }));
-    expect(await screen.findByText(/Nothing new yet/)).toBeTruthy();
-    expect((runButton() as HTMLButtonElement).disabled).toBe(true);
-    now += 6_000;
-    fireEvent.click(screen.getByRole("button", { name: "Check again" }));
-    const freed = await screen.findByText(PERSONA_FREED);
-    expect(freed.getAttribute("role")).toBe("status");
-    expect((runButton() as HTMLButtonElement).disabled).toBe(false);
-    expect(screen.queryByText(PERSONA_RUNNING)).toBeNull();
-    expect(screen.queryByText(/reload/i)).toBeNull();
-  });
-  it("the hold frees itself when the time is up, with no press", async () => {
+  const HELD = /^The research has not come back and is not saved, so Run research stays off in case it is still running, and comes back (by .+|in about a minute)\.$/;
+  it("a lost answer holds Run research with a status line saying when it comes back, and no Check again (review round 46)", async () => {
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
-    stub({ post: "drop" });
+    const s = stub({ post: "drop" });
     render(<PersonaResearch contactId="c1" name="Dana" account={null} />);
     await act(async () => {
       await vi.advanceTimersByTimeAsync(10);
@@ -122,49 +101,59 @@ describe("PersonaResearch", () => {
     await act(async () => {
       await vi.advanceTimersByTimeAsync(10);
     });
-    expect(screen.getByText(PERSONA_RUNNING)).toBeTruthy();
+    const line = screen.getByText(HELD);
+    expect(line.getAttribute("role")).toBe("status");
+    expect(line.textContent).toMatch(/comes back by /);
+    expect(screen.queryByRole("button", { name: "Check again" })).toBeNull();
+    expect((runButton() as HTMLButtonElement).disabled).toBe(true);
     await act(async () => {
       await vi.advanceTimersByTimeAsync(90_000);
     });
-    expect(screen.getByText(PERSONA_RUNNING)).toBeTruthy();
     expect((runButton() as HTMLButtonElement).disabled).toBe(true);
+    expect(screen.queryByText(PERSONA_FREED)).toBeNull();
     await act(async () => {
-      await vi.advanceTimersByTimeAsync(15_100);
+      await vi.advanceTimersByTimeAsync(15_500);
     });
-    expect(screen.getByText(PERSONA_FREED)).toBeTruthy();
+    const freed = screen.getByText(PERSONA_FREED);
+    expect(freed.getAttribute("role")).toBe("alert");
     expect((runButton() as HTMLButtonElement).disabled).toBe(false);
+    expect(screen.queryByText(HELD)).toBeNull();
+    expect(s.calls.filter((c) => c.method === "POST")).toHaveLength(1);
   });
-  it("another press's run still going (409 building) says the route's sentence and holds the button", async () => {
+  it("another press's run still going (409 building) holds the button with the busy line and no Check again", async () => {
     stub({ post: "busy" });
     render(<PersonaResearch contactId="c1" name="Dana" account={null} />);
     await screen.findByText(/2 people match/);
     fireEvent.click(runButton());
-    expect(await screen.findByText("This is still being worked on. Check again in a minute.")).toBeTruthy();
+    const line = await screen.findByText(/^The research is already running and is not saved, so Run research stays off until that run has had time to finish, and comes back /);
+    expect(line.getAttribute("role")).toBe("status");
+    expect(screen.queryByRole("button", { name: "Check again" })).toBeNull();
     expect((runButton() as HTMLButtonElement).disabled).toBe(true);
   });
-  it("a gateway timeout says the run stopped: freed at once with the sentence", async () => {
+  it("a gateway timeout says the run stopped: freed at once with the alert", async () => {
     stub({ post: "504" });
     render(<PersonaResearch contactId="c1" name="Dana" account={null} />);
     await screen.findByText(/2 people match/);
     fireEvent.click(runButton());
-    expect(await screen.findByText(PERSONA_FREED)).toBeTruthy();
+    const freed = await screen.findByText(PERSONA_FREED);
+    expect(freed.getAttribute("role")).toBe("alert");
     expect((runButton() as HTMLButtonElement).disabled).toBe(false);
   });
-  it("a read that fails while held keeps the button behind a Try again that only reads; a second failure says so", async () => {
-    const s = stub({ post: "drop" });
-    render(<PersonaResearch contactId="c1" name="Dana" account={null} />);
-    await screen.findByText(/2 people match/);
-    s.mode.get = "fail";
-    fireEvent.click(runButton());
-    const line = await screen.findByText(PERSONA_UNREAD);
-    const alert = line.closest("[role=alert]") as HTMLElement;
-    expect(alert).toBeTruthy();
+  it("a title scan that failed still shows the record; the scan says so on its own line and Try again reads it (review round 46)", async () => {
+    const s = stub({}, { ...INFO, scanFailed: true, people: null, calls: null });
+    render(<PersonaResearch contactId="c1" name="Dana" account="Acme" />);
+    const line = await screen.findByText(PERSONA_SCAN_FAILED);
+    expect(line.closest("[role=alert]")).toBeTruthy();
+    expect(screen.getByText("What your record holds on Dana")).toBeTruthy();
+    expect(screen.getByText("Roof: their role Champion")).toBeTruthy();
+    expect(screen.getByText("What your record holds on Acme")).toBeTruthy();
+    expect(screen.queryByText(/people match/)).toBeNull();
     expect((runButton() as HTMLButtonElement).disabled).toBe(true);
-    const before = s.calls.filter((c) => c.method === "POST").length;
-    fireEvent.click(within(alert).getByRole("button", { name: "Try again" }));
-    expect(await screen.findByText(/It still did not load\./)).toBeTruthy();
-    expect(s.calls.filter((c) => c.method === "POST").length).toBe(before); // Try again only reads
-    expect((runButton() as HTMLButtonElement).disabled).toBe(true);
+    s.f.mockImplementation(async () => new Response(JSON.stringify(INFO)));
+    fireEvent.click(within(line.closest("[role=alert]") as HTMLElement).getByRole("button", { name: "Try again" }));
+    expect(await screen.findByText(/2 people match/)).toBeTruthy();
+    expect(screen.queryByText(PERSONA_SCAN_FAILED)).toBeNull();
+    await waitFor(() => expect((runButton() as HTMLButtonElement).disabled).toBe(false));
   });
   it("a failed first read says so and holds the button; Try again reads it", async () => {
     const s = stub({ get: "fail" });

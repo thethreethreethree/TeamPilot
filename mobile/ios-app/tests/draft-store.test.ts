@@ -34,7 +34,7 @@ test('nothing held reads as nothing', async () => {
 
 test('a held message comes back with its words and its time', async () => {
   await holdDraft(REP, TOPIC, 'On my way', T0);
-  assert.deepEqual(await readDraft(REP, TOPIC), { body: 'On my way', at: T0 });
+  assert.deepEqual(await readDraft(REP, TOPIC), { body: 'On my way', at: T0, replyToId: null, afterAt: null });
 });
 
 test('re-holding keeps the ORIGINAL timestamp', async () => {
@@ -132,4 +132,21 @@ test('the warning says nothing about messages when there are none', async () => 
   const stranded = await strandedAtSignOut(REP);
   assert.equal(stranded.drafts, 0);
   assert.ok(!/typed/i.test(signOutMessage(stranded)));
+});
+
+test('a held reply comes back with its target and the thread baseline (review round 46)', async () => {
+  // Without the target, a reply restored after a restart was looked for as a flat message, not found, and sent again flat.
+  await holdDraft(REP, TOPIC, 'Yes, agreed', T0, 'q7', '2026-12-26T10:00:00.000Z');
+  assert.deepEqual(await readDraft(REP, TOPIC), { body: 'Yes, agreed', at: T0, replyToId: 'q7', afterAt: '2026-12-26T10:00:00.000Z' });
+});
+
+test('re-holding keeps the FIRST press baseline, as it keeps the first time', async () => {
+  await holdDraft(REP, TOPIC, 'Yes', T0, null, '2026-12-26T10:00:00.000Z');
+  await holdDraft(REP, TOPIC, 'Yes', T0 + 60_000, null, '2026-12-26T10:05:00.000Z');
+  assert.equal((await readDraft(REP, TOPIC))?.afterAt, '2026-12-26T10:00:00.000Z');
+});
+
+test('a baseline that is not a time is dropped, never guessed', async () => {
+  await AsyncStorage.setItem(`chat-draft.v1.${REP}.${TOPIC}`, JSON.stringify({ body: 'x', at: T0, replyToId: '', afterAt: 'soon' }));
+  assert.deepEqual(await readDraft(REP, TOPIC), { body: 'x', at: T0, replyToId: null, afterAt: null });
 });

@@ -30,6 +30,12 @@ export const LOST_MARGIN_MS = 15_000;
 export const DISSECT_MAX_S = 60;
 /** The after-pitch route's maxDuration (src/app/api/coach/sales-session/[id]/after-pitch/route.ts). */
 export const AFTER_PITCH_MAX_S = 300;
+/**
+ * The longest any holder of a call's dissect run claim can run (src/lib/coach/v5/sessionRunWindow.ts). A busy answer
+ * to a dissect press can come from the post-call run the server started itself, which may go on for this long, so the
+ * read card holds its paid button for this window, not the press route's own 60 s (review round 46).
+ */
+export const SESSION_RUN_HOLDER_MAX_S = 300;
 
 /** When the hold ends, for a press at `pressedAt` (ms) of a route whose maxDuration is `maxDurationS`. */
 export function busyHoldUntil(pressedAt: number, maxDurationS: number): number {

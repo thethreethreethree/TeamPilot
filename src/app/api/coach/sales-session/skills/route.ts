@@ -10,6 +10,7 @@ import {
   getSessionTranscriptAdmin,
 } from "@/lib/data/salesCoach";
 import { dissectCoachV5 } from "@/lib/claude";
+import { cachedBreakdownLines } from "@/lib/coach/v5/skillBreakdownCache";
 import {
   aggregateSkills,
   agentWpm,
@@ -190,12 +191,17 @@ ${list}
 Write one short line for each. JSON only.`;
 
   try {
-    const r = await dissectCoachV5({
-      engine: "skills_breakdown", companyId, systemPrompt, userMessage });
-    if (r.suppressed) return fallback();
+    // The same scores ask the same question, so an unchanged scorecard reuses its lines instead of paying again
+    // (sweep 2026-12-26).
+    const lines = await cachedBreakdownLines(companyId, list, async () => {
+      const r = await dissectCoachV5({
+        engine: "skills_breakdown", companyId, systemPrompt, userMessage });
+      return r.suppressed ? null : parseBreakdownLines(r.text);
+    });
+    if (!lines) return fallback();
     // Pure parse + merge (unit-tested in skillAnalytics): a null-score skill can
     // never receive an AI line, and a malformed response degrades to reads.
-    return mergeBreakdowns(skills, parseBreakdownLines(r.text));
+    return mergeBreakdowns(skills, lines);
   } catch {
     return fallback();
   }

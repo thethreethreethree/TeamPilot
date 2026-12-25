@@ -47,6 +47,16 @@ export function markLost(run: LostRun, status: number | null | undefined): LostR
   return { ...run, stopped: run.stopped || lossStopped(status) };
 }
 
+/**
+ * The hold after a busy answer (review round 46). The run holding the claim may be one the server started itself, which
+ * can run for its holder window (`holderMaxS`, e.g. SESSION_RUN_HOLDER_MAX_S), longer than the pressed route's own
+ * maxDuration. So the hold lasts that window from the press, plus the margin, rather than the press's shorter one. A
+ * plain lost answer from the press keeps its own window.
+ */
+export function holdForHolder(run: LostRun, holderMaxS: number): LostRun {
+  return { ...run, budgetMs: Math.max(run.budgetMs, holderMaxS * 1000) };
+}
+
 /** When a lost run has had time to finish: the press, plus the route's maxDuration, plus the margin (ms since epoch). */
 export function lostRunEndsAt(run: LostRun): number {
   return run.pressedAt + run.budgetMs + LOST_MARGIN_MS;

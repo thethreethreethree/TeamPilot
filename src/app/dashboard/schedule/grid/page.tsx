@@ -14,6 +14,7 @@ import { buildXlsxBytes } from "@/lib/schedule/writeXlsx";
 import { buildTablePdf, buildImagePdf } from "@/lib/schedule/writePdf";
 import { ScheduleNav } from "@/components/schedule/ScheduleNav";
 import { useCompanyName } from "@/lib/hooks/useCompany";
+import { sendJson, readAgainShows } from "@/lib/http/fetchJson";
 
 /**
  * Schedule Management System — the grid schedule view (Phase 5, the founder's chosen primary layout).
@@ -127,17 +128,30 @@ export default function ScheduleGridPage() {
     setActionError(null);
     setUnassigning(`${shiftId}:${empId}`);
     try {
-      const res = await fetch("/api/schedule/events", {
+      const res = await sendJson("/api/schedule/events", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ type: "EMPLOYEE_UNASSIGNED", payload: { shiftId, employeeId: empId } }),
       });
       // A single-action failure shows a light dismissible banner — it must NOT nuke the whole grid to the
       // full-screen error card (that would lose the manager's view for a transient click failure).
-      if (!res.ok) { setActionError(`Couldn't unassign ${empName}. Try again.`); return; }
+      if (res.unknown) {
+        // No answer, so the unassign may have landed (sweep 2026-12-26). Read the schedule before saying anything:
+        // "Couldn't" was untrue when it had gone through, and the grid still showed the person on the shift.
+        const stillOn = await readAgainShows("/api/schedule/events", (j: EventsResponse) =>
+          !!j?.state?.shifts?.[shiftId]?.assigned?.includes(empId));
+        if (stillOn === false) { await load(); return; }
+        setActionError(stillOn
+          ? `Couldn't unassign ${empName}. They are still on this shift. Try again.`
+          : `The server did not answer, so ${empName} may already be off this shift, and the schedule could not be read to check. Pressing Unassign again is safe: it never removes anyone twice.`);
+        return;
+      }
+      if (!res.ok) {
+        const why = typeof res.j?.error === "string" && res.j.error ? ` ${res.j.error}` : " Try again.";
+        setActionError(`Couldn't unassign ${empName}.${why}`);
+        return;
+      }
       await load();
-    } catch {
-      setActionError(`Couldn't unassign ${empName}. Try again.`);
     } finally {
       busyRef.current = false;
       setUnassigning(null);

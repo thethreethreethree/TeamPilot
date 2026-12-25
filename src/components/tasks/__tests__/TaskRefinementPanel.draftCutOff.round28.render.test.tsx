@@ -14,7 +14,9 @@ describe("Task panel: a draft cut off on the way back (cross-exam 28)", () => {
     vi.stubGlobal("fetch", vi.fn(async (url: string) =>
       url === "/api/tasks/spawn" ? new Response("{\"task\": {\"ti", { status: 200 }) : new Response("{}", { status: 200 })));
     render(<TaskRefinementPanel open onClose={vi.fn()} onSaved={vi.fn()} contextType="decision" contextPayload={{ decisionId: "d1" }} />);
-    expect(await screen.findByText("The draft was cut off on the way back. Try again.")).toBeTruthy();
+    // Sweep 2026-12-26: a 2xx cut off means the run ended, so the shared paid-run line frees drafting at once.
+    expect(await screen.findByText(/The draft did not come back here, and that run has had time to finish/)).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Draft it again" })).toBeTruthy();
     expect(screen.queryByText(/Cannot read|undefined|JSON/)).toBeNull();
   });
 });

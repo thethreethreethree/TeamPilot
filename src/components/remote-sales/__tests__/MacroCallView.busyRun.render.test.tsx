@@ -77,6 +77,24 @@ describe("Rewrite it shorter: a run already going", () => {
     expect(st.rewritePosts).toBe(1);
   });
 
+  // Review round 46: the server's own post-call run may hold this claim for up to 300 s, so the busy hold outlasts the
+  // pressed route's minute and frees only once that window plus the margin has passed since the press.
+  it("a run already going stays held past the route's minute, and frees after the holder's window with nothing new", async () => {
+    serve({ rewrite: () => res({ error: BUSY, building: true }, 409) });
+    render(<MacroCallView sessionId="s1" onFullView={() => {}} />);
+    fireEvent.click(await findControl("Rewrite it shorter"));
+    const line = await statusOf(BUSY);
+    vi.setSystemTime(Date.now() + 80_000);
+    fireEvent.click(control("Check again", line));
+    await within(line).findByText(/Nothing new yet\./);
+    expect(control("Rewrite it shorter").disabled).toBe(true);
+    vi.setSystemTime(Date.now() + 240_000);
+    fireEvent.click(control("Check again", line));
+    expect((await screen.findByText("Nothing new has been saved yet. You can run it again; if the earlier run is still going, you will be told, and nothing is run twice.")).getAttribute("role")).toBe("status");
+    await waitFor(() => expect(control("Rewrite it shorter").disabled).toBe(false));
+    expect(st.rewritePosts).toBe(1);
+  });
+
   it("no answer and nothing new yet, too soon to mean nothing was saved: held behind Check again", async () => {
     serve({ rewrite: () => Promise.reject(new TypeError("Failed to fetch")) });
     render(<MacroCallView sessionId="s1" onFullView={() => {}} />);

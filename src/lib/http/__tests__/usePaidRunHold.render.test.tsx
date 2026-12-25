@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { describe, it, expect, vi, afterEach } from "vitest";
 import { renderHook, act, cleanup } from "@testing-library/react";
-import { usePaidRunHold, heldRunLine, freedRunLine } from "../usePaidRunHold";
+import { usePaidRunHold, heldRunLine, freedRunLine, backAtWords } from "../usePaidRunHold";
 import { LOST_MARGIN_MS } from "../lostAnswer";
 
 /**
@@ -45,8 +45,11 @@ describe("usePaidRunHold", () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     const { result } = renderHook(() => usePaidRunHold(60));
     const post = vi.fn(async () => json({ error: "busy", building: true }, 409));
+    const pressed = Date.now();
     await act(async () => { await result.current.send("k", post); });
-    expect(result.current.holds.k).toEqual({ busy: true });
+    // endsAt (review round 46): when the key comes back, the route's time plus the margin from the press.
+    expect(result.current.holds.k).toEqual({ busy: true, endsAt: expect.any(Number) });
+    expect(Math.abs(result.current.holds.k!.endsAt! - (pressed + 60_000 + LOST_MARGIN_MS + 250))).toBeLessThan(500);
     let again: unknown;
     await act(async () => { again = await result.current.send("k", post); });
     expect(again).toEqual({ kind: "skipped" });
@@ -71,5 +74,13 @@ describe("usePaidRunHold", () => {
     expect(heldRunLine({ busy: false }, "The draft")).toBe("The draft did not come back and may still be being written, so the button stays off until that run has had time to finish, and nothing is paid for twice.");
     expect(heldRunLine({ busy: true }, "The draft")).toBe("The draft is already being written, so the button stays off until that run has had time to finish, and nothing is paid for twice.");
     expect(freedRunLine("The draft")).toBe("The draft did not come back here, and that run has had time to finish, and it isn't saved, so you can ask for it again.");
+  });
+  it("backAtWords says \"in about a minute\" for a minute or less, else the clock time rounded up (review round 46)", () => {
+    const now = Date.parse("2026-12-26T15:00:10Z");
+    expect(backAtWords(now + 60_000, now)).toBe("in about a minute");
+    expect(backAtWords(undefined, now)).toBe("in about a minute");
+    const at = new Date(Date.parse("2026-12-26T15:02:00Z")).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" });
+    expect(backAtWords(Date.parse("2026-12-26T15:01:55Z"), now)).toBe(`by ${at}`);
+    expect(backAtWords(Date.parse("2026-12-26T15:02:00Z"), now)).toBe(`by ${at}`);
   });
 });

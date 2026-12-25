@@ -14,10 +14,7 @@ import { localDayOf } from "@/lib/datetime/dayOf";
 import { namingSignedOut } from "@/lib/http/signedOut";
 import type { ContactBriefBody } from "@/lib/coach/remote/revenue/contactBrief";
 import type { ReportCite, ReportPoint } from "@/lib/coach/remote/revenue/researchReportShape";
-import { answerMayHaveLanded } from "@/lib/http/fetchJson";
-import { busyRunSentence } from "@/lib/http/lostAnswer";
-import { useHeldRun } from "@/lib/hooks/useHeldRun";
-import StillRunningLine from "@/components/ui/StillRunningLine";
+import { backAtWords, usePaidRunHold, type RunHold } from "@/lib/http/usePaidRunHold";
 
 /**
  * A deal's brief (revenue Phase 3c, 0374; Gong F20.3 Briefs, F20.4 suggested updates), inside the deal panel: where it
@@ -87,11 +84,21 @@ export function AccountBrief({ accountId }: { accountId: string }) {
  * it lives only on this page until you leave, and says so. It says which sources it read: the calls and the record, or
  * the calls only when the record isn't open to this person.
  * A lost answer (sweep 2026-12-25): nothing is saved to read back, so Write a brief is held until the route's time is
- * up since the press (useHeldRun), then freed with one sentence. A second press while the first is written is the
- * route's 409 `building`, held the same way.
+ * up since the press, then freed with one sentence. A second press while the first is written is the route's 409
+ * `building`, held the same way. Nothing saved means a check can only ever find nothing, so the hold offers no Check
+ * again: its role="status" line says when the button comes back, and the freed line is a role="alert" (review round 46,
+ * usePaidRunHold).
  */
-export const BRIEF_RUNNING = "The brief has not come back and is not saved, so Write a brief stays off until its time is up, in case it is still being written.";
+/** The contact brief route's maxDuration (src/app/api/coach/remote/contacts/[cid]/brief/route.ts). */
+const CONTACT_BRIEF_MAX_S = 90;
 export const BRIEF_FREED = "No brief came back and nothing was kept, so you can write it again.";
+/** The held line: what is held, why, and when the button comes back (review round 46). */
+export function briefHeldLine(hold: RunHold, button: string, now: number = Date.now()): string {
+  const when = backAtWords(hold.endsAt, now);
+  return hold.busy
+    ? `A brief is already being written and is not saved, so ${button} stays off until that run has had time to finish, and comes back ${when}.`
+    : `The brief has not come back and is not saved, so ${button} stays off in case it is still being written, and comes back ${when}.`;
+}
 
 export function ContactBrief({ contactId, name }: { contactId: string; name: string }) {
   const [brief, setBrief] = useState<ContactBriefBody | null>(null);
@@ -99,25 +106,19 @@ export function ContactBrief({ contactId, name }: { contactId: string; name: str
   const [read, setRead] = useState<{ calls: number; recordIncluded: boolean } | null>(null);
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<string | null>(null);
-  const { held, freed, start, lose, settle } = useHeldRun({ maxDurationS: 90, freedLine: BRIEF_FREED });
+  const briefRun = usePaidRunHold(CONTACT_BRIEF_MAX_S);
+  const held = briefRun.holds.brief;
   const write = async () => {
-    if (held) return;
-    const run = start();
+    if (held || busy) return;
     setBusy(true);
     setMsg(null);
     type Body = { error?: string; brief?: ContactBriefBody; writtenAt?: string; calls?: number; recordIncluded?: boolean; building?: boolean };
-    let res: Response | null = null;
-    let j: Body | null = null;
     try {
-      try {
-        res = await fetch(`/api/coach/remote/contacts/${contactId}/brief`, { method: "POST" });
-        j = namingSignedOut(res.status, await res.json().catch(() => null)) as Body | null;
-      } catch {
-        res = null;
-      }
-      const busyLine = res ? busyRunSentence(res.status, j) : null;
-      if (!res || (res.ok && !j) || (!res.ok && answerMayHaveLanded(res.status, j)) || busyLine) return await lose(run, res?.status ?? null, busyLine);
-      if (!res.ok || !j?.brief) return setMsg(j?.error ?? "Couldn't write the brief.");
+      const out = await briefRun.send<Body>("brief", () => fetch(`/api/coach/remote/contacts/${contactId}/brief`, { method: "POST" }));
+      if (out.kind === "held" || out.kind === "skipped") return;
+      if (out.kind === "refused") return setMsg((namingSignedOut(out.status, out.body) as Body | null)?.error ?? "Couldn't write the brief.");
+      const j = out.body;
+      if (!j.brief) return setMsg(j.error ?? "Couldn't write the brief.");
       setBrief(j.brief);
       setAt(j.writtenAt ?? null);
       setRead({ calls: j.calls ?? 0, recordIncluded: j.recordIncluded === true });
@@ -168,10 +169,8 @@ export function ContactBrief({ contactId, name }: { contactId: string; name: str
           {at && <p className="text-[10px] text-muted">Written {new Date(at).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" })} · not saved — it&apos;s gone when you leave this page</p>}
         </div>
       )}
-      {!busy && held && (
-        <StillRunningLine key="held" onCheck={settle} className="mt-1 text-[11px] text-amber-700 dark:text-amber-300">{held.busy ?? BRIEF_RUNNING}</StillRunningLine>
-      )}
-      {freed && !held && <p role="status" className="mt-1 text-xs text-amber-700 dark:text-amber-300">{freed}</p>}
+      {!busy && held && <p role="status" className="mt-1 text-[11px] text-amber-700 dark:text-amber-300">{briefHeldLine(held, brief ? "Write it again" : "Write a brief")}</p>}
+      {briefRun.freed === "brief" && !held && !busy && <p role="alert" className="mt-1 text-xs text-amber-700 dark:text-amber-300">{BRIEF_FREED}</p>}
       {msg && <p role="alert" className="mt-1 text-xs text-amber-700 dark:text-amber-300">{msg}</p>}
     </section>
   );

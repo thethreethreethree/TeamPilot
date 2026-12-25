@@ -58,11 +58,19 @@ describe("Ask coach: a question another tab is still answering", () => {
     expect(screen.queryByText(BUSY)).toBeNull();
     expect(paid(f)).toBe(1);
   });
-  it("after the route's time, a read that shows nothing says so plainly and frees the question", async () => {
+  it("after the cross-call Ask's time, a read that shows nothing says so plainly and frees the question", async () => {
     const f = await askWhileBusy(() => ok({ available: true, chats: [] }));
     const line = (await screen.findByText(BUSY)).closest('[role="status"]') as HTMLElement;
+    // The busy run may be the cross-call Ask, which holds the same key for 120 s (sweep 2026-12-26): still held at 80 s.
     vi.setSystemTime(Date.now() + 80_000);
     fireEvent.click(within(line).getByRole("button", { name: "Check again" }));
+    await act(async () => {});
+    expect(screen.queryByText(BUSY_RUN_NONE)).toBeNull();
+    expect(askButton().disabled).toBe(true);
+    const held = screen.getByRole("status");
+    expect(held.textContent).toContain("Nothing new yet.");
+    vi.setSystemTime(Date.now() + 60_000);
+    fireEvent.click(within(held).getByRole("button", { name: "Check again" }));
     expect((await screen.findByText(BUSY_RUN_NONE)).closest('[role="alert"]')).toBeTruthy();
     await waitFor(() => expect(askButton().disabled).toBe(false));
     expect(paid(f)).toBe(1);
@@ -72,5 +80,11 @@ describe("Ask coach: a question another tab is still answering", () => {
     expect((await screen.findByText(BUSY_RUN_UNREAD)).closest('[role="alert"]')).toBeTruthy();
     expect(askButton().disabled).toBe(true);
     expect(paid(f)).toBe(1);
+  });
+  it("the holder window is the cross-call Ask's own maxDuration", async () => {
+    const { readFileSync } = await import("node:fs");
+    const view = readFileSync("src/components/sales-coach/SessionCoachTools.tsx", "utf8");
+    const ask = readFileSync("src/app/api/coach/remote/ask/route.ts", "utf8");
+    expect(Number(view.match(/const ASK_HOLDER_MAX_S = (\d+);/)?.[1])).toBe(Number(ask.match(/export const maxDuration = (\d+);/)?.[1]));
   });
 });

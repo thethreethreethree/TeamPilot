@@ -86,7 +86,8 @@ describe("Task panel: saving with no clear answer", () => {
   it("a draft that meets a gateway page says so in a sentence", async () => {
     serve(async () => new Response("{}", { status: 201 }), async () => new Response("<html>Bad gateway</html>", { status: 502 }));
     mount();
-    expect(await screen.findByText(/Couldn't draft the task\. Try again\./)).toBeTruthy();
+    // Sweep 2026-12-26: a gateway page may come while the draft is still being written, so drafting is held, in a sentence.
+    expect((await screen.findByRole("status")).textContent).toContain("The draft did not come back and may still be being written");
     expect(screen.queryByText(/Unexpected token|JSON/)).toBeNull();
   });
 });

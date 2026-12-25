@@ -12,8 +12,9 @@
 --   · client_key — the id the browser made for one press. Unique per person, so a press sent again after no answer can
 --     never write twice; the route answers "already saved" and the screen reads back whether a press landed by its key.
 --   · OWNER ONLY. Every policy is owner_id = auth.uid(): no manager, admin, teammate or reporting tree reaches these rows.
---     A value is also only readable while its owner can still open the deal (prospects' RLS). Nothing reads these tables
---     with the service role: not the deal page's other panels, the API, exports, agents, Ask or any AI prompt.
+--     A value is also only readable while its owner can still open the deal (prospects' RLS). In the product nothing reads
+--     these tables with the service role: not the deal page's other panels, the API, agents, Ask or any AI prompt. The one
+--     exception is legal erasure below: its search and the customer data copy read a text value that names the customer.
 -- Legal erasure: a text value can name the customer. Erasure reaches it on both paths without opening a new door:
 --   - an erased deal: a trigger on the "(erased on request)" rename every erase path already writes (0470's pattern),
 --     acting only while rss.erasure is on, blanks that deal's text values to "[erased]";

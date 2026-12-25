@@ -1,6 +1,8 @@
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { spawnTask } from "@/lib/claude";
+import { withAiRunClaim } from "@/lib/api/aiRunClaim";
+import { taskSpawnRunKey } from "@/lib/api/workRunKeys";
 import { getCurrentCompanyId } from "@/lib/supabase/auth-helpers";
 import { createClient } from "@/lib/supabase/server";
 import { readBody, SystemResponseSchema } from "@/lib/api/validate";
@@ -120,70 +122,75 @@ export async function POST(req: NextRequest) {
     // out would skip the §3.4 control gate and bill nobody (review 2026-12-14).
     if (!companyId) return NextResponse.json({ error: "Your account is not on a team." }, { status: 403 });
 
-    const systemPrompt = buildSpawnSystemPrompt({
-      contextType: body.contextType,
-      isRefinement: !!body.adjustmentPrompt,
-    });
-    const userMessage = buildSpawnUserMessage({
-      contextType: body.contextType,
-      contextPayload: body.contextPayload,
-      previousTaskDraft: body.previousTaskDraft,
-      adjustmentPrompt: body.adjustmentPrompt,
-    });
+    // One paid draft at a time per person and request (sweep 2026-12-26): the draft is never saved until Save, so a
+    // second press while the first was still being written found nothing and paid again. It now gets the 409 busy answer.
+    const key = taskSpawnRunKey(_authData.user.id, body);
+    return await withAiRunClaim({ key, companyId, maxDurationSeconds: maxDuration, label: "task-spawn" }, async () => {
+      const systemPrompt = buildSpawnSystemPrompt({
+        contextType: body.contextType,
+        isRefinement: !!body.adjustmentPrompt,
+      });
+      const userMessage = buildSpawnUserMessage({
+        contextType: body.contextType,
+        contextPayload: body.contextPayload,
+        previousTaskDraft: body.previousTaskDraft,
+        adjustmentPrompt: body.adjustmentPrompt,
+      });
 
-    const r = await spawnTask({
-      companyId,
-      systemPrompt,
-      userMessage,
-    });
+      const r = await spawnTask({
+        companyId,
+        systemPrompt,
+        userMessage,
+      });
 
-    if (r.suppressed) {
-      return NextResponse.json(
-        { suppressed: true, reason: r.reason },
-        { status: 200 }
-      );
-    }
-
-    let parsed: unknown;
-    try {
-      parsed = parseJsonReply(r.text);
-    } catch (parseErr) {
-      // Logged in production too (no model text — it can carry company content): a billed call that failed must be seen.
-      console.error(`[tasks/spawn] model reply was not JSON (length ${r.text.length})`);
-      if (process.env.NODE_ENV !== "production") {
-        console.warn("[tasks/spawn] LLM returned non-JSON", {
-          sample: r.text.slice(0, 300),
-          error: String(parseErr),
-        });
+      if (r.suppressed) {
+        return NextResponse.json(
+          { suppressed: true, reason: r.reason },
+          { status: 200 }
+        );
       }
-      return NextResponse.json(
-        {
-          error: "Spawn engine returned malformed response. Please try again.",
-          code: "malformed_response",
-        },
-        { status: 502 }
-      );
-    }
 
-    const validated = validateTaskDraft(parsed);
-    if (!validated) {
-      console.error("[tasks/spawn] model reply failed the task shape");
-      if (process.env.NODE_ENV !== "production") {
-        console.warn("[tasks/spawn] response failed validation", parsed);
+      let parsed: unknown;
+      try {
+        parsed = parseJsonReply(r.text);
+      } catch (parseErr) {
+        // Logged in production too (no model text — it can carry company content): a billed call that failed must be seen.
+        console.error(`[tasks/spawn] model reply was not JSON (length ${r.text.length})`);
+        if (process.env.NODE_ENV !== "production") {
+          console.warn("[tasks/spawn] LLM returned non-JSON", {
+            sample: r.text.slice(0, 300),
+            error: String(parseErr),
+          });
+        }
+        return NextResponse.json(
+          {
+            error: "Spawn engine returned malformed response. Please try again.",
+            code: "malformed_response",
+          },
+          { status: 502 }
+        );
       }
-      return NextResponse.json(
-        {
-          error: "Spawn engine returned an invalid task shape. Please try again.",
-          code: "invalid_response_shape",
-        },
-        { status: 502 }
-      );
-    }
 
-    return NextResponse.json({
-      task: validated,
-      provider: r.provider,
-      model: r.model,
+      const validated = validateTaskDraft(parsed);
+      if (!validated) {
+        console.error("[tasks/spawn] model reply failed the task shape");
+        if (process.env.NODE_ENV !== "production") {
+          console.warn("[tasks/spawn] response failed validation", parsed);
+        }
+        return NextResponse.json(
+          {
+            error: "Spawn engine returned an invalid task shape. Please try again.",
+            code: "invalid_response_shape",
+          },
+          { status: 502 }
+        );
+      }
+
+      return NextResponse.json({
+        task: validated,
+        provider: r.provider,
+        model: r.model,
+      });
     });
   } catch (err) {
     if (err instanceof LlmError) {

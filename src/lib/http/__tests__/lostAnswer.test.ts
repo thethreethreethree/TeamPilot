@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, afterEach } from "vitest";
-import { BUSY_RUN_LINE, LOST_MARGIN_MS, busyRunSentence, lossStopped, lostVerdict, markLost, stableKey, startLostRun } from "../lostAnswer";
+import { BUSY_RUN_LINE, LOST_MARGIN_MS, busyRunSentence, holdForHolder, lossStopped, lostRunEndsAt, lostVerdict, markLost, stableKey, startLostRun } from "../lostAnswer";
 
 /** Review round 41: when a lost paid run's read showing nothing may be trusted, and a key that ignores jsonb key order. */
 afterEach(() => {
@@ -96,5 +96,17 @@ describe("busyRunSentence", () => {
   });
   it("another status is not busy, even with building: true", () => {
     for (const st of [200, 202, 400, 500, 503, 504]) expect(busyRunSentence(st, { building: true, error: "x" }), String(st)).toBeNull();
+  });
+});
+
+describe("holdForHolder (review round 46)", () => {
+  it("a busy hold lasts the holder's window from the press, plus the margin, never less than the route's own", () => {
+    const run = startLostRun(60, 1_000_000);
+    const held = holdForHolder(run, 300);
+    expect(held.pressedAt).toBe(1_000_000);
+    expect(lostRunEndsAt(held)).toBe(1_000_000 + 300_000 + LOST_MARGIN_MS);
+    expect(lostVerdict("none", held, 1_000_000 + 80_000)).toBe("running");
+    expect(lostVerdict("none", held, 1_000_000 + 315_000)).toBe("none");
+    expect(holdForHolder(startLostRun(400, 0), 300).budgetMs).toBe(400_000);
   });
 });

@@ -26,7 +26,11 @@ export async function readDraft(userId: string, topicId: string): Promise<HeldDr
     const body = typeof o?.body === 'string' ? o.body : '';
     const at = typeof o?.at === 'number' && Number.isFinite(o.at) ? o.at : null;
     if (!body.trim() || at === null) return null;
-    return { body, at };
+    // The reply target and the baseline come back WITH the words (review round 46): without the target a restored
+    // reply was looked for, and then sent again, as a flat message.
+    const replyToId = typeof o?.replyToId === 'string' && o.replyToId ? o.replyToId : null;
+    const afterAt = typeof o?.afterAt === 'string' && Number.isFinite(Date.parse(o.afterAt)) ? o.afterAt : null;
+    return { body, at, replyToId, afterAt };
   } catch {
     // A corrupt record reads as nothing held. The rep retypes; nothing is
     // claimed to have been sent.
@@ -49,6 +53,7 @@ export async function holdDraft(
   body: string,
   now: number,
   replyToId: string | null = null,
+  afterAt: string | null = null,
 ): Promise<void> {
   if (!body.trim()) return;
   try {
@@ -56,7 +61,7 @@ export async function holdDraft(
     const at = held?.at ?? now;
     await AsyncStorage.setItem(
       keyFor(userId, topicId),
-      JSON.stringify({ body, at, replyToId }),
+      JSON.stringify({ body, at, replyToId, afterAt: held ? (held.afterAt ?? afterAt) : afterAt }),
     );
   } catch {
     // The words are still on screen; the next attempt re-holds them.

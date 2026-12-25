@@ -36,6 +36,12 @@ export type HeldDraft = {
    * topic, which is the exact confusion the reply marker exists to prevent.
    */
   replyToId?: string | null;
+  /**
+   * The server's time on the newest message the thread showed when the words were first pressed (review round 46).
+   * Kept on disk with the words, so after a restart a copy that landed is told from an identical message sent earlier
+   * by the server's own clock, not by comparing the phone's clock with the server's. Absent on older drafts.
+   */
+  afterAt?: string | null;
 };
 
 export type DraftAction =
@@ -79,8 +85,11 @@ export type SentRow = { id: string; authorId: string | null; body: string | null
  *
  * A send whose answer was lost may still have been saved, and the held words were sent again on their own when the
  * signal came back: the same message twice in the thread. So any resend first reads the thread and looks for it: the
- * rep's own message, the same words, under the same reply target, dated from just before the press on, and not one
- * that was already on screen when they pressed (`seen`; absent after a restart, when only the date can tell).
+ * rep's own message, the same words, under the same reply target, and new since the press. "New" is decided by the
+ * firmest evidence there is (review round 46): not one of the messages on screen at the press (`seen`), else dated
+ * after the newest message the thread showed then (`afterAt`, both server times, so a phone clock that is off cannot
+ * miss the copy or take an earlier identical message for it), and only for a draft held before either was kept, dated
+ * from just before the press on.
  */
 export function landedCopy<T extends SentRow>(
   rows: readonly T[],
@@ -90,18 +99,57 @@ export function landedCopy<T extends SentRow>(
 ): T | null {
   const body = held.body.trim();
   if (!body) return null;
-  const since = held.at - LANDED_SKEW_MS;
   const target = held.replyToId ?? null;
+  const afterMs = held.afterAt ? Date.parse(held.afterAt) : NaN;
+  const isNew = (m: T): boolean => {
+    if (seen) return !seen.has(m.id);
+    if (Number.isFinite(afterMs)) return Date.parse(m.createdAt) > afterMs;
+    return Date.parse(m.createdAt) >= held.at - LANDED_SKEW_MS;
+  };
   return (
     rows.find(
       (m) =>
         m.authorId === userId &&
         (m.body ?? '').trim() === body &&
         (m.replyToId ?? null) === target &&
-        !seen?.has(m.id) &&
-        Date.parse(m.createdAt) >= since,
+        isNew(m),
     ) ?? null
   );
+}
+
+/**
+ * What the screen knew of the thread when the words were pressed (review round 46): the ids on screen and the newest
+ * message's server time. A retry keeps the first press's, so a copy saved by that press is still recognized. With no
+ * thread loaded yet there is nothing to compare against, so both are null and only the date can tell.
+ */
+export function pressBaseline(
+  held: HeldDraft | null,
+  seenAtPress: ReadonlySet<string> | null,
+  onScreen: readonly SentRow[] | null,
+): { seen: ReadonlySet<string> | null; afterAt: string | null } {
+  if (held) return { seen: seenAtPress, afterAt: held.afterAt ?? null };
+  if (!onScreen) return { seen: null, afterAt: null };
+  const newest = onScreen.reduce<string | null>((n, m) => (n === null || Date.parse(m.createdAt) > Date.parse(n) ? m.createdAt : n), null);
+  return { seen: new Set(onScreen.map((m) => m.id)), afterAt: newest };
+}
+
+/**
+ * The words held after a send failed (review round 46). The first press's moment and baseline are kept on a retry, so
+ * the five-minute window and the landed check both measure from when the rep first pressed.
+ */
+export function heldAfterFailure(
+  prev: HeldDraft | null,
+  body: string,
+  replyToId: string | null,
+  now: number,
+  afterAt: string | null,
+): HeldDraft {
+  return { body, at: prev?.at ?? now, replyToId, afterAt: prev ? (prev.afterAt ?? null) : afterAt };
+}
+
+/** The box once the held words are found in the thread: emptied only if it still holds them, so words typed since stay. */
+export function boxAfterLanded(box: string, held: HeldDraft): string {
+  return box.trim() === held.body.trim() ? '' : box;
 }
 
 /** Said when the thread showed the message had already gone. */

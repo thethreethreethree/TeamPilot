@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { describe, it, expect, vi, afterEach } from "vitest";
+import { describe, it, expect, vi, afterEach, beforeEach } from "vitest";
 import { render, screen, cleanup, fireEvent, waitFor, within } from "@testing-library/react";
 
 /**
@@ -11,6 +11,18 @@ import { RemoteCallComments } from "../RemoteCallComments";
 
 const READ = "/api/coach/sales-session/pitch-recordings/comment?sessionId=";
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
+// Review round 46: each lost answer here comes back after the comment route's time (10 s) plus the margin, so a read
+// that works and shows nothing means it was probably not saved. A read inside that time: RemoteCallComments.window.round46.
+let clock = Date.parse("2026-12-26T10:00:00Z");
+const late = () => {
+  clock += 30_000;
+};
+beforeEach(() => {
+  vi.spyOn(Date, "now").mockImplementation(() => clock);
+});
+afterEach(() => {
+  vi.restoreAllMocks();
+});
 
 function serve() {
   let reads = 0;
@@ -20,7 +32,10 @@ function serve() {
       if (reads === 2) throw new TypeError("Failed to fetch");
       return new Response(JSON.stringify({ moments: [{ id: "c1", kind: "comment", atSeconds: 65, label: "Max", detail: "Slow down here", points: null }], viewerId: "mgr", pitchId: "p1", repId: "rep1" }));
     }
-    if (init?.method === "POST") throw new TypeError("Failed to fetch");
+    if (init?.method === "POST") {
+      late();
+      throw new TypeError("Failed to fetch");
+    }
     if (url === "/api/team") return new Response(JSON.stringify({ members: [] }));
     return new Response("{}", { status: 500 });
   }));
@@ -69,7 +84,10 @@ describe("Try again on a held line (sweep 2026-12-25)", () => {
         if (reads === 2 || (reads > 2 && found === "fails")) throw new TypeError("Failed to fetch");
         return new Response(JSON.stringify({ moments: reads === 1 ? [base] : [base, extra], viewerId: "mgr", pitchId: "p1", repId: "rep1" }));
       }
-      if (init?.method === "POST") throw new TypeError("Failed to fetch");
+      if (init?.method === "POST") {
+      late();
+      throw new TypeError("Failed to fetch");
+    }
       if (url === "/api/team") return new Response(JSON.stringify({ members: [] }));
       return new Response("{}", { status: 500 });
     }));

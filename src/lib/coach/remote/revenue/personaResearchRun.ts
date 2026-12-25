@@ -35,7 +35,10 @@ import {
  *                It is a text read across many customers' calls, so any call with a phrase hide or a private mark is
  *                also left out, whoever is reading (hiddenFrom with NO_VIEWER, the strict set). The contact's own calls
  *                are left out too: those are their brief's.
- *   personaGet — free, no AI: the match, the counts, and what the record holds on the person and their account.
+ *   personaGet — free, no AI: the match, the counts, and what the record holds on the person and their account. A
+ *                title scan that fails (more than PERSONA_SCAN_MAX contacts with the title's words, or any read error)
+ *                no longer hides the record: it answers `scanFailed` with null counts, and the page says so on its own
+ *                line (review round 46).
  *   personaPost — on a press only: the newest matched calls, one paid run held by a run claim (a second press while it
  *                runs is a 409 `building`, nothing paid twice), metered as its own engine. Never stored.
  */
@@ -54,16 +57,30 @@ export type Cohort = {
   peopleByCall: Record<string, string[]>;
 };
 
-export async function findCohort(db: SupabaseClient, cid: string): Promise<Cohort | "hidden" | "failed"> {
+type PersonaContact = Cohort["contact"];
+
+/** The contact, through the caller's client: "hidden" when it is not theirs to see. */
+export async function readPersonaContact(db: SupabaseClient, cid: string): Promise<PersonaContact | "hidden" | "failed"> {
   const { data: c, error } = await db.from("contacts_current").select("id, name, title, account_id").eq("id", cid).maybeSingle();
   if (error) return "failed";
   if (!c) return "hidden";
   const row = c as { id: string; name: string | null; title: string | null; account_id: string | null };
-  const contact = { id: String(row.id), name: row.name?.trim() || "this contact", title: row.title, accountId: row.account_id };
+  return { id: String(row.id), name: row.name?.trim() || "this contact", title: row.title, accountId: row.account_id };
+}
+
+export async function findCohort(db: SupabaseClient, cid: string): Promise<Cohort | "hidden" | "failed"> {
+  const contact = await readPersonaContact(db, cid);
+  if (contact === "hidden" || contact === "failed") return contact;
+  return scanCohort(db, contact);
+}
+
+/** The people with the same title words, and their calls this viewer can open. "failed" when any read fails. */
+export async function scanCohort(db: SupabaseClient, contact: PersonaContact): Promise<Cohort | "failed"> {
+  const cid = contact.id;
   const empty: Cohort = { contact, noTitle: false, people: 0, sessionIds: [], peopleByCall: {} };
-  if (!titleWords(row.title).length) return { ...empty, noTitle: true };
+  if (!titleWords(contact.title).length) return { ...empty, noTitle: true };
   try {
-    const words = prefilterWords(row.title);
+    const words = prefilterWords(contact.title);
     const candidates = await fetchAllPaged<{ id: string; title: string | null }>(
       (f, t) => {
         let q = db.from("contacts_current").select("id, title").neq("id", cid);
@@ -72,7 +89,7 @@ export async function findCohort(db: SupabaseClient, cid: string): Promise<Cohor
       },
       { label: "persona contacts", maxRows: PERSONA_SCAN_MAX },
     );
-    const matched = candidates.filter((x) => String(x.id) !== cid && sameTitle(row.title, x.title)).map((x) => String(x.id));
+    const matched = candidates.filter((x) => String(x.id) !== cid && sameTitle(contact.title, x.title)).map((x) => String(x.id));
     if (!matched.length) return empty;
     const links = await fetchAllPagedIn<{ session_id: string; contact_id: string }>(
       matched,
@@ -114,19 +131,28 @@ export async function findCohort(db: SupabaseClient, cid: string): Promise<Cohor
 
 const fail = (error: string, status: number, extra: Record<string, unknown> = {}) => NextResponse.json({ error, ...extra }, { status });
 
-/** GET: free. The match and its counts, and the record on the person and their account. Any failed read fails it all. */
+/**
+ * GET: free. The match and its counts, and the record on the person and their account. A failed contact or record read
+ * fails it all; a failed title scan answers `scanFailed` with null counts, so the record still shows (review round 46).
+ */
 export async function personaGet(db: SupabaseClient, cid: string) {
-  const cohort = await findCohort(db, cid);
-  if (cohort === "failed") return fail("Couldn't read your calls and record for this research.", 500);
-  if (cohort === "hidden") return fail("Contact not found.", 404);
-  const [rec, acc] = await Promise.all([loadContactRecord(db, cid), cohort.contact.accountId ? loadAccountRecord(db, cohort.contact.accountId) : Promise.resolve(null)]);
+  const contact = await readPersonaContact(db, cid);
+  if (contact === "failed") return fail("Couldn't read your calls and record for this research.", 500);
+  if (contact === "hidden") return fail("Contact not found.", 404);
+  const [cohort, rec, acc] = await Promise.all([
+    scanCohort(db, contact),
+    loadContactRecord(db, cid),
+    contact.accountId ? loadAccountRecord(db, contact.accountId) : Promise.resolve(null),
+  ]);
   if (rec === "failed" || acc === "failed") return fail("Couldn't read your calls and record for this research.", 500);
+  const scanFailed = cohort === "failed";
   return NextResponse.json({
-    title: cohort.contact.title,
-    noTitle: cohort.noTitle,
+    title: contact.title,
+    noTitle: scanFailed ? false : cohort.noTitle,
     rule: MATCH_RULE,
-    people: cohort.people,
-    calls: cohort.sessionIds.length,
+    ...(scanFailed ? { scanFailed: true } : {}),
+    people: scanFailed ? null : cohort.people,
+    calls: scanFailed ? null : cohort.sessionIds.length,
     record: {
       contact: rec === "hidden" ? null : rec.text,
       contactLeftOut: rec === "hidden",

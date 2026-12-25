@@ -3,11 +3,8 @@
 import { useCallback, useEffect, useState } from "react";
 import { Loader2, RefreshCw, Search } from "lucide-react";
 import LoadFailedLine from "@/components/ui/LoadFailedLine";
-import StillRunningLine from "@/components/ui/StillRunningLine";
-import { answerMayHaveLanded } from "@/lib/http/fetchJson";
-import { busyRunSentence } from "@/lib/http/lostAnswer";
 import { namingSignedOut } from "@/lib/http/signedOut";
-import { useHeldRun } from "@/lib/hooks/useHeldRun";
+import { backAtWords, usePaidRunHold, type RunHold } from "@/lib/http/usePaidRunHold";
 import type { PersonaPoint, PersonaResearchBody } from "@/lib/coach/remote/revenue/personaResearch";
 import { ReportCites } from "./DealBrief";
 
@@ -18,25 +15,36 @@ import { ReportCites } from "./DealBrief";
  * calls — priorities and pain points — each point citing its lines and counted (calls, people). It says plainly that it
  * reads only the company's own calls and record, and it is never a prediction about this person. Not saved.
  * A lost answer (sweep 2026-12-25): nothing is saved to read back, so Run research is held until the route's time is up
- * since the press, then freed with one sentence (useHeldRun); a check reads the free read again, and a failed one holds
- * the button behind Try again.
+ * since the press, then freed with one sentence. Nothing saved means a check can only ever find nothing, so the hold
+ * offers no Check again: its role="status" line says when the button comes back, and the freed line is a role="alert"
+ * (review round 46, usePaidRunHold).
+ * The record is shown whether or not the title scan worked: a scan that failed says so on its own line (review round 46).
  */
 /** A contact with fewer calls than this gets the panel on their page. */
 export const PERSONA_FEW_CALLS = 3;
 /** The route's maxDuration (src/app/api/coach/remote/contacts/[cid]/research/route.ts). */
 const PERSONA_MAX_S = 90;
-export const PERSONA_RUNNING = "The research has not come back and is not saved, so Run research stays off until its time is up, in case it is still running.";
-export const PERSONA_UNREAD = "The research did not come back and your calls could not be read to check on it, so Run research stays off until Try again reads them.";
 export const PERSONA_FREED = "No research came back and nothing was kept, so you can run it again.";
 export const PERSONA_READ_FAILED = "Couldn't read your calls and record for this research.";
+/** The title scan failed while the record was read (review round 46): the record still shows, and this line says why the match does not. */
+export const PERSONA_SCAN_FAILED = "Couldn't find the people with the same job title on your calls, so Run research stays off until Try again reads them.";
+/** The held line: what is held, why, and when the button comes back (review round 46). */
+export function personaHeldLine(hold: RunHold, button: string, now: number = Date.now()): string {
+  const when = backAtWords(hold.endsAt, now);
+  return hold.busy
+    ? `The research is already running and is not saved, so ${button} stays off until that run has had time to finish, and comes back ${when}.`
+    : `The research has not come back and is not saved, so ${button} stays off in case it is still running, and comes back ${when}.`;
+}
 export const PERSONA_SOURCES = "Reads only your company's own calls and record. Nothing from the web or any outside source.";
 
 type Info = {
   title: string | null;
   noTitle: boolean;
   rule: string;
-  people: number;
-  calls: number;
+  /** The title scan failed (review round 46): people and calls are null, and the record is still shown. */
+  scanFailed?: boolean;
+  people: number | null;
+  calls: number | null;
   record: { contact: string | null; contactLeftOut: boolean; account: string | null; accountLeftOut: boolean };
 };
 const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
@@ -81,7 +89,8 @@ export function PersonaResearch({ contactId, name, account }: { contactId: strin
     try {
       const r = await fetch(`/api/coach/remote/contacts/${contactId}/research`, { cache: "no-store" });
       const j = (await r.json().catch(() => null)) as Info | null;
-      if (!r.ok || !j || typeof j.people !== "number" || typeof j.calls !== "number" || !j.record) throw new Error("read");
+      const counted = j?.scanFailed === true || (typeof j?.people === "number" && typeof j?.calls === "number");
+      if (!r.ok || !j || !counted || !j.record) throw new Error("read");
       setInfo(j);
       setState("ok");
       return true;
@@ -93,26 +102,20 @@ export function PersonaResearch({ contactId, name, account }: { contactId: strin
   useEffect(() => {
     void load();
   }, [load]);
-  const { held, freed, start, lose, settle } = useHeldRun({ maxDurationS: PERSONA_MAX_S, freedLine: PERSONA_FREED, read: load });
+  const researchRun = usePaidRunHold(PERSONA_MAX_S);
+  const held = researchRun.holds.research;
 
   const runResearch = async () => {
-    if (held) return;
-    const run = start();
+    if (held || busy) return;
     setBusy(true);
     setMsg(null);
     type Body = { error?: string; research?: PersonaResearchBody; writtenAt?: string; building?: boolean };
-    let res: Response | null = null;
-    let j: Body | null = null;
     try {
-      try {
-        res = await fetch(`/api/coach/remote/contacts/${contactId}/research`, { method: "POST" });
-        j = namingSignedOut(res.status, await res.json().catch(() => null)) as Body | null;
-      } catch {
-        res = null;
-      }
-      const busyLine = res ? busyRunSentence(res.status, j) : null;
-      if (!res || (res.ok && !j) || (!res.ok && answerMayHaveLanded(res.status, j)) || busyLine) return await lose(run, res?.status ?? null, busyLine);
-      if (!res.ok || !j?.research) return setMsg(j?.error ?? "Couldn't run the research.");
+      const out = await researchRun.send<Body>("research", () => fetch(`/api/coach/remote/contacts/${contactId}/research`, { method: "POST" }));
+      if (out.kind === "held" || out.kind === "skipped") return;
+      if (out.kind === "refused") return setMsg((namingSignedOut(out.status, out.body) as Body | null)?.error ?? "Couldn't run the research.");
+      const j = out.body;
+      if (!j.research) return setMsg(j.error ?? "Couldn't run the research.");
       setResearch(j.research);
       setAt(j.writtenAt ?? null);
     } finally {
@@ -120,7 +123,7 @@ export function PersonaResearch({ contactId, name, account }: { contactId: strin
     }
   };
 
-  const canRun = state === "ok" && !!info && !info.noTitle && info.calls > 0;
+  const canRun = state === "ok" && !!info && !info.noTitle && !info.scanFailed && (info.calls ?? 0) > 0;
   const list = (title: string, ps: PersonaPoint[]) =>
     ps.length > 0 && (
       <div>
@@ -149,13 +152,15 @@ export function PersonaResearch({ contactId, name, account }: { contactId: strin
       <p className="text-xs text-secondary">{PERSONA_SOURCES} It shows what people with the same job title as {name} raised on your calls, with how many calls and people each point comes from. It is not a prediction about {name}, and it isn&apos;t saved.</p>
 
       {state === "loading" && <p className="mt-2 flex items-center gap-2 text-xs text-muted"><Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden /> Reading your calls…</p>}
-      {state === "failed" && !held && (
+      {state === "failed" && (
         <LoadFailedLine onRetry={load} className="mt-2 text-xs text-amber-700 dark:text-amber-300">{PERSONA_READ_FAILED}</LoadFailedLine>
       )}
       {info && state === "ok" && (
         <div className="mt-2 space-y-1 text-[11px] text-secondary">
           {info.noTitle ? (
             <p>Add {name}&apos;s job title above to find people like them on your calls.</p>
+          ) : info.scanFailed || info.people === null || info.calls === null ? (
+            <LoadFailedLine onRetry={load} className="text-xs text-amber-700 dark:text-amber-300">{PERSONA_SCAN_FAILED}</LoadFailedLine>
           ) : (
             <>
               <p>
@@ -180,13 +185,8 @@ export function PersonaResearch({ contactId, name, account }: { contactId: strin
         </div>
       )}
 
-      {!busy && held && held.state === "failed" && (
-        <LoadFailedLine key="held-failed" onRetry={settle} className="mt-1 text-[11px] text-amber-700 dark:text-amber-300">{PERSONA_UNREAD}</LoadFailedLine>
-      )}
-      {!busy && held && held.state === "running" && (
-        <StillRunningLine key="held-running" onCheck={settle} className="mt-1 text-[11px] text-amber-700 dark:text-amber-300">{held.busy ?? PERSONA_RUNNING}</StillRunningLine>
-      )}
-      {freed && !held && <p role="status" className="mt-1 text-xs text-amber-700 dark:text-amber-300">{freed}</p>}
+      {!busy && held && <p role="status" className="mt-1 text-[11px] text-amber-700 dark:text-amber-300">{personaHeldLine(held, research ? "Run it again" : "Run research")}</p>}
+      {researchRun.freed === "research" && !held && !busy && <p role="alert" className="mt-1 text-xs text-amber-700 dark:text-amber-300">{PERSONA_FREED}</p>}
       {msg && <p role="alert" className="mt-1 text-xs text-amber-700 dark:text-amber-300">{msg}</p>}
 
       {info && state === "ok" && (

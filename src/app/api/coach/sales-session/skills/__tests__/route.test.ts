@@ -87,3 +87,24 @@ describe("GET /skills — ?agentId manager-access gate (A18)", () => {
     expect(recentMock).not.toHaveBeenCalledWith("8da82598-4163-4afa-82a2-72427730e0fd", expect.any(Number));
   });
 });
+
+describe("GET /skills — the AI breakdown lines (sweep 2026-12-26)", () => {
+  it("an unchanged scorecard does not pay for its lines again; a changed one does", async () => {
+    const { dissectCoachV5 } = await import("@/lib/claude");
+    const { clearBreakdownCache } = await import("@/lib/coach/v5/skillBreakdownCache");
+    clearBreakdownCache();
+    const ai = dissectCoachV5 as unknown as ReturnType<typeof vi.fn>;
+    ai.mockResolvedValue({ suppressed: false, text: JSON.stringify({ lines: [{ label: "Tone", line: "Keep the warmth." }] }) });
+    setup("rep1", { rep1: MEMBER });
+    recentMock.mockResolvedValue([{ sessionId: "s1", payload: { scores: [{ key: "tone", score: 7 }] } }]);
+    const first = await (await GET(req())).json();
+    const second = await (await GET(req())).json();
+    expect(ai).toHaveBeenCalledTimes(1);
+    expect(JSON.stringify(second.skills)).toBe(JSON.stringify(first.skills));
+    expect(JSON.stringify(first.skills)).toContain("Keep the warmth.");
+    recentMock.mockResolvedValue([{ sessionId: "s1", payload: { scores: [{ key: "tone", score: 9 }] } }]);
+    await GET(req());
+    expect(ai).toHaveBeenCalledTimes(2);
+    recentMock.mockResolvedValue([]);
+  });
+});

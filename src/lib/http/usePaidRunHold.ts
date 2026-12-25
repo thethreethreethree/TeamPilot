@@ -15,7 +15,8 @@ import { busyRunSentence, lostRunEndsAt, markLost, startLostRun } from "@/lib/ht
  * ended (a 2xx cut off, a 504 or 408) is freed and said at once. A refusal with a sentence is the screen's to say. A
  * second send for a key still waiting on its first answer, or held, sends nothing.
  */
-export type RunHold = { busy: boolean };
+// endsAt (review round 46): when the key is freed (ms since epoch), so a screen can say when its button comes back.
+export type RunHold = { busy: boolean; endsAt?: number };
 export type PaidRun<T> =
   | { kind: "answer"; body: T }
   | { kind: "refused"; status: number; body: T | null }
@@ -61,9 +62,9 @@ export function usePaidRunHold(maxDurationS: number) {
             setFreed(key);
             return { kind: "held" };
           }
-          putHolds({ ...holdsRef.current, [key]: { busy: busy !== null } });
-          clearTimeout(timers.current.get(key));
           const wait = Math.max(0, lostRunEndsAt(lost) - Date.now()) + 250;
+          putHolds({ ...holdsRef.current, [key]: { busy: busy !== null, endsAt: Date.now() + wait } });
+          clearTimeout(timers.current.get(key));
           timers.current.set(key, setTimeout(() => {
             timers.current.delete(key);
             const rest = { ...holdsRef.current };
@@ -95,4 +96,14 @@ export function heldRunLine(hold: RunHold, what: string, off = "the button stays
 /** The freed line: the run has had time to finish, and nothing of it can be shown here because it isn't saved. */
 export function freedRunLine(what: string): string {
   return `${what} did not come back here, and that run has had time to finish, and it isn't saved, so you can ask for it again.`;
+}
+
+/**
+ * When a held button comes back, in words (review round 46): "in about a minute" when that is a minute or less away,
+ * otherwise "by" the clock time, rounded up to the minute so it is never early.
+ */
+export function backAtWords(endsAt: number | undefined, now: number = Date.now()): string {
+  if (endsAt === undefined || endsAt - now <= 60_000) return "in about a minute";
+  const at = new Date(Math.ceil(endsAt / 60_000) * 60_000);
+  return `by ${at.toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" })}`;
 }

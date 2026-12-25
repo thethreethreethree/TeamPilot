@@ -1,12 +1,13 @@
 // @vitest-environment jsdom
 import { describe, it, expect, vi, afterEach } from "vitest";
-import { render, screen, cleanup, fireEvent } from "@testing-library/react";
-import { BRIEF_FREED, BRIEF_RUNNING, ContactBrief } from "../DealBrief";
+import { render, screen, cleanup, fireEvent, act } from "@testing-library/react";
+import { BRIEF_FREED, ContactBrief, ReportCites, briefHeldLine } from "../DealBrief";
 
 /** The contact brief (C-AI-02): nothing is fetched until asked; it says it isn't saved; errors are said, not hidden. */
 afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
+  vi.useRealTimers();
   vi.restoreAllMocks();
 });
 const cite = { sessionId: "s2", seq: 1, atMs: 1000 };
@@ -39,31 +40,61 @@ describe("ContactBrief", () => {
     fireEvent.click(screen.getByRole("button", { name: /Write a brief/ }));
     expect(await screen.findByText("Read from 2 calls only: Dana's record isn't open to you, so it was left out.")).toBeTruthy();
   });
-  it("a lost answer holds Write a brief until the route's time is up since the press; a stopped run frees it at once", async () => {
-    let now = 5_000_000;
-    vi.spyOn(Date, "now").mockImplementation(() => now);
-    vi.stubGlobal("fetch", vi.fn(async () => { throw new TypeError("Failed to fetch"); }));
+  it("a lost answer holds Write a brief with a status line saying when it comes back, offers no Check again, and frees it with one alert (review round 46)", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
+    vi.setSystemTime(new Date("2026-12-26T15:00:10Z"));
+    const f = vi.fn(async () => { throw new TypeError("Failed to fetch"); });
+    vi.stubGlobal("fetch", f);
     render(<ContactBrief contactId="c1" name="Dana" />);
     fireEvent.click(screen.getByRole("button", { name: /Write a brief/ }));
-    const line = await screen.findByText(BRIEF_RUNNING);
-    expect(line.closest("[role=status]")).toBeTruthy();
+    await act(async () => { await vi.advanceTimersByTimeAsync(10); });
+    const line = screen.getByText(/^The brief has not come back and is not saved, so Write a brief stays off in case it is still being written, and comes back by /);
+    expect(line.getAttribute("role")).toBe("status");
+    // 90 s + 15 s from the press, rounded up to the minute: 15:02.
+    const at = new Date(Math.ceil(new Date("2026-12-26T15:01:55.250Z").getTime() / 60_000) * 60_000).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" });
+    expect(line.textContent).toContain(`comes back by ${at}.`);
+    expect(screen.queryByRole("button", { name: "Check again" })).toBeNull();
     expect((screen.getByRole("button", { name: /Write a brief/ }) as HTMLButtonElement).disabled).toBe(true);
-    now += 105_001;
-    fireEvent.click(screen.getByRole("button", { name: "Check again" }));
-    expect(await screen.findByText(BRIEF_FREED)).toBeTruthy();
+    await act(async () => { await vi.advanceTimersByTimeAsync(104_000); });
+    expect((screen.getByRole("button", { name: /Write a brief/ }) as HTMLButtonElement).disabled).toBe(true);
+    expect(screen.queryByText(BRIEF_FREED)).toBeNull();
+    await act(async () => { await vi.advanceTimersByTimeAsync(1_500); });
+    const freed = screen.getByText(BRIEF_FREED);
+    expect(freed.getAttribute("role")).toBe("alert");
     expect((screen.getByRole("button", { name: /Write a brief/ }) as HTMLButtonElement).disabled).toBe(false);
-    cleanup();
+    expect(screen.queryByRole("status")).toBeNull();
+    expect(f).toHaveBeenCalledTimes(1);
+  });
+  it("a gateway timeout says the run stopped: freed at once with the alert", async () => {
     vi.stubGlobal("fetch", vi.fn(async () => new Response("<html>gateway timeout</html>", { status: 504 })));
     render(<ContactBrief contactId="c1" name="Dana" />);
     fireEvent.click(screen.getByRole("button", { name: /Write a brief/ }));
-    expect(await screen.findByText(BRIEF_FREED)).toBeTruthy();
+    const freed = await screen.findByText(BRIEF_FREED);
+    expect(freed.getAttribute("role")).toBe("alert");
+    expect((screen.getByRole("button", { name: /Write a brief/ }) as HTMLButtonElement).disabled).toBe(false);
   });
-  it("a second press's 409 building says the route's sentence and holds the button", async () => {
+  it("a second press's 409 building holds the button with the busy line and no Check again", async () => {
     vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify({ error: "This is still being worked on. Check again in a minute.", building: true }), { status: 409 })));
     render(<ContactBrief contactId="c1" name="Dana" />);
     fireEvent.click(screen.getByRole("button", { name: /Write a brief/ }));
-    expect(await screen.findByText("This is still being worked on. Check again in a minute.")).toBeTruthy();
+    const line = await screen.findByText(/^A brief is already being written and is not saved, so Write a brief stays off until that run has had time to finish, and comes back /);
+    expect(line.getAttribute("role")).toBe("status");
+    expect(screen.queryByRole("button", { name: "Check again" })).toBeNull();
     expect((screen.getByRole("button", { name: /Write a brief/ }) as HTMLButtonElement).disabled).toBe(true);
+  });
+  it("the held line says \"in about a minute\" when a minute or less is left", () => {
+    expect(briefHeldLine({ busy: false, endsAt: 1_060_000 }, "Write a brief", 1_000_000)).toBe(
+      "The brief has not come back and is not saved, so Write a brief stays off in case it is still being written, and comes back in about a minute.",
+    );
+  });
+  it("record lines render their words, never \"[line undefined]\", and link to no /calls/undefined (review round 46)", () => {
+    render(<ReportCites cites={[{ record: 2, text: "2026-12-04: taken off Gutters" }, { sessionId: "s9", seq: 7, atMs: null }]} />);
+    expect(screen.getByText("[record: 2026-12-04: taken off Gutters]")).toBeTruthy();
+    expect(screen.queryByText(/undefined/)).toBeNull();
+    const links = screen.getAllByRole("link");
+    expect(links).toHaveLength(1);
+    expect(links[0]!.getAttribute("href")).toBe("/dashboard/remote-sales/calls/s9");
+    expect(links[0]!.textContent).toBe("[line 7]");
   });
   it("a refused write says why", async () => {
     vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify({ error: "Link this contact to a call first — the brief is read from their calls." }), { status: 409 })));

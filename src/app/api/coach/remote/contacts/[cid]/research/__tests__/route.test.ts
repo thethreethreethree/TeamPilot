@@ -148,7 +148,11 @@ describe("GET: free, no AI", () => {
     expect((await get()).status).toBe(500);
     st.rec = { text: "x" };
     st.hiddenThrows = true;
-    expect((await get()).status).toBe(500);
+    // The hidden-call check is part of the title scan (review round 46): a failed scan no longer hides the record. It
+    // answers scanFailed with no counts, so the panel says the scan failed and still shows what the record holds.
+    const failedScan = await get();
+    expect(failedScan.status).toBe(200);
+    expect(await failedScan.json()).toMatchObject({ scanFailed: true, people: null, calls: null, record: { contact: "x" } });
   });
   it("a contact with no title matches nobody and says so", async () => {
     st.tables.contacts_current![0] = { id: CID, name: "Dana", title: null, account_id: null };
