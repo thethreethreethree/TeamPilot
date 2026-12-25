@@ -288,6 +288,22 @@ describe("GET /api/coach/sales-session/recording-purge-cron", () => {
     expect(body.purged).toBe(0);
   });
 
+  it("500 pointers it cannot remove no longer fill the batch: the removable one behind them goes (sweep 2026-12-25)", async () => {
+    process.env.CRON_SECRET = "s3cret";
+    retention = { rows: [{ id: 1, company_id: "co1", keep_last_per_rep: 20 }] };
+    const at = (daysAgo: number, i = 0) => new Date(Date.now() - daysAgo * DAY - i * 1000).toISOString();
+    const kept = Array.from({ length: 20 }, (_, i) => ({ id: `k${i}`, company_id: "co1", agent_id: "a1", audio_asset_url: `assets-v1/co1/k${i}/recording.webm`, created_at: at(0, i) }));
+    const good = { id: "g1", company_id: "co1", agent_id: "a1", audio_asset_url: "assets-v1/co1/g1/recording.webm", created_at: at(5) };
+    const outside = Array.from({ length: 500 }, (_, i) => ({ id: `x${i}`, company_id: "co1", agent_id: "a1", audio_asset_url: `https://example.com/x${i}.mp3`, created_at: at(10, i) }));
+    const removed: string[] = [];
+    const updated: string[] = [];
+    setAdmin(purgeFakeTop([...kept, good, ...outside], removed, updated));
+    const body = await (await GET(req("Bearer s3cret"))).json();
+    expect(updated).toEqual(["g1"]);
+    expect(removed).toContain("co1/g1/recording.webm");
+    expect(body).toMatchObject({ purged: 1, malformed: 500, bounded: false });
+  });
+
   it("transcripts only (0314): removes audio a day after transcription — never before a transcript is known", async () => {
     process.env.CRON_SECRET = "s3cret";
     retention = { rows: [{ id: 1, company_id: "co1", keep_last_per_rep: null, transcript_only: true }] };

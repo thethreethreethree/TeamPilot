@@ -53,13 +53,21 @@ function isAlreadyGone(message: string): boolean {
   return /not found|does not exist/i.test(message);
 }
 
+/**
+ * Whether a pointer has the one shape this module can remove (bucket-relative). Exported so the purge cron can set the
+ * others aside before it fills a batch, from this same rule rather than a copy of it (CLAUDE.md §2.2).
+ */
+export function isRemovablePointer(audioAssetUrl: string): boolean {
+  return audioAssetUrl.startsWith(`${ASSETS_BUCKET}/`);
+}
+
 export async function removeRecordingAudio(
   storage: RecordingStorage,
   args: { audioAssetUrl: string; companyId: string | null; sessionId: string },
 ): Promise<RemoveRecordingResult> {
   const { audioAssetUrl, companyId, sessionId } = args;
 
-  if (!audioAssetUrl.startsWith(`${ASSETS_BUCKET}/`)) {
+  if (!isRemovablePointer(audioAssetUrl)) {
     return { ok: false, reason: "malformed-pointer" };
   }
   const path = audioAssetUrl.slice(ASSETS_BUCKET.length + 1);

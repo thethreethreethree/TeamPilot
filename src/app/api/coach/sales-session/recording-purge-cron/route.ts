@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { constantTimeEqual } from "@/lib/api/constantTime";
-import { removeRecordingAudio } from "@/lib/coach/v5/removeRecordingAudio";
+import { isRemovablePointer, removeRecordingAudio } from "@/lib/coach/v5/removeRecordingAudio";
 import { fetchAllPaged, fetchAllPagedIn } from "@/lib/supabase/paginate";
 import { DEFAULT_RETENTION_DAYS, loadRetention, outsideRetention, ruleFor, TRANSCRIPT_ONLY_GRACE_HOURS } from "@/lib/coach/remote/retention";
 
@@ -116,7 +116,10 @@ export async function GET(req: NextRequest) {
   const beyondWindow = outsideRetention(candidates, retention.settings, Date.now());
   // Purge OLDEST-first (candidates were newest-first, so the tail is oldest) and cap the batch; `bounded` self-heals.
   beyondWindow.reverse();
-  let expired = beyondWindow.slice(0, BATCH);
+  // Pointers this cron cannot remove are counted and set aside before the batch is filled (sweep 2026-12-25): they stay
+  // the oldest for good, so taking the first BATCH as they came let 500 of them fill every run and hold back the rest.
+  const removable = beyondWindow.filter((r) => isRemovablePointer(r.audio_asset_url));
+  let expired = removable.slice(0, BATCH);
 
   // Re-check just before deleting (review 2026-12-14): the candidate read above can be minutes old by now (up to 500
   // transcript checks), and a rep who saved the recording, or a manager who put the call in a library, in that time
@@ -146,7 +149,7 @@ export async function GET(req: NextRequest) {
   let purged = 0;
   let pointerErrors = 0;
   let assetErrors = 0;
-  let malformed = 0;
+  let malformed = beyondWindow.length - removable.length;
   for (const row of expired ?? []) {
     /**
      * REMOVAL LIVES IN ONE PLACE NOW.
@@ -200,7 +203,7 @@ export async function GET(req: NextRequest) {
     scanned: expired.length,
     candidates: candidates.length, // total recordings with audio (unsaved) considered this run
     beyondWindow: beyondWindow.length, // recordings past the per-rep window (the true purge backlog)
-    bounded: beyondWindow.length > BATCH, // true = more beyond-window recordings remain; not a silent "all clear"
+    bounded: removable.length > BATCH, // true = more beyond-window recordings remain; not a silent "all clear"
     defaultRetentionDays: DEFAULT_RETENTION_DAYS, // the default (D14); companies with their own setting are counted below
     companiesWithSetting: retention.settings.size,
     transcriptChecks,

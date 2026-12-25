@@ -27,6 +27,12 @@ const adminRead = (o: { data?: unknown; error?: unknown }) => ({
     }),
   }),
 });
+// A keyset read: lt() then, from the second batch on, or() with the cursor; each read hands out the next page.
+const pagedRead = (pages: Array<Array<{ id: string; captured_at?: string }>>, cursors: string[]) => {
+  let n = 0;
+  const tail = () => ({ order: () => ({ order: () => ({ limit: async () => ({ data: pages[n++] ?? [], error: null }) }) }) });
+  return () => ({ lt: () => ({ ...tail(), or: (c: string) => (cursors.push(c), tail()) }) });
+};
 const setAdmin = (v: unknown) =>
   (createAdminClient as unknown as ReturnType<typeof vi.fn>).mockReturnValue(v);
 
@@ -72,13 +78,18 @@ describe("GET /api/care/rcd/retention-cron", () => {
     deleteError?: unknown;
     mediaError?: unknown;
     deleted?: string[];
-  }) => ({
+    pages?: Array<Array<{ id: string; captured_at?: string }>>;
+    cursors?: string[];
+  }) => {
+    // One pager for the whole run: each read of the conversations hands out the next page.
+    const paged = o.pages ? pagedRead(o.pages, o.cursors ?? []) : null;
+    return {
     from: (t: string) => {
       if (t === "care_rcd_conversations") {
         return {
-          select: () => ({
+          select: paged ?? (() => ({
             lt: () => ({ order: () => ({ order: () => ({ limit: async () => ({ data: o.conversations, error: null }) }) }) }),
-          }),
+          })),
           delete: () => ({ eq: async (_c: string, id: string) => (o.deleted?.push(id), { error: o.deleteError ?? null }) }),
         };
       }
@@ -100,7 +111,8 @@ describe("GET /api/care/rcd/retention-cron", () => {
       throw new Error(`unexpected table ${t}`);
     },
     storage: { from: () => ({ remove: async () => ({ error: o.removeError ?? null }) }) },
-  });
+    };
+  };
 
   it("leaves the row (does NOT delete) when the byte-removal fails — bytes are never orphaned", async () => {
     process.env.CRON_SECRET = "s3cret";
@@ -142,6 +154,33 @@ describe("GET /api/care/rcd/retention-cron", () => {
     const res = await GET(req("Bearer s3cret"));
     expect((await res.json()).purged).toBe(1);
     expect(new Set(removed).size).toBe(1700);
+  });
+
+  it("200 captures that cannot be removed no longer block newer ones: the run reads on past them (sweep 2026-12-25)", async () => {
+    process.env.CRON_SECRET = "s3cret";
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    const stuck = Array.from({ length: 200 }, (_, i) => ({ id: `s${String(i).padStart(3, "0")}`, captured_at: "2026-01-01T00:00:00+00:00" }));
+    const fresh = [{ id: "n1", captured_at: "2026-02-01T00:00:00+00:00" }];
+    const deleted: string[] = [];
+    const cursors: string[] = [];
+    const admin = fullAdmin({ conversations: [], pages: [stuck, fresh], cursors, deleted, media: [...stuck, ...fresh].map((c) => ({ conversation_id: c.id, storage_path: `p-${c.id}` })) });
+    (admin as { storage: unknown }).storage = { from: () => ({ remove: async (ps: string[]) => ({ error: ps[0]?.startsWith("p-s") ? { message: "network error" } : null }) }) };
+    setAdmin(admin);
+    const res = await GET(req("Bearer s3cret"));
+    const body = await res.json();
+    expect(deleted).toEqual(["n1"]);
+    expect(body).toMatchObject({ purged: 1, storageErrors: 200, scanned: 201, bounded: false });
+    expect(res.status).toBe(500);
+    expect(cursors).toEqual(['captured_at.gt."2026-01-01T00:00:00+00:00",and(captured_at.eq."2026-01-01T00:00:00+00:00",id.gt.s199)']);
+  });
+
+  it("a run stops after its batch limit and says more may remain", async () => {
+    process.env.CRON_SECRET = "s3cret";
+    const pages = Array.from({ length: 12 }, (_, b) => Array.from({ length: 200 }, (_, i) => ({ id: `b${b}-${i}`, captured_at: `2026-01-${String(b + 1).padStart(2, "0")}T00:00:00+00:00` })));
+    const deleted: string[] = [];
+    setAdmin(fullAdmin({ conversations: [], pages, deleted, media: [] }));
+    const body = await (await GET(req("Bearer s3cret"))).json();
+    expect(body).toMatchObject({ purged: 2000, scanned: 2000, bounded: true });
   });
 
   it("a failed file read deletes nothing — a conversation never goes before its files (review 2026-12-14)", async () => {

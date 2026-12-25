@@ -156,4 +156,14 @@ describe("GET /api/coach/remote/:id/stats", () => {
     mock(getSession).mockResolvedValue({ id: "s1", companyId: "co1", audioAssetUrl: "https://outside.example/call.mov" });
     expect(await (await call()).json()).toMatchObject({ audioIsVideo: true });
   });
+  it("a type read that throws still plays the recording, judged by its name (cross-exam round 43, survivor 103)", async () => {
+    timed();
+    const { getAssetObjectInfo } = await import("@/lib/storage/assets");
+    mock(getAssetObjectInfo).mockRejectedValueOnce(new Error("storage down"));
+    mock(getSession).mockResolvedValue({ id: "s1", companyId: "co1", audioAssetUrl: "assets/co1/2026/12/f.mov" });
+    expect(await (await call()).json()).toMatchObject({ audioUrl: "https://signed.example/a.mp3", audioUnchecked: false, audioIsVideo: true });
+    mock(getAssetObjectInfo).mockRejectedValueOnce(new Error("storage down"));
+    mock(getSession).mockResolvedValue({ id: "s1", companyId: "co1", audioAssetUrl: "assets/co1/2026/12/f.mp4" });
+    expect(await (await call()).json()).toMatchObject({ audioUrl: "https://signed.example/a.mp3", audioUnchecked: false, audioIsVideo: false });
+  });
 });
