@@ -43,16 +43,18 @@ export default function CareTagsPage() {
 
   const create = async () => {
     if (!newName.trim() || creating) return;
+    const sent = newName.trim();
     setCreating(true);
     try {
       const res = await sendJson("/api/care/agent/tags", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ name: newName.trim(), color: newColor }),
+        body: JSON.stringify({ name: sent, color: newColor }),
       });
       if (res.ok) {
-        toast.success(`Tag "${newName.trim()}" created.`);
-        setNewName("");
+        toast.success(`Tag "${sent}" created.`);
+        // Only a box still holding the name sent is cleared: a name typed while it saved stays (sweep 2026-12-25).
+        setNewName((v) => (v.trim() === sent ? "" : v));
         await refresh();
       } else if (res.unknown) {
         // No answer: the tag may have been created. The list is read again and the form keeps what was typed, so it is

@@ -11,7 +11,7 @@ import { formatMoney, parseMoneyInput } from "@/lib/finance/format";
 import { findOpenPeriodContaining } from "@/lib/finance/periodSelection";
 import { useToast } from "@/components/ui/toast";
 import { Users, Plus } from "lucide-react";
-import { sendJson, jsonNamingRefusal } from "@/lib/http/fetchJson";
+import { sendJson, jsonNamingRefusal, readAgainShows, UNSURE_TITLE } from "@/lib/http/fetchJson";
 import { useBusyLatch } from "@/lib/hooks/useSubmitLatch";
 import { loadErrorSuffix } from "@/lib/finance/loadErrorText";
 import { useLoadFailure, useRefusedLoad } from "@/lib/finance/useLoadFailure";
@@ -73,6 +73,17 @@ export default function PayrollPage() {
   const [wh, setWh] = useState("");
   const [etax, setEtax] = useState("");
   const [payDate, setPayDate] = useCompanyDayField();
+  // A run whose record got no answer and is not in the runs read again: Record waits until a figure or the pay date
+  // changes, so one more press cannot record it twice (sweep 2026-12-25).
+  type SentRun = { payDate: string; gross: string; net: string; wh: string; etax: string };
+  const [held, setHeld] = useState<{ sent: SentRun; read: boolean } | null>(null);
+  const isHeld =
+    held !== null &&
+    held.sent.payDate === payDate &&
+    held.sent.gross === gross &&
+    held.sent.net === net &&
+    held.sent.wh === wh &&
+    held.sent.etax === etax;
 
   // Only the newest load counts: the banner's Try again can overlap a refresh after an action, and an older answer must
   // neither set its data nor clear the banner over data that may be out of date.
@@ -128,6 +139,19 @@ export default function PayrollPage() {
         "Gross must equal net pay + withholdings. A mismatch usually means a column was misread — we won't guess which one.",
       );
     }
+    if (isHeld) return;
+    const sent: SentRun = { payDate, gross, net, wh, etax };
+    const sameRun = (r: Run) =>
+      r.pay_date === sent.payDate && Math.abs(Number(r.gross) - g) < 0.005 && Math.abs(Number(r.net_pay) - n) < 0.005;
+    const before = runs.filter(sameRun).length;
+    // Only boxes still holding what was sent are cleared: figures typed while it saved stay (sweep 2026-12-25).
+    const clearSent = () => {
+      setHeld(null);
+      setGross((v) => (v === sent.gross ? "" : v));
+      setNet((v) => (v === sent.net ? "" : v));
+      setWh((v) => (v === sent.wh ? "" : v));
+      setEtax((v) => (v === sent.etax ? "" : v));
+    };
     const res = await sendJson("/api/finance/payroll", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -143,11 +167,18 @@ export default function PayrollPage() {
       }),
     });
     const j = res.j;
-    if (!res.ok) { if (res.unknown) void load().catch(loadFailure); return toast.error(j.error ?? "Could not record the run."); }
-    setGross("");
-    setNet("");
-    setWh("");
-    setEtax("");
+    if (res.unknown) {
+      const landed = await readAgainShows("/api/finance/payroll", (b) => ((b.runs ?? []) as Run[]).filter(sameRun).length > before);
+      void load().catch(loadFailure);
+      if (landed) {
+        clearSent();
+        return toast.success("Payroll run recorded", "The server was slow to answer, but the run is in the list. Post it to put it in the ledger.");
+      }
+      setHeld({ sent, read: landed === false });
+      return toast.error(UNSURE_TITLE, j.error ?? "The server did not answer, so this run may have been recorded.");
+    }
+    if (!res.ok) return toast.error(j.error ?? "Could not record the run.");
+    clearSent();
     toast.success("Payroll run recorded", "Post it to put it in the ledger.");
     void load().catch(loadFailure);
   }
@@ -243,11 +274,18 @@ export default function PayrollPage() {
               <input value={etax} onChange={(e) => setEtax(e.target.value)} inputMode="decimal" placeholder="1500.00"
                 className="mt-1 block w-28 rounded-md border border-neutral-300 px-2 py-1.5 text-sm" />
             </label>
-            <button onClick={() => void latch.run(record)} disabled={latch.busy}
+            <button onClick={() => void latch.run(record)} disabled={latch.busy || isHeld}
               className="inline-flex items-center gap-1 rounded-md bg-neutral-900 px-3 py-1.5 text-sm text-white disabled:opacity-50">
               <Plus size={14} /> Record
             </button>
           </div>
+          {isHeld && (
+            <p role="status" className="mt-2 text-xs text-amber-700">
+              {held?.read
+                ? "The server did not answer, so this run may have been recorded. Check the runs below, then change a figure or the pay date to record it again."
+                : "The server did not answer, so this run may have been recorded, and the runs could not be read again. Change a figure or the pay date to record it again."}
+            </p>
+          )}
 
           {/* The mismatch is surfaced BEFORE submit, and we say what it means rather than silently
               fixing it. A derived figure would post a balanced, wrong entry that nothing would catch. */}

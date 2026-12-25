@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import LoadFailedLine from "@/components/ui/LoadFailedLine";
 import { Loader2, Send, Users, X } from "lucide-react";
 import { useCurrentUserId } from "@/lib/hooks/useCurrentUserId";
@@ -27,17 +27,25 @@ export function ShareWithColleague({ sessionId, repId }: { sessionId: string; re
   const [teamTry, setTeamTry] = useState(0);
   const [who, setWho] = useState("");
   const [note, setNote] = useState("");
+  // A share with no answer whose teammate is not in the shares read again: Share waits until the teammate or the note
+  // changes, so one more press cannot share it twice. A ref latch stops a double click before the re-render (sweep 2026-12-25).
+  const [unsure, setUnsure] = useState<{ who: string; note: string; read: boolean } | null>(null);
+  const held = unsure !== null && who === unsure.who && note.trim() === unsure.note;
+  const sendingRef = useRef(false);
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
 
-  const load = useCallback(async () => {
+  const load = useCallback(async (): Promise<Share[] | null> => {
     try {
       const r = await fetch(url, { cache: "no-store" });
       if (!r.ok) throw new Error(String(r.status));
-      setShares(((await r.json()) as { shares: Share[] }).shares);
+      const list = ((await r.json()) as { shares: Share[] }).shares;
+      setShares(list);
       setFailed(false);
+      return Array.isArray(list) ? list : null;
     } catch {
       setFailed(true);
+      return null;
     }
   }, [url]);
   useEffect(() => {
@@ -64,21 +72,40 @@ export function ShareWithColleague({ sessionId, repId }: { sessionId: string; re
   const choices = team.filter((m) => m.id !== me && m.id !== repId && !already.has(m.id)).sort((a, b) => (a.full_name ?? "").localeCompare(b.full_name ?? ""));
 
   const send = async () => {
+    if (held || sendingRef.current) return;
+    sendingRef.current = true;
+    const sent = { who, note: note.trim() };
+    // Only boxes still holding what was sent are cleared: a note typed while it saved stays (sweep 2026-12-25).
+    const clearSent = () => {
+      setUnsure(null);
+      setWho((w) => (w === sent.who ? "" : w));
+      setNote((n) => (n.trim() === sent.note ? "" : n));
+    };
     setBusy(true);
     setMsg(null);
     try {
-      const r = await sendJson(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ granteeId: who, ...(note.trim() ? { note: note.trim() } : {}) }) });
+      const r = await sendJson(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ granteeId: sent.who, ...(sent.note ? { note: sent.note } : {}) }) });
       const j = r.j as { error?: string };
       // No answer: it may have been shared (and they notified). The shares are read again before sharing twice.
-      if (!r.ok) { if (r.unknown) await load(); throw new Error(j.error ?? "Couldn't share the call."); }
+      if (!r.ok && r.unknown) {
+        const read = await load();
+        if (read?.some((s) => s.granteeId === sent.who)) {
+          clearSent();
+          setMsg({ ok: true, text: "Shared. The server was slow to answer, but the share is in your list below." });
+          return;
+        }
+        setUnsure({ ...sent, read: read !== null });
+        return;
+      }
+      if (!r.ok) throw new Error(j.error ?? "Couldn't share the call.");
       setMsg({ ok: true, text: "Shared. They'll see it in their notifications." });
-      setWho("");
-      setNote("");
+      clearSent();
       await load();
     } catch (e) {
       setMsg({ ok: false, text: errorText(e, "Couldn't share the call.") });
     } finally {
       setBusy(false);
+      sendingRef.current = false;
     }
   };
   const takeBack = async (grantId: string) => {
@@ -121,11 +148,18 @@ export function ShareWithColleague({ sessionId, repId }: { sessionId: string; re
           <label className="block text-[11px] text-muted" htmlFor={`sc-note-${sessionId}`}>Note (optional)</label>
           <textarea id={`sc-note-${sessionId}`} value={note} maxLength={300} rows={2} onChange={(e) => setNote(e.target.value)} placeholder="e.g. Listen to how she handles the price question at 4:10" className="w-full rounded-lg border border-default bg-surface p-2 text-xs text-primary" />
           <div className="flex gap-2">
-            <button type="button" disabled={busy || !who} onClick={() => void send()} className="inline-flex items-center gap-1 rounded-lg bg-ember-400 px-3 py-1.5 text-xs font-semibold text-ink-950 disabled:opacity-50">
+            <button type="button" disabled={busy || !who || held} onClick={() => void send()} className="inline-flex items-center gap-1 rounded-lg bg-ember-400 px-3 py-1.5 text-xs font-semibold text-ink-950 disabled:opacity-50">
               {busy ? <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden /> : <Send className="h-3.5 w-3.5" aria-hidden />} Share
             </button>
             <button type="button" onClick={() => { setOpen(false); setTeamFailed(false); }} className="rounded-lg px-3 py-1.5 text-xs text-muted hover:text-primary">Close</button>
           </div>
+          {held && (
+            <p role="status" className="text-xs text-amber-700 dark:text-amber-300">
+              {unsure?.read
+                ? "The server did not answer, so this share may have gone through. Check your shares below, then change the teammate or the note to share again."
+                : "The server did not answer, so this share may have gone through, and your shares could not be read again. Change the teammate or the note to share again."}
+            </p>
+          )}
           <p className="text-[11px] text-muted">They&apos;ll be able to open this call and see your note. The rep on the call is told who you shared it with.</p>
         </div>
       )}

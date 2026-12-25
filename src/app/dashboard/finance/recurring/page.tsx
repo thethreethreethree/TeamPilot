@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState, useCallback } from "react";
+import { useEffect, useState, useCallback, useRef } from "react";
 import TopBar from "@/components/layout/TopBar";
 import FinanceNav from "@/components/finance/FinanceNav";
 import FinanceNotSetUp from "@/components/finance/FinanceNotSetUp";
@@ -10,7 +10,7 @@ import { Plus, Play, Power } from "lucide-react";
 import { accountsFrom } from "@/lib/finance/accountsFrom";
 import FinanceLoadFailed from "@/components/finance/FinanceLoadFailed";
 import { getJson } from "@/lib/finance/getJson";
-import { sendJson, UNSURE_TITLE } from "@/lib/http/fetchJson";
+import { sendJson, UNSURE_TITLE, readAgainShows } from "@/lib/http/fetchJson";
 import { useLoadFailure } from "@/lib/finance/useLoadFailure";
 import FinanceStaleNotice from "@/components/finance/FinanceStaleNotice";
 import { useLatestOnly, SUPERSEDED } from "@/lib/hooks/useLatestOnly";
@@ -80,25 +80,66 @@ export default function RecurringPage() {
   const [freq, setFreq] = useState("monthly");
   const [nextDate, setNextDate] = useState("");
 
+  // A template whose create got no answer and is not in the list read again: Create waits until a box changes, so one
+  // more press cannot create it twice. A ref latch stops a double click before the re-render (sweep 2026-12-25).
+  type SentTemplate = { vendor: string; desc: string; account: string; amount: string; freq: string; nextDate: string };
+  const [held, setHeld] = useState<{ sent: SentTemplate; read: boolean } | null>(null);
+  const isHeld =
+    held !== null &&
+    held.sent.vendor === vendor &&
+    held.sent.desc === desc &&
+    held.sent.account === account &&
+    held.sent.amount === amount &&
+    held.sent.freq === freq &&
+    held.sent.nextDate === nextDate;
+  const creatingRef = useRef(false);
   const create = async () => {
     if (!vendor || !desc || !account || !amount || !nextDate) {
       toast.error("Fill vendor, description, account, amount, and next date");
       return;
     }
+    if (isHeld || creatingRef.current) return;
+    creatingRef.current = true;
+    try {
+      await createSent({ vendor, desc, account, amount, freq, nextDate });
+    } finally {
+      creatingRef.current = false;
+    }
+  };
+  const createSent = async (sent: SentTemplate) => {
+    const amt = parseMoneyInput(sent.amount);
+    const sameTemplate = (t: Template) =>
+      t.vendor_id === sent.vendor && t.description === sent.desc && Math.abs(Number(t.amount) - amt) < 0.005;
+    const before = templates.filter(sameTemplate).length;
+    // Only boxes still holding what was sent are cleared: words typed while it saved stay (sweep 2026-12-25).
+    const clearSent = () => {
+      setHeld(null);
+      setDesc((v) => (v === sent.desc ? "" : v));
+      setAmount((v) => (v === sent.amount ? "" : v));
+    };
     setBusy(true);
     const res = await sendJson("/api/finance/ap/recurring", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ vendorId: vendor, description: desc, accountId: account, amount: parseMoneyInput(amount), frequency: freq, nextDate }),
+      body: JSON.stringify({ vendorId: sent.vendor, description: sent.desc, accountId: sent.account, amount: amt, frequency: sent.freq, nextDate: sent.nextDate }),
     });
     const j = res.j;
     setBusy(false);
     if (res.ok) {
-      setDesc("");
-      setAmount("");
+      clearSent();
       toast.success("Recurring template created");
       void load();
-    } else { if (res.unknown) void load(); toast.error(res.unknown ? UNSURE_TITLE : "Couldn't create template", j?.error ?? ""); }
+    } else if (res.unknown) {
+      const landed = await readAgainShows("/api/finance/ap/recurring", (b) => ((b.templates ?? []) as Template[]).filter(sameTemplate).length > before);
+      void load();
+      if (landed) {
+        clearSent();
+        toast.success("Recurring template created", "The server was slow to answer, but the template is in the list.");
+      } else {
+        setHeld({ sent, read: landed === false });
+        toast.error(UNSURE_TITLE, j?.error ?? "");
+      }
+    } else toast.error("Couldn't create template", j?.error ?? "");
   };
 
   const act = async (t: Template, action: "generate" | "toggle") => {
@@ -170,10 +211,17 @@ export default function RecurringPage() {
           <div className="flex items-center gap-2 mt-2">
             <label className="text-xs text-muted">Next date</label>
             <input aria-label="Next date" type="date" value={nextDate} onChange={(e) => setNextDate(e.target.value)} className="bg-surface rounded-lg px-2 py-2 text-sm text-primary border border-default" />
-            <button onClick={create} disabled={busy} className="inline-flex items-center gap-1 px-3 py-2 rounded-lg bg-brand text-black text-sm font-medium disabled:opacity-60">
+            <button onClick={create} disabled={busy || isHeld} className="inline-flex items-center gap-1 px-3 py-2 rounded-lg bg-brand text-black text-sm font-medium disabled:opacity-60">
               <Plus className="w-4 h-4" /> Create
             </button>
           </div>
+          {isHeld && (
+            <p role="status" className="text-[11px] text-amber-300 mt-2">
+              {held?.read
+                ? "The server did not answer, so this template may have been created. Check the list below, then change a box to create it again."
+                : "The server did not answer, so this template may have been created, and the list could not be read again. Change a box to create it again."}
+            </p>
+          )}
         </section>
 
         <section className="glass-card p-5">

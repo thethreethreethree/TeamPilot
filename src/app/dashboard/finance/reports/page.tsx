@@ -133,12 +133,13 @@ export default function ReportsPage() {
 
   async function save() {
     if (!name.trim()) return toast.error("Give the report a name so you can find it again.");
+    const sentName = name.trim();
     const res = await sendJson("/api/finance/reports", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
         action: "save",
-        name,
+        name: sentName,
         measure,
         groupBy,
         period,
@@ -147,7 +148,8 @@ export default function ReportsPage() {
     });
     const j = res.j;
     if (!res.ok) { if (res.unknown) void load().catch(loadFailure); return toast.error(j.error ?? "Could not save the report."); }
-    setName("");
+    // Only a box still holding the name sent is cleared: words typed while it saved stay (sweep 2026-12-25).
+    setName((v) => (v.trim() === sentName ? "" : v));
     toast.success("Report saved", "It stays up to date — the period is worked out each time you open it.");
     void load().catch(loadFailure);
   }

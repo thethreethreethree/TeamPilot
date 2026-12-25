@@ -11,7 +11,7 @@ import { Plus, Send, CheckCircle2, DollarSign } from "lucide-react";
 import { accountsFrom } from "@/lib/finance/accountsFrom";
 import FinanceLoadFailed from "@/components/finance/FinanceLoadFailed";
 import { getJson } from "@/lib/finance/getJson";
-import { sendJson, UNSURE_TITLE } from "@/lib/http/fetchJson";
+import { readAgainShows, sendJson, UNSURE_TITLE } from "@/lib/http/fetchJson";
 import { useLoadFailure } from "@/lib/finance/useLoadFailure";
 import FinanceStaleNotice from "@/components/finance/FinanceStaleNotice";
 import { useLatestOnly, SUPERSEDED } from "@/lib/hooks/useLatestOnly";
@@ -86,7 +86,12 @@ export default function ExpensesPage() {
 
   const runLatched = useSubmitLatch();
 
+  // A report whose create got no answer and is not in the list read again: Create draft waits until the title or items
+  // change, so one more press cannot make a second report (sweep 2026-12-25).
+  const [held, setHeld] = useState<{ title: string; items: ExpItem[]; reread: boolean } | null>(null);
+  const isHeld = held !== null && title === held.title && items === held.items;
   const create = () => runLatched(async () => {
+    if (isHeld) return;
     const valid = items
       .filter((x) => x.accountId && x.amount)
       .map((x) => ({
@@ -103,20 +108,36 @@ export default function ExpensesPage() {
       toast.error("Fill a title and at least one item (account + amount)");
       return;
     }
+    const sent = { title, items };
+    const titled = (list: Report[]) => list.filter((r) => r.title === sent.title).length;
+    const before = titled(reports);
+    // Only boxes still holding what was sent are cleared: a title or items changed while it saved stay.
+    const clearSent = () => {
+      setHeld(null);
+      setTitle((t) => (t === sent.title ? "" : t));
+      setItems((xs) => (xs === sent.items ? [{ accountId: "", category: "", amount: "", taxAmount: "", description: "", costCenterId: "", projectId: "", problemId: "" }] : xs));
+    };
     setBusy(true);
     const res = await sendJson("/api/finance/expenses/reports", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ title, items: valid }),
+      body: JSON.stringify({ title: sent.title, items: valid }),
     });
     const j = res.j;
-    setBusy(false);
     if (res.ok) {
-      setTitle("");
-      setItems([{ accountId: "", category: "", amount: "", taxAmount: "", description: "", costCenterId: "", projectId: "", problemId: "" }]);
+      setBusy(false);
+      clearSent();
       toast.success("Draft report created");
       void load();
-    } else { if (res.unknown) void load(); toast.error(res.unknown ? UNSURE_TITLE : "Couldn't create report", j?.error ?? ""); }
+      return;
+    }
+    if (!res.unknown) { setBusy(false); toast.error("Couldn't create report", j?.error ?? ""); return; }
+    const landed = await readAgainShows("/api/finance/expenses/reports", (r) => titled(r.reports ?? []) > before);
+    setBusy(false);
+    void load();
+    if (landed) { clearSent(); toast.success("Draft report created", "The server was slow to answer, but the report is in the list."); return; }
+    setHeld({ ...sent, reread: landed === false });
+    toast.error(UNSURE_TITLE, j?.error ?? "");
   });
 
   const act = (id: string, action: "submit" | "approve" | "reimburse") => runLatched(async () => {
@@ -222,9 +243,16 @@ export default function ExpensesPage() {
             </button>
             <span className="text-xs text-muted">Total <span className="font-mono text-secondary">{money(itemsTotal)}</span></span>
           </div>
-          <button onClick={create} disabled={busy} className="mt-3 inline-flex items-center gap-1 px-3 py-2 rounded-lg bg-brand text-black text-sm font-medium disabled:opacity-60">
+          <button onClick={create} disabled={busy || isHeld} className="mt-3 inline-flex items-center gap-1 px-3 py-2 rounded-lg bg-brand text-black text-sm font-medium disabled:opacity-60">
             <Plus className="w-4 h-4" /> Create draft
           </button>
+          {isHeld && (
+            <p role="status" className="mt-2 text-xs text-amber-300">
+              {held?.reread
+                ? "The server did not answer, so this report may have been created. Check the reports below, then change the report to create it again."
+                : "The server did not answer, so this report may have been created, and the reports could not be read again. Change the report to create it again."}
+            </p>
+          )}
         </section>
 
         <section className="glass-card p-5">

@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useDialog } from "@/components/ui/useDialog";
 import { Collapsible } from "@/components/ui/Collapsible";
 import { Loader2, Gauge, AlertTriangle, Info } from "lucide-react";
@@ -271,27 +271,41 @@ function RescoreControl({ sessionId, onDone }: { sessionId: string; onDone: () =
   const [reason, setReason] = useState("");
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<string | null>(null);
+  // A re-score that got no answer may have run: Re-score waits until the reason changes, so one more press cannot run
+  // it twice; a ref stops a double click before the re-render (sweep 2026-12-25).
+  const [held, setHeld] = useState<string | null>(null);
+  const sending = useRef(false);
+  const isHeld = held !== null && reason.trim() === held;
 
   if (!isManager) return null;
 
   const submit = async () => {
+    if (sending.current || isHeld) return;
     if (reason.trim().length < 3) {
       setMsg("Say why it needs re-scoring (at least a few words).");
       return;
     }
+    const sent = reason.trim();
+    sending.current = true;
     setBusy(true);
     setMsg(null);
     try {
-      const res = await fetch(ENDPOINT, {
+      const res = await sendJson(ENDPOINT, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ sessionId, reason: reason.trim() }),
+        body: JSON.stringify({ sessionId, reason: sent }),
       });
-      const body = (await res.json().catch(() => ({}))) as { error?: string; earlierOverrides?: number };
+      const body = res.j as { error?: string; earlierOverrides?: number };
+      if (res.unknown) {
+        setHeld(sent);
+        void Promise.resolve(onDone()).catch(() => {});
+        return;
+      }
       if (!res.ok) {
         setMsg(body.error ?? "This pitch could not be re-scored.");
         return;
       }
+      setHeld(null);
       setOpen(false);
       setReason("");
       const n = body.earlierOverrides ?? 0;
@@ -302,8 +316,9 @@ function RescoreControl({ sessionId, onDone }: { sessionId: string; onDone: () =
       );
       await onDone();
     } catch {
-      setMsg("This pitch could not be re-scored.");
+      // The re-score was saved; only the read after it failed.
     } finally {
+      sending.current = false;
       setBusy(false);
     }
   };
@@ -321,6 +336,8 @@ function RescoreControl({ sessionId, onDone }: { sessionId: string; onDone: () =
             <textarea
               value={reason}
               onChange={(e) => setReason(e.currentTarget.value)}
+              // Read-only while it is sent: the box closes when it answers, so words typed then would be lost.
+              readOnly={busy}
               rows={2}
               maxLength={500}
               className="mt-1 w-full rounded-lg border border-default bg-base p-2 text-xs text-primary"
@@ -329,7 +346,7 @@ function RescoreControl({ sessionId, onDone }: { sessionId: string; onDone: () =
           <div className="flex gap-2">
             <button
               type="button"
-              disabled={busy}
+              disabled={busy || isHeld}
               onClick={() => void submit()}
               className="inline-flex items-center gap-1.5 rounded-lg bg-ember-400 px-3 py-1.5 text-xs font-semibold text-ink-950 disabled:opacity-50"
             >
@@ -345,6 +362,12 @@ function RescoreControl({ sessionId, onDone }: { sessionId: string; onDone: () =
       {msg && (
         <p className="mt-2 text-[11px] text-secondary" role="status">
           {msg}
+        </p>
+      )}
+      {isHeld && (
+        <p className="mt-2 text-[11px] text-amber-700 dark:text-amber-300" role="status">
+          The server did not answer, so this pitch may have been re-scored. Check the score above, then change the reason to
+          re-score it again.
         </p>
       )}
     </div>

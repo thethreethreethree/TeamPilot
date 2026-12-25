@@ -278,7 +278,9 @@ export function DealBoard({
       const r = await fetch("/api/coach/remote/deal-views", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
       const j = (namingSignedOut(r.status, await r.json().catch(() => ({})))) as { error?: string };
       if (!r.ok) throw new Error(j.error ?? "Couldn't save that view.");
-      setViewName("");
+      // Only a box still holding the name saved is cleared, and a removal leaves it alone: a name typed while it saved
+      // stays (sweep 2026-12-25).
+      if (!removed) setViewName((v) => (v.trim() === body.name ? "" : v));
       await loadViews();
     } catch (e) {
       setMsg(errorText(e, "Couldn't save that view."));

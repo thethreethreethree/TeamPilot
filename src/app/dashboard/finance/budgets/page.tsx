@@ -172,13 +172,15 @@ export default function BudgetsPage() {
   const createBudget = async () => {
     if (!bName || !bYear) return;
     setBusy(true);
+    const sentName = bName;
     const res = await sendJson("/api/finance/budgets", {
       method: "POST", headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ name: bName, fiscalYear: Number(bYear) }),
     });
     const j = res.j;
     setBusy(false);
-    if (res.ok) { setBName(""); toast.success("Budget created"); await load(); setSel(j.id); }
+    // Only a box still holding the name sent is cleared: a name typed while it saved stays (sweep 2026-12-25).
+    if (res.ok) { setBName((v) => (v === sentName ? "" : v)); toast.success("Budget created"); await load(); setSel(j.id); }
     else { if (res.unknown) await load(); toast.error(res.unknown ? UNSURE_TITLE : "Couldn't create budget", j?.error ?? ""); }
   };
 
@@ -189,13 +191,15 @@ export default function BudgetsPage() {
   const addLine = async () => {
     if (!sel || !lAcct || !lAmt) { toast.error("Pick an account, quarter, and amount"); return; }
     setBusy(true);
+    const sentAmt = lAmt;
     const res = await sendJson(`/api/finance/budgets/${sel}`, {
       method: "POST", headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ accountId: lAcct, costCenterId: lCc || undefined, periodIndex: Number(lQ), amount: parseMoneyInput(lAmt) }),
     });
     const j = res.j;
     setBusy(false);
-    if (res.ok) { setLAmt(""); toast.success("Budget line saved"); void loadLines(sel); }
+    // Only a box still holding the amount sent is cleared: an amount typed while it saved stays (sweep 2026-12-25).
+    if (res.ok) { setLAmt((v) => (v === sentAmt ? "" : v)); toast.success("Budget line saved"); void loadLines(sel); }
     else { if (res.unknown) void loadLines(sel); toast.error(res.unknown ? UNSURE_TITLE : "Couldn't save line", j?.error ?? ""); }
   };
 

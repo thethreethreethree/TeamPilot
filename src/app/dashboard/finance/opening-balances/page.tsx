@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState, useCallback } from "react";
+import { useEffect, useState, useCallback, useRef } from "react";
 // The as-of date starts on the company's finance day, the one the ledger dates entries by (0583).
 import { useCompanyDayField } from "@/lib/finance/useCompanyDay";
 import TopBar from "@/components/layout/TopBar";
@@ -11,7 +11,7 @@ import { parseTrialBalance, tbImbalance } from "@/lib/finance/trialBalance";
 import { useToast } from "@/components/ui/toast";
 import { Upload, AlertTriangle, CheckCircle2 } from "lucide-react";
 import { accountsFrom } from "@/lib/finance/accountsFrom";
-import { sendJson, jsonNamingRefusal } from "@/lib/http/fetchJson";
+import { sendJson, jsonNamingRefusal, readAgainShows } from "@/lib/http/fetchJson";
 import { loadErrorSuffix } from "@/lib/finance/loadErrorText";
 import { useLoadFailure, useRefusedLoad } from "@/lib/finance/useLoadFailure";
 import LoadFailedLine from "@/components/ui/LoadFailedLine";
@@ -111,7 +111,13 @@ export default function OpeningBalancesPage() {
   const imbalance = tbImbalance(parsed.lines);
   const openPeriod = periods[0];
 
+  // A trial balance whose staging got no answer and is not in the batches read again: Stage waits until the balances,
+  // date or source change, so one more press cannot stage it twice. A ref latch stops a double click (sweep 2026-12-25).
+  const [stageHeld, setStageHeld] = useState<{ raw: string; asOf: string; source: string; reread: boolean } | null>(null);
+  const stageIsHeld = stageHeld !== null && raw === stageHeld.raw && asOf === stageHeld.asOf && source === stageHeld.source;
+  const stagingRef = useRef(false);
   async function stage() {
+    if (stageIsHeld || stagingRef.current) return;
     if (parsed.lines.length === 0) return toast.error("Nothing to import — paste a trial balance first.");
     if (parsed.bad.length > 0) {
       // We do NOT import a partial trial balance. An import missing an account still looks complete, and
@@ -121,6 +127,13 @@ export default function OpeningBalancesPage() {
         "We won't import a partial trial balance — the missing accounts would look like the old system's error, not ours. Fix or remove them first.",
       );
     }
+    const sent = { raw, asOf, source, lineCount: parsed.lines.length };
+    const same = (list: Batch[]) =>
+      list.filter((b) => b.as_of === sent.asOf && (b.source ?? "") === sent.source.trim() && b.summary?.line_count === sent.lineCount).length;
+    const before = same(batches);
+    // Only a box still holding the balances sent is cleared: lines typed while it staged stay.
+    const clearSent = () => { setStageHeld(null); setRaw((r) => (r === sent.raw ? "" : r)); };
+    stagingRef.current = true;
     setBusy(true);
     try {
       const res = await sendJson("/api/finance/opening-balances", {
@@ -128,17 +141,28 @@ export default function OpeningBalancesPage() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           action: "stage",
-          asOf,
-          source: source.trim() || undefined,
+          asOf: sent.asOf,
+          source: sent.source.trim() || undefined,
           lines: parsed.lines.map((l) => ({ accountId: l.accountId, debit: l.debit, credit: l.credit })),
         }),
       });
       const j = res.j;
-      if (!res.ok) { if (res.unknown) void load().catch(loadFailure); return toast.error(j.error ?? "Could not stage the import."); }
-      setRaw("");
+      if (res.unknown) {
+        const landed = await readAgainShows("/api/finance/opening-balances", (r) => same(r.batches ?? []) > before);
+        void load().catch(loadFailure);
+        if (landed) {
+          clearSent();
+          return toast.success("Trial balance staged", "The server was slow to answer, but the batch is below. Review it, then post it to the ledger.");
+        }
+        setStageHeld({ raw: sent.raw, asOf: sent.asOf, source: sent.source, reread: landed === false });
+        return toast.error(j.error ?? "Could not stage the import.");
+      }
+      if (!res.ok) return toast.error(j.error ?? "Could not stage the import.");
+      clearSent();
       toast.success("Trial balance staged", "Review it below, then post it to the ledger.");
       void load().catch(loadFailure);
     } finally {
+      stagingRef.current = false;
       setBusy(false);
     }
   }
@@ -303,11 +327,18 @@ export default function OpeningBalancesPage() {
 
           <button
             onClick={stage}
-            disabled={busy || parsed.lines.length === 0}
+            disabled={busy || stageIsHeld || parsed.lines.length === 0}
             className="mt-3 rounded-md bg-neutral-900 px-3 py-1.5 text-sm text-white disabled:opacity-40"
           >
             {busy ? "…" : "Stage for review"}
           </button>
+          {stageIsHeld && (
+            <p role="status" className="mt-2 text-xs text-amber-700">
+              {stageHeld?.reread
+                ? "The server did not answer, so this trial balance may have been staged. Check the batches below, then change it to stage it again."
+                : "The server did not answer, so this trial balance may have been staged, and the batches could not be read again. Change it to stage it again."}
+            </p>
+          )}
         </section>
 
         <section className="overflow-x-auto rounded-lg border border-neutral-200">

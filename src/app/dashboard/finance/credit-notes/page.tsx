@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState, useCallback } from "react";
+import { useEffect, useState, useCallback, useRef } from "react";
 import TopBar from "@/components/layout/TopBar";
 import FinanceNav from "@/components/finance/FinanceNav";
 import FinanceNotSetUp from "@/components/finance/FinanceNotSetUp";
@@ -10,7 +10,7 @@ import { Plus, CheckCircle2 } from "lucide-react";
 import { accountsFrom } from "@/lib/finance/accountsFrom";
 import FinanceLoadFailed from "@/components/finance/FinanceLoadFailed";
 import { getJson } from "@/lib/finance/getJson";
-import { sendJson, UNSURE_TITLE } from "@/lib/http/fetchJson";
+import { sendJson, UNSURE_TITLE, readAgainShows } from "@/lib/http/fetchJson";
 import { useLoadFailure } from "@/lib/finance/useLoadFailure";
 import FinanceStaleNotice from "@/components/finance/FinanceStaleNotice";
 import { useLatestOnly, SUPERSEDED } from "@/lib/hooks/useLatestOnly";
@@ -83,33 +83,72 @@ export default function CreditNotesPage() {
   const [cDate, setCDate] = useState("");
   const [cReason, setCReason] = useState("");
   const [cAmount, setCAmount] = useState("");
+  // A credit note whose create got no answer and is not in the list read again: Create waits until a box changes, so
+  // one more press cannot create it twice. A ref latch stops a double click before the re-render (sweep 2026-12-25).
+  type SentNote = { cust: string; inv: string; num: string; date: string; amount: string; reason: string };
+  const [held, setHeld] = useState<{ sent: SentNote; read: boolean } | null>(null);
+  const isHeld =
+    held !== null &&
+    held.sent.cust === cCust &&
+    held.sent.inv === cInv &&
+    held.sent.num === cNum &&
+    held.sent.date === cDate &&
+    held.sent.amount === cAmount &&
+    held.sent.reason === cReason;
+  const creatingRef = useRef(false);
   const create = async () => {
     if (!cCust || !cInv || !cNum || !cDate || !cAmount) {
       toast.error("Fill customer, invoice, number, date, and amount");
       return;
     }
+    if (isHeld || creatingRef.current) return;
+    creatingRef.current = true;
+    try {
+      await createSent({ cust: cCust, inv: cInv, num: cNum, date: cDate, amount: cAmount, reason: cReason });
+    } finally {
+      creatingRef.current = false;
+    }
+  };
+  const createSent = async (sent: SentNote) => {
+    const sameNote = (n: CreditNote) => n.credit_number === sent.num && n.invoice_id === sent.inv;
+    const before = notes.filter(sameNote).length;
+    // Only boxes still holding what was sent are cleared: words typed while it saved stay (sweep 2026-12-25).
+    const clearSent = () => {
+      setHeld(null);
+      setCNum((v) => (v === sent.num ? "" : v));
+      setCAmount((v) => (v === sent.amount ? "" : v));
+      setCReason((v) => (v === sent.reason ? "" : v));
+    };
     setBusy(true);
     const res = await sendJson("/api/finance/ar/credit-notes", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
-        customerId: cCust,
-        invoiceId: cInv,
-        creditNumber: cNum,
-        creditDate: cDate,
-        reason: cReason || undefined,
-        lines: [{ amount: parseMoneyInput(cAmount), description: cReason || undefined }],
+        customerId: sent.cust,
+        invoiceId: sent.inv,
+        creditNumber: sent.num,
+        creditDate: sent.date,
+        reason: sent.reason || undefined,
+        lines: [{ amount: parseMoneyInput(sent.amount), description: sent.reason || undefined }],
       }),
     });
     const j = res.j;
     setBusy(false);
     if (res.ok) {
-      setCNum("");
-      setCAmount("");
-      setCReason("");
+      clearSent();
       toast.success("Draft credit note created");
       void load();
-    } else { if (res.unknown) void load(); toast.error(res.unknown ? UNSURE_TITLE : "Couldn't create credit note", j?.error ?? ""); }
+    } else if (res.unknown) {
+      const landed = await readAgainShows("/api/finance/ar/credit-notes", (b) => ((b.creditNotes ?? []) as CreditNote[]).filter(sameNote).length > before);
+      void load();
+      if (landed) {
+        clearSent();
+        toast.success("Draft credit note created", "The server was slow to answer, but the credit note is in the list.");
+      } else {
+        setHeld({ sent, read: landed === false });
+        toast.error(UNSURE_TITLE, j?.error ?? "");
+      }
+    } else toast.error("Couldn't create credit note", j?.error ?? "");
   };
 
   const issue = async (id: string) => {
@@ -182,9 +221,16 @@ export default function CreditNotesPage() {
             <input aria-label="Amount" value={cAmount} onChange={(e) => setCAmount(e.target.value)} inputMode="decimal" placeholder="Amount" className="bg-surface rounded-lg px-2 py-2 text-sm text-primary border border-default" />
             <input aria-label="Reason" value={cReason} onChange={(e) => setCReason(e.target.value)} placeholder="Reason (optional)" className="bg-surface rounded-lg px-2 py-2 text-sm text-primary border border-default" />
           </div>
-          <button onClick={create} disabled={busy} className="mt-3 inline-flex items-center gap-1 px-3 py-2 rounded-lg bg-brand text-black text-sm font-medium disabled:opacity-60">
+          <button onClick={create} disabled={busy || isHeld} className="mt-3 inline-flex items-center gap-1 px-3 py-2 rounded-lg bg-brand text-black text-sm font-medium disabled:opacity-60">
             <Plus className="w-4 h-4" /> Create draft credit note
           </button>
+          {isHeld && (
+            <p role="status" className="text-[11px] text-amber-300 mt-2">
+              {held?.read
+                ? "The server did not answer, so this credit note may have been created. Check the list below, then change a box to create it again."
+                : "The server did not answer, so this credit note may have been created, and the list could not be read again. Change a box to create it again."}
+            </p>
+          )}
           {creditableInvoices.length === 0 && (
             <p className="text-[11px] text-muted mt-2">No issued invoices yet — a credit note applies to an invoice that&apos;s been issued (sent).</p>
           )}

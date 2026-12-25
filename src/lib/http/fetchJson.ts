@@ -222,3 +222,17 @@ export async function sendJson(input: RequestInfo | URL, init?: RequestInit): Pr
   // A signed-out answer says so in the one sentence every finance read uses; the MFA 401 keeps its own words.
   return { ok: res.ok, status: res.status, unknown: false, j: namingSignedOut(res.status, j) };
 }
+
+/**
+ * After a write with no answer (SendJsonResult.unknown), read the list again and ask whether it shows the write: true
+ * when it does, false when it does not, null when the read itself failed, so a caller never says it read the list
+ * again when it could not (sweep 2026-12-25).
+ */
+// eslint-disable-next-line @typescript-eslint/no-explicit-any -- callers read their own route's shape
+export async function readAgainShows(url: string, shows: (j: any) => boolean): Promise<boolean | null> {
+  try {
+    return shows(await fetchJson(url, { cache: "no-store" }));
+  } catch {
+    return null;
+  }
+}

@@ -91,15 +91,17 @@ export default function CardsPage() {
 
   async function addCard() {
     if (!label.trim()) return toast.error("Give the card a name.");
+    const sent = { label: label.trim(), last4: last4.trim() };
     const res = await sendJson("/api/finance/cards", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ label: label.trim(), last4: last4.trim() || undefined }),
+      body: JSON.stringify({ label: sent.label, last4: sent.last4 || undefined }),
     });
     const j = res.j;
     if (!res.ok) { if (res.unknown) void load().catch(loadFailure); return toast.error(j.error ?? "Could not register the card."); }
-    setLabel("");
-    setLast4("");
+    // Only boxes still holding what was sent are cleared: a card typed while it saved stays (sweep 2026-12-25).
+    setLabel((v) => (v.trim() === sent.label ? "" : v));
+    setLast4((v) => (v.trim() === sent.last4 ? "" : v));
     toast.success("Card registered");
     void load().catch(loadFailure);
   }

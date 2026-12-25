@@ -30,7 +30,8 @@ export function PracticeFollowUp({ messages, focus, reviewSummary }: { messages:
       const j = (await r.json().catch(() => ({}))) as { answer?: string | null; error?: string };
       if (!r.ok) return setErr(j.error ?? "The coach couldn't answer.");
       setHistory((h) => [...h, { q: question, a: j.answer ?? "The coach isn't answering on this account right now." }]);
-      setQ("");
+      // Only a box still holding the question asked is cleared: a follow-up typed while the coach answered stays.
+      setQ((cur) => (cur.trim() === question ? "" : cur));
     } catch {
       setErr("Couldn't reach the server.");
     } finally {

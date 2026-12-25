@@ -164,6 +164,7 @@ export default function BankingPage() {
       return;
     }
     setBusy(true);
+    const sent = { nName, nInst, nMask };
     const res = await sendJson("/api/finance/bank/accounts", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -172,7 +173,10 @@ export default function BankingPage() {
     const j = res.j;
     setBusy(false);
     if (res.ok) {
-      setNName(""); setNInst(""); setNMask("");
+      // Only boxes still holding what was sent are cleared: words typed while it saved stay (sweep 2026-12-25).
+      setNName((v) => (v === sent.nName ? "" : v));
+      setNInst((v) => (v === sent.nInst ? "" : v));
+      setNMask((v) => (v === sent.nMask ? "" : v));
       toast.success("Bank account added");
       void load();
     } else { if (res.unknown) void load(); toast.error(res.unknown ? UNSURE_TITLE : "Couldn't add bank account", j?.error ?? ""); }

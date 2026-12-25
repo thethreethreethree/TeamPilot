@@ -114,14 +114,23 @@ export default function TaxPage() {
   const [cDir, setCDir] = useState<"output" | "input">("output");
   const createCode = async () => {
     if (!cCode || !cName || !cRate) { toast.error("Fill code, name, and rate"); return; }
+    const sent = { code: cCode, name: cName, jur: cJur, rate: cRate };
     setBusy(true);
     const res = await sendJson("/api/finance/tax-codes", {
       method: "POST", headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ code: cCode, name: cName, jurisdiction: cJur || undefined, ratePct: Number(cRate), direction: cDir }),
+      body: JSON.stringify({ code: sent.code, name: sent.name, jurisdiction: sent.jur || undefined, ratePct: Number(sent.rate), direction: cDir }),
     });
     const j = res.j;
     setBusy(false);
-    if (res.ok) { setCCode(""); setCName(""); setCJur(""); setCRate(""); toast.success("Tax code created"); void load(); }
+    if (res.ok) {
+      // Only boxes still holding what was sent are cleared: words typed while it saved stay (sweep 2026-12-25).
+      setCCode((v) => (v === sent.code ? "" : v));
+      setCName((v) => (v === sent.name ? "" : v));
+      setCJur((v) => (v === sent.jur ? "" : v));
+      setCRate((v) => (v === sent.rate ? "" : v));
+      toast.success("Tax code created");
+      void load();
+    }
     else { if (res.unknown) void load(); toast.error(res.unknown ? UNSURE_TITLE : "Couldn't create tax code", j?.error ?? ""); }
   };
 

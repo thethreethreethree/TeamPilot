@@ -171,6 +171,7 @@ function PriceForm({
 
   const save = async () => {
     const usdPerUnit = Number(rate);
+    const sentRate = rate.trim();
     if (!provider.trim() || !model.trim() || !from || !Number.isFinite(usdPerUnit) || usdPerUnit < 0) {
       setMsg("Fill in provider, model, a price of 0 or more, and the date it applies from.");
       return;
@@ -195,7 +196,8 @@ function PriceForm({
         setMsg(j.error ?? "Couldn't save the price.");
         return;
       }
-      setRate("");
+      // Only a box still holding the price sent is cleared: a price typed while it saved stays (sweep 2026-12-25).
+      setRate((v) => (v.trim() === sentRate ? "" : v));
       setMsg("Price saved.");
       await onSaved();
     } catch {

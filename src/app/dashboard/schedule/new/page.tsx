@@ -47,6 +47,9 @@ export default function ScheduleBuildPage() {
   // Everyone an assignment was sent for under that id, answered or not (cross-exam round 27): someone unticked after a
   // lost press is taken off the redefined shift on the next press, instead of staying assigned from the press before.
   const triedRef = useRef<Set<string>>(new Set());
+  // What the last Create shift sent. Build another clears only the fields still holding it: a field changed while the
+  // shift saved was never sent, so it stays for the next shift (sweep 2026-12-25).
+  const sentRef = useRef<{ date: string; start: string; end: string; headcount: string; selected: Set<string> } | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [done, setDone] = useState<Done | null>(null);
   const [conflicts, setConflicts] = useState<Record<string, string[]>>({}); // employeeId -> conflict reasons
@@ -131,7 +134,12 @@ export default function ScheduleBuildPage() {
 
   const reset = () => {
     setDone(null); setError(null); shiftIdRef.current = null; triedRef.current = new Set();
-    setDate(""); setStart(""); setEnd(""); setHeadcount("1"); setSelected(new Set()); setConflicts({}); setSuggestions(null);
+    const sent = sentRef.current;
+    sentRef.current = null;
+    const sameSet = (a: Set<string>, b: Set<string>) => a.size === b.size && [...a].every((x) => b.has(x));
+    setDate((v) => (!sent || v === sent.date ? "" : v)); setStart((v) => (!sent || v === sent.start ? "" : v)); setEnd((v) => (!sent || v === sent.end ? "" : v));
+    setHeadcount((v) => (!sent || v === sent.headcount ? "1" : v)); setSelected((v) => (!sent || sameSet(v, sent.selected) ? new Set() : v));
+    setConflicts({}); setSuggestions(null);
   };
 
   const create = async () => {
@@ -141,6 +149,7 @@ export default function ScheduleBuildPage() {
     setError(null);
     const shiftId = shiftIdRef.current ?? crypto.randomUUID();
     shiftIdRef.current = shiftId;
+    sentRef.current = { date, start, end, headcount, selected: new Set(selected) };
     const post = (type: string, payload: Record<string, unknown>) =>
       fetch("/api/schedule/events", {
         method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ type, payload }),

@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, afterEach } from "vitest";
-import { fetchJson, FetchJsonError, jsonNamingRefusal, sendJson, UNREACHABLE, MAY_HAVE_GONE_THROUGH } from "../fetchJson";
+import { fetchJson, FetchJsonError, jsonNamingRefusal, sendJson, readAgainShows, UNREACHABLE, MAY_HAVE_GONE_THROUGH } from "../fetchJson";
 
 /**
  * fetchJson turns every detectable failure into a typed throw, so a caller can
@@ -228,5 +228,17 @@ describe("a signed-out answer says so in one sentence, whatever the route wrote 
     await expect(fetchJson("/x")).rejects.toMatchObject({ status: 401, message: SIGNED_OUT });
     vi.stubGlobal("fetch", vi.fn(async () => answer(401, MFA)));
     await expect(fetchJson("/x")).rejects.toMatchObject({ status: 401, message: MFA.error });
+  });
+});
+
+describe("readAgainShows (sweep 2026-12-25)", () => {
+  it("answers whether the list shows the write, and null when the read failed", async () => {
+    stubFetch(async () => resp(200, JSON.stringify({ rows: [{ name: "Acme" }] })));
+    await expect(readAgainShows("/x", (j) => j.rows.some((r: { name: string }) => r.name === "Acme"))).resolves.toBe(true);
+    await expect(readAgainShows("/x", (j) => j.rows.length > 1)).resolves.toBe(false);
+    stubFetch(async () => resp(500, ""));
+    await expect(readAgainShows("/x", () => true)).resolves.toBeNull();
+    stubFetch(async () => { throw new TypeError("Failed to fetch"); });
+    await expect(readAgainShows("/x", () => true)).resolves.toBeNull();
   });
 });

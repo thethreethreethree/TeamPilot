@@ -12,7 +12,7 @@ import { Plus, CheckCircle2, DollarSign, CalendarClock } from "lucide-react";
 import { accountsFrom } from "@/lib/finance/accountsFrom";
 import FinanceLoadFailed from "@/components/finance/FinanceLoadFailed";
 import { getJson } from "@/lib/finance/getJson";
-import { sendJson, UNSURE_TITLE } from "@/lib/http/fetchJson";
+import { readAgainShows, sendJson, UNSURE_TITLE } from "@/lib/http/fetchJson";
 import { useLoadFailure } from "@/lib/finance/useLoadFailure";
 import FinanceStaleNotice from "@/components/finance/FinanceStaleNotice";
 import { useLatestOnly, SUPERSEDED } from "@/lib/hooks/useLatestOnly";
@@ -121,21 +121,38 @@ export default function ApPage() {
 
   // new vendor
   const [vName, setVName] = useState("");
+  // A vendor whose add got no answer and is not in the list read again: Add waits until the name changes, so one more
+  // press cannot add it twice. `reread` is whether that read worked (sweep 2026-12-25).
+  const [vHeld, setVHeld] = useState<{ name: string; reread: boolean } | null>(null);
+  const vIsHeld = vHeld !== null && vName.trim() === vHeld.name;
   const addVendor = () => runLatched(async () => {
-    if (!vName.trim()) return;
+    const sent = vName.trim();
+    if (!sent || vIsHeld) return;
+    const named = (list: Vendor[]) => list.filter((v) => v.name.trim() === sent).length;
+    const before = named(vendors);
+    // Only a box still holding the name sent is cleared: a name typed while it saved stays.
+    const clearSent = () => { setVHeld(null); setVName((v) => (v.trim() === sent ? "" : v)); };
     setBusy(true);
     const res = await sendJson("/api/finance/ap/vendors", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ name: vName.trim() }),
+      body: JSON.stringify({ name: sent }),
     });
     const j = res.j;
-    setBusy(false);
     if (res.ok) {
-      setVName("");
+      setBusy(false);
+      clearSent();
       toast.success("Vendor added");
       void load();
-    } else { if (res.unknown) void load(); toast.error(res.unknown ? UNSURE_TITLE : "Couldn't add vendor", j?.error ?? ""); }
+      return;
+    }
+    if (!res.unknown) { setBusy(false); toast.error("Couldn't add vendor", j?.error ?? ""); return; }
+    const landed = await readAgainShows("/api/finance/ap/vendors", (r) => named(r.vendors ?? []) > before);
+    setBusy(false);
+    void load();
+    if (landed) { clearSent(); toast.success("Vendor added", "The server was slow to answer, but the vendor is in the list."); return; }
+    setVHeld({ name: sent, reread: landed === false });
+    toast.error(UNSURE_TITLE, j?.error ?? "");
   });
 
   // new bill (single line, minimal). A bill line is normally an expense; capital purchases hit a
@@ -164,7 +181,12 @@ export default function ApPage() {
   const addBLine = () => setBLines((ls) => [...ls, { accountId: "", amount: "", taxAmount: "", description: "", costCenterId: "", projectId: "", taxCodeId: "", problemId: "" }]);
   const rmBLine = (i: number) => setBLines((ls) => (ls.length > 1 ? ls.filter((_, j) => j !== i) : ls));
   const bTotal = bLines.reduce((s, l) => s + (parseMoneyInput(l.amount) || 0) + (parseMoneyInput(l.taxAmount) || 0), 0);
+  // A bill whose create got no answer and is not in the list read again: Create waits until the vendor, number, date or
+  // lines change, so one more press cannot make a second bill (sweep 2026-12-25).
+  const [bHeld, setBHeld] = useState<{ vendor: string; number: string; date: string; lines: BillLine[]; reread: boolean } | null>(null);
+  const bIsHeld = bHeld !== null && bVendor === bHeld.vendor && bNumber === bHeld.number && bDate === bHeld.date && bLines === bHeld.lines;
   const addBill = () => runLatched(async () => {
+    if (bIsHeld) return;
     const validLines = bLines
       .filter((l) => l.accountId && l.amount)
       .map((l) => ({
@@ -181,20 +203,36 @@ export default function ApPage() {
       toast.error("Fill vendor, number, date, and at least one line (account + amount)");
       return;
     }
+    const sent = { vendor: bVendor, number: bNumber, date: bDate, lines: bLines };
+    const same = (list: Bill[]) => list.filter((b) => b.vendor_id === sent.vendor && b.bill_number === sent.number).length;
+    const before = same(bills);
+    // Only boxes still holding what was sent are cleared: a number or lines changed while it saved stay.
+    const clearSent = () => {
+      setBHeld(null);
+      setBNumber((n) => (n === sent.number ? "" : n));
+      setBLines((ls) => (ls === sent.lines ? [{ accountId: "", amount: "", taxAmount: "", description: "", costCenterId: "", projectId: "", taxCodeId: "", problemId: "" }] : ls));
+    };
     setBusy(true);
     const res = await sendJson("/api/finance/ap/bills", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ vendorId: bVendor, billNumber: bNumber, billDate: bDate, lines: validLines }),
+      body: JSON.stringify({ vendorId: sent.vendor, billNumber: sent.number, billDate: sent.date, lines: validLines }),
     });
     const j = res.j;
-    setBusy(false);
     if (res.ok) {
-      setBNumber("");
-      setBLines([{ accountId: "", amount: "", taxAmount: "", description: "", costCenterId: "", projectId: "", taxCodeId: "", problemId: "" }]);
+      setBusy(false);
+      clearSent();
       toast.success("Draft bill created");
       void load();
-    } else { if (res.unknown) void load(); toast.error(res.unknown ? UNSURE_TITLE : "Couldn't create bill", j?.error ?? ""); }
+      return;
+    }
+    if (!res.unknown) { setBusy(false); toast.error("Couldn't create bill", j?.error ?? ""); return; }
+    const landed = await readAgainShows("/api/finance/ap/bills", (r) => same(r.bills ?? []) > before);
+    setBusy(false);
+    void load();
+    if (landed) { clearSent(); toast.success("Draft bill created", "The server was slow to answer, but the bill is in the list."); return; }
+    setBHeld({ ...sent, reread: landed === false });
+    toast.error(UNSURE_TITLE, j?.error ?? "");
   });
 
   const act = (billId: string, action: "approve" | "pay", amount?: number) => runLatched(async () => {
@@ -313,12 +351,19 @@ export default function ApPage() {
             />
             <button
               onClick={addVendor}
-              disabled={busy}
+              disabled={busy || vIsHeld}
               className="inline-flex items-center gap-1 px-3 py-2 rounded-lg bg-brand text-black text-sm font-medium disabled:opacity-60"
             >
               <Plus className="w-4 h-4" /> Add
             </button>
           </div>
+          {vIsHeld && (
+            <p role="status" className="mb-3 text-xs text-amber-300">
+              {vHeld?.reread
+                ? "The server did not answer, so this vendor may have been added. Check the list below, then change the name to add it again."
+                : "The server did not answer, so this vendor may have been added, and the list could not be read again. Change the name to add it again."}
+            </p>
+          )}
           <div className="flex flex-wrap gap-2">
             {vendors.map((v) => (
               <span key={v.id} className="text-xs px-2 py-1 rounded-full bg-surface-raised text-secondary">
@@ -403,9 +448,16 @@ export default function ApPage() {
             </button>
             <span className="text-xs text-muted">Total <span className="font-mono text-secondary">{money(bTotal)}</span></span>
           </div>
-          <button onClick={addBill} disabled={busy} className="mt-3 inline-flex items-center gap-1 px-3 py-2 rounded-lg bg-brand text-black text-sm font-medium disabled:opacity-60">
+          <button onClick={addBill} disabled={busy || bIsHeld} className="mt-3 inline-flex items-center gap-1 px-3 py-2 rounded-lg bg-brand text-black text-sm font-medium disabled:opacity-60">
             <Plus className="w-4 h-4" /> Create draft bill
           </button>
+          {bIsHeld && (
+            <p role="status" className="mt-2 text-xs text-amber-300">
+              {bHeld?.reread
+                ? "The server did not answer, so this bill may have been created. Check the bills below, then change the bill to create it again."
+                : "The server did not answer, so this bill may have been created, and the bills could not be read again. Change the bill to create it again."}
+            </p>
+          )}
         </section>
 
         {/* Bills */}

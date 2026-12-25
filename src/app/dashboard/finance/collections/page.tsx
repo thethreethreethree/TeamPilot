@@ -225,14 +225,16 @@ export default function CollectionsPage() {
                 if (!Number.isInteger(stage) || stage < 1) return toast.error("Step must be 1 or more.");
                 if (!Number.isInteger(days) || days < 0) return toast.error("Days overdue must be 0 or more.");
                 if (!pLabel.trim()) return toast.error("Say what happens at this step.");
+                const sentLabel = pLabel.trim();
                 const res = await sendJson("/api/finance/ar/dunning", {
                   method: "PUT",
                   headers: { "Content-Type": "application/json" },
-                  body: JSON.stringify({ action: "policy", stage, daysOverdue: days, label: pLabel.trim() }),
+                  body: JSON.stringify({ action: "policy", stage, daysOverdue: days, label: sentLabel }),
                 });
                 const j = res.j;
                 if (!res.ok) { if (res.unknown) void load().catch(loadFailure); return toast.error(j.error ?? "Could not add that step."); }
-                setPLabel("");
+                // Only a box still holding the step sent is cleared: words typed while it saved stay (sweep 2026-12-25).
+                setPLabel((v) => (v.trim() === sentLabel ? "" : v));
                 toast.success("Step added", "Invoices past this point are now flagged for a chase.");
                 void load().catch(loadFailure);
               })} disabled={latch.busy}

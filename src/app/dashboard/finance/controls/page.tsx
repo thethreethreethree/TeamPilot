@@ -10,7 +10,7 @@ import { formatMoney, parseMoneyInput } from "@/lib/finance/format";
 import { useToast } from "@/components/ui/toast";
 import { ShieldCheck, Plus, Gauge, Ban, UserCheck, Split } from "lucide-react";
 import { accountsFrom } from "@/lib/finance/accountsFrom";
-import { sendJson, jsonNamingRefusal } from "@/lib/http/fetchJson";
+import { sendJson, jsonNamingRefusal, readAgainShows } from "@/lib/http/fetchJson";
 import { useBusyLatch } from "@/lib/hooks/useSubmitLatch";
 import { loadErrorSuffix } from "@/lib/finance/loadErrorText";
 import { useLoadFailure, useRefusedLoad } from "@/lib/finance/useLoadFailure";
@@ -112,6 +112,25 @@ export default function FinanceControlsPage() {
   const companyToday = useCompanyToday();
   const [gUntil, setGUntil] = useState("");
   const [gReason, setGReason] = useState("");
+  // A policy or a delegation whose save got no answer and is not in the list read again: its button waits until a
+  // field changes, so one more press cannot add it twice (sweep 2026-12-25). `read` is false when the list could not
+  // be read again, so the line never says it was.
+  type SentPolicy = { category: string; max: string; receipt: string; disallowed: boolean };
+  type SentDelegation = { to: string; from: string; until: string; reason: string };
+  const [policyHeld, setPolicyHeld] = useState<{ sent: SentPolicy; read: boolean } | null>(null);
+  const [delegationHeld, setDelegationHeld] = useState<{ sent: SentDelegation; read: boolean } | null>(null);
+  const policyIsHeld =
+    policyHeld !== null &&
+    pCategory.trim() === policyHeld.sent.category &&
+    pMax === policyHeld.sent.max &&
+    pReceiptAbove === policyHeld.sent.receipt &&
+    pDisallowed === policyHeld.sent.disallowed;
+  const delegationIsHeld =
+    delegationHeld !== null &&
+    gTo === delegationHeld.sent.to &&
+    gFrom === delegationHeld.sent.from &&
+    gUntil === delegationHeld.sent.until &&
+    gReason === delegationHeld.sent.reason;
 
   // Only the newest load counts (supervisor 2026-12-24): a Try again that lands after a newer refresh neither sets
   // its older data nor clears the notice over data that may be out of date.
@@ -175,6 +194,22 @@ export default function FinanceControlsPage() {
       // control while enforcing nothing — a false comfort, which is worse than no policy at all.
       return toast.error("State at least one rule: disallowed, a cap, or a receipt threshold.");
     }
+    if (policyIsHeld) return;
+    const sent: SentPolicy = { category: pCategory.trim(), max: pMax, receipt: pReceiptAbove, disallowed: pDisallowed };
+    const amt = (x: unknown) => (x == null ? null : Number(x));
+    const cap = max !== undefined && Number.isFinite(max) ? max : null;
+    const above = receipt !== undefined && Number.isFinite(receipt) ? receipt : null;
+    const same = (list: Policy[]) =>
+      list.filter((p) => p.category === sent.category && p.is_disallowed === sent.disallowed && amt(p.max_amount) === cap && amt(p.requires_receipt_above) === above).length;
+    const before = same(policies);
+    // Only boxes still holding what was sent are cleared: a field changed while it saved stays.
+    const clearSent = () => {
+      setPolicyHeld(null);
+      setPCategory((v) => (v.trim() === sent.category ? "" : v));
+      setPMax((v) => (v === sent.max ? "" : v));
+      setPReceiptAbove((v) => (v === sent.receipt ? "" : v));
+      setPDisallowed((v) => (v === sent.disallowed ? false : v));
+    };
     const res = await sendJson("/api/finance/expense-policies", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -186,11 +221,18 @@ export default function FinanceControlsPage() {
       }),
     });
     const j = res.j;
-    if (!res.ok) { if (res.unknown) void load().catch(loadFailure); return toast.error(j.error ?? "Could not save the policy."); }
-    setPCategory("");
-    setPMax("");
-    setPReceiptAbove("");
-    setPDisallowed(false);
+    if (res.unknown) {
+      const landed = await readAgainShows("/api/finance/expense-policies", (r) => same(r.policies ?? []) > before);
+      void load().catch(loadFailure);
+      if (landed === true) {
+        clearSent();
+        return toast.success("Policy saved", "The server was slow to answer, but the policy is in the list.");
+      }
+      setPolicyHeld({ sent, read: landed === false });
+      return toast.error(j.error ?? "Could not save the policy.");
+    }
+    if (!res.ok) return toast.error(j.error ?? "Could not save the policy.");
+    clearSent();
     toast.success("Policy saved", "It applies to expenses dated from today.");
     void load().catch(loadFailure);
   }
@@ -210,8 +252,9 @@ export default function FinanceControlsPage() {
     });
     const j = res.j;
     if (!res.ok) { if (res.unknown) void load().catch(loadFailure); return toast.error(j.error ?? "Could not save the rate."); }
-    setMRate("");
-    setDRate("");
+    // Only the box of the rate set is cleared, and only while it holds what was sent (sweep 2026-12-25).
+    if (kind === "mileage") setMRate((v) => (v === raw ? "" : v));
+    else setDRate((v) => (v === raw ? "" : v));
     toast.success("Rate saved", "Claims dated from today use it. Earlier claims keep their old rate.");
     void load().catch(loadFailure);
   }
@@ -227,6 +270,18 @@ export default function FinanceControlsPage() {
     if (!gTo) return toast.error("Choose who covers for you.");
     if (!gUntil) return toast.error("A delegation needs an end date", "Authority that never lapses isn't cover — it's a second set of keys.");
     if (gUntil < gFrom) return toast.error("The end date can't be before the start date.");
+    if (delegationIsHeld) return;
+    const sent: SentDelegation = { to: gTo, from: gFrom, until: gUntil, reason: gReason };
+    const same = (list: Delegation[]) =>
+      list.filter((d) => !d.revoked_at && d.delegate_id === sent.to && d.starts_on === sent.from && d.ends_on === sent.until && (d.reason ?? "") === sent.reason.trim()).length;
+    const before = same(delegations);
+    // Only boxes still holding what was sent are cleared: a field changed while it saved stays.
+    const clearSent = () => {
+      setDelegationHeld(null);
+      setGTo((v) => (v === sent.to ? "" : v));
+      setGUntil((v) => (v === sent.until ? "" : v));
+      setGReason((v) => (v === sent.reason ? "" : v));
+    };
     const res = await sendJson("/api/finance/delegations", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -240,10 +295,18 @@ export default function FinanceControlsPage() {
     });
     const j = res.j;
     // The database's refusal is the honest one ("you cannot delegate authority you do not have"). Show it.
-    if (!res.ok) { if (res.unknown) void load().catch(loadFailure); return toast.error(j.error ?? "Could not delegate."); }
-    setGTo("");
-    setGUntil("");
-    setGReason("");
+    if (res.unknown) {
+      const landed = await readAgainShows("/api/finance/delegations", (r) => same(r.delegations ?? []) > before);
+      void load().catch(loadFailure);
+      if (landed === true) {
+        clearSent();
+        return toast.success("Cover arranged", "The server was slow to answer, but the delegation is in the list.");
+      }
+      setDelegationHeld({ sent, read: landed === false });
+      return toast.error(j.error ?? "Could not delegate.");
+    }
+    if (!res.ok) return toast.error(j.error ?? "Could not delegate.");
+    clearSent();
     toast.success("Cover arranged", "They can approve in your name, up to your limit, until the end date — and no longer.");
     void load().catch(loadFailure);
   }
@@ -422,11 +485,18 @@ export default function FinanceControlsPage() {
               />
             </label>
             <button
-              onClick={() => void latch.run(delegate)} disabled={latch.busy}
+              onClick={() => void latch.run(delegate)} disabled={latch.busy || delegationIsHeld}
               className="inline-flex items-center gap-1 rounded-md bg-neutral-900 px-3 py-1.5 text-sm text-white disabled:opacity-50"
             >
               <Plus size={14} /> Delegate
             </button>
+            {delegationIsHeld && (
+              <p role="status" className="basis-full text-xs text-amber-800">
+                {delegationHeld?.read
+                  ? "The server did not answer, so this delegation may have been saved. Check the list below, then change it to delegate again."
+                  : "The server did not answer, so this delegation may have been saved, and the list could not be read again. Reload the page to check, or change it to delegate again."}
+              </p>
+            )}
           </div>
 
           {/* There is no "delegate FROM" field, and its absence is deliberate — see the note on delegate(). */}
@@ -615,11 +685,18 @@ export default function FinanceControlsPage() {
               Not reimbursable
             </label>
             <button
-              onClick={() => void latch.run(addPolicy)} disabled={latch.busy}
+              onClick={() => void latch.run(addPolicy)} disabled={latch.busy || policyIsHeld}
               className="inline-flex items-center gap-1 rounded-md bg-neutral-900 px-3 py-1.5 text-sm text-white disabled:opacity-50"
             >
               <Plus size={14} /> Add
             </button>
+            {policyIsHeld && (
+              <p role="status" className="basis-full text-xs text-amber-800">
+                {policyHeld?.read
+                  ? "The server did not answer, so this policy may have been saved. Check the list below, then change it to save again."
+                  : "The server did not answer, so this policy may have been saved, and the list could not be read again. Reload the page to check, or change it to save again."}
+              </p>
+            )}
           </div>
 
           <div className="mt-3 overflow-x-auto rounded-lg border border-neutral-200">
@@ -739,6 +816,7 @@ export default function FinanceControlsPage() {
                     const r = parseMoneyInput(fxRate);
                     if (fxFrom.length !== 3 || fxTo.length !== 3) return toast.error("Use 3-letter currency codes.");
                     if (!Number.isFinite(r) || r <= 0) return toast.error("Enter a rate.");
+                    const sentRate = fxRate;
                     const res = await sendJson("/api/finance/rates", {
                       method: "POST",
                       headers: { "Content-Type": "application/json" },
@@ -746,7 +824,8 @@ export default function FinanceControlsPage() {
                     });
                     const j = res.j;
                     if (!res.ok) { if (res.unknown) void load().catch(loadFailure); return toast.error(j.error ?? "Could not save the rate."); }
-                    setFxRate("");
+                    // Only a box still holding the rate sent is cleared: a rate typed while it saved stays (sweep 2026-12-25).
+                    setFxRate((v) => (v === sentRate ? "" : v));
                     toast.success("Rate saved", "It applies from today. Earlier transactions keep their own rate.");
                     void load().catch(loadFailure);
                   })} disabled={latch.busy}

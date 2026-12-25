@@ -115,7 +115,9 @@ export function RemoteAccounts() {
       if (r.unknown && !(await loadViews())) return setViewMsg(`${r.j.error} Your saved tabs could not be read again just now, so the tabs shown may be out of date.`);
       return setViewMsg(r.j.error ?? "Couldn't save that tab.");
     }
-    setViewName("");
+    // Only a box still holding the name saved is cleared, and a removal leaves it alone: a name typed while it saved
+    // stays (sweep 2026-12-25).
+    if (!body.removed) setViewName((v) => (v.trim() === body.name ? "" : v));
     await loadViews();
   };
   const applyView = (v: Filters) => {

@@ -35,7 +35,7 @@ export function ApiKeysPanel() {
   const [confirmRevoke, setConfirmRevoke] = useState<string | null>(null);
   // Engage plan E7 (Gong F31.9): the last 7 days by key and route. Loaded with the keys; a failure says so on its own line.
   const [usage, setUsage] = useState<{ lines: UsageLine[]; partial: boolean } | "failed" | null>(null);
-  const load = useCallback(async () => {
+  const load = useCallback(async (): Promise<Key[] | null> => {
     void fetch("/api/coach/remote/settings/api-keys/usage", { cache: "no-store" })
       .then(async (r) => {
         if (r.status === 403) return;
@@ -45,12 +45,15 @@ export function ApiKeysPanel() {
       .catch(() => setUsage("failed"));
     try {
       const r = await fetch("/api/coach/remote/settings/api-keys", { cache: "no-store" });
-      if (r.status === 403) return setState("hidden");
-      if (!r.ok) return setState("failed");
-      setKeys(((await r.json()) as { keys: Key[] }).keys);
+      if (r.status === 403) { setState("hidden"); return null; }
+      if (!r.ok) { setState("failed"); return null; }
+      const list = ((await r.json()) as { keys: Key[] }).keys;
+      setKeys(list);
       setState("ok");
+      return Array.isArray(list) ? list : null;
     } catch {
       setState("failed");
+      return null;
     }
   }, []);
   useEffect(() => {
@@ -58,19 +61,46 @@ export function ApiKeysPanel() {
   }, [load]);
   // One write at a time (audit 2026-12-15): a double click on Make a key made two keys and showed only the second.
   const { busy, run } = useBusyLatch();
-  const post = (body: Record<string, unknown>) => run(() => postNow(body));
-  const postNow = async (body: Record<string, unknown>) => {
+  // A key whose making got no answer and is not in the list read again: Make a key waits until the name or addresses
+  // change, so one more press cannot make it twice (sweep 2026-12-25).
+  const [unsure, setUnsure] = useState<{ name: string; ips: string; read: boolean } | null>(null);
+  const held = unsure !== null && name.trim() === unsure.name && ips.trim() === unsure.ips;
+  type Sent = { name: string; ips: string; mcp: boolean; upload: boolean };
+  // Only boxes still holding what was sent are cleared; a revoke leaves the form alone (sweep 2026-12-25).
+  const clearSent = (sent: Sent) => {
+    setUnsure(null);
+    setName((v) => (v.trim() === sent.name ? "" : v));
+    setIps((v) => (v.trim() === sent.ips ? "" : v));
+    setMcp((v) => (v === sent.mcp ? false : v));
+    setUpload((v) => (v === sent.upload ? false : v));
+  };
+  const post = (body: Record<string, unknown>, sent?: Sent) => run(() => postNow(body, sent));
+  const postNow = async (body: Record<string, unknown>, sent?: Sent) => {
     setMsg(null);
+    const before = sent ? (keys ?? []).filter((k) => k.name === sent.name).length : 0;
     const r = await sendJson("/api/coach/remote/settings/api-keys", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
     const j = r.j as { error?: string; key?: string };
-    if (!r.ok) { if (r.unknown) await load(); return setMsg(j.error ?? "Couldn't save that."); }
+    if (!r.ok) {
+      if (r.unknown && sent) {
+        const read = await load();
+        if (read && read.filter((k) => k.name === sent.name).length > before) {
+          clearSent(sent);
+          return setMsg(`The key "${sent.name}" was made, but the server's answer with it was lost, so it can't be shown. Revoke it and make another.`);
+        }
+        return setUnsure({ name: sent.name, ips: sent.ips, read: read !== null });
+      }
+      if (r.unknown) await load();
+      return setMsg(j.error ?? "Couldn't save that.");
+    }
     if (j.key) setShown(j.key);
-    setName("");
-    setMcp(false);
-    setUpload(false);
-    setIps("");
+    if (sent) clearSent(sent);
     setConfirmRevoke(null);
     void load();
+  };
+  const make = () => {
+    if (held) return;
+    const sent: Sent = { name: name.trim(), ips: ips.trim(), mcp, upload };
+    void post({ name: sent.name, scopes: ["read", ...(mcp ? ["mcp"] : []), ...(upload ? ["upload"] : []), ...(flows ? ["flows"] : []), ...(meetings ? ["meetings"] : []), ...(activities ? ["activities"] : [])], ...(sent.ips ? { allowedIps: sent.ips.split(/[\s,]+/).filter(Boolean) } : {}) }, sent);
   };
   if (state === "hidden") return null;
   return (
@@ -137,10 +167,17 @@ export function ApiKeysPanel() {
         <label className="flex items-center gap-1 text-secondary"><input type="checkbox" checked={flows} onChange={(e) => setFlows(e.currentTarget.checked)} /> Also adds people to flows</label>
         <label className="flex items-center gap-1 text-secondary"><input type="checkbox" checked={meetings} onChange={(e) => setMeetings(e.currentTarget.checked)} /> Also books next calls</label>
         <label className="flex items-center gap-1 text-secondary"><input type="checkbox" checked={activities} onChange={(e) => setActivities(e.currentTarget.checked)} /> Also logs emails and messages</label>
-        <button type="button" disabled={!name.trim() || busy} onClick={() => void post({ name: name.trim(), scopes: ["read", ...(mcp ? ["mcp"] : []), ...(upload ? ["upload"] : []), ...(flows ? ["flows"] : []), ...(meetings ? ["meetings"] : []), ...(activities ? ["activities"] : [])], ...(ips.trim() ? { allowedIps: ips.split(/[\s,]+/).filter(Boolean) } : {}) })} className="rounded-lg bg-brand px-3 py-1 font-semibold text-black disabled:opacity-50">Make a key</button>
+        <button type="button" disabled={!name.trim() || busy || held} onClick={make} className="rounded-lg bg-brand px-3 py-1 font-semibold text-black disabled:opacity-50">Make a key</button>
       </div>
       <input value={ips} onChange={(e) => setIps(e.currentTarget.value)} maxLength={600} placeholder="Only from these addresses (optional): 203.0.113.7, 198.51.100.0/24" aria-label="Trusted addresses" className="mt-1 w-full rounded-lg border border-default bg-base px-2 py-1 text-xs text-primary" />
       {msg && <p role="status" className="mt-1 text-amber-700 dark:text-amber-300">{msg}</p>}
+      {held && (
+        <p role="status" className="mt-1 text-amber-700 dark:text-amber-300">
+          {unsure?.read
+            ? "The server did not answer, so this key may have been made. Check the keys below, then change the name to make another."
+            : "The server did not answer, so this key may have been made, and the keys could not be read again. Change the name to make another."}
+        </p>
+      )}
       {state === "failed" && keys !== null && (
         <LoadFailedLine onRetry={() => load()} className="mt-2 text-secondary">Couldn&apos;t refresh the API keys. What is shown is from the last load and may be out of date.</LoadFailedLine>
       )}

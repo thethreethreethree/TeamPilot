@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { Loader2, Sparkles } from "lucide-react";
 import { themeTrackerDraft } from "@/lib/coach/remote/themeSpotter";
@@ -39,17 +39,24 @@ export function ThemeSpotter() {
   const [open, setOpen] = useState<string | null>(null);
   const [detail, setDetail] = useState<{ themes: Theme[]; status: string; restricted?: boolean; calls?: number | null; accounts?: number | null; openDeals?: number | null } | "failed" | null>(null);
 
-  const load = useCallback(async () => {
+  const load = useCallback(async (): Promise<Item[] | null> => {
     try {
       const r = await fetch("/api/coach/remote/themes", { cache: "no-store" });
       if (!r.ok) throw new Error(String(r.status));
       const j = (await r.json()) as { available?: boolean; analyses: Item[]; remaining?: number | null };
       setList({ analyses: j.analyses ?? [], remaining: j.remaining ?? null });
       setFailed(false);
+      return j.analyses ?? [];
     } catch {
       setFailed(true);
+      return null;
     }
   }, []);
+  // An analysis whose start got no answer and is not in the list read again: Find themes waits until the question or
+  // period changes, so one more press cannot start (and bill) it twice. A ref latch stops a double click (sweep 2026-12-25).
+  const [unsure, setUnsure] = useState<{ question: string; days: number; read: boolean } | null>(null);
+  const held = unsure !== null && question.trim() === unsure.question && days === unsure.days;
+  const runningRef = useRef(false);
   useEffect(() => {
     void load();
     // A failed tracker read says so in the menu — never an empty list that looks like "no trackers".
@@ -84,28 +91,43 @@ export function ThemeSpotter() {
 
   const run = async () => {
     if (question.trim().length < 3) return setMsg("Ask a question of at least a few words.");
+    if (held || runningRef.current) return;
+    runningRef.current = true;
+    const sent = { question: question.trim(), days };
+    const mine = (items: Item[] | null | undefined) => (items ?? []).filter((a) => a.question === sent.question && a.days === sent.days).length;
+    const before = mine(list?.analyses);
+    // Only a box still holding the question asked is cleared: a follow-up typed while it started stays (sweep 2026-12-25).
+    const clearSent = () => {
+      setUnsure(null);
+      setQuestion((q) => (q.trim() === sent.question ? "" : q));
+    };
     setBusy(true);
     setMsg(null);
     try {
       const r = await sendJson("/api/coach/remote/themes", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ question: question.trim(), days, ...(trackerId ? { trackerId } : {}) }),
+        body: JSON.stringify({ question: sent.question, days, ...(trackerId ? { trackerId } : {}) }),
       });
       const j = r.j as { id?: string; calls?: number; error?: string };
       // No answer: the analysis may have started (and is billed), so the list is read again before asking twice.
       if (r.unknown) {
-        await load();
-        return setMsg("The server did not answer, so the analysis may have started. Check the list below before starting it again.");
+        const read = await load();
+        if (read && mine(read) > before) {
+          clearSent();
+          return setMsg("The analysis started. The server was slow to answer, but it is in the list below.");
+        }
+        return setUnsure({ ...sent, read: read !== null });
       }
       if (!r.ok) return setMsg(j.error ?? "Couldn't start the analysis.");
-      setQuestion("");
+      clearSent();
       setMsg(`Reading ${j.calls} ${j.calls === 1 ? "call" : "calls"} now — it shows below in a minute or two.`);
       await load();
     } catch {
       setMsg("Couldn't start the analysis.");
     } finally {
       setBusy(false);
+      runningRef.current = false;
     }
   };
 
@@ -151,11 +173,18 @@ export function ThemeSpotter() {
             </option>
           ))}
         </select>
-        <button type="button" disabled={busy} onClick={() => void run()} className="rounded-lg bg-brand px-3 py-1.5 text-xs font-semibold text-black disabled:opacity-50">
+        <button type="button" disabled={busy || held} onClick={() => void run()} className="rounded-lg bg-brand px-3 py-1.5 text-xs font-semibold text-black disabled:opacity-50">
           {busy ? "Starting…" : "Find themes"}
         </button>
       </div>
       {msg && <p role="status" className="mt-2 text-xs text-secondary">{msg}</p>}
+      {held && (
+        <p role="status" className="mt-2 text-xs text-amber-700 dark:text-amber-300">
+          {unsure?.read
+            ? "The server did not answer, so the analysis may have started. Check the list below, then change the question or period to start it again."
+            : "The server did not answer, so the analysis may have started, and the list could not be read again. Change the question or period to start it again."}
+        </p>
+      )}
       {failed && !list ? (
         <LoadFailedLine onRetry={() => load()} className="mt-3 text-xs text-secondary">Couldn&apos;t load Theme Spotter.</LoadFailedLine>
       ) : !list ? (

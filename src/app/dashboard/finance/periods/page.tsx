@@ -60,6 +60,7 @@ export default function PeriodsPage() {
       return;
     }
     setBusy(true);
+    const sent = { name, start, end };
     const res = await sendJson("/api/finance/periods", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -68,9 +69,10 @@ export default function PeriodsPage() {
     const j = res.j;
     setBusy(false);
     if (res.ok) {
-      setName("");
-      setStart("");
-      setEnd("");
+      // Only boxes still holding what was sent are cleared: a field changed while it saved stays (sweep 2026-12-25).
+      setName((v) => (v === sent.name ? "" : v));
+      setStart((v) => (v === sent.start ? "" : v));
+      setEnd((v) => (v === sent.end ? "" : v));
       toast.success("Period created");
       void load();
     } else { if (res.unknown) void load(); toast.error(res.unknown ? UNSURE_TITLE : "Couldn't create period", j?.error ?? ""); }

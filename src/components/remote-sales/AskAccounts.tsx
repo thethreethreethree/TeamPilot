@@ -54,7 +54,8 @@ export function AskAccounts({ scope, ids, waiting = false }: { scope: "mine" | "
       else if (j.suppressed || !j.answer) setNote("Coaching answers are switched off for this account right now.");
       else {
         setThread((t) => [...t, { question: text, answer: j.answer!, citations: j.citations ?? [], accounts: j.accounts ?? 0, capped: !!j.capped }]);
-        setQ("");
+        // Only a box still holding the question asked is cleared: a follow-up typed while it answered stays (sweep 2026-12-25).
+        setQ((v) => (v.trim() === text ? "" : v));
       }
     } catch {
       if (gen === genRef.current) setNote("Couldn't reach the coach. Check your connection and try again.");

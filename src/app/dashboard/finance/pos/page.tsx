@@ -75,6 +75,7 @@ export default function PosPage() {
       return;
     }
     setBusy(true);
+    const sent = { num, amount };
     const res = await sendJson("/api/finance/ap/pos", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -83,8 +84,9 @@ export default function PosPage() {
     const j = res.j;
     setBusy(false);
     if (res.ok) {
-      setNum("");
-      setAmount("");
+      // Only boxes still holding what was sent are cleared: a number typed while it saved stays (sweep 2026-12-25).
+      setNum((v) => (v === sent.num ? "" : v));
+      setAmount((v) => (v === sent.amount ? "" : v));
       toast.success("Draft PO created");
       void load();
     } else { if (res.unknown) void load(); toast.error(res.unknown ? UNSURE_TITLE : "Couldn't create PO", j?.error ?? ""); }

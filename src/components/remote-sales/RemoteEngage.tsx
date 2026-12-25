@@ -6,7 +6,7 @@ import { WinningEmails } from "./WinningEmails";
 import type { BestTimes as BestTimesData } from "@/lib/coach/remote/engage/bestTime";
 import { groupByAccount, groupByDeal, priorityReasons, rankSteps, REPLY_DAYS } from "@/lib/coach/remote/engage/priority";
 import { TONES, TONE_WORDS, type Tone } from "@/lib/coach/remote/engage/rephrase";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import LoadFailedLine from "@/components/ui/LoadFailedLine";
 import Link from "next/link";
 import { Check, Copy, ExternalLink, ListChecks, Loader2, Mail, MessageSquare, Pause, Phone, Play, Plus, SkipForward, Trash2, X } from "lucide-react";
@@ -1039,15 +1039,17 @@ function Agents() {
   const [describe, setDescribe] = useState("");
   const [drafting, setDrafting] = useState(false);
   const draftAgent = async () => {
+    const sent = describe;
     setDrafting(true);
     setMsg(null);
     try {
-      const r = await fetch("/api/coach/remote/agents/draft", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ description: describe }) });
+      const r = await fetch("/api/coach/remote/agents/draft", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ description: sent }) });
       const j = (await r.json().catch(() => ({}))) as { error?: string; draft?: { name: string; trigger: AgentTemplate["trigger"]; actions: AgentTemplate["actions"]; dropped: number; repsMissing?: number } };
       if (!r.ok || !j.draft) return setMsg(j.error ?? "Couldn't draft that agent — try again.");
-      setStart({ key: `draft-${Date.now()}`, name: j.draft.name, why: describe, trigger: j.draft.trigger, actions: j.draft.actions });
+      setStart({ key: `draft-${Date.now()}`, name: j.draft.name, why: sent, trigger: j.draft.trigger, actions: j.draft.actions });
       setEditing(true);
-      setDescribe("");
+      // Only a box still holding the words drafted from is cleared: words changed while it drafted stay (sweep 2026-12-25).
+      setDescribe((d) => (d === sent ? "" : d));
       const missing = j.draft.repsMissing ?? 0;
       setMsg(`Drafted from what you wrote${j.draft.dropped ? ` — ${j.draft.dropped} step${j.draft.dropped === 1 ? "" : "s"} it couldn't make valid ${j.draft.dropped === 1 ? "was" : "were"} left out` : ""}.${missing ? ` ${missing} rep${missing === 1 ? "" : "s"} you named ${missing === 1 ? "isn't" : "aren't"} on your team list, so it isn't limited to ${missing === 1 ? "that rep" : "them"}: pick the reps before saving.` : ""} Check when it runs and each action, then save.`);
     } catch {
@@ -1191,38 +1193,74 @@ function OnDemandAgents({ onAutomate }: { onAutomate?: (a: { id: string; name: s
   // often still down, and swapping the list for "Couldn't load" left nothing to check the "may have gone through" line
   // against. Only a failed FIRST read replaces the list; a failed re-read keeps it, with a notice.
   const [refreshFailed, setRefreshFailed] = useState(false);
-  const load = useCallback(async () => {
+  type OnDemand = { id: string; name: string; instruction: string; reference?: { name: string; chars: number } | null };
+  const load = useCallback(async (): Promise<OnDemand[] | null> => {
     const failed = () => {
       setList((prev) => (Array.isArray(prev) ? prev : "failed"));
       setRefreshFailed(true);
+      return null;
     };
     try {
       const r = await fetch("/api/coach/remote/on-demand-agents", { cache: "no-store" });
       const j = r.ok ? ((await r.json()) as { agents?: unknown }) : null;
       if (!j || !Array.isArray(j.agents)) return failed();
-      setList(j.agents as Array<{ id: string; name: string; instruction: string; reference?: { name: string; chars: number } | null }>);
+      setList(j.agents as OnDemand[]);
       setRefreshFailed(false);
+      return j.agents as OnDemand[];
     } catch {
-      failed();
+      return failed();
     }
   }, []);
   useEffect(() => {
     void load();
   }, [load]);
-  const post = async (body: Record<string, unknown>) => {
-    setMsg(null);
-    const r = await sendJson("/api/coach/remote/on-demand-agents", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
-    const j = r.j as { error?: string };
-    if (!r.ok) { if (r.unknown) await load(); return setMsg(j.error ?? "Couldn't save that."); }
-    // A retire keeps a half-typed new agent (review 2026-11-27); only an add clears the form.
-    if ("name" in body) {
-      setName("");
-      setInstruction("");
-      setDocName("");
-      setDocText("");
+  // An add with no answer that is not in the list read again: Add waits until the name or instruction changes, so one
+  // more press cannot add it twice. A ref latch stops a double click, which had nothing to stop it (sweep 2026-12-25).
+  type Sent = { name: string; instruction: string; docName: string; docText: string };
+  const [unsure, setUnsure] = useState<(Sent & { read: boolean }) | null>(null);
+  const held = unsure !== null && name.trim() === unsure.name && instruction.trim() === unsure.instruction;
+  const postingRef = useRef(false);
+  const same = (a: OnDemand, sent: Sent) => a.name === sent.name && a.instruction === sent.instruction;
+  // Only boxes still holding what was sent are cleared: words typed while it saved stay (sweep 2026-12-25).
+  const clearSent = (sent: Sent) => {
+    setUnsure(null);
+    setName((v) => (v.trim() === sent.name ? "" : v));
+    setInstruction((v) => (v.trim() === sent.instruction ? "" : v));
+    setDocName((v) => (v.trim() === sent.docName ? "" : v));
+    setDocText((v) => (v.trim() === sent.docText ? "" : v));
+  };
+  const post = async (body: Record<string, unknown>, sent?: Sent) => {
+    if (postingRef.current) return;
+    postingRef.current = true;
+    try {
+      setMsg(null);
+      const before = sent && Array.isArray(list) ? list.filter((a) => same(a, sent)).length : 0;
+      const r = await sendJson("/api/coach/remote/on-demand-agents", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+      const j = r.j as { error?: string };
+      if (!r.ok) {
+        if (r.unknown && sent) {
+          const read = await load();
+          if (read && read.filter((a) => same(a, sent)).length > before) {
+            clearSent(sent);
+            return setMsg("Added. The server was slow to answer, but the agent is in the list below.");
+          }
+          return setUnsure({ ...sent, read: read !== null });
+        }
+        if (r.unknown) await load();
+        return setMsg(j.error ?? "Couldn't save that.");
+      }
+      // A retire keeps a half-typed new agent (review 2026-11-27); only an add clears the form.
+      if (sent) clearSent(sent);
+      setConfirmRetire(null);
+      void load();
+    } finally {
+      postingRef.current = false;
     }
-    setConfirmRetire(null);
-    void load();
+  };
+  const add = () => {
+    if (held) return;
+    const sent: Sent = { name: name.trim(), instruction: instruction.trim(), docName: docName.trim(), docText: docText.trim() };
+    void post({ name: sent.name, instruction: sent.instruction, ...(sent.docName && sent.docText ? { reference: { name: sent.docName, text: sent.docText } } : {}) }, sent);
   };
   // Half a document (a name with no text, or text with no name) can't be saved: 0491 takes both or neither.
   const docHalf = (docName.trim() !== "" || docText.trim() !== "") && (!docName.trim() || docText.trim().length < 20);
@@ -1257,8 +1295,15 @@ function OnDemandAgents({ onAutomate }: { onAutomate?: (a: { id: string; name: s
         </div>
       </details>
       {docHalf && <p className="text-amber-700 dark:text-amber-300">{docName.trim() ? "Add the document's text (at least 20 characters), or clear its name." : "Give the document a name, or clear its text."}</p>}
-      <button type="button" disabled={!name.trim() || instruction.trim().length < 10 || docHalf} onClick={() => void post({ name: name.trim(), instruction: instruction.trim(), ...(docName.trim() && docText.trim() ? { reference: { name: docName.trim(), text: docText.trim() } } : {}) })} className="rounded-lg bg-brand px-3 py-1 font-semibold text-black disabled:opacity-50">Add on-demand agent</button>
+      <button type="button" disabled={!name.trim() || instruction.trim().length < 10 || docHalf || held} onClick={add} className="rounded-lg bg-brand px-3 py-1 font-semibold text-black disabled:opacity-50">Add on-demand agent</button>
       {msg && <p role="status" className="text-amber-700 dark:text-amber-300">{msg}</p>}
+      {held && (
+        <p role="status" className="text-amber-700 dark:text-amber-300">
+          {unsure?.read
+            ? "The server did not answer, so this agent may have gone through. Check the list below, then change the name or instruction to add it again."
+            : "The server did not answer, so this agent may have gone through, and the list could not be read again. Change the name or instruction to add it again."}
+        </p>
+      )}
       {refreshFailed && Array.isArray(list) && <LoadFailedLine onRetry={() => load()} className="text-amber-700 dark:text-amber-300">The last refresh of the on-demand agents did not finish. What is shown is from the last load and may be out of date.</LoadFailedLine>}
       {list === "failed" ? <LoadFailedLine onRetry={() => load()} className="text-secondary">Couldn&apos;t load on-demand agents.</LoadFailedLine> : list && list.length > 0 && (
         <ul className="space-y-1">

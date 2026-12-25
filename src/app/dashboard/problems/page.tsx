@@ -317,9 +317,13 @@ function ProblemRow({
             — &quot;not a real problem&quot; doesn&apos;t teach the next
             audit.
           </p>
+          {/* Read-only while the dismissal saves: the dialog closes when it lands, so words typed meanwhile would be
+              lost, and the reason recorded is the one sent (sweep 2026-12-25). */}
           <Textarea
             value={dismissalReason}
             onChange={(e) => setDismissalReason(e.target.value)}
+            readOnly={busy}
+            aria-label="Dismissal reason"
             rows={4}
             placeholder="Why is this being dismissed? Be concrete."
             autoFocus

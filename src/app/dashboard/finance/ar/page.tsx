@@ -11,14 +11,14 @@ import { Plus, Send, DollarSign } from "lucide-react";
 import { accountsFrom } from "@/lib/finance/accountsFrom";
 import FinanceLoadFailed from "@/components/finance/FinanceLoadFailed";
 import { getJson } from "@/lib/finance/getJson";
-import { sendJson, UNSURE_TITLE } from "@/lib/http/fetchJson";
+import { readAgainShows, sendJson, UNSURE_TITLE } from "@/lib/http/fetchJson";
 import { useLoadFailure } from "@/lib/finance/useLoadFailure";
 import FinanceStaleNotice from "@/components/finance/FinanceStaleNotice";
 import { useLatestOnly, SUPERSEDED } from "@/lib/hooks/useLatestOnly";
 
 type Customer = { id: string; name: string };
 type Account = { id: string; code: string; name: string; type: string };
-type Invoice = { id: string; invoice_number: string; invoice_date: string; status: string; total?: number; received?: number };
+type Invoice = { id: string; customer_id?: string; invoice_number: string; invoice_date: string; status: string; total?: number; received?: number };
 type Aging = {
   current: number;
   d1_30: number;
@@ -119,21 +119,38 @@ export default function ArPage() {
   const [cName, setCName] = useState("");
   const runLatched = useSubmitLatch();
 
+  // A customer whose add got no answer and is not in the list read again: Add waits until the name changes, so one more
+  // press cannot add it twice. `reread` is whether that read worked (sweep 2026-12-25).
+  const [cHeld, setCHeld] = useState<{ name: string; reread: boolean } | null>(null);
+  const cIsHeld = cHeld !== null && cName.trim() === cHeld.name;
   const addCustomer = () => runLatched(async () => {
-    if (!cName.trim()) return;
+    const sent = cName.trim();
+    if (!sent || cIsHeld) return;
+    const named = (list: Customer[]) => list.filter((c) => c.name.trim() === sent).length;
+    const before = named(customers);
+    // Only a box still holding the name sent is cleared: a name typed while it saved stays.
+    const clearSent = () => { setCHeld(null); setCName((v) => (v.trim() === sent ? "" : v)); };
     setBusy(true);
     const res = await sendJson("/api/finance/ar/customers", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ name: cName.trim() }),
+      body: JSON.stringify({ name: sent }),
     });
     const j = res.j;
-    setBusy(false);
     if (res.ok) {
-      setCName("");
+      setBusy(false);
+      clearSent();
       toast.success("Customer added");
       void load();
-    } else { if (res.unknown) void load(); toast.error(res.unknown ? UNSURE_TITLE : "Couldn't add customer", j?.error ?? ""); }
+      return;
+    }
+    if (!res.unknown) { setBusy(false); toast.error("Couldn't add customer", j?.error ?? ""); return; }
+    const landed = await readAgainShows("/api/finance/ar/customers", (r) => named(r.customers ?? []) > before);
+    setBusy(false);
+    void load();
+    if (landed) { clearSent(); toast.success("Customer added", "The server was slow to answer, but the customer is in the list."); return; }
+    setCHeld({ name: sent, reread: landed === false });
+    toast.error(UNSURE_TITLE, j?.error ?? "");
   });
 
   const [iCust, setICust] = useState("");
@@ -155,7 +172,12 @@ export default function ArPage() {
   const addILine = () => setILines((ls) => [...ls, { revenueAccountId: "", amount: "", taxAmount: "", description: "", costCenterId: "", projectId: "", taxCodeId: "", itemId: "", qty: "" }]);
   const rmILine = (i: number) => setILines((ls) => (ls.length > 1 ? ls.filter((_, j) => j !== i) : ls));
   const iTotal = iLines.reduce((s, l) => s + (parseMoneyInput(l.amount) || 0) + (parseMoneyInput(l.taxAmount) || 0), 0);
+  // An invoice whose create got no answer and is not in the list read again: Create waits until the customer, number,
+  // date or lines change, so one more press cannot make a second invoice (sweep 2026-12-25).
+  const [iHeld, setIHeld] = useState<{ customer: string; number: string; date: string; lines: InvLine[]; reread: boolean } | null>(null);
+  const iIsHeld = iHeld !== null && iCust === iHeld.customer && iNum === iHeld.number && iDate === iHeld.date && iLines === iHeld.lines;
   const addInvoice = () => runLatched(async () => {
+    if (iIsHeld) return;
     const validLines = iLines
       .filter((l) => l.revenueAccountId && l.amount)
       .map((l) => ({
@@ -173,20 +195,36 @@ export default function ArPage() {
       toast.error("Fill customer, number, date, and at least one line (account + amount)");
       return;
     }
+    const sent = { customer: iCust, number: iNum, date: iDate, lines: iLines };
+    const same = (list: Invoice[]) => list.filter((i) => i.customer_id === sent.customer && i.invoice_number === sent.number).length;
+    const before = same(invoices);
+    // Only boxes still holding what was sent are cleared: a number or lines changed while it saved stay.
+    const clearSent = () => {
+      setIHeld(null);
+      setINum((n) => (n === sent.number ? "" : n));
+      setILines((ls) => (ls === sent.lines ? [{ revenueAccountId: "", amount: "", taxAmount: "", description: "", costCenterId: "", projectId: "", taxCodeId: "", itemId: "", qty: "" }] : ls));
+    };
     setBusy(true);
     const res = await sendJson("/api/finance/ar/invoices", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ customerId: iCust, invoiceNumber: iNum, invoiceDate: iDate, lines: validLines }),
+      body: JSON.stringify({ customerId: sent.customer, invoiceNumber: sent.number, invoiceDate: sent.date, lines: validLines }),
     });
     const j = res.j;
-    setBusy(false);
     if (res.ok) {
-      setINum("");
-      setILines([{ revenueAccountId: "", amount: "", taxAmount: "", description: "", costCenterId: "", projectId: "", taxCodeId: "", itemId: "", qty: "" }]);
+      setBusy(false);
+      clearSent();
       toast.success("Draft invoice created");
       void load();
-    } else { if (res.unknown) void load(); toast.error(res.unknown ? UNSURE_TITLE : "Couldn't create invoice", j?.error ?? ""); }
+      return;
+    }
+    if (!res.unknown) { setBusy(false); toast.error("Couldn't create invoice", j?.error ?? ""); return; }
+    const landed = await readAgainShows("/api/finance/ar/invoices", (r) => same(r.invoices ?? []) > before);
+    setBusy(false);
+    void load();
+    if (landed) { clearSent(); toast.success("Draft invoice created", "The server was slow to answer, but the invoice is in the list."); return; }
+    setIHeld({ ...sent, reread: landed === false });
+    toast.error(UNSURE_TITLE, j?.error ?? "");
   });
 
   const act = (id: string, action: "issue" | "receipt", amount?: number) => runLatched(async () => {
@@ -293,10 +331,17 @@ export default function ArPage() {
           <h2 className="text-sm font-semibold text-primary mb-3">Customers</h2>
           <div className="flex gap-2 mb-3">
             <input aria-label="Customer name" value={cName} onChange={(e) => setCName(e.target.value)} placeholder="Customer name" className="flex-1 bg-surface rounded-lg px-3 py-2 text-sm text-primary border border-default" />
-            <button onClick={addCustomer} disabled={busy} className="inline-flex items-center gap-1 px-3 py-2 rounded-lg bg-brand text-black text-sm font-medium disabled:opacity-60">
+            <button onClick={addCustomer} disabled={busy || cIsHeld} className="inline-flex items-center gap-1 px-3 py-2 rounded-lg bg-brand text-black text-sm font-medium disabled:opacity-60">
               <Plus className="w-4 h-4" /> Add
             </button>
           </div>
+          {cIsHeld && (
+            <p role="status" className="mb-3 text-xs text-amber-300">
+              {cHeld?.reread
+                ? "The server did not answer, so this customer may have been added. Check the list below, then change the name to add it again."
+                : "The server did not answer, so this customer may have been added, and the list could not be read again. Change the name to add it again."}
+            </p>
+          )}
           <div className="flex flex-wrap gap-2">
             {customers.map((c) => (
               <span key={c.id} className="text-xs px-2 py-1 rounded-full bg-surface-raised text-secondary">{c.name}</span>
@@ -380,9 +425,16 @@ export default function ArPage() {
             </button>
             <span className="text-xs text-muted">Total <span className="font-mono text-secondary">{money(iTotal)}</span></span>
           </div>
-          <button onClick={addInvoice} disabled={busy} className="mt-3 inline-flex items-center gap-1 px-3 py-2 rounded-lg bg-brand text-black text-sm font-medium disabled:opacity-60">
+          <button onClick={addInvoice} disabled={busy || iIsHeld} className="mt-3 inline-flex items-center gap-1 px-3 py-2 rounded-lg bg-brand text-black text-sm font-medium disabled:opacity-60">
             <Plus className="w-4 h-4" /> Create draft invoice
           </button>
+          {iIsHeld && (
+            <p role="status" className="mt-2 text-xs text-amber-300">
+              {iHeld?.reread
+                ? "The server did not answer, so this invoice may have been created. Check the invoices below, then change the invoice to create it again."
+                : "The server did not answer, so this invoice may have been created, and the invoices could not be read again. Change the invoice to create it again."}
+            </p>
+          )}
         </section>
 
         <section className="glass-card p-5">

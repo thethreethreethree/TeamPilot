@@ -142,6 +142,15 @@ export function RemoteCallPanel({
   // A save that failed or may not have gone through is announced as an alert; a saved one as a status.
   const [saveNoteAlert, setSaveNoteAlert] = useState(false);
   const [saving, setSaving] = useState(false);
+  // A clip whose save got no answer and was not seen in the library: its Save button waits until the marks or the title
+  // change, so one more press cannot save it twice; a ref stops a double click before the re-render (sweep 2026-12-25).
+  const [clipHeld, setClipHeld] = useState<{ scope: "mine" | "company"; start: number; end: number; title: string } | null>(null);
+  const savingRef = useRef(false);
+  // The title as typed now, read when a save answers: a clip retitled while it saved keeps its marks too.
+  const clipTitleNow = useRef("");
+  useEffect(() => { clipTitleNow.current = clipTitle; }, [clipTitle]);
+  const clipIsHeld = (scope: "mine" | "company") =>
+    clipHeld !== null && clipHeld.scope === scope && clipStart === clipHeld.start && clipEnd === clipHeld.end && clipTitle.trim() === clipHeld.title;
   // Library save (F12.6 / F9.16): an optional folder name and note; folder names already in use are suggested.
   const [folder, setFolder] = useState("");
   const [saveNoteText, setSaveNoteText] = useState("");
@@ -755,6 +764,8 @@ export function RemoteCallPanel({
             />
             <button type="button" disabled={saving}
               onClick={async () => {
+                // The note as sent: one typed while this was out stays in the box (sweep 2026-12-25).
+                const sentNote = saveNoteText;
                 setSaving(true);
                 setSaveNote(null);
                 setSaveNoteAlert(false);
@@ -762,12 +773,12 @@ export function RemoteCallPanel({
                   const r = await fetch("/api/coach/remote/library", {
                     method: "POST",
                     headers: { "Content-Type": "application/json" },
-                    body: JSON.stringify({ action: "add", scope: "mine", sessionId, folderName: "Listen later", note: saveNoteText.trim() || undefined }),
+                    body: JSON.stringify({ action: "add", scope: "mine", sessionId, folderName: "Listen later", note: sentNote.trim() || undefined }),
                   });
                   const j = (await r.json().catch(() => ({}))) as { error?: string; restored?: boolean; alreadySaved?: boolean };
                   setSaveNote(r.ok ? `${j.alreadySaved ? "Already in" : "Added to"} “Listen later” in your library.${j.restored ? " That folder was archived — it's back in your library now." : ""}` : j.error ?? "Couldn't save it.");
                   setSaveNoteAlert(!r.ok);
-                  if (r.ok) setSaveNoteText("");
+                  if (r.ok) setSaveNoteText((t) => (t === sentNote ? "" : t));
                 } catch {
                   // "Listen later" keeps one copy of a call (the route reuses it), so trying again is harmless.
                   setSaveNote("Couldn't reach the server. Try again.");
@@ -783,11 +794,24 @@ export function RemoteCallPanel({
             const saves = (
             <div className="ml-auto flex gap-1">
               {(["mine", ...(isManager ? (["company"] as const) : [])] as const).map((scope) => (
-                <button key={scope} type="button" disabled={saving || (clipStart !== null && (clipEnd === null || !clipTitle.trim()))}
+                <button key={scope} type="button" disabled={saving || clipIsHeld(scope) || (clipStart !== null && (clipEnd === null || !clipTitle.trim()))}
                   onClick={async () => {
+                    if (savingRef.current) return;
+                    savingRef.current = true;
                     setSaving(true);
                     setSaveNote(null);
                     setSaveNoteAlert(false);
+                    // What was sent, so only boxes still holding it are cleared: words typed while it saved stay.
+                    const sentStart = clipStart, sentEnd = clipEnd, sentTitle = clipTitle.trim(), sentNote = saveNoteText.trim();
+                    const clearSent = () => {
+                      setClipHeld(null);
+                      if (clipTitleNow.current.trim() === sentTitle) {
+                        setClipStart((v) => (v === sentStart ? null : v));
+                        setClipEnd((v) => (v === sentEnd ? null : v));
+                      }
+                      setClipTitle((t) => (t.trim() === sentTitle ? "" : t));
+                      setSaveNoteText((t) => (t.trim() === sentNote ? "" : t));
+                    };
                     try {
                       const clip = clipStart !== null && clipEnd !== null
                         ? { startMs: Math.round(clipStart * 1000), endMs: Math.round(clipEnd * 1000), title: clipTitle.trim() }
@@ -807,9 +831,10 @@ export function RemoteCallPanel({
                         if (await clipInLibrary(scope, clip)) {
                           setSaveNoteAlert(false);
                           setSaveNote(`The server did not answer, but the clip is in ${scope === "company" ? "the company library" : "your library"}, so it was saved.`);
-                          setClipStart(null); setClipEnd(null); setClipTitle(""); setSaveNoteText("");
+                          clearSent();
                         } else {
                           setSaveNote(CLIP_NO_ANSWER);
+                          if (sentStart !== null && sentEnd !== null) setClipHeld({ scope, start: sentStart, end: sentEnd, title: sentTitle });
                         }
                         return;
                       }
@@ -830,8 +855,9 @@ export function RemoteCallPanel({
                         msg += " Peers will hear it once the call is scored and the rep approves it.";
                       }
                       setSaveNote(msg);
-                      setClipStart(null); setClipEnd(null); setClipTitle(""); setSaveNoteText("");
+                      clearSent();
                     } finally {
+                      savingRef.current = false;
                       setSaving(false);
                     }
                   }}
@@ -858,6 +884,11 @@ export function RemoteCallPanel({
             <p className="mt-1 text-[11px] text-secondary" role={saveNoteAlert ? "alert" : "status"}>
               {saveNote}{" "}
               <Link href="/dashboard/remote-sales/library" className="text-brand hover:underline">Open the library</Link>
+            </p>
+          )}
+          {(clipIsHeld("mine") || clipIsHeld("company")) && saveNote !== CLIP_NO_ANSWER && (
+            <p className="mt-1 text-[11px] text-secondary" role="status">
+              This clip may have been saved already. Check the library, then change the title or the marks to save it again.
             </p>
           )}
           {trims.length > 0 && (

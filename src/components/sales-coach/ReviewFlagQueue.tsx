@@ -220,6 +220,8 @@ export function ReviewFlagQueue({
                   id={`why-${key}`}
                   value={reason}
                   onChange={(e) => setReason(e.currentTarget.value)}
+                  // Read-only while the answer is sent: the box closes when it answers, so words typed then would be lost.
+                  readOnly={busy !== null}
                   maxLength={1000}
                   placeholder="Why — the rep reads this."
                   className="w-full rounded-md border border-default bg-base px-2 py-1.5 text-xs text-primary"

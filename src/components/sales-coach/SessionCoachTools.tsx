@@ -597,7 +597,8 @@ function AskCoachPanel({ sessionId, onSeek }: { sessionId: string; onSeek?: (sec
         { role: "coach", content: d.answer ?? "The coach isn't answering on this account right now.", citations: d.citations ?? [] },
       ]);
       if (d.chatId) setChatId(d.chatId);
-      setQuestion("");
+      // Only a box still holding the question asked is cleared: a follow-up typed while the coach answered stays.
+      setQuestion((cur) => (cur.trim() === q ? "" : cur));
     } catch (e) {
       setError(errorText(e));
     } finally {

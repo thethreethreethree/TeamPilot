@@ -9,7 +9,7 @@ import { useToast } from "@/components/ui/toast";
 import { usePromptDialog } from "@/components/ui/usePromptDialog";
 import { Boxes, Plus } from "lucide-react";
 import { accountsFrom } from "@/lib/finance/accountsFrom";
-import { sendJson, jsonNamingRefusal } from "@/lib/http/fetchJson";
+import { sendJson, jsonNamingRefusal, readAgainShows, UNSURE_TITLE } from "@/lib/http/fetchJson";
 import { useBusyLatch } from "@/lib/hooks/useSubmitLatch";
 import { loadErrorSuffix } from "@/lib/finance/loadErrorText";
 import { useLoadFailure, useRefusedLoad } from "@/lib/finance/useLoadFailure";
@@ -69,6 +69,17 @@ export default function AssetsPage() {
   const [cost, setCost] = useState("");
   const [salvage, setSalvage] = useState("");
   const [life, setLife] = useState("");
+  // An asset whose register got no answer and is not in the register read again: Register waits until a box changes,
+  // so one more press cannot register it twice (sweep 2026-12-25).
+  type SentAsset = { name: string; acct: string; cost: string; salvage: string; life: string };
+  const [held, setHeld] = useState<{ sent: SentAsset; read: boolean } | null>(null);
+  const isHeld =
+    held !== null &&
+    held.sent.name === name.trim() &&
+    held.sent.acct === acct &&
+    held.sent.cost === cost &&
+    held.sent.salvage === salvage &&
+    held.sent.life === life;
 
   // Only the newest load counts: the banner's Try again can overlap a refresh after an action, and an older answer must
   // neither set its data nor clear the banner over data that may be out of date.
@@ -121,6 +132,18 @@ export default function AssetsPage() {
       return toast.error("Salvage must be less than cost", "You cannot depreciate below scrap value.");
     }
 
+    if (isHeld) return;
+    const sent: SentAsset = { name: name.trim(), acct, cost, salvage, life };
+    const sameAsset = (x: Asset) => x.name.trim() === sent.name && Math.abs(Number(x.cost) - c) < 0.005;
+    const before = assets.filter(sameAsset).length;
+    // Only boxes still holding what was sent are cleared: words typed while it saved stay (sweep 2026-12-25).
+    const clearSent = () => {
+      setHeld(null);
+      setName((v) => (v.trim() === sent.name ? "" : v));
+      setCost((v) => (v === sent.cost ? "" : v));
+      setSalvage((v) => (v === sent.salvage ? "" : v));
+      setLife((v) => (v === sent.life ? "" : v));
+    };
     const res = await sendJson("/api/finance/assets", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -134,11 +157,18 @@ export default function AssetsPage() {
       }),
     });
     const j = res.j;
-    if (!res.ok) { if (res.unknown) void load().catch(loadFailure); return toast.error(j.error ?? "Could not register the asset."); }
-    setName("");
-    setCost("");
-    setSalvage("");
-    setLife("");
+    if (res.unknown) {
+      const landed = await readAgainShows("/api/finance/assets", (b) => ((b.assets ?? []) as Asset[]).filter(sameAsset).length > before);
+      void load().catch(loadFailure);
+      if (landed) {
+        clearSent();
+        return toast.success("Asset registered", "The server was slow to answer, but the asset is in the register.");
+      }
+      setHeld({ sent, read: landed === false });
+      return toast.error(UNSURE_TITLE, j.error ?? "The server did not answer, so this asset may have been registered.");
+    }
+    if (!res.ok) return toast.error(j.error ?? "Could not register the asset.");
+    clearSent();
     toast.success("Asset registered");
     void load().catch(loadFailure);
   }
@@ -237,10 +267,17 @@ export default function AssetsPage() {
             <input value={life} onChange={(e) => setLife(e.target.value)} inputMode="numeric" placeholder="60"
               className="mt-1 block w-24 rounded-md border border-neutral-300 px-2 py-1.5 text-sm" />
           </label>
-          <button onClick={() => void latch.run(register)} disabled={latch.busy}
+          <button onClick={() => void latch.run(register)} disabled={latch.busy || isHeld}
             className="inline-flex items-center gap-1 rounded-md bg-neutral-900 px-3 py-1.5 text-sm text-white disabled:opacity-50">
             <Plus size={14} /> Register
           </button>
+          {isHeld && (
+            <p role="status" className="basis-full text-xs text-amber-700">
+              {held?.read
+                ? "The server did not answer, so this asset may have been registered. Check the register below, then change a box to register it again."
+                : "The server did not answer, so this asset may have been registered, and the register could not be read again. Change a box to register it again."}
+            </p>
+          )}
         </section>
 
         <section className="overflow-x-auto rounded-lg border border-neutral-200">
