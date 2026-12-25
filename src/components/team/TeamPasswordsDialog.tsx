@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Loader2, KeyRound, X, Plus, Trash2, Copy, Check } from "lucide-react";
 import { validateStrongPassword, PASSWORD_POLICY_TEXT } from "@/lib/auth/passwordPolicy";
 import { useDialog } from "@/components/ui/useDialog";
@@ -37,7 +37,8 @@ export function TeamPasswordsDialog({ open, onClose }: { open: boolean; onClose:
   // Only the newest read counts (cross-exam 2026-12-24): a Try again or a reload after a delete can overlap, and a
   // slower, older answer must neither put back a list from before the change nor clear the failure line.
   const latest = useLatestOnly();
-  const load = useCallback(async () => {
+  // Returns the list it read, null when the read failed, or SUPERSEDED when a newer read took over.
+  const load = useCallback(async (): Promise<TeamPassword[] | null | typeof SUPERSEDED> => {
     const isLatest = latest();
     let body: { passwords?: TeamPassword[] } | null = null;
     let reason: string | null = null;
@@ -50,10 +51,11 @@ export function TeamPasswordsDialog({ open, onClose }: { open: boolean; onClose:
     if (body) {
       setList(body.passwords ?? []);
       setLoadFailed(false);
-    } else {
-      setLoadReason(reason);
-      setLoadFailed(true);
+      return body.passwords ?? [];
     }
+    setLoadReason(reason);
+    setLoadFailed(true);
+    return null;
   }, [latest]);
 
   useEffect(() => {
@@ -62,28 +64,56 @@ export function TeamPasswordsDialog({ open, onClose }: { open: boolean; onClose:
     void load();
   }, [open, load]);
 
+  // A team password whose create got no answer and is not in the list read again (round 36): Create waits while the
+  // title and password are the ones sent, so one more press cannot make it twice. Kept as what was sent and compared
+  // with the boxes now, so a change frees it. A ref latch stops a double click before the re-render.
+  const [unsure, setUnsure] = useState<string | null>(null);
+  const held = unsure !== null && unsure === JSON.stringify([title.trim(), secret]);
+  const creatingRef = useRef(false);
+
   const dialogRef = useDialog(onClose, open);
   if (!open) return null;
 
   const create = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (busy) return;
+    if (busy || held || creatingRef.current) return;
     if (!title.trim()) { setError("Give the team password a title."); return; }
     const check = validateStrongPassword(secret);
     if (!check.ok) { setError(check.error); return; }
+    const sent = { title: title.trim(), secret };
+    const same = (rows: TeamPassword[]) => rows.filter((p) => p.title.trim() === sent.title && p.secret === sent.secret).length;
+    // Unknown when the list had not loaded, and then nothing counts as landed.
+    const before = list ? same(list) : null;
+    // Only boxes still holding what was sent are cleared: words typed while it saved stay.
+    const clearSent = () => {
+      setUnsure(null);
+      setTitle((t) => (t.trim() === sent.title ? "" : t));
+      setSecret((v) => (v === sent.secret ? "" : v));
+    };
+    creatingRef.current = true;
     setBusy(true); setError(null);
     try {
       const res = await sendJson("/api/team/passwords", {
         method: "POST", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ title: title.trim(), secret }),
+        body: JSON.stringify(sent),
       });
-      // No answer: it may have been created. Say so, keep what was typed, and read the list so the admin can see.
-      if (res.unknown) { setError(res.j.error ?? null); void load(); return; }
+      // No answer: it may have been created. The list is read again: one more with this title and password means it
+      // was; otherwise what was typed stays and Create waits until it changes.
+      if (res.unknown) {
+        const read = await load();
+        const rows = Array.isArray(read) ? read : null;
+        if (rows && before !== null && same(rows) > before) { clearSent(); return; }
+        setUnsure(JSON.stringify([sent.title, sent.secret]));
+        setError(rows
+          ? "The server did not answer, so this team password may have been created. Check the list below, then change the title or password to create it again."
+          : "The server did not answer, so this team password may have been created, and the list could not be read again. Change the title or password to create it again.");
+        return;
+      }
       if (!res.ok) { setError(res.j.error ?? "Couldn't create it."); return; }
-      setTitle(""); setSecret("");
+      clearSent();
       await load();
     } catch { setError("Couldn't reach the server."); }
-    finally { setBusy(false); }
+    finally { creatingRef.current = false; setBusy(false); }
   };
 
   // A failed delete puts the password back AND says so: reappearing silently read as a glitch, and an admin who looked
@@ -154,7 +184,7 @@ export function TeamPasswordsDialog({ open, onClose }: { open: boolean; onClose:
           <div className="flex gap-2">
             <input aria-label="Password" value={secret} onChange={(e) => setSecret(e.target.value)} placeholder="Password" maxLength={200}
               className="flex-1 rounded-lg bg-base border border-default px-3 py-2 text-xs font-mono text-primary placeholder:text-muted" />
-            <button type="submit" disabled={busy}
+            <button type="submit" disabled={busy || held}
               className="inline-flex items-center gap-1.5 text-xs font-semibold bg-ember-400 text-[#09090B] px-3 py-2 rounded-lg disabled:opacity-50 hover:bg-ember-300 transition-colors">
               {busy ? <Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden /> : <Plus className="w-3.5 h-3.5" aria-hidden />}
               Create

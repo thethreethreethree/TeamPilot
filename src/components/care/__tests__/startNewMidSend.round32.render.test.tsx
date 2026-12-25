@@ -68,12 +68,42 @@ async function sendThenStartNew(w: Widget, st: { posted: number }) {
 describe.each(WIDGETS)("$name: after Start new (round 32)", (w) => {
   it("no answer and the old thread cannot be read: the words come back, said honestly, and can be sent in the new one", async () => {
     // Supervisor round 34: the line invited sending them while Send stayed off. The new conversation does not hold them,
-    // so Send is free and the line says to send them here if they did not arrive.
+    // so Send is free. Cross-exam round 35: the visitor cannot see the old conversation, so the line never asks them to
+    // check it, and Send reads "Send here anyway" while those words are in the box, back to plain Send once they change.
     const st = serve(w, "fail");
     const box = await sendThenStartNew(w, st);
     st.answer(new TypeError("Failed to fetch"));
     await waitFor(() => expect(box().value).toBe(WORDS));
-    expect(screen.getByRole("alert").textContent).toMatch(/in the conversation before this one\. It is back in the box: send it here if it did not arrive\.$/);
+    const line = screen.getByRole("alert").textContent ?? "";
+    expect(line).toMatch(/in the conversation before this one\. It is back in the box: press Send here anyway to send it in this conversation too\.$/);
+    expect(line).not.toMatch(/if it did not arrive|check/i);
+    expect(screen.queryByLabelText(w.send)).toBeNull();
+    const anyway = screen.getByRole("button", { name: "Send here anyway" }) as HTMLButtonElement;
+    expect(anyway.disabled).toBe(false);
+    expect(anyway.textContent).toBe("Send here anyway");
+    fireEvent.change(box(), { target: { value: "Do you serve Austin, Texas?" } });
+    expect(screen.queryByRole("button", { name: "Send here anyway" })).toBeNull();
+    expect((screen.getByLabelText(w.send) as HTMLButtonElement).disabled).toBe(false);
+    fireEvent.change(box(), { target: { value: WORDS } });
+    expect(screen.getByRole("button", { name: "Send here anyway" })).toBeTruthy();
+  });
+
+  it("no answer, old thread unreadable, words typed since: Send still reads Send here anyway while the old words lead", async () => {
+    const st = serve(w, "fail");
+    const box = await sendThenStartNew(w, st);
+    fireEvent.change(box(), { target: { value: "Also, what are your hours?" } });
+    st.answer(new TypeError("Failed to fetch"));
+    await waitFor(() => expect(box().value).toBe(`${WORDS}\n\nAlso, what are your hours?`));
+    expect(screen.getByRole("button", { name: "Send here anyway" })).toBeTruthy();
+  });
+
+  it("no answer and the old thread shows the words were not kept: plain Send, since they were not sent", async () => {
+    const st = serve(w, [msg("old", "My old question")]);
+    const box = await sendThenStartNew(w, st);
+    st.answer(new TypeError("Failed to fetch"));
+    await waitFor(() => expect(box().value).toBe(WORDS));
+    expect(screen.getByRole("alert").textContent).toMatch(/wasn't sent before you started a new conversation/);
+    expect(screen.queryByRole("button", { name: "Send here anyway" })).toBeNull();
     expect((screen.getByLabelText(w.send) as HTMLButtonElement).disabled).toBe(false);
   });
 

@@ -246,24 +246,27 @@ describe("MacroCallView", () => {
 
 
 describe("Send to CRM (0330 — the PDF's CRM integration, via the company's webhook)", () => {
-  /** POSTs answer with `status`/`body` (or reject for "drop"); the delivery count reads `counts` in turn ("fail" = 500). */
+  /** POSTs answer with `status`/`body` (or reject for "drop"); each read of this press reads `counts` in turn ("fail" = 500). */
   const withCrm = (status: number | "drop", body: unknown, counts: Array<number | "fail"> = ["fail", "fail"]) => {
     const base = fetchMock.getMockImplementation()!;
     const posts: string[] = [];
-    let reads = 0;
-    fetchMock.mockImplementation((url: string, init?: { method?: string }) => {
+    const sentIds: string[] = [];
+    const reads: string[] = [];
+    fetchMock.mockImplementation((url: string, init?: { method?: string; body?: string }) => {
       if (url.includes("/send-to-crm") && init?.method === "POST") {
         posts.push(url);
+        sentIds.push((JSON.parse(init.body ?? "{}") as { requestId?: string }).requestId ?? "");
         if (status === "drop") return Promise.reject(new TypeError("Failed to fetch"));
         return Promise.resolve(new Response(JSON.stringify(body), { status }));
       }
       if (url.includes("/send-to-crm")) {
-        const c = counts[reads++] ?? "fail";
+        reads.push(url);
+        const c = counts[reads.length - 1] ?? "fail";
         return Promise.resolve(c === "fail" ? new Response(JSON.stringify({ error: "x" }), { status: 500 }) : new Response(JSON.stringify({ deliveries: c })));
       }
       return base(url, init);
     });
-    return posts;
+    return Object.assign(posts, { sentIds, reads });
   };
   const press = async (name = "Send to CRM") => {
     fireEvent.click(screen.getByRole("button", { name }));
@@ -276,7 +279,8 @@ describe("Send to CRM (0330 — the PDF's CRM integration, via the company's web
     expect(await screen.findByText(/Sent to your CRM/)).toBeTruthy();
     const sent = screen.getByRole("button", { name: "Sent to CRM" }) as HTMLButtonElement;
     expect(sent.disabled).toBe(true);
-    expect(posts).toEqual(["/api/coach/remote/s1/send-to-crm"]);
+    expect([...posts]).toEqual(["/api/coach/remote/s1/send-to-crm"]);
+    expect(posts.reads).toEqual([]);
   });
   it("no CRM connected: the rep reads the server's plain reason and can try again", async () => {
     withCrm(409, { error: "Your company hasn't connected a CRM yet." });
@@ -287,23 +291,36 @@ describe("Send to CRM (0330 — the PDF's CRM integration, via the company's web
     await waitFor(() => expect((screen.getByRole("button", { name: "Send to CRM" }) as HTMLButtonElement).disabled).toBe(false));
   });
   // Supervisor round 28: every press queues another delivery, so "try again" after no answer sent the call twice.
-  // Risk sweep after supervisor round 34: the deliveries are counted before and after, so the answer is known.
-  it("no answer, and one more delivery is queued: it says it was sent, and the button cannot send it twice", async () => {
-    const posts = withCrm("drop", null, [0, 1]);
+  // Cross-exam round 35: the press is looked up by its own id, so a colleague's send of the call is not counted.
+  it("no answer, and this press is queued: it says it was sent, and the read asked for this press alone", async () => {
+    const posts = withCrm("drop", null, [1]);
     render(<MacroCallView sessionId="s1" onFullView={() => {}} />);
     await screen.findByText("Needs it live before March");
     await press();
     expect(await screen.findByText(/the server's answer was lost, but the delivery is queued/)).toBeTruthy();
     expect((screen.getByRole("button", { name: "Sent to CRM" }) as HTMLButtonElement).disabled).toBe(true);
     expect(posts).toHaveLength(1);
+    expect(posts.sentIds[0]).toMatch(/^[A-Za-z0-9-]{8,64}$/);
+    expect(posts.reads).toEqual([`/api/coach/remote/s1/send-to-crm?requestId=${encodeURIComponent(posts.sentIds[0]!)}`]);
   });
-  it("no answer, and nothing more was queued: it says it was not sent and Send to CRM is offered again", async () => {
-    withCrm("drop", null, [3, 3]);
+  // Cross-exam round 35: a POST still running on the server is not in the queue yet; "not sent, try again" was false
+  // and its press sent the call twice.
+  it("no answer and not queued yet: never 'not sent'; Check again finds it later and nothing is sent twice", async () => {
+    const posts = withCrm("drop", null, [0, 1]);
     render(<MacroCallView sessionId="s1" onFullView={() => {}} />);
     await screen.findByText("Needs it live before March");
     await press();
-    expect(await screen.findByText("The server did not answer, and nothing was queued, so it was not sent. Try again.")).toBeTruthy();
-    expect((screen.getByRole("button", { name: "Send to CRM" }) as HTMLButtonElement).disabled).toBe(false);
+    const note = await screen.findByText(/not in the queue yet, but it may still be on its way/);
+    expect(note.getAttribute("role")).toBe("status");
+    expect(note.textContent).not.toMatch(/not sent|try again/i);
+    expect(screen.queryByRole("button", { name: "Send to CRM" })).toBeNull();
+    expect(screen.getByRole("button", { name: "Send again anyway" })).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Check again" }));
+    expect(await screen.findByText(/the server's answer was lost, but the delivery is queued/)).toBeTruthy();
+    expect((screen.getByRole("button", { name: "Sent to CRM" }) as HTMLButtonElement).disabled).toBe(true);
+    expect(posts).toHaveLength(1);
+    expect(posts.reads).toHaveLength(2);
+    expect(posts.reads.every((u) => u.endsWith(`?requestId=${encodeURIComponent(posts.sentIds[0]!)}`))).toBe(true);
   });
   it("no answer and the count cannot be read: says to look in the CRM first, and sending again is a deliberate press", async () => {
     const posts = withCrm("drop", null);

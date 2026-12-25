@@ -100,3 +100,29 @@ describe.each(WIDGETS)("$name: a held box (cross-exam round 34)", (w) => {
     expect(sendBtn(w).disabled).toBe(false);
   });
 });
+
+// Cross-exam round 35: the held line hid behind any error, so an upload refused while the words were held left Send off
+// with no reason. It now hides only while the unsent line itself is on screen.
+describe("site chat widget: the held line beside another error (cross-exam round 35)", () => {
+  const w = WIDGETS[0]!;
+  const HELD = "This message may have posted. Check the conversation, then change it to send it again.";
+  it("an upload refused while held: the refusal shows and the held line still says why Send is off", async () => {
+    const st = serve(w, ["drop"]);
+    const base = vi.mocked(fetch).getMockImplementation()!;
+    vi.mocked(fetch).mockImplementation(async (url, init) =>
+      String(url).endsWith("/upload/sign") ? json({ error: "That file type isn't allowed." }, 400) : base(url, init),
+    );
+    const box = await open(w);
+    fireEvent.change(box(), { target: { value: A } });
+    fireEvent.click(sendBtn(w));
+    await waitFor(() => expect(box().value).toBe(A));
+    expect(st.posts).toEqual([A]);
+    // While the unsent line itself shows, it is not said twice.
+    expect(screen.queryByText(HELD)).toBeNull();
+    const file = document.querySelector('input[type="file"]') as HTMLInputElement;
+    fireEvent.change(file, { target: { files: [new File(["x"], "a.exe", { type: "application/octet-stream" })] } });
+    expect((await screen.findByRole("alert")).textContent).toBe("That file type isn't allowed.");
+    expect(screen.getByText(HELD).getAttribute("role")).toBe("status");
+    expect(sendBtn(w).disabled).toBe(true);
+  });
+});

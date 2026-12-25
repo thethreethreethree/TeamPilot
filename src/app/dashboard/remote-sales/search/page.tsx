@@ -1,7 +1,7 @@
 "use client";
 
 import { FOLLOW_SEEN_EVENT } from "@/components/sales-coach/NotificationBell";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import LoadFailedLine from "@/components/ui/LoadFailedLine";
 import Link from "next/link";
 import { Bell, BellRing, Download, Loader2, Search, Share2, Star, X } from "lucide-react";
@@ -114,12 +114,13 @@ export default function SearchCallsPage() {
 
   // The saved searches, read on open and again from Try again. A bell link's "seen" record is written only after a
   // read that succeeds, so a retry after a failed read writes it for the first time, not twice.
-  const loadSaved = useCallback(() => {
+  // Returns the saved searches it read, or null when the read failed.
+  const loadSaved = useCallback((): Promise<Saved[] | null> => {
     setListFailed((x) => ({ ...x, saved: false }));
-    fetch("/api/coach/remote/saved-searches")
+    return fetch("/api/coach/remote/saved-searches")
       .then((r) => (r.ok ? r.json() : Promise.reject(new Error(String(r.status)))))
       .then((j: { available: boolean; searches: Saved[] } | null) => {
-        if (!j) return;
+        if (!j) return null;
         setSavedAvailable(j.available);
         setSaved(j.searches);
         // Opened from the bell (F12.7, 2026-11-26): ?saved=<id> names the followed search this link opens. Its new
@@ -135,8 +136,12 @@ export default function SearchCallsPage() {
             })
             .catch(() => null);
         }
+        return j.searches;
       })
-      .catch(() => setListFailed((x) => ({ ...x, saved: true })));
+      .catch(() => {
+        setListFailed((x) => ({ ...x, saved: true }));
+        return null;
+      });
   }, []);
 
   useEffect(() => {
@@ -145,7 +150,7 @@ export default function SearchCallsPage() {
     const initial = typeof window !== "undefined" && window.location.search ? fromQuery(window.location.search.slice(1)) : EMPTY;
     setF(initial);
     void run(initial);
-    loadSaved();
+    void loadSaved();
     fetch("/api/coach/remote/trackers")
       .then((r) => (r.ok ? r.json() : Promise.reject(new Error(String(r.status)))))
       // A draft tracker (0352) has never been checked on a call, so it can't find any: not offered as a filter.
@@ -173,26 +178,55 @@ export default function SearchCallsPage() {
   // would make two. No answer reads the list again and keeps the name; a cut-off success reads it too (CLAUDE.md §2.2:
   // sendJson decides what an answer means).
   const [savingSearch, setSavingSearch] = useState(false);
+  // A save that got no answer and is not in the saved searches read again (round 36): Save waits while the name and the
+  // filters are the ones sent, so one more press cannot make two. Compared with the screen now, so a change frees it.
+  const [unsureSave, setUnsureSave] = useState<string | null>(null);
+  const saveHeld = unsureSave !== null && unsureSave === JSON.stringify([saveName.trim(), query]);
+  const savingSearchRef = useRef(false);
   const save = async () => {
-    if (savingSearch) return;
+    if (savingSearch || saveHeld || savingSearchRef.current) return;
+    const name = saveName.trim();
+    const sentQuery = query;
+    const same = (xs: Saved[]) => xs.filter((x) => x.mine !== false && x.name === name && x.query === sentQuery).length;
+    // Unknown when the list had not loaded, and then nothing counts as landed.
+    const before = listFailed.saved ? null : same(saved);
+    // Only a name box still holding the name sent is cleared.
+    const clearSent = () => {
+      setUnsureSave(null);
+      setSaveName((v) => (v.trim() === name ? "" : v));
+    };
+    savingSearchRef.current = true;
     setSavingSearch(true);
     setErr(null);
     const r = await sendJson("/api/coach/remote/saved-searches", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ name: saveName.trim(), query }),
+      body: JSON.stringify({ name, query: sentQuery }),
     });
-    setSavingSearch(false);
     const j = r.j as { search?: Saved; error?: string };
     if (r.unknown) {
-      setErr("The server did not answer, so the search may have been saved. Check your saved searches before saving it again.");
-      loadSaved();
-    } else if (r.ok && j.search) {
+      // No answer: it may have been saved. The saved searches are read again: one more with this name and these filters
+      // means it was; otherwise the name stays and Save waits until the name or the filters change.
+      const read = await loadSaved();
+      savingSearchRef.current = false;
+      setSavingSearch(false);
+      if (read && before !== null && same(read) > before) return clearSent();
+      setUnsureSave(JSON.stringify([name, sentQuery]));
+      setErr(
+        read
+          ? "The server did not answer, so the search may have been saved. Check your saved searches, then change the name to save it again."
+          : "The server did not answer, so the search may have been saved, and your saved searches could not be read again. Change the name to save it again.",
+      );
+      return;
+    }
+    savingSearchRef.current = false;
+    setSavingSearch(false);
+    if (r.ok && j.search) {
       setSaved((xs) => [j.search!, ...xs]);
-      setSaveName("");
+      clearSent();
     } else if (r.ok) {
-      setSaveName("");
-      loadSaved();
+      clearSent();
+      void loadSaved();
     } else setErr(j.error ?? "Couldn't save the search.");
   };
   const toggleShare = async (s: Saved) => {
@@ -427,7 +461,7 @@ export default function SearchCallsPage() {
               <div className="space-y-1 border-t border-default pt-3">
                 <div className="flex gap-1">
                   <input value={saveName} onChange={(e) => setSaveName(e.target.value)} maxLength={60} placeholder="Name this search" aria-label="Saved search name" className={input} />
-                  <button type="button" disabled={!saveName.trim() || savingSearch} onClick={() => void save()} aria-label="Save search" className="rounded-lg border border-default px-2 text-muted hover:text-primary disabled:opacity-50">
+                  <button type="button" disabled={!saveName.trim() || savingSearch || saveHeld} onClick={() => void save()} aria-label="Save search" className="rounded-lg border border-default px-2 text-muted hover:text-primary disabled:opacity-50">
                     <Star className="h-3.5 w-3.5" aria-hidden />
                   </button>
                 </div>

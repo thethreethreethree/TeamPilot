@@ -47,6 +47,29 @@ describe("AddContact: a new contact with no clear answer", () => {
     expect(seen.posts).toBe(1);
   });
 
+  // Round 36: New contact stayed live with the same name, so one more press made a second contact.
+  it("no answer holds New contact while the name and title are the ones sent; a change frees it", async () => {
+    const seen = serve(() => Promise.reject(new TypeError("Failed to fetch")), false);
+    const { onError } = await make(seen);
+    await vi.waitFor(() => expect(onError).toHaveBeenLastCalledWith(expect.stringMatching(/To make a new one anyway, change the name or title\./)));
+    const btn = screen.getByRole("button", { name: /New contact “Lee Park”/ }) as HTMLButtonElement;
+    expect(btn.disabled).toBe(true);
+    fireEvent.click(btn);
+    expect(seen.posts).toBe(1);
+    fireEvent.change(screen.getByLabelText("Job title"), { target: { value: "CFO" } });
+    expect((screen.getByRole("button", { name: /New contact “Lee Park”/ }) as HTMLButtonElement).disabled).toBe(false);
+  });
+
+  it("a success keeps a name typed while it saved", async () => {
+    let answer: (r: Response) => void = () => {};
+    const seen = serve(() => new Promise<Response>((r) => (answer = r)), false);
+    const { onPicked } = await make(seen);
+    fireEvent.change(screen.getByLabelText("Contact name"), { target: { value: "Lee Parker" } });
+    answer(new Response(JSON.stringify({ id: "c8" }), { status: 201 }));
+    await vi.waitFor(() => expect(onPicked).toHaveBeenCalledWith("c8", "other"));
+    expect((screen.getByLabelText("Contact name") as HTMLInputElement).value).toBe("Lee Parker");
+  });
+
   it("a gateway page is read the same way", async () => {
     const seen = serve(() => Promise.resolve(new Response("<html>Bad gateway</html>", { status: 504 })), false);
     const { onError } = await make(seen);

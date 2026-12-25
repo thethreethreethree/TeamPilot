@@ -54,4 +54,51 @@ describe("Library: a write with no answer, then the list is read again", () => {
     expect(screen.queryByText(/The list is read again\./)).toBeNull();
     await waitFor(() => expect(screen.queryByRole("button", { name: /Try again/ })).toBeNull());
   });
+
+  // Cross-exam round 36, D1: the Mine tab pressed while a remove on Company is out. The follow-up read was for Company
+  // and, as the newest read, overtook the Mine read: a failure left "Loading…" with no Try again, a success put the
+  // Company calls under Mine.
+  function stubSwitch(after: "ok" | "fail") {
+    let answerPost: () => void = () => {};
+    const st = { posted: false };
+    const companyItem = { ...item, id: "c", callLabel: "CompanyCall", mine: false };
+    const mineItem = { ...item, id: "m", callLabel: "MineCall" };
+    vi.stubGlobal("fetch", vi.fn(async (url: string, init?: { method?: string }) => {
+      if (init?.method === "POST") {
+        await new Promise<void>((r) => { answerPost = r; });
+        st.posted = true;
+        throw new TypeError("Failed to fetch");
+      }
+      const u = String(url);
+      if (!u.startsWith("/api/coach/remote/library?")) return { ok: true, json: async () => ({}) };
+      if (st.posted && after === "fail") throw new TypeError("Failed to fetch");
+      const mine = u.includes("scope=mine");
+      // The Mine read made by the tab switch answers after the follow-up read.
+      if (mine && !st.posted) await new Promise((r) => setTimeout(r, 40));
+      return { ok: true, json: async () => ({ available: true, isManager: false, items: [mine ? mineItem : companyItem], folders: [] }) };
+    }));
+    return { st, post: () => answerPost() };
+  }
+  it("a tab switch while the write is out, and the read fails: the could-not-load line with Try again, never stuck loading", async () => {
+    window.history.replaceState(null, "", "/x?scope=company");
+    const { post } = stubSwitch("fail");
+    render(<LibraryPage />);
+    fireEvent.click(await screen.findByRole("button", { name: "Take out of the library" }));
+    fireEvent.click(screen.getByRole("tab", { name: "Mine" }));
+    post();
+    expect(await screen.findByText(/it may have been removed, and the list could not be read\. Press Try again/)).toBeTruthy();
+    expect(await screen.findByRole("button", { name: /Try again/ })).toBeTruthy();
+    expect(screen.queryByText(/what is below is from before/)).toBeNull();
+  });
+  it("a tab switch while the write is out, and the read works: the tab on screen shows its own calls", async () => {
+    window.history.replaceState(null, "", "/x?scope=company");
+    const { post } = stubSwitch("ok");
+    render(<LibraryPage />);
+    fireEvent.click(await screen.findByRole("button", { name: "Take out of the library" }));
+    fireEvent.click(screen.getByRole("tab", { name: "Mine" }));
+    post();
+    expect(await screen.findByText(/The list is read again\./)).toBeTruthy();
+    await waitFor(() => expect(screen.getByText(/MineCall/)).toBeTruthy());
+    expect(screen.queryByText(/CompanyCall/)).toBeNull();
+  });
 });

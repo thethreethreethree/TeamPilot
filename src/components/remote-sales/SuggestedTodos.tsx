@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { Lightbulb } from "lucide-react";
 import type { Suggestion } from "@/lib/coach/remote/revenue/suggestedTodos";
@@ -28,12 +28,16 @@ function readHidden(today: string): Hidden {
 
 const shortDay = (iso: string) => new Date(`${iso}T12:00:00`).toLocaleDateString(undefined, { month: "short", day: "numeric" });
 
-const TODO_NO_ANSWER = "The server did not answer, so the to-do may have been added. Check the deal's to-dos before adding it again.";
+const TODO_NO_ANSWER = "The server did not answer, so the to-do may have been added. Check the deal's to-dos first: adding again makes a second one.";
 
 export function SuggestedTodos({ suggestions, today, onAdded }: { suggestions: Suggestion[]; today: string; onAdded: () => void }) {
   const [hidden, setHidden] = useState<Hidden>({});
   const [busy, setBusy] = useState<string | null>(null);
   const [err, setErr] = useState<string | null>(null);
+  // The card whose add got no answer (round 36). The suggestion stays true of the deal until a call is booked, so Today
+  // read again cannot tell whether the to-do was made: its button says "Add again anyway" until a press gets an answer.
+  const [unsureKey, setUnsureKey] = useState<string | null>(null);
+  const addingRef = useRef(false);
   useEffect(() => setHidden(readHidden(today)), [today]);
   const shown = suggestions.filter((s) => !hidden[s.key]);
   if (!shown.length) return null;
@@ -47,6 +51,8 @@ export function SuggestedTodos({ suggestions, today, onAdded }: { suggestions: S
     setHidden(next);
   };
   const add = async (s: Suggestion) => {
+    if (addingRef.current) return;
+    addingRef.current = true;
     setBusy(s.key);
     setErr(null);
     try {
@@ -55,10 +61,12 @@ export function SuggestedTodos({ suggestions, today, onAdded }: { suggestions: S
       // No answer, or a gateway page or 5xx with no sentence: the to-do may exist. The list is read again and this card
       // stays, so a second press is a choice made after looking at the deal.
       if (!r || answerMayHaveLanded(r.status, j)) {
+        setUnsureKey(s.key);
         setErr(TODO_NO_ANSWER);
         onAdded();
         return;
       }
+      setUnsureKey(null);
       if (!r.ok) throw new Error(j.error ?? "Couldn't add that to-do — try again.");
       // Accepted: the card goes. "Book the next meeting" stays true of the deal until a call is booked, so without this
       // it stayed on screen after the to-do was made and a second press made a second one.
@@ -67,6 +75,7 @@ export function SuggestedTodos({ suggestions, today, onAdded }: { suggestions: S
     } catch (e) {
       setErr(errorText(e, "Couldn't add that to-do — try again."));
     } finally {
+      addingRef.current = false;
       setBusy(null);
     }
   };
@@ -81,7 +90,7 @@ export function SuggestedTodos({ suggestions, today, onAdded }: { suggestions: S
               {s.why} · <Link href={`/dashboard/remote-sales/pipeline?p=${s.prospectId}`} className="hover:underline">{s.dealName ?? "the deal"}</Link> · expires {shortDay(s.expires)}
             </p>
             <div className="mt-1.5 flex gap-2">
-              <button type="button" disabled={busy !== null} onClick={() => void add(s)} className="rounded-lg bg-brand px-2 py-1 font-semibold text-black disabled:opacity-50">{busy === s.key ? "Adding…" : "Add as to-do"}</button>
+              <button type="button" disabled={busy !== null} onClick={() => void add(s)} className="rounded-lg bg-brand px-2 py-1 font-semibold text-black disabled:opacity-50">{busy === s.key ? "Adding…" : unsureKey === s.key ? "Add again anyway" : "Add as to-do"}</button>
               <button type="button" disabled={busy !== null} onClick={() => hide(s)} className="rounded-lg border border-default px-2 py-1 text-secondary disabled:opacity-50">Not now</button>
             </div>
           </li>

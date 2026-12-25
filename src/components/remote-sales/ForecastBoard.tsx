@@ -58,6 +58,8 @@ export function ForecastBoard({ deals, people, isManager, nameOf, today, timeZon
   // 0434 (F22.3): an optional split of a Commit / Best case across the quarter's three months; null = not split.
   const [split, setSplit] = useState<string[] | null>(null);
   useEffect(() => setSplit(null), [editing]);
+  const splitRef = useRef<string[] | null>(null);
+  useEffect(() => { splitRef.current = split; }, [split]);
 
   const beginLoad = useLatestOnly();
   // `quiet`: a read after a save keeps the board (and the editor) on screen when it fails, and says whether it worked
@@ -108,6 +110,7 @@ export function ForecastBoard({ deals, people, isManager, nameOf, today, timeZon
     if (!editing || !data || saveHeld) return;
     const sentKey = formKey;
     const sentAmount = amount;
+    const sentSplit = JSON.stringify(split);
     // "abc" read as 0 and submitted a forecast of $0 (2026-12-15): text that is no amount is said, nothing sent.
     const v = typedAmount(amount);
     if (v === "empty") return setMsg("Enter an amount.");
@@ -144,13 +147,14 @@ export function ForecastBoard({ deals, people, isManager, nameOf, today, timeZon
       setHeldKey(null);
       // The editor closes only while it still holds what was sent: an amount changed during the save stays, with a line
       // saying the first one was saved (supervisor round 33: the correction was wiped and the typo kept).
-      const changed = amountRef.current !== sentAmount;
+      // A month of the split counts too: closing the editor reset a split edited while it saved (cross-exam round 35, D7).
+      const changed = amountRef.current !== sentAmount || JSON.stringify(splitRef.current) !== sentSplit;
       if (!changed) {
         setEditing(null);
         setAmount("");
       }
       const read = await load(true);
-      if (changed) setMsg(`Saved ${money(v)}. You changed the amount while it saved: press Save to send the new one.`);
+      if (changed) setMsg(`Saved ${money(v)}. You changed it while it saved: press Save to send the new one.`);
       else if (!read) setMsg("Saved. The forecast could not be read again: reload to see the change.");
     } catch (e) {
       setMsg(errorText(e, "Couldn't save that."));

@@ -17,6 +17,19 @@ type Suggestion = { sessionId: string; seq: number; t: number | null; text: stri
 type Data = { available: boolean; calls?: number; suggestions?: Suggestion[]; more?: boolean };
 
 const keyOf = (s: Suggestion) => `${s.sessionId}|${s.seq}`;
+
+/** The suggestions for a period, or null when they could not be read. */
+async function readSuggested(days: number): Promise<Data | null> {
+  try {
+    const r = await fetch(`/api/coach/remote/feature-requests/suggested?days=${days}`, { cache: "no-store" });
+    if (!r.ok) throw new Error(String(r.status));
+    const j = (await r.json()) as Data;
+    if (typeof j?.available !== "boolean" || (j.available && !Array.isArray(j.suggestions))) throw new Error("shape");
+    return j;
+  } catch {
+    return null;
+  }
+}
 const clock = (t: number) => `${Math.floor(t / 60)}:${String(t % 60).padStart(2, "0")}`;
 
 export function SuggestedRequests({ days, onFiled }: { days: 90 | 365; onFiled: () => void }) {
@@ -35,26 +48,38 @@ export function SuggestedRequests({ days, onFiled }: { days: 90 | 365; onFiled: 
     let live = true;
     setD(null);
     setFailed(false);
-    fetch(`/api/coach/remote/feature-requests/suggested?days=${days}`, { cache: "no-store" })
-      .then(async (r) => {
-        if (!r.ok) throw new Error(String(r.status));
-        const j = (await r.json()) as Data;
-        if (typeof j?.available !== "boolean" || (j.available && !Array.isArray(j.suggestions))) throw new Error("shape");
-        if (live) setD(j);
-      })
-      .catch(() => live && setFailed(true));
+    readSuggested(days).then((j) => {
+      if (!live) return;
+      if (j) setD(j);
+      else setFailed(true);
+    });
     return () => {
       live = false;
     };
   }, [days, attempt]);
 
+  // A request whose filing got no answer and whose line is still listed (round 36): File waits while the box holds the
+  // words sent, so one more press cannot file it twice. Kept as the line and the words, so changing the words frees it.
+  const [unsure, setUnsure] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+  const held = filing !== null && unsure === `${filing}|${title.trim()}`;
+
   const file = async (s: Suggestion) => {
     const words = title.trim();
     if (!words) return setMsg("Write what they asked for.");
-    if (busyRef.current) return; // a double click must not file the same request twice (append-only)
+    if (busyRef.current || held) return; // a double click must not file the same request twice (append-only)
     busyRef.current = true;
     setBusy(true);
     setMsg(null);
+    setNotice(null);
+    const k = keyOf(s);
+    // Only a box still holding the words sent is cleared.
+    const closeSent = () => {
+      setUnsure(null);
+      setFiled((f) => new Set(f).add(k));
+      setFiling(null);
+      setTitle((t) => (t.trim() === words ? "" : t));
+    };
     try {
       const r = await sendJson(`/api/coach/remote/${s.sessionId}/feature-requests`, {
         method: "POST",
@@ -62,12 +87,27 @@ export function SuggestedRequests({ days, onFiled }: { days: 90 | 365; onFiled: 
         body: JSON.stringify({ seq: s.seq, atMs: s.t === null ? null : s.t * 1000, title: words }),
       });
       const j = r.j as { error?: string };
-      // No answer: the request may have been filed. The list is read again, and the line says to check it before filing
-      // it twice (its words come from sendJson; 2026-12-24 sweep).
-      if (!r.ok) { if (r.unknown) onFiled(); throw new Error(j.error ?? "Couldn't save the feature request."); }
-      setFiled((f) => new Set(f).add(keyOf(s)));
-      setFiling(null);
-      setTitle("");
+      // No answer: the request may have been filed. The lists are read again. A filed line drops out of these
+      // suggestions, so its absence from a complete list means it was filed; otherwise the words are held until they
+      // change.
+      if (r.unknown) {
+        onFiled();
+        const read = await readSuggested(days);
+        if (read && read.available && !read.more && !(read.suggestions ?? []).some((x) => keyOf(x) === k)) {
+          closeSent();
+          setNotice("Filed. The answer was lost on the way back, but the line is no longer waiting here.");
+          return;
+        }
+        setUnsure(`${k}|${words}`);
+        setMsg(
+          read
+            ? "The server did not answer, so this request may have been filed. Check the requests above, then change the words to file it again."
+            : "The server did not answer, so this request may have been filed, and the list could not be read again. Change the words to file it again.",
+        );
+        return;
+      }
+      if (!r.ok) throw new Error(j.error ?? "Couldn't save the feature request.");
+      closeSent();
       onFiled();
     } catch (e) {
       setMsg(errorText(e, "Couldn't save the feature request."));
@@ -122,7 +162,7 @@ export function SuggestedRequests({ days, onFiled }: { days: 90 | 365; onFiled: 
                       placeholder="What they asked for, e.g. Outlook calendar sync"
                       className="min-w-0 flex-1 rounded border border-default bg-base px-2 py-1 text-primary"
                     />
-                    <button type="button" disabled={busy} onClick={() => void file(s)} className="rounded-lg bg-brand/15 px-2 py-1 font-semibold text-primary disabled:opacity-60">
+                    <button type="button" disabled={busy || held} onClick={() => void file(s)} className="rounded-lg bg-brand/15 px-2 py-1 font-semibold text-primary disabled:opacity-60">
                       {busy ? "Filing…" : "File"}
                     </button>
                     <button type="button" onClick={() => setFiling(null)} className="text-secondary hover:text-primary">Cancel</button>
@@ -134,6 +174,7 @@ export function SuggestedRequests({ days, onFiled }: { days: 90 | 365; onFiled: 
           })}
         </ul>
       )}
+      {notice && <p role="status" className="text-[11px] text-secondary">{notice}</p>}
       <p className="text-[11px] text-muted">
         Customer lines from the last {d.calls ?? 0} calls you can open that use a phrasing of asking for something: a wish (&ldquo;I wish it…&rdquo;), whether it can (&ldquo;does it integrate with…&rdquo;), plans (&ldquo;any plans to…&rdquo;) or a need (&ldquo;we need it to…&rdquo;). Found by those phrasings, not by AI, so some will not be requests. {d.more ? "The newest 40 shown." : ""}
       </p>

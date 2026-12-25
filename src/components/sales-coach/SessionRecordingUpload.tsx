@@ -12,6 +12,9 @@ import { answerMayHaveLanded } from "@/lib/http/fetchJson";
 
 const TRANSCRIBE_NO_ANSWER =
   "The recording is saved, but transcribing it got no answer, so the transcript may still arrive. Check for it before transcribing again: each transcription is charged.";
+// Re-transcribing writes no transcript lines: its result is only kept for a repeat press once it finishes, so "the
+// transcript may still arrive" was false for it (cross-exam round 35).
+const RETRANSCRIBE_NO_ANSWER = "Re-transcribing got no answer, so it may still be running.";
 
 
 /**
@@ -76,40 +79,54 @@ export function SessionRecordingUpload({
   // Shared response handling for both transcription entry points (fresh upload
   // and re-transcribe-from-storage) — they return the identical {segments,speakers}
   // shape and feed the same speaker-tap step.
-  // Transcribing with no answer: the audio is in storage and the transcript may still arrive, and each transcription is
-  // a new charge, so the sentence says to check before transcribing again, never to upload again (2026-12-25 sweep).
-  const [savedHere, setSavedHere] = useState(false);
-  // After that no-answer, re-transcribing waits until a read shows no transcript (supervisor round 33: the button was
-  // live at once beside a line saying the transcript may still arrive, and one press paid for a second transcription).
-  const [transcriptCheck, setTranscriptCheck] = useState<null | "checking" | "none" | "arrived" | "failed">(null);
-  const retranscribeHeld = savedHere && transcriptCheck !== "none";
+  // Transcribing with no answer: the audio is in storage, and each transcription is a new charge, so the sentence never
+  // says to upload again (2026-12-25 sweep). Which call went unanswered decides what is true next (cross-exam round 35):
+  //   "upload": upload-recording saves the words as transcript lines the moment they exist, so they may still arrive,
+  //     and re-transcribing waits until a read shows no new lines (supervisor round 33: one press paid twice).
+  //   "retranscribe": no lines are written; a finished result is kept and a repeat press returns it with no new charge,
+  //     while a press during the first run starts a second, charged one. So the button says "again anyway".
+  const [lostOp, setLostOp] = useState<null | "upload" | "retranscribe">(null);
+  const savedHere = lostOp !== null;
+  // "unclear": lines are there, but the read before the upload failed, so whether they are new cannot be told.
+  const [transcriptCheck, setTranscriptCheck] = useState<null | "checking" | "none" | "arrived" | "unclear" | "failed">(null);
+  const retranscribeHeld = lostOp === "upload" && transcriptCheck !== "none" && transcriptCheck !== "unclear";
+  const retranscribeAnyway = lostOp === "retranscribe" || (lostOp === "upload" && transcriptCheck === "unclear");
+  // The transcript lines read just before an upload's transcription (their ids, joined), or null when that read failed.
+  // A call that already had lines (a one-sided call in BlankReadRecovery) reads "arrived" only when they changed.
+  const linesBeforeRef = useRef<string | null>(null);
+  const readLineIds = async (): Promise<string | null> => {
+    try {
+      const r = await fetch(`/api/coach/sales-session/${sessionId}/segments`);
+      const j = (await r.json().catch(() => null)) as { segments?: Array<{ id?: unknown }> } | null;
+      if (!r.ok || !j || !Array.isArray(j.segments)) return null;
+      return j.segments.map((x) => String(x?.id ?? "")).join(",");
+    } catch {
+      return null;
+    }
+  };
   const checkForTranscript = async () => {
     if (transcriptCheck === "checking") return;
     setTranscriptCheck("checking");
-    try {
-      const r = await fetch(`/api/coach/sales-session/${sessionId}/segments`);
-      const j = (await r.json().catch(() => null)) as { segments?: unknown[] } | null;
-      if (!r.ok || !j || !Array.isArray(j.segments)) setTranscriptCheck("failed");
-      else setTranscriptCheck(j.segments.length > 0 ? "arrived" : "none");
-    } catch {
-      setTranscriptCheck("failed");
-    }
+    const now = await readLineIds();
+    const before = linesBeforeRef.current;
+    if (now === null) setTranscriptCheck("failed");
+    else if (now === "" || now === before) setTranscriptCheck("none");
+    else setTranscriptCheck(before === null ? "unclear" : "arrived");
   };
-  const transcribeAnswer = async (call: () => Promise<Response>): Promise<Response> => {
+  const transcribeAnswer = async (op: "upload" | "retranscribe", call: () => Promise<Response>): Promise<Response> => {
+    const lost = () => {
+      setLostOp(op);
+      setTranscriptCheck(null);
+      return new Error(op === "upload" ? TRANSCRIBE_NO_ANSWER : RETRANSCRIBE_NO_ANSWER);
+    };
     let res: Response;
     try {
       res = await call();
     } catch {
-      setSavedHere(true);
-      setTranscriptCheck(null);
-      throw new Error(TRANSCRIBE_NO_ANSWER);
+      throw lost();
     }
     const said = await res.clone().json().catch(() => null);
-    if (answerMayHaveLanded(res.status, said)) {
-      setSavedHere(true);
-      setTranscriptCheck(null);
-      throw new Error(TRANSCRIBE_NO_ANSWER);
-    }
+    if (answerMayHaveLanded(res.status, said)) throw lost();
     return res;
   };
 
@@ -128,6 +145,9 @@ export function SessionRecordingUpload({
     }
     setSegments(d.segments);
     setSpeakers(d.speakers ?? []);
+    // The transcription answered: an earlier lost one no longer decides what the card says.
+    setLostOp(null);
+    setTranscriptCheck(null);
   };
 
   const uploadBlob = async (blob: Blob, name: string) => {
@@ -168,9 +188,10 @@ export function SessionRecordingUpload({
       if (upErr) throw new Error(`Upload failed: ${upErr.message}`);
       // Bytes are in storage — the slow part for a large mobile file is done. Now transcription.
       setStage("transcribing");
+      linesBeforeRef.current = await readLineIds();
       // 3. Finalize: the server reads the real stored object, stamps the pointer, and
       //    transcribes from storage — returning the same { segments, speakers } shape.
-      const res = await transcribeAnswer(() =>
+      const res = await transcribeAnswer("upload", () =>
         fetch(`/api/coach/sales-session/${sessionId}/upload-recording`, {
           method: "POST",
           headers: { "Content-Type": "application/json" },
@@ -200,7 +221,7 @@ export function SessionRecordingUpload({
     setStage("transcribing"); // no upload here — the audio is already in storage.
     setError(null);
     try {
-      const res = await transcribeAnswer(() => fetch(`/api/coach/sales-session/${sessionId}/retranscribe`, { method: "POST" }));
+      const res = await transcribeAnswer("retranscribe", () => fetch(`/api/coach/sales-session/${sessionId}/retranscribe`, { method: "POST" }));
       await applyTranscribeResponse(res);
       setPhase("idle");
     } catch (err) {
@@ -379,13 +400,17 @@ export function SessionRecordingUpload({
         <div className="mt-3 pt-3 border-t border-default/60">
           {savedHere ? (
             <p role="status" className="text-[11px] text-muted mb-2">
-              {transcriptCheck === "arrived"
-                ? "The transcript arrived. Reload the page to see it."
-                : transcriptCheck === "none"
-                  ? "No transcript yet. You can build it from the saved recording, with no need to find the file."
-                  : transcriptCheck === "failed"
-                    ? "The call could not be read just now, so the transcript may still be on its way. Check again in a moment."
-                    : "This call's recording is saved, and its transcript may still be on its way. Check for it before transcribing again."}
+              {lostOp === "retranscribe"
+                ? "If it finished, its result is kept, so re-transcribing again opens it with no new charge. If it is still running, re-transcribing now starts a second one, charged again, so give it a few minutes first."
+                : transcriptCheck === "arrived"
+                  ? "The transcript arrived. Reload the page to see it."
+                  : transcriptCheck === "none"
+                    ? "No new transcript yet. You can build it from the saved recording, with no need to find the file."
+                    : transcriptCheck === "unclear"
+                      ? "This call has transcript lines, but whether they came from this upload could not be told. Reload the page to see them before transcribing again: each transcription is charged."
+                      : transcriptCheck === "failed"
+                        ? "The call could not be read just now, so the transcript may still be on its way. Check again in a moment."
+                        : "This call's recording is saved, and its transcript may still be on its way. Check for it before transcribing again."}
             </p>
           ) : (
             <p className="text-[11px] text-muted mb-2">
@@ -412,7 +437,7 @@ export function SessionRecordingUpload({
             pendingLabel="Re-transcribing…"
             className="inline-flex items-center gap-1.5 text-xs font-semibold text-primary border border-strong hover:bg-surface-raised disabled:opacity-60 px-3 py-2 rounded-lg transition-colors"
           >
-            Re-transcribe from saved recording
+            {retranscribeAnyway ? "Re-transcribe again anyway" : "Re-transcribe from saved recording"}
           </LoadingButton>
           )}
         </div>

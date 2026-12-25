@@ -27,10 +27,11 @@ export const MERGE_FIELDS = [
  * the connection is often still down, and turning the whole editor into "Couldn't load the templates" hid the open draft
  * and the "may have gone through" line, so the person was invited to save it again.
  */
-export function useTemplates(): { templates: Template[] | null | "failed"; reload: () => Promise<void>; refreshFailed: boolean } {
+export function useTemplates(): { templates: Template[] | null | "failed"; reload: () => Promise<Template[] | null>; refreshFailed: boolean } {
   const [templates, setTemplates] = useState<Template[] | null | "failed">(null);
   const [refreshFailed, setRefreshFailed] = useState(false);
-  const reload = useCallback(async () => {
+  // Returns the library it read, or null when the read failed.
+  const reload = useCallback(async (): Promise<Template[] | null> => {
     try {
       const r = await fetch("/api/coach/remote/engage/templates", { cache: "no-store" });
       if (!r.ok) throw new Error(String(r.status));
@@ -38,9 +39,11 @@ export function useTemplates(): { templates: Template[] | null | "failed"; reloa
       if (!Array.isArray(j.templates)) throw new Error("shape");
       setTemplates(j.templates as Template[]);
       setRefreshFailed(false);
+      return j.templates as Template[];
     } catch {
       setTemplates((prev) => (Array.isArray(prev) ? prev : "failed"));
       setRefreshFailed(true);
+      return null;
     }
   }, []);
   useEffect(() => {
@@ -83,10 +86,59 @@ export function EngageTemplates({ isManager }: { isManager: boolean }) {
       setBusy(false);
     }
   };
+  // A new template whose save got no answer and is not in the library read again (round 36): Save waits while the
+  // editor holds what was sent, so one more press cannot make it twice. Kept as what was sent and compared with the
+  // editor now, so a change frees it. A change to an existing one is the same change again, so it is not held.
+  const [unsure, setUnsure] = useState<string | null>(null);
+  const [note, setNote] = useState<string | null>(null);
+  const savingRef = useRef(false);
+  const draftKey = (d: Draft) => JSON.stringify([d.kind, d.name.trim(), d.subject.trim(), d.persona.trim(), d.body, d.isCompany]);
+  const held = editing !== null && !editing.id && unsure === draftKey(editing);
   const save = async () => {
-    if (!editing) return;
-    const ok = await send({ action: "save", ...(editing.id ? { id: editing.id } : {}), kind: editing.kind, name: editing.name, ...(editing.kind === "template" ? { subject: editing.subject } : {}), ...(editing.kind === "script" ? { persona: editing.persona } : {}), body: editing.body, isCompany: editing.isCompany });
-    if (ok) setEditing(null);
+    if (!editing || held || savingRef.current) return;
+    const sent = editing;
+    const key = draftKey(sent);
+    // The templates known before the save; unknown when the library had not loaded, and then nothing counts as landed.
+    const before = Array.isArray(templates) ? new Set(templates.map((t) => t.id)) : null;
+    const closeSent = () => {
+      setUnsure(null);
+      setEditing((e) => (e && draftKey(e) === key ? null : e));
+    };
+    const payload = { action: "save", ...(sent.id ? { id: sent.id } : {}), kind: sent.kind, name: sent.name, ...(sent.kind === "template" ? { subject: sent.subject } : {}), ...(sent.kind === "script" ? { persona: sent.persona } : {}), body: sent.body, isCompany: sent.isCompany };
+    if (sent.id) {
+      if (await send(payload)) closeSent();
+      return;
+    }
+    savingRef.current = true;
+    setBusy(true);
+    setMsg(null);
+    setNote(null);
+    try {
+      const r = await sendJson("/api/coach/remote/engage/templates", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload) });
+      // No answer: it may have been saved. The library is read again: a new one with this name and text means it was,
+      // and the editor closes; otherwise the editor keeps it and Save waits until something in it changes.
+      if (r.unknown) {
+        const read = await reload();
+        if (read && before && read.some((t) => !before.has(t.id) && t.kind === sent.kind && t.name.trim() === sent.name.trim() && t.body.trim() === sent.body.trim())) {
+          closeSent();
+          setNote(`Saved. The answer was lost on the way back, but the ${KIND_WORDS[sent.kind].one} is in the list.`);
+          return;
+        }
+        setUnsure(key);
+        setMsg(
+          read
+            ? `The server did not answer, so this ${KIND_WORDS[sent.kind].one} may have been saved. Check the list below, then change it to save it again.`
+            : `The server did not answer, so this ${KIND_WORDS[sent.kind].one} may have been saved, and the list could not be read again. Change it to save it again.`,
+        );
+        return;
+      }
+      if (!r.ok) return setMsg((r.j as { error?: string }).error ?? "Couldn't save the template.");
+      closeSent();
+      await reload();
+    } finally {
+      savingRef.current = false;
+      setBusy(false);
+    }
   };
   // Puts a merge field where the cursor is in the body.
   const insertField = (f: string) => {
@@ -134,12 +186,13 @@ export function EngageTemplates({ isManager }: { isManager: boolean }) {
           )}
           <p className="text-[10px] text-muted">Templates are reused for many people: keep any one customer&apos;s details out of them.</p>
           <div className="flex gap-2">
-            <button type="button" disabled={busy || !editing.name.trim() || !editing.body.trim()} onClick={() => void save()} className="rounded-lg bg-brand px-2 py-1 font-semibold text-black disabled:opacity-50">{busy ? "Saving…" : "Save"}</button>
+            <button type="button" disabled={busy || held || !editing.name.trim() || !editing.body.trim()} onClick={() => void save()} className="rounded-lg bg-brand px-2 py-1 font-semibold text-black disabled:opacity-50">{busy ? "Saving…" : "Save"}</button>
             <button type="button" onClick={() => { setEditing(null); setMsg(null); }} className="px-2 text-muted hover:text-primary">Cancel</button>
           </div>
         </div>
       )}
       {msg && <p role="alert" className="text-xs text-amber-700 dark:text-amber-300">{msg}</p>}
+      {note && <p role="status" className="text-xs text-secondary">{note}</p>}
       {refreshFailed && <LoadFailedLine onRetry={() => reload()} className="text-xs text-amber-700 dark:text-amber-300">The last refresh of the templates did not finish. What is shown is from the last load and may be out of date.</LoadFailedLine>}
       {templates.length === 0 ? (
         <p className="rounded-xl border border-default bg-surface p-4 text-xs text-secondary">No templates yet. Make one for the email you write most, or a call script for the people you call most.</p>

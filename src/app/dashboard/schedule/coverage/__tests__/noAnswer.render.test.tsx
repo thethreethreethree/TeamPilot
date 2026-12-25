@@ -51,7 +51,7 @@ describe("Coverage: a write with no answer", () => {
     await screen.findByRole("button", { name: /Sam Cover/ });
     fireEvent.change(screen.getByLabelText("Minimum people"), { target: { value: "2" } });
     fireEvent.click(screen.getByRole("button", { name: /^Add$/ }));
-    expect(await screen.findByText("The server did not answer, so the requirement may have been saved. Check the list below before adding it again.")).toBeTruthy();
+    expect(await screen.findByText("The server did not answer, so the requirement may have been saved. Check the list below, then change the form to add it again.")).toBeTruthy();
     expect(reads()).toBe(2);
     expect((screen.getByLabelText("Minimum people") as HTMLInputElement).value).toBe("2");
   });
@@ -63,7 +63,7 @@ describe("Coverage: a write with no answer", () => {
     await screen.findByRole("button", { name: /Sam Cover/ });
     fireEvent.change(screen.getByLabelText("Minimum people"), { target: { value: "2" } });
     fireEvent.click(screen.getByRole("button", { name: /^Add$/ }));
-    expect(await screen.findByText("The server did not answer, so the requirement may have been saved. Check the list below before adding it again.")).toBeTruthy();
+    expect(await screen.findByText("The server did not answer, so the requirement may have been saved. Check the list below, then change the form to add it again.")).toBeTruthy();
     expect(reads()).toBe(2);
     expect(screen.queryByText("Couldn't save. Try again.")).toBeNull();
   });
@@ -74,6 +74,52 @@ describe("Coverage: a write with no answer", () => {
     fireEvent.click(await screen.findByRole("button", { name: /Sam Cover/ }));
     await waitFor(() => expect(toasts.error).toContainEqual(["The server did not answer", "Sam Cover may have been assigned. Check the gaps below before assigning again."]));
     await waitFor(() => expect(reads()).toBe(2));
+  });
+
+  // Round 36: Add stayed live with the same form, so one more press added the same floor twice.
+  it("adding with no answer holds Add while the form is the one sent; a change frees it", async () => {
+    serve(noAnswer);
+    render(<CoveragePage />);
+    await screen.findByRole("button", { name: /Sam Cover/ });
+    fireEvent.change(screen.getByLabelText("Minimum people"), { target: { value: "2" } });
+    fireEvent.click(screen.getByRole("button", { name: /^Add$/ }));
+    await screen.findByText(/then change the form to add it again/);
+    expect((screen.getByRole("button", { name: /^Add$/ }) as HTMLButtonElement).disabled).toBe(true);
+    fireEvent.change(screen.getByLabelText("Minimum people"), { target: { value: "3" } });
+    expect((screen.getByRole("button", { name: /^Add$/ }) as HTMLButtonElement).disabled).toBe(false);
+  });
+
+  it("a re-read that shows the new requirement means it was saved: the form empties", async () => {
+    let reads = 0;
+    vi.stubGlobal("fetch", vi.fn(async (_url: string, init?: RequestInit) => {
+      if (init?.method === "POST") throw new TypeError("Failed to fetch");
+      reads += 1;
+      const made = { id: "r9", appliesTo: "day", minHeadcount: 2, minByRole: {}, timeWindow: null };
+      return { ok: true, status: 200, json: async () => ({ requirements: reads === 1 ? [] : [made], gaps: [] }) };
+    }));
+    render(<CoveragePage />);
+    await screen.findByText(/No coverage requirements yet/);
+    fireEvent.change(screen.getByLabelText("Minimum people"), { target: { value: "2" } });
+    fireEvent.click(screen.getByRole("button", { name: /^Add$/ }));
+    await waitFor(() => expect((screen.getByLabelText("Minimum people") as HTMLInputElement).value).toBe(""));
+    expect(screen.queryByText(/may have been saved/)).toBeNull();
+    expect(await screen.findByText(/every day/)).toBeTruthy();
+  });
+
+  it("a success keeps a requirement typed while it saved", async () => {
+    let answer: (v: unknown) => void = () => {};
+    vi.stubGlobal("fetch", vi.fn(async (_url: string, init?: RequestInit) => {
+      if (init?.method === "POST") return new Promise((r) => (answer = r));
+      return { ok: true, status: 200, json: async () => ({ requirements: [], gaps: [] }) };
+    }));
+    render(<CoveragePage />);
+    await screen.findByText(/No coverage requirements yet/);
+    fireEvent.change(screen.getByLabelText("Minimum people"), { target: { value: "2" } });
+    fireEvent.click(screen.getByRole("button", { name: /^Add$/ }));
+    fireEvent.change(screen.getByLabelText("Minimum people"), { target: { value: "4" } });
+    answer({ ok: true, status: 201, json: async () => ({ ok: true }) });
+    await waitFor(() => expect((screen.getByRole("button", { name: /^Add$/ }) as HTMLButtonElement).disabled).toBe(false));
+    expect((screen.getByLabelText("Minimum people") as HTMLInputElement).value).toBe("4");
   });
 
   it("a signed-out refusal on adding says the sign-in has ended", async () => {

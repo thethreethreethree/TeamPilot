@@ -128,6 +128,13 @@ export function CareChatWidget() {
   // so one press never sends the team the same message twice (supervisor round 32, as the team chat does).
   const [unsureBody, setUnsureBody] = useState<string | null>(null);
   const held = heldIn(draft, unsureBody) !== null;
+  // The sentence shown when the words were held: the held line hides only while that same sentence is on screen, so
+  // another error (an upload refused) never leaves Send off with no reason (cross-exam round 35).
+  const [unsureLine, setUnsureLine] = useState<string | null>(null);
+  // Words that may already be in the conversation before Start new: while they are still in the box Send reads
+  // "Send here anyway", a deliberate press, never a plain Send (cross-exam round 35).
+  const [switchedBody, setSwitchedBody] = useState<string | null>(null);
+  const sendAnyway = !held && heldIn(draft, switchedBody) !== null;
   const [sending, setSending] = useState(false);
   const [aiThinking, setAiThinking] = useState(false);
   const [conversationClosed, setConversationClosed] = useState(false);
@@ -417,6 +424,7 @@ export function CareChatWidget() {
     }
 
     setDraft("");
+    setSwitchedBody(null);
     setSending(true);
     setAiThinking(true);
 
@@ -440,6 +448,8 @@ export function CareChatWidget() {
         if (!kept && !saved) {
           setDraft((d) => restoreUnsent(d, body));
           // Not held: the new conversation does not hold these words, so sending them there cannot repeat them in it.
+          // Words that may be in the old one make Send a deliberate "Send here anyway".
+          if (kept === null) setSwitchedBody(body);
           setError(switchedUnsentLine(kept));
         }
         return;
@@ -454,7 +464,10 @@ export function CareChatWidget() {
       if (list) setMessages(list);
       else setMessages((prev) => prev.filter((m) => m.id !== tempId));
       setDraft((d) => restoreUnsent(d, body));
-      if (kept === null) setUnsureBody(body);
+      if (kept === null) {
+        setUnsureBody(body);
+        setUnsureLine(unsentLine(kept));
+      }
       setError(unsentLine(kept));
     };
     setMessages((prev) => [
@@ -865,7 +878,7 @@ export function CareChatWidget() {
           )}
           {/* Whenever Send is held a line says why, as the team chat does: the first part held, or the words alone once
               the error line has gone (supervisor rounds 33 and 34: Send stayed off with nothing saying why). */}
-          {held && (heldIn(draft, unsureBody) === "start" || !error) && (
+          {held && (heldIn(draft, unsureBody) === "start" || error !== unsureLine) && (
             <div role="status" className="px-4 py-2 text-[11px] text-secondary border-t border-default bg-surface/40">
               {heldNote(heldIn(draft, unsureBody)!, "message", "the conversation")}
             </div>
@@ -990,11 +1003,13 @@ export function CareChatWidget() {
                   type="button"
                   onClick={() => void handleSend()}
                   disabled={sending || held || !draft.trim()}
-                  aria-label="Send message"
-                  className="shrink-0 w-9 h-9 flex items-center justify-center rounded-lg bg-ember-400 hover:bg-ember-500 disabled:opacity-40 disabled:cursor-not-allowed text-[#09090B] transition-colors"
+                  aria-label={sendAnyway ? "Send here anyway" : "Send message"}
+                  className={`shrink-0 h-9 flex items-center justify-center rounded-lg bg-ember-400 hover:bg-ember-500 disabled:opacity-40 disabled:cursor-not-allowed text-[#09090B] transition-colors ${sendAnyway ? "px-3 text-xs font-semibold" : "w-9"}`}
                 >
                   {sending ? (
                     <Loader2 className="w-4 h-4 animate-spin" aria-hidden />
+                  ) : sendAnyway ? (
+                    "Send here anyway"
                   ) : (
                     <Send className="w-4 h-4" aria-hidden />
                   )}

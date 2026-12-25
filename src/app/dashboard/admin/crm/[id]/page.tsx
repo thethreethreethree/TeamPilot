@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useConfirmDialog } from "@/components/ui/usePromptDialog";
 import { useParams } from "next/navigation";
 import Link from "next/link";
@@ -767,37 +767,70 @@ function ContactsTab({
   });
   const [saving, setSaving] = useState(false);
   const toast = useToast();
+  // A contact whose add got no answer (round 36): the details sent are kept, and while the form still holds them Add
+  // waits, so one more press cannot add the contact twice. The page reads the account again; a new contact with this
+  // name and email in it means it was added. A ref latch stops a double click before the re-render.
+  const [unsure, setUnsure] = useState<{ key: string; name: string; email: string; before: number } | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+  const savingRef = useRef(false);
+  // The form as last rendered, read after the save's await to tell whether it still holds what was sent.
+  const formRef = useRef(form);
+  useEffect(() => {
+    formRef.current = form;
+  });
+  const keyOf = (f: typeof form) => JSON.stringify([f.fullName.trim(), f.email.trim(), f.role.trim(), f.isPrimary, f.isDecisionMaker]);
+  const sameContacts = (name: string, email: string) => contacts.filter((c) => c.fullName.trim() === name && (c.email ?? "").trim() === email).length;
+  const held = unsure !== null && keyOf(form) === unsure.key;
+  const EMPTY_CONTACT = { fullName: "", email: "", role: "", isPrimary: false, isDecisionMaker: false };
+  if (unsure && sameContacts(unsure.name, unsure.email) > unsure.before) {
+    const stillSent = keyOf(form) === unsure.key;
+    setUnsure(null);
+    setNotice("Added. The answer was lost on the way back, but the contact is in the list.");
+    if (stillSent) {
+      setForm(EMPTY_CONTACT);
+      setAdding(false);
+    }
+  }
 
   const submit = async () => {
-    if (!form.fullName.trim()) return;
+    if (!form.fullName.trim() || held || savingRef.current) return;
+    const sentKey = keyOf(form);
+    const name = form.fullName.trim();
+    const email = form.email.trim();
+    const before = sameContacts(name, email);
+    savingRef.current = true;
     setSaving(true);
+    setNotice(null);
     const res = await sendJson(`/api/admin/crm/accounts/${accountId}/contacts`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
-        fullName: form.fullName.trim(),
-        email: form.email.trim() || null,
+        fullName: name,
+        email: email || null,
         role: form.role.trim() || null,
         isPrimary: form.isPrimary,
         isDecisionMaker: form.isDecisionMaker,
       }),
     });
+    savingRef.current = false;
     setSaving(false);
     if (!res.ok) {
-      // No answer: the contact may have been added. The list is read again so the person can see it before adding it
-      // twice; the form stays filled in case it was not (supervisor B2).
-      if (res.unknown) onChanged();
-      toast.error(res.unknown ? UNSURE_TITLE : "Couldn't add the contact", res.unknown ? MAY_HAVE_GONE_THROUGH : "Please try again.");
+      // No answer: the contact may have been added. The account is read again so the person can see it; the form stays
+      // filled in case it was not, and Add waits until the details change.
+      if (res.unknown) {
+        setUnsure({ key: sentKey, name, email, before });
+        onChanged();
+        return;
+      }
+      toast.error("Couldn't add the contact", "Please try again.");
       return;
     }
-    setAdding(false);
-    setForm({
-      fullName: "",
-      email: "",
-      role: "",
-      isPrimary: false,
-      isDecisionMaker: false,
-    });
+    setUnsure(null);
+    // Only a form still holding the contact sent is emptied and closed: details typed while it saved stay.
+    if (keyOf(formRef.current) === sentKey) {
+      setAdding(false);
+      setForm(EMPTY_CONTACT);
+    }
     onChanged();
   };
 
@@ -830,6 +863,7 @@ function ContactsTab({
           </button>
         )}
       </div>
+      {notice && <p role="status" className="text-[11px] text-secondary">{notice}</p>}
       {adding && (
         <div className="border border-default rounded-md p-3 space-y-2">
           <div className="grid grid-cols-2 gap-2">
@@ -890,13 +924,18 @@ function ContactsTab({
             </button>
             <button
               type="button"
-              disabled={saving || !form.fullName.trim()}
+              disabled={saving || held || !form.fullName.trim()}
               onClick={() => void submit()}
               className="text-[11px] font-semibold text-[#09090B] bg-ember-400 hover:bg-ember-500 disabled:opacity-40 px-2.5 py-0.5 rounded"
             >
               {saving ? "Saving…" : "Add"}
             </button>
           </div>
+          {held && (
+            <p role="status" className="text-[11px] text-amber-700 dark:text-amber-300">
+              The server did not answer, so this contact may have been added. Check the contacts, then change the details to add it again.
+            </p>
+          )}
         </div>
       )}
       {contacts.length === 0 ? (
@@ -970,6 +1009,25 @@ function SubscriptionTab({
   );
   const [stubAmount, setStubAmount] = useState<string>("0");
   const toast = useToast();
+  // A stub invoice whose request got no answer (round 36). The route has no duplicate guard, so a second press is a
+  // second money record: the page reads the account again, a new invoice for this amount and period means it was made,
+  // and otherwise Generate turns into a deliberate "Generate again anyway" while the amount is unchanged.
+  const [unsureStub, setUnsureStub] = useState<{ cents: number; periodStart: string; before: number } | null>(null);
+  const [stubNotice, setStubNotice] = useState<string | null>(null);
+  const stubRef = useRef(false);
+  const stubCents = () => {
+    const a = parseFloat(stubAmount);
+    return Number.isFinite(a) ? Math.floor(a * 100) : null;
+  };
+  const sameInvoices = (cents: number, periodStart: string) =>
+    invoices.filter((inv) => inv.amountCents === cents && Date.parse(inv.periodStart) === Date.parse(periodStart)).length;
+  const stubHeld = unsureStub !== null && stubCents() === unsureStub.cents;
+  if (unsureStub && sameInvoices(unsureStub.cents, unsureStub.periodStart) > unsureStub.before) {
+    const stillSent = stubCents() === unsureStub.cents;
+    setUnsureStub(null);
+    setStubNotice("Generated. The answer was lost on the way back, but the invoice is in the list.");
+    if (stillSent) setStubAmount("0");
+  }
 
   const save = async () => {
     setSaving(true);
@@ -1005,12 +1063,17 @@ function SubscriptionTab({
       toast.error("Couldn't generate the invoice", "Enter an amount of 0 or more.");
       return;
     }
+    if (stubRef.current) return;
     const cents = Math.floor(amount * 100);
     const start = new Date();
     start.setUTCHours(0, 0, 0, 0);
     const end = new Date(start);
     end.setUTCMonth(end.getUTCMonth() + 1);
+    const before = sameInvoices(cents, start.toISOString());
+    const sentAmount = stubAmount;
+    stubRef.current = true;
     setSaving(true);
+    setStubNotice(null);
     const res = await sendJson(`/api/admin/crm/accounts/${accountId}/subscription`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -1020,16 +1083,23 @@ function SubscriptionTab({
         periodEnd: end.toISOString(),
       }),
     });
+    stubRef.current = false;
     setSaving(false);
     if (!res.ok) {
       const why = typeof (res.j as { error?: unknown }).error === "string" ? String((res.j as { error: string }).error) : "Please try again.";
       // No answer: the invoice may have been made, and the route has no duplicate guard, so a second press is a second
       // invoice (a money record). The invoices are read again so the person can see it first (supervisor B2).
-      if (res.unknown) onChanged();
-      toast.error(res.unknown ? UNSURE_TITLE : "Couldn't generate the invoice", why);
+      if (res.unknown) {
+        setUnsureStub({ cents, periodStart: start.toISOString(), before });
+        onChanged();
+        return;
+      }
+      toast.error("Couldn't generate the invoice", why);
       return;
     }
-    setStubAmount("0");
+    setUnsureStub(null);
+    // An amount typed while it was made stays.
+    setStubAmount((a) => (a === sentAmount ? "0" : a));
     onChanged();
   };
 
@@ -1152,9 +1222,15 @@ function SubscriptionTab({
             disabled={saving}
             className="text-[11px] font-semibold text-ember-300 hover:text-primary disabled:opacity-50"
           >
-            Generate
+            {stubHeld ? "Generate again anyway" : "Generate"}
           </button>
         </div>
+        {stubHeld && (
+          <p role="status" className="text-[11px] text-amber-700 dark:text-amber-300">
+            The server did not answer, so this invoice may have been made. Check the invoices below first: generating again makes a second one.
+          </p>
+        )}
+        {stubNotice && <p role="status" className="text-[11px] text-secondary">{stubNotice}</p>}
         {invoices.length === 0 ? (
           <p className="text-xs text-muted italic">No invoices yet.</p>
         ) : (
@@ -1242,25 +1318,59 @@ function NotesTab({
   const [pinned, setPinned] = useState(false);
   const [saving, setSaving] = useState(false);
   const toast = useToast();
+  // A note whose save got no answer (round 36): Add note waits while the box holds the words sent, so one more press
+  // cannot post it twice. The page reads the account again; one more note with these words means it was saved.
+  const [unsure, setUnsure] = useState<{ body: string; before: number } | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+  const savingRef = useRef(false);
+  const sameNotes = (text: string) => notes.filter((n) => n.body.trim() === text).length;
+  // The box as last rendered, read after the save's await to tell whether it still holds the note sent.
+  const bodyRef = useRef(body);
+  useEffect(() => {
+    bodyRef.current = body;
+  });
+  const held = unsure !== null && body.trim() === unsure.body;
+  if (unsure && sameNotes(unsure.body) > unsure.before) {
+    const stillSent = body.trim() === unsure.body;
+    setUnsure(null);
+    setNotice("Saved. The answer was lost on the way back, but the note is in the list.");
+    if (stillSent) {
+      setBody("");
+      setPinned(false);
+    }
+  }
 
   const submit = async () => {
-    if (!body.trim()) return;
+    const text = body.trim();
+    if (!text || held || savingRef.current) return;
+    const before = sameNotes(text);
+    savingRef.current = true;
     setSaving(true);
+    setNotice(null);
     const res = await sendJson(`/api/admin/crm/accounts/${accountId}/notes`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ body: body.trim(), pinned }),
+      body: JSON.stringify({ body: text, pinned }),
     });
+    savingRef.current = false;
     setSaving(false);
     if (!res.ok) {
       // No answer: the note may have saved. The notes are read again so the person can see it before posting it twice;
-      // the box keeps the text in case it did not (supervisor B2).
-      if (res.unknown) onChanged();
-      toast.error(res.unknown ? UNSURE_TITLE : "Couldn't save the note", res.unknown ? MAY_HAVE_GONE_THROUGH : "Please try again.");
+      // the box keeps the text in case it did not, and Add note waits until the words change.
+      if (res.unknown) {
+        setUnsure({ body: text, before });
+        onChanged();
+        return;
+      }
+      toast.error("Couldn't save the note", "Please try again.");
       return;
     }
-    setBody("");
-    setPinned(false);
+    setUnsure(null);
+    // Only a box still holding the note sent is cleared, with its pin: words typed while it saved stay.
+    if (bodyRef.current.trim() === text) {
+      setBody("");
+      setPinned(false);
+    }
     onChanged();
   };
 
@@ -1289,13 +1399,19 @@ function NotesTab({
           </label>
           <button
             type="button"
-            disabled={!body.trim() || saving}
+            disabled={!body.trim() || saving || held}
             onClick={() => void submit()}
             className="text-[11px] font-semibold text-[#09090B] bg-ember-400 hover:bg-ember-500 disabled:opacity-40 px-2.5 py-0.5 rounded"
           >
             {saving ? "Saving…" : "Add note"}
           </button>
         </div>
+        {held && (
+          <p role="status" className="text-[11px] text-amber-700 dark:text-amber-300">
+            The server did not answer, so this note may have been saved. Check the notes below, then change the words to add it again.
+          </p>
+        )}
+        {notice && <p role="status" className="text-[11px] text-secondary">{notice}</p>}
       </div>
       {notes.length === 0 ? (
         <p className="text-xs text-muted italic">No notes yet.</p>

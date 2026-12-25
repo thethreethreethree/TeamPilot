@@ -1,11 +1,12 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import LoadFailedLine from "@/components/ui/LoadFailedLine";
 import { namingSignedOut } from "@/lib/http/signedOut";
 import { Target } from "lucide-react";
 import type { Progress, Side } from "@/lib/coach/remote/coachingPlans";
 import { formatInTimeZone } from "@/lib/datetime/format";
+import { sendJson } from "@/lib/http/fetchJson";
 
 /**
  * Coaching plans (C-ENAB-40, migration 0509; Gong "targeted coaching plans"). On Training, for both sides:
@@ -51,7 +52,7 @@ export function CoachingPlans({ manager }: { manager: boolean }) {
   const [olderEnded, setOlderEnded] = useState(0);
   const [pickFailed, setPickFailed] = useState(false);
 
-  const load = useCallback(async () => {
+  const load = useCallback(async (): Promise<Plan[] | null> => {
     try {
       const r = await fetch("/api/coach/remote/coaching-plans");
       if (!r.ok) throw new Error(String(r.status));
@@ -60,8 +61,10 @@ export function CoachingPlans({ manager }: { manager: boolean }) {
       setPlans(j.plans ?? []);
       setOlderEnded(j.olderEnded ?? 0);
       setFailed(false);
+      return j.plans ?? [];
     } catch {
       setFailed(true);
+      return null;
     }
   }, []);
 
@@ -102,6 +105,60 @@ export function CoachingPlans({ manager }: { manager: boolean }) {
       setMsg(unanswered);
       void load();
     } finally {
+      setBusy(false);
+    }
+  };
+
+  // A plan whose save got no answer and is not in the plans read again (round 36): Save plan waits while the form holds
+  // what was sent, so one more press cannot give the rep the same plan twice. Kept as what was sent, compared with the
+  // form now, so a change frees it. A ref latch stops a double click before the re-render.
+  const [unsurePlan, setUnsurePlan] = useState<string | null>(null);
+  const planKey = (f: typeof form) => JSON.stringify([f.repId, f.goal.trim(), f.elementId, f.dueOn]);
+  const planHeld = unsurePlan !== null && planKey(form) === unsurePlan;
+  const savingRef = useRef(false);
+  const savePlan = async () => {
+    if (savingRef.current || planHeld) return;
+    const sent = { ...form, goal: form.goal.trim() };
+    const key = planKey(sent);
+    const same = (list: Plan[]) => list.filter((p) => !p.endedAt && p.repId === sent.repId && p.goal.trim() === sent.goal && p.dueOn === sent.dueOn).length;
+    const before = same(plans ?? []);
+    // Only a form still holding the plan sent is emptied: a plan started while this one saved stays.
+    const clearSent = () => {
+      setUnsurePlan(null);
+      setForm((f) => (planKey(f) === key ? { repId: "", goal: "", elementId: "", dueOn: "" } : f));
+    };
+    savingRef.current = true;
+    setBusy(true);
+    setMsg(null);
+    try {
+      const r = await sendJson("/api/coach/remote/coaching-plans", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ repId: sent.repId, goal: sent.goal, elementId: sent.elementId || null, dueOn: sent.dueOn }),
+      });
+      // No answer: the plan may have been saved. The plans are read again: a new one for this rep with this goal means
+      // it was; otherwise the form keeps it and Save plan waits until something in it changes.
+      if (r.unknown) {
+        const read = await load();
+        if (read && same(read) > before) {
+          clearSent();
+          setMsg("Plan saved — the rep sees it on their Training page.");
+          return;
+        }
+        setUnsurePlan(key);
+        setMsg(
+          read
+            ? "The server did not answer, so the plan may have been saved. Check the plans above, then change the plan to save it again."
+            : "The server did not answer, so the plan may have been saved, and the plans could not be read again. Change the plan to save it again.",
+        );
+        return;
+      }
+      if (!r.ok) return setMsg((r.j as { error?: string }).error ?? "Couldn't save the plan.");
+      clearSent();
+      setMsg("Plan saved — the rep sees it on their Training page.");
+      await load();
+    } finally {
+      savingRef.current = false;
       setBusy(false);
     }
   };
@@ -156,7 +213,7 @@ export function CoachingPlans({ manager }: { manager: boolean }) {
           className="grid gap-2 border-t border-default pt-2 sm:grid-cols-2"
           onSubmit={(e) => {
             e.preventDefault();
-            void post({ repId: form.repId, goal: form.goal, elementId: form.elementId || null, dueOn: form.dueOn }, "Plan saved — the rep sees it on their Training page.", "The server did not answer, so the plan may have been saved. Check the plans above before saving it again.").then((ok) => { if (ok) setForm({ repId: "", goal: "", elementId: "", dueOn: "" }); });
+            void savePlan();
           }}
         >
           <select aria-label="Rep for the plan" value={form.repId} onChange={(e) => setForm({ ...form, repId: e.target.value })} className={input}>
@@ -169,7 +226,7 @@ export function CoachingPlans({ manager }: { manager: boolean }) {
           </select>
           <textarea aria-label="Plan goal" maxLength={500} rows={2} placeholder="The goal, in your words — what to do differently and how" value={form.goal} onChange={(e) => setForm({ ...form, goal: e.target.value })} className={`${input} sm:col-span-2`} />
           <input type="date" aria-label="Plan due day" value={form.dueOn} onChange={(e) => setForm({ ...form, dueOn: e.target.value })} className={input} />
-          <button type="submit" disabled={busy || !form.repId || !form.goal.trim() || !form.dueOn} className="rounded-lg bg-ember-400 px-3 py-1.5 text-xs font-semibold text-ink-950 disabled:opacity-60">Save plan</button>
+          <button type="submit" disabled={busy || planHeld || !form.repId || !form.goal.trim() || !form.dueOn} className="rounded-lg bg-ember-400 px-3 py-1.5 text-xs font-semibold text-ink-950 disabled:opacity-60">Save plan</button>
           {pickFailed && (
             <LoadFailedLine onRetry={loadPicks} className="text-xs text-amber-700 dark:text-amber-300 sm:col-span-2">
               Couldn&apos;t load your team or the rubric items, so the lists may be empty.

@@ -15,7 +15,9 @@ vi.mock("@/components/learning/LearningHint", () => ({ LearningHint: ({ children
 
 import { SessionRecordingUpload } from "../SessionRecordingUpload";
 
-const st = { finalize: "drop" as "drop" | "gateway" | "refuse", retrans: 0, segments: "none" as "none" | "some" | "fail" };
+const st = { finalize: "drop" as "drop" | "gateway" | "refuse", retrans: 0, segments: "none" as "none" | "some" | "new" | "fail" };
+/** Lines on the call: "some" are lines it already had; "new" are the lines an upload's transcription saved. */
+const LINES = { some: [{ id: "a1", seq: 1, text: "hi" }], new: [{ id: "b1", seq: 0, text: "hello" }, { id: "b2", seq: 1, text: "hi" }] };
 function serve() {
   vi.stubGlobal(
     "fetch",
@@ -32,7 +34,7 @@ function serve() {
       }
       if (url.endsWith("/segments")) {
         if (st.segments === "fail") return new Response("{}", { status: 500 });
-        return new Response(JSON.stringify({ segments: st.segments === "some" ? [{ seq: 1, text: "hi" }] : [] }));
+        return new Response(JSON.stringify({ segments: st.segments === "none" ? [] : LINES[st.segments] }));
       }
       return new Response("{}");
     }),
@@ -79,16 +81,16 @@ describe("transcribing an uploaded recording with no answer", () => {
     expect(re.disabled).toBe(true);
     st.segments = "none";
     fireEvent.click(screen.getByRole("button", { name: "Check for the transcript" }));
-    expect(await screen.findByText(/No transcript yet/)).toBeTruthy();
+    expect(await screen.findByText(/No new transcript yet/)).toBeTruthy();
     expect(re.disabled).toBe(false);
     expect(screen.queryByRole("button", { name: "Check for the transcript" })).toBeNull();
   });
 
   it("a transcript that arrived says reload and offers no re-transcription", async () => {
-    st.segments = "some";
     serve();
     upload();
     await screen.findByRole("alert");
+    st.segments = "new";
     fireEvent.click(screen.getByRole("button", { name: "Check for the transcript" }));
     expect(await screen.findByText("The transcript arrived. Reload the page to see it.")).toBeTruthy();
     expect(screen.queryByRole("button", { name: /Re-transcribe from saved recording/ })).toBeNull();
@@ -102,11 +104,48 @@ describe("transcribing an uploaded recording with no answer", () => {
     expect(screen.queryByRole("button", { name: /Re-transcribe from saved recording/ })).toBeNull();
   });
 
-  it("a re-transcription with no answer says the same", async () => {
+  // Cross-exam round 35: a call that already had lines (a one-sided call in BlankReadRecovery) read "The transcript
+  // arrived" after a lost upload, because the check saw the old lines; it now compares with the lines read before.
+  it("a call that already had lines: the same lines are not 'arrived', and re-transcribing is freed", async () => {
+    st.segments = "some";
+    serve();
+    upload();
+    await screen.findByRole("alert");
+    fireEvent.click(screen.getByRole("button", { name: "Check for the transcript" }));
+    expect(await screen.findByText(/No new transcript yet/)).toBeTruthy();
+    expect(screen.queryByText(/The transcript arrived/)).toBeNull();
+    expect((screen.getByRole("button", { name: /Re-transcribe from saved recording/ }) as HTMLButtonElement).disabled).toBe(false);
+  });
+
+  it("lines there and the read before the upload failed: says it cannot tell, and re-transcribing is a deliberate press", async () => {
+    st.segments = "fail";
+    serve();
+    upload();
+    await screen.findByRole("alert");
+    st.segments = "new";
+    fireEvent.click(screen.getByRole("button", { name: "Check for the transcript" }));
+    expect(await screen.findByText(/whether they came from this upload could not be told/)).toBeTruthy();
+    expect(screen.queryByText(/The transcript arrived/)).toBeNull();
+    expect((screen.getByRole("button", { name: "Re-transcribe again anyway" }) as HTMLButtonElement).disabled).toBe(false);
+  });
+
+  // Cross-exam round 35: re-transcribing writes no transcript lines, so "check for the transcript" could never find one,
+  // and in BlankReadRecovery it found the call's old lines and said "The transcript arrived". A finished re-transcription
+  // is kept (coaching_retranscribe_cache) and a repeat returns it with no new charge; one still running is charged again.
+  it("a re-transcription with no answer: no transcript check; says when pressing again is free and when it is charged", async () => {
+    st.segments = "some";
     serve();
     render(<SessionRecordingUpload sessionId="s1" onLabeled={() => {}} hasSavedRecording />);
     fireEvent.click(screen.getByRole("button", { name: /Re-transcribe from saved recording/ }));
     await waitFor(() => expect(st.retrans).toBe(1));
-    expect((await screen.findByRole("alert")).textContent).toMatch(/may still arrive.*each transcription is charged/);
+    expect((await screen.findByRole("alert")).textContent).toBe("Re-transcribing got no answer, so it may still be running.");
+    const status = screen.getByRole("status");
+    expect(status.textContent).toMatch(/If it finished, its result is kept, so re-transcribing again opens it with no new charge\. If it is still running, re-transcribing now starts a second one, charged again/);
+    expect(status.textContent).not.toMatch(/transcript may still|arrived/);
+    expect(screen.queryByRole("button", { name: "Check for the transcript" })).toBeNull();
+    const again = screen.getByRole("button", { name: "Re-transcribe again anyway" }) as HTMLButtonElement;
+    expect(again.disabled).toBe(false);
+    fireEvent.click(again);
+    await waitFor(() => expect(st.retrans).toBe(2));
   });
 });

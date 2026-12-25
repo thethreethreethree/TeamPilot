@@ -89,6 +89,19 @@ describe("fetchTeam (live-error vs live-empty guard)", () => {
     expect(out.mode).toBe("live-error"); // the bug was this collapsing to live-empty
   });
 
+  // Cross-exam round 35, D11: one read with no answer and the other refused by the database is not "unreachable";
+  // the page would blame the connection for a refusal.
+  it("unreachable only when every failed read got no answer", async () => {
+    mock({ profiles: { data: null, error: { message: "Failed to fetch" }, status: 0 }, team_invitations: { data: null, error: { code: "42501", message: "denied" }, status: 403 } }, calls);
+    expect((await fetchTeam()).unreachable).toBe(false);
+    mock({ profiles: { data: null, error: { message: "Failed to fetch" }, status: 0 }, team_invitations: { data: [], error: null, status: 200 } }, calls);
+    expect((await fetchTeam()).unreachable).toBe(true);
+    mock({ profiles: { data: null, error: { message: "Failed to fetch" }, status: 0 }, team_invitations: { data: null, error: { message: "Failed to fetch" }, status: 0 } }, calls);
+    expect((await fetchTeam()).unreachable).toBe(true);
+    mock({ profiles: { data: [MEMBER_ROW], error: null, status: 200 }, team_invitations: { data: null, error: { code: "42P01", message: "missing" }, status: 404 } }, calls);
+    expect((await fetchTeam()).unreachable).toBe(false);
+  });
+
   it("surfaces live-error when the invitations read fails (either query counts)", async () => {
     mock(
       {

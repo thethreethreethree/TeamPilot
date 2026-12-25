@@ -246,15 +246,25 @@ export default function DecisionsPage() {
 
   // Decision Memory read again after a write. A failed refresh leaves the list as it was: it never turns a recorded
   // decision into "Not persisted".
-  const refreshMemory = async () => {
+  // Returns the real list it read, or null when it could not read one (a failure, or the sample list shown when the
+  // table could not be read), so a caller never counts the sample as Decision Memory.
+  const refreshMemory = async (): Promise<DecisionRecord[] | null> => {
     try {
       const refreshed = await fetchDecisions();
       setDecisions(refreshed.decisions);
       setDecisionsAreMock(refreshed.isMock);
+      return refreshed.isMock ? null : refreshed.decisions;
     } catch {
       /* the list keeps its last load */
+      return null;
     }
   };
+
+  // A persist that got no answer and is not in Decision Memory read again (round 36): the same dialogue is kept as a
+  // key, and while it is unchanged the button says "Persist again anyway", so a second immutable record is a choice.
+  const [unsurePersist, setUnsurePersist] = useState<string | null>(null);
+  const persistKey = JSON.stringify([situation, userDiagnosis, userProposal, decision?.kind ?? null, decision?.note ?? null]);
+  const persistHeld = unsurePersist !== null && unsurePersist === persistKey;
 
   const persistDecision = async () => {
     if (!decision || !response) return;
@@ -273,6 +283,10 @@ export default function DecisionsPage() {
         situation.split("\n")[0]?.trim() ||
         "Decision"
       ).slice(0, 80);
+      const outcome = decision.kind === "defer" ? "Deferred — understanding not yet earned" : decision.note;
+      const sentKey = persistKey;
+      const same = (list: DecisionRecord[]) => list.filter((d) => d.title === title && d.outcome === outcome).length;
+      const before = decisionsAreMock ? 0 : same(decisions);
       const res = await sendJson("/api/decisions", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -284,21 +298,31 @@ export default function DecisionsPage() {
           chosenPath: decision.kind,
           chosenNote: decision.note,
           title,
-          outcome:
-            decision.kind === "defer"
-              ? "Deferred — understanding not yet earned"
-              : decision.note,
+          outcome,
         }),
       });
       // A decision is an immutable record, so an answer that never came must not invite a second one: Decision Memory is
       // read again and the line says to check it first (CLAUDE.md §2.2: sendJson decides what an answer means).
       const data = res.j as { decisionId?: unknown; error?: string };
+      // A new record with this title and outcome in the list read again means it landed: the button is spent.
       if (res.unknown) {
-        setPersistMsg("The server did not answer, so the decision may have been recorded. Check Decision Memory below before persisting it again.");
-        await refreshMemory();
+        const read = await refreshMemory();
+        if (read && same(read) > before) {
+          setUnsurePersist(null);
+          setPersistedCutOff(true);
+          setPersistMsg("Persisted. The answer was lost on the way back, but it's in Decision Memory below.");
+          return;
+        }
+        setUnsurePersist(sentKey);
+        setPersistMsg(
+          read
+            ? "The server did not answer, so the decision may have been recorded. Check Decision Memory below first: persisting again records it twice."
+            : "The server did not answer, so the decision may have been recorded, and Decision Memory could not be read again. Persisting again records it twice if it went.",
+        );
         return;
       }
       if (!res.ok) throw new Error(data.error ?? "Could not persist.");
+      setUnsurePersist(null);
       if (typeof data.decisionId !== "string") {
         // Recorded, but the id was cut off on the way back: the button stays spent, and the record is in the list.
         setPersistedCutOff(true);
@@ -705,9 +729,11 @@ export default function DecisionsPage() {
                       <CheckCircle2 className="w-3.5 h-3.5" />
                       {persisting
                         ? "Persisting…"
-                        : supabaseEnabled
-                        ? "Persist dialogue"
-                        : "Persist (live mode only)"}
+                        : !supabaseEnabled
+                        ? "Persist (live mode only)"
+                        : persistHeld
+                        ? "Persist again anyway"
+                        : "Persist dialogue"}
                     </button>
                     {decision.kind === "hybrid" &&
                       !decision.note.trim() &&

@@ -43,6 +43,28 @@ describe("SuggestedTodos after Add", () => {
     expect(screen.getByText("Book the next meeting with Acme")).toBeTruthy();
   });
 
+  // Round 36: the card kept "Add as to-do" after no answer, so one more press made a second to-do.
+  it("after no answer the button says Add again anyway, and a press is sent and answered", async () => {
+    let n = 0;
+    const fetchMock = vi.fn(async () => (n++ === 0 ? Promise.reject(new TypeError("Failed to fetch")) : new Response(JSON.stringify({ ok: true }))));
+    vi.stubGlobal("fetch", fetchMock);
+    const onAdded = vi.fn();
+    render(<SuggestedTodos suggestions={[S()]} today="2026-12-12" onAdded={onAdded} />);
+    fireEvent.click(screen.getByRole("button", { name: "Add as to-do" }));
+    expect((await screen.findByRole("alert")).textContent).toBe("The server did not answer, so the to-do may have been added. Check the deal's to-dos first: adding again makes a second one.");
+    fireEvent.click(await screen.findByRole("button", { name: "Add again anyway" }));
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(2));
+    await waitFor(() => expect(screen.queryByText("Book the next meeting with Acme")).toBeNull());
+  });
+
+  it("the anyway label belongs to the card that got no answer, not the others", async () => {
+    vi.stubGlobal("fetch", vi.fn(() => Promise.reject(new TypeError("Failed to fetch"))));
+    render(<SuggestedTodos suggestions={[S(), S({ key: "follow_up:p2:2026-12-10", prospectId: "p2", title: "Follow up with Beta" })]} today="2026-12-12" onAdded={vi.fn()} />);
+    fireEvent.click(screen.getAllByRole("button", { name: "Add as to-do" })[0]!);
+    expect(await screen.findByRole("button", { name: "Add again anyway" })).toBeTruthy();
+    expect(screen.getAllByRole("button", { name: "Add as to-do" })).toHaveLength(1);
+  });
+
   it.each([
     ["a 5xx with a sentence", 500, { error: "Couldn't save the to-do." }, /Couldn't save the to-do\./],
     ["a bare 4xx", 429, null, /Couldn't add that to-do/],

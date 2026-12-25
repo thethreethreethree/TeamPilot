@@ -50,7 +50,8 @@ export function RemoteCompetition() {
   const [now, setNow] = useState(() => Date.now());
   const seq = useRef(0);
 
-  const load = useCallback(async () => {
+  // Returns the competitions it read, null when the read failed, or SUPERSEDED when a newer read took over.
+  const load = useCallback(async (): Promise<Comp[] | null | typeof SUPERSEDED> => {
     const mine = ++seq.current;
     try {
       const r = await fetch("/api/coach/remote/competitions");
@@ -60,11 +61,13 @@ export function RemoteCompetition() {
       setWire(w);
       setFailed(false);
       setNow(Date.now());
+      return w.competitions;
     } catch {
       // A failed refresh keeps the last results on screen and says so; a failed first load says it couldn't load.
       // Both lines have Try again (2026-12-24 sweep: the first said to reload).
       if (mine !== seq.current) return SUPERSEDED;
       setFailed(true);
+      return null;
     }
   }, []);
   useEffect(() => { void load(); }, [load]);
@@ -113,7 +116,7 @@ export function RemoteCompetition() {
         )}
       </div>
       {failed && <LoadFailedLine onRetry={load} className="text-[11px] text-amber-700 dark:text-amber-400">Couldn&apos;t refresh, so these are the last results.</LoadFailedLine>}
-      {creating && <NewCompetition people={wire.people} onDone={(made) => { setCreating(false); if (made) void load(); }} onRecheck={() => void load()} />}
+      {creating && <NewCompetition people={wire.people} knownIds={wire.competitions.map((c) => c.id)} onDone={(made) => { setCreating(false); if (made) void load(); }} onRecheck={load} />}
 
       {active.length === 0 && !creating && (
         <p className="text-xs text-muted">
@@ -197,7 +200,7 @@ function Card({ c, name, meId, now, canCancel, onCancel }: { c: Comp; name: (id:
   );
 }
 
-function NewCompetition({ people, onDone, onRecheck }: { people: Array<{ id: string; name: string }>; onDone: (made: boolean) => void; onRecheck: () => void }) {
+function NewCompetition({ people, knownIds, onDone, onRecheck }: { people: Array<{ id: string; name: string }>; knownIds: string[]; onDone: (made: boolean) => void; onRecheck: () => Promise<Comp[] | null | typeof SUPERSEDED> }) {
   const today = new Date();
   // Local YYYY-MM-DD (en-CA), not toISOString(): submit reads these as LOCAL days, and the UTC date pre-filled
   // tomorrow for a US evening and yesterday for an Asian morning (2026-12-15).
@@ -214,12 +217,22 @@ function NewCompetition({ people, onDone, onRecheck }: { people: Array<{ id: str
   const [error, setError] = useState<string | null>(null);
 
   const repsOn = (k: "a" | "b") => Object.entries(sides).filter(([, v]) => v === k).map(([id]) => id);
+  // A competition whose set-up got no answer and is not in the list read again (round 36): Start waits while the form
+  // holds what was sent, so one more press cannot give the team two. Compared with the form now, so a change frees it.
+  const formKey = JSON.stringify([title.trim(), measure, prize.trim(), start, end, aName, bName, repsOn("a").sort(), repsOn("b").sort()]);
+  const [unsure, setUnsure] = useState<string | null>(null);
+  const held = unsure !== null && unsure === formKey;
+  const sendingRef = useRef(false);
   // A cleared date field is "", and new Date("T00:00:00") throws on toISOString — after the button had already said
   // "Starting…", so it stayed that way with nothing said (2026-12-15). Checked before anything is built or sent.
   const reversed = !!start && !!end && end < start;
   const submit = async () => {
     if (!start || !end) return setError("Set a first and a last day.");
     if (reversed) return setError("The last day can't be before the first.");
+    if (held || sendingRef.current) return;
+    sendingRef.current = true;
+    const sentKey = formKey;
+    const known = new Set(knownIds);
     setBusy(true);
     setError(null);
     // Dates are local days: from the start of the first to the end of the last.
@@ -230,13 +243,29 @@ function NewCompetition({ people, onDone, onRecheck }: { people: Array<{ id: str
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ title, measure, prize, startsAt, endsAt, sideA: { name: aName, reps: repsOn("a") }, sideB: { name: bName, reps: repsOn("b") } }),
     });
+    if (r.ok) {
+      sendingRef.current = false;
+      setBusy(false);
+      return onDone(true);
+    }
+    // No answer: the competition may have been set up (2026-12-24 sweep; supervisor B2). The list behind the form is read
+    // again: a new competition with this name and these days means it was, and the form closes. Otherwise the form stays,
+    // and Start waits until something in it changes. A failed re-read keeps the last results, with a notice.
+    if (r.unknown) {
+      const read = await onRecheck();
+      sendingRef.current = false;
+      setBusy(false);
+      const list = Array.isArray(read) ? read : null;
+      if (list && list.some((c) => !known.has(c.id) && c.title.trim() === title.trim() && Date.parse(c.startsAt) === Date.parse(startsAt) && Date.parse(c.endsAt) === Date.parse(endsAt))) return onDone(true);
+      setUnsure(sentKey);
+      return setError(
+        list
+          ? "The server did not answer, so the competition may have been set up. Check the list, then change something here to set it up again."
+          : "The server did not answer, so the competition may have been set up, and the list could not be read again. Change something here to set it up again.",
+      );
+    }
+    sendingRef.current = false;
     setBusy(false);
-    if (r.ok) return onDone(true);
-    // No answer: the competition may have been set up. The form stays, and the line says to check the list before setting
-    // it up again, so the team is not given two (2026-12-24 sweep). sendJson names a signed-out answer itself.
-    // The list behind the form is read again, so "check" has something to check (supervisor B2: nothing re-read it, so the
-    // check found nothing and the competition was set up twice). A failed re-read keeps the last results, with a notice.
-    if (r.unknown) onRecheck();
     setError((r.j as { error?: string }).error ?? "Couldn't set it up.");
   };
 
@@ -288,7 +317,7 @@ function NewCompetition({ people, onDone, onRecheck }: { people: Array<{ id: str
       {reversed && <p role="alert" className="text-[11px] text-amber-700 dark:text-amber-400">The last day can&apos;t be before the first.</p>}
       {error && !reversed && <p role="alert" className="text-[11px] text-amber-700 dark:text-amber-400">{error}</p>}
       <div className="flex gap-2">
-        <button type="submit" disabled={busy} className="rounded-full bg-brand px-3 py-1.5 text-xs font-semibold text-white disabled:opacity-50">{busy ? "Starting…" : "Start competition"}</button>
+        <button type="submit" disabled={busy || held} className="rounded-full bg-brand px-3 py-1.5 text-xs font-semibold text-white disabled:opacity-50">{busy ? "Starting…" : "Start competition"}</button>
         <button type="button" onClick={() => onDone(false)} className="text-xs text-muted hover:text-primary">Cancel</button>
       </div>
     </form>

@@ -85,19 +85,44 @@ export function PatternActions({ pattern, isManager, viewerId, nameByActor, onWr
     .filter((e) => e.kind === "drill_assigned")
     .sort((a, b) => b.at.localeCompare(a.at))[0];
 
+  // An entry whose write got no answer, kept as what was sent (round 36). The log is append-only, so the same press
+  // again records it twice: a button that needs words waits until the words change, and a one-press action turns into
+  // a deliberate "… again anyway". Compared with what is on screen now, never a flag, so new typing is never held.
+  const [unsure, setUnsure] = useState<{ patternId: string; kind: string; body: string; before: number } | null>(null);
+  const sendingRef = useRef(false);
+  const matching = (kind: string, body: string) =>
+    (pattern.events ?? []).filter((e) => e.kind === kind && (e.body ?? "").trim() === body).length;
+  const isHeld = (kind: string) =>
+    unsure !== null && unsure.patternId === pattern.id && unsure.kind === kind && draft.trim() === unsure.body;
+  // The board's re-read shows the entry: it was recorded. The hold ends and the box clears if it still holds those words.
+  if (unsure && unsure.patternId === pattern.id && matching(unsure.kind, unsure.body) > unsure.before) {
+    const sent = unsure;
+    setUnsure(null);
+    setSaid(SAID[sent.kind] ?? "Recorded.");
+    setDraft((d) => (d.trim() === sent.body ? "" : d));
+  }
+
   const append = async (kind: string, withBody: boolean) => {
-    if (busy) return;
+    if (busy || sendingRef.current) return;
     if (withBody && !draft.trim()) return;
+    if (withBody && isHeld(kind)) return;
+    const body = draft.trim();
+    const sentOn = pattern.id;
+    const before = matching(kind, body);
+    sendingRef.current = true;
     setBusy(true);
     setSaid(null);
-    // No answer, or a crash with no sentence: the entry may already be in the log, which is append-only. "Could not
-    // reach the server" invited the same note a second time, so the log is read again and the line says to check it.
-    // The note stays in the box, so it is not lost if it really was not recorded (2026-12-24 sweep).
+    // No answer, or a crash with no sentence: the entry may already be in the log, which is append-only. The log is
+    // read again (the board re-reads), and what was sent is held until the words change or the entry shows up.
     const unconfirmed = () => {
       onWritten();
-      // The standard no-answer words, as sendJson's MAY_HAVE_GONE_THROUGH (supervisor I5): one sentence everywhere.
-      if (showing.current === pattern.id)
-        setSaid("The server did not answer, so this may have been recorded. Check the log before sending this again, so it is not recorded twice.");
+      setUnsure({ patternId: sentOn, kind, body, before });
+      if (showing.current === sentOn)
+        setSaid(
+          withBody
+            ? "The server did not answer, so this may have been recorded. Check the notes above, then change the words to send it again."
+            : "The server did not answer, so this may have been recorded. Check the pattern first: pressing again records it a second time.",
+        );
     };
     try {
       const res = await fetch("/api/coach/sales-session/patterns/event", {
@@ -106,22 +131,27 @@ export function PatternActions({ pattern, isManager, viewerId, nameByActor, onWr
         body: JSON.stringify({
           patternId: pattern.id,
           kind,
-          ...(withBody || draft.trim() ? { body: draft.trim() } : {}),
+          ...(withBody || body ? { body } : {}),
         }),
       });
       const d = (await res.json().catch(() => ({}))) as { error?: string; closed?: boolean };
-      if (showing.current !== pattern.id) {
+      if (!res.ok && !d.error) {
+        // The route's refusals all carry a sentence and come before the write. A failure without one is a crash,
+        // which can come after it (closing and notifying run later), so it is treated as unconfirmed.
+        unconfirmed();
+        return;
+      }
+      if (res.ok) setUnsure((u) => (u && u.patternId === sentOn && u.kind === kind ? null : u));
+      if (showing.current !== sentOn) {
         onWritten(); // the board still re-reads, so the other pattern's status is right
         return;
       }
       if (!res.ok) {
-        // The route's refusals all carry a sentence and come before the write. A failure without one is a crash,
-        // which can come after it (closing and notifying run later), so it is treated as unconfirmed.
-        if (d.error) setSaid(d.error);
-        else unconfirmed();
+        setSaid(d.error ?? null);
         return;
       }
-      setDraft("");
+      // Only a box still holding what was sent is cleared: words typed while it saved stay.
+      setDraft((cur) => (cur.trim() === body ? "" : cur));
       setSaid(SAID[kind] ?? "Recorded.");
       // The log is the server's. Re-reading also refreshes the STATUS, which is the point of
       // "Mark as coached" — the pattern moves from New to Coaching and the manager sees it.
@@ -129,7 +159,8 @@ export function PatternActions({ pattern, isManager, viewerId, nameByActor, onWr
     } catch {
       unconfirmed();
     } finally {
-      if (showing.current === pattern.id) setBusy(false);
+      sendingRef.current = false;
+      if (showing.current === sentOn) setBusy(false);
     }
   };
 
@@ -252,11 +283,11 @@ export function PatternActions({ pattern, isManager, viewerId, nameByActor, onWr
                   className="inline-flex items-center gap-1.5 rounded-lg bg-ink-950 px-3 py-1.5 text-xs font-medium text-white disabled:opacity-50 dark:bg-white dark:text-ink-950"
                 >
                   <Dumbbell className="h-3.5 w-3.5" aria-hidden />
-                  Assign Role Play drill
+                  {isHeld("drill_assigned") ? "Assign the drill again anyway" : "Assign Role Play drill"}
                 </button>
                 <button
                   type="button"
-                  disabled={busy || !draft.trim()}
+                  disabled={busy || !draft.trim() || isHeld("note")}
                   onClick={() => void append("note", true)}
                   className="inline-flex items-center gap-1.5 rounded-lg border border-default px-3 py-1.5 text-xs text-secondary hover:text-primary disabled:opacity-50"
                 >
@@ -270,7 +301,7 @@ export function PatternActions({ pattern, isManager, viewerId, nameByActor, onWr
                   className="inline-flex items-center gap-1.5 rounded-lg border border-default px-3 py-1.5 text-xs text-secondary hover:text-primary disabled:opacity-50"
                 >
                   <CheckCircle2 className="h-3.5 w-3.5" aria-hidden />
-                  Mark as coached
+                  {isHeld("coached") ? "Mark as coached again anyway" : "Mark as coached"}
                 </button>
                 <button
                   type="button"
@@ -296,13 +327,13 @@ export function PatternActions({ pattern, isManager, viewerId, nameByActor, onWr
                     className="inline-flex items-center gap-1.5 rounded-lg bg-ember-400 px-3 py-1.5 text-xs font-medium text-ink-950 disabled:opacity-50"
                   >
                     <CheckCircle2 className="h-3.5 w-3.5" aria-hidden />
-                    Reviewed
+                    {isHeld("rep_reviewed") ? "Say reviewed again anyway" : "Reviewed"}
                   </button>
                 )}
                 {!isManager && (
                   <button
                     type="button"
-                    disabled={busy || !draft.trim()}
+                    disabled={busy || !draft.trim() || isHeld("note")}
                     onClick={() => void append("note", true)}
                     className="inline-flex items-center gap-1.5 rounded-lg border border-default px-3 py-1.5 text-xs text-secondary hover:text-primary disabled:opacity-50"
                   >
@@ -312,7 +343,7 @@ export function PatternActions({ pattern, isManager, viewerId, nameByActor, onWr
                 )}
                 <button
                   type="button"
-                  disabled={busy || !draft.trim()}
+                  disabled={busy || !draft.trim() || isHeld("clip_disputed")}
                   onClick={() => void append("clip_disputed", true)}
                   className="inline-flex items-center gap-1.5 rounded-lg border border-default px-3 py-1.5 text-xs text-muted hover:text-primary disabled:opacity-50"
                 >
@@ -323,7 +354,7 @@ export function PatternActions({ pattern, isManager, viewerId, nameByActor, onWr
             )}
           </div>
 
-          {said && <p className="mt-2 text-[11px] text-muted">{said}</p>}
+          {said && <p role="status" className="mt-2 text-[11px] text-muted">{said}</p>}
 
           {isManager && (
             // Said before they press it, not discovered afterwards. The banner at the top of this

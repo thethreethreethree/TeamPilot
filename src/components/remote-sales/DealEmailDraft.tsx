@@ -1,6 +1,6 @@
 "use client";
 
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Copy, Sparkles } from "lucide-react";
 import { errorText } from "@/lib/http/errorText";
 
@@ -21,6 +21,14 @@ export function DealEmailDraft({ dealId, contacts, endpoint, words }: { dealId: 
   // What a new draft replaced, offered back. Putting it back offers what it replaced in turn ("draft"), so a line added
   // to the new draft is never lost by Put back (supervisor round 33).
   const [replaced, setReplaced] = useState<{ text: string; kind: "mine" | "draft" } | null>(null);
+  // A put-back draft the rep had added to, which a later draft would otherwise drop: kept as an earlier version with
+  // their changes, one press away (cross-exam round 35, D12).
+  const [earlier, setEarlier] = useState<string | null>(null);
+  // The offer as last rendered: a Put back pressed while the coach writes is seen when the draft lands.
+  const replacedRef = useRef(replaced);
+  useEffect(() => {
+    replacedRef.current = replaced;
+  });
   // The box stays editable while the coach writes, so the text compared when a draft lands is what the box holds then,
   // not what it held when the button was pressed.
   const draftRef = useRef<string | null>(null);
@@ -47,7 +55,11 @@ export function DealEmailDraft({ dealId, contacts, endpoint, words }: { dealId: 
       const now = draftRef.current;
       // An unedited draft replaced by another keeps the earlier offer: the rep's changes stay one press away.
       const edited = now !== null && now.trim() !== "" && now !== writtenRef.current && now !== next;
-      setReplaced((prev) => (edited ? { text: now, kind: "mine" } : prev && prev.kind === "mine" ? prev : null));
+      const prev = replacedRef.current;
+      const kept = edited ? { text: now, kind: "mine" as const } : prev && prev.kind === "mine" ? prev : null;
+      // An offered draft that differs from what the coach wrote holds the rep's own lines: never dropped.
+      if (prev && prev.kind === "draft" && prev.text !== writtenRef.current && prev.text.trim() && kept?.text !== prev.text) setEarlier(prev.text);
+      setReplaced(kept);
       writtenRef.current = next;
       showDraft(next);
     } catch (e) {
@@ -88,6 +100,22 @@ export function DealEmailDraft({ dealId, contacts, endpoint, words }: { dealId: 
             className="font-semibold text-primary underline"
           >
             {replaced.kind === "mine" ? "Put back your changes" : "Put back the new draft"}
+          </button>
+        </p>
+      )}
+      {earlier !== null && (
+        <p role="status" className="flex flex-wrap items-center gap-2 text-xs text-secondary">
+          An earlier version with your changes is kept.
+          <button
+            type="button"
+            onClick={() => {
+              const now = draftRef.current;
+              showDraft(earlier);
+              setEarlier(now !== null && now.trim() && now !== writtenRef.current && now !== earlier ? now : null);
+            }}
+            className="font-semibold text-primary underline"
+          >
+            Put back the earlier version
           </button>
         </p>
       )}

@@ -15,14 +15,15 @@ import { answerMayHaveLanded } from "@/lib/http/fetchJson";
  */
 
 type Candidate = { employeeId: string; name: string; currentHours: number };
-type TimeOffRow = { id: string; employeeName: string; type: string; start: string; end: string; status: string };
+type TimeOffRow = { id: string; employeeId?: string; employeeName: string; type: string; start: string; end: string; status: string };
 type Evaluation = {
   verdict: { approvable: boolean; autoApprovable: boolean; violations: { kind: string }[]; reason: string };
   resolutionsByShift: { shiftId: string; candidates: Candidate[] }[];
   proposal: string | null;
 };
 
-const TIMEOFF_NO_ANSWER = "The server did not answer, so this may have been recorded. Check Recorded time off below before deciding again.";
+const TIMEOFF_NO_ANSWER = "The server did not answer, so this may have been recorded. Check Recorded time off below. To record it again, change the person, type or dates.";
+const TIMEOFF_NO_ANSWER_UNREAD = "The server did not answer, so this may have been recorded, and Recorded time off could not be read again. To record it again, change the person, type or dates.";
 
 export default function TimeOffReviewPage() {
   const [roster, setRoster] = useState<Employee[]>([]);
@@ -53,14 +54,22 @@ export default function TimeOffReviewPage() {
       } else setRosterFailed(true);
     } catch { setRosterFailed(true); /* say so: an empty picker otherwise reads as "no staff" */ }
   }, []);
-  const loadTimeOff = useCallback(async () => {
+  // Returns the rows it read, or null when the read failed.
+  const loadTimeOff = useCallback(async (): Promise<TimeOffRow[] | null> => {
     try {
       const res = await fetch("/api/schedule/timeoff");
       if (res.ok) {
-        setTimeOff((await res.json()).timeOff ?? []);
+        const rows = ((await res.json()).timeOff ?? []) as TimeOffRow[];
+        setTimeOff(rows);
         setTimeOffFailed(false);
-      } else setTimeOffFailed(true);
-    } catch { setTimeOffFailed(true); }
+        return rows;
+      }
+      setTimeOffFailed(true);
+      return null;
+    } catch {
+      setTimeOffFailed(true);
+      return null;
+    }
   }, []);
   useEffect(() => { void loadRoster(); void loadTimeOff(); }, [loadRoster, loadTimeOff]);
 
@@ -126,12 +135,53 @@ export default function TimeOffReviewPage() {
     finally { setBusy(null); }
   };
 
+  // A decision whose write got no answer and is not in the list read again (round 36): Approve and Deny wait while the
+  // person, type and dates are the ones sent, so one more press cannot file the request twice. Kept as what was sent and
+  // compared with the inputs now, so changing any of them frees it.
+  const [unsureDecide, setUnsureDecide] = useState<string | null>(null);
+  const inputKey = JSON.stringify([employeeId, type, start, end]);
+  const decideHeld = unsureDecide === inputKey;
+
   const decide = async (decision: "approve" | "deny") => {
-    if (decidingRef.current) return;
+    if (decidingRef.current || decideHeld) return;
     decidingRef.current = true;
     setBusy("decide");
     setError(null);
     const undecided = undecidedRef.current;
+    const sentKey = inputKey;
+    const want = decision === "approve" ? "approved" : "denied";
+    // The rows known before the write, so a row the re-read shows that was not there is this request. Unknown when the
+    // list had not loaded, and then nothing is counted as landed.
+    const beforeIds = timeOffFailed ? null : new Set(timeOff.map((t) => t.id));
+    const sent = { employeeId, type, start, end };
+    // No answer: the request (and its decision) may have been recorded, and pressing again filed it twice. The list is
+    // read again: the request decided as asked means it went; stored without its decision, the next press decides it;
+    // otherwise the buttons wait until the inputs change.
+    const noAnswer = async () => {
+      const read = await loadTimeOff();
+      if (read) {
+        const decidedThere = undecided
+          ? read.some((t) => t.id === undecided && t.status === want)
+          : beforeIds !== null && read.some((t) => !beforeIds.has(t.id) && t.employeeId === sent.employeeId && t.type === sent.type && t.start === sent.start && t.end === sent.end && t.status === want);
+        if (decidedThere) {
+          undecidedRef.current = null;
+          setUnsureDecide(null);
+          setDone(decision === "approve" ? "Approved" : "Denied");
+          setEvaluation(null);
+          return;
+        }
+        const stored = !undecided && beforeIds !== null
+          ? read.find((t) => !beforeIds.has(t.id) && t.employeeId === sent.employeeId && t.type === sent.type && t.start === sent.start && t.end === sent.end && t.status === "requested")
+          : undefined;
+        if (stored) {
+          undecidedRef.current = stored.id;
+          setError("The request was recorded, but the decision was not. Press Approve or Deny again to record it: it will not file a second request.");
+          return;
+        }
+      }
+      setUnsureDecide(sentKey);
+      setError(read ? TIMEOFF_NO_ANSWER : TIMEOFF_NO_ANSWER_UNREAD);
+    };
     try {
       const res = undecided
         ? await fetch("/api/schedule/events", {
@@ -145,6 +195,7 @@ export default function TimeOffReviewPage() {
       const j = ((await res.json().catch(() => null)) ?? {}) as { error?: string; timeOffId?: string };
       if (res.status === 201) {
         undecidedRef.current = null;
+        setUnsureDecide(null);
         setDone(decision === "approve" ? "Approved" : "Denied"); setEvaluation(null); void loadTimeOff();
       } else if (res.status === 207 && j.timeOffId) {
         undecidedRef.current = j.timeOffId;
@@ -156,17 +207,13 @@ export default function TimeOffReviewPage() {
         void loadTimeOff();
       } else if (answerMayHaveLanded(res.status, j)) {
         // A gateway page or a timeout can come after the request was filed: the same as no answer (supervisor round 27).
-        setError(TIMEOFF_NO_ANSWER);
-        void loadTimeOff();
+        await noAnswer();
       } else {
         // The route's own sentence ("Only a manager can record time off."), and the shared one when signed out.
         setError(namingSignedOut(res.status, j).error ?? "Couldn't record the decision. Try again.");
       }
     } catch {
-      // No answer: the request (and its decision) may have been recorded, and pressing again filed it twice. The list
-      // is read again and the line says to check it (2026-12-24 sweep).
-      setError(TIMEOFF_NO_ANSWER);
-      void loadTimeOff();
+      await noAnswer();
     }
     finally { setBusy(null); decidingRef.current = false; }
   };
@@ -273,12 +320,12 @@ export default function TimeOffReviewPage() {
           )}
 
           <div className="flex items-center gap-2 pt-1">
-            <button type="button" onClick={() => void decide("approve")} disabled={!v.approvable || busy !== null}
+            <button type="button" onClick={() => void decide("approve")} disabled={!v.approvable || busy !== null || decideHeld}
               className="inline-flex items-center gap-1.5 rounded-lg bg-brand px-4 py-2 text-sm font-semibold text-black disabled:opacity-50">
               {busy === "decide" ? <Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden /> : <CheckCircle2 className="w-3.5 h-3.5" aria-hidden />}
               {v.autoApprovable ? "Approve" : "Approve anyway"}
             </button>
-            <button type="button" onClick={() => void decide("deny")} disabled={busy !== null}
+            <button type="button" onClick={() => void decide("deny")} disabled={busy !== null || decideHeld}
               className="inline-flex items-center gap-1.5 rounded-lg bg-surface border border-white/10 px-4 py-2 text-sm font-semibold text-primary disabled:opacity-50">
               <XCircle className="w-3.5 h-3.5" aria-hidden /> Deny
             </button>

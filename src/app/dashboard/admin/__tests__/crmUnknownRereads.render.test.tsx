@@ -50,7 +50,9 @@ function serve(first: unknown, later: unknown | "down") {
 const tab = async (name: string) => fireEvent.click(await screen.findByRole("button", { name }));
 
 describe("CRM account: a write with no answer reads the account again", () => {
-  it("add note: the note that landed shows, the box keeps the text, and the toast is unsure", async () => {
+  // Round 36: a note the re-read finds was saved, so the box empties and says so, rather than holding words that are
+  // already posted under an unsure toast.
+  it("add note: the note that landed shows, the box empties, and it says the note was saved", async () => {
     const note = { id: "n1", accountId: "acc1", authorUserId: null, body: "Called the CTO", pinned: false, createdAt: T, updatedAt: T };
     const reads = serve(detail(), detail({ notes: [note] }));
     render(<CrmAccountDetailPage />);
@@ -59,8 +61,9 @@ describe("CRM account: a write with no answer reads the account again", () => {
     fireEvent.click(screen.getByRole("button", { name: "Add note" }));
     await waitFor(() => expect(reads.n).toBe(2));
     await waitFor(() => expect(screen.getAllByText("Called the CTO").length).toBeGreaterThan(0));
-    expect((screen.getByLabelText("Internal note about this account") as HTMLTextAreaElement).value).toBe("Called the CTO");
-    expect(toastError).toHaveBeenCalledWith(UNSURE_TITLE, expect.stringMatching(/may have gone through/));
+    await waitFor(() => expect((screen.getByLabelText("Internal note about this account") as HTMLTextAreaElement).value).toBe(""));
+    expect(screen.getByRole("status").textContent).toMatch(/Saved\. The answer was lost on the way back, but the note is in the list\./);
+    expect(toastError).not.toHaveBeenCalled();
   });
 
   it("generate invoice: the invoice that landed shows before anyone presses again", async () => {
@@ -74,7 +77,7 @@ describe("CRM account: a write with no answer reads the account again", () => {
     expect(await screen.findByText("INV-7001")).toBeTruthy();
   });
 
-  it("add contact: the contact list is read again and the form stays filled", async () => {
+  it("add contact: the contact list is read again, and a contact that landed closes the form and says so", async () => {
     const c = { id: "c1", accountId: "acc1", fullName: "Dana Reyes", email: null, role: null, isPrimary: false, isDecisionMaker: false, notes: null, lastContactedAt: null, createdAt: T, updatedAt: T };
     const reads = serve(detail(), detail({ contacts: [c] }));
     render(<CrmAccountDetailPage />);
@@ -84,7 +87,8 @@ describe("CRM account: a write with no answer reads the account again", () => {
     fireEvent.click(screen.getByRole("button", { name: "Add" }));
     await waitFor(() => expect(reads.n).toBe(2));
     await waitFor(() => expect(screen.getByText(/Contacts \(1\)/)).toBeTruthy());
-    expect((screen.getByLabelText("Full name") as HTMLInputElement).value).toBe("Dana Reyes");
+    expect(await screen.findByText(/Added\. The answer was lost on the way back, but the contact is in the list\./)).toBeTruthy();
+    expect(screen.queryByLabelText("Full name")).toBeNull();
   });
 
   it("remove contact: the list is read again, so a contact that is gone no longer shows", async () => {

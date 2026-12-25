@@ -22,19 +22,19 @@ vi.mock("@/lib/hooks/useCompany", () => ({ useCompanyName: () => "Acme" }));
 vi.mock("@/lib/coach/useCoachEnabled", () => ({ useCoachEnabled: () => false }));
 // jsdom has no scrollIntoView; the page scrolls its next-action button into view a frame after a save.
 Element.prototype.scrollIntoView = vi.fn();
-const memory = { reads: 0, fail: false };
+const memory = { reads: 0, fail: false, after: [] as unknown[] };
 vi.mock("@/lib/data/decisions", () => ({
   fetchDecisions: async () => {
     memory.reads++;
     if (memory.fail && memory.reads > 1) throw new Error("read failed");
-    return { decisions: [], isMock: false };
+    return { decisions: memory.reads > 1 ? memory.after : [], isMock: false };
   },
 }));
 vi.mock("@/lib/supabase/client", () => ({ supabaseEnabled: true, createClient: vi.fn() }));
 
 import DecisionsPage from "../page";
 
-const NO_ANSWER = "The server did not answer, so the decision may have been recorded. Check Decision Memory below before persisting it again.";
+const NO_ANSWER = "The server did not answer, so the decision may have been recorded. Check Decision Memory below first: persisting again records it twice.";
 const state = {
   situation: "Two tasks are blocked.",
   userDiagnosis: "One owner holds both.",
@@ -48,6 +48,7 @@ beforeEach(() => {
   draft.current = state;
   memory.reads = 0;
   memory.fail = false;
+  memory.after = [];
 });
 afterEach(() => {
   cleanup();
@@ -66,7 +67,7 @@ function serve(answer: "throw" | { status: number; body: unknown }) {
   }));
   return posts;
 }
-const persistButton = () => screen.getByRole("button", { name: /Persist dialogue|Persisting/ }) as HTMLButtonElement;
+const persistButton = () => screen.getByRole("button", { name: /Persist dialogue|Persisting|Persist again anyway/ }) as HTMLButtonElement;
 
 describe("Decision Dialogue — persisting with no answer", () => {
   it.each([["a dropped connection", "throw" as const], ["a gateway page", { status: 504, body: "<html>Gateway Timeout</html>" }]])("%s: says it may be recorded and reads Decision Memory again", async (_l, answer) => {
@@ -76,6 +77,25 @@ describe("Decision Dialogue — persisting with no answer", () => {
     expect(await screen.findByText(NO_ANSWER)).toBeTruthy();
     await waitFor(() => expect(memory.reads).toBeGreaterThanOrEqual(2));
     expect(screen.queryByText(/Not persisted/)).toBeNull();
+  });
+  // Round 36: the button stayed "Persist dialogue" after no answer, so one more press wrote a second immutable record.
+  it("no answer turns the button into a deliberate Persist again anyway, which records on a press", async () => {
+    const posts = serve("throw");
+    render(<DecisionsPage />);
+    fireEvent.click(persistButton());
+    await screen.findByText(NO_ANSWER);
+    const again = await screen.findByRole("button", { name: "Persist again anyway" });
+    fireEvent.click(again);
+    await waitFor(() => expect(posts.n).toBe(2));
+  });
+  it("a re-read that shows the new record says it was persisted and spends the button", async () => {
+    memory.after = [{ id: "d1", title: "Split the owners.", date: "2026-12-25", outcome: "Split the owners.", executionStatus: "In Progress", hasDialogue: true }];
+    serve("throw");
+    render(<DecisionsPage />);
+    fireEvent.click(persistButton());
+    expect(await screen.findByText("Persisted. The answer was lost on the way back, but it's in Decision Memory below.")).toBeTruthy();
+    expect(persistButton().disabled).toBe(true);
+    expect(screen.queryByText(NO_ANSWER)).toBeNull();
   });
   it("a cut-off success spends the button and points to Decision Memory", async () => {
     serve({ status: 200, body: {} });

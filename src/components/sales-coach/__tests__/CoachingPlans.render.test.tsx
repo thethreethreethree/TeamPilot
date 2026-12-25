@@ -97,7 +97,7 @@ describe("CoachingPlans: a save with no answer", () => {
   it("no answer says the plan may have been saved, reads the list again and keeps the form", async () => {
     const reads = serve("drop");
     await save();
-    expect(await screen.findByText("The server did not answer, so the plan may have been saved. Check the plans above before saving it again.")).toBeTruthy();
+    expect(await screen.findByText("The server did not answer, so the plan may have been saved. Check the plans above, then change the plan to save it again.")).toBeTruthy();
     await waitFor(() => expect(reads()).toBe(2));
     expect((screen.getByLabelText("Plan goal") as HTMLTextAreaElement).value).toBe("Say who you are first");
   });
@@ -115,6 +115,51 @@ describe("CoachingPlans: a save with no answer", () => {
     serve(new Response(JSON.stringify({ error: "Not authenticated." }), { status: 401 }));
     await save();
     expect(await screen.findByText("Your sign-in has ended. Sign in again.")).toBeTruthy();
+  });
+  // Round 36: the same button stayed live with the same plan, so one more press gave the rep the plan twice.
+  it("no answer holds Save plan while the form holds the plan sent; a change frees it", async () => {
+    serve("drop");
+    await save();
+    await screen.findByText(/change the plan to save it again/);
+    const btn = screen.getByRole("button", { name: "Save plan" }) as HTMLButtonElement;
+    expect(btn.disabled).toBe(true);
+    expect(screen.getByRole("status").textContent).toMatch(/may have been saved/);
+    fireEvent.change(screen.getByLabelText("Plan goal"), { target: { value: "Say who you are first, then why" } });
+    expect(btn.disabled).toBe(false);
+  });
+  it("a re-read that shows the new plan means it was saved: the form empties", async () => {
+    let reads = 0;
+    vi.stubGlobal("fetch", vi.fn(async (url: string, init?: RequestInit) => {
+      const u = String(url);
+      if (init?.method === "POST") throw new TypeError("Failed to fetch");
+      if (u.includes("/coaching-plans")) {
+        reads += 1;
+        const made = { ...P, id: "p2", goal: "Say who you are first", progress: null, elementId: null };
+        return new Response(JSON.stringify({ available: true, plans: reads === 1 ? [P] : [P, made] }));
+      }
+      if (u.includes("/assignable-reps")) return new Response(JSON.stringify({ members: [{ id: "r1", full_name: "Ana" }] }));
+      if (u.includes("/scenarios/elements")) return new Response(JSON.stringify({ items: [{ id: "intro.who", label: "Who and what" }] }));
+      return new Response("{}");
+    }));
+    await save();
+    expect(await screen.findByText("Plan saved — the rep sees it on their Training page.")).toBeTruthy();
+    expect((screen.getByLabelText("Plan goal") as HTMLTextAreaElement).value).toBe("");
+  });
+  it("a success keeps a plan started while it saved", async () => {
+    let answer: (r: Response) => void = () => {};
+    vi.stubGlobal("fetch", vi.fn(async (url: string, init?: RequestInit) => {
+      const u = String(url);
+      if (init?.method === "POST") return new Promise<Response>((r) => (answer = r));
+      if (u.includes("/coaching-plans")) return new Response(JSON.stringify({ available: true, plans: [P] }));
+      if (u.includes("/assignable-reps")) return new Response(JSON.stringify({ members: [{ id: "r1", full_name: "Ana" }] }));
+      if (u.includes("/scenarios/elements")) return new Response(JSON.stringify({ items: [{ id: "intro.who", label: "Who and what" }] }));
+      return new Response("{}");
+    }));
+    await save();
+    fireEvent.change(screen.getByLabelText("Plan goal"), { target: { value: "Next: ask for the sale" } });
+    answer(new Response(JSON.stringify({ ok: true })));
+    expect(await screen.findByText("Plan saved — the rep sees it on their Training page.")).toBeTruthy();
+    expect((screen.getByLabelText("Plan goal") as HTMLTextAreaElement).value).toBe("Next: ask for the sale");
   });
   it("ending a plan with no answer says it may have been ended and reads the list again", async () => {
     const reads = serve("drop");

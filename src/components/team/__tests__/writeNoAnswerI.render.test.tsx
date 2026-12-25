@@ -68,7 +68,9 @@ describe("team password create", () => {
     fireEvent.change(screen.getByLabelText("Password"), { target: { value: "Quartz-Harbor-91!lamp" } });
     const before = reads;
     fireEvent.submit(screen.getByLabelText("Title").closest("form")!);
-    expect(await screen.findByText(MAY_HAVE_GONE_THROUGH)).toBeTruthy();
+    // 2026-12-25: the list read again shows no such password, so Create stays held until the title or password changes.
+    expect(await screen.findByText(/this team password may have been created\. Check the list below, then change the title or password/)).toBeTruthy();
+    expect((screen.getByRole("button", { name: "Create" }) as HTMLButtonElement).disabled).toBe(true);
     await waitFor(() => expect(reads).toBe(before + 1));
     expect((screen.getByLabelText("Title") as HTMLInputElement).value).toBe("Sales Team");
     expect(screen.queryByText(/Couldn.t reach the server/)).toBeNull();

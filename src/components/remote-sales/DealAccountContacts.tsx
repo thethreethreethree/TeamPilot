@@ -3,7 +3,7 @@
 import type { Attendance } from "@/lib/coach/remote/revenue/dealAttendance";
 import { buyingCommittee } from "@/lib/coach/remote/revenue/buyingCommittee";
 import { OffDealFlows } from "./OffDealFlows";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import LoadFailedLine from "@/components/ui/LoadFailedLine";
 import Link from "next/link";
 import { Building2, UserPlus, X } from "lucide-react";
@@ -253,6 +253,13 @@ export function AddContact({
   /** A contact made here. Kept as a pick (Accounts review 2026-12-21): if adding it to the deal then failed, the form
    *  stayed open with the name typed, and pressing New contact again made a second one. */
   const [made, setMade] = useState<{ id: string; name: string; title: string | null } | null>(null);
+  // A new contact whose save got no clear answer (round 36): New contact waits while the name and title are the ones
+  // sent, so one more press cannot make a second one; the search runs again so a made contact shows to pick. Kept as
+  // what was sent and compared with the boxes now, so a change frees it. A ref latch stops a double click.
+  const [unsureNew, setUnsureNew] = useState<string | null>(null);
+  const newKey = JSON.stringify([q.trim(), title.trim()]);
+  const newHeld = unsureNew === newKey;
+  const creatingRef = useRef(false);
 
   useEffect(() => {
     let live = true;
@@ -294,6 +301,9 @@ export function AddContact({
   };
 
   const create = async () => {
+    if (newHeld || creatingRef.current) return;
+    creatingRef.current = true;
+    const sentKey = newKey;
     setSaving(true);
     onError(null);
     try {
@@ -306,24 +316,30 @@ export function AddContact({
       // (round 30 sweep). Search again with the name kept, so a contact that was made shows above to pick.
       if (r.unknown || (r.ok && !(r.j as { id?: unknown }).id)) {
         setFoundTry((n) => n + 1);
+        setUnsureNew(sentKey);
         onError(
           r.unknown
-            ? "The server did not answer, so the contact may have been made. If it shows in the list above, pick it rather than making it again."
+            ? "The server did not answer, so the contact may have been made. If it shows in the list above, pick it rather than making it again. To make a new one anyway, change the name or title."
             : "The contact was made, but the answer was cut off. Pick it from the list above rather than making it again.",
         );
         return;
       }
       const j = r.j as { id?: string; error?: string };
       if (!r.ok || !j.id) throw new Error(j.error ?? "Couldn't add the contact.");
+      setUnsureNew(null);
       // It exists now: never offer to make it again. Shown as a pick, so a failed add below is retried by picking it.
       setMade({ id: j.id, name: q.trim(), title: title.trim() || null });
-      setQ("");
-      setTitle("");
+      // `q` and `title` here are what was sent: a box changed while it saved keeps the new words.
+      const sentName = q.trim();
+      const sentTitle = title.trim();
+      setQ((v) => (v.trim() === sentName ? "" : v));
+      setTitle((v) => (v.trim() === sentTitle ? "" : v));
       if (onCreated) await onCreated(j.id);
       else await onPicked(j.id, role);
     } catch (e) {
       onError(errorText(e, "Couldn't add the contact."));
     } finally {
+      creatingRef.current = false;
       setSaving(false);
     }
   };
@@ -359,7 +375,7 @@ export function AddContact({
       {q.trim() && (
         <div className="flex flex-wrap gap-2">
           <input value={title} onChange={(e) => setTitle(e.currentTarget.value)} maxLength={80} placeholder="Job title (optional)" aria-label="Job title" className={`${field} min-w-0 flex-1`} />
-          <button type="button" disabled={saving} onClick={() => void create()} className="rounded-lg border border-default px-2 py-1 text-xs text-primary disabled:opacity-50">
+          <button type="button" disabled={saving || newHeld} onClick={() => void create()} className="rounded-lg border border-default px-2 py-1 text-xs text-primary disabled:opacity-50">
             {saving ? "Adding…" : `New contact “${q.trim()}”${accountId ? " on this account" : ""}`}
           </button>
         </div>

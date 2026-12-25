@@ -37,15 +37,25 @@ export default function CoveragePage() {
   const [removingId, setRemovingId] = useState<string | null>(null);
   const removingRef = useRef<Set<string>>(new Set()); // per-id double-submit latch (RQ13 class)
 
-  const load = useCallback(async () => {
+  // Returns the requirements it read, or null when the read failed.
+  const load = useCallback(async (): Promise<CoverageRequirement[] | null> => {
     setLoading(true);
     setError(false);
     try {
       const res = await fetch("/api/schedule/coverage");
-      if (res.ok) { const j = await res.json(); setReqs(j.requirements ?? []); setGaps(j.gaps ?? []); }
-      else setError(true);
-    } catch { setError(true); }
-    finally { setLoading(false); }
+      if (res.ok) {
+        const j = await res.json();
+        const list = (j.requirements ?? []) as CoverageRequirement[];
+        setReqs(list);
+        setGaps(j.gaps ?? []);
+        return list;
+      }
+      setError(true);
+      return null;
+    } catch {
+      setError(true);
+      return null;
+    } finally { setLoading(false); }
   }, []);
   useEffect(() => { void load(); }, [load]);
 
@@ -83,20 +93,43 @@ export default function CoveragePage() {
     finally { coverRef.current = false; setCovering(null); }
   };
 
+  // A requirement whose save got no answer and is not in the list read again (round 36): Add waits while the form holds
+  // what was sent, so one more press cannot add the same floor twice. Compared with the form now, so a change frees it.
+  const [unsureForm, setUnsureForm] = useState<string | null>(null);
+  const formHeld = unsureForm !== null && unsureForm === JSON.stringify(form);
+
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
     const min = Number(form.minHeadcount);
     const isRole = form.appliesTo === "role";
-    if (!form.minHeadcount.trim() || Number.isNaN(min) || min < 0 || saving || savingRef.current) return;
+    if (!form.minHeadcount.trim() || Number.isNaN(min) || min < 0 || saving || savingRef.current || formHeld) return;
     if (isRole && !form.role.trim()) { setFormError("Name the role this requirement is for."); return; }
     savingRef.current = true;
     setSaving(true);
     setFormError(null);
+    const sentKey = JSON.stringify(form);
+    const byRole = isRole ? { [form.role.trim()]: min } : {};
+    const timeWindow = form.start && form.end ? { start: form.start, end: form.end } : null;
+    const same = (list: CoverageRequirement[]) =>
+      list.filter((r) => r.appliesTo === form.appliesTo && r.minHeadcount === min && JSON.stringify(r.minByRole ?? {}) === JSON.stringify(byRole) && JSON.stringify(r.timeWindow ?? null) === JSON.stringify(timeWindow)).length;
+    const before = error ? null : same(reqs);
+    // Only a form still holding what was sent is emptied: a requirement typed while it saved stays.
+    const clearSent = () => {
+      setUnsureForm(null);
+      setForm((f) => (JSON.stringify(f) === sentKey ? EMPTY : f));
+    };
     // No answer: the requirement may have been saved, and requirements combine (RQ20), so a second press could add
-    // the same floor twice. The list is read again and the form keeps what was entered (2026-12-24 sweep).
+    // the same floor twice. The list is read again: one more matching requirement means it was saved; otherwise the
+    // form keeps what was entered and Add waits until it changes.
     const requirementNoAnswer = async () => {
-      await load();
-      setFormError("The server did not answer, so the requirement may have been saved. Check the list below before adding it again.");
+      const read = await load();
+      if (read && before !== null && same(read) > before) return clearSent();
+      setUnsureForm(sentKey);
+      setFormError(
+        read
+          ? "The server did not answer, so the requirement may have been saved. Check the list below, then change the form to add it again."
+          : "The server did not answer, so the requirement may have been saved, and the list could not be read again. Change the form to add it again.",
+      );
     };
     try {
       const res = await fetch("/api/schedule/coverage", {
@@ -110,7 +143,7 @@ export default function CoveragePage() {
           ...(form.start && form.end ? { timeWindow: { start: form.start, end: form.end } } : {}),
         }),
       });
-      if (res.status === 201) { setForm(EMPTY); await load(); }
+      if (res.status === 201) { clearSent(); await load(); }
       else {
         // The route's own sentence ("Only a manager can set coverage."), and the shared one when signed out.
         const j = ((await res.json().catch(() => null)) ?? {}) as { error?: string };
@@ -175,7 +208,7 @@ export default function CoveragePage() {
             className="rounded-lg bg-surface border border-white/10 px-3 py-2 text-sm text-primary placeholder:text-muted" />
         </div>
         {formError && <p role="alert" className="text-xs text-red-300">{formError}</p>}
-        <button type="submit" disabled={!form.minHeadcount.trim() || saving}
+        <button type="submit" disabled={!form.minHeadcount.trim() || saving || formHeld}
           className="inline-flex items-center gap-2 rounded-lg bg-brand px-4 py-2 text-sm font-semibold text-black disabled:opacity-50">
           {saving ? <Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden /> : <Plus className="w-3.5 h-3.5" aria-hidden />}
           Add

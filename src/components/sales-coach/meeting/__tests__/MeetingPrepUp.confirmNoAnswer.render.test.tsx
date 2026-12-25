@@ -14,7 +14,7 @@ vi.mock("@/lib/supabase/client", () => ({
 import { MeetingPrepUp } from "../MeetingPrepUp";
 
 type Doc = { id: string; filename: string; kind: string; note: string; extractedText: string };
-const st = { confirms: 0, confirm: "drop" as "drop" | "refuse" | "cut", docs: [] as Doc[], readFails: false };
+const st = { confirms: 0, confirm: "drop" as "drop" | "refuse" | "cut", docs: [] as Doc[], readFails: false, okNames: [] as string[] };
 const doc = (id: string, filename: string, kind = "pdf"): Doc => ({ id, filename, kind, note: "", extractedText: "" });
 
 function serve() {
@@ -27,6 +27,11 @@ function serve() {
       if (url.endsWith("/document") && body?.kind === "sign") return new Response(JSON.stringify({ storagePath: "co1/x", token: "t" }));
       if (url.endsWith("/document") && body?.kind === "confirm") {
         st.confirms += 1;
+        if (st.okNames.includes(body.filename)) {
+          const made = doc(`ok-${st.confirms}`, body.filename);
+          st.docs = [...st.docs, made];
+          return new Response(JSON.stringify({ document: made }));
+        }
         if (st.confirm === "refuse") return new Response(JSON.stringify({ error: "Uploaded file not found." }), { status: 400 });
         if (st.confirm === "cut") return new Response("", { status: 200 });
         throw new TypeError("Failed to fetch");
@@ -47,6 +52,8 @@ afterEach(() => {
   st.confirm = "drop";
   st.docs = [];
   st.readFails = false;
+  st.okNames = [];
+  vi.restoreAllMocks();
 });
 
 async function pick(file: File) {
@@ -132,6 +139,9 @@ describe("a prep document save with no answer", () => {
     serve();
     await pick(pdf());
     await screen.findByRole("alert");
+    // Past the save's time on the server (cross-exam round 35, D3).
+    const now = Date.now();
+    vi.spyOn(Date, "now").mockReturnValue(now + 131_000);
     fireEvent.click(screen.getByRole("button", { name: "Check again" }));
     expect(await screen.findByText(/is not in the list, so it was not added\. You can add it again/)).toBeTruthy();
     expect(screen.queryByRole("button", { name: "Check again" })).toBeNull();
@@ -150,5 +160,33 @@ describe("a prep document save with no answer", () => {
     expect(screen.getAllByText("agenda.pdf")).toHaveLength(1);
     expect(screen.queryByRole("alert")).toBeNull();
     expect(st.confirms).toBe(1);
+  });
+
+  // Cross-exam round 35, D3: the confirm route reads the file for up to two minutes before the row exists, so a Check
+  // again inside that time that finds nothing keeps the hold.
+  it("Check again soon after, with nothing in the list yet: still held, and says it may still be read", async () => {
+    serve();
+    await pick(pdf());
+    await screen.findByRole("alert");
+    fireEvent.click(screen.getByRole("button", { name: "Check again" }));
+    expect(await screen.findByText(/is not in the list yet: reading a file can take up to two minutes/)).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Check again" })).toBeTruthy();
+    fireEvent.change(document.querySelector('input[type="file"]') as HTMLInputElement, { target: { files: [pdf()] } });
+    expect((await screen.findByRole("alert")).textContent).toMatch(/may already be added/);
+    expect(st.confirms).toBe(1);
+  });
+
+  // Cross-exam round 35, D4: adding another document dropped this one's hold, and picking it again saved it twice.
+  it("adding a different document keeps the first one held", async () => {
+    serve();
+    await pick(pdf());
+    await screen.findByRole("alert");
+    st.okNames = ["notes.pdf"];
+    fireEvent.change(document.querySelector('input[type="file"]') as HTMLInputElement, { target: { files: [new File(["n"], "notes.pdf", { type: "application/pdf" })] } });
+    expect(await screen.findByText("notes.pdf")).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Check again" })).toBeTruthy();
+    fireEvent.change(document.querySelector('input[type="file"]') as HTMLInputElement, { target: { files: [pdf()] } });
+    expect((await screen.findByRole("alert")).textContent).toMatch(/may already be added/);
+    expect(st.confirms).toBe(2);
   });
 });

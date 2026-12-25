@@ -68,10 +68,24 @@ describe("Team page: revoking an invitation keeps the reason typed", () => {
       vi.mocked(fetchTeam).mockResolvedValueOnce({ members: [], invitations: [], mode: "live-error", unreachable: true });
       throw new TypeError("Failed to fetch");
     });
-    await waitFor(() => expect(toast.error).toHaveBeenCalledWith("Not sure it went through", expect.stringMatching(/and the list could not be read again\. Reload the page in a moment/)));
+    await waitFor(() => expect(toast.error).toHaveBeenCalledWith("Not sure it went through", expect.stringMatching(/and the list could not be read again\. Press Try again in a moment/)));
     expect(toast.error).not.toHaveBeenCalledWith(expect.anything(), expect.stringMatching(/The list was read again/));
     expect(await screen.findByText(/Couldn't reach the server to read the team again, so the list below is from before\./)).toBeTruthy();
     expect(screen.queryByText(/database rejected/)).toBeNull();
+    expect(screen.getByRole("button", { name: "Revoke invitation for sam@acme.test" })).toBeTruthy();
+  });
+
+  // Cross-exam round 35, D11 and M9: the read after no answer was refused by the database. The people already shown
+  // stay (the earlier test had none to lose), and the sentence says the list is from before.
+  it("a refused read after no answer keeps the people shown and says the list is from before", async () => {
+    const ada = { id: "u1", fullName: "Ada Member", role: "member" as const, status: "active" as const, removedAt: null, createdAt: "2026-07-01T00:00:00Z" };
+    vi.mocked(fetchTeam).mockResolvedValueOnce({ members: [ada], invitations: [{ id: "inv1", email: "sam@acme.test", role: "member", code: "c", invitedAt: "2026-12-01T00:00:00Z", expiresAt: "2099-01-01T00:00:00Z", acceptedAt: null, revokedAt: null }], mode: "live-data" } as never);
+    await revokeWith(async () => {
+      vi.mocked(fetchTeam).mockResolvedValueOnce({ members: [], invitations: [], mode: "live-error", unreachable: false });
+      throw new TypeError("Failed to fetch");
+    });
+    expect(await screen.findByText(/Couldn't read the team again: the database rejected the request, so the list below is from before\./)).toBeTruthy();
+    expect(screen.getAllByText("Ada Member").length).toBeGreaterThan(0);
     expect(screen.getByRole("button", { name: "Revoke invitation for sam@acme.test" })).toBeTruthy();
   });
 });

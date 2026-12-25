@@ -79,7 +79,7 @@ describe("a write with no answer whose re-read also fails", () => {
     // The booking link above has its own Save; the editor's is the last one.
     fireEvent.click(screen.getAllByRole("button", { name: "Save" }).at(-1)!);
     await waitFor(() => expect(reads).toBe(2));
-    expect(await screen.findByText(/may have gone through/)).toBeTruthy();
+    expect(await screen.findByText(/may have been saved, and the list could not be read again/)).toBeTruthy();
     expect((screen.getByLabelText("Template text") as HTMLTextAreaElement).value).toBe("Thanks, talk soon");
     expect(await screen.findByText(/last refresh of the templates did not finish/)).toBeTruthy();
     expect(screen.queryByText(/Couldn.t load the templates/)).toBeNull();
@@ -101,7 +101,7 @@ describe("a write with no answer whose re-read also fails", () => {
     fireEvent.change(screen.getByLabelText("What they asked for"), { target: { value: "Outlook sync" } });
     fireEvent.click(screen.getByRole("button", { name: "File" }));
     await waitFor(() => expect(listReads).toBe(2));
-    expect(await screen.findByText(/may have gone through/)).toBeTruthy();
+    expect(await screen.findByText(/this request may have been filed\. Check the requests above/)).toBeTruthy();
     expect((screen.getByLabelText("What they asked for") as HTMLInputElement).value).toBe("Outlook sync");
     expect(screen.getByText("Spanish menu")).toBeTruthy();
     expect(screen.queryByText(/Couldn.t load feature requests/)).toBeNull();
@@ -167,7 +167,7 @@ describe("supervisor B2: a write with no answer reads the list again", () => {
     fireEvent.click(await screen.findByRole("button", { name: "New competition" }));
     fireEvent.change(screen.getByPlaceholderText("December sprint"), { target: { value: "Q1 push" } });
     fireEvent.click(screen.getByRole("button", { name: /Start|Set it up/ }));
-    expect(await screen.findByText(/may have gone through/)).toBeTruthy();
+    expect(await screen.findByText(/the competition may have been set up\. Check the list/)).toBeTruthy();
     await waitFor(() => expect(reads).toBe(2));
     expect((screen.getByPlaceholderText("December sprint") as HTMLInputElement).value).toBe("Q1 push");
   });

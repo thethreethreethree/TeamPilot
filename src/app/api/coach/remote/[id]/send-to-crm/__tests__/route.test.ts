@@ -24,7 +24,8 @@ vi.mock("@/lib/supabase/admin", () => ({
 import { getSession } from "@/lib/data/salesCoach";
 import { GET, POST } from "../route";
 
-const call = () => POST(new Request("http://x", { method: "POST" }) as never, { params: Promise.resolve({ id: "s1" }) });
+const call = (body?: unknown) =>
+  POST(new Request("http://x", body === undefined ? { method: "POST" } : { method: "POST", body: JSON.stringify(body) }) as never, { params: Promise.resolve({ id: "s1" }) });
 const S = { id: "s1", companyId: "co1", context: "phone", sessionKind: "sales", status: "ended" };
 beforeEach(() => {
   vi.clearAllMocks();
@@ -45,6 +46,17 @@ describe("send-to-crm", () => {
     expect(await (await call()).json()).toEqual({ queued: 1 });
     expect(st.rpc).toHaveBeenCalledWith("rss_webhook_enqueue", { p_company: "co1", p_event: "call.to_crm", p_payload: { sessionId: "s1", sentBy: "rep1" } });
   });
+  // Cross-exam round 35: the press's id is kept in the delivery so the read-back can find that press alone.
+  it("keeps the press's requestId in the queued delivery; a malformed one is dropped, never stored", async () => {
+    await call({ requestId: "3f2a9c1e-0b7d-4e1a-9c3b-2d5f6a7b8c9d" });
+    expect(st.rpc).toHaveBeenLastCalledWith("rss_webhook_enqueue", {
+      p_company: "co1",
+      p_event: "call.to_crm",
+      p_payload: { sessionId: "s1", sentBy: "rep1", requestId: "3f2a9c1e-0b7d-4e1a-9c3b-2d5f6a7b8c9d" },
+    });
+    await call({ requestId: "x'; drop table" });
+    expect(st.rpc).toHaveBeenLastCalledWith("rss_webhook_enqueue", { p_company: "co1", p_event: "call.to_crm", p_payload: { sessionId: "s1", sentBy: "rep1" } });
+  });
   it("no CRM connected → 409 saying where an admin sets it up", async () => {
     st.rpc.mockResolvedValue({ data: 0, error: null });
     const r = await call();
@@ -62,13 +74,27 @@ describe("send-to-crm", () => {
   });
 });
 
-describe("send-to-crm read-back (supervisor round 34 risk sweep)", () => {
-  const read = () => GET(new Request("http://x") as never, { params: Promise.resolve({ id: "s1" }) });
-  it("counts only this call's CRM deliveries in the caller's company", async () => {
+describe("send-to-crm read-back (supervisor round 34 risk sweep; cross-exam round 35)", () => {
+  const RID = "3f2a9c1e-0b7d-4e1a-9c3b-2d5f6a7b8c9d";
+  const read = (q = `?requestId=${RID}`) => GET(new Request(`http://x${q}`) as never, { params: Promise.resolve({ id: "s1" }) });
+  it("counts only this press's CRM deliveries for this call in the caller's company, never a colleague's send", async () => {
     st.filters = [];
+    st.count = { count: 1, error: null };
+    expect(await (await read()).json()).toEqual({ deliveries: 1 });
+    expect(st.filters).toEqual([
+      ["from", "webhook_deliveries"],
+      ["company_id", "co1"],
+      ["event", "call.to_crm"],
+      ["payload->>sessionId", "s1"],
+      ["payload->>requestId", RID],
+    ]);
     st.count = { count: 2, error: null };
-    expect(await (await read()).json()).toEqual({ deliveries: 2 });
-    expect(st.filters).toEqual([["from", "webhook_deliveries"], ["company_id", "co1"], ["event", "call.to_crm"], ["payload->>sessionId", "s1"]]);
+  });
+  it("without a requestId (or a malformed one) it is a 400 and nothing is counted", async () => {
+    st.filters = [];
+    expect((await read("")).status).toBe(400);
+    expect((await read("?requestId=a%27b")).status).toBe(400);
+    expect(st.filters).toEqual([]);
   });
   it("a call the caller can't open is 404, and nothing is counted", async () => {
     st.filters = [];

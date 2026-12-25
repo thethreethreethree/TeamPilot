@@ -29,6 +29,9 @@ function kindOf(file: File): "image" | "text" | "pdf" {
   return "text";
 }
 
+/** How long a document save may take on the server (the confirm route reads the file, up to its 120 s limit). */
+const CONFIRM_WINDOW_MS = 130_000;
+
 export function MeetingPrepUp({ onStart }: { onStart?: (prepId: string) => void }) {
   const supabase = useMemo(() => createClient(), []);
   const [prepId, setPrepId] = useState<string | null>(null);
@@ -42,7 +45,16 @@ export function MeetingPrepUp({ onStart }: { onStart?: (prepId: string) => void 
   const [uploadError, setUploadError] = useState<string | null>(null);
   // A document whose save got no answer: it may be added (reading a file can outlast the answer), so it is checked
   // from the list instead of added again, and an image's Add waits until the list is read (2026-12-25 sweep).
-  const [confirmHeld, setConfirmHeld] = useState<{ filename: string; before: number } | null>(null);
+  // One hold per file: adding another document used to drop this one's hold, and picking it again saved it twice
+  // (cross-exam round 35, D4). sentAt is when its save went out.
+  const [held, setHeld] = useState<Record<string, { before: number; sentAt: number }>>({});
+  const release = (filename: string) =>
+    setHeld((h) => {
+      if (!(filename in h)) return h;
+      const next = { ...h };
+      delete next[filename];
+      return next;
+    });
   const [checking, setChecking] = useState(false);
   const savedTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [savedTick, setSavedTick] = useState(false);
@@ -156,25 +168,29 @@ export function MeetingPrepUp({ onStart }: { onStart?: (prepId: string) => void 
 
   // A fresh copy of the file's name in the list means the save went in; otherwise it is held with a sentence.
   const settleAdd = useCallback(
-    async (filename: string, before: number, checked = false) => {
+    async (filename: string, before: number, sentAt: number, checked = false) => {
       const list = await rereadDocs();
       if (list) setDocuments(list);
       if (list && list.filter((d) => d.filename === filename).length > before) {
         // Only this file's pending image goes: a different image picked meanwhile, and its note, stay (cross-exam round 34, D3).
         setPending((p) => (p?.file.name === filename ? null : p));
-        setConfirmHeld(null);
+        release(filename);
         setUploadError(null);
         return;
       }
-      // Check again read the list and the file is still not there: it was not added, so it may be added again. The
-      // hold used to last until the file was renamed or the page reloaded, which starts an empty prep (supervisor
-      // round 33).
+      // Check again read the list and the file is still not there. Once the save's time is up it was not added, so it
+      // may be added again (the hold used to last until a reload, supervisor round 33); before that it may still be
+      // being read, so it stays held (cross-exam round 35, D3).
       if (checked && list) {
-        setConfirmHeld(null);
-        setUploadError(`“${filename}” is not in the list, so it was not added. You can add it again.`);
+        if (Date.now() - sentAt >= CONFIRM_WINDOW_MS) {
+          release(filename);
+          setUploadError(`“${filename}” is not in the list, so it was not added. You can add it again.`);
+        } else {
+          setUploadError(`“${filename}” is not in the list yet: reading a file can take up to two minutes. Check again in a moment before adding it again.`);
+        }
         return;
       }
-      setConfirmHeld({ filename, before });
+      setHeld((h) => ({ ...h, [filename]: { before, sentAt } }));
       setUploadError(
         list
           ? `The server did not answer, so “${filename}” may still be added: reading a file can take a moment. It is not in the list yet. Check again before adding it again.`
@@ -185,10 +201,11 @@ export function MeetingPrepUp({ onStart }: { onStart?: (prepId: string) => void 
   );
 
   const checkAgain = async () => {
-    if (!confirmHeld || checking) return;
+    const entries = Object.entries(held);
+    if (entries.length === 0 || checking) return;
     setChecking(true);
     try {
-      await settleAdd(confirmHeld.filename, confirmHeld.before, true);
+      for (const [filename, h] of entries) await settleAdd(filename, h.before, h.sentAt, true);
     } finally {
       setChecking(false);
     }
@@ -199,12 +216,11 @@ export function MeetingPrepUp({ onStart }: { onStart?: (prepId: string) => void 
       if (!prepId) return;
       // The same file picked again while its save may have gone in is held for documents too, not only images: a text
       // or PDF went straight to a second save (supervisor round 33, cross-exam D4).
-      if (confirmHeld?.filename === file.name) {
+      if (held[file.name]) {
         setUploadError(`“${file.name}” may already be added. Press Check again before adding it again.`);
         return;
       }
       const before = documents.filter((d) => d.filename === file.name).length;
-      setConfirmHeld(null);
       setUploading(true);
       setUploadError(null);
       try {
@@ -218,13 +234,14 @@ export function MeetingPrepUp({ onStart }: { onStart?: (prepId: string) => void 
         const { storagePath, token } = await signRes.json();
         const up = await supabase.storage.from(AUDIO_BUCKET).uploadToSignedUrl(storagePath, token, file);
         if (up.error) throw new Error("upload failed");
+        const sentAt = Date.now();
         const confirmRes = await sendJson(base, {
           method: "POST",
           headers: { "content-type": "application/json" },
           body: JSON.stringify({ kind: "confirm", storagePath, filename: file.name, mimeType: file.type, note }),
         });
         // The save may have gone in: decided from the list, never by adding the file a second time.
-        if (confirmRes.unknown) return void (await settleAdd(file.name, before));
+        if (confirmRes.unknown) return void (await settleAdd(file.name, before, sentAt));
         if (!confirmRes.ok) {
           const said = (confirmRes.j as { error?: unknown }).error;
           setUploadError(typeof said === "string" && said.trim() ? said : "Couldn't add that file. Try again.");
@@ -232,7 +249,7 @@ export function MeetingPrepUp({ onStart }: { onStart?: (prepId: string) => void 
         }
         const document = (confirmRes.j as { document?: PrepDocument }).document;
         // Saved, but the answer was cut off: the list says what was added.
-        if (!document || typeof document.id !== "string") return void (await settleAdd(file.name, before));
+        if (!document || typeof document.id !== "string") return void (await settleAdd(file.name, before, sentAt));
         setDocuments((d) => [...d, document]);
         setPending(null);
       } catch {
@@ -241,7 +258,7 @@ export function MeetingPrepUp({ onStart }: { onStart?: (prepId: string) => void 
         setUploading(false);
       }
     },
-    [prepId, supabase, documents, settleAdd, confirmHeld]
+    [prepId, supabase, documents, settleAdd, held]
   );
 
   const onPickFile = (file: File | null) => {
@@ -377,7 +394,7 @@ export function MeetingPrepUp({ onStart }: { onStart?: (prepId: string) => void 
             <div className="flex gap-2">
               <button
                 type="button"
-                disabled={uploading || confirmHeld?.filename === pending.file.name}
+                disabled={uploading || !!held[pending.file.name]}
                 onClick={() => void uploadDoc(pending.file, pending.note)}
                 className="rounded-lg bg-ember-400 text-[#09090B] px-4 py-2 text-sm font-bold disabled:opacity-60 active:scale-[0.98] transition-transform"
               >
@@ -406,7 +423,7 @@ export function MeetingPrepUp({ onStart }: { onStart?: (prepId: string) => void 
           </label>
         )}
         {uploadError && <p role="alert" className="text-xs text-red-600 dark:text-red-300">{uploadError}</p>}
-        {confirmHeld && (
+        {Object.keys(held).length > 0 && (
           <button
             type="button"
             onClick={() => void checkAgain()}

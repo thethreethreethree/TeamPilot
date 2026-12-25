@@ -119,7 +119,9 @@ function TeamInner() {
           ? loaded
             ? "Couldn't reach the server to read the team again, so the list below is from before."
             : "Couldn't reach the server to load the team. Check the connection, then try again."
-          : "Couldn't load the team — the database rejected the request. If it keeps failing, it is likely an access-policy issue."
+          : loaded
+            ? "Couldn't read the team again: the database rejected the request, so the list below is from before."
+            : "Couldn't load the team — the database rejected the request. If it keeps failing, it is likely an access-policy issue."
       );
       setLoading(false);
       return false;
@@ -851,7 +853,7 @@ function InviteRow({
         UNSURE_TITLE,
         fresh
           ? "The server did not answer, so the invitation may have been revoked. The list was read again: check it before revoking again."
-          : "The server did not answer, so the invitation may have been revoked, and the list could not be read again. Reload the page in a moment and check it before revoking again.",
+          : "The server did not answer, so the invitation may have been revoked, and the list could not be read again. Press Try again in a moment and check it before revoking again.",
       );
       return "unsure";
     }

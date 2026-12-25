@@ -5,7 +5,7 @@ import LoadFailedLine from "@/components/ui/LoadFailedLine";
 import Link from "next/link";
 import { BookOpen, Check, Pause, Play } from "lucide-react";
 import { clampSeek, listenSecondsLeft } from "@/lib/coach/remote/lessonListen";
-import { sendJson, MAY_HAVE_GONE_THROUGH } from "@/lib/http/fetchJson";
+import { sendJson } from "@/lib/http/fetchJson";
 
 /**
  * "Your courses" — the training courses a manager gave this rep (2026-11-26, Gong F17.1; migrations 0355, 0357). Each
@@ -348,19 +348,37 @@ export function QuizTake({ assignmentId, step, onPassed, onChanged }: { assignme
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
   const r = step.quizResult;
+  // Answers sent with no answer back may have been checked, and every check is a counted try. The answers sent are held,
+  // and "Check answers" stays off while the same ones are picked (2026-12-25). Changing an answer frees it; the course
+  // read again showing one more try means it landed.
+  const [unsure, setUnsure] = useState<{ key: string; triesBefore: number } | null>(null);
+  const [note, setNote] = useState<string | null>(null);
+  const submittingRef = useRef(false);
+  const tries = r?.tries ?? 0;
+  if (unsure && tries > unsure.triesBefore) {
+    setUnsure(null);
+    setNote("Checked. The answer was lost on the way back, but the try is counted above.");
+  }
+  const held = unsure !== null && JSON.stringify(picked) === unsure.key;
   const submit = async () => {
+    if (submittingRef.current) return;
+    submittingRef.current = true;
+    const sent = picked;
+    const triesBefore = tries;
     setBusy(true);
     setErr(null);
+    setNote(null);
     try {
       const res = await sendJson("/api/coach/remote/course-assignments/quiz", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ assignmentId, stepUid: step.uid, answers: picked }) });
       const j = res.j as Partial<Graded> & { error?: string };
       if (res.unknown) {
-        // No answer: the answers may have been graded and counted as a try. Say so and read the course again, which
-        // shows the result if it landed.
-        setErr(MAY_HAVE_GONE_THROUGH);
+        // No answer: the answers may have been graded and counted as a try. Hold them and read the course again, which
+        // shows one more try if it landed.
+        setUnsure({ key: JSON.stringify(sent), triesBefore });
         onChanged();
         return;
       }
+      setUnsure(null);
       if (!res.ok) {
         setErr(j.error ?? "Couldn't check your answers — try again.");
         if (res.status === 409) onChanged();
@@ -372,6 +390,7 @@ export function QuizTake({ assignmentId, step, onPassed, onChanged }: { assignme
     } catch {
       setErr("Couldn't reach the server.");
     } finally {
+      submittingRef.current = false;
       setBusy(false);
     }
   };
@@ -408,9 +427,15 @@ export function QuizTake({ assignmentId, step, onPassed, onChanged }: { assignme
           {graded.passed ? "Passed." : `You need ${graded.pass}% to pass — change your answers and check again.`}
         </p>
       )}
+      {held && (
+        <p role="status" className="text-secondary">
+          The server did not answer, so your answers may have been checked and counted as a try. Check your tries above, then change an answer to check again.
+        </p>
+      )}
+      {note && <p role="status" className="text-secondary">{note}</p>}
       {err && <p role="alert" className="text-secondary">{err}</p>}
       {!graded?.passed && (
-        <button type="button" disabled={busy || picked.some((p) => p === null)} onClick={() => void submit()} className="rounded-lg bg-ember-400 px-3 py-1 font-semibold text-ink-950 disabled:opacity-60">
+        <button type="button" disabled={busy || held || picked.some((p) => p === null)} onClick={() => void submit()} className="rounded-lg bg-ember-400 px-3 py-1 font-semibold text-ink-950 disabled:opacity-60">
           {busy ? "Checking…" : "Check answers"}
         </button>
       )}

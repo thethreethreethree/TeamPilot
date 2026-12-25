@@ -84,6 +84,11 @@ export async function fetchTeam(): Promise<TeamSnapshot> {
       : members.length === 0 && invitations.length === 0
         ? "live-empty"
         : "live-data",
-    unreachable: (!!membersRes.error && membersRes.status === 0) || (!!invitesRes.error && invitesRes.status === 0),
+    // Unreachable only when every failed read got no answer: a database refusal on the other read is not a connection
+    // problem (cross-exam round 35, D11).
+    unreachable:
+      (!!membersRes.error || !!invitesRes.error) &&
+      (!membersRes.error || membersRes.status === 0) &&
+      (!invitesRes.error || invitesRes.status === 0),
   };
 }

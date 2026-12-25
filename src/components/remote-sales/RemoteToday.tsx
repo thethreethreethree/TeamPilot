@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import LoadFailedLine from "@/components/ui/LoadFailedLine";
 import Link from "next/link";
 import { AlertCircle, CalendarClock, ChevronDown, ListChecks, Loader2, Mail, Phone, Target } from "lucide-react";
@@ -58,6 +58,12 @@ export function RemoteToday() {
   const [editing, setEditing] = useState(false);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
+  // A save that got no answer may have kept the plan. The words sent are held here, and "Plan my day" stays off while the
+  // box still holds them: each press is a new organize run and a new row (2026-12-25). Changing the words frees it.
+  const [unsure, setUnsure] = useState<{ dump: string; read: boolean } | null>(null);
+  const [note, setNote] = useState<string | null>(null);
+  const savingRef = useRef(false);
+  const held = unsure !== null && dump.trim() === unsure.dump;
   const day = localDay();
   // Opening Today counts as having seen it today, so Calls won't send you back here (review 2026-11-25).
   useEffect(() => {
@@ -66,18 +72,21 @@ export function RemoteToday() {
   const tz = new Date().getTimezoneOffset();
 
   const beginLoad = useLatestOnly();
-  const load = useCallback(async () => {
+  /** The day as read, or null when it couldn't be read (or a later read took over). */
+  const load = useCallback(async (): Promise<DayRes | null> => {
     const isLatest = beginLoad();
     try {
       const r = await fetch(`/api/coach/remote/day?day=${day}&tz=${tz}`, { cache: "no-store" });
-      if (!isLatest()) return;
+      if (!isLatest()) return null;
       if (!r.ok) throw new Error(String(r.status));
-      const j = await r.json();
-      if (!isLatest()) return;
+      const j = (await r.json()) as DayRes;
+      if (!isLatest()) return null;
       setD(j);
       setFailed(false); // a later success clears an earlier failure (2026-11-23)
+      return j;
     } catch {
       if (isLatest()) setFailed(true);
+      return null;
     }
   }, [day, tz, beginLoad]);
   useEffect(() => {
@@ -89,23 +98,43 @@ export function RemoteToday() {
   }, [load]);
 
   const save = async () => {
+    if (savingRef.current) return;
+    savingRef.current = true;
+    const sent = dump.trim();
+    // Each save adds a new plan row, so a plan with these words and a different createdAt is the one this save kept.
+    const before = d?.plan?.createdAt ?? null;
     setBusy(true);
     setErr(null);
+    setNote(null);
     try {
       const r = await sendJson("/api/coach/remote/day", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ day, dump: dump.trim(), tzOffsetMin: tz }),
+        body: JSON.stringify({ day, dump: sent, tzOffsetMin: tz }),
       });
       const j = r.j as { error?: string; organized?: boolean };
-      // No answer: the plan may have been saved. The day is read again, and the typed plan stays in the box.
-      if (!r.ok) { if (r.unknown) await load(); throw new Error(j.error ?? "Couldn't save your plan."); }
+      if (!r.ok && r.unknown) {
+        // No answer: the plan may have been saved. Read the day again; a new plan in these words means it was.
+        const read = await load();
+        const kept = read?.plan;
+        if (kept && (kept.dump ?? "").trim() === sent && (kept.createdAt ?? null) !== before) {
+          setUnsure(null);
+          setEditing(false);
+          setNote("Saved. The answer was lost on the way back, but your plan is below.");
+        } else {
+          setUnsure({ dump: sent, read: read !== null });
+        }
+        return;
+      }
+      if (!r.ok) throw new Error(j.error ?? "Couldn't save your plan.");
+      setUnsure(null);
       if (!j.organized) setErr("Saved in your words — it couldn't be organized this time.");
       setEditing(false);
       await load();
     } catch (e) {
       setErr(errorText(e, "Couldn't save your plan."));
     } finally {
+      savingRef.current = false;
       setBusy(false);
     }
   };
@@ -135,7 +164,7 @@ export function RemoteToday() {
               className="mt-3 w-full rounded-lg border border-default bg-base p-3 text-sm text-primary"
             />
             <div className="mt-2 flex gap-2">
-              <button type="button" onClick={() => void save()} disabled={busy || !dump.trim()} className="inline-flex items-center gap-1.5 rounded-lg bg-brand px-3 py-1.5 text-xs font-semibold text-black disabled:opacity-50">
+              <button type="button" onClick={() => void save()} disabled={busy || !dump.trim() || held} className="inline-flex items-center gap-1.5 rounded-lg bg-brand px-3 py-1.5 text-xs font-semibold text-black disabled:opacity-50">
                 {busy && <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden />}
                 Plan my day
               </button>
@@ -187,6 +216,7 @@ export function RemoteToday() {
               type="button"
               onClick={() => {
                 setDump(plan.dump ?? "");
+                setNote(null);
                 setEditing(true);
               }}
               className="text-xs text-secondary underline-offset-2 hover:text-primary hover:underline"
@@ -195,6 +225,14 @@ export function RemoteToday() {
             </button>
           </div>
         )}
+        {showForm && held && unsure && (
+          <p role="status" className="mt-2 text-xs text-amber-700 dark:text-amber-300">
+            {unsure.read
+              ? `The server did not answer, so your plan may have been saved. Check your plan for today${editing ? " (Cancel shows it)" : ""}, then change the words to plan your day again.`
+              : "The server did not answer, so your plan may have been saved, and today could not be read again to check. Reload the page, then change the words to plan your day again."}
+          </p>
+        )}
+        {note && <p role="status" className="mt-2 text-xs text-secondary">{note}</p>}
         {err && <p role="alert" className="mt-2 text-xs text-amber-700 dark:text-amber-300">{err}</p>}
       </section>
 

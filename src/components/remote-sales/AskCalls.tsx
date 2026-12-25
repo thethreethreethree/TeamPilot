@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Sparkles } from "lucide-react";
 import { CitedAnswer, citedPlainText, type Citation } from "@/components/sales-coach/CitedAnswer";
 import { CopyAnswer } from "@/components/sales-coach/CopyAnswer";
@@ -214,6 +214,11 @@ function SaveAsDocument({ ask }: { ask: { question: string; sessionIds: string[]
   const [title, setTitle] = useState(ask.question.slice(0, 120));
   const [state, setState] = useState<"idle" | "saving" | "saved">("idle");
   const [err, setErr] = useState<string | null>(null);
+  // A save that got no answer and could not be found among the documents (round 36): Save waits while the title is the
+  // one sent, so one more press cannot keep the answer twice. Compared with the box now, so a new title frees it.
+  const [unsure, setUnsure] = useState<string | null>(null);
+  const held = unsure !== null && title.trim() === unsure;
+  const savingRef = useRef(false);
   if (state === "saved") {
     return (
       <p role="status" className="mt-1 text-[11px] text-secondary">
@@ -221,27 +226,65 @@ function SaveAsDocument({ ask }: { ask: { question: string; sessionIds: string[]
       </p>
     );
   }
+  // How many of the person's documents have this title and this answer as their first version, or null when the list
+  // could not be read.
+  const countSaved = async (t: string): Promise<number | null> => {
+    try {
+      const r = await fetch("/api/coach/remote/documents", { cache: "no-store" });
+      if (!r.ok) return null;
+      const j = (await r.json()) as { documents?: Array<{ title: string; versions?: Array<{ version: number; content: string }> }> };
+      if (!Array.isArray(j.documents)) return null;
+      return j.documents.filter((d) => d.title.trim() === t && (d.versions ?? []).some((v) => v.version === 1 && v.content.trim() === ask.text.trim())).length;
+    } catch {
+      return null;
+    }
+  };
   const save = async () => {
-    if (!title.trim()) return;
+    const t = title.trim();
+    if (!t || held || savingRef.current) return;
+    savingRef.current = true;
     setState("saving");
     setErr(null);
     try {
-      const r = await sendJson("/api/coach/remote/documents", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ title: title.trim(), sessionIds: ask.sessionIds, content: ask.text, citations: ask.citations }) });
+      const before = await countSaved(t);
+      const r = await sendJson("/api/coach/remote/documents", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ title: t, sessionIds: ask.sessionIds, content: ask.text, citations: ask.citations }) });
       const j = r.j as { error?: string };
-      if (!r.ok) {
-        // No answer: the document may have been saved; "try again" would save it twice (2026-12-24 sweep).
-        setErr(r.unknown ? "The server did not answer, so the document may have been saved. Check Documents before saving it again." : (j.error ?? "Couldn't save it — try again."));
+      // No answer: the document may have been saved, and saving again keeps it twice (2026-12-24 sweep). The documents are
+      // counted again: one more means it was saved; otherwise the title is held until it changes.
+      if (r.unknown) {
+        const after = before === null ? null : await countSaved(t);
+        if (before !== null && after !== null && after > before) {
+          setUnsure(null);
+          setState("saved");
+          return;
+        }
+        setUnsure(t);
+        setErr(
+          after !== null
+            ? "The server did not answer, so the document may have been saved. Check Documents, then change the title to save it again."
+            : "The server did not answer, so the document may have been saved, and your documents could not be checked. Change the title to save it again.",
+        );
         setState("idle");
-      } else setState("saved");
+        return;
+      }
+      if (!r.ok) {
+        setErr(j.error ?? "Couldn't save it — try again.");
+        setState("idle");
+      } else {
+        setUnsure(null);
+        setState("saved");
+      }
     } catch {
       setErr("Couldn't reach the server.");
       setState("idle");
+    } finally {
+      savingRef.current = false;
     }
   };
   return (
     <div role="group" aria-label="Save as document" className="mt-1 flex flex-wrap items-center gap-1.5">
       <input aria-label="Document title" value={title} maxLength={120} onChange={(e) => setTitle(e.target.value)} className="min-w-0 flex-1 rounded-lg border border-default bg-surface px-2 py-1 text-[11px] text-primary" />
-      <button type="button" disabled={state === "saving" || !title.trim()} onClick={() => void save()} className="rounded-lg border border-default px-2 py-1 text-[11px] text-secondary hover:text-primary disabled:opacity-50">
+      <button type="button" disabled={state === "saving" || held || !title.trim()} onClick={() => void save()} className="rounded-lg border border-default px-2 py-1 text-[11px] text-secondary hover:text-primary disabled:opacity-50">
         {state === "saving" ? "Saving…" : "Save as document"}
       </button>
       {err && <p role="alert" className="w-full text-[11px] text-amber-700 dark:text-amber-300">{err}</p>}

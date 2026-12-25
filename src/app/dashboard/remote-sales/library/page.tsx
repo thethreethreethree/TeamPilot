@@ -152,15 +152,25 @@ export default function LibraryPage() {
   const [wire, setWire] = useState<Wire | null>(null);
   const [failed, setFailed] = useState(false);
   const [note, setNote] = useState<string | null>(null);
+  // The call whose request got no answer: its Ask again button says "anyway" until a press gets an answer.
+  const [unsureAsk, setUnsureAsk] = useState<string | null>(null);
 
   // Only the newest load writes (2026-11-26): switching tabs, or opening on ?scope=company, starts a second load, and an
   // older answer arriving last must not put the other tab's calls on screen.
   const loadSeq = useRef(0);
+  // The tab on screen now: a write's follow-up read is for this tab, not the one the write started on, so switching tabs
+  // while it is out never puts the other tab's calls under this one (cross-exam round 36, D1).
+  const scopeRef = useRef(scope);
+  scopeRef.current = scope;
+  // A tab switch emptied the list and its read has not landed: a keep read that overtakes it must not leave "Loading…"
+  // forever with no Try again, so its failure shows the could-not-load line (cross-exam round 36, D1).
+  const emptiedRef = useRef(false);
   // keep: a re-read after a write that got no answer. The list stays on screen if it fails, and the answer (true = the
   // read worked) picks the sentence, so "the list is read again" is never said over a list from before.
   const load = useCallback(async (s: "mine" | "company", keep = false): Promise<boolean> => {
     const seq = ++loadSeq.current;
     if (!keep) {
+      emptiedRef.current = true;
       setWire(null);
       setFailed(false);
     }
@@ -169,20 +179,24 @@ export default function LibraryPage() {
       if (!r.ok) throw new Error(String(r.status));
       const w = (await r.json()) as Wire;
       if (seq === loadSeq.current) {
+        emptiedRef.current = false;
         setWire(w);
         setFailed(false);
       }
       return true;
     } catch {
-      if (seq === loadSeq.current && !keep) setFailed(true);
+      if (seq === loadSeq.current && (!keep || emptiedRef.current)) setFailed(true);
       return false;
     }
   }, []);
   /** The no-answer sentence for a write that may have landed, by whether the list could be read again. */
-  const unsure = async (what: string) =>
-    (await load(scope, true))
-      ? `The server did not answer, so ${what}. The list is read again.`
+  const unsure = async (what: string) => {
+    if (await load(scopeRef.current, true)) return `The server did not answer, so ${what}. The list is read again.`;
+    // A tab switch emptied the list: nothing below is from before, and Try again is on screen.
+    return emptiedRef.current
+      ? `The server did not answer, so ${what}, and the list could not be read. Press Try again in a moment to see.`
       : `The server did not answer, so ${what}, and the list could not be read again, so what is below is from before. Reload the page in a moment to see.`;
+  };
   // The linked item (0359): scrolled to once the list is in; null = not here for this person.
   // Judged on the company tab only (review 2026-11-26): the linked call is a company-library call, so "not here" on the
   // Mine tab would be wrong.
@@ -202,7 +216,7 @@ export default function LibraryPage() {
       body: JSON.stringify({ action: "remove", itemId: id }),
     });
     // No answer: it may have been removed, so the list is read again and says so (2026-12-24 sweep).
-    if (r.ok) void load(scope);
+    if (r.ok) void load(scopeRef.current);
     if (r.unknown) setNote(await unsure("it may have been removed"));
     else if (!r.ok) setNote((r.j as { error?: string }).error ?? "Couldn't remove it.");
   };
@@ -217,7 +231,7 @@ export default function LibraryPage() {
     const j = r.j as { error?: string };
     if (r.ok) {
       setNote("Folder moved.");
-      void load(scope);
+      void load(scopeRef.current);
     } else {
       setNote(r.unknown ? await unsure("the folder may have moved") : (j.error ?? "Couldn't move the folder."));
     }
@@ -231,7 +245,7 @@ export default function LibraryPage() {
     const j = r.j as { error?: string };
     if (r.ok) {
       setNote(archive ? "Folder archived. Its calls are still in Search; restore it below any time." : "Folder restored.");
-      void load(scope);
+      void load(scopeRef.current);
     } else {
       setNote(r.unknown ? await unsure("the folder may have changed") : (j.error ?? "Couldn't change the folder."));
     }
@@ -242,12 +256,14 @@ export default function LibraryPage() {
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ pitchId, kind: "requested" }),
     });
-    // No answer: the rep may already have the request, and asking again would send a second one.
+    // No answer: the rep may already have the request, and asking again sends a second one. Nothing on this page shows
+    // a request, so the button on that call turns into a deliberate "Ask again anyway" (round 36).
+    setUnsureAsk(r.unknown ? pitchId : null);
     setNote(
       r.ok
         ? "Asked. The rep sees the request in their notifications."
         : r.unknown
-          ? "The server did not answer, so the rep may already have the request. Check with them before asking again."
+          ? "The server did not answer, so the rep may already have the request. Check with them first: asking again sends it twice."
           : ((r.j as { error?: string }).error ?? "Couldn't send the request."),
     );
   };
@@ -263,7 +279,7 @@ export default function LibraryPage() {
     });
     if (r.ok) {
       setNote("Shared. Your team can hear it now.");
-      void load(scope);
+      void load(scopeRef.current);
     } else {
       setNote(r.unknown ? await unsure("it may have been shared") : ((r.j as { error?: string }).error ?? "Couldn't share it. Try again."));
     }
@@ -448,7 +464,7 @@ export default function LibraryPage() {
                         )}
                         {/* Only a manager can ask (the share route refuses anyone else). */}
                         {i.pitchId && !i.mine && wire && wire.available && wire.isManager && (
-                          <button type="button" onClick={() => void latch.run(async () => ask(i.pitchId!))} disabled={latch.busy} className="ml-2 text-brand hover:underline disabled:opacity-50">Ask again</button>
+                          <button type="button" onClick={() => void latch.run(async () => ask(i.pitchId!))} disabled={latch.busy} className="ml-2 text-brand hover:underline disabled:opacity-50">{unsureAsk === i.pitchId ? "Ask again anyway" : "Ask again"}</button>
                         )}
                       </p>
                     )}

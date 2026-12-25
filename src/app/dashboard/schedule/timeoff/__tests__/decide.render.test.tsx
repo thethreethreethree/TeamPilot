@@ -15,7 +15,7 @@ import TimeOffPage from "../page";
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
 
 type Call = { url: string; body: unknown };
-function serve(writes: Array<"drop" | { status: number; body: unknown }>) {
+function serve(writes: Array<"drop" | { status: number; body: unknown }>, afterWrite: unknown[] = []) {
   const calls: Call[] = [];
   let n = 0;
   let listReads = 0;
@@ -29,7 +29,7 @@ function serve(writes: Array<"drop" | { status: number; body: unknown }>) {
       if (w === "drop") throw new TypeError("Failed to fetch");
       return { ok: w.status < 300, status: w.status, json: async () => w.body };
     }
-    if (url.includes("/api/schedule/timeoff")) { listReads += 1; return ok({ timeOff: [] }); }
+    if (url.includes("/api/schedule/timeoff")) { listReads += 1; return ok({ timeOff: calls.length > 0 ? afterWrite : [] }); }
     return ok({});
   }));
   return { calls, listReads: () => listReads };
@@ -103,8 +103,41 @@ describe("Time off: recording a decision", () => {
     await evaluate();
     const before = s.listReads();
     await approve();
-    expect(await screen.findByText("The server did not answer, so this may have been recorded. Check Recorded time off below before deciding again.")).toBeTruthy();
+    expect(await screen.findByText("The server did not answer, so this may have been recorded. Check Recorded time off below. To record it again, change the person, type or dates.")).toBeTruthy();
     await waitFor(() => expect(s.listReads()).toBe(before + 1));
+  });
+
+  // Round 36: after no answer, Approve stayed live for the same request, so one more press filed it twice.
+  it("no answer holds Approve and Deny for the same person and dates; changing the dates frees them", async () => {
+    const s = serve(["drop", { status: 201, body: { timeOffId: "t2" } }]);
+    const container = await evaluate();
+    await approve();
+    await screen.findByText(/To record it again, change the person, type or dates\./);
+    expect((screen.getByRole("button", { name: /^Approve$/ }) as HTMLButtonElement).disabled).toBe(true);
+    expect((screen.getByRole("button", { name: /Deny/ }) as HTMLButtonElement).disabled).toBe(true);
+    const [, last] = Array.from(container.querySelectorAll('input[type="date"]'));
+    fireEvent.change(last!, { target: { value: "2026-12-30" } });
+    fireEvent.click(screen.getByRole("button", { name: /Evaluate impact/ }));
+    await approve();
+    await waitFor(() => expect(s.calls.length).toBe(2));
+  });
+
+  it("a re-read that shows the request approved says Approved", async () => {
+    serve(["drop"], [{ id: "t9", employeeId: "e1", employeeName: "Robin Shift", type: "vacation", start: "2026-12-28", end: "2026-12-29", status: "approved" }]);
+    await evaluate();
+    await approve();
+    expect(await screen.findByText(/Approved/, { selector: "div" })).toBeTruthy();
+    expect(screen.queryByText(/may have been recorded/)).toBeNull();
+  });
+
+  it("a re-read that shows the request stored without its decision: the next press decides it on the events route", async () => {
+    const s = serve(["drop", { status: 201, body: { id: "ev1" } }], [{ id: "t9", employeeId: "e1", employeeName: "Robin Shift", type: "vacation", start: "2026-12-28", end: "2026-12-29", status: "requested" }]);
+    await evaluate();
+    await approve();
+    expect(await screen.findByText(/The request was recorded, but the decision was not\. Press Approve or Deny again/)).toBeTruthy();
+    await approve();
+    await waitFor(() => expect(s.calls.length).toBe(2));
+    expect(s.calls[1]).toEqual({ url: "/api/schedule/events", body: { type: "TIMEOFF_APPROVED", payload: { timeOffId: "t9" } } });
   });
 
   // Supervisor round 27: a gateway page with no sentence can come after the request was filed.
@@ -113,7 +146,7 @@ describe("Time off: recording a decision", () => {
     await evaluate();
     const before = s.listReads();
     await approve();
-    expect(await screen.findByText("The server did not answer, so this may have been recorded. Check Recorded time off below before deciding again.")).toBeTruthy();
+    expect(await screen.findByText("The server did not answer, so this may have been recorded. Check Recorded time off below. To record it again, change the person, type or dates.")).toBeTruthy();
     await waitFor(() => expect(s.listReads()).toBe(before + 1));
   });
 
