@@ -3,6 +3,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
+import { withAiRunClaim } from "@/lib/api/aiRunClaim";
 import { getCurrentCompanyId } from "@/lib/supabase/auth-helpers";
 import { readBody } from "@/lib/api/validate";
 import { rateLimit } from "@/lib/api/rateLimit";
@@ -116,44 +117,52 @@ export async function POST(req: NextRequest) {
     subject = "sales_session:adhoc";
   }
 
-  const review = await generateSalesReview({
-    companyId,
-    sessionTitle,
-    context,
-    segments,
-    rubric,
-  });
+  // One paid run per call at a time (sweep 2026-12-25). An inline sample transcript is not a call and is not claimed.
+  const runReview = async (): Promise<NextResponse> => {
+    const review = await generateSalesReview({
+      companyId,
+      sessionTitle,
+      context,
+      segments,
+      rubric,
+    });
 
-  // Append-only chain record (§3.1 + §3.6). Best-effort — the review
-  // still returns even if the event insert fails. Stores the structured
-  // review so a future surface reads it back without re-spending an LLM
-  // call. Only stored for real sessions, not adhoc test transcripts.
-  if (review.hasSignal && "sessionId" in body) {
-    try {
-      // Written by the server (the caller read the call through their own RLS above): a stored AI verdict is not
-      // something a member's session may hand-make, and migration 0526 refuses this kind from one.
-      const { error: storeErr } = await createAdminClient().from("events").insert({
-        company_id: companyId,
-        actor: auth.user.id,
-        kind: "coach.sales_review_generated",
-        subject,
-        payload: {
-          strengths_count: review.strengths.length,
-          growth_count: review.growthAreas.length,
-          strengths: review.strengths,
-          growth_areas: review.growthAreas,
-          closing: review.closing ?? null,
-          coach_version: "sales-v1",
-        },
-      });
-      // Supabase returns a failed write, it does not throw, so the catch never saw it (review 2026-12-14).
-      if (storeErr) console.error(`[coach/sales-session/review] events insert not saved: ${storeErr.message}`);
-    } catch {
-      /* event emit is best-effort; the review still returns */
+    // Append-only chain record (§3.1 + §3.6). Best-effort — the review
+    // still returns even if the event insert fails. Stores the structured
+    // review so a future surface reads it back without re-spending an LLM
+    // call. Only stored for real sessions, not adhoc test transcripts.
+    if (review.hasSignal && "sessionId" in body) {
+      try {
+        // Written by the server (the caller read the call through their own RLS above): a stored AI verdict is not
+        // something a member's session may hand-make, and migration 0526 refuses this kind from one.
+        const { error: storeErr } = await createAdminClient().from("events").insert({
+          company_id: companyId,
+          actor: auth.user.id,
+          kind: "coach.sales_review_generated",
+          subject,
+          payload: {
+            strengths_count: review.strengths.length,
+            growth_count: review.growthAreas.length,
+            strengths: review.strengths,
+            growth_areas: review.growthAreas,
+            closing: review.closing ?? null,
+            coach_version: "sales-v1",
+          },
+        });
+        // Supabase returns a failed write, it does not throw, so the catch never saw it (review 2026-12-14).
+        if (storeErr) console.error(`[coach/sales-session/review] events insert not saved: ${storeErr.message}`);
+      } catch {
+        /* event emit is best-effort; the review still returns */
+      }
     }
-  }
 
-  return NextResponse.json({ review });
+    return NextResponse.json({ review });
+  };
+  if (!("sessionId" in body)) return runReview();
+  return withAiRunClaim(
+    { key: `sales_review:${body.sessionId}`, companyId, maxDurationSeconds: maxDuration, label: "sales-review" },
+    runReview,
+  );
 }
 
 /**

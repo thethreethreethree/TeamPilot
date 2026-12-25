@@ -17,18 +17,28 @@ import InventoryPage from "../page";
 import { UNSURE_TITLE } from "@/lib/http/fetchJson";
 
 const item = { id: "33333333-3333-4333-8333-333333333333", sku: "W-1", name: "Widget", qty_on_hand: 4, avg_cost: 2, is_active: true };
-const st = { gets: 0, posts: 0, post: "drop" as "drop" | "gateway" | "refuse", qtyAfter: null as number | null, failGets: false };
+type Mov = { id: string; kind: string; qty: number; unit_cost: number; occurred_at: string };
+// `mine`: the movements of mine the ledger holds after the press (review round 41); `movementUrls`: the reads of them.
+const st = { gets: 0, posts: 0, post: "drop" as "drop" | "gateway" | "refuse", qtyAfter: null as number | null, failGets: false, mine: [] as Mov[], movementUrls: [] as string[] };
 
 beforeEach(() => {
   st.gets = 0;
   st.posts = 0;
   st.qtyAfter = null;
   st.failGets = false;
+  st.mine = [];
+  st.movementUrls = [];
   toasts.error.length = 0;
   toasts.success.length = 0;
   vi.stubGlobal(
     "fetch",
-    vi.fn(async (_url: string, init?: RequestInit) => {
+    vi.fn(async (url: string, init?: RequestInit) => {
+      if (String(url).includes("/movements")) {
+        st.movementUrls.push(String(url));
+        if (st.failGets) return new Response(JSON.stringify({ error: "down" }), { status: 500 });
+        const age = Number(new URL(String(url), "http://x").searchParams.get("ageMs"));
+        return new Response(JSON.stringify({ movements: st.mine, pressAt: new Date(Date.now() - age).toISOString() }), { status: 200 });
+      }
       if (init?.method === "POST") {
         st.posts += 1;
         if (st.post === "drop") throw new TypeError("Failed to fetch");
@@ -73,13 +83,14 @@ describe("a stock posting with no answer", () => {
   });
 
   // Supervisor round 39, broken 2: the only way to post the same true quantity again was to type a different one.
-  it("no answer and the stock on hand unchanged: Sell again anyway sends the same sale once; Receive waits; editing brings back Sell", async () => {
+  it("no answer and no sale of mine since the press: Sell again anyway sends the same sale once; Receive waits; editing brings back Sell", async () => {
     st.post = "drop";
     render(<InventoryPage />);
     await sell();
-    expect((await screen.findByText(/has not changed/)).textContent).toBe(
-      "The server did not answer, and the stock on hand read just now has not changed, so it was probably not posted: pressing Sell again anyway sends it once more.",
+    expect((await screen.findByText(/probably not posted/)).textContent).toBe(
+      "The server did not answer, and the stock movements read just now show no sale of this quantity by you since you pressed, so it was probably not posted: pressing Sell again anyway sends it once more.",
     );
+    expect(st.movementUrls[0]).toMatch(/^\/api\/finance\/inventory\/movements\?item=33333333-3333-4333-8333-333333333333&ageMs=\d+$/);
     const again = screen.getByRole("button", { name: "Sell again anyway" }) as HTMLButtonElement;
     expect(again.disabled).toBe(false);
     expect((screen.getByRole("button", { name: "Receive" }) as HTMLButtonElement).disabled).toBe(true);
@@ -97,23 +108,79 @@ describe("a stock posting with no answer", () => {
     expect(st.posts).toBe(2);
   });
 
-  it("no answer and the stock on hand moved by exactly the sale: the row clears and it says it went in", async () => {
+  it("no answer and my sale of this quantity is in the ledger: the row clears and it says it went in", async () => {
+    st.post = "drop";
+    st.mine = [{ id: "m1", kind: "sale", qty: -1, unit_cost: 2, occurred_at: new Date(Date.now() + 1000).toISOString() }];
+    render(<InventoryPage />);
+    await sell();
+    await waitFor(() => expect((screen.getByLabelText("Quantity") as HTMLInputElement).value).toBe(""));
+    expect(toasts.success[0]).toEqual(["Sale posted", "The server was slow to answer, but the stock movements show it."]);
+    expect((screen.getByRole("button", { name: "Sell" }) as HTMLButtonElement).disabled).toBe(false);
+  });
+
+  // Review round 41, D2: a colleague's sale moved the stock on hand by exactly mine, and mine was taken as posted.
+  it("no answer, a colleague sold 1 meanwhile, and no sale of mine is in the ledger: not called posted", async () => {
     st.post = "drop";
     st.qtyAfter = 3;
     render(<InventoryPage />);
     await sell();
-    await waitFor(() => expect((screen.getByLabelText("Quantity") as HTMLInputElement).value).toBe(""));
-    expect(toasts.success[0]?.[1]).toBe("The server was slow to answer, but the stock on hand shows it.");
-    expect((screen.getByRole("button", { name: "Sell" }) as HTMLButtonElement).disabled).toBe(false);
+    expect(await screen.findByText(/probably not posted/)).toBeTruthy();
+    expect(toasts.success.length).toBe(0);
+    expect((screen.getByLabelText("Quantity") as HTMLInputElement).value).toBe("1");
   });
 
-  it("no answer and the stock on hand moved by another amount: it says it cannot tell, and does not call it posted", async () => {
+  // Review round 41, D2: my receipt went in and a colleague sold the same, so on hand did not move and a second receipt was offered.
+  it("no answer, my receipt is in the ledger and a colleague sold the same meanwhile: it says received, never Receive again anyway", async () => {
     st.post = "drop";
-    st.qtyAfter = 9;
+    st.qtyAfter = 4;
+    st.mine = [{ id: "m1", kind: "receipt", qty: 5, unit_cost: 2.5, occurred_at: new Date().toISOString() }];
+    render(<InventoryPage />);
+    await screen.findByText("Widget");
+    fireEvent.change(screen.getByLabelText("Quantity"), { target: { value: "5" } });
+    fireEvent.change(screen.getByLabelText("Unit cost"), { target: { value: "2.50" } });
+    fireEvent.click(screen.getByRole("button", { name: "Receive" }));
+    await waitFor(() => expect(toasts.success[0]?.[0]).toBe("Stock received"));
+    expect(screen.queryByRole("button", { name: "Receive again anyway" })).toBeNull();
+    expect((screen.getByLabelText("Quantity") as HTMLInputElement).value).toBe("");
+  });
+
+  it("a receipt of mine at another unit cost is not this one", async () => {
+    st.post = "drop";
+    st.mine = [{ id: "m1", kind: "receipt", qty: 5, unit_cost: 9, occurred_at: new Date().toISOString() }];
+    render(<InventoryPage />);
+    await screen.findByText("Widget");
+    fireEvent.change(screen.getByLabelText("Quantity"), { target: { value: "5" } });
+    fireEvent.change(screen.getByLabelText("Unit cost"), { target: { value: "2.50" } });
+    fireEvent.click(screen.getByRole("button", { name: "Receive" }));
+    expect(await screen.findByRole("button", { name: "Receive again anyway" })).toBeTruthy();
+    expect(toasts.success.length).toBe(0);
+  });
+
+  it("a sale of mine of another quantity is not this one", async () => {
+    st.post = "drop";
+    st.mine = [{ id: "m1", kind: "sale", qty: -2, unit_cost: 2, occurred_at: new Date().toISOString() }];
     render(<InventoryPage />);
     await sell();
-    expect((await screen.findByText(/changed by a different amount/)).textContent).toBe(
-      "The server did not answer, and the stock on hand read just now changed by a different amount, so another movement went in and it cannot show whether this one did: check before pressing Sell again anyway, which posts it twice if it went.",
+    expect(await screen.findByText(/probably not posted/)).toBeTruthy();
+    expect(toasts.success.length).toBe(0);
+  });
+
+  it("a receipt of mine of this quantity is not a sale", async () => {
+    st.post = "drop";
+    st.mine = [{ id: "m1", kind: "receipt", qty: -1, unit_cost: 2, occurred_at: new Date().toISOString() }];
+    render(<InventoryPage />);
+    await sell();
+    expect(await screen.findByText(/probably not posted/)).toBeTruthy();
+    expect(toasts.success.length).toBe(0);
+  });
+
+  it("no answer and a matching sale of mine dated minutes before the press: it says it cannot tell, and does not call it posted", async () => {
+    st.post = "drop";
+    st.mine = [{ id: "m0", kind: "sale", qty: -1, unit_cost: 2, occurred_at: new Date(Date.now() - 5 * 60_000).toISOString() }];
+    render(<InventoryPage />);
+    await sell();
+    expect((await screen.findByText(/dated just before you pressed/)).textContent).toBe(
+      "The server did not answer, and the stock movements read just now show a sale of this quantity by you dated just before you pressed, so they cannot show whether this one went in: check before pressing Sell again anyway, which posts it twice if it went.",
     );
     expect(toasts.success.length).toBe(0);
     expect((screen.getByLabelText("Quantity") as HTMLInputElement).value).toBe("1");
@@ -124,7 +191,7 @@ describe("a stock posting with no answer", () => {
     st.failGets = true;
     render(<InventoryPage />);
     await sell();
-    const line = await screen.findByText("The server did not answer, so this may have been posted, and the stock on hand could not be read again. Check in a moment: posting it again would post it twice if the first one went.");
+    const line = await screen.findByText("The server did not answer, so this may have been posted, and the stock movements could not be read again. Check in a moment: posting it again would post it twice if the first one went.");
     expect(line.closest("[role]")?.getAttribute("role")).toBe("alert");
     expect(screen.queryByText(/read just now/)).toBeNull();
     expect(screen.queryByRole("button", { name: "Sell again anyway" })).toBeNull();

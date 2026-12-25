@@ -1,4 +1,5 @@
 import { isSalesCall, NOT_A_SALES_CALL } from "@/lib/coach/v5/salesOnly";
+import { withAiRunClaim } from "@/lib/api/aiRunClaim";
 import { NextRequest, NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
 import { getCurrentCompanyId } from "@/lib/supabase/auth-helpers";
@@ -77,135 +78,141 @@ export async function POST(
     );
   }
 
-  // ?only=summary (2026-12-24): rewrite just the call brief, for a brief written before the shorter prompt. One AI call,
-  // not four: the timeline, pivot and intel already stored are left as they are.
-  if (req.nextUrl.searchParams.get("only") === "summary") {
-    const timedOutSummary: string[] = [];
-    const rewritten = await withEngineTimeout(
-      runAndStoreSummary({ companyId, actorId: auth.user.id, sessionId: id, segments }).catch(engineFailed("summary", id, null)),
-      null,
-      () => {
-        timedOutSummary.push("summary");
-      },
-    );
-    if (!rewritten) {
-      return NextResponse.json(
-        { error: timedOutSummary.length ? "Writing the brief took too long. Try again in a moment." : "The brief couldn't be written. Try again in a moment." },
-        { status: 502 },
-      );
-    }
-    return NextResponse.json({ summary: rewritten });
-  }
-
-  // Compose (§A16, does not fork): the factual summary, the Conversation Timeline
-  // (3-5 key moments hero), AND the bidirectional Pivot Moment run concurrently.
-  // All three are manager-visible observations (the owner-private SCORES are a
-  // separate owner-only endpoint, §A18).
-  //
-  // RESILIENCE (§A21 — brought to parity with the finalize route): each engine is
-  // wrapped in its OWN .catch(fallback) + a timeout. Without the .catch, one engine
-  // throwing would reject Promise.all and 500 the WHOLE route — the user would get
-  // NOTHING even though the summary itself succeeded. Each runAndStore* persists its
-  // own result internally before returning, so partial success is real: a failed
-  // timeline still leaves the summary + pivot + intel stored and returned. The
-  // timeout bounds a hung provider call to the same fallback.
-  // The per-engine timeout (40s) is the shared withEngineTimeout helper, kept in sync with finalize (this is
-  // also the AUTO-HEAL path — at the old 25s a heavy-reasoning review would re-time-out and STAY blank,
-  // defeating the heal). See engineTimeout.ts / reference_reasoning_model_token_starvation.
-  /*
-    THE SAME NOTE THE ARTIFACT GENERATOR TAKES, for the same reason and swept here to the
-    boundary of the class (A26). A timeout resolves to the engine's empty fallback, which is
-    indistinguishable from an engine that genuinely had nothing to say — so an uncoached call
-    and a quiet one look identical, and neither the rep nor anyone else can tell which they
-    are looking at. Measured 2026-09-10: artifact coverage collapses as the transcript grows,
-    which is the shape a per-call time bound makes from outside.
-  */
-  const timedOut: string[] = [];
-  const note = (engine: string) => () => {
-    timedOut.push(engine);
-  };
-
-  const [summary, moments, pivot, intel] = await Promise.all([
-    withEngineTimeout(
-      runAndStoreSummary({
-        companyId,
-        actorId: auth.user.id,
-        sessionId: id,
-        segments,
-      }).catch(engineFailed("summary", id, null)),
-      null,
-      note("summary")
-    ),
-    withEngineTimeout(
-      runAndStoreMoments({
-        companyId,
-        actorId: auth.user.id,
-        sessionId: id,
-        context: session.context,
-        outcome: session.outcome,
-        segments,
-      }).catch(engineFailed("moments", id, [] as SalesMoment[])),
-      [] as SalesMoment[],
-      note("moments")
-    ),
-    withEngineTimeout(
-      runAndStorePivot({
-        companyId,
-        actorId: auth.user.id,
-        sessionId: id,
-        context: session.context,
-        outcome: session.outcome,
-        segments,
-      }).catch(engineFailed("pivot", id, null)),
-      null,
-      note("pivot")
-    ),
-    withEngineTimeout(
-      runAndStoreIntel({
-        companyId,
-        actorId: auth.user.id,
-        sessionId: id,
-        context: session.context,
-        segments,
-      }).catch(engineFailed("intel", id, null)),
-      null,
-      note("intel")
-    ),
-  ]);
-
-  if (timedOut.length > 0) {
-    const words = segments.reduce(
-      (n, seg) => n + String(seg.text ?? "").split(/\s+/).filter(Boolean).length,
-      0
-    );
-    // eslint-disable-next-line no-console
-    console.error(
-      `[summarize] engines timed out session=${id} engines=${timedOut.join(",")} words=${words}`
-    );
-    try {
-      const { error: storeErr } = await createAdminClient()
-        .from("events")
-        .insert({
-          company_id: companyId,
-          actor: auth.user.id,
-          kind: "coach.engines_timed_out",
-          subject: `sales_session:${id}`,
-          payload: {
-            engines: timedOut,
-            transcriptWords: words,
-            timeoutMs: COACH_ENGINE_TIMEOUT_MS,
-            coach_version: "summarize-v1",
+  // One paid run per call at a time (sweep 2026-12-25): a second press while one is working pays for nothing.
+  return withAiRunClaim(
+    { key: `sales_summary:${id}`, companyId: companyId, maxDurationSeconds: maxDuration, label: "sales-summarize" },
+    async () => {
+      // ?only=summary (2026-12-24): rewrite just the call brief, for a brief written before the shorter prompt. One AI call,
+      // not four: the timeline, pivot and intel already stored are left as they are.
+      if (req.nextUrl.searchParams.get("only") === "summary") {
+        const timedOutSummary: string[] = [];
+        const rewritten = await withEngineTimeout(
+          runAndStoreSummary({ companyId, actorId: auth.user.id, sessionId: id, segments }).catch(engineFailed("summary", id, null)),
+          null,
+          () => {
+            timedOutSummary.push("summary");
           },
-        });
-      // Supabase returns a failed write, it does not throw, so the catch never saw it (review 2026-12-14).
-      if (storeErr) console.error(`[coach/sales-session/[id]/summarize] events insert not saved: ${storeErr.message}`);
-    } catch {
-      // Best-effort: the console line still records it, and a note that cannot be taken
-      // must never fail the summarize it was describing.
-    }
-  }
+        );
+        if (!rewritten) {
+          return NextResponse.json(
+            { error: timedOutSummary.length ? "Writing the brief took too long. Try again in a moment." : "The brief couldn't be written. Try again in a moment." },
+            { status: 502 },
+          );
+        }
+        return NextResponse.json({ summary: rewritten });
+      }
 
-  return NextResponse.json({ summary, moments, pivot, intel });
+      // Compose (§A16, does not fork): the factual summary, the Conversation Timeline
+      // (3-5 key moments hero), AND the bidirectional Pivot Moment run concurrently.
+      // All three are manager-visible observations (the owner-private SCORES are a
+      // separate owner-only endpoint, §A18).
+      //
+      // RESILIENCE (§A21 — brought to parity with the finalize route): each engine is
+      // wrapped in its OWN .catch(fallback) + a timeout. Without the .catch, one engine
+      // throwing would reject Promise.all and 500 the WHOLE route — the user would get
+      // NOTHING even though the summary itself succeeded. Each runAndStore* persists its
+      // own result internally before returning, so partial success is real: a failed
+      // timeline still leaves the summary + pivot + intel stored and returned. The
+      // timeout bounds a hung provider call to the same fallback.
+      // The per-engine timeout (40s) is the shared withEngineTimeout helper, kept in sync with finalize (this is
+      // also the AUTO-HEAL path — at the old 25s a heavy-reasoning review would re-time-out and STAY blank,
+      // defeating the heal). See engineTimeout.ts / reference_reasoning_model_token_starvation.
+      /*
+        THE SAME NOTE THE ARTIFACT GENERATOR TAKES, for the same reason and swept here to the
+        boundary of the class (A26). A timeout resolves to the engine's empty fallback, which is
+        indistinguishable from an engine that genuinely had nothing to say — so an uncoached call
+        and a quiet one look identical, and neither the rep nor anyone else can tell which they
+        are looking at. Measured 2026-09-10: artifact coverage collapses as the transcript grows,
+        which is the shape a per-call time bound makes from outside.
+      */
+      const timedOut: string[] = [];
+      const note = (engine: string) => () => {
+        timedOut.push(engine);
+      };
+
+      const [summary, moments, pivot, intel] = await Promise.all([
+        withEngineTimeout(
+          runAndStoreSummary({
+            companyId,
+            actorId: auth.user.id,
+            sessionId: id,
+            segments,
+          }).catch(engineFailed("summary", id, null)),
+          null,
+          note("summary")
+        ),
+        withEngineTimeout(
+          runAndStoreMoments({
+            companyId,
+            actorId: auth.user.id,
+            sessionId: id,
+            context: session.context,
+            outcome: session.outcome,
+            segments,
+          }).catch(engineFailed("moments", id, [] as SalesMoment[])),
+          [] as SalesMoment[],
+          note("moments")
+        ),
+        withEngineTimeout(
+          runAndStorePivot({
+            companyId,
+            actorId: auth.user.id,
+            sessionId: id,
+            context: session.context,
+            outcome: session.outcome,
+            segments,
+          }).catch(engineFailed("pivot", id, null)),
+          null,
+          note("pivot")
+        ),
+        withEngineTimeout(
+          runAndStoreIntel({
+            companyId,
+            actorId: auth.user.id,
+            sessionId: id,
+            context: session.context,
+            segments,
+          }).catch(engineFailed("intel", id, null)),
+          null,
+          note("intel")
+        ),
+      ]);
+
+      if (timedOut.length > 0) {
+        const words = segments.reduce(
+          (n, seg) => n + String(seg.text ?? "").split(/\s+/).filter(Boolean).length,
+          0
+        );
+        // eslint-disable-next-line no-console
+        console.error(
+          `[summarize] engines timed out session=${id} engines=${timedOut.join(",")} words=${words}`
+        );
+        try {
+          const { error: storeErr } = await createAdminClient()
+            .from("events")
+            .insert({
+              company_id: companyId,
+              actor: auth.user.id,
+              kind: "coach.engines_timed_out",
+              subject: `sales_session:${id}`,
+              payload: {
+                engines: timedOut,
+                transcriptWords: words,
+                timeoutMs: COACH_ENGINE_TIMEOUT_MS,
+                coach_version: "summarize-v1",
+              },
+            });
+          // Supabase returns a failed write, it does not throw, so the catch never saw it (review 2026-12-14).
+          if (storeErr) console.error(`[coach/sales-session/[id]/summarize] events insert not saved: ${storeErr.message}`);
+        } catch {
+          // Best-effort: the console line still records it, and a note that cannot be taken
+          // must never fail the summarize it was describing.
+        }
+      }
+
+      return NextResponse.json({ summary, moments, pivot, intel });
+    },
+  );
 }
 
 /**

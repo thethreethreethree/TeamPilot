@@ -22,8 +22,8 @@ afterEach(() => {
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
 
 type Post = "ok" | "drop" | "drop-landed";
-function mount(post: Post) {
-  const st = { posts: 0, release: () => {}, runs: [] as Array<Record<string, unknown>> };
+function mount(post: Post, seed: Array<Record<string, unknown>> = []) {
+  const st = { posts: 0, release: () => {}, runs: [...seed] as Array<Record<string, unknown>> };
   vi.stubGlobal("fetch", vi.fn(async (url: string, init?: RequestInit) => {
     if (init?.method === "POST") {
       st.posts += 1;
@@ -123,5 +123,19 @@ describe("Payroll: recording a run", () => {
     expect(screen.queryByText(/may have been recorded/)).toBeNull();
     expect(recordBtn().disabled).toBe(false);
     expect(toastApi.success).toHaveBeenCalled();
+  });
+
+  // Review round 41, PAY2: an older run with this pay date, gross and net, listed before the press, is not this one.
+  it("no answer and only an older matching run in the list: not called recorded", async () => {
+    const older = { id: "r0", provider: null, period_start: "2026-12-01", period_end: "2026-12-01", pay_date: "2026-12-01", gross: 100, withholdings: 20, net_pay: 80, employer_tax: 0, benefits: 0, headcount: null, status: "posted" };
+    const st = mount("drop", [older]);
+    await fill();
+    fireEvent.change(box("Pay date"), { target: { value: "2026-12-01" } });
+    fireEvent.click(recordBtn());
+    await waitFor(() => expect(st.posts).toBe(1));
+    await act(async () => { st.release(); });
+    expect((await screen.findByRole("status")).textContent).toMatch(/this run is not in the runs read just now/);
+    expect(toastApi.success).not.toHaveBeenCalled();
+    expect(box("Gross").value).toBe("100");
   });
 });

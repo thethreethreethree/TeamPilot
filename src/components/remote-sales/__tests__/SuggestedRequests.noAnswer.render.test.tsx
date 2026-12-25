@@ -68,7 +68,9 @@ describe("SuggestedRequests: filing with no answer", () => {
     const line = await screen.findByText(/and the list could not be read again\. Check in a moment: filing it again would file it twice if the first one went\./);
     expect(line.closest("[role]")?.getAttribute("role")).toBe("alert");
     expect(screen.queryByText(/read just now/)).toBeNull();
-    expect((screen.getByRole("button", { name: "File again anyway" }) as HTMLButtonElement).disabled).toBe(true);
+    // Review round 41: waiting on a failed read, the button does not offer "again anyway".
+    expect(screen.queryByRole("button", { name: "File again anyway" })).toBeNull();
+    expect((screen.getByRole("button", { name: "File" }) as HTMLButtonElement).disabled).toBe(true);
     readFails = false;
     await act(async () => { fireEvent.click(within(line.closest("[role]") as HTMLElement).getByRole("button", { name: "Try again" })); });
     expect(await screen.findByText("The server did not answer, and this line is still waiting in the suggestions read just now, so the request was probably not filed: pressing File again anyway sends it once more.")).toBeTruthy();

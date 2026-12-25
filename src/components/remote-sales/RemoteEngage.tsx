@@ -15,6 +15,7 @@ import { fillTemplate, type Outcome, type Step } from "@/lib/coach/remote/engage
 import { scriptsForCall } from "@/lib/coach/remote/engage/scripts";
 import { EngageTemplates, useTemplates, type Template } from "./EngageTemplates";
 import { EngageTemplateResults } from "./EngageTemplateResults";
+import { EngageCollateralPick } from "./EngageCollateralPick";
 import { EngageBriefAside } from "./EngageBriefAside";
 import { EngageDealAsk } from "./EngageDealAsk";
 import { AGENT_TEMPLATES, type AgentTemplate } from "@/lib/coach/remote/engage/agentTemplates";
@@ -420,6 +421,7 @@ function StepCard({ item, outcomes, onDone, templates = [], reasons }: { item: I
                   {templates.filter((t) => t.kind === "snippet").map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}
                 </select>
               )}
+              <EngageCollateralPick templates={templates} onAdd={addLine} className={field} />
               {bodyText.trim().length >= 10 && (
                 <select value="" disabled={rephrasing} onChange={(e) => { const t = e.currentTarget.value as Tone; if (t) void rephrase(t); }} aria-label="Change the tone" className={field}>
                   <option value="">{rephrasing ? "Rewriting…" : "Change the tone…"}</option>

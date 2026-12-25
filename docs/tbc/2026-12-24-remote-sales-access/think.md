@@ -261,6 +261,22 @@ doc_integrity:
     "read_at": "2026-12-24T15:11:50Z",
     "why_it_governs": "The shorter call summary is written by the model about a rep, and a shorter brief tempts a one-line verdict on how the rep did; the rule is that the System surfaces what was said and done on the call and leaves the judgment of the rep to the people reading it.",
     "how_this_build_will_embody_it": "The summary prompt in salesSummary.ts asks for three to five plain sentences under 90 words: who the customer is and what they need, the facts they gave, any objection, and what was agreed or the next step, and never for a grade or a verdict on the rep; the comment there points back to this asset."
+  },
+  {
+    "id": "§3.6",
+    "source_file": "CLAUDE.md",
+    "line_range": "406-410",
+    "read_at": "2026-12-25T12:30:17Z",
+    "why_it_governs": "Make learning visible: the stored dissect, growth review, summary and After Pitch review are what a rep sees of the System's read, so a second press must show the run still being worked on rather than buy a duplicate that looks like a new read.",
+    "how_this_build_will_embody_it": "A press while a run is working answers in words and pays for nothing; the stored result is what the screen reads back."
+  },
+  {
+    "id": "A16",
+    "source_file": "ThinkerThinker.md",
+    "line_range": "383-405",
+    "read_at": "2026-12-25T12:30:17Z",
+    "why_it_governs": "Several AI surfaces write the same call's review data (the call summary brief and the full summary, the meeting review and its reload), so runs on one call must compose through one claim per call rather than race and leave two different answers.",
+    "how_this_build_will_embody_it": "The brief and the full summary share one claim key per call, and every paid sales-call route claims through one helper."
   }
 ]
 ```

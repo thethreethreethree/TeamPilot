@@ -13,7 +13,7 @@ import { useEffect, type RefObject } from "react";
  */
 export const SKIP_SECONDS = 15;
 
-export function mediaActions(el: HTMLAudioElement): Partial<Record<MediaSessionAction, MediaSessionActionHandler>> {
+export function mediaActions(el: HTMLMediaElement): Partial<Record<MediaSessionAction, MediaSessionActionHandler>> {
   const clamp = (t: number) => Math.max(0, Number.isFinite(el.duration) ? Math.min(el.duration, t) : t);
   return {
     play: () => void el.play().catch(() => {}),
@@ -32,7 +32,7 @@ export function mediaActions(el: HTMLAudioElement): Partial<Record<MediaSessionA
 }
 
 /** `ready` changes when the audio element appears (players render it only once the recording's address is known). */
-export function useCallMediaSession(audio: RefObject<HTMLAudioElement | null>, info: { title: string; artist?: string; ready: boolean }) {
+export function useCallMediaSession(audio: RefObject<HTMLMediaElement | null>, info: { title: string; artist?: string; ready: boolean }) {
   useEffect(() => {
     const el = audio.current;
     if (!el || typeof navigator === "undefined" || !("mediaSession" in navigator)) return;

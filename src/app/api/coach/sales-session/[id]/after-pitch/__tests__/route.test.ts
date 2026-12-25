@@ -1,4 +1,8 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
+import { claimOnce, releaseOnce } from "@/lib/coach/remote/onceClaims";
+// The run claim (sweep 2026-12-25) is exercised in aiRunClaim.test.ts; here every run wins it.
+vi.mock("@/lib/coach/remote/onceClaims", () => ({ claimOnce: vi.fn(async () => "won"), releaseOnce: vi.fn(async () => {}), releaseStaleOnce: vi.fn(async () => false) }));
+vi.mock("@/lib/supabase/admin", () => ({ createAdminClient: () => ({}) }));
 
 /**
  * GET /api/coach/sales-session/[id]/after-pitch — the post-recording debrief read-back. Previously untested.
@@ -134,5 +138,24 @@ describe("POST after-pitch — a failed build (2026-12-15)", () => {
     const res = await POST(req, ctx);
     expect(res.status).toBe(500);
     expect((await res.json()).failure).toBe("generation_failed");
+  });
+});
+
+describe("POST after-pitch run claim (sweep 2026-12-25)", () => {
+  it("a second press while a build is working answers 409 and builds nothing", async () => {
+    setCaller("rep1", { role: "member", company_id: "co1", sales_coach_role: null });
+    (claimOnce as unknown as ReturnType<typeof vi.fn>).mockResolvedValueOnce("taken");
+    const res = await POST(postReq, ctx);
+    expect(res.status).toBe(409);
+    expect(generateAndStoreAfterPitch).not.toHaveBeenCalled();
+  });
+
+  it("claims this call's build and gives it back after a failed build", async () => {
+    setCaller("rep1", { role: "member", company_id: "co1", sales_coach_role: null });
+    (generateAndStoreAfterPitch as unknown as ReturnType<typeof vi.fn>).mockRejectedValue(new Error("x"));
+    const res = await POST(postReq, ctx);
+    expect(res.status).toBe(500);
+    expect(claimOnce).toHaveBeenCalledWith(expect.anything(), { scope: "ai_run", key: "after_pitch:sess1", companyId: "co1" });
+    expect(releaseOnce).toHaveBeenCalledTimes(1);
   });
 });

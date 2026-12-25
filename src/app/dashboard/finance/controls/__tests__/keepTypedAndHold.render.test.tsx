@@ -22,12 +22,12 @@ afterEach(() => {
 const json = (b: unknown, status = 200) => new Response(JSON.stringify(b), { status, headers: { "content-type": "application/json" } });
 
 type Post = "ok" | "drop" | "drop-landed";
-function mount(post: Post, opts: { hold?: boolean; failReread?: boolean } = {}) {
+function mount(post: Post, opts: { hold?: boolean; failReread?: boolean; policies?: unknown[] } = {}) {
   const st = {
     posts: 0,
     reads: 0,
     release: () => {},
-    policies: [] as unknown[],
+    policies: [...(opts.policies ?? [])] as unknown[],
     delegations: [] as unknown[],
   };
   vi.stubGlobal("fetch", vi.fn(async (url: string, init?: RequestInit) => {
@@ -122,6 +122,18 @@ describe("Finance controls: expense policy", () => {
     await act(async () => { fireEvent.click(within(line.closest("[role]") as HTMLElement).getByRole("button", { name: "Try again" })); });
     expect(await screen.findByRole("button", { name: "Add again anyway" })).toBeTruthy();
     expect(st.posts).toBe(1);
+  });
+
+  // Review round 41, CTL3: an older policy with the same rules, listed before the press, is not this one.
+  it("no answer and only an older matching policy in the list: not called saved", async () => {
+    mount("drop", { policies: [{ id: "p0", category: "meals", effective_from: "2026-10-01", is_disallowed: false, max_amount: 40, requires_receipt_above: null }] });
+    await ready();
+    fireEvent.change(input("Category"), { target: { value: "meals" } });
+    fireEvent.change(input("Cap"), { target: { value: "40" } });
+    fireEvent.click(addPolicy());
+    expect(await screen.findByText(/this policy is not in the list read just now/)).toBeTruthy();
+    expect(toastApi.success).not.toHaveBeenCalled();
+    expect(input("Category").value).toBe("meals");
   });
 
   it("no answer but the list shows the policy: the boxes clear and nothing is held", async () => {

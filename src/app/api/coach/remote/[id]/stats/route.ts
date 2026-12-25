@@ -8,7 +8,8 @@ import { getSession } from "@/lib/data/salesCoach";
 import { loadSessionTiming } from "@/lib/coach/remote/interactionStats";
 import { conversationLead } from "@/lib/coach/remote/conversationLead";
 import { computeInteractionStats, fillerMarkers, questionMarkers, talkTimeLanes } from "@/lib/coach/remote/stats";
-import { assetUrlToStoragePath, signAssetUrl } from "@/lib/storage/assets";
+import { assetUrlToStoragePath, getAssetObjectInfo, signAssetUrl } from "@/lib/storage/assets";
+import { isVideoRecording, plainlyAudio } from "@/lib/coach/remote/recordingKind";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { activeTrimsBySession } from "@/lib/coach/remote/trimRead";
 import { playablePath } from "@/lib/coach/remote/trimmedAudio";
@@ -110,12 +111,20 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ id: 
   let audioPreparing = false;
   let audioUnchecked = false;
   let audioWithheld = false;
+  // C-CI-04: the recording handed out is a video file (an uploaded video), so the page plays it as video. A silenced
+  // copy is always audio (mp3), so only the recording itself can be video. A failed type read plays it as audio.
+  let audioIsVideo = false;
   if (path) {
     try {
       const active = (await activeTrimsBySession(createAdminClient(), session.companyId, [id])).get(id) ?? [];
       const play = await playablePath({ companyId: session.companyId, sessionId: id, sourcePath: path, active });
-      if ("path" in play) audioUrl = await signAssetUrl({ storagePath: play.path, expiresInSeconds: 3600 });
-      else audioPreparing = true;
+      if ("path" in play) {
+        audioUrl = await signAssetUrl({ storagePath: play.path, expiresInSeconds: 3600 });
+        if (audioUrl && play.path === path && !plainlyAudio(path)) {
+          const info = await getAssetObjectInfo(path).catch(() => null);
+          audioIsVideo = isVideoRecording({ path, contentType: info?.contentType });
+        }
+      } else audioPreparing = true;
     } catch (e) {
       console.error(`[remote/stats] trims read failed session=${id}: ${e instanceof Error ? e.message : String(e)}`);
       audioUnchecked = true;
@@ -127,7 +136,11 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ id: 
     try {
       const active = (await activeTrimsBySession(createAdminClient(), session.companyId, [id])).get(id) ?? [];
       if (active.length) audioWithheld = true;
-      else audioUrl = session.audioAssetUrl;
+      else {
+        audioUrl = session.audioAssetUrl;
+        // No content type for an outside link: only a name that can't be audio counts as video.
+        audioIsVideo = isVideoRecording({ path: session.audioAssetUrl, contentType: null });
+      }
     } catch (e) {
       console.error(`[remote/stats] trims read failed session=${id}: ${e instanceof Error ? e.message : String(e)}`);
       audioUnchecked = true;
@@ -148,6 +161,7 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ id: 
     audioPreparing,
     audioUnchecked,
     audioWithheld,
+    audioIsVideo,
     questions,
     customerQuestions,
     fillers,

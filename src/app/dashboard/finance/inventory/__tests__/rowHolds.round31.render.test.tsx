@@ -22,7 +22,9 @@ beforeEach(() => {
   st.post = "drop";
   vi.stubGlobal(
     "fetch",
-    vi.fn(async (_url: string, init?: RequestInit) => {
+    vi.fn(async (url: string, init?: RequestInit) => {
+      // No movement of mine since the press (review round 41: the ledger, not the stock on hand, says what went in).
+      if (String(url).includes("/movements")) return new Response(JSON.stringify({ movements: [], pressAt: new Date().toISOString() }), { status: 200 });
       if (init?.method === "POST") {
         st.posts.push(JSON.parse(String(init.body)));
         if (st.post === "drop") throw new TypeError("Failed to fetch");
@@ -50,7 +52,7 @@ async function sellNoAnswer(name: string) {
   fireEvent.change(input(name, "Quantity"), { target: { value: "1" } });
   fireEvent.click(btn(name, "Sell"));
   await waitFor(() => expect(st.posts.length).toBe(n + 1));
-  // The stock on hand read again has not moved, so the row offers the deliberate press (supervisor round 39, broken 2).
+  // No movement of mine since the press, so the row offers the deliberate press (supervisor round 39, broken 2).
   await waitFor(() => expect(btn(name, "Sell again anyway").disabled).toBe(false));
 }
 
@@ -62,7 +64,7 @@ describe("inventory rows after a posting", () => {
     await sellNoAnswer("Gadget");
     expect(btn("Widget", "Sell again anyway").disabled).toBe(false);
     expect(btn("Widget", "Receive").disabled).toBe(true);
-    expect(row("Widget").getByRole("status").textContent).toMatch(/has not changed, so it was probably not posted/);
+    expect(row("Widget").getByRole("status").textContent).toMatch(/since you pressed, so it was probably not posted/);
     fireEvent.change(input("Gadget", "Quantity"), { target: { value: "2" } });
     expect(btn("Gadget", "Sell").disabled).toBe(false);
     expect(btn("Widget", "Sell again anyway").disabled).toBe(false);

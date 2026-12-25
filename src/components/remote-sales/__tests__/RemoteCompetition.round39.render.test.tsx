@@ -15,11 +15,11 @@ const endsAt = new Date(today.getFullYear(), today.getMonth(), today.getDate() +
 const made = { id: "c9", title: "Winter push", measure: "points", prize: null, status: "live", oneOnOne: false, canCancel: true, startsAt, endsAt,
   sideA: { name: "Team A", reps: [] }, sideB: { name: "Team B", reps: [] }, results: null, capped: false, scoresHidden: false };
 
-function serve(after: Array<"fail" | unknown[]>) {
+function serve(after: Array<"fail" | unknown[]>, first: unknown[] = []) {
   const st = { posts: 0, after: 0 };
   vi.stubGlobal("fetch", vi.fn(async (_u: string, init?: RequestInit) => {
     if (init?.method === "POST") { st.posts += 1; throw new TypeError("Failed to fetch"); }
-    const l = st.posts === 0 ? [] : after[Math.min(st.after++, after.length - 1)]!;
+    const l = st.posts === 0 ? first : after[Math.min(st.after++, after.length - 1)]!;
     if (l === "fail") return new Response("{}", { status: 500 });
     return new Response(JSON.stringify({ ...base, competitions: l }));
   }));
@@ -61,5 +61,14 @@ describe("Competition, cross-exam round 39", () => {
     await screen.findByText(/Start waits/);
     fireEvent.click(heldTry());
     await waitFor(() => expect(screen.queryByRole("form", { name: "New competition" })).toBeNull());
+  });
+
+  // Review round 41, RC2: an older competition with this name and these days, listed before the press, is not this one.
+  it("an older competition with the same name and days, listed before the press, does not close the form", async () => {
+    serve([[made]], [made]);
+    await startOne();
+    expect(await screen.findByText(/so it was probably not set up\. Press Start again anyway/)).toBeTruthy();
+    expect(screen.getByRole("form", { name: "New competition" })).toBeTruthy();
+    expect((screen.getByRole("button", { name: "Start again anyway" }) as HTMLButtonElement).disabled).toBe(false);
   });
 });

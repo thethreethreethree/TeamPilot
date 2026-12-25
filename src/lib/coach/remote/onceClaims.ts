@@ -10,12 +10,12 @@ import type { SupabaseClient } from "@supabase/supabase-js";
  *   "unavailable" — 0567 isn't applied yet: the write goes ahead as it did before the claim existed, and the log says so.
  * Any other failure throws: the caller refuses rather than risk writing twice.
  */
-export type OnceScope = "checklist_review" | "callback_task" | "rep_digest" | "api_upload" | "hide_phrase";
+export type OnceScope = "checklist_review" | "callback_task" | "rep_digest" | "api_upload" | "hide_phrase" | "ai_run" | "call_grant";
 export type OnceResult = "won" | "taken" | "unavailable";
 
 const MISSING_TABLE = new Set(["42P01", "PGRST205"]);
 const DUPLICATE = "23505";
-// The scope's migration is not applied yet (0593 adds hide_phrase to the scope check): runs unclaimed, as before the claim
+// The scope's migration is not applied yet (0593 adds hide_phrase, 0594 ai_run and call_grant to the scope check): runs unclaimed, as before the claim
 // existed, rather than refusing every write (sweep 2026-12-25).
 const SCOPE_NOT_ALLOWED = "23514";
 

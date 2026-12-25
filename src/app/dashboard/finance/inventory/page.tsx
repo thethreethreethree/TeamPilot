@@ -45,6 +45,10 @@ type Item = {
 };
 type Disc = { item_id: string; sku: string; discrepancy: number; stated_value: number };
 type Shrink = { month: string; write_offs: number; units_lost: number; value_lost: number };
+/** One of my movements of an item (0180's ledger), read after a posting got no answer (review round 41). */
+type Movement = { id: string; kind: string; qty: number | string; unit_cost: number | string; occurred_at: string };
+/** How long before the server's estimate of the press a movement may be dated and still be this press's (the trip there). */
+const PRESS_SKEW_MS = 30_000;
 type MissingCogs = { invoice_id: string; invoice_number: string; invoice_date: string; stock_lines: number };
 
 export default function InventoryPage() {
@@ -75,12 +79,14 @@ export default function InventoryPage() {
   // on its own: a second unsure row never frees the first (cross-exam round 31).
   // Each row remembers the numbers it sent, and is held only while its boxes still hold them: a flag set after the
   // answer landed on numbers typed while it posted, which were never sent (supervisor round 33).
-  // After no answer the items are read again and the row's stock on hand is compared with the figure before the press
-  // (supervisor round 39, broken 2: the only way out was to change the quantity, a wrong figure on a ledger). `read`:
-  // "checking" while that read runs; "absent" when on hand has not moved, so "<Receive|Sell> again anyway" sends the same
-  // posting; "unclear" when it moved by another amount, so another movement went in and the read cannot tell; "failed"
-  // when the read failed, which waits with Try again.
-  type RowSent = { qty: string; cost?: string; kind: "receive" | "sell"; delta: number; before: number };
+  // After no answer the item's movements are read again (supervisor round 39, broken 2: the only way out was to change the
+  // quantity, a wrong figure on a ledger). The stock on hand was the first judge, but a colleague's movement moves it too
+  // (review round 41): their sale read as mine posted, and my receipt plus their sale as nothing posted. So the judge is
+  // my own movement in the ledger: this kind, this quantity (and unit cost for a receipt), posted by me. `read`:
+  // "checking" while that read runs; "absent" when there is none since the press, so "<Receive|Sell> again anyway" sends
+  // the same posting; "unclear" when a matching one of mine is dated just before the press, so the read cannot tell
+  // whether it is this one; "failed" when the read failed, which waits with Try again. `at` is the press time.
+  type RowSent = { qty: string; cost?: string; kind: "receive" | "sell"; delta: number; unitCost?: number; at: number };
   const [unsureRows, setUnsureRows] = useState<ReadonlyMap<string, RowSent & { read: "checking" | "absent" | "unclear" | "failed" }>>(() => new Map());
   const holdRow = (id: string, sent: RowSent & { read: "checking" | "absent" | "unclear" | "failed" }) => setUnsureRows((s) => new Map(s).set(id, sent));
   const releaseRow = (id: string) =>
@@ -107,6 +113,19 @@ export default function InventoryPage() {
     if (r === "unsure") return void settleUnsureRow(id, sent);
     if (r === true) clearRow(id, sent.qty, sent.cost);
   };
+  // My movements of one item since a little before the press, and the server's time of the press; null when the read failed.
+  const readMyMovements = async (id: string, at: number): Promise<{ movements: Movement[]; pressAt: number } | null> => {
+    try {
+      const j = await fetchJson<{ movements?: unknown; pressAt?: unknown }>(
+        `/api/finance/inventory/movements?item=${encodeURIComponent(id)}&ageMs=${Math.max(0, Date.now() - at)}`,
+        { cache: "no-store" },
+      );
+      const pressAt = typeof j.pressAt === "string" ? Date.parse(j.pressAt) : NaN;
+      return Array.isArray(j.movements) && Number.isFinite(pressAt) ? { movements: j.movements as Movement[], pressAt } : null;
+    } catch {
+      return null;
+    }
+  };
   // The items read again, or null when the read failed.
   const readItems = async (): Promise<Item[] | null> => {
     try {
@@ -116,21 +135,27 @@ export default function InventoryPage() {
       return null;
     }
   };
-  // After no answer, and from Try again: on hand moved by exactly this posting means it went in (supervisor round 39, broken 2).
-  // From Try again the failed line stays up while it reads, so a second failure is announced on it.
+  // After no answer, and from Try again: a movement of mine matching this posting, dated at or after the press (less
+  // PRESS_SKEW_MS for the request's trip), means it went in; one dated earlier may be another posting of mine, so it is
+  // "unclear" and never called this one (review round 41). From Try again the failed line stays up while it reads, so a
+  // second failure is announced on it.
   const settleUnsureRow = async (id: string, sent: RowSent, showChecking = true): Promise<void> => {
     if (showChecking) holdRow(id, { ...sent, read: "checking" });
-    const read = await readItems();
-    const now = read?.find((x) => x.id === id);
+    const read = await readMyMovements(id, sent.at);
     if (!read) return holdRow(id, { ...sent, read: "failed" });
-    const moved = now ? Number(now.qty_on_hand) - sent.before : NaN;
-    if (Math.abs(moved - sent.delta) < 0.00005) {
+    const same = read.movements.filter(
+      (m) =>
+        m.kind === (sent.kind === "receive" ? "receipt" : "sale") &&
+        Math.abs(Number(m.qty) - sent.delta) < 0.00005 &&
+        (sent.unitCost === undefined || Math.abs(Number(m.unit_cost) - sent.unitCost) < 0.00005),
+    );
+    if (same.some((m) => Date.parse(m.occurred_at) >= read.pressAt - PRESS_SKEW_MS)) {
       clearRow(id, sent.qty, sent.cost);
       refresh();
-      toast.success(sent.kind === "receive" ? "Stock received" : "Sale posted", "The server was slow to answer, but the stock on hand shows it.");
+      toast.success(sent.kind === "receive" ? "Stock received" : "Sale posted", "The server was slow to answer, but the stock movements show it.");
       return;
     }
-    holdRow(id, { ...sent, read: Math.abs(moved) < 0.00005 ? "absent" : "unclear" });
+    holdRow(id, { ...sent, read: same.length > 0 ? "unclear" : "absent" });
   };
   // Which posting the row may send once more, deliberately: none while held with no read to go on.
   const rowAgain = (id: string): "receive" | "sell" | null => {
@@ -139,8 +164,10 @@ export default function InventoryPage() {
   };
   // An Add item with no answer that the items read again do not show: a line says so while the boxes hold what was sent,
   // and Add item stays free. The SKU is unique per company (0180), so a second press can only be refused with the route's
-  // sentence, never add the item twice (supervisor round 39, broken 2). `reread`: whether that read worked.
-  const [addNote, setAddNote] = useState<{ sku: string; name: string; reread: boolean } | null>(null);
+  // sentence, never add the item twice (supervisor round 39, broken 2). `read`: "absent" (read, not there), "failed",
+  // "taken" (the SKU was in the list before the press, so this press cannot have added it, review round 41), "other"
+  // (the SKU is there now under another name, so it is someone else's item, not this press's).
+  const [addNote, setAddNote] = useState<{ sku: string; name: string; read: "absent" | "failed" | "taken" | "other" } | null>(null);
   const addNoteShown = addNote !== null && addNote.sku === sku.trim() && addNote.name === name.trim();
   const postingRef = useRef(false);
 
@@ -422,13 +449,17 @@ export default function InventoryPage() {
                   // Only an accepted add clears the form, and only boxes still holding what was sent (cross-exam round 32).
                   // No answer: the items are read again; a SKU new since the press means it was added, otherwise a line
                   // says so and Add item stays free (supervisor round 39, broken 2).
+                  // A SKU already in the list before the press is never called added by it (review round 41).
                   if (added === "unsure") {
                     const read = await readItems();
-                    if (read && !hadSku && read.some((x) => x.sku === sent.sku)) {
+                    if (!read) return setAddNote({ ...sent, read: "failed" });
+                    if (hadSku) return setAddNote({ ...sent, read: "taken" });
+                    const now = read.find((x) => x.sku === sent.sku);
+                    if (now && now.name === sent.name) {
                       clearSent();
                       return toast.success("Item added", "The server was slow to answer, but the item is in the list.");
                     }
-                    return setAddNote({ ...sent, reread: read !== null });
+                    return setAddNote({ ...sent, read: now ? "other" : "absent" });
                   }
                   if (added === true) clearSent();
                 });
@@ -440,9 +471,13 @@ export default function InventoryPage() {
             </button>
             {addNoteShown && (
               <p role="status" className="basis-full text-xs text-amber-700">
-                {addNote?.reread
+                {addNote?.read === "absent"
                   ? "The server did not answer, and this item is not in the list read just now, so it was probably not added: pressing Add item sends it once more, and a SKU already added is refused, never added twice."
-                  : "The server did not answer, so this item may have been added, and the list could not be read again: pressing Add item sends it once more, and a SKU already added is refused, never added twice."}
+                  : addNote?.read === "taken"
+                    ? "The server did not answer, and an item with this SKU was already in the list before you pressed, so this press could not have added another: a SKU is used once, and pressing Add item again is refused."
+                    : addNote?.read === "other"
+                      ? "The server did not answer, and the list read just now has an item with this SKU under another name, so it is not the one you sent: a SKU is used once, and pressing Add item again is refused."
+                      : "The server did not answer, so this item may have been added, and the list could not be read again: pressing Add item sends it once more, and a SKU already added is refused, never added twice."}
               </p>
             )}
           </div>
@@ -510,7 +545,7 @@ export default function InventoryPage() {
                           if (!Number.isFinite(q) || q <= 0) return toast.error("Enter a quantity.");
                           if (!Number.isFinite(c)) return toast.error("Enter the unit cost you paid.");
                           if (rowHeld(i.id) && rowAgain(i.id) !== "receive") return;
-                          const sent: RowSent = { qty: rawQ, cost: rawC, kind: "receive", delta: q, before: Number(i.qty_on_hand) };
+                          const sent: RowSent = { qty: rawQ, cost: rawC, kind: "receive", delta: q, unitCost: c, at: Date.now() };
                           void post({ action: "receive", itemId: i.id, qty: q, unitCost: c }, "Stock received").then((r) => settleRow(i.id, r, sent));
                         }}
                         disabled={busy || (rowHeld(i.id) && rowAgain(i.id) !== "receive")}
@@ -524,7 +559,7 @@ export default function InventoryPage() {
                           const q = parseMoneyInput(rawQ);
                           if (!Number.isFinite(q) || q <= 0) return toast.error("Enter a quantity.");
                           if (rowHeld(i.id) && rowAgain(i.id) !== "sell") return;
-                          const sent: RowSent = { qty: rawQ, kind: "sell", delta: -q, before: Number(i.qty_on_hand) };
+                          const sent: RowSent = { qty: rawQ, kind: "sell", delta: -q, at: Date.now() };
                           void post({ action: "sell", itemId: i.id, qty: q }, "Sale posted — COGS recorded").then((r) => settleRow(i.id, r, sent));
                         }}
                         disabled={busy || (rowHeld(i.id) && rowAgain(i.id) !== "sell")}
@@ -543,19 +578,20 @@ export default function InventoryPage() {
                     {rowHeld(i.id) && (() => {
                       const u = unsureRows.get(i.id)!;
                       const verb = u.kind === "receive" ? "Receive" : "Sell";
-                      if (u.read === "checking") return <p role="status" className="mt-1 text-xs text-amber-700">The server did not answer. Reading the stock on hand again to see whether it went in.</p>;
+                      const noun = u.kind === "receive" ? "receipt" : "sale";
+                      if (u.read === "checking") return <p role="status" className="mt-1 text-xs text-amber-700">The server did not answer. Reading the stock movements again to see whether it went in.</p>;
                       if (u.read === "failed") {
                         return (
                           <LoadFailedLine onRetry={() => settleUnsureRow(i.id, u, false)} className="mt-1 text-xs text-amber-700">
-                            The server did not answer, so this may have been posted, and the stock on hand could not be read again. Check in a moment: posting it again would post it twice if the first one went.
+                            The server did not answer, so this may have been posted, and the stock movements could not be read again. Check in a moment: posting it again would post it twice if the first one went.
                           </LoadFailedLine>
                         );
                       }
                       return (
                         <p role="status" className="mt-1 text-xs text-amber-700">
                           {u.read === "absent"
-                            ? `The server did not answer, and the stock on hand read just now has not changed, so it was probably not posted: pressing ${verb} again anyway sends it once more.`
-                            : `The server did not answer, and the stock on hand read just now changed by a different amount, so another movement went in and it cannot show whether this one did: check before pressing ${verb} again anyway, which posts it twice if it went.`}
+                            ? `The server did not answer, and the stock movements read just now show no ${noun} of this quantity by you since you pressed, so it was probably not posted: pressing ${verb} again anyway sends it once more.`
+                            : `The server did not answer, and the stock movements read just now show a ${noun} of this quantity by you dated just before you pressed, so they cannot show whether this one went in: check before pressing ${verb} again anyway, which posts it twice if it went.`}
                         </p>
                       );
                     })()}

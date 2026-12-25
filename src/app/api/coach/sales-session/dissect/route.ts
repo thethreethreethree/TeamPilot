@@ -8,6 +8,7 @@ import { readBody } from "@/lib/api/validate";
 import { rateLimit } from "@/lib/api/rateLimit";
 import { runAndStoreDissect } from "@/lib/coach/v5/salesDissect";
 import { getSession, getSessionTranscript } from "@/lib/data/salesCoach";
+import { withAiRunClaim } from "@/lib/api/aiRunClaim";
 
 /**
  * POST /api/coach/sales-session/dissect  { sessionId }
@@ -73,17 +74,22 @@ export async function POST(req: NextRequest) {
   if (!isSalesCall(session.sessionKind)) return NextResponse.json(NOT_A_SALES_CALL, { status: 409 });
   const segments = await getSessionTranscript(body.sessionId, supabase);
 
-  // One mechanism — same generate+store the server-side finalize uses (§A21).
-  const dissect = await runAndStoreDissect({
-    companyId,
-    actorId: auth.user.id,
-    sessionId: body.sessionId,
-    segments,
-    sessionTitle: session.clientLabel ?? undefined,
-    context: session.context,
-  });
-
-  return NextResponse.json({ dissect });
+  // One paid run per call at a time (sweep 2026-12-25): a second press while one is working pays for nothing.
+  return withAiRunClaim(
+    { key: `sales_dissect:${body.sessionId}`, companyId, maxDurationSeconds: maxDuration, label: "sales-dissect" },
+    async () => {
+      // One mechanism — same generate+store the server-side finalize uses (§A21).
+      const dissect = await runAndStoreDissect({
+        companyId,
+        actorId: auth.user.id,
+        sessionId: body.sessionId,
+        segments,
+        sessionTitle: session.clientLabel ?? undefined,
+        context: session.context,
+      });
+      return NextResponse.json({ dissect });
+    },
+  );
 }
 
 export async function GET(req: NextRequest) {

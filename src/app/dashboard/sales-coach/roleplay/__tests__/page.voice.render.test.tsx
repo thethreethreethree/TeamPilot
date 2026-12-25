@@ -17,12 +17,17 @@ afterEach(() => {
   sessionStorage.clear();
 });
 
+const speakBodies: string[] = [];
 const stub = (voiceState: string, speak: () => Response) => {
   const calls: string[] = [];
+  speakBodies.length = 0;
   vi.stubGlobal("fetch", vi.fn(async (u: string, init?: RequestInit) => {
     calls.push(String(u));
     if (String(u).includes("/settings/voice-practice")) return new Response(JSON.stringify({ state: voiceState }));
-    if (String(u).includes("/voice/speak")) return speak();
+    if (String(u).includes("/voice/speak")) {
+      speakBodies.push(String(init?.body));
+      return speak();
+    }
     if (String(u).includes("/roleplay") && init?.body) return new Response(JSON.stringify({ reply: "Not now." }));
     return new Response(JSON.stringify({}));
   }));
@@ -52,5 +57,72 @@ describe("roleplay voice", () => {
     expect(calls.some((c) => c.includes("/voice/speak"))).toBe(true);
     expect(screen.queryByRole("button", { name: /Voice/ })).toBeNull();
     expect(screen.queryByRole("button", { name: "Speak your line" })).toBeNull();
+  });
+
+  // C-ENAB-15/21: the prospect's voice.
+  it("no voice choice when voice practice is off", async () => {
+    const calls = stub("off", () => new Response(""));
+    render(<RoleplayPage />);
+    await waitFor(() => expect(calls.some((c) => c.includes("/settings/voice-practice"))).toBe(true));
+    expect(screen.queryByLabelText("Prospect's voice")).toBeNull();
+  });
+
+  it("left alone, the company voice is asked for exactly as before (no voiceId sent)", async () => {
+    stub("ok", () => new Response(new Uint8Array(4)));
+    vi.stubGlobal("Audio", class { play() { return Promise.resolve(); } pause() {} onended: unknown = null; });
+    vi.stubGlobal("URL", Object.assign(URL, { createObjectURL: () => "blob:x", revokeObjectURL: () => {} }));
+    render(<RoleplayPage />);
+    expect((await screen.findByLabelText("Prospect's voice") as HTMLSelectElement).value).toBe("");
+    fireEvent.click(screen.getByRole("button", { name: /Start roleplay/ }));
+    fireEvent.click(await screen.findByRole("button", { name: /Voice/ }));
+    fireEvent.change(screen.getByLabelText("Your line to the prospect"), { target: { value: "Hi there" } });
+    fireEvent.click(screen.getByRole("button", { name: "Send" }));
+    await waitFor(() => expect(speakBodies.length).toBe(1));
+    expect(JSON.parse(speakBodies[0]!)).toEqual({ text: "Not now." });
+  });
+
+  it("a chosen voice is sent with each spoken reply, shown on the practice and kept with the persona for recovery", async () => {
+    stub("ok", () => new Response(new Uint8Array(4)));
+    vi.stubGlobal("Audio", class { play() { return Promise.resolve(); } pause() {} onended: unknown = null; });
+    vi.stubGlobal("URL", Object.assign(URL, { createObjectURL: () => "blob:x", revokeObjectURL: () => {} }));
+    render(<RoleplayPage />);
+    fireEvent.change(await screen.findByLabelText("Prospect's voice"), { target: { value: "21m00Tcm4TlvDq8ikWAM" } });
+    fireEvent.click(screen.getByRole("button", { name: /Start roleplay/ }));
+    expect(await screen.findByText(/Voice: Rachel/)).toBeTruthy();
+    fireEvent.click(await screen.findByRole("button", { name: /^Voice$/ }));
+    fireEvent.change(screen.getByLabelText("Your line to the prospect"), { target: { value: "Hi there" } });
+    fireEvent.click(screen.getByRole("button", { name: "Send" }));
+    await waitFor(() => expect(speakBodies.length).toBe(1));
+    expect(JSON.parse(speakBodies[0]!)).toEqual({ text: "Not now.", voiceId: "21m00Tcm4TlvDq8ikWAM" });
+    expect(JSON.parse(sessionStorage.getItem("sc-roleplay-inprogress")!)).toMatchObject({ voice: "21m00Tcm4TlvDq8ikWAM" });
+  });
+
+  it("C-ENAB-21: a deal's practice offers the same voice choice and voices the deal's person in it", async () => {
+    window.history.replaceState(null, "", "/dashboard/sales-coach/roleplay?deal=22222222-2222-4222-8222-222222222222");
+    try {
+      vi.stubGlobal("Audio", class { play() { return Promise.resolve(); } pause() {} onended: unknown = null; });
+      vi.stubGlobal("URL", Object.assign(URL, { createObjectURL: () => "blob:x", revokeObjectURL: () => {} }));
+      speakBodies.length = 0;
+      const turns: Array<Record<string, unknown>> = [];
+      vi.stubGlobal("fetch", vi.fn(async (u: string, init?: RequestInit) => {
+        if (String(u).includes("/settings/voice-practice")) return new Response(JSON.stringify({ state: "ok" }));
+        if (String(u).includes("/dry-run")) return new Response(JSON.stringify({ title: "Practice the next call", persona: "On the call: the decision maker (CFO).", situation: "Comparing options.", focus: "Confirm the date", hasBrief: false, personas: [] }));
+        if (String(u).includes("/voice/speak")) return (speakBodies.push(String(init?.body)), new Response(new Uint8Array(4)));
+        if (String(u).includes("/roleplay") && init?.body) return (turns.push(JSON.parse(String(init.body))), new Response(JSON.stringify({ reply: "Not now." })));
+        return new Response(JSON.stringify({}));
+      }));
+      render(<RoleplayPage />);
+      expect(await screen.findByText("Set by the deal, above.")).toBeTruthy();
+      fireEvent.change(await screen.findByLabelText("Prospect's voice"), { target: { value: "pNInz6obpgDQGcFmaJgB" } });
+      fireEvent.click(screen.getByRole("button", { name: /Start roleplay/ }));
+      fireEvent.click(await screen.findByRole("button", { name: /^Voice$/ }));
+      fireEvent.change(screen.getByLabelText("Your line to the prospect"), { target: { value: "Hi there" } });
+      fireEvent.click(screen.getByRole("button", { name: "Send" }));
+      await waitFor(() => expect(speakBodies.length).toBe(1));
+      expect(turns[0]).toMatchObject({ persona: "On the call: the decision maker (CFO).", dealRun: true });
+      expect(JSON.parse(speakBodies[0]!)).toEqual({ text: "Not now.", voiceId: "pNInz6obpgDQGcFmaJgB" });
+    } finally {
+      window.history.replaceState(null, "", "/");
+    }
   });
 });

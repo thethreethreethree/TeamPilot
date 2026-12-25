@@ -327,7 +327,7 @@ const ALLOWLIST = new Map([
   ["dial_step_claims.update", "0554 §3.1 append-only (DB rule)."],
   ["dial_step_claims.delete", "0554 §3.1 append-only (DB rule)."],
   ["once_claims.select", "0567 a once-only write's claim, read by nobody through the API (service role only)."],
-  ["once_claims.insert", "0567 written only by the checklist review and callback task routes, the weekly rep digest and the public API upload (0591), all service role, before the task, the email or the call is made."],
+  ["once_claims.insert", "0567 written only by the checklist review and callback task routes, the weekly rep digest, the public API upload (0591), hide phrases (0593), the meeting review while it runs and a call access grant (0594), all service role, before the task, the email, the call or the paid run is made."],
   ["once_claims.update", "0567 a claim is never changed (DB rule)."],
   ["once_claims.delete", "0567 only the route or job that claimed it releases it (service role), when it made or sent nothing, so it can be tried again."],
   ["smart_tracker_scans.insert", "0561 written only by scanSmartTrackers (service role): a client row would mark a call read that was not."],

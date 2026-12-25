@@ -23,8 +23,8 @@ afterEach(() => {
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
 
 type Post = "ok" | "drop" | "drop-landed" | "drop-unread";
-function mount(post: Post) {
-  const st = { posts: 0, release: () => {}, failReads: false, assets: [] as Array<Record<string, unknown>> };
+function mount(post: Post, seed: Array<Record<string, unknown>> = []) {
+  const st = { posts: 0, release: () => {}, failReads: false, assets: [...seed] as Array<Record<string, unknown>> };
   vi.stubGlobal("fetch", vi.fn(async (url: string, init?: RequestInit) => {
     if (init?.method === "POST") {
       st.posts += 1;
@@ -119,5 +119,18 @@ describe("Assets: registering one", () => {
     await waitFor(() => expect(byPlaceholder("Delivery van").value).toBe(""));
     expect(screen.queryByText(/may have been registered/)).toBeNull();
     expect(registerBtn().disabled).toBe(false);
+  });
+
+  // Review round 41, AST2: an older asset with this name and cost, listed before the press, is not this one.
+  it("no answer and only an older matching asset in the register: not called registered", async () => {
+    const older = { id: "a0", name: "Van", acquired_date: "2026-01-02", cost: 5000, salvage_value: 0, useful_life_months: 48, status: "active", disposed_date: null, accumulated_depreciation: 500, net_book_value: 4500, remaining_depreciable: 4500 };
+    const st = mount("drop", [older]);
+    await fill();
+    fireEvent.click(registerBtn());
+    await waitFor(() => expect(st.posts).toBe(1));
+    await act(async () => { st.release(); });
+    expect(await screen.findByRole("button", { name: "Register again anyway" })).toBeTruthy();
+    expect(toastApi.success).not.toHaveBeenCalled();
+    expect(byPlaceholder("10000.00").value).toBe("5000");
   });
 });

@@ -24,6 +24,7 @@ const st = vi.hoisted(() => ({
   prospects: [] as Array<{ id: string; account_id: string | null; status?: string }>,
   hits: [] as Array<{ id: number; session_id: string; transcript_version: number }>,
   versions: {} as Record<string, number>, // each call's current transcript version (2026-12-15)
+  list: [] as Array<Record<string, unknown>>, // the analyses list read (review round 41)
 }));
 const caller = {
   from: (table: string) => {
@@ -38,7 +39,7 @@ const caller = {
     b.eq = (k: string, v: unknown) => ((f[k] = v), b);
     b.maybeSingle = async () => ({ data: table === "theme_analyses" ? st.analysis : table === "theme_analysis_results" ? st.result : null, error: null });
     b.then = (res: (v: unknown) => unknown) => {
-      if (table === "theme_analyses") return res({ count: st.monthCount, data: [], error: null });
+      if (table === "theme_analyses") return res({ count: st.monthCount, data: st.list, error: null });
       if (table === "coaching_sessions") return res({ data: (st.analysis ? st.openable : st.calls).slice(...win).map((id) => ({ id, client_label: "Acme" })), error: null });
       if (table === "remote_prospect_calls") return res(st.pcalls);
       if (table === "remote_prospects_current") return res({ data: st.prospects, error: null });
@@ -84,6 +85,7 @@ beforeEach(() => {
   st.quoteLines = [];
   st.hits = [];
   st.versions = {};
+  st.list = [];
   st.lines = { s1: [{ seq: 4, text: "it is too expensive for us" }], s2: [{ seq: 2, text: "ok" }, { seq: 3, text: "my partner needs to approve this first" }] };
   mock(requireSalesCoachManager).mockResolvedValue({ userId: "m1", companyId: "co1" });
 });
@@ -133,6 +135,19 @@ describe("POST /api/coach/remote/themes", () => {
     st.lines = {};
     expect((await POST(req({ question: "Why?", days: 30 }))).status).toBe(400);
     expect(st.inserts).toEqual([]);
+  });
+});
+
+describe("GET /api/coach/remote/themes (review round 41)", () => {
+  it("each analysis says its tracker and whether the viewer started it, so a start with no answer is matched only to the viewer's own", async () => {
+    st.list = [
+      { id: "a1", question: "Why?", days: 90, tracker_id: "t1", created_by: "m1", call_ids: ["s1"], created_at: new Date().toISOString() },
+      { id: "a2", question: "Why?", days: 90, tracker_id: null, created_by: "m2", call_ids: ["s1", "s2"], created_at: new Date().toISOString() },
+    ];
+    const u = "http://t/api/coach/remote/themes";
+    const j = await (await GET(Object.assign(new Request(u), { nextUrl: new URL(u) }) as never)).json();
+    expect(j.analyses.map((a: { id: string; trackerId: string | null; mine: boolean }) => [a.id, a.trackerId, a.mine])).toEqual([["a1", "t1", true], ["a2", null, false]]);
+    expect(JSON.stringify(j)).not.toContain("m2");
   });
 });
 

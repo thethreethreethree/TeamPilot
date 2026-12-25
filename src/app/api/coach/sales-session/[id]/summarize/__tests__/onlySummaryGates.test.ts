@@ -1,4 +1,7 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
+// The run claim (sweep 2026-12-25) is exercised in aiRunClaim.test.ts; here every run wins it.
+vi.mock("@/lib/coach/remote/onceClaims", () => ({ claimOnce: vi.fn(async () => "won"), releaseOnce: vi.fn(async () => {}), releaseStaleOnce: vi.fn(async () => false) }));
+vi.mock("@/lib/supabase/admin", () => ({ createAdminClient: () => ({}) }));
 
 /**
  * POST ?only=summary rewrites just the call brief (2026-12-24): one AI call for an old long brief, never the timeline,

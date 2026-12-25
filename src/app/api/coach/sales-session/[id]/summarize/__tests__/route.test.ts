@@ -1,4 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
+// The run claim (sweep 2026-12-25) is exercised in aiRunClaim.test.ts; here every run wins it.
+vi.mock("@/lib/coach/remote/onceClaims", () => ({ claimOnce: vi.fn(async () => "won"), releaseOnce: vi.fn(async () => {}), releaseStaleOnce: vi.fn(async () => false) }));
 
 /**
  * GET /api/coach/sales-session/[id]/summarize readback — peer-rep IDOR gate (2026-08-15).

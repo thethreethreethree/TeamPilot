@@ -16,6 +16,19 @@ const state = vi.hoisted(() => ({
   docThrows: false,
   cachedAt: new Date().toISOString() as string,
   inserts: [] as Array<Record<string, unknown>>,
+  claim: "won" as "won" | "taken" | "unavailable" | "throw",
+  claimLog: [] as string[],
+  cachedOnRead: 0, // > 0: the cache is empty until this read number, then holds cachedPayload (a run that finished meanwhile)
+  reads: 0,
+}));
+vi.mock("@/lib/coach/remote/onceClaims", () => ({
+  releaseStaleOnce: vi.fn(async (_a: unknown, c: { key: string }, ms: number) => (state.claimLog.push(`stale:${c.key}:${ms}`), false)),
+  claimOnce: vi.fn(async (_a: unknown, c: { scope: string; key: string }) => {
+    state.claimLog.push(`claim:${c.scope}:${c.key}`);
+    if (state.claim === "throw") throw new Error("once claim failed: timeout");
+    return state.claim;
+  }),
+  releaseOnce: vi.fn(async (_a: unknown, c: { key: string }) => void state.claimLog.push(`release:${c.key}`)),
 }));
 vi.mock("@/lib/data/meetingPrep", () => ({
   getMeetingPrepBySession: vi.fn(async () => {
@@ -36,10 +49,11 @@ vi.mock("@/lib/supabase/admin", () => {
   // Chainable builder (select/eq/in/order/limit all return the builder); maybeSingle resolves the cached event.
   const builder: Record<string, unknown> = {};
   for (const m of ["select", "eq", "in", "order", "limit"]) builder[m] = () => builder;
-  builder.maybeSingle = async () => ({
-    data: state.cachedPayload ? { payload: state.cachedPayload, kind: state.cachedKind, created_at: state.cachedAt } : null,
-    error: state.cacheErr,
-  });
+  builder.maybeSingle = async () => {
+    state.reads += 1;
+    const shown = state.cachedPayload && (state.cachedOnRead === 0 || state.reads >= state.cachedOnRead);
+    return { data: shown ? { payload: state.cachedPayload, kind: state.cachedKind, created_at: state.cachedAt } : null, error: state.cacheErr };
+  };
   builder.insert = async (row: Record<string, unknown>) => (state.inserts.push(row), { error: null });
   return { createAdminClient: () => ({ from: () => builder }) };
 });
@@ -79,6 +93,10 @@ beforeEach(() => {
   state.docThrows = false;
   state.cachedAt = new Date().toISOString();
   state.inserts = [];
+  state.claim = "won";
+  state.claimLog = [];
+  state.cachedOnRead = 0;
+  state.reads = 0;
   setAuth(OWNER);
   asMock(getSession).mockResolvedValue({ id: "s1", agentId: OWNER, companyId: "co1", sessionKind: "meeting", audioAssetUrl: "assets-v1/co/s1/recording.webm", clientLabel: "Sync" });
 });
@@ -196,5 +214,51 @@ describe("POST meeting-session dissect", () => {
     expect((await POST(req(), ctx)).status).toBe(503);
     expect(transcribeWithDiarization).not.toHaveBeenCalled();
     expect(generateAndStoreMeetingDissect).not.toHaveBeenCalled();
+  });
+  // Sweep 2026-12-25: one paid run at a time per meeting.
+  it("a press while another run is building: 503 with a plain sentence, nothing paid, nothing released", async () => {
+    state.claim = "taken";
+    const res = await POST(req(), ctx);
+    expect(res.status).toBe(503);
+    const json = await res.json();
+    expect(json).toMatchObject({ retryable: true, building: true });
+    expect(json.error).toBe("This review is still being built from an earlier press. Try again in a minute.");
+    expect(transcribeWithDiarization).not.toHaveBeenCalled();
+    expect(generateAndStoreMeetingDissect).not.toHaveBeenCalled();
+    expect(state.claimLog.some((l) => l.startsWith("release:"))).toBe(false);
+  });
+
+  it("claims ai_run meeting_dissect:<id> after clearing a claim older than the time limit, and gives it back after a run", async () => {
+    const res = await POST(req(), ctx);
+    expect(res.status).toBe(200);
+    expect(state.claimLog).toEqual(["stale:meeting_dissect:s1:360000", "claim:ai_run:meeting_dissect:s1", "release:meeting_dissect:s1"]);
+  });
+
+  it("a run that finished between the first cache read and the claim is returned unpaid", async () => {
+    state.cachedPayload = { decisions: [{ decision: "finished meanwhile" }] };
+    state.cachedOnRead = 2;
+    const res = await POST(req(), ctx);
+    expect(await res.json()).toMatchObject({ cached: true, dissect: { decisions: [{ decision: "finished meanwhile" }] } });
+    expect(transcribeWithDiarization).not.toHaveBeenCalled();
+    expect(state.claimLog.at(-1)).toBe("release:meeting_dissect:s1");
+  });
+
+  it("the claim is given back when the paid part fails", async () => {
+    asMock(transcribeWithDiarization).mockRejectedValueOnce(new Error("stt down"));
+    expect((await POST(req(), ctx)).status).toBe(502);
+    expect(state.claimLog.at(-1)).toBe("release:meeting_dissect:s1");
+  });
+
+  it("a claim that cannot be made: 503 before any paid work", async () => {
+    state.claim = "throw";
+    expect((await POST(req(), ctx)).status).toBe(503);
+    expect(transcribeWithDiarization).not.toHaveBeenCalled();
+  });
+
+  it("the scope not allowed yet (0594 not applied): runs as before and releases nothing", async () => {
+    state.claim = "unavailable";
+    expect((await POST(req(), ctx)).status).toBe(200);
+    expect(transcribeWithDiarization).toHaveBeenCalledTimes(1);
+    expect(state.claimLog.some((l) => l.startsWith("release:"))).toBe(false);
   });
 });

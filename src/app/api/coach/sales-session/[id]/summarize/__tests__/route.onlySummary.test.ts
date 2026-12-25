@@ -1,4 +1,8 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
+import { claimOnce, releaseOnce } from "@/lib/coach/remote/onceClaims";
+// The run claim (sweep 2026-12-25) is exercised in aiRunClaim.test.ts; here every run wins it.
+vi.mock("@/lib/coach/remote/onceClaims", () => ({ claimOnce: vi.fn(async () => "won"), releaseOnce: vi.fn(async () => {}), releaseStaleOnce: vi.fn(async () => false) }));
+vi.mock("@/lib/supabase/admin", () => ({ createAdminClient: () => ({}) }));
 
 /**
  * POST ?only=summary rewrites just the call brief (2026-12-24): one AI call for an old long brief, never the timeline,
@@ -64,5 +68,23 @@ describe("POST summarize ?only=summary", () => {
     await post(null);
     expect(runAndStorePivot).toHaveBeenCalledTimes(1);
     expect(runAndStoreMoments).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("POST summarize run claim (sweep 2026-12-25)", () => {
+  it("the brief and the full summary share one claim per call; a press while one is working pays for nothing", async () => {
+    mock(runAndStoreSummary).mockResolvedValue("x");
+    await post("summary");
+    expect(claimOnce).toHaveBeenLastCalledWith(expect.anything(), { scope: "ai_run", key: "sales_summary:s1", companyId: "co1" });
+    await post(null);
+    expect(claimOnce).toHaveBeenLastCalledWith(expect.anything(), { scope: "ai_run", key: "sales_summary:s1", companyId: "co1" });
+    expect(releaseOnce).toHaveBeenCalledTimes(2);
+    vi.clearAllMocks();
+    mock(createClient).mockResolvedValue({ auth: { getUser: async () => ({ data: { user: { id: "u1" } } }) } });
+    mock(claimOnce).mockResolvedValueOnce("taken");
+    const res = await post(null);
+    expect(res.status).toBe(409);
+    expect(runAndStoreSummary).not.toHaveBeenCalled();
+    expect(runAndStorePivot).not.toHaveBeenCalled();
   });
 });

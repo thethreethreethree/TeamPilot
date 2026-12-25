@@ -7,6 +7,7 @@ import { resolveApiAuth } from "@/lib/api/resolveApiAuth";
 import { recordAudit } from "@/lib/audit/recordAudit";
 import { grantsForCall } from "@/lib/coach/remote/callGrants";
 import { isRemoteContext } from "@/lib/coach/sessionContext";
+import { claimOnce, releaseOnce, releaseStaleOnce, type OnceResult } from "@/lib/coach/remote/onceClaims";
 
 /**
  * /api/coach/remote/[id]/grants — give one teammate access to one call (0336; F3.8; founder "Admin grants, logged").
@@ -18,6 +19,8 @@ import { isRemoteContext } from "@/lib/coach/sessionContext";
  */
 const Post = z.object({ granteeId: z.string().uuid(), reason: z.string().trim().min(1).max(300) });
 const Del = z.object({ grantId: z.string().uuid() });
+/** A claim left by a grant that died part-way is replaced after this long (sweep 2026-12-25). */
+const STALE_HOLD_MS = 60_000;
 
 async function gate(req: NextRequest, id: string) {
   const ctx = await resolveApiAuth(req);
@@ -64,16 +67,30 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
   // A failed read is not an empty or foreign result (review 2026-12-14): it answered as not on your team or no role.
   if (whoErr) throw new Error(`[coach/remote/grants] profiles read failed: ${whoErr.message}`);
   if (!who || who.status === "removed") return NextResponse.json({ error: "That person isn't on your team." }, { status: 404 });
-  const existing = (await grantsForCall(g.admin, g.ctx.companyId, id)).find((x) => x.active && x.granteeId === body.granteeId);
-  if (existing) return NextResponse.json({ error: "They already have access to this call." }, { status: 409 });
-  const { data: row, error } = await g.admin
-    .from("call_access_grants")
-    .insert({ company_id: g.ctx.companyId, session_id: id, grantee_id: body.granteeId, granted_by: g.ctx.userId, reason: body.reason })
-    .select("id")
-    .maybeSingle();
-  if (error || !row) {
-    console.error(`[call-grants] insert failed session=${id}: ${error?.message ?? "no row"}`);
-    return NextResponse.json({ error: "Couldn't give access." }, { status: 500 });
+  // The check and the insert are claimed for this call and person (sweep 2026-12-25): call_access_grants has no unique
+  // key, so two presses at the same moment (a second tab, a press after a lost answer) both found no grant and both
+  // inserted one. A claim left by a press that died is replaced after a minute.
+  const claim = { scope: "call_grant" as const, key: `${id}:${body.granteeId}`, companyId: g.ctx.companyId };
+  let held: OnceResult = "unavailable";
+  let row: { id: string } | null = null;
+  try {
+    held = await claimOnce(g.admin, claim);
+    if (held === "taken" && (await releaseStaleOnce(g.admin, claim, STALE_HOLD_MS))) held = await claimOnce(g.admin, claim);
+    if (held === "taken") return NextResponse.json({ error: "Access for them is being given by another press right now, so it was not given twice." }, { status: 409 });
+    const existing = (await grantsForCall(g.admin, g.ctx.companyId, id)).find((x) => x.active && x.granteeId === body.granteeId);
+    if (existing) return NextResponse.json({ error: "They already have access to this call." }, { status: 409 });
+    const ins = await g.admin
+      .from("call_access_grants")
+      .insert({ company_id: g.ctx.companyId, session_id: id, grantee_id: body.granteeId, granted_by: g.ctx.userId, reason: body.reason })
+      .select("id")
+      .maybeSingle();
+    if (ins.error || !ins.data) {
+      console.error(`[call-grants] insert failed session=${id}: ${ins.error?.message ?? "no row"}`);
+      return NextResponse.json({ error: "Couldn't give access." }, { status: 500 });
+    }
+    row = ins.data as { id: string };
+  } finally {
+    if (held === "won") await releaseOnce(g.admin, claim);
   }
   await recordAudit(g.admin, { companyId: g.ctx.companyId, actorId: g.ctx.userId, action: "call.grant", objectType: "coaching_session", objectId: id, meta: { grantId: row.id, granteeId: body.granteeId, reason: body.reason } });
   // The rep and the grantee are told. Best-effort: the grant stands either way. Deduped per (recipient, type, call).

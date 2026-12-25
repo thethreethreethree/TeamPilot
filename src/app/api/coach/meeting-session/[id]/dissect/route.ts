@@ -11,6 +11,7 @@ import { transcribeWithDiarization } from "@/lib/care/voice/elevenlabs";
 import { generateAndStoreMeetingDissect } from "@/lib/coach/strategy/meeting/generateMeetingDissect";
 import { getMeetingPrepBySession, getPrepDocContext } from "@/lib/data/meetingPrep";
 import type { MeetingAgenda, StrategyTranscriptSegment } from "@/lib/coach/strategy/coachingStrategy";
+import { claimOnce, releaseOnce, releaseStaleOnce } from "@/lib/coach/remote/onceClaims";
 
 /**
  * POST /api/coach/meeting-session/[id]/dissect — the post-meeting review (Phase 6).
@@ -30,6 +31,9 @@ export const maxDuration = 300; // batch diarization of a multi-minute meeting r
 
 /** How long after Stop the full recording may still be uploading (the panel's "saving now"). */
 const SAVE_GRACE_MS = 90_000;
+
+/** A claim older than the route's time limit (plus a margin) was left by a run that died part-way (sweep 2026-12-25). */
+const CLAIM_STALE_MS = (maxDuration + 60) * 1000;
 
 export async function POST(req: NextRequest, context: { params: Promise<{ id: string }> }) {
   const limited = rateLimit(req, { id: "meeting-session-dissect", windowMs: 60_000, max: 12 });
@@ -63,7 +67,9 @@ export async function POST(req: NextRequest, context: { params: Promise<{ id: st
   // that transcribed but found nothing to capture) returns the empty state — WITHOUT re-transcribing again. That
   // consult of the attempted marker is review finding #1: without it, a no-signal meeting re-charged batch STT +
   // LLM on every single view.
-  if (!force) {
+  // The stored review, or a recent failed attempt, answers without any paid work. Read before the claim and again
+  // after winning it, since a run that finished in between has already stored its review (sweep 2026-12-25).
+  const readCached = async (): Promise<NextResponse | null> => {
     const { data: existing, error: cacheErr } = await admin
       .from("events")
       .select("payload, kind, created_at")
@@ -94,6 +100,11 @@ export async function POST(req: NextRequest, context: { params: Promise<{ id: st
         { status: 503 }
       );
     }
+    return null;
+  };
+  if (!force) {
+    const cached = await readCached();
+    if (cached) return cached;
   }
 
   // Not while it is still being recorded or saved (review 2026-12-21): the review was built from the streamed pieces
@@ -125,87 +136,118 @@ export async function POST(req: NextRequest, context: { params: Promise<{ id: st
     return NextResponse.json({ error: "Couldn't load the meeting prep right now — please try again." }, { status: 503 });
   }
 
-  // Need the durable audio to review a meeting (there is no persisted transcript to fall back on).
-  let audioUrl = session.audioAssetUrl;
-  // Self-heal (audit INT-1, 2026-08-23): a clean Stop whose full-blob persist failed leaves audio_asset_url NULL
-  // with the live chunks still in storage. The stale-close cron only stitches status='active', but /end set
-  // 'ended' → nothing would ever assemble those chunks → the review 409-looped forever. Stitch on demand here so
-  // the review self-heals from whatever streamed. Idempotent + service-role; no-op ("no chunks") if truly nothing
-  // was recorded → the honest 409 below.
-  if (!audioUrl) {
-    // A stitch that threw is a passing fault, not "this meeting wasn't recorded" (review 2026-12-14): say try again.
-    let st: Awaited<ReturnType<typeof stitchSessionAudio>>;
-    try {
-      st = await stitchSessionAudio({ companyId, sessionId: id });
-    } catch (err) {
-      console.error(`[meeting-dissect] stitch failed session=${id}:`, err instanceof Error ? err.message : err);
-      return NextResponse.json({ error: "Couldn't put the meeting recording together right now — please try again." }, { status: 502 });
-    }
-    if (st.stitched) {
-      const { data: restitched, error: reErr } = await admin
-        .from("coaching_sessions")
-        .select("audio_asset_url")
-        .eq("id", id)
-        .eq("company_id", companyId)
-        .maybeSingle();
-      if (reErr) {
-        console.error(`[meeting-dissect] recording read failed session=${id}: ${reErr.message}`);
-        return NextResponse.json({ error: "Couldn't read the saved recording right now — please try again." }, { status: 502 });
+  // The paid part: put the recording together, transcribe it and write the review.
+  const runReview = async (): Promise<NextResponse> => {
+    // Need the durable audio to review a meeting (there is no persisted transcript to fall back on).
+    let audioUrl = session.audioAssetUrl;
+    // Self-heal (audit INT-1, 2026-08-23): a clean Stop whose full-blob persist failed leaves audio_asset_url NULL
+    // with the live chunks still in storage. The stale-close cron only stitches status='active', but /end set
+    // 'ended' → nothing would ever assemble those chunks → the review 409-looped forever. Stitch on demand here so
+    // the review self-heals from whatever streamed. Idempotent + service-role; no-op ("no chunks") if truly nothing
+    // was recorded → the honest 409 below.
+    if (!audioUrl) {
+      // A stitch that threw is a passing fault, not "this meeting wasn't recorded" (review 2026-12-14): say try again.
+      let st: Awaited<ReturnType<typeof stitchSessionAudio>>;
+      try {
+        st = await stitchSessionAudio({ companyId, sessionId: id });
+      } catch (err) {
+        console.error(`[meeting-dissect] stitch failed session=${id}:`, err instanceof Error ? err.message : err);
+        return NextResponse.json({ error: "Couldn't put the meeting recording together right now — please try again." }, { status: 502 });
       }
-      audioUrl = (restitched?.audio_asset_url as string | null) ?? null;
+      if (st.stitched) {
+        const { data: restitched, error: reErr } = await admin
+          .from("coaching_sessions")
+          .select("audio_asset_url")
+          .eq("id", id)
+          .eq("company_id", companyId)
+          .maybeSingle();
+        if (reErr) {
+          console.error(`[meeting-dissect] recording read failed session=${id}: ${reErr.message}`);
+          return NextResponse.json({ error: "Couldn't read the saved recording right now — please try again." }, { status: 502 });
+        }
+        audioUrl = (restitched?.audio_asset_url as string | null) ?? null;
+      }
     }
-  }
-  const storagePath = assetUrlToStoragePath(audioUrl);
-  if (!audioUrl || !storagePath) {
-    return NextResponse.json(
-      { error: "No saved recording for this meeting yet — the audio may still be stitching, or the meeting wasn't recorded." },
-      { status: 409 }
-    );
-  }
+    const storagePath = assetUrlToStoragePath(audioUrl);
+    if (!audioUrl || !storagePath) {
+      return NextResponse.json(
+        { error: "No saved recording for this meeting yet — the audio may still be stitching, or the meeting wasn't recorded." },
+        { status: 409 }
+      );
+    }
 
-  const dl = await downloadAssetBytes({ storagePath });
-  if (!dl.ok || !dl.bytes) {
-    console.error(`[meeting-dissect] download failed session=${id}: ${dl.error ?? "no bytes"}`);
-    return NextResponse.json({ error: "Couldn't read the saved recording right now — please try again." }, { status: 502 });
-  }
+    const dl = await downloadAssetBytes({ storagePath });
+    if (!dl.ok || !dl.bytes) {
+      console.error(`[meeting-dissect] download failed session=${id}: ${dl.error ?? "no bytes"}`);
+      return NextResponse.json({ error: "Couldn't read the saved recording right now — please try again." }, { status: 502 });
+    }
 
-  let segments: StrategyTranscriptSegment[];
-  try {
-    // Omit numSpeakers → auto-detect N participants (a meeting is N-party, unlike the sales 2-party call).
-    const t = await transcribeWithDiarization({ audio: dl.bytes, mimeType: dl.contentType || "audio/webm", meter: { engine: "stt_meeting", companyId, sessionId: id } });
-    segments = t.segments.map((s, i) => ({ speaker: s.speakerId, text: s.text, seq: i }));
-  } catch (err) {
-    console.error(`[meeting-dissect] transcription failed session=${id}:`, err instanceof Error ? err.message : err);
-    return NextResponse.json({ error: "Couldn't transcribe the meeting audio right now — please try again." }, { status: 502 });
-  }
+    let segments: StrategyTranscriptSegment[];
+    try {
+      // Omit numSpeakers → auto-detect N participants (a meeting is N-party, unlike the sales 2-party call).
+      const t = await transcribeWithDiarization({ audio: dl.bytes, mimeType: dl.contentType || "audio/webm", meter: { engine: "stt_meeting", companyId, sessionId: id } });
+      segments = t.segments.map((s, i) => ({ speaker: s.speakerId, text: s.text, seq: i }));
+    } catch (err) {
+      console.error(`[meeting-dissect] transcription failed session=${id}:`, err instanceof Error ? err.message : err);
+      return NextResponse.json({ error: "Couldn't transcribe the meeting audio right now — please try again." }, { status: 502 });
+    }
 
-  const dissect = await generateAndStoreMeetingDissect({
-    companyId,
-    actorId: auth.user.id,
-    sessionId: id,
-    sessionTitle: session.clientLabel ?? undefined,
-    segments,
-    agenda,
-  });
-
-  // A TRANSIENT failure (token-starvation / parse-failure / throw / suppressed) wrote NO backoff marker (audit
-  // H4), so it isn't cached as a permanent empty. Tell the client the truth — it didn't generate and is
-  // retryable — instead of showing the honest-looking empty state that hid a recoverable failure.
-  if (dissect.outcome === "transient") {
-    // The cooldown marker: no transcript text, only that a paid attempt failed and when (read above).
-    const { error: mErr } = await admin.from("events").insert({
-      company_id: companyId,
-      actor: auth.user.id,
-      kind: TRANSIENT_KIND,
-      subject,
-      payload: { reason: "transient", coach_version: "meeting-dissect-v1" },
+    const dissect = await generateAndStoreMeetingDissect({
+      companyId,
+      actorId: auth.user.id,
+      sessionId: id,
+      sessionTitle: session.clientLabel ?? undefined,
+      segments,
+      agenda,
     });
-    if (mErr) console.error(`[meeting-dissect] cooldown marker write failed session=${id}: ${mErr.message}`);
+
+    // A TRANSIENT failure (token-starvation / parse-failure / throw / suppressed) wrote NO backoff marker (audit
+    // H4), so it isn't cached as a permanent empty. Tell the client the truth — it didn't generate and is
+    // retryable — instead of showing the honest-looking empty state that hid a recoverable failure.
+    if (dissect.outcome === "transient") {
+      // The cooldown marker: no transcript text, only that a paid attempt failed and when (read above).
+      const { error: mErr } = await admin.from("events").insert({
+        company_id: companyId,
+        actor: auth.user.id,
+        kind: TRANSIENT_KIND,
+        subject,
+        payload: { reason: "transient", coach_version: "meeting-dissect-v1" },
+      });
+      if (mErr) console.error(`[meeting-dissect] cooldown marker write failed session=${id}: ${mErr.message}`);
+      return NextResponse.json(
+        { dissect: null, retryable: true, error: "The review didn't generate this time — please try again." },
+        { status: 503 }
+      );
+    }
+
+    return NextResponse.json({ dissect, cached: false });
+  };
+
+  // One paid run at a time per meeting (sweep 2026-12-25): a second press, a reload or a second tab while the first run
+  // is still transcribing used to find no stored review and pay for the whole run again. The claim is given back when
+  // this run ends, whatever its outcome; one older than the time limit was left by a run that died and is cleared.
+  const claim = { scope: "ai_run" as const, key: `meeting_dissect:${id}`, companyId };
+  let claimed: Awaited<ReturnType<typeof claimOnce>>;
+  try {
+    await releaseStaleOnce(admin, claim, CLAIM_STALE_MS);
+    claimed = await claimOnce(admin, claim);
+  } catch (err) {
+    console.error(`[meeting-dissect] claim failed session=${id}:`, err instanceof Error ? err.message : err);
+    return NextResponse.json({ error: "Couldn't start the review right now — please try again." }, { status: 503 });
+  }
+  if (claimed === "taken") {
     return NextResponse.json(
-      { dissect: null, retryable: true, error: "The review didn't generate this time — please try again." },
+      { dissect: null, retryable: true, building: true, error: "This review is still being built from an earlier press. Try again in a minute." },
       { status: 503 }
     );
   }
-
-  return NextResponse.json({ dissect, cached: false });
+  try {
+    if (!force && claimed === "won") {
+      const cached = await readCached();
+      if (cached) return cached;
+    }
+    return await runReview();
+  } finally {
+    if (claimed === "won") await releaseOnce(admin, claim);
+  }
 }

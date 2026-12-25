@@ -49,3 +49,6 @@ export const CURATED_VOICES: CuratedVoice[] = [
 ];
 
 export const DEFAULT_VOICE_ID = CURATED_VOICES[0]!.id;
+
+/** True when the id is one of the curated voices above (C-ENAB-15/21: the prospect's voice a rep may choose). */
+export const isCuratedVoiceId = (id: unknown): id is string => typeof id === "string" && CURATED_VOICES.some((v) => v.id === id);

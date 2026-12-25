@@ -171,6 +171,7 @@ function Composer({ pitchId, sessionId, repId, viewerId, onSaved, readFailed, co
   // place, where reloading the page threw away the held words (sweep 2026-12-25).
   const pending = useRef<{ sent: string; before: Set<string> } | null>(null);
   const [retrying, setRetrying] = useState(false);
+  const [commentRetryFailedAgain, setCommentRetryFailedAgain] = useState(false);
   // A comment new since the press, by me, with these words, means it was saved: the box clears if it still holds them.
   const foundSaved = (p: { sent: string; before: Set<string> }, read: KeyMoment[]) => {
     if (!read.some((c) => !p.before.has(c.id) && !c.parentId && !!viewerId && c.authorId === viewerId && (c.detail ?? "").trim() === p.sent)) return false;
@@ -188,6 +189,8 @@ function Composer({ pitchId, sessionId, repId, viewerId, onSaved, readFailed, co
     setRetrying(true);
     try {
       const read = await onSaved();
+      // A read that fails again leaves the line as it was; it now says so (review round 42).
+      setCommentRetryFailedAgain(!Array.isArray(read));
       if (Array.isArray(read)) foundSaved(p, read);
     } finally {
       setRetrying(false);
@@ -266,6 +269,7 @@ function Composer({ pitchId, sessionId, repId, viewerId, onSaved, readFailed, co
       setUnsure(sent);
       setSaid(null);
       setHeldLineOn(true);
+      setCommentRetryFailedAgain(false);
     } finally {
       setBusy(false);
     }
@@ -361,7 +365,7 @@ function Composer({ pitchId, sessionId, repId, viewerId, onSaved, readFailed, co
           {heldLine}
           {readFailed && (
             <>
-              {" "}
+              {commentRetryFailedAgain && " It still did not load."}{" "}
               <button type="button" onClick={() => void runRetry()} disabled={retrying} className="underline disabled:opacity-50">
                 {retrying ? "Reading…" : "Try again"}
               </button>
@@ -403,6 +407,9 @@ export function threads(comments: KeyMoment[]): Array<{ c: KeyMoment; replies: K
 // onSaved reads the thread again. readFailed: whether the latest read failed, so the held line's "could not be read
 // again" follows it (cross-exam round 36, D5).
 // comments and viewerId: a held reply found in a later read as a new one of mine in this thread is known to be sent.
+/** Said when a reply whose answer was lost turns out to be in the thread: news, not a failure, so it is a status (review round 42). */
+const REPLY_SENT_LINE = "The server did not answer, but the reply was sent. It is in the replies above.";
+
 function ReplyBox({ commentId, onSaved, readFailed, comments, viewerId }: { commentId: string; onSaved: () => Promise<KeyMoment[] | null> | void; readFailed: boolean; comments: KeyMoment[] | null; viewerId: string | null }) {
   const [open, setOpen] = useState(false);
   const [text, setText] = useState("");
@@ -420,6 +427,7 @@ function ReplyBox({ commentId, onSaved, readFailed, comments, viewerId }: { comm
   // where reloading the page threw away the held words (sweep 2026-12-25).
   const pending = useRef<{ sent: string; before: Set<string> } | null>(null);
   const [retrying, setRetrying] = useState(false);
+  const [retryFailedAgain, setRetryFailedAgain] = useState(false);
   if (!open) {
     return (
       <button type="button" onClick={() => setOpen(true)} className="mt-1.5 text-[11px] text-secondary hover:text-primary">
@@ -438,7 +446,7 @@ function ReplyBox({ commentId, onSaved, readFailed, comments, viewerId }: { comm
       textRef.current = "";
     }
     setHeldLineOn(false);
-    setErr("The server did not answer, but the reply was sent. It is in the replies above.");
+    setErr(REPLY_SENT_LINE);
     return true;
   };
   const runRetry = async () => {
@@ -447,6 +455,8 @@ function ReplyBox({ commentId, onSaved, readFailed, comments, viewerId }: { comm
     setRetrying(true);
     try {
       const read = await onSaved();
+      // A read that fails again leaves the line as it was; it now says so (review round 42).
+      setRetryFailedAgain(!Array.isArray(read));
       if (Array.isArray(read)) foundSent(p, read);
     } finally {
       setRetrying(false);
@@ -482,6 +492,7 @@ function ReplyBox({ commentId, onSaved, readFailed, comments, viewerId }: { comm
       setUnsure(sent);
       setErr(null);
       setHeldLineOn(true);
+      setRetryFailedAgain(false);
     } finally {
       setBusy(false);
     }
@@ -498,11 +509,11 @@ function ReplyBox({ commentId, onSaved, readFailed, comments, viewerId }: { comm
         </button>
       </div>
       {shownErr && (
-        <p role="alert" className="text-[11px] text-amber-700 dark:text-amber-300">
+        <p role={shownErr === REPLY_SENT_LINE ? "status" : "alert"} className="text-[11px] text-amber-700 dark:text-amber-300">
           {shownErr}
           {err === null && heldLineOn && readFailed && (
             <>
-              {" "}
+              {retryFailedAgain && " It still did not load."}{" "}
               <button type="button" onClick={() => void runRetry()} disabled={retrying} className="underline disabled:opacity-50">
                 {retrying ? "Reading…" : "Try again"}
               </button>

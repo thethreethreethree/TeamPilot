@@ -6,7 +6,10 @@ import { describe, it, expect, vi, beforeEach } from "vitest";
  * insert (42501) is said in words; remove appends a removed row; a failed read is a 500.
  */
 const st = vi.hoisted(() => ({
-  list: { data: [] as unknown, error: null as null | { message: string } },
+  list: { data: [] as unknown, error: null as null | { message: string; code?: string } },
+  // 0596 not applied: a read naming link_url fails as Postgres says a missing column; the read without it works.
+  noLinkColumn: false,
+  selects: [] as string[],
   one: null as unknown,
   inserts: [] as Array<Record<string, unknown>>,
   insertError: null as null | { code: string; message: string },
@@ -18,12 +21,15 @@ vi.mock("@/lib/api/callerScopedDb", () => ({
   callerScopedDb: () => ({
     from: () => {
       const q: Record<string, unknown> = {};
-      for (const m of ["select", "eq", "order", "limit"]) q[m] = () => q;
-      q.maybeSingle = async () => ({ data: st.one, error: null });
+      let cols = "";
+      const missing = () => (st.noLinkColumn && cols.includes("link_url") ? { data: null, error: { code: "42703", message: "column email_templates_current.link_url does not exist" } } : null);
+      for (const m of ["eq", "order", "limit"]) q[m] = () => q;
+      q.select = (c: string) => ((cols = c), st.selects.push(c), q);
+      q.maybeSingle = async () => missing() ?? { data: st.one, error: null };
       q.then = (r: (v: unknown) => unknown) => r(st.list);
       // The list is paged: the first page holds the rows, later pages are empty.
-      q.range = async (f: number) => (f === 0 || st.list.error ? st.list : { data: [], error: null });
-      q.insert = async (row: Record<string, unknown>) => (st.inserts.push(row), { error: st.insertError });
+      q.range = async (f: number) => missing() ?? (f === 0 || st.list.error ? st.list : { data: [], error: null });
+      q.insert = async (row: Record<string, unknown>) => (st.inserts.push(row), { error: st.noLinkColumn && "link_url" in row ? { code: "PGRST204", message: "Could not find the 'link_url' column of 'email_templates' in the schema cache" } : st.insertError });
       return q;
     },
   }),
@@ -38,6 +44,8 @@ beforeEach(() => {
   st.one = null;
   st.inserts = [];
   st.insertError = null;
+  st.noLinkColumn = false;
+  st.selects = [];
 });
 
 describe("email templates", () => {
@@ -85,5 +93,44 @@ describe("email templates", () => {
     st.one = cur;
     expect((await post({ action: "remove", id: ID })).status).toBe(200);
     expect(st.inserts[0]).toMatchObject({ template_id: ID, owner_id: "mgr", kind: "template", is_company: true, removed: true, body: null });
+  });
+
+  // C-ENAB-43 (0596): collateral.
+  const deck = { action: "save", kind: "collateral", name: "Pricing one-pager", subject: "ignored", persona: "ignored", linkUrl: " https://files.example.com/p.pdf ", body: "Send after a pricing question", isCompany: true };
+  it("collateral keeps its https link, no subject and no persona; other kinds never take a link; the list carries it", async () => {
+    expect((await post(deck)).status).toBe(200);
+    expect(st.inserts[0]).toMatchObject({ kind: "collateral", is_company: true, subject: null, persona: null, link_url: "https://files.example.com/p.pdf", body: "Send after a pricing question" });
+    expect((await post({ action: "save", kind: "snippet", name: "x", linkUrl: "https://files.example.com/p.pdf", body: "y", isCompany: false })).status).toBe(200);
+    expect("link_url" in st.inserts[1]!).toBe(false);
+    st.list = { data: [{ ...cur, kind: "collateral", subject: null, link_url: "https://files.example.com/p.pdf" }], error: null };
+    const j = await (await GET(new Request("http://x") as never)).json();
+    expect(j.templates[0]).toMatchObject({ kind: "collateral", linkUrl: "https://files.example.com/p.pdf" });
+  });
+  it("collateral without a safe https link is refused in words before anything is written", async () => {
+    for (const linkUrl of [undefined, "http://files.example.com/p.pdf", "javascript:alert(1)", "https://files.example.com/a b"]) {
+      const r = await post({ ...deck, linkUrl });
+      expect(r.status).toBe(400);
+      expect((await r.json()).error).toMatch(/starts with https/);
+    }
+    expect(st.inserts).toEqual([]);
+  });
+  it("before 0596 is applied: the library still lists (read without links); a collateral save says why; a snippet still saves", async () => {
+    st.noLinkColumn = true;
+    st.list = { data: [cur], error: null };
+    const r = await GET(new Request("http://x") as never);
+    expect(r.status).toBe(200);
+    expect((await r.json()).templates[0]).toMatchObject({ id: ID, linkUrl: null });
+    expect(st.selects.some((c) => !c.includes("link_url"))).toBe(true);
+    const c = await post(deck);
+    expect(c.status).toBe(503);
+    expect((await c.json()).error).toMatch(/isn't installed/);
+    expect((await post({ action: "save", kind: "snippet", name: "x", body: "y", isCompany: false })).status).toBe(200);
+    st.one = cur;
+    expect((await post({ action: "remove", id: ID })).status).toBe(200);
+  });
+  it("another failed read is still a 500, never read again without links", async () => {
+    st.list = { data: null, error: { message: "boom", code: "XX000" } };
+    expect((await GET(new Request("http://x") as never)).status).toBe(500);
+    expect(st.selects.every((c) => c.includes("link_url"))).toBe(true);
   });
 });

@@ -196,7 +196,8 @@ export function SuggestedRequests({ days, onFiled }: { days: 90 | 365; onFiled: 
                       className="min-w-0 flex-1 rounded border border-default bg-base px-2 py-1 text-primary"
                     />
                     <button type="button" disabled={busy || heldWaits} onClick={() => void file(s)} className="rounded-lg bg-brand/15 px-2 py-1 font-semibold text-primary disabled:opacity-60">
-                      {busy ? "Filing…" : held ? "File again anyway" : "File"}
+                      {/* "again anyway" only after a read that worked; waiting on a failed read it stays File (review round 41). */}
+                      {busy ? "Filing…" : held && !heldWaits ? "File again anyway" : "File"}
                     </button>
                     <button type="button" onClick={() => setFiling(null)} className="text-secondary hover:text-primary">Cancel</button>
                     {msg && <p role="alert" className="w-full text-[11px] text-amber-700 dark:text-amber-300">{msg}</p>}

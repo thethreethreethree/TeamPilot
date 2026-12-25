@@ -1,4 +1,5 @@
 import { isSalesCall, NOT_A_SALES_CALL } from "@/lib/coach/v5/salesOnly";
+import { withAiRunClaim } from "@/lib/api/aiRunClaim";
 import { NextRequest, NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
 import { callerScopedDb } from "@/lib/api/callerScopedDb";
@@ -153,31 +154,37 @@ export async function POST(
 
   const mode = await getExperienceMode(supabase, session.agentId);
 
-  // Generate + persist + emit the coarse event via the shared helper (A16 drift-guard — the backfill runs
-  // the identical sequence). The summary is ALWAYS owned by the rep (agent_id), even when a manager triggers
-  // it; actorId only labels the event.
-  // A failed build is said, never answered as "nothing to read" (2026-12-15); generation logs the reason.
-  const result = await generateAndStoreAfterPitch({
-    companyId: session.companyId,
-    sessionId: id,
-    agentId: session.agentId,
-    actorId: viewer.userId,
-    context: session.context,
-    outcome: session.outcome,
-    mode,
-    sessionKind: session.sessionKind,
-    rubricScored: session.rubricScored,
-  }).catch(() => null);
-  if (result === null) {
-    return NextResponse.json({ error: "Couldn't build the feedback for this call just now. Try again in a minute.", failure: "generation_failed" }, { status: 500 });
-  }
-  if (!result.summary) return NextResponse.json(NOT_A_SALES_CALL, { status: 409 });
-  const { summary } = result;
+  // One paid run per call at a time (sweep 2026-12-25): a second press while one is working pays for nothing.
+  return withAiRunClaim(
+    { key: `after_pitch:${id}`, companyId: session.companyId, maxDurationSeconds: maxDuration, label: "after-pitch" },
+    async () => {
+      // Generate + persist + emit the coarse event via the shared helper (A16 drift-guard — the backfill runs
+      // the identical sequence). The summary is ALWAYS owned by the rep (agent_id), even when a manager triggers
+      // it; actorId only labels the event.
+      // A failed build is said, never answered as "nothing to read" (2026-12-15); generation logs the reason.
+      const result = await generateAndStoreAfterPitch({
+        companyId: session.companyId,
+        sessionId: id,
+        agentId: session.agentId,
+        actorId: viewer.userId,
+        context: session.context,
+        outcome: session.outcome,
+        mode,
+        sessionKind: session.sessionKind,
+        rubricScored: session.rubricScored,
+      }).catch(() => null);
+      if (result === null) {
+        return NextResponse.json({ error: "Couldn't build the feedback for this call just now. Try again in a minute.", failure: "generation_failed" }, { status: 500 });
+      }
+      if (!result.summary) return NextResponse.json(NOT_A_SALES_CALL, { status: 409 });
+      const { summary } = result;
 
-  return NextResponse.json({
-    summary: forViewer(summary, viewer.isOwner),
-    isOwner: viewer.isOwner,
-  });
+      return NextResponse.json({
+        summary: forViewer(summary, viewer.isOwner),
+        isOwner: viewer.isOwner,
+      });
+    },
+  );
 }
 
 export async function GET(

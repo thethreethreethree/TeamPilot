@@ -43,6 +43,7 @@ import { InteractionStatsCard } from "@/components/sales-coach/InteractionStatsC
 import type { PracticeScenario } from "@/lib/coach/v5/practiceScenario";
 import { errorText } from "@/lib/http/errorText";
 import { sendJson } from "@/lib/http/fetchJson";
+import { CURATED_VOICES, isCuratedVoiceId } from "@/lib/care/voice/curated-client";
 
 // A review with no answer may have been made (and counted as a practice); another press makes a new one.
 const REVIEW_NO_ANSWER =
@@ -132,6 +133,9 @@ export default function SalesCoachRoleplayPage() {
   const [voiceAllowed, setVoiceAllowed] = useState(false);
   const [voiceOn, setVoiceOn] = useState(false);
   const [voiceNote, setVoiceNote] = useState<string | null>(null);
+  // C-ENAB-15/21: the prospect's voice, one of the curated voices; null = the company's voice, exactly as before. Kept
+  // with the persona in the in-progress copy below. Same one speech call either way, so the choice never changes cost.
+  const [prospectVoice, setProspectVoice] = useState<string | null>(null);
   const [hearing, setHearing] = useState(false);
   const playing = useRef<HTMLAudioElement | null>(null);
   useEffect(() => {
@@ -160,7 +164,7 @@ export default function SalesCoachRoleplayPage() {
   };
   const speak = async (text: string) => {
     try {
-      const res = await fetch("/api/coach/sales-session/roleplay/voice/speak", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ text }) });
+      const res = await fetch("/api/coach/sales-session/roleplay/voice/speak", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(prospectVoice ? { text, voiceId: prospectVoice } : { text }) });
       if (!res.ok) return void (await voiceFailed(res));
       const url = URL.createObjectURL(await res.blob());
       playing.current?.pause();
@@ -200,6 +204,7 @@ export default function SalesCoachRoleplayPage() {
       const s = JSON.parse(raw) as {
         context?: "in_person" | "video" | "phone";
         persona?: string;
+        voice?: string;
         custom?: string;
         focus?: string;
         difficulty?: string;
@@ -208,6 +213,7 @@ export default function SalesCoachRoleplayPage() {
       if (Array.isArray(s.messages) && s.messages.length > 0) {
         if (s.context) setContext(s.context);
         if (s.persona) setPersona(s.persona);
+        if (isCuratedVoiceId(s.voice)) setProspectVoice(s.voice);
         if (typeof s.custom === "string") setCustom(s.custom);
         if (typeof s.focus === "string" && s.focus) setPracticeFocus(s.focus);
         if (isDifficulty(s.difficulty)) setDifficulty(s.difficulty);
@@ -398,7 +404,7 @@ export default function SalesCoachRoleplayPage() {
       if (phase === "chat" && messages.length > 0) {
         sessionStorage.setItem(
           STORAGE_KEY,
-          JSON.stringify({ context, persona, custom, focus: practiceFocus ?? undefined, difficulty, messages })
+          JSON.stringify({ context, persona, voice: prospectVoice ?? undefined, custom, focus: practiceFocus ?? undefined, difficulty, messages })
         );
       } else if (phase === "chat") {
         // messages.length === 0 while in chat = a failed FIRST turn just rolled the optimistic rep
@@ -411,7 +417,7 @@ export default function SalesCoachRoleplayPage() {
     } catch {
       /* ignore */
     }
-  }, [phase, messages, context, persona, custom, practiceFocus, difficulty, dealRun, assignment, testRun]);
+  }, [phase, messages, context, persona, prospectVoice, custom, practiceFocus, difficulty, dealRun, assignment, testRun]);
 
   const start = () => {
     try {
@@ -774,6 +780,27 @@ export default function SalesCoachRoleplayPage() {
               {(assignment || testRun) && <p className="mt-1 text-[11px] text-muted">Set by the scenario.</p>}
             </div>
 
+            {/* C-ENAB-15/21: offered only when voice practice is on for the company (the same verdict as the Voice button). */}
+            {voiceAllowed && (
+              <div>
+                <SectionLabel icon={Volume2}>Prospect&apos;s voice</SectionLabel>
+                <select
+                  value={prospectVoice ?? ""}
+                  onChange={(e) => setProspectVoice(isCuratedVoiceId(e.target.value) ? e.target.value : null)}
+                  aria-label="Prospect's voice"
+                  className="mt-2 w-full text-sm bg-surface border border-default rounded-xl px-3 py-2.5 text-primary focus:outline-none focus:border-ember-400/50"
+                >
+                  <option value="">Company voice</option>
+                  {CURATED_VOICES.map((v) => (
+                    <option key={v.id} value={v.id}>
+                      {v.name}: {v.description.split(" · ")[0]}
+                    </option>
+                  ))}
+                </select>
+                <p className="mt-1 text-[11px] text-muted">Heard when you turn Voice on during the practice.</p>
+              </div>
+            )}
+
             <DeckButton
               onClick={start}
               icon={<ArrowRight className="w-4 h-4" aria-hidden />}
@@ -794,6 +821,7 @@ export default function SalesCoachRoleplayPage() {
               <p className="text-[11px] text-muted text-center">
                 Playing: <span className="text-brand">{persona}</span> ·{" "}
                 {context === "in_person" ? "In-person" : context === "phone" ? "Phone" : "Video"} · {DIFFICULTY_LEVELS.find((d) => d.value === difficulty)?.label}
+                {voiceAllowed && prospectVoice && <> · Voice: {CURATED_VOICES.find((v) => v.id === prospectVoice)?.name}</>}
               </p>
               {messages.length === 0 && (
                 <p className="text-xs text-muted text-center py-8 leading-relaxed">

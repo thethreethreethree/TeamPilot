@@ -18,7 +18,7 @@ export const maxDuration = 300;
 
 /**
  * /api/coach/remote/themes — Theme Spotter (RSS Phase 19b, 0424; Gong F14.1, F14.2, F14.5). Managers only.
- *   GET            → { analyses: [{ id, question, days, calls, status, createdAt }] } — the company's, newest first.
+ *   GET            → { analyses: [{ id, question, days, trackerId, mine, calls, status, createdAt }] } — the company's, newest first.
  *   GET ?id=<uuid> → { analysis, themes } with each supporting line read back LIVE through the caller's client: a line
  *                    from a call the viewer can't open (tree, hidden, private) or an erased one is left out (F14.5).
  *   POST { question, days: 30|90, trackerId? } → reads the customers' side of up to 60 of the most recent sales calls the
@@ -50,12 +50,12 @@ export async function GET(req: NextRequest) {
   };
   const id = req.nextUrl.searchParams.get("id");
   if (id === null) {
-    const { data, error } = await db.from("theme_analyses").select("id, question, days, call_ids, created_at").order("created_at", { ascending: false }).limit(30);
+    const { data, error } = await db.from("theme_analyses").select("id, question, days, tracker_id, created_by, call_ids, created_at").order("created_at", { ascending: false }).limit(30);
     if (error) {
       if (["PGRST205", "42P01"].includes(String(error.code))) return NextResponse.json({ available: false, analyses: [] });
       return fail("analyses", error.message);
     }
-    const rows = (data ?? []) as Array<{ id: string; question: string; days: number; call_ids: string[]; created_at: string }>;
+    const rows = (data ?? []) as Array<{ id: string; question: string; days: number; tracker_id: string | null; created_by: string | null; call_ids: string[]; created_at: string }>;
     const ids = rows.map((r) => r.id);
     const { data: res, error: rErr } = ids.length ? await db.from("theme_analysis_results").select("analysis_id, status").in("analysis_id", ids) : { data: [], error: null };
     if (rErr) return fail("results", rErr.message);
@@ -63,7 +63,9 @@ export async function GET(req: NextRequest) {
     return NextResponse.json({
       available: true,
       remaining: await remainingThisMonth(db, mgr.companyId),
-      analyses: rows.map((r) => ({ id: r.id, question: r.question, days: r.days, calls: r.call_ids.length, status: statusFor(statusOf.get(r.id), r.created_at), createdAt: r.created_at })),
+      // `trackerId` and `mine` let a start with no answer be matched to the analysis it made, and only one this manager made
+      // with the same tracker, never a colleague's same question (review round 41).
+      analyses: rows.map((r) => ({ id: r.id, question: r.question, days: r.days, trackerId: r.tracker_id ?? null, mine: r.created_by === mgr.userId, calls: r.call_ids.length, status: statusFor(statusOf.get(r.id), r.created_at), createdAt: r.created_at })),
     });
   }
   if (!UUID.test(id)) return NextResponse.json({ error: "Unknown analysis." }, { status: 400 });

@@ -5,6 +5,7 @@ import { Loader2, Plus } from "lucide-react";
 import { EngageBookingLink } from "./EngageBookingLink";
 import { sendJson } from "@/lib/http/fetchJson";
 import LoadFailedLine from "@/components/ui/LoadFailedLine";
+import { collateralLink } from "@/lib/coach/remote/engage/collateral";
 
 /**
  * Engage → Templates (0466; Gong gap C-ENG-18): the email templates and snippets a rep reuses, their own and the
@@ -14,9 +15,13 @@ import LoadFailedLine from "@/components/ui/LoadFailedLine";
  *
  * 0475 (C-ENG-53): call scripts live here too — what to say on a call, written for a persona (a role or title). A call
  * step in Today offers the scripts for the contact's role first.
+ *
+ * 0596 (C-ENAB-43): collateral lives here too — a deck or one-pager as a name, an https link to wherever the company
+ * keeps it, and a line on when to send it. An email step in Today adds it to the email as "name: link".
  */
-export type Kind = "template" | "snippet" | "script";
-export type Template = { id: string; kind: Kind; name: string; subject: string | null; body: string; persona?: string | null; isCompany: boolean; mine: boolean; updatedAt: string };
+export type Kind = "template" | "snippet" | "script" | "collateral";
+export type Template = { id: string; kind: Kind; name: string; subject: string | null; body: string; persona?: string | null; linkUrl?: string | null; isCompany: boolean; mine: boolean; updatedAt: string };
+const KINDS = ["template", "snippet", "script", "collateral"] as const;
 export const MERGE_FIELDS = [
   ["{first_name}", "First name"], ["{name}", "Full name"], ["{company}", "Company"], ["{deal}", "Deal"], ["{my_name}", "My name"], ["{my_manager}", "My manager"], ["{my_booking_link}", "My booking link"],
 ] as const;
@@ -53,13 +58,14 @@ export function useTemplates(): { templates: Template[] | null | "failed"; reloa
 }
 
 const field = "rounded-lg border border-default bg-base px-2 py-1 text-xs text-primary";
-type Draft = { id?: string; kind: Kind; name: string; subject: string; persona: string; body: string; isCompany: boolean };
+type Draft = { id?: string; kind: Kind; name: string; subject: string; persona: string; linkUrl: string; body: string; isCompany: boolean };
 const KIND_WORDS: Record<Kind, { one: string; many: string }> = {
   template: { one: "template", many: "Templates" },
   snippet: { one: "snippet", many: "Snippets" },
   script: { one: "call script", many: "Call scripts" },
+  collateral: { one: "collateral", many: "Collateral" },
 };
-const blank = (kind: Kind): Draft => ({ kind, name: "", subject: "", persona: "", body: "", isCompany: false });
+const blank = (kind: Kind): Draft => ({ kind, name: "", subject: "", persona: "", linkUrl: "", body: "", isCompany: false });
 
 export function EngageTemplates({ isManager }: { isManager: boolean }) {
   const { templates, reload, refreshFailed } = useTemplates();
@@ -94,7 +100,7 @@ export function EngageTemplates({ isManager }: { isManager: boolean }) {
   const [unsure, setUnsure] = useState<{ key: string; read: boolean } | null>(null);
   const [note, setNote] = useState<string | null>(null);
   const savingRef = useRef(false);
-  const draftKey = (d: Draft) => JSON.stringify([d.kind, d.name.trim(), d.subject.trim(), d.persona.trim(), d.body, d.isCompany]);
+  const draftKey = (d: Draft) => JSON.stringify([d.kind, d.name.trim(), d.subject.trim(), d.persona.trim(), d.linkUrl.trim(), d.body, d.isCompany]);
   const held = editing !== null && !editing.id && unsure?.key === draftKey(editing);
   const save = async () => {
     if (!editing || held || savingRef.current) return;
@@ -106,7 +112,7 @@ export function EngageTemplates({ isManager }: { isManager: boolean }) {
       setUnsure(null);
       setEditing((e) => (e && draftKey(e) === key ? null : e));
     };
-    const payload = { action: "save", ...(sent.id ? { id: sent.id } : {}), kind: sent.kind, name: sent.name, ...(sent.kind === "template" ? { subject: sent.subject } : {}), ...(sent.kind === "script" ? { persona: sent.persona } : {}), body: sent.body, isCompany: sent.isCompany };
+    const payload = { action: "save", ...(sent.id ? { id: sent.id } : {}), kind: sent.kind, name: sent.name, ...(sent.kind === "template" ? { subject: sent.subject } : {}), ...(sent.kind === "script" ? { persona: sent.persona } : {}), ...(sent.kind === "collateral" ? { linkUrl: sent.linkUrl.trim() } : {}), body: sent.body, isCompany: sent.isCompany };
     if (sent.id) {
       if (await send(payload)) closeSent();
       return;
@@ -155,10 +161,10 @@ export function EngageTemplates({ isManager }: { isManager: boolean }) {
     <div className="space-y-3">
       <EngageBookingLink />
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <p className="text-xs text-secondary">Reusable emails, snippets and call scripts. Use them on a step in Today; the fields fill in for the person.</p>
+        <p className="text-xs text-secondary">Reusable emails, snippets, call scripts and collateral. Use them on a step in Today; the fields fill in for the person, and collateral adds its link to the email.</p>
         {!editing && (
           <div className="flex gap-2">
-            {(["template", "snippet", "script"] as const).map((k) => (
+            {KINDS.map((k) => (
               <button key={k} type="button" onClick={() => { setEditing(blank(k)); setMsg(null); }} className="inline-flex items-center gap-1 rounded-lg border border-default px-2 py-1 text-xs text-primary"><Plus className="h-3.5 w-3.5" aria-hidden /> New {KIND_WORDS[k].one}</button>
             ))}
           </div>
@@ -171,12 +177,17 @@ export function EngageTemplates({ isManager }: { isManager: boolean }) {
           {editing.kind === "script" && (
             <input value={editing.persona} onChange={(e) => setEditing({ ...editing, persona: e.currentTarget.value })} maxLength={80} placeholder="Who it's for, by role or title, e.g. VP Operations (empty: anyone)" aria-label="Who it's for" className={`${field} w-full`} />
           )}
+          {editing.kind === "collateral" && (
+            <input type="url" inputMode="url" value={editing.linkUrl} onChange={(e) => setEditing({ ...editing, linkUrl: e.currentTarget.value })} maxLength={2000} placeholder="Link to the deck or one-pager, starting https://" aria-label="Collateral link" className={`${field} w-full`} />
+          )}
           {editing.kind === "template" && <input value={editing.subject} onChange={(e) => setEditing({ ...editing, subject: e.currentTarget.value })} maxLength={200} placeholder="Subject" aria-label="Subject" className={`${field} w-full`} />}
-          <textarea ref={bodyRef} value={editing.body} onChange={(e) => setEditing({ ...editing, body: e.currentTarget.value })} maxLength={5000} rows={8} placeholder={editing.kind === "script" ? "Opener, questions to ask, answers to the usual objections" : "Hi {first_name},"} aria-label="Template text" className={`${field} w-full`} />
-          <div className="flex flex-wrap items-center gap-1" role="group" aria-label="Insert a field">
-            <span className="text-muted">Insert:</span>
-            {MERGE_FIELDS.map(([f, w]) => <button key={f} type="button" onClick={() => insertField(f)} className="rounded-full border border-default px-2 py-0.5 text-[11px] text-secondary hover:text-primary">{w}</button>)}
-          </div>
+          <textarea ref={bodyRef} value={editing.body} onChange={(e) => setEditing({ ...editing, body: e.currentTarget.value })} maxLength={5000} rows={8} placeholder={editing.kind === "script" ? "Opener, questions to ask, answers to the usual objections" : editing.kind === "collateral" ? "What it is, and when to send it" : "Hi {first_name},"} aria-label="Template text" className={`${field} w-full`} />
+          {editing.kind !== "collateral" && (
+            <div className="flex flex-wrap items-center gap-1" role="group" aria-label="Insert a field">
+              <span className="text-muted">Insert:</span>
+              {MERGE_FIELDS.map(([f, w]) => <button key={f} type="button" onClick={() => insertField(f)} className="rounded-full border border-default px-2 py-0.5 text-[11px] text-secondary hover:text-primary">{w}</button>)}
+            </div>
+          )}
           {isManager && !editing.id && (
             <label className="flex items-center gap-2 text-secondary">
               <input type="checkbox" checked={editing.isCompany} onChange={(e) => setEditing({ ...editing, isCompany: e.currentTarget.checked })} /> Share with the whole company
@@ -184,7 +195,7 @@ export function EngageTemplates({ isManager }: { isManager: boolean }) {
           )}
           <p className="text-[10px] text-muted">Templates are reused for many people: keep any one customer&apos;s details out of them.</p>
           <div className="flex gap-2">
-            <button type="button" disabled={busy || held || !editing.name.trim() || !editing.body.trim()} onClick={() => void save()} className="rounded-lg bg-brand px-2 py-1 font-semibold text-black disabled:opacity-50">{busy ? "Saving…" : "Save"}</button>
+            <button type="button" disabled={busy || held || !editing.name.trim() || !editing.body.trim() || (editing.kind === "collateral" && !editing.linkUrl.trim())} onClick={() => void save()} className="rounded-lg bg-brand px-2 py-1 font-semibold text-black disabled:opacity-50">{busy ? "Saving…" : "Save"}</button>
             <button type="button" onClick={() => { setEditing(null); setMsg(null); }} className="px-2 text-muted hover:text-primary">Cancel</button>
           </div>
           {held && unsure && (
@@ -202,7 +213,7 @@ export function EngageTemplates({ isManager }: { isManager: boolean }) {
       {templates.length === 0 ? (
         <p className="rounded-xl border border-default bg-surface p-4 text-xs text-secondary">No templates yet. Make one for the email you write most, or a call script for the people you call most.</p>
       ) : (
-        (["template", "snippet", "script"] as const).map((k) => {
+        KINDS.map((k) => {
           const list = templates.filter((t) => t.kind === k);
           return list.length === 0 ? null : (
             <section key={k} aria-label={KIND_WORDS[k].many} className="space-y-1.5">
@@ -216,12 +227,15 @@ export function EngageTemplates({ isManager }: { isManager: boolean }) {
                       {t.kind === "script" && <span className="text-[11px] text-secondary">For {t.persona ? t.persona : "anyone"}</span>}
                       {canEdit(t) && (
                         <span className="ml-auto flex gap-2">
-                          <button type="button" onClick={() => { setEditing({ id: t.id, kind: t.kind, name: t.name, subject: t.subject ?? "", persona: t.persona ?? "", body: t.body, isCompany: t.isCompany }); setMsg(null); }} className="text-[11px] text-secondary hover:text-primary hover:underline">Edit</button>
+                          <button type="button" onClick={() => { setEditing({ id: t.id, kind: t.kind, name: t.name, subject: t.subject ?? "", persona: t.persona ?? "", linkUrl: t.linkUrl ?? "", body: t.body, isCompany: t.isCompany }); setMsg(null); }} className="text-[11px] text-secondary hover:text-primary hover:underline">Edit</button>
                           <button type="button" disabled={busy} onClick={() => void send({ action: "remove", id: t.id })} className="text-[11px] text-secondary hover:text-primary hover:underline">Remove</button>
                         </span>
                       )}
                     </div>
                     {t.subject && <p className="mt-1 text-secondary">Subject: {t.subject}</p>}
+                    {t.kind === "collateral" && collateralLink(t.linkUrl) && (
+                      <a href={collateralLink(t.linkUrl)!} target="_blank" rel="noopener noreferrer" className="mt-1 block truncate text-secondary underline hover:text-primary">{t.linkUrl}</a>
+                    )}
                     <p className="mt-1 line-clamp-3 whitespace-pre-wrap text-muted">{t.body}</p>
                   </li>
                 ))}

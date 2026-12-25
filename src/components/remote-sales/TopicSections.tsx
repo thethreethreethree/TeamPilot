@@ -36,7 +36,9 @@ export function TopicSections({ sessionId, onSeek }: { sessionId: string; onSeek
   const [failedMsg, setFailedMsg] = useState<{ said: string; whenRead: string } | null>(null);
   const failedMsgRef = useRef<{ said: string; whenRead: string } | null>(null);
   const [retrying, setRetrying] = useState(false);
+  const [retryFailedAgain, setRetryFailedAgain] = useState(false);
   const sayFailed = (f: { said: string; whenRead: string } | null) => {
+    setRetryFailedAgain(false);
     failedMsgRef.current = f;
     setFailedMsg(f);
   };
@@ -122,14 +124,16 @@ export function TopicSections({ sessionId, onSeek }: { sessionId: string; onSeek
     if (retrying) return;
     setRetrying(true);
     try {
-      await read();
+      // A read that fails again leaves the line as it was; it now says so, so a screen reader hears it (review round 42).
+      setRetryFailedAgain(!(await read()));
     } finally {
       setRetrying(false);
     }
   };
 
   if (state === "loading") return null;
-  if (state === "failed") return <LoadFailedLine onRetry={() => { setState("loading"); setReload((n) => n + 1); }}>Couldn&apos;t load this call&apos;s topic sections.</LoadFailedLine>;
+  // Try again reads in place and keeps this line until the read answers, so a second failure says so (review round 42).
+  if (state === "failed") return <LoadFailedLine onRetry={() => read()}>Couldn&apos;t load this call&apos;s topic sections.</LoadFailedLine>;
   if (!state.hasTranscript) return null;
   const s = state.sections;
   return (
@@ -193,7 +197,7 @@ export function TopicSections({ sessionId, onSeek }: { sessionId: string; onSeek
           {msg}
           {msgFailed && (
             <>
-              {" "}
+              {retryFailedAgain && " It still did not load."}{" "}
               <button type="button" onClick={() => void runRetry()} disabled={retrying} className="underline disabled:opacity-50">
                 {retrying ? "Reading…" : "Try again"}
               </button>
@@ -202,7 +206,7 @@ export function TopicSections({ sessionId, onSeek }: { sessionId: string; onSeek
         </p>
       )}
       {/* The split line whose read failed says the same and holds its own Try again (sweep 2026-12-25). */}
-      {refreshFailed && !msgFailed && <LoadFailedLine onRetry={() => setReload((n) => n + 1)} className="text-xs text-amber-700 dark:text-amber-300">The last refresh of the topic sections did not finish. What is shown is from the last load and may be out of date.</LoadFailedLine>}
+      {refreshFailed && !msgFailed && <LoadFailedLine onRetry={() => read()} className="text-xs text-amber-700 dark:text-amber-300">The last refresh of the topic sections did not finish. What is shown is from the last load and may be out of date.</LoadFailedLine>}
     </section>
   );
 }

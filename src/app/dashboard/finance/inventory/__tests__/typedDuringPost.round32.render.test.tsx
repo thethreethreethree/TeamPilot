@@ -9,7 +9,8 @@ import { render, screen, waitFor, cleanup, fireEvent, within, act } from "@testi
  */
 vi.mock("@/components/layout/TopBar", () => ({ default: () => null }));
 vi.mock("@/components/finance/FinanceNav", () => ({ default: () => null }));
-vi.mock("@/components/ui/toast", () => ({ useToast: () => ({ success: vi.fn(), error: vi.fn(), warn: vi.fn() }) }));
+const okToasts = vi.hoisted(() => [] as unknown[][]);
+vi.mock("@/components/ui/toast", () => ({ useToast: () => ({ success: (...a: unknown[]) => okToasts.push(a), error: vi.fn(), warn: vi.fn() }) }));
 
 import InventoryPage from "../page";
 
@@ -21,7 +22,9 @@ beforeEach(() => {
   st.post = "ok";
   st.gate = null;
   st.failGets = false;
-  vi.stubGlobal("fetch", vi.fn(async (_url: string, init?: RequestInit) => {
+  okToasts.length = 0;
+  vi.stubGlobal("fetch", vi.fn(async (url: string, init?: RequestInit) => {
+    if (String(url).includes("/movements")) return new Response(JSON.stringify({ movements: [], pressAt: new Date().toISOString() }), { status: 200 });
     if (init?.method === "POST") {
       st.posts.push(JSON.parse(String(init.body)));
       if (st.gate) await st.gate;
@@ -97,6 +100,36 @@ describe("inventory: what a finished posting clears", () => {
     expect(screen.queryByText(/may have been added|probably not added/)).toBeNull();
   });
 
+  // Review round 41, INV5: a lost Add of a SKU already in the list was never added by this press, and must not say so.
+  it("Add item with no answer for a SKU already in the list: never says added, and says the SKU was already there", async () => {
+    st.post = "drop";
+    render(<InventoryPage />);
+    await screen.findByText("Widget");
+    fireEvent.change(screen.getByLabelText("SKU"), { target: { value: "W-1" } });
+    fireEvent.change(screen.getByLabelText("Name"), { target: { value: "Widget" } });
+    fireEvent.click(screen.getByRole("button", { name: /Add item/ }));
+    expect((await screen.findByText(/was already in the list before you pressed/)).textContent).toBe(
+      "The server did not answer, and an item with this SKU was already in the list before you pressed, so this press could not have added another: a SKU is used once, and pressing Add item again is refused.",
+    );
+    expect(okToasts).toEqual([]);
+    expect((screen.getByLabelText("SKU") as HTMLInputElement).value).toBe("W-1");
+    expect(screen.queryByText(/not in the list read just now/)).toBeNull();
+  });
+
+  it("Add item with no answer and the SKU now in the list under another name: not called added", async () => {
+    st.post = "drop-landed";
+    render(<InventoryPage />);
+    await screen.findByText("Widget");
+    fireEvent.change(screen.getByLabelText("SKU"), { target: { value: "G-1" } });
+    fireEvent.change(screen.getByLabelText("Name"), { target: { value: "Gizmo" } });
+    fireEvent.click(screen.getByRole("button", { name: /Add item/ }));
+    expect((await screen.findByText(/under another name/)).textContent).toBe(
+      "The server did not answer, and the list read just now has an item with this SKU under another name, so it is not the one you sent: a SKU is used once, and pressing Add item again is refused.",
+    );
+    expect((screen.getByLabelText("SKU") as HTMLInputElement).value).toBe("G-1");
+    expect(okToasts).toEqual([]);
+  });
+
   it("Add item with no answer and the list could not be read: says so, and Add item stays free", async () => {
     st.post = "drop";
     st.failGets = true;
@@ -160,7 +193,7 @@ describe("inventory: what a finished posting clears", () => {
     const receive = row().getByRole("button", { name: "Receive" }) as HTMLButtonElement;
     expect(receive.disabled).toBe(false);
     expect((row().getByRole("button", { name: "Sell" }) as HTMLButtonElement).disabled).toBe(false);
-    // Back to the numbers sent: the row is held, with the deliberate press, since the stock on hand did not move.
+    // Back to the numbers sent: the row is held, with the deliberate press, since no receipt of mine is in the ledger.
     fireEvent.change(input("Quantity"), { target: { value: "5" } });
     expect(row().getByRole("button", { name: "Receive again anyway" })).toBeTruthy();
     expect((row().getByRole("button", { name: "Sell" }) as HTMLButtonElement).disabled).toBe(true);

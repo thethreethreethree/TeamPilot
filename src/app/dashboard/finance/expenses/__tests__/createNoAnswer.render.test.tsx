@@ -22,8 +22,8 @@ afterEach(() => {
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
 
 type Post = "ok" | "drop" | "drop-landed";
-function stub(post: Post, opts: { failReadsAfterPost?: boolean } = {}) {
-  const st = { posts: 0, release: () => {}, reports: [] as Array<Record<string, unknown>> };
+function stub(post: Post, opts: { failReadsAfterPost?: boolean; reports?: Array<Record<string, unknown>> } = {}) {
+  const st = { posts: 0, release: () => {}, reports: [...(opts.reports ?? [])] as Array<Record<string, unknown>> };
   vi.stubGlobal("fetch", vi.fn(async (url: string, init?: RequestInit) => {
     if (init?.method === "POST") {
       st.posts += 1;
@@ -106,6 +106,16 @@ describe("Expense report create", () => {
     expect(st.posts).toBe(1);
   });
 
+  // Review round 41, EXP2: an older report with this title, listed before the press, is not this one.
+  it("no answer and only an older report with this title in the list: not called created", async () => {
+    const st = stub("drop", { reports: [{ id: "r0", title: "Berlin trip", status: "submitted", employee_user_id: "u1", total: 40 }] });
+    await fill();
+    fireEvent.click(createBtn());
+    await act(async () => { st.release(); });
+    expect((await screen.findByRole("status")).textContent).toMatch(/this report is not in the reports read just now/);
+    expect(toastApi.success).not.toHaveBeenCalled();
+    expect(titleBox().value).toBe("Berlin trip");
+  });
 
   it("no answer but the report is in the list: the title clears", async () => {
     const st = stub("drop-landed");

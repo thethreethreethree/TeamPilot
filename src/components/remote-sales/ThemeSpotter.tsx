@@ -21,9 +21,12 @@ type Quote = { sessionId: string; seq: number; text: string; label: string | nul
 /** `openDeals` (C-CI-52, Gong "detected in X% of active deals"): the open deals behind those calls — the up-front read of how
  *  widely a theme would fire if tracked. Null = not known (a failed deal read), never zero. */
 type Theme = { title: string; summary: string; quotes: Quote[]; subthemes: Array<{ title: string; quotes: Quote[] }>; calls?: number | null; accounts?: number | null; openDeals?: number | null };
-type Item = { id: string; question: string; days: number; calls: number; status: string; createdAt: string };
+/** `trackerId` / `mine` (review round 41): the tracker the analysis was limited to, and whether the viewer started it. */
+type Item = { id: string; question: string; days: number; trackerId?: string | null; mine?: boolean; calls: number; status: string; createdAt: string };
 type Tracker = { id: string; name: string; active: boolean; draft?: boolean };
 
+/** How far the server's clock may be behind this one when judging whether an analysis was made at or after a press. */
+const SKEW_MS = 2 * 60_000;
 const STATUS: Record<string, string> = { running: "Reading…", done: "Ready", unusable: "Couldn't be read", failed: "Didn't finish" };
 
 export function ThemeSpotter() {
@@ -55,11 +58,14 @@ export function ThemeSpotter() {
   // An analysis whose start got no answer and is not in the list read again: while the question, period and tracker are
   // the ones sent, Find themes reads "Find themes again anyway" when the list was read and does not show it, and waits
   // with Try again when it could not be read, so one press cannot start (and bill) it twice by accident and the same
-  // question can still be asked (supervisor round 39, broken 2). A ref latch stops a double click. `before` is null when
-  // the list had never loaded, so an older analysis of the same question is never taken for this one (cross-exam round
-  // 39, D1). `read`: "absent" (read, not there), "unclear" (read, one is there but nothing to compare it with), "failed".
-  type Sent = { question: string; days: number; trackerId: string };
-  const [unsure, setUnsure] = useState<{ sent: Sent; read: "absent" | "unclear" | "failed"; before: number | null } | null>(null);
+  // question can still be asked (supervisor round 39, broken 2). A ref latch stops a double click. `before` is the ids
+  // the list showed at the press, null when it had never loaded, so an older analysis of the same question is never
+  // taken for this one (cross-exam round 39, D1). Counting same-question rows was not enough (review round 41): the list
+  // is the newest 30 of every manager's, so a new start could push an old one off and leave the count unchanged, and a
+  // colleague's same question counted as this one. `read`: "absent" (read, not there), "unclear" (read, one of mine is
+  // there that may not be this press's), "failed". `at` is the press time.
+  type Sent = { question: string; days: number; trackerId: string; at: number };
+  const [unsure, setUnsure] = useState<{ sent: Sent; read: "absent" | "unclear" | "failed"; before: Set<string> | null } | null>(null);
   const canAgain = unsure !== null && unsure.read !== "failed";
   const held = unsure !== null && question.trim() === unsure.sent.question && days === unsure.sent.days && trackerId === unsure.sent.trackerId;
   const runningRef = useRef(false);
@@ -95,31 +101,35 @@ export function ThemeSpotter() {
     }
   };
 
-  const mineOf = (sent: Sent) => (items: Item[] | null | undefined) => (items ?? []).filter((a) => a.question === sent.question && a.days === sent.days).length;
+  // An analysis this press may have made: one this manager started, with the question, period and tracker sent, that the
+  // list at the press did not show (review round 41).
+  const newMine = (sent: Sent, before: Set<string> | null, items: Item[]) =>
+    items.filter((a) => a.mine === true && a.question === sent.question && a.days === sent.days && (a.trackerId ?? "") === sent.trackerId && !before?.has(a.id));
   // Only a box still holding the question asked is cleared: a follow-up typed while it started stays (sweep 2026-12-25).
   const clearSentQuestion = (sent: Sent) => {
     setUnsure(null);
     setQuestion((q) => (q.trim() === sent.question ? "" : q));
   };
-  // After no answer, and from Try again: the list is read again. One more analysis with this question and period means
-  // it started; otherwise it is held.
-  const settleRun = async (sent: Sent, before: number | null) => {
+  // After no answer, and from Try again: the list is read again. A new analysis of mine with this question, period and
+  // tracker, made at or after the press (less SKEW_MS for the clocks), means it started; one made earlier, or with no list
+  // from before to compare against, may be another start, so it is "unclear" and never called this one; none is "absent".
+  const settleRun = async (sent: Sent, before: Set<string> | null) => {
     const read = await load();
-    const mine = read ? mineOf(sent)(read) : 0;
-    if (read && before !== null && mine > before) {
+    if (!read) return setUnsure({ sent, read: "failed", before });
+    const fresh = newMine(sent, before, read);
+    if (before !== null && fresh.some((a) => Date.parse(a.createdAt) >= sent.at - SKEW_MS)) {
       clearSentQuestion(sent);
       return setMsg("The analysis started. The server was slow to answer, but it is in the list below.");
     }
-    // The list from before never loaded: an analysis of this question may be an earlier one (cross-exam round 39, D1).
-    setUnsure({ sent, read: !read ? "failed" : before === null && mine > 0 ? "unclear" : "absent", before });
+    setUnsure({ sent, read: fresh.length > 0 ? "unclear" : "absent", before });
   };
 
   const run = async () => {
     if (question.trim().length < 3) return setMsg("Ask a question of at least a few words.");
     if ((held && !canAgain) || runningRef.current) return;
     runningRef.current = true;
-    const sent: Sent = { question: question.trim(), days, trackerId };
-    const before = list ? mineOf(sent)(list.analyses) : null;
+    const sent: Sent = { question: question.trim(), days, trackerId, at: Date.now() };
+    const before = list ? new Set(list.analyses.map((a) => a.id)) : null;
     const clearSent = () => clearSentQuestion(sent);
     setBusy(true);
     setMsg(null);
@@ -197,7 +207,9 @@ export function ThemeSpotter() {
         </p>
       ) : unsure.read === "unclear" ? (
         <p role="status" className="mt-2 text-xs text-amber-700 dark:text-amber-300">
-          The server did not answer, and the list read just now shows an analysis of this question, but the list from before could not be read, so it may be an earlier one: check it below, and pressing Find themes again anyway starts and bills another.
+          {unsure.before === null
+            ? "The server did not answer, and the list read just now shows an analysis of this question, but the list from before could not be read, so it may be an earlier one: check it below, and pressing Find themes again anyway starts and bills another."
+            : "The server did not answer, and the list read just now shows an analysis of this question you started that was not there before, but it is dated before this press, so it may be another one you started: check it below, and pressing Find themes again anyway starts and bills another."}
         </p>
       ) : (
         <LoadFailedLine onRetry={() => settleRun(unsure.sent, unsure.before)} className="mt-2 text-xs text-amber-700 dark:text-amber-300">

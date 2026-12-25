@@ -159,7 +159,7 @@ export function MeetingReview({
   if (state === "error") {
     return (
       <div className="mx-auto max-w-lg p-6">
-        <p className="text-sm text-red-700 dark:text-red-400">{errorMsg}</p>
+        <p role="alert" className="text-sm text-red-700 dark:text-red-400">{errorMsg}</p>
         <div className="flex items-center gap-4">
           {/* Retry only helps a RETRYABLE error (5xx/network/pending) — a 404/403/400 just re-fails, so gate it (audit L3). */}
           {retryable && (

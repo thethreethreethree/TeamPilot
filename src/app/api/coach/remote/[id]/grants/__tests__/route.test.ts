@@ -4,6 +4,17 @@ vi.mock("@/lib/api/rateLimit", () => ({ rateLimit: () => null }));
 const who = vi.hoisted(() => ({ ctx: { userId: "adm", companyId: "co1", isAdmin: true } as unknown }));
 vi.mock("@/lib/api/resolveApiAuth", () => ({ resolveApiAuth: vi.fn(async () => who.ctx) }));
 const st = vi.hoisted(() => ({ grants: [] as unknown[], inserts: [] as Array<{ t: string; row: unknown }>, audits: [] as unknown[], session: { id: "s1", agent_id: "rep1", context: "phone", client_label: "Acme" } as unknown, member: { id: "u2", full_name: "Tia", status: "active" } as unknown }));
+const cl = vi.hoisted(() => ({ result: "won" as "won" | "taken" | "unavailable", staleFreed: false, log: [] as string[] }));
+vi.mock("@/lib/coach/remote/onceClaims", () => ({
+  claimOnce: vi.fn(async (_a: unknown, c: { scope: string; key: string }) => {
+    cl.log.push(`claim:${c.scope}:${c.key}`);
+    const r = cl.result;
+    if (r === "taken" && cl.staleFreed) cl.result = "won";
+    return r;
+  }),
+  releaseStaleOnce: vi.fn(async (_a: unknown, c: { key: string }, ms: number) => (cl.log.push(`stale:${c.key}:${ms}`), cl.staleFreed)),
+  releaseOnce: vi.fn(async (_a: unknown, c: { key: string }) => void cl.log.push(`release:${c.key}`)),
+}));
 vi.mock("@/lib/coach/remote/callGrants", () => ({ grantsForCall: vi.fn(async () => st.grants) }));
 vi.mock("@/lib/audit/recordAudit", () => ({ recordAudit: vi.fn(async (_a: unknown, e: unknown) => (st.audits.push(e), true)) }));
 vi.mock("@/lib/supabase/admin", () => ({
@@ -34,6 +45,9 @@ beforeEach(() => {
   st.audits = [];
   st.session = { id: "s1", agent_id: "rep1", context: "phone", client_label: "Acme" };
   st.member = { id: U2, full_name: "Tia", status: "active" };
+  cl.result = "won";
+  cl.staleFreed = false;
+  cl.log = [];
 });
 
 describe("call grants (0336)", () => {
@@ -67,5 +81,25 @@ describe("call grants (0336)", () => {
     expect((await del({ grantId: "33333333-3333-4333-8333-333333333333" })).status).toBe(200);
     expect(st.inserts).toContainEqual({ t: "call_access_revocations", row: { grant_id: "33333333-3333-4333-8333-333333333333", company_id: "co1", revoked_by: "adm" } });
     expect(st.audits).toEqual([expect.objectContaining({ action: "call.grant_revoke" })]);
+  });
+  // Sweep 2026-12-25: the check and the insert are claimed per call and person.
+  it("a press while another is giving the same access: 409 with a plain sentence, nothing written, nothing released", async () => {
+    cl.result = "taken";
+    const res = await post({ granteeId: U2, reason: "training" });
+    expect(res.status).toBe(409);
+    expect((await res.json()).error).toBe("Access for them is being given by another press right now, so it was not given twice.");
+    expect(st.inserts).toEqual([]);
+    expect(cl.log).toEqual([`claim:call_grant:s1:${U2}`, `stale:s1:${U2}:60000`]);
+  });
+  it("a claim left by a press that died is replaced, and the grant is made and the claim given back", async () => {
+    cl.result = "taken";
+    cl.staleFreed = true;
+    expect((await post({ granteeId: U2, reason: "training" })).status).toBe(201);
+    expect(cl.log).toEqual([`claim:call_grant:s1:${U2}`, `stale:s1:${U2}:60000`, `claim:call_grant:s1:${U2}`, `release:s1:${U2}`]);
+  });
+  it("the claim is given back when the person already has access", async () => {
+    st.grants = [{ id: "g1", active: true, granteeId: U2, grantedBy: "adm" }];
+    expect((await post({ granteeId: U2, reason: "training" })).status).toBe(409);
+    expect(cl.log.at(-1)).toBe(`release:s1:${U2}`);
   });
 });

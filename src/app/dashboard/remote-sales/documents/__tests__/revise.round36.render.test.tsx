@@ -81,7 +81,8 @@ describe("Documents: Revise (round 36)", () => {
     fireEvent.change(box(), { target: { value: "next idea" } });
     fireEvent.click(within(line).getByRole("button", { name: "Try again" }));
     expect((await screen.findByText("Revised. The new version is open above.")).getAttribute("role")).toBe("status");
-    expect(screen.getByText("Short: setup fee.")).toBeTruthy();
+    // The new version opens a render after the line (check 1286 failed here at a load of 71).
+    expect(await screen.findByText("Short: setup fee.")).toBeTruthy();
     expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
     expect(box().value).toBe("next idea");
   });

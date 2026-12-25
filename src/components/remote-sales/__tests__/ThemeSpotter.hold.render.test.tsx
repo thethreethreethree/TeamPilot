@@ -13,19 +13,23 @@ import { ThemeSpotter } from "../ThemeSpotter";
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
 
 type Post = "ok" | "drop" | "drop-landed";
-function mount(post: Post) {
-  const st = { posts: 0, release: () => {}, analyses: [] as Array<{ id: string; question: string; days: number; calls: number; status: string; createdAt: string }> };
+type Row = { id: string; question: string; days: number; trackerId?: string | null; mine?: boolean; calls: number; status: string; createdAt: string };
+function mount(post: Post, trackers: Array<{ id: string; name: string; active: boolean }> = []) {
+  // `landed` (review round 41): what the server writes when a start lands, so a test can make it a colleague's or another tracker's.
+  const st = { posts: 0, release: () => {}, analyses: [] as Row[], landed: null as null | Partial<Row>, during: null as null | Row };
   vi.stubGlobal("fetch", vi.fn(async (u: string, init?: { method?: string; body?: string }) => {
-    if (String(u).includes("/trackers")) return new Response(JSON.stringify({ trackers: [] }));
+    if (String(u).includes("/trackers")) return new Response(JSON.stringify({ trackers }));
     if (init?.method === "POST") {
       st.posts += 1;
-      const b = JSON.parse(String(init.body)) as { question: string; days: number };
+      const b = JSON.parse(String(init.body)) as { question: string; days: number; trackerId?: string };
       await new Promise<void>((r) => { st.release = r; });
-      if (post !== "drop") st.analyses.push({ id: `a${st.posts}`, question: b.question, days: b.days, calls: 3, status: "running", createdAt: "2026-12-25" });
+      if (st.during) st.analyses.unshift(st.during);
+      if (post !== "drop") st.analyses.unshift({ id: `a${st.posts}`, question: b.question, days: b.days, trackerId: b.trackerId ?? null, mine: true, calls: 3, status: "running", createdAt: new Date().toISOString(), ...st.landed });
       if (post === "ok") return new Response(JSON.stringify({ id: `a${st.posts}`, calls: 3 }));
       throw new TypeError("Failed to fetch");
     }
-    return new Response(JSON.stringify({ available: true, remaining: 10, analyses: st.analyses }));
+    // The list is the newest 30, like the route's.
+    return new Response(JSON.stringify({ available: true, remaining: 10, analyses: st.analyses.slice(0, 30) }));
   }));
   render(<ThemeSpotter />);
   return st;
@@ -61,7 +65,7 @@ describe("Theme Spotter: what was typed, and a start with no answer", () => {
   it("list never loaded, no answer, and the read shows an older analysis of this question: not called started", async () => {
     let firstListRead = true;
     const st = mount("drop");
-    st.analyses.push({ id: "old", question: "Why do they hesitate?", days: 90, calls: 3, status: "done", createdAt: "2026-11-01" });
+    st.analyses.push({ id: "old", question: "Why do they hesitate?", days: 90, trackerId: null, mine: true, calls: 3, status: "done", createdAt: new Date().toISOString() });
     const inner = vi.mocked(fetch).getMockImplementation()!;
     vi.mocked(fetch).mockImplementation(async (u, init) => {
       if (firstListRead && !init?.method && String(u).includes("/themes")) { firstListRead = false; return new Response("{}", { status: 500 }); }
@@ -136,5 +140,66 @@ describe("Theme Spotter: what was typed, and a start with no answer", () => {
     await act(async () => { st.release(); });
     expect(await screen.findByText(/The analysis started\. The server was slow to answer/)).toBeTruthy();
     await waitFor(() => expect(q().value).toBe(""));
+  });
+  // Review round 41, D1: judged by id, not by counting the same question in the newest 30 of every manager's analyses.
+  const startDropped = async (st: ReturnType<typeof mount>) => {
+    await screen.findByLabelText("Question");
+    await waitFor(() => expect(screen.queryByText("Loading…")).toBeNull());
+    fireEvent.change(q(), { target: { value: "Why do they hesitate?" } });
+    fireEvent.click(find());
+    await waitFor(() => expect(st.posts).toBe(1));
+    await act(async () => { st.release(); });
+  };
+  const filler = (n: number): Row[] => Array.from({ length: n }, (_, i) => ({ id: `f${i}`, question: `Other ${i}`, days: 90, trackerId: null, mine: false, calls: 2, status: "done", createdAt: "2026-11-02T00:00:00Z" }));
+
+  it("my earlier same question is the 30th row: the new start pushes it off, and the start is still found", async () => {
+    const st = mount("drop-landed");
+    st.analyses.push(...filler(29), { id: "mine-old", question: "Why do they hesitate?", days: 90, trackerId: null, mine: true, calls: 3, status: "done", createdAt: "2026-11-01T00:00:00Z" });
+    cleanup();
+    render(<ThemeSpotter />);
+    await startDropped(st);
+    expect(await screen.findByText(/The analysis started\. The server was slow to answer/)).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Find themes again anyway" })).toBeNull();
+  });
+
+  it("a colleague's same question made while mine got no answer is not taken for mine", async () => {
+    const st = mount("drop");
+    st.during = { id: "theirs", question: "Why do they hesitate?", days: 90, trackerId: null, mine: false, calls: 4, status: "running", createdAt: new Date().toISOString() };
+    await startDropped(st);
+    expect(await screen.findByText(/this analysis is not in the list read just now/)).toBeTruthy();
+    expect(screen.queryByText(/The analysis started/)).toBeNull();
+  });
+
+  it("my same question asked a moment before, already in the list at the press, is not taken for this start", async () => {
+    const st = mount("drop");
+    st.analyses.push({ id: "mine-just-now", question: "Why do they hesitate?", days: 90, trackerId: null, mine: true, calls: 3, status: "running", createdAt: new Date().toISOString() });
+    cleanup();
+    render(<ThemeSpotter />);
+    await startDropped(st);
+    expect(await screen.findByText(/this analysis is not in the list read just now/)).toBeTruthy();
+    expect(screen.queryByText(/The analysis started/)).toBeNull();
+  });
+
+  it("an analysis of mine dated well before the press is unclear, never called started", async () => {
+    const st = mount("drop-landed");
+    st.landed = { createdAt: new Date(Date.now() - 10 * 60_000).toISOString() };
+    await startDropped(st);
+    expect((await screen.findByText(/dated before this press/)).textContent).toBe(
+      "The server did not answer, and the list read just now shows an analysis of this question you started that was not there before, but it is dated before this press, so it may be another one you started: check it below, and pressing Find themes again anyway starts and bills another.",
+    );
+    expect(screen.queryByText(/The analysis started/)).toBeNull();
+    expect(q().value).toBe("Why do they hesitate?");
+  });
+
+  it("the tracker is part of the hold: a start limited to another tracker is not this one, and changing the tracker releases the hold", async () => {
+    const st = mount("drop-landed", [{ id: "t1", name: "Price", active: true }]);
+    st.landed = { trackerId: "t1" };
+    await screen.findByRole("option", { name: /Only calls with/ });
+    await startDropped(st);
+    expect(await screen.findByText(/this analysis is not in the list read just now/)).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Find themes again anyway" })).toBeTruthy();
+    fireEvent.change(screen.getByLabelText("Only calls with tracker"), { target: { value: "t1" } });
+    expect(screen.getByRole("button", { name: "Find themes" })).toBeTruthy();
+    expect(screen.queryByText(/this analysis is not in the list read just now/)).toBeNull();
   });
 });

@@ -22,8 +22,8 @@ afterEach(() => {
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
 
 type Post = "ok" | "drop" | "drop-landed" | "drop-other";
-function mount(post: Post) {
-  const st = { posts: 0, release: () => {}, failReads: false, notes: [] as Array<Record<string, unknown>> };
+function mount(post: Post, seed: Array<Record<string, unknown>> = []) {
+  const st = { posts: 0, release: () => {}, failReads: false, notes: [...seed] as Array<Record<string, unknown>> };
   vi.stubGlobal("fetch", vi.fn(async (url: string, init?: RequestInit) => {
     if (init?.method === "POST") {
       st.posts += 1;
@@ -134,5 +134,17 @@ describe("Credit notes: creating one", () => {
     await waitFor(() => expect(box("Credit #").value).toBe(""));
     expect(screen.queryByText(/may have been created/)).toBeNull();
     expect(createBtn().disabled).toBe(false);
+  });
+
+  // Review round 41, CN2: an older note with this number on this invoice, listed before the press, is not this one.
+  it("no answer and only an older matching note in the list: not called created", async () => {
+    const st = mount("drop", [{ id: "n0", credit_number: "CN-1", credit_date: "2026-11-02", invoice_id: "i1", status: "issued", reason: null, total: 10 }]);
+    await fill();
+    fireEvent.click(createBtn());
+    await waitFor(() => expect(st.posts).toBe(1));
+    await act(async () => { st.release(); });
+    expect(await screen.findByRole("button", { name: "Create again anyway" })).toBeTruthy();
+    expect(toastApi.success).not.toHaveBeenCalled();
+    expect(box("Credit #").value).toBe("CN-1");
   });
 });

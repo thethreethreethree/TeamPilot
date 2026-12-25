@@ -22,12 +22,12 @@ afterEach(() => {
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
 
 type Post = "ok" | "drop" | "drop-landed";
-function stub(post: Post, opts: { failReadsAfterPost?: boolean } = {}) {
+function stub(post: Post, opts: { failReadsAfterPost?: boolean; invoices?: Array<Record<string, unknown>> } = {}) {
   const st = {
     posts: 0,
     release: () => {},
     customers: [{ id: "c1", name: "Acme" }] as Array<{ id: string; name: string }>,
-    invoices: [] as Array<Record<string, unknown>>,
+    invoices: [...(opts.invoices ?? [])] as Array<Record<string, unknown>>,
   };
   vi.stubGlobal("fetch", vi.fn(async (url: string, init?: RequestInit) => {
     if (init?.method === "POST") {
@@ -169,6 +169,31 @@ describe("AR invoice create", () => {
     await act(async () => { fireEvent.click(within(line.closest("[role]") as HTMLElement).getByRole("button", { name: "Try again" })); });
     expect(await screen.findByRole("button", { name: "Create again anyway" })).toBeTruthy();
     expect(st.posts).toBe(1);
+  });
+
+  // Review round 41, ARP1: an older invoice with this customer and number, listed before the press, is not this one.
+  const OLDER = { id: "i0", customer_id: "c1", invoice_number: "INV-9", invoice_date: "2026-11-01", status: "draft", total: 10, received: 0 };
+  it("no answer and only an older matching invoice in the list: not called created", async () => {
+    const st = stub("drop", { invoices: [OLDER] });
+    await fillInvoice();
+    fireEvent.click(createBtn());
+    await act(async () => { st.release(); });
+    expect((await screen.findByRole("status")).textContent).toMatch(/this invoice is not in the invoices read just now/);
+    expect(toastApi.success).not.toHaveBeenCalled();
+    expect(numBox().value).toBe("INV-9");
+  });
+
+  it("Try again after a failed read compares with the invoices before the press, so an older matching invoice is not called created", async () => {
+    const opts = { failReadsAfterPost: true, invoices: [OLDER] };
+    const st = stub("drop", opts);
+    await fillInvoice();
+    fireEvent.click(createBtn());
+    await act(async () => { st.release(); });
+    const line = await screen.findByText(/the invoices could not be read again/);
+    opts.failReadsAfterPost = false;
+    await act(async () => { fireEvent.click(within(line.closest("[role]") as HTMLElement).getByRole("button", { name: "Try again" })); });
+    expect(await screen.findByRole("button", { name: "Create again anyway" })).toBeTruthy();
+    expect(toastApi.success).not.toHaveBeenCalled();
   });
 
   it("no answer but the invoice is in the list: the number clears", async () => {

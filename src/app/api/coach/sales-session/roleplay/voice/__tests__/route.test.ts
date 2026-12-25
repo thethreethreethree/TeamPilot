@@ -19,7 +19,7 @@ import { POST as listen } from "../listen/route";
 import { POST as speak } from "../speak/route";
 
 const audioReq = (bytes = 10) => new Request("http://x/listen", { method: "POST", headers: { "content-type": "audio/webm" }, body: new Uint8Array(bytes) }) as never;
-const speakReq = (text = "Not today, thanks.") => new Request("http://x/speak", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ text }) }) as never;
+const speakReq = (text = "Not today, thanks.", voiceId?: string) => new Request("http://x/speak", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(voiceId === undefined ? { text } : { text, voiceId }) }) as never;
 
 beforeEach(() => {
   st.allowance = { state: "ok", capMinutes: 10, usedSeconds: 0, setAt: null };
@@ -69,5 +69,21 @@ describe("speak", () => {
     expect((await res.arrayBuffer()).byteLength).toBe(32_000);
     expect(synthesizeSpeechStream.mock.calls[0]![0]).toMatchObject({ voiceId: "v1", outputFormat: "mp3_44100_128" });
     expect(recordSttUsage.mock.calls[0]![0]).toMatchObject({ audioSeconds: 2, attribution: { engine: "roleplay_voice_tts", companyId: "c1" } });
+  });
+  // C-ENAB-15/21: the rep's choice of the prospect's voice.
+  it("a chosen curated voice is the one voiced, with the same one call and the same metering", async () => {
+    synthesizeSpeechStream.mockResolvedValue(new ReadableStream({ start(c) { c.enqueue(new Uint8Array(16_000)); c.close(); } }));
+    const res = await speak(speakReq("Not today.", "21m00Tcm4TlvDq8ikWAM"));
+    expect(res.status).toBe(200);
+    expect(synthesizeSpeechStream).toHaveBeenCalledTimes(1);
+    expect(synthesizeSpeechStream.mock.calls[0]![0]).toMatchObject({ voiceId: "21m00Tcm4TlvDq8ikWAM", outputFormat: "mp3_44100_128" });
+    expect(recordSttUsage.mock.calls[0]![0]).toMatchObject({ audioSeconds: 1, attribution: { engine: "roleplay_voice_tts", companyId: "c1" } });
+  });
+  it("a voice that isn't one of the practice voices is refused in words, before any paid call", async () => {
+    const res = await speak(speakReq("Not today.", "someOtherVoice"));
+    expect(res.status).toBe(400);
+    expect((await res.json()).error).toMatch(/isn't one of the practice voices/);
+    expect(synthesizeSpeechStream).not.toHaveBeenCalled();
+    expect(recordSttUsage).not.toHaveBeenCalled();
   });
 });

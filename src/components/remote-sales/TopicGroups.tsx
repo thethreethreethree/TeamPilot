@@ -133,7 +133,7 @@ export function TopicGroups({ module, onChanged }: { module: "remote_sales" | "s
       const j = (await r.json()) as { candidates?: Candidate[] };
       const list = j.candidates ?? [];
       const mine = new Set((g?.members ?? []).map(topicKey));
-      setForm((x) => (x && x.editing === f.editing ? { ...x, candidates: list, picked: new Set(list.filter((c) => mine.has(topicKey(c.name))).map((c) => c.name)) } : x));
+      setForm((x) => (x && x.editing === f.editing ? { ...x, failed: false, candidates: list, picked: new Set(list.filter((c) => mine.has(topicKey(c.name))).map((c) => c.name)) } : x));
     } catch {
       setForm((x) => (x && x.editing === f.editing ? { ...x, failed: true } : x));
     }
@@ -217,11 +217,8 @@ export function TopicGroups({ module, onChanged }: { module: "remote_sales" | "s
           </label>
           {form.failed ? (
             <LoadFailedLine
-              onRetry={() => {
-                const again = { ...form, failed: false };
-                setForm(again);
-                void loadCandidates(groups?.find((x) => x.id === form.editing) ?? null, again);
-              }}
+              // Reads in place and keeps this line until the read answers, so a second failure says so (review round 42).
+              onRetry={() => loadCandidates(groups?.find((x) => x.id === form.editing) ?? null, form)}
               className="mt-2 text-xs text-muted"
             >
               Couldn&apos;t load the topics.

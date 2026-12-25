@@ -10,9 +10,11 @@ vi.mock("@/lib/api/resolveApiAuth", () => ({ resolveApiAuth: vi.fn(async () => (
 vi.mock("@/lib/api/callerScopedDb", () => ({ callerScopedDb: () => null }));
 vi.mock("@/lib/data/salesCoach", () => ({ getSession: vi.fn() }));
 vi.mock("@/lib/coach/remote/interactionStats", () => ({ loadSessionTiming: vi.fn() }));
+const info = vi.hoisted(() => ({ type: null as string | null, reads: [] as string[] }));
 vi.mock("@/lib/storage/assets", () => ({
   assetUrlToStoragePath: (u: string | null) => (u?.startsWith("assets/") ? u.slice(7) : null),
   signAssetUrl: vi.fn(async () => "https://signed.example/a.mp3"),
+  getAssetObjectInfo: vi.fn(async (p: string) => (info.reads.push(p), { sizeBytes: 10, contentType: info.type })),
 }));
 const past = vi.hoisted(() => ({ rows: [] as Array<Record<string, unknown>>, trims: [] as Array<{ id: string; start_ms: number; end_ms: number }>, trimsFail: false, copy: false, ops: [] as unknown[][] }));
 vi.mock("@/lib/supabase/admin", () => ({ createAdminClient: () => ({}) }));
@@ -47,6 +49,8 @@ const mock = <T,>(f: T) => f as unknown as ReturnType<typeof vi.fn>;
 const call = () => GET(new Request("http://t/x") as never, { params: Promise.resolve({ id: "s1" }) });
 
 beforeEach(() => {
+  info.type = null;
+  info.reads = [];
   past.ops = [];
   past.rows = [];
   past.trims = [];
@@ -126,5 +130,30 @@ describe("GET /api/coach/remote/:id/stats", () => {
     expect(await (await call()).json()).toMatchObject({ audioUrl: null, audioWithheld: true });
     past.trimsFail = true;
     expect(await (await call()).json()).toMatchObject({ audioUrl: null, audioUnchecked: true });
+  });
+
+  // C-CI-04: an uploaded video is said to be video, so the page plays it with a picture.
+  const timed = () => mock(loadSessionTiming).mockResolvedValue({ sessionId: "s1", companyId: "co1", repId: "rep1", transcriptVersion: 1, estimated: false, untimed: 0, segments: [{ speaker: "rep", startMs: 0, endMs: 3000, text: "Hi" }] });
+  it("a recording stored as video is audioIsVideo; one stored as audio under the same kind of name is not", async () => {
+    timed();
+    mock(getSession).mockResolvedValue({ id: "s1", companyId: "co1", audioAssetUrl: "assets/co1/2026/12/f.mp4" });
+    info.type = "video/mp4";
+    expect(await (await call()).json()).toMatchObject({ audioIsVideo: true });
+    expect(info.reads).toEqual(["co1/2026/12/f.mp4"]);
+    info.type = "audio/mp4";
+    expect(await (await call()).json()).toMatchObject({ audioIsVideo: false });
+  });
+  it("an .mp3 is audio without reading its type; a silenced copy is audio; an outside .mov link is video", async () => {
+    timed();
+    expect(await (await call()).json()).toMatchObject({ audioIsVideo: false });
+    expect(info.reads).toEqual([]);
+    mock(getSession).mockResolvedValue({ id: "s1", companyId: "co1", audioAssetUrl: "assets/co1/2026/12/f.mp4" });
+    info.type = "video/mp4";
+    past.trims = [{ id: "t1", start_ms: 1000, end_ms: 2000 }];
+    past.copy = true;
+    expect(await (await call()).json()).toMatchObject({ audioIsVideo: false, audioUrl: "https://signed.example/a.mp3" });
+    past.trims = [];
+    mock(getSession).mockResolvedValue({ id: "s1", companyId: "co1", audioAssetUrl: "https://outside.example/call.mov" });
+    expect(await (await call()).json()).toMatchObject({ audioIsVideo: true });
   });
 });

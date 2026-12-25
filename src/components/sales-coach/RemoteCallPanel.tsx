@@ -1,7 +1,7 @@
 "use client";
 
 import { leadWords, type Lead } from "@/lib/coach/remote/conversationLead";
-import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useRef, useState, type ReactNode, type SyntheticEvent } from "react";
 import { Collapsible } from "@/components/ui/Collapsible";
 import Link from "next/link";
 import { BookmarkPlus, Download, EyeOff, Pause, Play, RotateCcw, RotateCw, Scissors, Undo2 } from "lucide-react";
@@ -66,6 +66,8 @@ type Wire =
       audioUnchecked?: boolean;
       /** A recording stored as an outside link with cut sections: it can't be silenced, so it isn't played here. */
       audioWithheld?: boolean;
+      /** C-CI-04: the recording is an uploaded video file, played as video (faces, slides). Absent from an older server. */
+      audioIsVideo?: boolean;
       /** F9.6 (2026-11-26): the rep's questions with their times. Absent from an older server. */
       questions?: Array<{ atMs: number; text: string }>;
       /** C-CI-26: the customer's questions, by the same rule. Absent from an older server. */
@@ -125,7 +127,10 @@ export function RemoteCallPanel({
   const [copyState, setCopyState] = useState<"idle" | "making" | "made" | "failed">("idle");
   // C-CI-72: the company's own norms beside the rep's — team and top performers, unnamed (team-norms route).
   const [norms, setNorms] = useState<{ team: Partial<Record<string, number | null>> | null; top: Partial<Record<string, number | null>> | null } | null>(null);
-  const audio = useRef<HTMLAudioElement>(null);
+  // The call's player: an <audio>, or a <video> when the recording is a video file (C-CI-04); both drive the same controls.
+  const audio = useRef<HTMLMediaElement>(null);
+  // A file stored as video that has no picture (some phones tag a voice memo video/3gpp) shows no empty frame.
+  const [noPicture, setNoPicture] = useState(false);
   // Lock screen / car controls while the call plays (F30.8). A neutral title: a lock screen is visible to anyone nearby,
   // so the customer's name is never shown there.
   useCallMediaSession(audio, { title: "Recorded call", artist: "ELOSTATE", ready: !!(wire && "audioUrl" in wire && wire.audioUrl) });
@@ -179,7 +184,7 @@ export function RemoteCallPanel({
   const audioRefreshedAt = useRef(0);
   const resumeAt = useRef<number | null>(null);
   const [audioFailed, setAudioFailed] = useState(false);
-  const onAudioError = (el: HTMLAudioElement) => {
+  const onAudioError = (el: HTMLMediaElement) => {
     const now = Date.now();
     if (now - audioRefreshedAt.current < 120_000) {
       setAudioFailed(true);
@@ -540,7 +545,7 @@ export function RemoteCallPanel({
   const totalMs = Math.max(1, ...ends);
   const sides = (["rep", "customer", "unknown"] as const).filter((s) => s !== "unknown" || lanes.unknown.length > 0);
 
-  const onTime = (el: HTMLAudioElement) => {
+  const onTime = (el: HTMLMediaElement) => {
     setAt(el.currentTime);
     if (!el.seeking) lastAt.current = el.currentTime;
     // A trimmed section is never heard: jump past it (and past any trim right after it).
@@ -579,6 +584,47 @@ export function RemoteCallPanel({
   const num = (x: number | null | undefined) => (x == null ? "—" : String(Math.round(x * 10) / 10));
   const a = averages;
   const skip = simple ? 15 : 10;
+  // The player's props, shared by the <audio> and, for an uploaded video (C-CI-04), the <video>.
+  const mediaProps = {
+    ref: (el: HTMLMediaElement | null) => {
+      audio.current = el;
+    },
+    // No one-click "Download" in the player menu: a call with trims must not leave as a file (review 2026-12-13).
+    controlsList: "nodownload",
+    preload: "metadata" as const,
+    onTimeUpdate: (e: SyntheticEvent<HTMLMediaElement>) => onTime(e.currentTarget),
+    onPlay: () => setPlaying(true),
+    onPause: (e: SyntheticEvent<HTMLMediaElement>) => {
+      setPlaying(false);
+      flushListen(e.currentTarget.currentTime);
+    },
+    onPlaying: (e: SyntheticEvent<HTMLMediaElement>) => {
+      if (playedFrom.current === null) playedFrom.current = e.currentTarget.currentTime;
+    },
+    onSeeking: () => flushListen(lastAt.current),
+    onSeeked: (e: SyntheticEvent<HTMLMediaElement>) => {
+      lastAt.current = e.currentTarget.currentTime;
+      if (!e.currentTarget.paused) playedFrom.current = e.currentTarget.currentTime;
+    },
+    onEnded: (e: SyntheticEvent<HTMLMediaElement>) => flushListen(e.currentTarget.currentTime),
+    onError: (e: SyntheticEvent<HTMLMediaElement>) => onAudioError(e.currentTarget),
+    onLoadedMetadata: (e: SyntheticEvent<HTMLMediaElement>) => {
+      setAudioFailed(false);
+      const el = e.currentTarget;
+      if (typeof HTMLVideoElement !== "undefined" && el instanceof HTMLVideoElement) setNoPicture(el.videoWidth === 0);
+      if (resumeAt.current !== null) {
+        el.currentTime = resumeAt.current;
+        setAt(resumeAt.current);
+        resumeAt.current = null;
+        return;
+      }
+      const t = Number(new URLSearchParams(window.location.search).get("t"));
+      if (Number.isFinite(t) && t > 0) {
+        el.currentTime = t;
+        setAt(t);
+      }
+    },
+  };
 
   return (
     <section className="rounded-2xl border border-default bg-base p-4 space-y-3" aria-label="Call">
@@ -611,44 +657,21 @@ export function RemoteCallPanel({
         </p>
       ) : wire.audioUrl ? (
         <div>
-          {/* eslint-disable-next-line jsx-a11y/media-has-caption -- the transcript below is the caption. */}
-          <audio
-            ref={audio}
-            src={wire.audioUrl}
-        // No one-click "Download" in the player menu: a call with trims must not leave as a file (review 2026-12-13).
-        controlsList="nodownload"
-            preload="metadata"
-            onTimeUpdate={(e) => onTime(e.currentTarget)}
-            onPlay={() => setPlaying(true)}
-            onPause={(e) => {
-              setPlaying(false);
-              flushListen(e.currentTarget.currentTime);
-            }}
-            onPlaying={(e) => {
-              if (playedFrom.current === null) playedFrom.current = e.currentTarget.currentTime;
-            }}
-            onSeeking={() => flushListen(lastAt.current)}
-            onSeeked={(e) => {
-              lastAt.current = e.currentTarget.currentTime;
-              if (!e.currentTarget.paused) playedFrom.current = e.currentTarget.currentTime;
-            }}
-            onEnded={(e) => flushListen(e.currentTarget.currentTime)}
-            onError={(e) => onAudioError(e.currentTarget)}
-            onLoadedMetadata={(e) => {
-              setAudioFailed(false);
-              if (resumeAt.current !== null) {
-                e.currentTarget.currentTime = resumeAt.current;
-                setAt(resumeAt.current);
-                resumeAt.current = null;
-                return;
-              }
-              const t = Number(new URLSearchParams(window.location.search).get("t"));
-              if (Number.isFinite(t) && t > 0) {
-                e.currentTarget.currentTime = t;
-                setAt(t);
-              }
-            }}
-          />
+          {wire.audioIsVideo ? (
+            // C-CI-04: an uploaded video plays as video, so faces and shared slides are seen; the same handlers as audio.
+            // eslint-disable-next-line jsx-a11y/media-has-caption -- the transcript below is the caption.
+            <video
+              {...mediaProps}
+              src={wire.audioUrl}
+              controls
+              playsInline
+              aria-label="Call recording (video)"
+              className={noPicture ? "h-0 w-full" : "mb-2 max-h-[60vh] w-full rounded-lg bg-black"}
+            />
+          ) : (
+            // eslint-disable-next-line jsx-a11y/media-has-caption -- the transcript below is the caption.
+            <audio {...mediaProps} src={wire.audioUrl} />
+          )}
           {audioFailed && <LoadFailedLine onRetry={retryAudio} className="mt-1 text-xs text-secondary">Couldn&apos;t play the recording. The transcript below is unaffected.</LoadFailedLine>}
           <div className="flex flex-wrap items-center gap-2">
             <button type="button" onClick={() => seek(at - skip)} aria-label={`Back ${skip} seconds`} className="rounded-lg border border-default p-2 text-muted hover:text-primary">

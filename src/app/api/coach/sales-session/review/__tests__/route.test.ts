@@ -1,4 +1,7 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
+import { claimOnce, releaseOnce } from "@/lib/coach/remote/onceClaims";
+// The run claim (sweep 2026-12-25) is exercised in aiRunClaim.test.ts; here every run wins it.
+vi.mock("@/lib/coach/remote/onceClaims", () => ({ claimOnce: vi.fn(async () => "won"), releaseOnce: vi.fn(async () => {}), releaseStaleOnce: vi.fn(async () => false) }));
 
 /**
  * POST /api/coach/sales-session/review — generates the post-call growth review. Routine contract coverage
@@ -152,5 +155,22 @@ describe("/review on a meeting or huddle (review 2026-12-15)", () => {
     (getSession as unknown as ReturnType<typeof vi.fn>).mockResolvedValue({ clientLabel: "Weekly", context: "in_person", companyId: "co1", agentId: "rep1", sessionKind: "meeting" });
     const body = await (await GET(getReq(SID2))).json();
     expect(body.review).toBeNull();
+  });
+});
+
+describe("POST /review run claim (sweep 2026-12-25)", () => {
+  it("claims this call's review, and a second press while one is working answers 409 and pays for nothing", async () => {
+    setAuth("rep1");
+    const sid = "11111111-1111-4111-8111-111111111111";
+    const ok = await POST(req({ sessionId: sid }));
+    expect(ok.status).toBe(200);
+    expect(claimOnce).toHaveBeenLastCalledWith(expect.anything(), { scope: "ai_run", key: `sales_review:${sid}`, companyId: "co1" });
+    expect(releaseOnce).toHaveBeenCalledTimes(1);
+    (claimOnce as unknown as ReturnType<typeof vi.fn>).mockResolvedValueOnce("taken");
+    const calls = (generateSalesReview as unknown as ReturnType<typeof vi.fn>).mock.calls.length;
+    const busy = await POST(req({ sessionId: sid }));
+    expect(busy.status).toBe(409);
+    expect((await busy.json()).error).toMatch(/still being worked on/);
+    expect((generateSalesReview as unknown as ReturnType<typeof vi.fn>).mock.calls.length).toBe(calls);
   });
 });

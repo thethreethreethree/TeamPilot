@@ -22,12 +22,12 @@ afterEach(() => {
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
 
 type Post = "ok" | "drop" | "drop-landed";
-function stub(post: Post, opts: { failReadsAfterPost?: boolean } = {}) {
+function stub(post: Post, opts: { failReadsAfterPost?: boolean; bills?: Array<Record<string, unknown>> } = {}) {
   const st = {
     posts: 0,
     release: () => {},
     vendors: [{ id: "v1", name: "Acme" }] as Array<{ id: string; name: string }>,
-    bills: [] as Array<Record<string, unknown>>,
+    bills: [...(opts.bills ?? [])] as Array<Record<string, unknown>>,
   };
   vi.stubGlobal("fetch", vi.fn(async (url: string, init?: RequestInit) => {
     if (init?.method === "POST") {
@@ -169,6 +169,32 @@ describe("AP bill create", () => {
     await act(async () => { fireEvent.click(within(line.closest("[role]") as HTMLElement).getByRole("button", { name: "Try again" })); });
     expect(await screen.findByRole("button", { name: "Create again anyway" })).toBeTruthy();
     expect(st.posts).toBe(1);
+  });
+
+  // Review round 41, APP1/APP3: an older bill with this vendor and number, listed before the press, is not this one.
+  const OLDER = { id: "b0", vendor_id: "v1", bill_number: "INV-9", bill_date: "2026-11-01", status: "draft", total: 10, paid: 0 };
+  it("no answer and only an older matching bill in the list: not called created", async () => {
+    const st = stub("drop", { bills: [OLDER] });
+    await fillBill();
+    fireEvent.click(createBill());
+    await act(async () => { st.release(); });
+    expect((await screen.findByRole("status")).textContent).toMatch(/this bill is not in the bills read just now/);
+    expect(toastApi.success).not.toHaveBeenCalled();
+    expect(billNo().value).toBe("INV-9");
+  });
+
+  it("Try again after a failed read compares with the bills before the press, so an older matching bill is not called created", async () => {
+    const opts = { failReadsAfterPost: true, bills: [OLDER] };
+    const st = stub("drop", opts);
+    await fillBill();
+    fireEvent.click(createBill());
+    await act(async () => { st.release(); });
+    const line = await screen.findByText(/the bills could not be read again/);
+    opts.failReadsAfterPost = false;
+    await act(async () => { fireEvent.click(within(line.closest("[role]") as HTMLElement).getByRole("button", { name: "Try again" })); });
+    expect(await screen.findByRole("button", { name: "Create again anyway" })).toBeTruthy();
+    expect(toastApi.success).not.toHaveBeenCalled();
+    expect(billNo().value).toBe("INV-9");
   });
 
   it("no answer but the bill is in the list: the number clears", async () => {
