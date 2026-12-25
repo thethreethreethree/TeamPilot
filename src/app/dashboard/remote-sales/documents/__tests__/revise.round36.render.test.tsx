@@ -1,0 +1,84 @@
+// @vitest-environment jsdom
+import { describe, it, expect, vi, afterEach } from "vitest";
+import { render, screen, cleanup, fireEvent, act, waitFor } from "@testing-library/react";
+
+/**
+ * Supervisor round 36 on Revise: an instruction typed during the rewrite was wiped when it answered, a revision that
+ * worked followed by a failed read said only "Couldn't reach the server.", and after a lost answer Revise stayed live,
+ * so a second press wrote (and paid for) another version.
+ */
+vi.mock("@/components/layout/TopBar", () => ({ default: ({ title }: { title: string }) => <h1>{title}</h1> }));
+import DocumentsPage from "../page";
+
+afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
+
+type Version = { version: number; content: string; citations: never[]; instruction: string | null; createdAt: string };
+const DOC: { id: string; title: string; sessionIds: string[]; createdAt: string; versions: Version[] } = {
+  id: "d1",
+  title: "Pricing objections",
+  sessionIds: ["s1"],
+  createdAt: "2026-12-01T10:00:00Z",
+  versions: [{ version: 1, content: "Long answer about the setup fee.", citations: [], instruction: null, createdAt: "2026-12-01T10:00:00Z" }],
+};
+const V2: Version = { version: 2, content: "Short: setup fee.", citations: [], instruction: "shorter", createdAt: "2026-12-02T10:00:00Z" };
+const box = () => screen.getByPlaceholderText(/Make it shorter/) as HTMLInputElement;
+const reviseBtn = () => screen.getByRole("button", { name: /Revise|Revising/ }) as HTMLButtonElement;
+async function openDoc() {
+  render(<DocumentsPage />);
+  fireEvent.click(await screen.findByRole("button", { name: /Pricing objections/ }));
+}
+
+describe("Documents: Revise (round 36)", () => {
+  it("an instruction typed during the rewrite stays when it answers", async () => {
+    let release: () => void = () => {};
+    let docs = [DOC];
+    vi.stubGlobal("fetch", vi.fn(async (_u: string, init?: { method?: string }) => {
+      if (init?.method === "POST") {
+        await new Promise<void>((r) => { release = r; });
+        docs = [{ ...DOC, versions: [...DOC.versions, V2] }];
+        return new Response(JSON.stringify({ version: V2 }));
+      }
+      return new Response(JSON.stringify({ documents: docs }));
+    }));
+    await openDoc();
+    fireEvent.change(box(), { target: { value: "shorter" } });
+    fireEvent.click(reviseBtn());
+    fireEvent.change(box(), { target: { value: "add a part on pricing" } });
+    await act(async () => { release(); });
+    expect(await screen.findByText("Short: setup fee.")).toBeTruthy();
+    expect(box().value).toBe("add a part on pricing");
+  });
+
+  it("a revision that worked, then a read that failed, says the version was made and keeps the document", async () => {
+    let reads = 0;
+    vi.stubGlobal("fetch", vi.fn(async (_u: string, init?: { method?: string }) => {
+      if (init?.method === "POST") return new Response(JSON.stringify({ version: V2 }));
+      reads += 1;
+      if (reads > 1) throw new TypeError("Failed to fetch");
+      return new Response(JSON.stringify({ documents: [DOC] }));
+    }));
+    await openDoc();
+    fireEvent.change(box(), { target: { value: "shorter" } });
+    fireEvent.click(reviseBtn());
+    expect((await screen.findByText("Revised. The new version was made, but the documents could not be read again. Reload in a moment to see it.")).getAttribute("role")).toBe("status");
+    expect(screen.queryByText("Couldn't reach the server.")).toBeNull();
+    expect(screen.getByText("Long answer about the setup fee.")).toBeTruthy();
+  });
+
+  it("no answer and no new version in the read: Revise waits until the instruction changes, and says why", async () => {
+    let posts = 0;
+    vi.stubGlobal("fetch", vi.fn(async (_u: string, init?: { method?: string }) => {
+      if (init?.method === "POST") { posts += 1; throw new TypeError("Failed to fetch"); }
+      return new Response(JSON.stringify({ documents: [DOC] }));
+    }));
+    await openDoc();
+    fireEvent.change(box(), { target: { value: "shorter" } });
+    fireEvent.click(reviseBtn());
+    expect(await screen.findByText(/check them, then change the instruction to ask again\./)).toBeTruthy();
+    await waitFor(() => expect(reviseBtn().disabled).toBe(true));
+    fireEvent.submit(reviseBtn().closest("form")!);
+    expect(posts).toBe(1);
+    fireEvent.change(box(), { target: { value: "shorter, please" } });
+    expect(reviseBtn().disabled).toBe(false);
+  });
+});

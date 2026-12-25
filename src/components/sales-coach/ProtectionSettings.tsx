@@ -715,9 +715,9 @@ function WebhooksPanel() {
   const [loadFailed, setLoadFailed] = useState(false);
   const hasData = useRef(false);
 
-  // Resolves to whether the list was read. `quiet`: the caller says what a failed read means (after a lost answer),
-  // so this does not put its own line over that one.
-  const load = useCallback(async (quiet = false): Promise<boolean> => {
+  // Resolves to the endpoints read, or null when the read failed. `quiet`: the caller says what a failed read means
+  // (after a lost answer, or after a change that worked), so this does not put its own line over that one.
+  const load = useCallback(async (quiet = false): Promise<Endpoint[] | null> => {
     const r = await fetch("/api/coach/remote/webhooks").catch(() => null);
     // A body cut off is a failed read too (2026-12-24), said like the others.
     const d = r?.ok ? await r.json().catch(() => null) : null;
@@ -725,48 +725,89 @@ function WebhooksPanel() {
       hasData.current = true;
       setData(d);
       setLoadFailed(false);
-      return true;
+      return Array.isArray(d.endpoints) ? (d.endpoints as Endpoint[]) : [];
     }
     if (!hasData.current) setLoadFailed(true);
     else if (!quiet) setMsg("Couldn't refresh webhooks. What is shown is from the last load.");
-    return false;
+    return null;
   }, []);
+  // An address whose add got no answer and is not in the list read again: Add webhook waits until the address changes,
+  // since a second add makes a second endpoint and every event reaches the receiver twice. A ref latch stops a double
+  // click before the re-render (supervisor round 36).
+  const [unsure, setUnsure] = useState<string | null>(null);
+  const [heldSaid, setHeldSaid] = useState<string | null>(null);
+  const held = unsure !== null && url.trim() === unsure;
+  const addingRef = useRef(false);
   useEffect(() => {
     void load();
   }, [load]);
 
-  const send = async (method: "POST" | "PATCH", body: Record<string, unknown>, key: string) => {
+  // `keepBusy`: the caller reads the list again before it is done, and clears busy itself, so the buttons stay off
+  // while that read is out (cross-exam round 36, D2).
+  const send = async (method: "POST" | "PATCH", body: Record<string, unknown>, key: string, keepBusy = false) => {
     setBusy(key);
     setMsg(null);
     try {
       const r = await sendJson("/api/coach/remote/webhooks", { method, headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
       return { ok: r.ok, unknown: r.unknown, j: (r.j ?? {}) as Record<string, unknown> };
     } finally {
-      setBusy(null);
+      if (!keepBusy) setBusy(null);
     }
   };
 
   const add = async () => {
-    const { ok, unknown, j } = await send("POST", { action: "add", url, events: [...events] }, "add");
-    // No answer: the address may be added already, and a second add makes a second endpoint, so every event would
-    // reach the receiver twice (supervisor round 28). Read the list again and say so; the address stays in the box.
-    if (unknown) {
-      return setMsg(
+    const sent = url.trim();
+    if (!sent || held || addingRef.current) return;
+    addingRef.current = true;
+    try {
+      // The route stores the address as the browser's URL spells it ("https://a.example" becomes "https://a.example/").
+      let spelled = sent;
+      try { spelled = new URL(sent).toString(); } catch { /* the route refuses it in its own words */ }
+      const before = new Set((data?.endpoints ?? []).map((e) => e.id));
+      const isNew = (e: Endpoint) => !before.has(e.id) && e.active && (e.url === spelled || e.url === sent);
+      // Only a box still holding the address sent is cleared: one typed while it was added stays (supervisor round 36).
+      const clearSent = () => {
+        setUnsure(null);
+        setUrl((u) => (u.trim() === sent ? "" : u));
+      };
+      // Busy stays on through the read that follows, so Add cannot post again while it is out (cross-exam round 36, D2).
+      const { ok, unknown, j } = await send("POST", { action: "add", url: sent, events: [...events] }, "add", true);
+      // No answer: the address may be added already, and a second add makes a second endpoint, so every event would
+      // reach the receiver twice (supervisor round 28). Read the list again: a new endpoint at this address means it was
+      // added, so the box clears and says so; otherwise the address stays and Add webhook waits until it changes.
+      if (unknown) {
+        const read = await load(true);
+        if (read?.some(isNew)) {
+          clearSent();
+          return setMsg("The server did not answer, but the address was added. It is in the list below.");
+        }
+        const line = read
+          ? "The server did not answer, so the address may have been added. The list below was read again: check it, then change the address to add it again."
+          : "The server did not answer, so the address may have been added, and the list could not be read again. Reload the page in a moment and check it before adding it again.";
+        setUnsure(sent);
+        setHeldSaid(line);
+        return setMsg(line);
+      }
+      if (!ok) return setMsg(String(j.error ?? "Couldn't add it."));
+      clearSent();
+      // Read quietly: the address was added, and a failed read must not replace that (supervisor round 36).
+      setMsg(
         (await load(true))
-          ? "The server did not answer, so the address may have been added. The list below was read again: check it before adding it again."
-          : "The server did not answer, so the address may have been added, and the list could not be read again. Reload the page in a moment and check it before adding it again.",
+          ? "Added. Send a test to check your receiver, then use its secret to verify signatures."
+          : "Added. The list could not be read again, so the new address is not shown yet. Reload in a moment to see it, then send a test.",
       );
+    } finally {
+      setBusy(null);
+      addingRef.current = false;
     }
-    if (!ok) return setMsg(String(j.error ?? "Couldn't add it."));
-    setUrl("");
-    setMsg("Added. Send a test to check your receiver, then use its secret to verify signatures.");
-    await load();
   };
   const test = async (id: string) => {
     const { ok, j } = await send("POST", { action: "test", endpointId: id }, `test:${id}`);
     if (!ok) return setMsg(String(j.error ?? "Couldn't send the test."));
-    setMsg(j.ok ? `Test delivered (${String(j.status)}).` : `Your address didn't accept the test: ${String(j.error ?? j.status)}.`);
-    await load();
+    const said = j.ok ? `Test delivered (${String(j.status)}).` : `Your address didn't accept the test: ${String(j.error ?? j.status)}.`;
+    setMsg(said);
+    // A failed read after the test keeps the test's result on screen (supervisor round 36).
+    if (!(await load(true))) setMsg(`${said} The list could not be read again, so its last delivery may be out of date.`);
   };
   const reveal = async (id: string) => {
     const { ok, unknown, j } = await send("POST", { action: "secret", endpointId: id }, `secret:${id}`);
@@ -785,8 +826,12 @@ function WebhooksPanel() {
       );
     }
     if (!ok) return setMsg(String(j.error ?? "Couldn't turn it off."));
-    setMsg("Turned off. Nothing more is sent to it, including retries.");
-    await load();
+    // A failed read after it was turned off still says it was (supervisor round 36).
+    setMsg(
+      (await load(true))
+        ? "Turned off. Nothing more is sent to it, including retries."
+        : "Turned off. Nothing more is sent to it, including retries. The list could not be read again, so it may still show as on. Reload in a moment.",
+    );
   };
 
   return (
@@ -875,10 +920,15 @@ function WebhooksPanel() {
                 </label>
               ))}
             </fieldset>
-            <button type="submit" disabled={!!busy || !url.trim() || events.size === 0}
+            <button type="submit" disabled={!!busy || held || !url.trim() || events.size === 0}
               className="rounded-lg bg-ember-400 px-3 py-1.5 text-xs font-semibold text-ink-950 disabled:opacity-50">
               {busy === "add" ? "Adding…" : "Add webhook"}
             </button>
+            {held && msg !== heldSaid && (
+              <p role="status" className="text-xs text-amber-700 dark:text-amber-300">
+                This address may have been added already. Check the list above, then change the address to add it again.
+              </p>
+            )}
           </form>
         </div>
       )}

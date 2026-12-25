@@ -5,6 +5,7 @@ import { Loader2, Flag, AlertTriangle, Check } from "lucide-react";
 import type { DisputeRow } from "@/lib/coach/pitchScore/readDisputes";
 import { itemKindInAnyRubric } from "@/lib/coach/pitchScore/rubricRegistry";
 import { namingSignedOut } from "@/lib/http/signedOut";
+import { SUPERSEDED } from "@/lib/hooks/useLatestOnly";
 
 /**
  * The manager's side of a dispute.
@@ -41,9 +42,15 @@ const OVERRIDE_ENDPOINT = "/api/coach/sales-session/pitch-score/override";
 
 const NOTHING_RECORDED = "That didn't save. Nothing was recorded — please try again.";
 const REPLY_UNKNOWN =
-  "The server did not answer, so the reply may have been saved. The queue was read again: check it before replying again.";
+  "The server did not answer, so the reply may have been saved. The queue was read again: check it, then change the reply to send it again.";
 const CORRECT_UNKNOWN =
-  "The server did not answer, so the score may have been corrected. The queue was read again: check the call's score before correcting it again.";
+  "The server did not answer, so the score may have been corrected. The queue was read again: check the call's score, then change the note or the grade to correct it again.";
+// A newer read of the queue replaced the one after the write: that is not a failed read, so nothing says it could not be
+// read (cross-exam round 36, D6).
+const REPLY_NEWER =
+  "The server did not answer, so the reply may have been saved. Check the queue, then change the reply to send it again.";
+const CORRECT_NEWER =
+  "The server did not answer, so the score may have been corrected. Check the call's score, then change the note or the grade to correct it again.";
 // The same, when the queue could not be read again either: the list on screen is the old one, so it is not offered as
 // the thing to check.
 const REPLY_UNREAD =
@@ -126,8 +133,9 @@ export function DisputeQueue({ repName, module = "sales_coach" }: { repName?: (r
   const loadSeq = useRef(0);
   // quiet: read again while the list stays on screen, so a card's typed note survives (a check after a lost answer,
   // 2026-12-24). A quiet read that fails keeps the list it had. Resolves to whether this read landed, so a line after
-  // a lost answer says "read again" only when it was.
-  const load = useCallback(async (quiet = false): Promise<boolean> => {
+  // a lost answer says "read again" only when it was. SUPERSEDED: a newer read replaced this one, which is not a failure
+  // (cross-exam round 36, D6).
+  const load = useCallback(async (quiet = false): Promise<boolean | typeof SUPERSEDED> => {
     const seq = ++loadSeq.current;
     if (!quiet) setState({ kind: "loading" });
     try {
@@ -135,15 +143,17 @@ export function DisputeQueue({ repName, module = "sales_coach" }: { repName?: (r
       const qs = new URLSearchParams({ ...(showAnswered ? { includeAnswered: "1" } : {}), ...(module === "remote_sales" ? { module } : {}) }).toString();
       const res = await fetch(`${ENDPOINT}${qs ? `?${qs}` : ""}`);
       if (!res.ok) {
-        if (seq === loadSeq.current && !quiet) setState({ kind: "failed" });
+        if (seq !== loadSeq.current) return SUPERSEDED;
+        if (!quiet) setState({ kind: "failed" });
         return false;
       }
       const body = (await res.json()) as { disputes: DisputeRow[] };
-      if (seq !== loadSeq.current) return false;
+      if (seq !== loadSeq.current) return SUPERSEDED;
       setState({ kind: "ready", disputes: body.disputes ?? [] });
       return true;
     } catch {
-      if (seq === loadSeq.current && !quiet) setState({ kind: "failed" });
+      if (seq !== loadSeq.current) return SUPERSEDED;
+      if (!quiet) setState({ kind: "failed" });
       return false;
     }
   }, [showAnswered, module]);
@@ -246,7 +256,7 @@ function DisputeCard({
   repName?: (repId: string) => string;
   onAnswered: () => void;
   /** Read the queue again without clearing it, after an answer that never arrived. Resolves to whether it was read. */
-  onCheck: () => Promise<boolean>;
+  onCheck: () => Promise<boolean | typeof SUPERSEDED>;
 }) {
   const [note, setNote] = useState("");
   const [sending, setSending] = useState(false);
@@ -265,8 +275,24 @@ function DisputeCard({
 
   const kind = itemKindOf(dispute.itemId);
 
+  // A reply or correction that may have landed (its answer was lost) holds its button until what it sent changes: the
+  // reply on the note, the correction on the note and the grade. A second press is a second reply on record or a second
+  // logged override. A ref latch stops a double click before the re-render (supervisor round 36).
+  const [heldReply, setHeldReply] = useState<string | null>(null);
+  const [heldCorrect, setHeldCorrect] = useState<string | null>(null);
+  const [heldSaid, setHeldSaid] = useState<string | null>(null);
+  const replyHeld = heldReply !== null && note.trim() === heldReply;
+  const correctHeld = heldCorrect !== null && `${newValue}\n${note.trim()}` === heldCorrect;
+  const writingRef = useRef(false);
+  const holdWith = (line: string) => {
+    setHeldSaid(line);
+    setFailed(line);
+  };
+
   const send = async () => {
-    if (!note.trim() || sending) return;
+    if (!note.trim() || sending || replyHeld || writingRef.current) return;
+    writingRef.current = true;
+    const sent = note.trim();
     setSending(true);
     setFailed(null);
     try {
@@ -286,10 +312,14 @@ function DisputeCard({
       if (why === null) throw new Error("no answer");
       setFailed(why);
     } catch {
-      // The reply may have been saved: replying again would put a second reply on record (2026-12-24).
-      setFailed((await onCheck()) ? REPLY_UNKNOWN : REPLY_UNREAD);
+      // The reply may have been saved: replying again would put a second reply on record (2026-12-24). A read that shows
+      // it answered settles the card on its own; otherwise Reply waits until the note changes.
+      const read = await onCheck();
+      setHeldReply(sent);
+      holdWith(read === true ? REPLY_UNKNOWN : read === SUPERSEDED ? REPLY_NEWER : REPLY_UNREAD);
     } finally {
       setSending(false);
+      writingRef.current = false;
     }
   };
 
@@ -304,7 +334,15 @@ function DisputeCard({
    * field becomes "asdf" — and this particular required field is the one the rep reads.
    */
   const correct = async () => {
-    if (!note.trim() || !newValue || !kind || !dispute.itemId || sending) return;
+    if (!note.trim() || !newValue || !kind || !dispute.itemId || sending || correctHeld || writingRef.current) return;
+    writingRef.current = true;
+    const sent = note.trim();
+    const sentKey = `${newValue}\n${sent}`;
+    const lostCorrection = async () => {
+      const read = await onCheck();
+      setHeldCorrect(sentKey);
+      holdWith(read === true ? CORRECT_UNKNOWN : read === SUPERSEDED ? CORRECT_NEWER : CORRECT_UNREAD);
+    };
     setSending(true);
     setFailed(null);
     setCorrectedButUnreplied(false);
@@ -323,17 +361,20 @@ function DisputeCard({
       });
     } catch {
       // The score may have moved: correcting again is a second logged override (the reason the state below exists).
-      setFailed((await onCheck()) ? CORRECT_UNKNOWN : CORRECT_UNREAD);
+      await lostCorrection();
       setSending(false);
+      writingRef.current = false;
       return;
     }
     try {
       if (!res.ok) {
         const why = await refusal(res);
-        if (why === null) setFailed((await onCheck()) ? CORRECT_UNKNOWN : CORRECT_UNREAD);
+        if (why === null) await lostCorrection();
         else setFailed(why);
         return;
       }
+      // The score moved: Correct and reply stays off for these words, so it is never corrected twice.
+      setHeldCorrect(sentKey);
       // The score has moved. From here nothing can un-move it, so no later failure may be
       // reported as though the correction did not happen.
       const answered: true | "refused" | "unknown" = await fetch(ENDPOINT, {
@@ -351,9 +392,14 @@ function DisputeCard({
 
       if (answered === true) onAnswered();
       else if (answered === "refused") setCorrectedButUnreplied("refused");
-      else setCorrectedButUnreplied((await onCheck()) ? "unknown" : "unread");
+      else {
+        // The reply may have been saved too: Reply waits until the note changes.
+        setHeldReply(sent);
+        setCorrectedButUnreplied((await onCheck()) === false ? "unread" : "unknown");
+      }
     } finally {
       setSending(false);
+      writingRef.current = false;
     }
   };
 
@@ -443,7 +489,7 @@ function DisputeCard({
                 <button
                   type="button"
                   onClick={correct}
-                  disabled={!note.trim() || !newValue || sending}
+                  disabled={!note.trim() || !newValue || sending || correctHeld}
                   className="inline-flex items-center gap-2 rounded-lg border border-brand/50 px-3 py-1.5 text-[12px] font-semibold text-brand hover:bg-brand/10 disabled:opacity-50"
                 >
                   {sending && <Loader2 className="w-3 h-3 animate-spin" aria-hidden />}
@@ -460,6 +506,14 @@ function DisputeCard({
                 permanent.
               </p>
             </div>
+          )}
+
+          {(replyHeld || correctHeld) && !correctedButUnreplied && failed !== heldSaid && (
+            <p role="status" className="mt-1 text-[11px] text-amber-700 dark:text-amber-400">
+              {replyHeld
+                ? "This reply may have been saved already. Check the queue, then change the reply to send it again."
+                : "This correction may have been made already. Check the call's score, then change the note or the grade to correct it again."}
+            </p>
           )}
 
           {correctedButUnreplied && (
@@ -493,7 +547,7 @@ function DisputeCard({
             <button
               type="button"
               onClick={send}
-              disabled={!note.trim() || sending}
+              disabled={!note.trim() || sending || replyHeld}
               className="shrink-0 inline-flex items-center gap-2 rounded-lg bg-ember-400 px-3 py-1.5 text-[12px] font-semibold text-ink-950 hover:bg-ember-500 disabled:opacity-50"
             >
               {sending && <Loader2 className="w-3 h-3 animate-spin" aria-hidden />}

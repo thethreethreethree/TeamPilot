@@ -243,17 +243,19 @@ describe("what the read after a lost answer found", () => {
     expect(screen.getByText("Ask about budget")).toBeTruthy();
   });
 
-  it("the hold is the words at that moment: the same note at another moment of the call can be saved", async () => {
+  // Cross-exam round 36, D4: nudging the At time freed the same words to post twice and tell the rep twice. The hold is
+  // on the words alone, as RecordingsTab holds.
+  it("the hold is on the words alone: moving the At time does not free them", async () => {
     serve("works");
     await writeComment();
     fireEvent.click(screen.getByRole("button", { name: /send to rep/i }));
     await screen.findByText(/Change the words to save it again\./);
     const toRep = screen.getByRole("button", { name: /send to rep/i }) as HTMLButtonElement;
+    const priv = screen.getByRole("button", { name: /Save privately/ }) as HTMLButtonElement;
     expect(toRep.disabled).toBe(true);
-    fireEvent.change(screen.getByLabelText("At"), { target: { value: "1:05" } });
-    expect(toRep.disabled).toBe(false);
-    fireEvent.change(screen.getByLabelText("At"), { target: { value: "0:00" } });
+    fireEvent.change(screen.getByLabelText("At"), { target: { value: "1:06" } });
     expect(toRep.disabled).toBe(true);
+    expect(priv.disabled).toBe(true);
   });
 
   it("when another line takes the place of the hold's, the reason stays on screen while Save is off", async () => {

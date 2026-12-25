@@ -31,7 +31,9 @@ export default function ScheduleRosterPage() {
   // person is never one stray press from being added twice (cross-exam round 30). Holds the name, and its sentence is
   // drawn from it rather than from formError, which an edit or a status change clears (cross-exam round 31).
   // `read`: whether the roster was read again after it, so the sentence never points at a list that could not be read.
-  const [addHeld, setAddHeld] = useState<{ name: string; read: boolean } | null>(null);
+  // Only the name is kept: whether the roster could be read again comes from the latest read as it is now, so a Retry
+  // that works stops the line claiming a failed read (cross-exam round 36, D5).
+  const [addHeld, setAddHeld] = useState<{ name: string } | null>(null);
   // Held while the form still names the person sent, not reset by an effect: a reset on every edit, then a hold set
   // after the re-read, landed on the next person typed while it saved (supervisor round 33).
   const addIsHeld = addHeld !== null && form.name.trim() === addHeld.name;
@@ -104,7 +106,7 @@ export default function ScheduleRosterPage() {
         clearSent();
         return;
       }
-      setAddHeld({ name, read: list !== null });
+      setAddHeld({ name });
     };
     try {
       const res = await fetch("/api/schedule/employees", {
@@ -266,8 +268,8 @@ export default function ScheduleRosterPage() {
         {formError && <p role="alert" className="text-xs text-red-300">{formError}</p>}
         {addIsHeld && (
           <p role="status" className="text-xs text-amber-300">
-            {addHeld?.read
-              ? `The server did not answer, so ${addHeld.name} may have been added. Check the list below; change the name to add them again.`
+            {!refreshFailed && !error
+              ? `The server did not answer, so ${addHeld?.name} may have been added. Check the list below; change the name to add them again.`
               : `The server did not answer, so ${addHeld?.name} may have been added, and the list could not be read again. Reload the page in a moment and check it; change the name to add them again.`}
           </p>
         )}

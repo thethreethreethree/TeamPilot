@@ -33,12 +33,13 @@ describe("Departments: creating one", () => {
   it("no answer says it may have been created, reads the list again and keeps the name", async () => {
     const reads = serve("drop");
     await createOne();
-    expect(await screen.findByText("The server did not answer, so “Field Sales” may have been created. The list below was read again: check it before creating it again.")).toBeTruthy();
+    expect(await screen.findByText("The server did not answer, so “Field Sales” may have been created. The list below was read again: check it, then change the name to create it again.")).toBeTruthy();
     await waitFor(() => expect(reads()).toBe(2));
     expect((screen.getByLabelText("Name") as HTMLInputElement).value).toBe("Field Sales");
   });
 
-  it("no answer and a re-read that works shows the department the read found", async () => {
+  // Supervisor round 36: a new department by this name in the list read again was made: the form clears and says so.
+  it("no answer and a re-read that finds it: shows it, clears the name and says it was created", async () => {
     let reads = 0;
     vi.stubGlobal("fetch", vi.fn(async (_url: string, init?: RequestInit) => {
       if (init?.method === "POST") throw new TypeError("Failed to fetch");
@@ -46,8 +47,9 @@ describe("Departments: creating one", () => {
       return new Response(JSON.stringify({ departments: reads === 1 ? [] : [{ id: "d1", name: "Field Sales", description: null, archivedAt: null, createdAt: "2026-12-01T00:00:00Z" }] }));
     }));
     await createOne();
-    expect(await screen.findByText(/The list below was read again: check it before creating it again\./)).toBeTruthy();
+    expect((await screen.findByText("The server did not answer, but “Field Sales” was created. It is in the list below.")).getAttribute("role")).toBe("status");
     expect(screen.getByText("Field Sales", { selector: "p" })).toBeTruthy();
+    expect((screen.getByLabelText("Name") as HTMLInputElement).value).toBe("");
   });
 
   it("no answer and a re-read that fails says the list could not be read, and keeps the list on screen", async () => {

@@ -76,7 +76,7 @@ describe("dispute reply with no answer", () => {
     reply = lost;
     await open();
     fireEvent.click(screen.getByRole("button", { name: /^Reply$/ }));
-    expect(await screen.findByText("The server did not answer, so the reply may have been saved. The queue was read again: check it before replying again.")).toBeTruthy();
+    expect(await screen.findByText("The server did not answer, so the reply may have been saved. The queue was read again: check it, then change the reply to send it again.")).toBeTruthy();
     await waitFor(() => expect(reads).toBe(2));
     expect(screen.getByText("Pace and pausing")).toBeTruthy();
     expect(note()).toBe("Listened back");
@@ -122,7 +122,7 @@ describe("correction with no answer", () => {
     reply = () => ok({ ok: true });
     await open();
     correct();
-    expect(await screen.findByText("The server did not answer, so the score may have been corrected. The queue was read again: check the call's score before correcting it again.")).toBeTruthy();
+    expect(await screen.findByText("The server did not answer, so the score may have been corrected. The queue was read again: check the call's score, then change the note or the grade to correct it again.")).toBeTruthy();
     expect(posts).toEqual([OVERRIDE]);
     await waitFor(() => expect(reads).toBe(2));
     expect(screen.getByText("Pace and pausing")).toBeTruthy();

@@ -49,7 +49,9 @@ export function CallAccessGrants({ sessionId }: { sessionId: string }) {
   }, [isAdmin, load]);
 
   if (!isAdmin) return null;
-  const send = async (method: "POST" | "DELETE", body: unknown, done: string) => {
+  // `sent`: the teammate and reason a Give access posted. Only fields still holding them are cleared when it answers, so
+  // a choice made while it saved, or anything typed before a Take back, stays (supervisor round 36).
+  const send = async (method: "POST" | "DELETE", body: unknown, done: string, sent?: { who: string; reason: string }) => {
     setBusy(true);
     setMsg(null);
     // No answer had no catch: the button stopped and nothing was said (2026-12-24). Access may have changed, so the
@@ -68,8 +70,10 @@ export function CallAccessGrants({ sessionId }: { sessionId: string }) {
       if (answerMayHaveLanded(r.status, j)) return await unanswered();
       if (!r.ok) return setMsg(j?.error ?? "That didn't work.");
       setMsg(done);
-      setWho("");
-      setReason("");
+      if (sent) {
+        setWho((w) => (w === sent.who ? "" : w));
+        setReason((t) => (t.trim() === sent.reason ? "" : t));
+      }
       await load();
     } catch {
       await unanswered();
@@ -115,7 +119,7 @@ export function CallAccessGrants({ sessionId }: { sessionId: string }) {
           ))}
         </select>
         <input value={reason} onChange={(e) => setReason(e.currentTarget.value)} maxLength={300} placeholder="Reason (e.g. training example)" aria-label="Reason" className="min-w-0 flex-1 rounded-lg border border-default bg-base px-2 py-1 text-xs text-primary" />
-        <button type="button" disabled={busy || !who || !reason.trim()} onClick={() => void send("POST", { granteeId: who, reason: reason.trim() }, "Access given. They and the rep have been told.")} className="rounded-lg bg-brand px-2.5 py-1 text-xs font-semibold text-black disabled:opacity-50">
+        <button type="button" disabled={busy || !who || !reason.trim()} onClick={() => void send("POST", { granteeId: who, reason: reason.trim() }, "Access given. They and the rep have been told.", { who, reason: reason.trim() })} className="rounded-lg bg-brand px-2.5 py-1 text-xs font-semibold text-black disabled:opacity-50">
           Give access
         </button>
       </div>

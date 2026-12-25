@@ -11,6 +11,7 @@ import { DEFAULT_BUSINESS_TYPE, type BusinessType } from "@/lib/care/handoverTop
 import { WIDGET_HOST_HEADER, embeddingSiteOrigin } from "@/lib/care/widgetCaller";
 import { answerMayHaveLanded } from "@/lib/http/fetchJson";
 import { copiesOf, readBackSent, unsentLine, switchedUnsentLine, restoreUnsent, KEPT_NO_REPLY, saidSaved, heldIn, heldNote } from "@/lib/care/sendReadBack";
+import { newStartRequestId, startMayHaveLanded } from "@/lib/care/startRequestId";
 
 /** The site this widget is embedded on, for the server allowed-list check (widgetCaller.ts). */
 function hostHeader(): Record<string, string> {
@@ -124,12 +125,14 @@ export function CareEmbeddedWidget({ embedToken }: { embedToken: string }) {
   // another error (an upload refused) never leaves Send off with no reason (cross-exam round 35).
   const [unsureLine, setUnsureLine] = useState<string | null>(null);
   // Words that may already be in the conversation before Start new: while they are still in the box Send reads
-  // "Send here anyway", a deliberate press, never a plain Send (cross-exam round 35).
+  // "Send anyway", a deliberate press, never a plain Send (cross-exam round 35).
   const [switchedBody, setSwitchedBody] = useState<string | null>(null);
   const sendAnyway = !held && heldIn(draft, switchedBody) !== null;
   const [sending, setSending] = useState(false);
   const [aiThinking, setAiThinking] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // The line naming Send anyway goes once the words are changed and the button is the plain Send again (supervisor round 37).
+  const shownError = error === switchedUnsentLine(null) && !sendAnyway ? null : error;
   // A send whose words were kept but whose reply never came: said, not an error (KEPT_NO_REPLY).
   const [notice, setNotice] = useState<string | null>(null);
   // Handover capture (0188) — the card shown when Jeff hands off to a human.
@@ -411,14 +414,18 @@ export function CareEmbeddedWidget({ embedToken }: { embedToken: string }) {
     return () => window.clearInterval(id);
   }, [open, session, loadMessages]);
 
+  // The id of a start whose answer was lost, sent again by the next start so it finds that conversation (0592).
+  const startIdRef = useRef<string | null>(null);
   const ensureSession = useCallback(async (): Promise<StoredSession | null> => {
     if (session) return session;
     try {
+      const requestId = (startIdRef.current ??= newStartRequestId());
       const res = await fetch("/api/care/conversations", {
         method: "POST",
         headers: { "Content-Type": "application/json", ...hostHeader() },
-        body: JSON.stringify({ embedToken }),
+        body: JSON.stringify({ embedToken, requestId }),
       });
+      if (!startMayHaveLanded(res.status)) startIdRef.current = null;
       if (!res.ok) {
         setError("Couldn't start a conversation.");
         return null;
@@ -470,7 +477,7 @@ export function CareEmbeddedWidget({ embedToken }: { embedToken: string }) {
         if (!kept && !saved) {
           setDraft((d) => restoreUnsent(d, body));
           // Not held: the new conversation does not hold these words, so sending them there cannot repeat them in it.
-          // Words that may be in the old one make Send a deliberate "Send here anyway".
+          // Words that may be in the old one make Send a deliberate "Send anyway".
           if (kept === null) setSwitchedBody(body);
           setError(switchedUnsentLine(kept));
         }
@@ -871,17 +878,17 @@ export function CareEmbeddedWidget({ embedToken }: { embedToken: string }) {
           </div>
 
           {/* role=alert so a screen-reader customer HEARS why a send failed. */}
-          {notice && !error && (
+          {notice && !shownError && (
             <div role="status" className="px-4 py-2 text-[11px] text-secondary border-t border-default bg-surface/40">
               {notice}
             </div>
           )}
-          {error && (
+          {shownError && (
             <div
               role="alert"
               className="px-4 py-2 text-[11px] text-red-700 dark:text-red-400 border-t border-red-500/30 bg-red-500/5"
             >
-              {error}
+              {shownError}
             </div>
           )}
           {/* Whenever Send is held a line says why, as the team chat does: the first part held, or the words alone once
@@ -984,14 +991,14 @@ export function CareEmbeddedWidget({ embedToken }: { embedToken: string }) {
                 type="button"
                 onClick={() => void send()}
                 disabled={sending || held || !draft.trim()}
-                aria-label={sendAnyway ? "Send here anyway" : "Send"}
+                aria-label={sendAnyway ? "Send anyway" : "Send"}
                 style={{ backgroundColor: config.color }}
                 className={`shrink-0 h-9 flex items-center justify-center rounded-lg text-[#09090B] disabled:opacity-40 ${sendAnyway ? "px-3 text-xs font-semibold" : "w-9"}`}
               >
                 {sending ? (
                   <Loader2 className="w-4 h-4 animate-spin" aria-hidden />
                 ) : sendAnyway ? (
-                  "Send here anyway"
+                  "Send anyway"
                 ) : (
                   <Send className="w-4 h-4" aria-hidden />
                 )}

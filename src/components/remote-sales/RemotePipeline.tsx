@@ -52,7 +52,7 @@ import { buyingSignals, buyingSignalWords, type BuyingSignal } from "@/lib/coach
 import { CATEGORY_REASONS, CATEGORY_WORD, DEAL_CATEGORIES, REASON_WORD, shownCategory, type CategoryReason, type DealCategory } from "@/lib/coach/remote/revenue/dealCategory";
 import { stageFunnel, type CategoryWeek, type CreatedWeek, type Waterfall } from "@/lib/coach/remote/pipelineChanges";
 import { errorText } from "@/lib/http/errorText";
-import { useLatestOnly } from "@/lib/hooks/useLatestOnly";
+import { useLatestOnly, SUPERSEDED } from "@/lib/hooks/useLatestOnly";
 import { typedAmount, NOT_AN_AMOUNT } from "@/lib/format/typedAmount";
 import { signedWholeDollars, wholeDollars } from "@/lib/format/wholeDollars";
 import LoadFailedLine from "@/components/ui/LoadFailedLine";
@@ -195,27 +195,28 @@ export function RemotePipeline() {
   const [addNote, setAddNote] = useState<string | null>(null);
 
   const beginLoad = useLatestOnly();
-  // Resolves to whether this read landed, so a line after a lost answer says "read again" only when it was.
-  const load = useCallback(async (): Promise<boolean> => {
+  // Resolves to the prospects this read found, null when it failed, or SUPERSEDED when a newer read replaced it: that is
+  // not a failure, so a line after a lost answer never says the list could not be read (cross-exam round 36, D6).
+  const load = useCallback(async (): Promise<Prospect[] | null | typeof SUPERSEDED> => {
     const isLatest = beginLoad();
     setFailed(false);
     try {
       const q = whose === "mine" ? "" : `?repId=${encodeURIComponent(whose)}`;
       const r = await fetch(`/api/coach/remote/prospects${q}`, { cache: "no-store" });
-      if (!isLatest()) return false;
+      if (!isLatest()) return SUPERSEDED;
       if (!r.ok) throw new Error(String(r.status));
       const j = await r.json();
       // Switching Whose pipeline quickly: only the newest person's answer is shown (audit 2026-12-15).
-      if (!isLatest()) return false;
+      if (!isLatest()) return SUPERSEDED;
       setData(j);
-      return true;
+      return Array.isArray(j?.prospects) ? (j.prospects as Prospect[]) : [];
     } catch {
-      if (!isLatest()) return false;
+      if (!isLatest()) return SUPERSEDED;
       // A switch of "Whose pipeline" has already cleared the last person's deals (the effect below), so nothing of
       // theirs can stay above the failure. A refresh after editing a deal that fails keeps the pipeline and the open
       // deal under a notice, where clearing here used to empty the page and close the deal (2026-12-24).
       setFailed(true);
-      return false;
+      return null;
     }
   }, [whose, beginLoad]);
   // A different person's pipeline: clear the last one first (review 2026-11-26), so no view briefly shows the previous
@@ -343,7 +344,7 @@ export function RemotePipeline() {
         </div>
       </div>
 
-      {adding && whose === "mine" && <NewProspect org0={startOrg ?? ""} onUnsure={load} onDone={(id, note) => { setAdding(false); setAddNote(note ?? null); void load(); if (id) open(id); }} />}
+      {adding && whose === "mine" && <NewProspect org0={startOrg ?? ""} known={data?.prospects ?? null} onUnsure={load} onDone={(id, note) => { setAdding(false); setAddNote(note ?? null); void load(); if (id) open(id); }} />}
       {addNote && (
         <p role="alert" className="text-xs text-amber-700 dark:text-amber-300">
           {addNote}{" "}
@@ -528,16 +529,21 @@ export function RemotePipeline() {
   );
 }
 
+// The list read again does not show it yet: the add can still be finishing, so Add to pipeline waits until the name
+// changes (supervisor round 36; cross-exam round 36, D3: the prospects route has no duplicate refusal).
 const PROSPECT_NO_ANSWER =
-  "The server did not answer, so the prospect may have been added. The list has been read again: if it is not there, press Add to pipeline again.";
+  "The server did not answer, so the prospect may have been added. The list has been read again and it is not there yet: check it in a moment, then change the name to add it again.";
+const PROSPECT_NO_ANSWER_NEWER =
+  "The server did not answer, so the prospect may have been added. Check the list, then change the name to add it again.";
 // The same, when the list could not be read again: the list on screen is the old one, so "if it is not there" would
 // send the person to add it a second time.
 const PROSPECT_NO_ANSWER_UNREAD =
   "The server did not answer, so the prospect may have been added, and the list could not be read again. Reload the page in a moment and check it before adding it again.";
 
-// onUnsure reads the list again and resolves to whether it did; a caller that cannot tell gives undefined, which is
-// taken as not read.
-function NewProspect({ onDone, onUnsure, org0 = "" }: { onDone: (id: string | null, note?: string) => void; onUnsure?: () => Promise<boolean> | void; org0?: string }) {
+// onUnsure reads the list again and resolves to the prospects it found (null when it failed, SUPERSEDED when a newer
+// read replaced it); a caller that cannot tell gives undefined, which is taken as not read. known: the list on screen
+// when Add is pressed, so a prospect the read finds that was not there before is the one just added.
+function NewProspect({ onDone, onUnsure, org0 = "", known = null }: { onDone: (id: string | null, note?: string) => void; onUnsure?: () => Promise<Prospect[] | null | typeof SUPERSEDED> | void; org0?: string; known?: Prospect[] | null }) {
   const simpleNew = useContext(SimpleView);
   const [name, setName] = useState("");
   const [org, setOrg] = useState(org0);
@@ -547,12 +553,19 @@ function NewProspect({ onDone, onUnsure, org0 = "" }: { onDone: (id: string | nu
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
   const savingRef = useRef(false);
+  // A name whose add got no answer and is not in the list read again: Add to pipeline waits until it changes, since
+  // the route makes a new deal on every add (cross-exam round 36, D3).
+  const [unsure, setUnsure] = useState<string | null>(null);
+  const [heldSaid, setHeldSaid] = useState<string | null>(null);
+  const held = unsure !== null && name.trim() === unsure;
   const save = async () => {
     // "abc" created the deal at 0 and "1.2.3" dropped the amount unsaid (2026-12-15): said before anything is sent.
     const a = typedAmount(amount);
     if (a === null) return setErr(NOT_AN_AMOUNT);
-    if (savingRef.current) return;
+    if (savingRef.current || held) return;
     savingRef.current = true;
+    const sent = name.trim();
+    const before = new Set((known ?? []).map((x) => x.id));
     setBusy(true);
     setErr(null);
     try {
@@ -571,7 +584,14 @@ function NewProspect({ onDone, onUnsure, org0 = "" }: { onDone: (id: string | nu
       // No answer, a gateway page or a 5xx with no sentence, or a success cut off before its id: it may have been added.
       // The form keeps what was typed and the list is read again, so a second press is a choice made looking at it.
       if (!r || (r.ok && !d.id) || (!r.ok && !d.id && answerMayHaveLanded(r.status, d))) {
-        setErr((await onUnsure?.()) === true ? PROSPECT_NO_ANSWER : PROSPECT_NO_ANSWER_UNREAD);
+        const read = await onUnsure?.();
+        // A new deal by this name in the list read again is the one just added: the form closes on it.
+        const found = Array.isArray(read) ? read.find((x) => !before.has(x.id) && (x.name ?? "").trim() === sent) : undefined;
+        if (found) return onDone(found.id, `The server did not answer, but “${sent}” was added.`);
+        const line = Array.isArray(read) ? PROSPECT_NO_ANSWER : read === SUPERSEDED ? PROSPECT_NO_ANSWER_NEWER : PROSPECT_NO_ANSWER_UNREAD;
+        setUnsure(sent);
+        setHeldSaid(line);
+        setErr(line);
         return;
       }
       // Added, but a later step failed (its account): the deal exists, so the form closes on it and the warning goes
@@ -600,7 +620,7 @@ function NewProspect({ onDone, onUnsure, org0 = "" }: { onDone: (id: string | nu
         {!simpleNew && <input value={source} onChange={(e) => setSource(e.currentTarget.value)} list="lead-sources" maxLength={60} placeholder="Lead source, e.g. Webinar (optional)" aria-label="Lead source" className={field} />}
       </div>
       <div className="mt-2 flex gap-2">
-        <button type="button" onClick={() => void save()} disabled={busy || !name.trim()} className="rounded-lg bg-brand px-3 py-1.5 text-xs font-semibold text-black disabled:opacity-50">
+        <button type="button" onClick={() => void save()} disabled={busy || held || !name.trim()} className="rounded-lg bg-brand px-3 py-1.5 text-xs font-semibold text-black disabled:opacity-50">
           {busy ? "Adding…" : "Add to pipeline"}
         </button>
         <button type="button" onClick={() => onDone(null)} className="rounded-lg border border-default px-3 py-1.5 text-xs text-secondary">
@@ -608,6 +628,11 @@ function NewProspect({ onDone, onUnsure, org0 = "" }: { onDone: (id: string | nu
         </button>
       </div>
       {err && <p role="alert" className="mt-2 text-xs text-amber-700 dark:text-amber-300">{err}</p>}
+      {held && err !== heldSaid && (
+        <p role="status" className="mt-2 text-xs text-amber-700 dark:text-amber-300">
+          This prospect may have been added already. Check the list, then change the name to add it again.
+        </p>
+      )}
     </div>
   );
 }

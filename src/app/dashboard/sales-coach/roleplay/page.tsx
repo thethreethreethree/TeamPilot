@@ -841,7 +841,9 @@ export default function SalesCoachRoleplayPage() {
                   className="text-[11px] text-muted hover:text-ember-400 disabled:opacity-40 shrink-0 whitespace-nowrap px-1"
                   title="End the roleplay and get a review"
                 >
-                  {reviewing ? "Reviewing…" : reviewMaybeAt === messages.length ? "Review again anyway" : "End & review"}
+                  {/* An assigned practice is scored once (the route refuses a second): its line says to check Training,
+                      so the button keeps its name rather than offering to review again (supervisor round 36). */}
+                  {reviewing ? "Reviewing…" : reviewMaybeAt === messages.length && !assignment ? "Review again anyway" : "End & review"}
                 </button>
                 {voiceAllowed && (
                   <button

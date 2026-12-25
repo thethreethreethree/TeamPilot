@@ -28,7 +28,8 @@ async function save() {
   fireEvent.change(await screen.findByPlaceholderText("The price-shopper on the phone"), { target: { value: "New one" } });
   fireEvent.click(screen.getByRole("button", { name: /Save scenario/ }));
 }
-const UNANSWERED = "The server did not answer, so this may have been saved. Training was read again: check it below before trying again.";
+// Supervisor round 36: a scenario not found in the read stays held until it changes, and the line says so.
+const UNANSWERED = "The server did not answer, so this scenario may have been saved. Training was read again: check it below, then change the scenario to save it again.";
 
 describe("TrainingManager — a save with no answer", () => {
   it("says it may have been saved, reads training again and keeps the title", async () => {

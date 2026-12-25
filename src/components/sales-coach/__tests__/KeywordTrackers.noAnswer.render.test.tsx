@@ -84,7 +84,8 @@ describe("KeywordTrackers when a write gets no answer", () => {
     render(<KeywordTrackers />);
     await fillForm();
     fireEvent.click(screen.getByRole("button", { name: "Save as draft" }));
-    expect(await screen.findByText("The server did not answer, so the tracker may have been saved. The list has been read again: check it before saving again.")).toBeTruthy();
+    // Supervisor round 36: the read found a tracker by another name, so this one stays held until the words change.
+    expect(await screen.findByText("The server did not answer, so the tracker may have been saved. The list has been read again: check it, then change the name or the words to save it again.")).toBeTruthy();
     expect(screen.getByText("Price talk")).toBeTruthy();
   });
 

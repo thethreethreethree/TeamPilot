@@ -1,7 +1,7 @@
 "use client";
 
 import { errorText } from "@/lib/http/errorText";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useConfirmDialog } from "@/components/ui/usePromptDialog";
 import TopBar from "@/components/layout/TopBar";
 import { useCompanyName } from "@/lib/hooks/useCompany";
@@ -21,7 +21,7 @@ import { useToast } from "@/components/ui/toast";
 import { Loader2, Search } from "lucide-react";
 import { LearningHint } from "@/components/learning/LearningHint";
 import { sendJson, UNSURE_TITLE } from "@/lib/http/fetchJson";
-import { useLatestOnly } from "@/lib/hooks/useLatestOnly";
+import { useLatestOnly, SUPERSEDED } from "@/lib/hooks/useLatestOnly";
 
 type ApiFile = {
   id: string;
@@ -77,14 +77,22 @@ export default function FilesLibraryPage() {
   const toast = useToast();
 
   const beginLoad = useLatestOnly();
-  // Resolves to whether the library was read. `quiet`: a read after a write keeps the cards on screen (no loading line)
-  // and, when it fails, keeps them as they were, so a lost answer's toast can say whether the list was read again.
-  const refresh = useCallback(async (quiet = false): Promise<boolean> => {
+  // The filters as they are now. An upload awaits for seconds and then reads the list again; reading the filters it
+  // started with overwrote a newer search with old results (cross-exam round 36, D8).
+  const filtersRef = useRef({ search, departmentFilter, taskFilter, laneFilter });
+  useEffect(() => {
+    filtersRef.current = { search, departmentFilter, taskFilter, laneFilter };
+  }, [search, departmentFilter, taskFilter, laneFilter]);
+  // Resolves to whether the library was read, or SUPERSEDED when a newer read replaced it, which is not a failed read
+  // (cross-exam round 36, D6). `quiet`: a read after a write keeps the cards on screen (no loading line) and, when it
+  // fails, keeps them as they were, so a lost answer's toast can say whether the list was read again.
+  const refresh = useCallback(async (quiet = false): Promise<boolean | typeof SUPERSEDED> => {
     const isLatest = beginLoad();
     if (!quiet) {
       setLoading(true);
       setLoadError(false);
     }
+    const { search, departmentFilter, taskFilter, laneFilter } = filtersRef.current;
     const params = new URLSearchParams();
     if (search) params.set("q", search);
     if (departmentFilter) params.set("department", departmentFilter);
@@ -93,10 +101,10 @@ export default function FilesLibraryPage() {
     try {
       const filesRes = await fetch(`/api/files?${params.toString()}`);
       // A newer search started while this one ran: its answer wins, this one is dropped.
-      if (!isLatest()) return false;
+      if (!isLatest()) return SUPERSEDED;
       if (filesRes.ok) {
         const data = await filesRes.json();
-        if (!isLatest()) return false;
+        if (!isLatest()) return SUPERSEDED;
         setFiles(data.files ?? []);
         setCasualKnown(!!data.casual);
         setCasual(data.casual ?? { today: 0, cap: 3, remaining: 3 });
@@ -112,16 +120,18 @@ export default function FilesLibraryPage() {
     } catch {
       // A network throw (or a non-JSON body) on the primary fetch — same
       // treatment: surface an error rather than a fake-empty library.
-      if (isLatest() && !quiet) setLoadError(true);
+      if (!isLatest()) return SUPERSEDED;
+      if (!quiet) setLoadError(true);
       return false;
     } finally {
       if (isLatest()) setLoading(false);
     }
-  }, [search, departmentFilter, taskFilter, laneFilter, beginLoad]);
+  }, [beginLoad]);
 
+  // A filter change reads the list again (the filters reach refresh through filtersRef, synced just above).
   useEffect(() => {
     void refresh();
-  }, [refresh]);
+  }, [refresh, search, departmentFilter, taskFilter, laneFilter]);
 
   // The department, task and team lists don't depend on the search or the filters, so they load once with the page
   // instead of three extra requests on every keystroke in the search box (audit 2026-12-15).
@@ -254,9 +264,11 @@ export default function FilesLibraryPage() {
         const read = await refresh(true);
         toast.error(
           UNSURE_TITLE,
-          read
+          read === true
             ? "The server did not answer, so the folder may have been uploaded. The list was read again: check it before uploading it again."
-            : "The server did not answer, so the folder may have been uploaded, and the list could not be read again. Reload the page in a moment and check it before uploading it again.",
+            : read === SUPERSEDED
+              ? "The server did not answer, so the folder may have been uploaded. Check the list before uploading it again."
+              : "The server did not answer, so the folder may have been uploaded, and the list could not be read again. Reload the page in a moment and check it before uploading it again.",
         );
         return;
       }
@@ -311,9 +323,11 @@ export default function FilesLibraryPage() {
       const them = unsure === 1 ? "it" : "them";
       toast.error(
         UNSURE_TITLE,
-        (read
+        (read === true
           ? `The server did not answer, so ${some} may have been saved. The list was read again: check it before uploading ${them} again.`
-          : `The server did not answer, so ${some} may have been saved, and the list could not be read again. Reload the page in a moment and check it before uploading ${them} again.`) + refused
+          : read === SUPERSEDED
+            ? `The server did not answer, so ${some} may have been saved. Check the list before uploading ${them} again.`
+            : `The server did not answer, so ${some} may have been saved, and the list could not be read again. Reload the page in a moment and check it before uploading ${them} again.`) + refused
       );
       if (uploaded === 0) return;
     }

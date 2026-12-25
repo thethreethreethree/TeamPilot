@@ -3,7 +3,7 @@
 import { AttemptItems } from "@/components/sales-coach/PracticeCriteriaCard";
 import { certificationsOf, certifiedByRep } from "@/lib/coach/remote/certifications";
 import { dayOf, dueEndOfDay } from "@/lib/coach/remote/dueDay";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import LoadFailedLine from "@/components/ui/LoadFailedLine";
 import { ClipboardList, Loader2 } from "lucide-react";
 import { suggestPractice } from "@/lib/coach/remote/practiceSuggestions";
@@ -68,9 +68,13 @@ export function TrainingManager() {
   const [needsFailed, setNeedsFailed] = useState(false);
   // Past the route's rep limit the rest are not read; say how many were (review 2026-12-20).
   const [needsPartial, setNeedsPartial] = useState<{ read: number; total: number } | null>(null);
+  const [unsureScenario, setUnsureScenario] = useState<string | null>(null);
+  const [heldSaid, setHeldSaid] = useState<string | null>(null);
+  const savingRef = useRef(false);
 
-  // Resolves to whether training was read, so a line after a lost answer says "read again" only when it was.
-  const load = useCallback(async (): Promise<boolean> => {
+  // Resolves to the scenarios read, or null when training could not be read, so a line after a lost answer says "read
+  // again" only when it was.
+  const load = useCallback(async (): Promise<Scenario[] | null> => {
     const ok = (r: Response) => (r.ok ? r.json() : Promise.reject(new Error(String(r.status))));
     try {
       const [s, a, st, el] = await Promise.all([
@@ -90,10 +94,10 @@ export function TrainingManager() {
       setItemsReady(el?.available !== false);
       setItems(el?.items ?? []);
       setItemTags(el?.tags ?? []);
-      return true;
+      return (s?.scenarios ?? []) as Scenario[];
     } catch {
       setLoadFailed(true);
-      return false;
+      return null;
     }
   }, []);
 
@@ -156,7 +160,9 @@ export function TrainingManager() {
     }
   };
 
-  const send = async (url: string, method: string, body: unknown, ok: string) => {
+  // `settle`: what a write with no answer does in place of the shared line (Save scenario reads its own list back).
+  // It runs before busy clears, so the buttons stay off while that read is out.
+  const send = async (url: string, method: string, body: unknown, ok: string, settle: () => Promise<void> = () => unanswered()) => {
     setBusy(true);
     setMsg(null);
     try {
@@ -164,7 +170,7 @@ export function TrainingManager() {
       const j = namingSignedOut(r.status, await r.json().catch(() => ({}))) as { error?: unknown };
       if (!r.ok) {
         if (typeof j.error === "string") setMsg(j.error);
-        else await unanswered();
+        else await settle();
         return false;
       }
       setMsg(ok);
@@ -174,7 +180,7 @@ export function TrainingManager() {
       // No answer threw out of here unhandled, and the manager saw nothing, though the change may have been saved
       // (a second Save scenario made a second scenario). The list is read again, the form keeps its values, and the
       // line says to check (2026-12-24 sweep).
-      await unanswered();
+      await settle();
       return false;
     } finally {
       setBusy(false);
@@ -187,6 +193,58 @@ export function TrainingManager() {
         ? "The server did not answer, so this may have been saved. Training was read again: check it below before trying again."
         : "The server did not answer, so this may have been saved, and training could not be read again. Reload the page in a moment and check it before trying again.",
     );
+  };
+
+  // A scenario whose save got no answer and is not among the scenarios read again: Save scenario waits until the
+  // scenario's words change, so a second press cannot make it twice. A ref latch stops a double click before the
+  // re-render (supervisor round 36).
+  const scenarioKey = (f: typeof form) => JSON.stringify([f.title.trim(), f.persona.trim(), f.situation.trim(), f.focus.trim()]);
+  const heldScenario = unsureScenario !== null && scenarioKey(form) === unsureScenario;
+  const saveScenario = async () => {
+    if (heldScenario || savingRef.current) return;
+    savingRef.current = true;
+    const sent = form;
+    const before = new Set((scenarios ?? []).map((x) => x.id));
+    // Only fields still holding what was sent are cleared: edits made while it saved stay (supervisor round 36).
+    const clearSent = () => {
+      setUnsureScenario(null);
+      setForm((f) => ({
+        ...f,
+        title: f.title === sent.title ? "" : f.title,
+        persona: f.persona === sent.persona ? "" : f.persona,
+        situation: f.situation === sent.situation ? "" : f.situation,
+        focus: f.focus === sent.focus ? "" : f.focus,
+        passScore: f.passScore === sent.passScore ? "" : f.passScore,
+        sourceSessionId: f.sourceSessionId === sent.sourceSessionId ? "" : f.sourceSessionId,
+      }));
+    };
+    // No answer: training is read again. A new scenario with this title means it was saved, so the form clears and says
+    // so; otherwise the form keeps its values and Save scenario waits until they change.
+    const settle = async () => {
+      const read = await load();
+      if (read && read.some((x) => !before.has(x.id) && x.title.trim() === sent.title.trim())) {
+        clearSent();
+        setMsg("The server did not answer, but the scenario was saved. Assign it below.");
+        return;
+      }
+      const line = read
+        ? "The server did not answer, so this scenario may have been saved. Training was read again: check it below, then change the scenario to save it again."
+        : "The server did not answer, so this may have been saved, and training could not be read again. Reload the page in a moment and check it before trying again.";
+      setUnsureScenario(scenarioKey(sent));
+      setHeldSaid(line);
+      setMsg(line);
+    };
+    try {
+      const ok = await send("/api/coach/remote/scenarios", "POST", {
+        ...sent,
+        lengthMin: Number(sent.lengthMin),
+        passScore: sent.passScore === "" ? null : Number(sent.passScore),
+        sourceSessionId: sent.sourceSessionId || undefined,
+      }, "Scenario saved. Assign it below.", settle);
+      if (ok) clearSent();
+    } finally {
+      savingRef.current = false;
+    }
   };
 
   if (notReady) return <p className="text-xs text-muted">{notReady}</p>;
@@ -257,20 +315,17 @@ export function TrainingManager() {
         </Collapsible>
         <button
           type="button"
-          disabled={busy}
-          onClick={async () => {
-            const ok = await send("/api/coach/remote/scenarios", "POST", {
-              ...form,
-              lengthMin: Number(form.lengthMin),
-              passScore: form.passScore === "" ? null : Number(form.passScore),
-              sourceSessionId: form.sourceSessionId || undefined,
-            }, "Scenario saved. Assign it below.");
-            if (ok) setForm({ ...form, title: "", persona: "", situation: "", focus: "", passScore: "", sourceSessionId: "" });
-          }}
+          disabled={busy || heldScenario}
+          onClick={() => void saveScenario()}
           className="rounded-lg bg-ember-400 px-3 py-1.5 text-xs font-semibold text-ink-950 disabled:opacity-60"
         >
           Save scenario
         </button>
+        {heldScenario && msg !== heldSaid && (
+          <p role="status" className="text-[11px] text-amber-700 dark:text-amber-300">
+            This scenario may have been saved already. Check the scenarios below, then change it to save it again.
+          </p>
+        )}
       </section>
 
       <section className="rounded-2xl border border-default bg-surface p-4 space-y-2" aria-label="Scenarios">

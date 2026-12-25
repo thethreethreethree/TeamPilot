@@ -49,7 +49,9 @@ export function HidePhrasesPanel() {
     void load();
   }, [load]);
   if (state === "hidden") return null;
-  const send = async (method: "POST" | "DELETE", body: unknown, done: (j: { checking?: number | null }) => string) => {
+  // `sent`: the phrase an Add posted. Only a box still holding it is cleared when it answers, so words typed while it
+  // saved (or anything typed before a Retire) stay (supervisor round 36).
+  const send = async (method: "POST" | "DELETE", body: unknown, done: (j: { checking?: number | null }) => string, sent?: string) => {
     setBusy(true);
     setMsg(null);
     // No answer had no catch: the button stopped and nothing was said (2026-12-24). The change may have been made, so
@@ -68,7 +70,7 @@ export function HidePhrasesPanel() {
       if (answerMayHaveLanded(r.status, j)) return await unanswered();
       if (!r.ok) return setMsg(j?.error ?? "That didn't work.");
       setMsg(done(j ?? {}));
-      setText("");
+      if (sent !== undefined) setText((t) => (t.trim() === sent ? "" : t));
       await load();
     } catch {
       await unanswered();
@@ -131,7 +133,7 @@ export function HidePhrasesPanel() {
       )}
       <div className="mt-3 flex flex-wrap gap-2">
         <input value={text} onChange={(e) => setText(e.currentTarget.value)} maxLength={120} placeholder="e.g. this is a personal call" aria-label="Phrase" className="min-w-0 flex-1 rounded-lg border border-default bg-base px-2 py-1 text-xs text-primary" />
-        <button type="button" disabled={busy || text.trim().length < 3} onClick={() => void send("POST", { phrase: text.trim() }, (j) => j.checking == null ? "Added. New calls are checked as they come in, but recent calls couldn't be checked." : `Added. Checking the last ${countOf(j.checking, "call")} for it now; new calls are checked as they come in.`)} className="rounded-lg bg-brand px-2.5 py-1 text-xs font-semibold text-black disabled:opacity-50">
+        <button type="button" disabled={busy || text.trim().length < 3} onClick={() => void send("POST", { phrase: text.trim() }, (j) => j.checking == null ? "Added. New calls are checked as they come in, but recent calls couldn't be checked." : `Added. Checking the last ${countOf(j.checking, "call")} for it now; new calls are checked as they come in.`, text.trim())} className="rounded-lg bg-brand px-2.5 py-1 text-xs font-semibold text-black disabled:opacity-50">
           Add phrase
         </button>
       </div>

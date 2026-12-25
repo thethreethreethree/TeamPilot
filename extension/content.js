@@ -566,6 +566,9 @@
   // runTool(..., noStream=true) as a continuation of the same run, so it must NOT re-latch (that would deadlock
   // the fallback); the request-path finally releases the latch the primary took.
   let careToolBusy = false;
+  // A capture C.A.R.E did not answer may have been saved, and another press saves the thread again: the next "Capture
+  // selected" reads "Capture again anyway" until a capture gets an answer (sweep 2026-12-25).
+  let captureMaySaved = false;
   async function runTool(tool, inputValue, noStream) {
     const out = $("result");
     if (!out || !alive()) return;
@@ -1011,7 +1014,7 @@
       <div style="display:flex;gap:8px;margin-bottom:6px;"><button id="capAll" style="${mini}">All</button><button id="capNone" style="${mini}">None</button></div>
       <div style="max-height:210px;overflow-y:auto;border:1px solid rgba(255,255,255,0.08);border-radius:8px;padding:0 6px;margin-bottom:8px;">${rows}</div>
       <div id="capImgPerm" style="display:none;font-size:10px;color:#a1a1aa;background:rgba(250,204,21,0.08);border:1px solid rgba(250,204,21,0.25);border-radius:8px;padding:7px 9px;margin-bottom:8px;line-height:1.4;">This thread has images. Third-party images need a one-time permission to capture — otherwise they save as filenames only. <button id="capEnableImg" style="${mini}margin-top:5px;color:#FACC15;border-color:rgba(250,204,21,0.4);">Enable image capture</button></div>
-      <div style="display:flex;gap:8px;"><button id="capDo" class="ghost" style="flex:1;">Capture selected</button><button id="capCancel" class="ghost" style="flex:0 0 auto;">Cancel</button></div>`;
+      <div style="display:flex;gap:8px;"><button id="capDo" class="ghost" style="flex:1;">${captureMaySaved ? "Capture again anyway" : "Capture selected"}</button><button id="capCancel" class="ghost" style="flex:0 0 auto;">Cancel</button></div>`;
     // Only nudge for the permission when the thread actually has images AND it isn't already granted (asking
     // the worker, since chrome.permissions isn't reachable here). The grant itself must happen on an
     // extension page — the worker opens permission.html — because the user gesture can't cross the message hop.
@@ -1136,8 +1139,16 @@
       showSignInBar();
       return;
     }
-    if (!resp || resp.status < 200 || resp.status >= 300) {
-      say((resp && resp.data && resp.data.error) || "Couldn't save the capture.");
+    if (!resp || resp.status === 0 || resp.status >= 500) {
+      // No answer, or a server failure after the request went out: the capture may be saved. Never the worker's own
+      // "network" word as the sentence.
+      captureMaySaved = true;
+      say("C.A.R.E did not answer, so the capture may have been saved. Check the C.A.R.E app before capturing it again.");
+      return;
+    }
+    captureMaySaved = false;
+    if (resp.status < 200 || resp.status >= 300) {
+      say((resp.data && resp.data.error) || "Couldn't save the capture.");
       return;
     }
 

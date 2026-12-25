@@ -123,22 +123,23 @@ export function RemoteCallComments({ sessionId, onSeek }: { sessionId: string; o
                       ))}
                     </ul>
                   )}
-                  <ReplyBox commentId={c.id} onSaved={load} />
+                  <ReplyBox commentId={c.id} onSaved={load} readFailed={failed} />
                 </CommentItem>
               ))}
             </ul>
           ) : (
             <p className="text-xs text-secondary">No comments on this call yet.</p>
           )}
-          {isManager && <Composer pitchId={call.pitchId} sessionId={sessionId} repId={call.repId} viewerId={viewerId} onSaved={load} />}
+          {isManager && <Composer pitchId={call.pitchId} sessionId={sessionId} repId={call.repId} viewerId={viewerId} onSaved={load} readFailed={failed} />}
         </>
       )}
     </section>
   );
 }
 
-// onSaved reads the comments again and resolves to whether it did; undefined is taken as not read.
-function Composer({ pitchId, sessionId, repId, viewerId, onSaved }: { pitchId: string | null; sessionId: string; repId: string; viewerId: string | null; onSaved: () => Promise<boolean> | void }) {
+// onSaved reads the comments again. readFailed: whether the latest read of the comments failed, so a held line says
+// "could not be read again" only while that is still true; a Try again that works turns it (cross-exam round 36, D5).
+function Composer({ pitchId, sessionId, repId, viewerId, onSaved, readFailed }: { pitchId: string | null; sessionId: string; repId: string; viewerId: string | null; onSaved: () => Promise<boolean> | void; readFailed: boolean }) {
   const [text, setText] = useState("");
   const [at, setAt] = useState("0:00");
   const [visibility, setVisibility] = useState<"everyone" | "named" | "only_me">("everyone");
@@ -151,12 +152,18 @@ function Composer({ pitchId, sessionId, repId, viewerId, onSaved }: { pitchId: s
   const [busy, setBusy] = useState(false);
   const [said, setSaid] = useState<string | null>(null);
   // Words whose save got no answer: both Save buttons wait until they change, so one press never posts them twice and
-  // tells the rep twice (cross-exam round 32, as the chat composer does). Held by the words and the moment together:
-  // the same note at another moment of the call is a new comment (as RecordingsTab's Actions). These boxes never put
-  // words back above newer typing, so only the very words sent are held: an added line frees it (supervisor round 33).
-  const [unsure, setUnsure] = useState<{ body: string; atS: number; line: string } | null>(null);
+  // tells the rep twice (cross-exam round 32, as the chat composer does). Held on the words alone, as RecordingsTab
+  // holds: nudging the At time (1:05 to 1:06) would otherwise free the same words to post twice (cross-exam round 36,
+  // D4). These boxes never put words back above newer typing, so only the very words sent are held: an added line
+  // frees it (supervisor round 33).
+  const [unsure, setUnsure] = useState<string | null>(null);
+  // Whether the no-answer line is the one on screen; its "read again" part comes from readFailed now, never a sentence
+  // stored when the hold began (cross-exam round 36, D5).
+  const [heldLineOn, setHeldLineOn] = useState(false);
   const atS = parseClock(at);
-  const held = !!unsure && atS === unsure.atS && heldIn(text, unsure.body) === "whole";
+  const held = heldIn(text, unsure) === "whole";
+  const heldLine = (readFailed ? COMMENT_NO_ANSWER_UNREAD : COMMENT_NO_ANSWER) + CHANGE_TO_SAVE;
+  const heldLineShown = said === null && heldLineOn;
 
   useEffect(() => {
     let live = true;
@@ -175,12 +182,12 @@ function Composer({ pitchId, sessionId, repId, viewerId, onSaved }: { pitchId: s
 
   const save = async (sendToRep: boolean) => {
     if (!text.trim() || busy || atS === null || held) return;
-    const sentAt = atS;
     const sent = text.trim();
     // Only a box still holding what was saved is cleared: words typed while it saved are the next comment.
     const clearSent = () => setText((t) => (t.trim() === sent ? "" : t));
     setBusy(true);
     setSaid(null);
+    setHeldLineOn(false);
     try {
       const res = await fetch("/api/coach/sales-session/pitch-recordings/comment", {
         method: "POST",
@@ -222,10 +229,10 @@ function Composer({ pitchId, sessionId, repId, viewerId, onSaved }: { pitchId: s
     } catch {
       // The comment may have been saved (and the rep told): saving again would post it twice. Read the comments again
       // and keep the words, so the person checks first (2026-12-24). The line says whether that read worked.
-      const fresh = await onSaved();
-      const line = (fresh === true ? COMMENT_NO_ANSWER : COMMENT_NO_ANSWER_UNREAD) + CHANGE_TO_SAVE;
-      setUnsure({ body: sent, atS: sentAt, line });
-      setSaid(line);
+      await onSaved();
+      setUnsure(sent);
+      setSaid(null);
+      setHeldLineOn(true);
     } finally {
       setBusy(false);
     }
@@ -316,9 +323,10 @@ function Composer({ pitchId, sessionId, repId, viewerId, onSaved }: { pitchId: s
       </div>
       {atS === null && <p className="mt-1 text-[11px] text-amber-700 dark:text-amber-300">Write the time as m:ss, for example 1:05.</p>}
       {said && <p role="status" className="mt-2 text-xs text-muted">{said}</p>}
+      {heldLineShown && <p role="status" className="mt-2 text-xs text-muted">{heldLine}</p>}
       {/* Another message can take the line's place while the box is still held: the reason stays on screen whenever the
           Save buttons are off for it (as RecordingsTab's Actions). */}
-      {held && said !== unsure?.line && (
+      {held && !heldLineShown && (
         <p role="status" className="mt-2 text-xs text-muted">
           This comment may have been saved already. Check the comments, then change the words to save it again.
         </p>
@@ -347,8 +355,9 @@ export function threads(comments: KeyMoment[]): Array<{ c: KeyMoment; replies: K
 }
 
 /** 0467: reply to a thread. The route decides who may (whoever can read the comment); this only sends the words. */
-// onSaved reads the thread again and resolves to whether it did; undefined is taken as not read.
-function ReplyBox({ commentId, onSaved }: { commentId: string; onSaved: () => Promise<boolean> | void }) {
+// onSaved reads the thread again. readFailed: whether the latest read failed, so the held line's "could not be read
+// again" follows it (cross-exam round 36, D5).
+function ReplyBox({ commentId, onSaved, readFailed }: { commentId: string; onSaved: () => Promise<boolean> | void; readFailed: boolean }) {
   const [open, setOpen] = useState(false);
   const [text, setText] = useState("");
   const [busy, setBusy] = useState(false);
@@ -356,6 +365,9 @@ function ReplyBox({ commentId, onSaved }: { commentId: string; onSaved: () => Pr
   // A reply whose send got no answer waits until its words change (cross-exam round 32).
   const [unsure, setUnsure] = useState<string | null>(null);
   const held = heldIn(text, unsure) === "whole"; // These boxes never put words back above newer typing, so only the very words sent are held: an added line frees it (supervisor round 33).
+  // Whether the no-answer line is the one on screen; worked out from readFailed as it is now (cross-exam round 36, D5).
+  const [heldLineOn, setHeldLineOn] = useState(false);
+  const shownErr = err ?? (heldLineOn ? (readFailed ? REPLY_NO_ANSWER_UNREAD : REPLY_NO_ANSWER) : null);
   // What the box holds now, read when a send ends (the box stays editable while it sends).
   const textRef = useRef("");
   if (!open) {
@@ -370,6 +382,7 @@ function ReplyBox({ commentId, onSaved }: { commentId: string; onSaved: () => Pr
     const sent = text.trim();
     setBusy(true);
     setErr(null);
+    setHeldLineOn(false);
     try {
       const r = await fetch("/api/coach/sales-session/pitch-recordings/reply", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ commentId, body: sent }) });
       const j = namingSignedOut(r.status, await r.json().catch(() => null)) as { error?: string } | null;
@@ -386,9 +399,10 @@ function ReplyBox({ commentId, onSaved }: { commentId: string; onSaved: () => Pr
     } catch {
       // The reply may have been saved: sending again would post it twice. Read the thread again, keep the words, and say
       // whether that read worked.
-      const fresh = await onSaved();
+      await onSaved();
       setUnsure(sent);
-      setErr(fresh === true ? REPLY_NO_ANSWER : REPLY_NO_ANSWER_UNREAD);
+      setErr(null);
+      setHeldLineOn(true);
     } finally {
       setBusy(false);
     }
@@ -400,13 +414,13 @@ function ReplyBox({ commentId, onSaved }: { commentId: string; onSaved: () => Pr
         <button type="button" disabled={busy || held || !text.trim()} onClick={() => void send()} className="rounded-lg bg-brand px-2.5 py-1 font-semibold text-black disabled:opacity-50">
           {busy ? "Sending…" : "Send reply"}
         </button>
-        <button type="button" disabled={busy} onClick={() => { setOpen(false); setText(""); textRef.current = ""; setErr(null); }} className="px-1 text-muted hover:text-primary">
+        <button type="button" disabled={busy} onClick={() => { setOpen(false); setText(""); textRef.current = ""; setErr(null); setHeldLineOn(false); }} className="px-1 text-muted hover:text-primary">
           Cancel
         </button>
       </div>
-      {err && <p role="alert" className="text-[11px] text-amber-700 dark:text-amber-300">{err}</p>}
+      {shownErr && <p role="alert" className="text-[11px] text-amber-700 dark:text-amber-300">{shownErr}</p>}
       {/* After Cancel the line above is gone, but the reply may still have been sent: the hold says why (supervisor round 33). */}
-      {held && !err && <p role="status" className="text-[11px] text-amber-700 dark:text-amber-300">This reply may have been sent already. Check the replies, then change the words to send it again.</p>}
+      {held && !shownErr && <p role="status" className="text-[11px] text-amber-700 dark:text-amber-300">This reply may have been sent already. Check the replies, then change the words to send it again.</p>}
     </div>
   );
 }

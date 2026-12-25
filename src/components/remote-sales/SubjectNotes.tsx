@@ -35,10 +35,19 @@ export function SubjectNotes({ subject, id }: { subject: "deal" | "contact" | "a
   // A note whose save got no answer and is not in the list read again: Add note waits until the words change, so one
   // more press cannot add it twice (supervisor round 33). A ref latch stops a double click before the re-render.
   const [unsure, setUnsure] = useState<string | null>(null);
-  // The sentence the hold was set with: another action (Remove, say) can replace it, and the reason must stay on screen
-  // whenever Add note is off for it (supervisor round 35).
-  const [heldSaid, setHeldSaid] = useState<string | null>(null);
+  // Whether the no-answer line is the one on screen: another action (Remove, say) can replace it, and the reason must
+  // stay on screen whenever Add note is off for it (supervisor round 35). Its "could not be read again" part is worked
+  // out from the latest read as it is now, so a Try again that works stops it claiming a failed read (cross-exam round
+  // 36, D5).
+  const [heldLineOn, setHeldLineOn] = useState(false);
   const held = unsure !== null && draft.trim() === unsure;
+  const shownErr =
+    err ??
+    (heldLineOn
+      ? failed
+        ? "The server did not answer, so this note may have gone through, and the notes could not be read again. Change the words to add it again."
+        : "The server did not answer, so this note may have gone through. Check the notes below, then change the words to add it again."
+      : null);
   const writingRef = useRef(false);
   useEffect(() => {
     setNotes(null);
@@ -48,6 +57,7 @@ export function SubjectNotes({ subject, id }: { subject: "deal" | "contact" | "a
   const send = async (payload: Record<string, unknown>): Promise<{ ok: boolean; unknown: boolean; read: Note[] | null }> => {
     setBusy(true);
     setErr(null);
+    setHeldLineOn(false);
     try {
       // sendJson (review 2026-12-20): a dropped connection is a message, not an unhandled rejection that showed nothing.
       const r = await sendJson("/api/coach/remote/notes", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload) });
@@ -80,12 +90,9 @@ export function SubjectNotes({ subject, id }: { subject: "deal" | "contact" | "a
         setErr(null);
         return clearSent();
       }
-      const line = r.read
-        ? "The server did not answer, so this note may have gone through. Check the notes below, then change the words to add it again."
-        : "The server did not answer, so this note may have gone through, and the notes could not be read again. Change the words to add it again.";
+      setErr(null);
       setUnsure(body);
-      setHeldSaid(line);
-      setErr(line);
+      setHeldLineOn(true);
     } finally {
       writingRef.current = false;
     }
@@ -117,8 +124,8 @@ export function SubjectNotes({ subject, id }: { subject: "deal" | "contact" | "a
             {busy ? "Saving…" : "Add note"}
           </button>
         </div>
-        {err && <p role="alert" className="text-[11px] text-amber-700 dark:text-amber-300">{err}</p>}
-        {held && err !== heldSaid && (
+        {shownErr && <p role="alert" className="text-[11px] text-amber-700 dark:text-amber-300">{shownErr}</p>}
+        {held && !(err === null && heldLineOn) && (
           <p role="status" className="text-[11px] text-amber-700 dark:text-amber-300">
             This note may have gone through already. Check the notes below, then change the words to add it again.
           </p>

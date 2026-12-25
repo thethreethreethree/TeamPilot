@@ -235,21 +235,63 @@ export async function countCareConversationsThisMonth(
  * Returns the new row including the session_token the widget
  * persists for subsequent requests.
  */
+/** How long a widget's start id finds the conversation it made: long enough for a retry after a lost answer (0592). */
+const START_REPLAY_MS = 10 * 60_000;
+
+/**
+ * The conversation a widget's start attempt already made, or null (0592). Only within ten minutes of its start: the id
+ * answers a retry after a lost answer, not a later visit. "failed" when the read itself failed, so the caller never
+ * makes a second conversation on a lookup it could not do.
+ */
+export async function findCareConversationByStartRequest(
+  companyId: string,
+  startRequestId: string
+): Promise<SupportConversation | null | "failed"> {
+  const sb = createServiceRoleClient();
+  const { data, error } = await sb
+    .from("support_conversations")
+    .select("*")
+    .eq("company_id", companyId)
+    .eq("start_request_id", startRequestId)
+    .gte("created_at", new Date(Date.now() - START_REPLAY_MS).toISOString())
+    .maybeSingle();
+  // Before 0592 is applied there is no column and no earlier attempt to find: the start goes ahead as before.
+  if (error && isMissingColumnError(error, "start_request_id")) return null;
+  if (error) {
+    // eslint-disable-next-line no-console
+    console.error(`[care.findConversationByStartRequest] read failed companyId=${companyId} error=${error.message}`);
+    return "failed";
+  }
+  return data ? mapConversation(data) : null;
+}
+
 export async function createCareConversation(args: {
   companyId: string;
   source?: "web_widget" | "embedded_widget";
   subject?: string;
-}): Promise<SupportConversation | null> {
+  /** The widget's id for this start attempt (0592): a second insert with it finds the first conversation. */
+  startRequestId?: string;
+}): Promise<(SupportConversation & { replayed?: true }) | null> {
   const sb = createServiceRoleClient();
-  const { data, error } = await sb
-    .from("support_conversations")
-    .insert({
-      company_id: args.companyId,
-      source: args.source ?? "web_widget",
-      subject: args.subject ?? null,
-    })
-    .select("*")
-    .single();
+  const insert = (withId: boolean) =>
+    sb
+      .from("support_conversations")
+      .insert({
+        company_id: args.companyId,
+        source: args.source ?? "web_widget",
+        subject: args.subject ?? null,
+        ...(withId && args.startRequestId ? { start_request_id: args.startRequestId } : {}),
+      })
+      .select("*")
+      .single();
+  let { data, error } = await insert(true);
+  // Before 0592 is applied the column is missing: the conversation is made without the id, as before.
+  if (error && args.startRequestId && isMissingColumnError(error, "start_request_id")) ({ data, error } = await insert(false));
+  if (error?.code === "23505" && args.startRequestId) {
+    // Two attempts with the same id at once: the other one made it, so this one answers with that conversation.
+    const made = await findCareConversationByStartRequest(args.companyId, args.startRequestId);
+    if (made && made !== "failed") return { ...made, replayed: true };
+  }
   if (error || !data) {
     // Log in ALL environments — the dev-only warn was hiding
     // production failures (RLS, schema drift, missing FK) at

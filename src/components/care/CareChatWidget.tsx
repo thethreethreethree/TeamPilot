@@ -18,6 +18,7 @@ import { HandoffCard, type HandoffCardPayload } from "./HandoffCard";
 import { DEFAULT_BUSINESS_TYPE, type BusinessType } from "@/lib/care/handoverTopics";
 import { answerMayHaveLanded } from "@/lib/http/fetchJson";
 import { copiesOf, readBackSent, unsentLine, switchedUnsentLine, restoreUnsent, KEPT_NO_REPLY, saidSaved, heldIn, heldNote } from "@/lib/care/sendReadBack";
+import { newStartRequestId, startMayHaveLanded } from "@/lib/care/startRequestId";
 
 /**
  * Route prefixes where the customer-facing Care widget MUST NOT
@@ -132,13 +133,15 @@ export function CareChatWidget() {
   // another error (an upload refused) never leaves Send off with no reason (cross-exam round 35).
   const [unsureLine, setUnsureLine] = useState<string | null>(null);
   // Words that may already be in the conversation before Start new: while they are still in the box Send reads
-  // "Send here anyway", a deliberate press, never a plain Send (cross-exam round 35).
+  // "Send anyway", a deliberate press, never a plain Send (cross-exam round 35).
   const [switchedBody, setSwitchedBody] = useState<string | null>(null);
   const sendAnyway = !held && heldIn(draft, switchedBody) !== null;
   const [sending, setSending] = useState(false);
   const [aiThinking, setAiThinking] = useState(false);
   const [conversationClosed, setConversationClosed] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // The line naming Send anyway goes once the words are changed and the button is the plain Send again (supervisor round 37).
+  const shownError = error === switchedUnsentLine(null) && !sendAnyway ? null : error;
   // A send whose words were kept but whose reply never came: said, not an error (KEPT_NO_REPLY).
   const [notice, setNotice] = useState<string | null>(null);
   // Handover capture (0188): the card that appears when Jeff hands off to a human.
@@ -292,14 +295,27 @@ export function CareChatWidget() {
     return () => window.clearInterval(id);
   }, [open, session, loadMessages]);
 
+  // The id of a start whose answer was lost, sent again by the next start so it finds that conversation (0592).
+  const startIdRef = useRef<string | null>(null);
+  // null when nothing answered; the id is then kept, since the start may have been made.
+  const startConversation = useCallback(async (): Promise<Response | null> => {
+    const requestId = (startIdRef.current ??= newStartRequestId());
+    const res = await fetch("/api/care/conversations", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ requestId }),
+    }).catch(() => null);
+    if (res && !startMayHaveLanded(res.status)) startIdRef.current = null;
+    return res;
+  }, []);
   const ensureSession = useCallback(async (): Promise<StoredSession | null> => {
     if (session) return session;
     try {
-      const res = await fetch("/api/care/conversations", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({}),
-      });
+      const res = await startConversation();
+      if (!res) {
+        setError("Couldn't reach the server.");
+        return null;
+      }
       if (!res.ok) {
         setError("Couldn't start a conversation. Please try again.");
         return null;
@@ -312,7 +328,7 @@ export function CareChatWidget() {
       setError("Couldn't reach the server.");
       return null;
     }
-  }, [session]);
+  }, [session, startConversation]);
 
   // ─── Phase 9 voice mode (shared hook) ──────────────────────
   // Per §A13 the voice loop lives in src/components/care/voice/
@@ -448,7 +464,7 @@ export function CareChatWidget() {
         if (!kept && !saved) {
           setDraft((d) => restoreUnsent(d, body));
           // Not held: the new conversation does not hold these words, so sending them there cannot repeat them in it.
-          // Words that may be in the old one make Send a deliberate "Send here anyway".
+          // Words that may be in the old one make Send a deliberate "Send anyway".
           if (kept === null) setSwitchedBody(body);
           setError(switchedUnsentLine(kept));
         }
@@ -571,11 +587,8 @@ export function CareChatWidget() {
           setSession(null);
           setMessages((prev) => prev.filter((m) => m.id !== tempId));
           try {
-            const sessRes = await fetch("/api/care/conversations", {
-              method: "POST",
-              headers: { "Content-Type": "application/json" },
-              body: JSON.stringify({}),
-            });
+            const sessRes = await startConversation();
+            if (!sessRes) throw new Error("no answer from POST /conversations");
             if (sessRes.ok) {
               const started = (await sessRes.json()) as StoredSession;
               fresh = started;
@@ -863,17 +876,17 @@ export function CareChatWidget() {
 
           {/* Error banner — role=alert so a screen-reader customer HEARS why a
               send failed (the message container's role=log is separate). */}
-          {notice && !error && (
+          {notice && !shownError && (
             <div role="status" className="px-4 py-2 text-[11px] text-secondary border-t border-default bg-surface/40">
               {notice}
             </div>
           )}
-          {error && (
+          {shownError && (
             <div
               role="alert"
               className="px-4 py-2 text-[11px] text-red-700 dark:text-red-400 border-t border-red-500/30 bg-red-500/5"
             >
-              {error}
+              {shownError}
             </div>
           )}
           {/* Whenever Send is held a line says why, as the team chat does: the first part held, or the words alone once
@@ -1003,13 +1016,13 @@ export function CareChatWidget() {
                   type="button"
                   onClick={() => void handleSend()}
                   disabled={sending || held || !draft.trim()}
-                  aria-label={sendAnyway ? "Send here anyway" : "Send message"}
+                  aria-label={sendAnyway ? "Send anyway" : "Send message"}
                   className={`shrink-0 h-9 flex items-center justify-center rounded-lg bg-ember-400 hover:bg-ember-500 disabled:opacity-40 disabled:cursor-not-allowed text-[#09090B] transition-colors ${sendAnyway ? "px-3 text-xs font-semibold" : "w-9"}`}
                 >
                   {sending ? (
                     <Loader2 className="w-4 h-4 animate-spin" aria-hidden />
                   ) : sendAnyway ? (
-                    "Send here anyway"
+                    "Send anyway"
                   ) : (
                     <Send className="w-4 h-4" aria-hidden />
                   )}

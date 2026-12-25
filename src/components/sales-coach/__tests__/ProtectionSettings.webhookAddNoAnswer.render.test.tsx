@@ -43,29 +43,35 @@ async function addOne() {
   fireEvent.click(screen.getByRole("button", { name: /Add webhook/ }));
   return box;
 }
-const MAY = /may have been added\. The list below was read again: check it before adding it again\./;
+const MAY = /may have been added\. The list below was read again: check it, then change the address to add it again\./;
+const LANDED = "The server did not answer, but the address was added. It is in the list below.";
 
 describe("Adding a webhook with no clear answer", () => {
-  it("no answer says it may have been added, reads the list again, and keeps the address", async () => {
+  // Supervisor round 36: a new endpoint at this address in the list read again was added: the box clears and says so.
+  it("no answer and the list read again shows the address: the box clears and says it was added", async () => {
     const seen = serve(async () => { throw new TypeError("Failed to fetch"); });
     const box = await addOne();
     const listsBefore = seen.lists;
-    expect((await screen.findByText(MAY)).textContent).not.toMatch(/reach the server/);
+    expect(await screen.findByText(LANDED)).toBeTruthy();
     await vi.waitFor(() => expect(seen.lists).toBe(listsBefore + 1));
-    expect(box.value).toBe(ENDPOINT.url);
-  });
-
-  it("a gateway page with no sentence says the same", async () => {
-    serve(async () => res(504, "<html>Gateway timeout</html>"));
-    await addOne();
-    expect(await screen.findByText(MAY)).toBeTruthy();
-  });
-
-  it("no answer and a re-read that works shows the address the read found", async () => {
-    serve(async () => { throw new TypeError("Failed to fetch"); });
-    await addOne();
-    expect(await screen.findByText(MAY)).toBeTruthy();
     expect(screen.getByText(ENDPOINT.url)).toBeTruthy();
+    expect(box.value).toBe("");
+  });
+
+  it("a gateway page with no sentence, and the list does not show it: says it may have been added and keeps the address", async () => {
+    fetchMock.mockImplementation(async (url: string, init?: RequestInit) => {
+      const u = String(url);
+      if (u.includes("/webhooks") && init?.method === "POST") return res(504, "<html>Gateway timeout</html>");
+      if (u.includes("/webhooks")) return res(200, { configured: true, endpoints: [] });
+      if (u.includes("/settings/retention")) return res(200, { isDefault: true, defaultKeep: 20, defaultDays: 90, min: 1, max: 1000, canManage: true, keepLastPerRep: null });
+      if (u.includes("/audit")) return res(200, { rows: [], more: false });
+      if (u.includes("/vocabulary")) return res(200, { terms: [], canManage: false });
+      if (u.includes("/erasure")) return res(200, { unfinished: [] });
+      return res(200, {});
+    });
+    const box = await addOne();
+    expect((await screen.findByText(MAY)).textContent).not.toMatch(/reach the server/);
+    expect(box.value).toBe(ENDPOINT.url);
   });
 
   it("no answer and a re-read that fails: says the list could not be read, and keeps the list on screen", async () => {

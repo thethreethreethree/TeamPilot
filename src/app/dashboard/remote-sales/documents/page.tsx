@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { FileText, Loader2 } from "lucide-react";
 import TopBar from "@/components/layout/TopBar";
@@ -21,22 +21,22 @@ export default function DocumentsPage() {
   const [docs, setDocs] = useState<Doc[] | null>(null);
   const [err, setErr] = useState<string | null>(null);
   const [openId, setOpenId] = useState<string | null>(null);
-  // Resolves to whether the documents were read. A failed read keeps the documents on screen; `quiet` leaves its line
-  // to the caller, which says the versions could not be read again rather than claiming they were.
-  const load = useCallback(async (quiet = false): Promise<boolean> => {
+  // Resolves to the documents read, or null when the read failed. A failed read keeps the documents on screen; `quiet`
+  // leaves its line to the caller, which says the versions could not be read again rather than claiming they were.
+  const load = useCallback(async (quiet = false): Promise<Doc[] | null> => {
     try {
       const r = await fetch("/api/coach/remote/documents", { cache: "no-store" });
       const j = (await r.json().catch(() => ({}))) as { documents?: Doc[]; error?: string };
       if (!r.ok || !Array.isArray(j.documents)) {
         if (!quiet) setErr(j.error ?? "Couldn't load your documents — try again.");
-        return false;
+        return null;
       }
       setErr(null);
       setDocs(j.documents);
-      return true;
+      return j.documents;
     } catch {
       if (!quiet) setErr("Couldn't reach the server.");
-      return false;
+      return null;
     }
   }, []);
   useEffect(() => {
@@ -79,45 +79,74 @@ export default function DocumentsPage() {
   );
 }
 
-function DocumentView({ doc, onBack, onRevised }: { doc: Doc; onBack: () => void; onRevised: (quiet?: boolean) => Promise<boolean> }) {
+function DocumentView({ doc, onBack, onRevised }: { doc: Doc; onBack: () => void; onRevised: (quiet?: boolean) => Promise<Doc[] | null> }) {
   const latest = doc.versions[doc.versions.length - 1]!;
   const [shown, setShown] = useState(latest.version);
   const [instruction, setInstruction] = useState("");
   const [busy, setBusy] = useState(false);
   const [note, setNote] = useState<string | null>(null);
+  // A plain status (not an error): the revision was made, said once, so nobody asks for it again (supervisor round 36).
+  const [done, setDone] = useState<string | null>(null);
+  // An instruction whose revision got no answer and is not among the versions read again: Revise waits until the words
+  // change, since a second press writes (and pays for) another version. A ref latch stops a double click before the
+  // re-render (supervisor round 36).
+  const [unsure, setUnsure] = useState<string | null>(null);
+  const [heldSaid, setHeldSaid] = useState<string | null>(null);
+  const held = unsure !== null && instruction.trim() === unsure;
+  const revisingRef = useRef(false);
   useEffect(() => setShown(latest.version), [latest.version]);
   const v = doc.versions.find((x) => x.version === shown) ?? latest;
 
+  // Only a box still holding the instruction sent is cleared: words typed during the rewrite stay (supervisor round 36).
+  const clearSent = (sent: string) => {
+    setUnsure(null);
+    setInstruction((t) => (t.trim() === sent ? "" : t));
+  };
   // No answer, or a gateway failure with no sentence: the coach may have written a new version, and asking again made
-  // (and paid for) another. The document is read again, so a new version opens if it was made, and the instruction
-  // stays in the box (2026-12-24 sweep). The line says whether that read worked: a failed one leaves the versions as
-  // they were, and "they were read again" would send the person to check an old list.
-  const unanswered = async () => {
+  // (and paid for) another. The document is read again: a new version asked with these words means it was made, so the
+  // box clears and says so; otherwise the instruction stays and Revise waits until it changes. The line says whether
+  // that read worked: a failed one leaves the versions as they were, and "they were read again" would send the person
+  // to check an old list.
+  const unanswered = async (sent: string, newestBefore: number) => {
     const read = await onRevised(true);
-    setNote(
-      read
-        ? "The server did not answer, so a new version may have been made. The versions above were read again: check them before asking again."
-        : "The server did not answer, so a new version may have been made, and the versions could not be read again. Reload the page in a moment and check them before asking again.",
-    );
+    const mine = read?.find((d) => d.id === doc.id);
+    if (mine && mine.versions.some((x) => x.version > newestBefore && (x.instruction ?? "").trim() === sent)) {
+      clearSent(sent);
+      setDone("The server did not answer, but the new version was made. It is open above.");
+      return;
+    }
+    const line = read
+      ? "The server did not answer, so a new version may have been made. The versions above were read again: check them, then change the instruction to ask again."
+      : "The server did not answer, so a new version may have been made, and the versions could not be read again. Reload the page in a moment and check them before asking again.";
+    setUnsure(sent);
+    setHeldSaid(line);
+    setNote(line);
   };
   const revise = async () => {
-    if (instruction.trim().length < 3) return;
+    const sent = instruction.trim();
+    if (sent.length < 3 || held || revisingRef.current) return;
+    revisingRef.current = true;
+    const newestBefore = latest.version;
     setBusy(true);
     setNote(null);
+    setDone(null);
     try {
-      const r = await fetch(`/api/coach/remote/documents/${doc.id}/revise`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ instruction: instruction.trim() }) });
+      const r = await fetch(`/api/coach/remote/documents/${doc.id}/revise`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ instruction: sent }) });
       const j = namingSignedOut(r.status, await r.json().catch(() => ({}))) as { version?: Version; suppressed?: boolean; error?: unknown };
       if (!r.ok && typeof j.error === "string") setNote(j.error);
-      else if (!r.ok) await unanswered();
+      else if (!r.ok) await unanswered(sent, newestBefore);
       else if (j.suppressed) setNote("The coach isn't answering on this account right now — nothing was changed.");
       else {
-        setInstruction("");
-        await onRevised();
+        clearSent(sent);
+        // Read quietly: the version was made, and a failed read must not read as a failed revision (supervisor round 36).
+        const read = await onRevised(true);
+        if (!read) setDone("Revised. The new version was made, but the documents could not be read again. Reload in a moment to see it.");
       }
     } catch {
-      await unanswered();
+      await unanswered(sent, newestBefore);
     } finally {
       setBusy(false);
+      revisingRef.current = false;
     }
   };
 
@@ -159,10 +188,16 @@ function DocumentView({ doc, onBack, onRevised }: { doc: Doc; onBack: () => void
           Revise the latest version — the coach rewrites it from the same calls and keeps it as a new version
           <input value={instruction} onChange={(e) => setInstruction(e.target.value)} maxLength={500} placeholder="e.g. Make it shorter, and add a part on pricing" className="mt-1 w-full rounded-lg border border-default bg-base px-2 py-1.5 text-xs text-primary" />
         </label>
-        <button type="submit" disabled={busy || instruction.trim().length < 3} className="rounded-lg border border-default px-3 py-1 text-xs text-secondary hover:text-primary disabled:opacity-50">
+        <button type="submit" disabled={busy || held || instruction.trim().length < 3} className="rounded-lg border border-default px-3 py-1 text-xs text-secondary hover:text-primary disabled:opacity-50">
           {busy ? "Revising…" : "Revise"}
         </button>
         {note && <p role="alert" className="text-amber-700 dark:text-amber-300">{note}</p>}
+        {done && <p role="status" className="text-secondary">{done}</p>}
+        {held && note !== heldSaid && (
+          <p role="status" className="text-amber-700 dark:text-amber-300">
+            This revision may have been made already. Check the versions above, then change the instruction to ask again.
+          </p>
+        )}
       </form>
     </article>
   );

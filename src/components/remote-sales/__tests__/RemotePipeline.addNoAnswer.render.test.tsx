@@ -107,11 +107,13 @@ describe("adding a prospect when the answer is lost: what the read after it foun
     fireEvent.click(screen.getByRole("button", { name: "Add to pipeline" }));
   }
 
-  it("a re-read that works says the list has been read again, and shows the prospect it found", async () => {
+  // Supervisor round 36: a new deal by this name in the list read again is the one just added: the form closes on it.
+  it("a re-read that finds the prospect closes the form on it and says it was added", async () => {
     serve("works");
     await add();
-    expect(await screen.findByText("The server did not answer, so the prospect may have been added. The list has been read again: if it is not there, press Add to pipeline again.")).toBeTruthy();
+    expect(await screen.findByText(/The server did not answer, but “Initech” was added\./)).toBeTruthy();
     expect(screen.getAllByText("Initech").length).toBeGreaterThan(0);
+    expect(screen.queryByLabelText("Prospect name")).toBeNull();
   });
 
   it("a re-read that fails says the list could not be read, and keeps the list on screen", async () => {

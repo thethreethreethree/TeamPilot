@@ -5,6 +5,7 @@ import { readBody } from "@/lib/api/validate";
 import {
   countCareConversationsThisMonth,
   createCareConversation,
+  findCareConversationByStartRequest,
   routeNewConversation,
 } from "@/lib/data/care";
 import {
@@ -37,6 +38,9 @@ import { WIDGET_HOST_HEADER, widgetCallerOrigin } from "@/lib/care/widgetCaller"
 const Body = z.object({
   subject: z.string().max(400).optional(),
   embedToken: z.string().max(200).optional(),
+  // The widget's id for this start attempt, sent again after a lost answer, so the retry finds the conversation the
+  // first attempt made instead of leaving it empty and making another (0592).
+  requestId: z.string().regex(/^[A-Za-z0-9-]{8,64}$/).optional(),
 });
 
 export async function POST(req: NextRequest) {
@@ -102,6 +106,17 @@ export async function POST(req: NextRequest) {
     tenantId = resolveCareTenant({ origin: origin ?? undefined });
   }
 
+  // A retry after a lost answer: the conversation that attempt made, already counted and routed, is the answer (0592).
+  if (body.requestId) {
+    const made = await findCareConversationByStartRequest(tenantId, body.requestId);
+    if (made === "failed") {
+      return NextResponse.json({ error: "Couldn't start a conversation. Please try again." }, { status: 503 });
+    }
+    if (made) {
+      return NextResponse.json({ conversationId: made.id, sessionToken: made.sessionToken, origin: configOrigin });
+    }
+  }
+
   // Monthly conversation quota — enforced for embed-token traffic
   // (the white-label SaaS case). Internal-tenant traffic (no embed
   // token, dashboard's own widget) bypasses; the operator of the
@@ -142,6 +157,7 @@ export async function POST(req: NextRequest) {
     companyId: tenantId,
     source: conversationSource,
     subject: body.subject,
+    startRequestId: body.requestId,
   });
   if (!conversation) {
     return NextResponse.json(
@@ -157,7 +173,8 @@ export async function POST(req: NextRequest) {
   // queue. Best-effort: routing failures don't break the create.
   // after() so routing survives the post-response serverless freeze — a bare void
   // would leave the new conversation unrouted (stuck unassigned) in production.
-  after(() =>
+  // A start that raced another with the same id answers with that one, which routes itself.
+  if (!conversation.replayed) after(() =>
     routeNewConversation({
       conversationId: conversation.id,
       companyId: tenantId,

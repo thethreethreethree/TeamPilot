@@ -44,10 +44,18 @@ export function CallNotes({ sessionId, onSeek }: { sessionId: string; onSeek?: (
   // A note whose save got no answer and is not in the list read again: Add note waits until the words change, so one
   // more press cannot save it twice (supervisor round 33). A ref latch stops a double click before the re-render.
   const [unsure, setUnsure] = useState<string | null>(null);
-  // The sentence the hold was set with, so the reason stays on screen when another message takes its place (supervisor
-  // round 35).
-  const [heldSaid, setHeldSaid] = useState<string | null>(null);
+  // Whether the no-answer line is the one on screen. Its "could not be read again" part is worked out from the latest
+  // read as it is now, so a Try again that works stops it claiming a failed read (cross-exam round 36, D5). When
+  // another message takes its place, the reason stays on screen in the standing line (supervisor round 35).
+  const [heldLineOn, setHeldLineOn] = useState(false);
   const held = unsure !== null && draft.trim() === unsure;
+  const shownErr =
+    err ??
+    (heldLineOn
+      ? failed
+        ? "The server did not answer, so this note may have gone through, and the notes could not be read again. Change the words to save it again."
+        : "The server did not answer, so this note may have gone through. Check the notes above, then change the words to save it again."
+      : null);
   const savingRef = useRef(false);
   useEffect(() => {
     void load();
@@ -66,6 +74,7 @@ export function CallNotes({ sessionId, onSeek }: { sessionId: string; onSeek?: (
     };
     setBusy(true);
     setErr(null);
+    setHeldLineOn(false);
     try {
       const r = await sendJson(`/api/coach/sales-session/${sessionId}/notes`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ body }) });
       const j = r.j as { error?: string };
@@ -74,12 +83,8 @@ export function CallNotes({ sessionId, onSeek }: { sessionId: string; onSeek?: (
       if (r.unknown) {
         const read = await load();
         if (read && read.filter((n) => n.body.trim() === body).length > before) return clearSent();
-        const line = read
-          ? "The server did not answer, so this note may have gone through. Check the notes above, then change the words to save it again."
-          : "The server did not answer, so this note may have gone through, and the notes could not be read again. Change the words to save it again.";
         setUnsure(body);
-        setHeldSaid(line);
-        setErr(line);
+        setHeldLineOn(true);
         return;
       }
       if (!r.ok) throw new Error(j.error ?? "Couldn't save the note.");
@@ -151,8 +156,8 @@ export function CallNotes({ sessionId, onSeek }: { sessionId: string; onSeek?: (
             </button>
             <span className="text-[11px] text-muted">Your managers can read your notes on this call. Long numbers are removed.</span>
           </div>
-          {err && <p role="alert" className="text-xs text-amber-700 dark:text-amber-300">{err}</p>}
-          {held && err !== heldSaid && (
+          {shownErr && <p role="alert" className="text-xs text-amber-700 dark:text-amber-300">{shownErr}</p>}
+          {held && !(err === null && heldLineOn) && (
             <p role="status" className="text-xs text-amber-700 dark:text-amber-300">
               This note may have gone through already. Check the notes above, then change the words to save it again.
             </p>

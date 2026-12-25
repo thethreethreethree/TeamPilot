@@ -83,13 +83,14 @@ describe("Documents page: a revision with no answer", () => {
     fireEvent.change(screen.getByPlaceholderText(/Make it shorter/), { target: { value: "add pricing" } });
     fireEvent.click(screen.getByRole("button", { name: "Revise" }));
   };
-  it("no answer says a version may have been made, reads again (the new version opens) and keeps the instruction", async () => {
+  // Supervisor round 36: a version the read finds, asked with these words, was made: the box clears and says so.
+  it("no answer and the read finds the new version: it opens, the box clears and says it was made", async () => {
     const reads = serve("drop", true);
     await ask();
-    expect(await screen.findByText("The server did not answer, so a new version may have been made. The versions above were read again: check them before asking again.")).toBeTruthy();
+    expect((await screen.findByText("The server did not answer, but the new version was made. It is open above.")).getAttribute("role")).toBe("status");
     await waitFor(() => expect(reads()).toBe(2));
     expect(await screen.findByText("With pricing part.")).toBeTruthy();
-    expect((screen.getByPlaceholderText(/Make it shorter/) as HTMLInputElement).value).toBe("add pricing");
+    expect((screen.getByPlaceholderText(/Make it shorter/) as HTMLInputElement).value).toBe("");
   });
   it("no answer and a re-read that fails: says the versions could not be read, and keeps the document on screen", async () => {
     let reads = 0;

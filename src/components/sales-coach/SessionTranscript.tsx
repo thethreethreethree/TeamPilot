@@ -74,20 +74,26 @@ export function SessionTranscript({
   const canComment = lineComments && (scManager || isCompanyAdminRole(role));
   // The line a manager is commenting on, their words, and the result.
   const [commenting, setCommenting] = useState<number | null>(null);
-  const [comment, setComment] = useState("");
-  // What the box holds now, read after the save: it closes only while it still holds what was sent (supervisor round 33).
-  const commentRef = useRef("");
-  useEffect(() => { commentRef.current = comment; }, [comment]);
+  // Each line keeps its own words: opening Comment on another line, or Cancel and Comment again, used to empty the box
+  // and lose a comment being typed, held words included (supervisor round 36).
+  const [drafts, setDrafts] = useState<Record<number, string>>({});
+  const draftOf = (seq: number) => drafts[seq] ?? "";
+  const comment = commenting === null ? "" : draftOf(commenting);
+  const setComment = (seq: number, v: string) => setDrafts((d) => ({ ...d, [seq]: v }));
+  // What the boxes hold now, read after the save: a line closes only while it still holds what was sent (supervisor
+  // round 33).
+  const draftsRef = useRef<Record<number, string>>({});
+  useEffect(() => { draftsRef.current = drafts; }, [drafts]);
   const [commentBusy, setCommentBusy] = useState(false);
   // A line comment whose save got no answer: Send waits on that line until the words change, so the rep is never told
   // twice by one stray press (supervisor round 31, as the call's comments panel does).
   // `line` is what was said about it, so the reason can stay on screen when another line has taken its place.
   const [commentUnsure, setCommentUnsure] = useState<{ seq: number; text: string; line: string } | null>(null);
-  const commentHeld = (seq: number) => commentUnsure !== null && commentUnsure.seq === seq && comment.trim() === commentUnsure.text;
+  const commentHeld = (seq: number) => commentUnsure !== null && commentUnsure.seq === seq && draftOf(seq).trim() === commentUnsure.text;
   const [commented, setCommented] = useState<{ seq: number; ok: boolean; text: string } | null>(null);
   const sendComment = async (seq: number, atS: number) => {
-    if (!comment.trim() || commentBusy || commentHeld(seq)) return;
-    const sent = comment.trim();
+    if (!draftOf(seq).trim() || commentBusy || commentHeld(seq)) return;
+    const sent = draftOf(seq).trim();
     setCommentBusy(true);
     try {
       const r = await sendJson("/api/coach/sales-session/pitch-recordings/comment", {
@@ -117,9 +123,9 @@ export function SessionTranscript({
         text: told === true ? "Sent to the rep. It's in the call's comments." : told === false ? "Saved and visible to the rep, but the notification didn't go out." : "Saved. It's in the call's comments.",
       });
       setCommentUnsure(null);
-      if (commentRef.current.trim() === sent) {
-        setCommenting(null);
-        setComment("");
+      if ((draftsRef.current[seq] ?? "").trim() === sent) {
+        setCommenting((c) => (c === seq ? null : c));
+        setComment(seq, "");
       }
       window.dispatchEvent(new Event(CALL_COMMENTS_CHANGED));
     } catch {
@@ -416,7 +422,7 @@ export function SessionTranscript({
                       {canComment && secondsOf(s) !== null && commenting !== s.seq && (
                         <button
                           type="button"
-                          onClick={() => { setCommenting(s.seq); setComment(""); setCommented(null); setAsking(null); }}
+                          onClick={() => { setCommenting(s.seq); setCommented(null); setAsking(null); }}
                           aria-label={`Comment on this line for the rep`}
                           className="ml-2 inline-flex items-center gap-1 rounded-full border border-emerald-500/50 bg-emerald-500/10 px-2 py-0.5 align-middle text-[11px] font-semibold text-emerald-700 hover:bg-emerald-500/20 dark:text-emerald-300"
                         >
@@ -443,7 +449,7 @@ export function SessionTranscript({
                             value={comment}
                             maxLength={2000}
                             rows={2}
-                            onChange={(e) => setComment(e.currentTarget.value)}
+                            onChange={(e) => setComment(s.seq, e.currentTarget.value)}
                             placeholder="What should the rep hear here?"
                             aria-label="Comment for the rep"
                             className="w-full rounded-lg border border-default bg-base px-2 py-1 text-sm text-primary"

@@ -55,13 +55,13 @@ export function unsentLine(kept: boolean | null): string {
 /**
  * What the visitor reads when a send settles after they started a new conversation and the words were not known to be
  * kept: they come back in the box for the new conversation, never dropped (supervisor round 31). The visitor cannot see
- * the old conversation, so the line never asks them to check it; Send reads "Send here anyway" while those words are
+ * the old conversation, so the line never asks them to check it; Send reads "Send anyway" while those words are
  * still in the box (cross-exam round 35).
  */
 export function switchedUnsentLine(kept: boolean | null): string {
   return kept === false
     ? "Your last message wasn't sent before you started a new conversation. It is back in the box."
-    : "Your last message may already be with our team, in the conversation before this one. It is back in the box: press Send here anyway to send it in this conversation too.";
+    : "Your last message may already be with our team, in the conversation before this one. It is back in the box: press Send anyway to send it in this conversation too.";
 }
 
 /**
