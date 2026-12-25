@@ -50,4 +50,23 @@ describe("KPI quota and Escape", () => {
     fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
     expect(screen.queryByLabelText(/Monthly deals-won target per rep/)).toBeNull();
   });
+
+  // Cross-exam round 34 survivors (KPI composing, typingReleases).
+  it("an Escape that ends a composition (another language's keyboard) does nothing", async () => {
+    const box = await openQuota();
+    fireEvent.change(box, { target: { value: "12" } });
+    fireEvent.keyDown(box, { key: "Escape", isComposing: true });
+    expect(screen.getByLabelText(/Monthly deals-won target per rep/)).toBeTruthy();
+    expect(screen.queryByText(/Not saved yet/)).toBeNull();
+  });
+  it("typing after the first Escape starts over: the next Escape only warns again", async () => {
+    const box = await openQuota();
+    fireEvent.change(box, { target: { value: "12" } });
+    fireEvent.keyDown(box, { key: "Escape" });
+    fireEvent.change(box, { target: { value: "15" } });
+    expect(screen.queryByText(/Not saved yet/)).toBeNull();
+    fireEvent.keyDown(box, { key: "Escape" });
+    expect((screen.getByLabelText(/Monthly deals-won target per rep/) as HTMLInputElement).value).toBe("15");
+    expect(screen.getByText(/Not saved yet/)).toBeTruthy();
+  });
 });

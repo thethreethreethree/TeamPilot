@@ -21,16 +21,18 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-function serve(patchStatus = 200) {
+function serve(patchStatus: number | "drop" = 200, rereadFails = false) {
   const patches: unknown[] = [];
   vi.stubGlobal("fetch", vi.fn((url: string, init?: { method?: string; body?: string }) => {
     if (init?.method === "PATCH") {
       patches.push(JSON.parse(init.body ?? "{}"));
+      if (patchStatus === "drop") return Promise.reject(new TypeError("Failed to fetch"));
       return Promise.resolve(ok(patchStatus < 400 ? { ok: true } : { error: "No permission." }, patchStatus));
     }
     // Lines never arrive: the field must not depend on them.
     if (/\/api\/finance\/budgets\/b1/.test(url)) return new Promise(() => {});
     if (url.includes("/api/finance/budgets")) {
+      if (rereadFails && patches.length > 0) return Promise.resolve(ok({ error: "Server error." }, 500));
       return Promise.resolve(ok({ budgets: [{ id: "b1", name: "Plan A", fiscal_year: 2026, granularity: "quarter", status: "draft" }], varianceAlertPct: 25 }));
     }
     if (url.includes("/api/finance/accounts")) return Promise.resolve(ok({ accounts: [{ id: "a1", code: "6000", name: "Rent", type: "expense" }] }));
@@ -83,5 +85,25 @@ describe("Budgets — variance alert threshold", () => {
     await waitFor(() => expect(patches).toEqual([{ varianceAlertPct: 15 }]));
     expect(input.value).toBe("15");
     expect(screen.queryByRole("alert")).toBeNull();
+  });
+
+  // Supervisor round 35: a save with no answer said "What is shown is the saved value, read again" even when that
+  // read failed and the value on screen was from before.
+  it("no answer, read again: says the value shown is the saved one", async () => {
+    serve("drop");
+    render(<BudgetsPage />);
+    const input = await field();
+    fireEvent.change(input, { target: { value: "15" } });
+    fireEvent.blur(input);
+    expect((await screen.findByText(/threshold may have been saved\. What is shown is the saved value, read again/))).toBeTruthy();
+  });
+  it("no answer, and the read fails: never calls the value shown the saved one", async () => {
+    serve("drop", true);
+    render(<BudgetsPage />);
+    const input = await field();
+    fireEvent.change(input, { target: { value: "15" } });
+    fireEvent.blur(input);
+    expect((await screen.findByText(/threshold may have been saved, and it could not be read again/))).toBeTruthy();
+    expect(screen.queryByText(/What is shown is the saved value/)).toBeNull();
   });
 });

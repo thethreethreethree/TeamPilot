@@ -296,4 +296,20 @@ describe("a message post with no answer", () => {
     expect((screen.getByRole("button", { name: /^Send/ }) as HTMLButtonElement).disabled).toBe(false);
     expect(screen.queryByText(/may have posted/)).toBeNull();
   });
+
+  // Cross-exam round 34 survivor (CHAT releaseOnLanded): a later post whose answer was lost but which the thread shows
+  // did post settles the earlier doubt too, the same as a later post that answered.
+  it("a later post found in the thread after a lost answer frees the held words", async () => {
+    data.readFails = true;
+    await send("ok");
+    await waitFor(() => expect(toasts.error[0]?.[0]).toBe("Not sure it went through"));
+    data.readFails = false;
+    fireEvent.change(box(), { target: { value: "QA signed off" } });
+    fireEvent.keyDown(box(), { key: "Enter" });
+    await waitFor(() => expect(data.posts.length).toBe(2));
+    await waitFor(() => expect(screen.getByText("QA signed off")).toBeTruthy());
+    fireEvent.change(box(), { target: { value: "ok" } });
+    expect((screen.getByRole("button", { name: /^Send/ }) as HTMLButtonElement).disabled).toBe(false);
+    expect(screen.queryByText(/may have posted/)).toBeNull();
+  });
 });

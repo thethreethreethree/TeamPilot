@@ -107,4 +107,21 @@ describe("Care inbox: putting back around a Co-pilot draft", () => {
     expect(screen.queryByRole("button", { name: "Put back what you typed" })).toBeNull();
     expect(screen.queryByText("The Co-pilot draft replaced what you typed.")).toBeNull();
   });
+
+  // Cross-exam round 34 survivor (CA restoreStoresPerConv): the offer made by putting words back is kept for that
+  // conversation too, so a switch away and back still offers the Co-pilot draft.
+  it("after putting the words back, opening another conversation and coming back still offers the Co-pilot draft", async () => {
+    const { rerender } = render(<ConversationsApp initialId="a" />);
+    await draftOver("Mine for Alpha");
+    fireEvent.click(screen.getByRole("button", { name: "Put back what you typed" }));
+    expect(box().value).toBe("Mine for Alpha");
+    rerender(<ConversationsApp initialId="b" />);
+    await screen.findByText("Message from customer Bravo");
+    expect(screen.queryByRole("button", { name: "Put back the Co-pilot draft" })).toBeNull();
+    rerender(<ConversationsApp initialId="a" />);
+    await screen.findByText("Message from customer Alpha");
+    await waitFor(() => expect(box().value).toBe("Mine for Alpha"));
+    fireEvent.click(screen.getByRole("button", { name: "Put back the Co-pilot draft" }));
+    expect(box().value).toBe(AI);
+  });
 });

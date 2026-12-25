@@ -182,4 +182,28 @@ describe("RecordingsTab: a comment with no answer", () => {
     await waitFor(() => expect(line()).toMatch(/may have been asked/));
     expect(line()).not.toMatch(/Could not send the request/);
   });
+
+  // Supervisor round 35, broken 1: the hold was keyed on the playhead too, so one playback tick (or clicking a marker to
+  // check the comments, as the line says) freed Save and a second press posted the comment twice.
+  it("no answer, then the recording plays on: Save stays off and nothing posts twice", async () => {
+    let posts = 0;
+    post = () => { posts += 1; return Promise.reject(new TypeError("Failed to fetch")); };
+    detail.audioUrl = "https://example.test/a.mp3" as unknown as null;
+    try {
+      await typeComment();
+      fireEvent.click(screen.getByRole("button", { name: "Save privately" }));
+      await waitFor(() => expect(screen.getAllByRole("status").some((s) => /change the words to save it again/.test(s.textContent ?? ""))).toBe(true));
+      const audio = document.querySelector("audio") as HTMLAudioElement;
+      Object.defineProperty(audio, "currentTime", { configurable: true, value: 3 });
+      fireEvent.timeUpdate(audio);
+      await screen.findByLabelText(/Comment at 0:03/);
+      const priv = screen.getByRole("button", { name: "Save privately" }) as HTMLButtonElement;
+      expect(priv.disabled).toBe(true);
+      fireEvent.click(priv);
+      expect(posts).toBe(1);
+      expect(screen.getByText(/may have been saved already|change the words to save it again/)).toBeTruthy();
+    } finally {
+      detail.audioUrl = null;
+    }
+  });
 });

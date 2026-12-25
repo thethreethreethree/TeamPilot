@@ -712,11 +712,11 @@ function Actions({ wire, at, module, onSaved }: { wire: Wire; at: number; module
   const [text, setText] = useState("");
   // A comment whose save got no answer may be on the call: both Save buttons wait until the words change, so one press
   // never posts it twice and tells the rep twice (cross-exam round 32, D6, as the chat composer does).
-  // Held by the words and the moment together: the same note at another moment of the call is a new comment
-  // (supervisor round 34). These boxes never put words back above newer typing, so only the very words sent are held:
-  // an added line frees it (supervisor round 33).
-  const [unsure, setUnsure] = useState<{ body: string; at: number; line: string } | null>(null);
-  const held = !!unsure && unsure.at === Math.round(at) && heldIn(text, unsure.body) === "whole";
+  // Held by the words alone. Keying it on the moment as well freed it on the next playback tick or marker click, and the
+  // line itself says to check the call's comments by moving through them (supervisor round 35). These boxes never put
+  // words back above newer typing, so only the very words sent are held: an added line frees it (supervisor round 33).
+  const [unsure, setUnsure] = useState<{ body: string; line: string } | null>(null);
+  const held = !!unsure && heldIn(text, unsure.body) === "whole";
   const [busy, setBusy] = useState(false);
   const [said, setSaid] = useState<string | null>(null);
   const [share, setShare] = useState<ShareState>(wire.share);
@@ -800,7 +800,7 @@ function Actions({ wire, at, module, onSaved }: { wire: Wire; at: number; module
       const line = fresh
         ? "The server did not answer, so the comment may have been saved. The call was read again: check its comments, then change the words to save it again."
         : "The server did not answer, so the comment may have been saved, and the call could not be read again. Check its comments in a moment, then change the words to save it again.";
-      setUnsure({ body: sent, at: Math.round(at), line });
+      setUnsure({ body: sent, line });
       setSaid(line);
     } finally {
       setBusy(false);

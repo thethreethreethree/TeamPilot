@@ -56,4 +56,19 @@ describe("FeedbackRequest: a request with no answer", () => {
     expect((await screen.findByRole("alert")).textContent).toMatch(/may have been sent, and the list could not be read again/);
     expect((screen.getByRole("button", { name: /send request/i }) as HTMLButtonElement).disabled).toBe(true);
   });
+
+  // Cross-exam round 34 survivor (FR cutOffIsUnknown): a 200 whose body was cut off carries no request, so it is
+  // settled from the list like no answer, never shown as sent with nothing in it.
+  it("a 200 cut off in transit: settled from the requests read again", async () => {
+    const st = { posts: 0 };
+    vi.stubGlobal("fetch", vi.fn(async (_u: string, init?: RequestInit) => {
+      if (init?.method === "POST") { st.posts += 1; return new Response("", { status: 200 }); }
+      if (st.posts === 0) return new Response(JSON.stringify({ available: true, mine: true, requests: [], askable: chain }));
+      return new Response(JSON.stringify({ available: true, mine: true, requests: [], askable: chain }));
+    }));
+    await ask();
+    expect((await screen.findByRole("alert")).textContent).toMatch(/not in the list yet\. Change the note or the manager/);
+    expect((screen.getByRole("button", { name: /send request/i }) as HTMLButtonElement).disabled).toBe(true);
+    expect(st.posts).toBe(1);
+  });
 });

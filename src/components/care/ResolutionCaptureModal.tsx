@@ -79,6 +79,8 @@ export function ResolutionCaptureModal({
     const sent = sentKey;
     submittingRef.current = true;
     setSubmitting(true);
+    // A note from an earlier refused close belongs to that save, not this one (supervisor round 35).
+    setWaitNote(false);
     setError(null);
     try {
       const res = await fetch(

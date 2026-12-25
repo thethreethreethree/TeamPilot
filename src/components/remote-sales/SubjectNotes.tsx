@@ -35,6 +35,9 @@ export function SubjectNotes({ subject, id }: { subject: "deal" | "contact" | "a
   // A note whose save got no answer and is not in the list read again: Add note waits until the words change, so one
   // more press cannot add it twice (supervisor round 33). A ref latch stops a double click before the re-render.
   const [unsure, setUnsure] = useState<string | null>(null);
+  // The sentence the hold was set with: another action (Remove, say) can replace it, and the reason must stay on screen
+  // whenever Add note is off for it (supervisor round 35).
+  const [heldSaid, setHeldSaid] = useState<string | null>(null);
   const held = unsure !== null && draft.trim() === unsure;
   const writingRef = useRef(false);
   useEffect(() => {
@@ -77,12 +80,12 @@ export function SubjectNotes({ subject, id }: { subject: "deal" | "contact" | "a
         setErr(null);
         return clearSent();
       }
+      const line = r.read
+        ? "The server did not answer, so this note may have gone through. Check the notes below, then change the words to add it again."
+        : "The server did not answer, so this note may have gone through, and the notes could not be read again. Change the words to add it again.";
       setUnsure(body);
-      setErr(
-        r.read
-          ? "The server did not answer, so this note may have gone through. Check the notes below, then change the words to add it again."
-          : "The server did not answer, so this note may have gone through, and the notes could not be read again. Change the words to add it again.",
-      );
+      setHeldSaid(line);
+      setErr(line);
     } finally {
       writingRef.current = false;
     }
@@ -115,6 +118,11 @@ export function SubjectNotes({ subject, id }: { subject: "deal" | "contact" | "a
           </button>
         </div>
         {err && <p role="alert" className="text-[11px] text-amber-700 dark:text-amber-300">{err}</p>}
+        {held && err !== heldSaid && (
+          <p role="status" className="text-[11px] text-amber-700 dark:text-amber-300">
+            This note may have gone through already. Check the notes below, then change the words to add it again.
+          </p>
+        )}
       </form>
       {failed && notes !== null && (
         <LoadFailedLine onRetry={() => load()} className="text-amber-700 dark:text-amber-300">The last refresh did not finish. What is shown is from the last load and may be out of date.</LoadFailedLine>

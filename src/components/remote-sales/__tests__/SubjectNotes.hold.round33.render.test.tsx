@@ -64,4 +64,28 @@ describe("Deal notes: holds and what was typed", () => {
     expect(await screen.findByText("Budget approved")).toBeTruthy();
     expect(box().value).toBe("Legal next week");
   });
+
+  // Supervisor round 35, broken 3: Remove cleared the only line saying why Add note was off.
+  it("a held note keeps its reason on screen after another note is removed", async () => {
+    const st = { posts: 0, notes: [{ id: 9, body: "Old note", byName: "Ana", at: "2026-12-24T00:00:00Z", mine: true }] };
+    vi.stubGlobal("fetch", vi.fn(async (_u: string, init?: { method?: string; body?: string }) => {
+      if (init?.method === "POST") {
+        st.posts += 1;
+        const p = JSON.parse(String(init.body)) as { action: string };
+        if (p.action === "write") throw new TypeError("Failed to fetch");
+        st.notes = [];
+        return new Response(JSON.stringify({ ok: true }));
+      }
+      return new Response(JSON.stringify({ notes: st.notes }));
+    }));
+    render(<SubjectNotes subject="deal" id="d1" />);
+    await screen.findByText("Old note");
+    fireEvent.change(box(), { target: { value: "Budget approved" } });
+    fireEvent.click(add());
+    await screen.findByRole("alert");
+    fireEvent.click(screen.getByRole("button", { name: /Remove/ }));
+    await waitFor(() => expect(screen.queryByText("Old note")).toBeNull());
+    expect(add().disabled).toBe(true);
+    expect(screen.getByRole("status").textContent).toMatch(/may have gone through already\. Check the notes below, then change the words/);
+  });
 });

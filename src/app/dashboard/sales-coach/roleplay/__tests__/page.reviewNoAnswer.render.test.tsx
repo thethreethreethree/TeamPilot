@@ -72,7 +72,7 @@ describe("an assigned practice whose review got no answer", () => {
     await screen.findByText("What does it cost?", undefined, { timeout: 5000 });
     fireEvent.click(screen.getByRole("button", { name: /End & review/ }));
     expect(await screen.findByText("The server did not answer, so this practice may have been scored. Its score shows with the assignment in Remote Sales, Training: check there before reviewing it again.")).toBeTruthy();
-    expect(screen.queryByText(/Pressing End & review again makes a new one/)).toBeNull();
+    expect(screen.queryByText(/Review again anyway makes a new one, counted as another practice/)).toBeNull();
   });
 });
 
@@ -82,7 +82,7 @@ describe("roleplay review and turn failures", () => {
     await talk();
     await screen.findByText("What does it cost?", undefined, { timeout: 5000 });
     fireEvent.click(screen.getByRole("button", { name: /End & review/ }));
-    expect(await screen.findByText("The server did not answer, so the review may have been made. Pressing End & review again makes a new one.")).toBeTruthy();
+    expect(await screen.findByText("The server did not answer, so the review may have been made. Review again anyway makes a new one, counted as another practice.")).toBeTruthy();
     // Risk sweep after supervisor round 34: a second review is a deliberate press until another line is added.
     expect(screen.getByRole("button", { name: /Review again anyway/ })).toBeTruthy();
     expect(screen.queryByRole("button", { name: /End & review/ })).toBeNull();
@@ -133,5 +133,34 @@ describe("roleplay review and turn failures", () => {
     await talk();
     expect(await screen.findByText("The coach's reply was cut off. Send your line again.", undefined, { timeout: 5000 })).toBeTruthy();
     expect((screen.getByLabelText("Your line to the prospect") as HTMLInputElement).value).toBe("Hi there");
+  });
+
+  // Cross-exam round 35, D6: the "maybe reviewed" mark outlived a review that worked, so a fresh practice of the same
+  // length offered "Review again anyway".
+  it("after an unsure review and then one that works, a fresh practice offers End & review", async () => {
+    let reviews = 0;
+    window.history.replaceState(null, "", `/dashboard/sales-coach/roleplay?deal=${DEAL}`);
+    vi.stubGlobal("fetch", vi.fn(async (u: string, init?: RequestInit) => {
+      if (String(u).includes("/dry-run")) return new Response(JSON.stringify(RUN));
+      if (String(u).includes("/roleplay") && init?.body) {
+        const phase = (JSON.parse(String(init.body)) as { phase: string }).phase;
+        if (phase === "turn") return new Response(JSON.stringify({ reply: "What does it cost?" }));
+        reviews += 1;
+        if (reviews === 1) throw new TypeError("Failed to fetch");
+        return new Response(JSON.stringify({ review: { summary: "Good call.", whatWorked: [], toImprove: [], correctLine: null } }));
+      }
+      return new Response(JSON.stringify({}));
+    }));
+    await talk();
+    await screen.findByText("What does it cost?", undefined, { timeout: 5000 });
+    fireEvent.click(screen.getByRole("button", { name: /End & review/ }));
+    fireEvent.click(await screen.findByRole("button", { name: /Review again anyway/ }));
+    fireEvent.click(await screen.findByRole("button", { name: /Practice again/ }, { timeout: 5000 }));
+    fireEvent.click(await screen.findByRole("button", { name: /Start roleplay/ }));
+    fireEvent.change(screen.getByLabelText("Your line to the prospect"), { target: { value: "Hi there" } });
+    fireEvent.click(screen.getByRole("button", { name: "Send" }));
+    await screen.findByText("What does it cost?", undefined, { timeout: 5000 });
+    expect(screen.getByRole("button", { name: /End & review/ })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: /Review again anyway/ })).toBeNull();
   });
 });

@@ -14,7 +14,7 @@ vi.mock("@/lib/supabase/client", () => ({
 import { MeetingPrepUp } from "../MeetingPrepUp";
 
 type Doc = { id: string; filename: string; kind: string; note: string; extractedText: string };
-const st = { confirms: 0, confirm: "drop" as "drop" | "refuse", docs: [] as Doc[], readFails: false };
+const st = { confirms: 0, confirm: "drop" as "drop" | "refuse" | "cut", docs: [] as Doc[], readFails: false };
 const doc = (id: string, filename: string, kind = "pdf"): Doc => ({ id, filename, kind, note: "", extractedText: "" });
 
 function serve() {
@@ -28,6 +28,7 @@ function serve() {
       if (url.endsWith("/document") && body?.kind === "confirm") {
         st.confirms += 1;
         if (st.confirm === "refuse") return new Response(JSON.stringify({ error: "Uploaded file not found." }), { status: 400 });
+        if (st.confirm === "cut") return new Response("", { status: 200 });
         throw new TypeError("Failed to fetch");
       }
       if (url === "/api/coach/meeting-prep/prep-1" && method === "GET") {
@@ -136,5 +137,18 @@ describe("a prep document save with no answer", () => {
     expect(screen.queryByRole("button", { name: "Check again" })).toBeNull();
     fireEvent.change(document.querySelector('input[type="file"]') as HTMLInputElement, { target: { files: [pdf()] } });
     await waitFor(() => expect(st.confirms).toBe(2));
+  });
+
+  // Cross-exam round 34 survivor (MPU cutOffSettles): a 200 cut off in transit carries no document, so it is settled
+  // from the list read again, never added to the screen as an empty row.
+  it("a 200 cut off in transit: the list read again shows it, with one save", async () => {
+    serve();
+    st.confirm = "cut";
+    st.docs = [doc("d1", "agenda.pdf")];
+    await pick(pdf());
+    expect(await screen.findByText("agenda.pdf")).toBeTruthy();
+    expect(screen.getAllByText("agenda.pdf")).toHaveLength(1);
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(st.confirms).toBe(1);
   });
 });

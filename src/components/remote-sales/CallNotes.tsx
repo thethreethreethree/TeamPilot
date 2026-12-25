@@ -44,6 +44,9 @@ export function CallNotes({ sessionId, onSeek }: { sessionId: string; onSeek?: (
   // A note whose save got no answer and is not in the list read again: Add note waits until the words change, so one
   // more press cannot save it twice (supervisor round 33). A ref latch stops a double click before the re-render.
   const [unsure, setUnsure] = useState<string | null>(null);
+  // The sentence the hold was set with, so the reason stays on screen when another message takes its place (supervisor
+  // round 35).
+  const [heldSaid, setHeldSaid] = useState<string | null>(null);
   const held = unsure !== null && draft.trim() === unsure;
   const savingRef = useRef(false);
   useEffect(() => {
@@ -71,12 +74,12 @@ export function CallNotes({ sessionId, onSeek }: { sessionId: string; onSeek?: (
       if (r.unknown) {
         const read = await load();
         if (read && read.filter((n) => n.body.trim() === body).length > before) return clearSent();
+        const line = read
+          ? "The server did not answer, so this note may have gone through. Check the notes above, then change the words to save it again."
+          : "The server did not answer, so this note may have gone through, and the notes could not be read again. Change the words to save it again.";
         setUnsure(body);
-        setErr(
-          read
-            ? "The server did not answer, so this note may have gone through. Check the notes above, then change the words to save it again."
-            : "The server did not answer, so this note may have gone through, and the notes could not be read again. Change the words to save it again.",
-        );
+        setHeldSaid(line);
+        setErr(line);
         return;
       }
       if (!r.ok) throw new Error(j.error ?? "Couldn't save the note.");
@@ -149,6 +152,11 @@ export function CallNotes({ sessionId, onSeek }: { sessionId: string; onSeek?: (
             <span className="text-[11px] text-muted">Your managers can read your notes on this call. Long numbers are removed.</span>
           </div>
           {err && <p role="alert" className="text-xs text-amber-700 dark:text-amber-300">{err}</p>}
+          {held && err !== heldSaid && (
+            <p role="status" className="text-xs text-amber-700 dark:text-amber-300">
+              This note may have gone through already. Check the notes above, then change the words to save it again.
+            </p>
+          )}
         </div>
       )}
     </section>

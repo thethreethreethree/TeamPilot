@@ -76,9 +76,11 @@ export default function BudgetsPage() {
       setPctDraft(stored == null ? "" : String(stored));
       setRunway(rw.runway ?? null);
       setStaleNote(null);
+      return true;
     } catch (e) {
       if (!isLatest()) return SUPERSEDED;
       loadFailure(e);
+      return false;
     } finally {
       if (isLatest()) setLoaded(true);
     }
@@ -140,9 +142,14 @@ export default function BudgetsPage() {
     if (res.unknown) {
       // No answer: the threshold may have changed. "It's still N%" would be a guess, so the saved value is read again
       // and shown, with the lines whose badges depend on it.
-      await load();
+      // Only a read that worked may be called the saved value (supervisor round 35).
+      const read = await load();
       if (sel) void loadLines(sel);
-      setPctError("The server did not answer, so the threshold may have been saved. What is shown is the saved value, read again.");
+      setPctError(
+        read === true
+          ? "The server did not answer, so the threshold may have been saved. What is shown is the saved value, read again."
+          : "The server did not answer, so the threshold may have been saved, and it could not be read again. Reload the page in a moment to see the saved value.",
+      );
       return;
     }
     if (!res.ok) {

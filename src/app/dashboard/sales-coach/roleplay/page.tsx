@@ -46,7 +46,7 @@ import { sendJson } from "@/lib/http/fetchJson";
 
 // A review with no answer may have been made (and counted as a practice); another press makes a new one.
 const REVIEW_NO_ANSWER =
-  "The server did not answer, so the review may have been made. Pressing End & review again makes a new one.";
+  "The server did not answer, so the review may have been made. Review again anyway makes a new one, counted as another practice.";
 // An assigned practice is scored once, and its score shows with the assignment in Training: the sentence says where to
 // look, since pressing again is refused as already scored (supervisor round 34).
 const ASSIGNED_REVIEW_NO_ANSWER =
@@ -424,6 +424,8 @@ export default function SalesCoachRoleplayPage() {
     setScorecard(null);
     setError(null);
     setInput("");
+    // A fresh practice has no review in doubt (cross-exam round 35, D6).
+    setReviewMaybeAt(null);
     setPhase("chat");
   };
 
@@ -510,6 +512,7 @@ export default function SalesCoachRoleplayPage() {
       const whole = rev as Partial<Review> | undefined;
       if (!whole || typeof whole !== "object" || typeof whole.summary !== "string") throw new Error(assignment ? ASSIGNED_REVIEW_NO_ANSWER : REVIEW_NO_ANSWER);
       setReview(rev as Review);
+      setReviewMaybeAt(null);
       setScorecard((sc as Scorecard | undefined) ?? null);
       setAttempt((at as { passed: boolean | null; passScore: number | null } | undefined) ?? null);
       setPhase("review");

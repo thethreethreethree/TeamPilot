@@ -60,6 +60,8 @@ export function SummarizeModal({
     if (!onCheck || checkingRef.current) return;
     checkingRef.current = true;
     setChecking(true);
+    // A note from an earlier refused close belongs to that wait, not this one (supervisor round 35).
+    setWaitNote(false);
     setCheckNote(null);
     try {
       const found = await onCheck();
@@ -78,6 +80,7 @@ export function SummarizeModal({
     if (postingRef.current) return;
     postingRef.current = true;
     setPosting(true);
+    setWaitNote(false);
     try {
       // The parent handles its own success/error (closes on success, keeps
       // the modal open + toasts on failure); awaiting lets us re-enable for

@@ -267,8 +267,8 @@ export default function ScheduleRosterPage() {
         {addIsHeld && (
           <p role="status" className="text-xs text-amber-300">
             {addHeld?.read
-              ? `The server did not answer, so ${addHeld.name} may have been added. Check the list below; change the form to add them again.`
-              : `The server did not answer, so ${addHeld?.name} may have been added, and the list could not be read again. Reload the page in a moment and check it; change the form to add them again.`}
+              ? `The server did not answer, so ${addHeld.name} may have been added. Check the list below; change the name to add them again.`
+              : `The server did not answer, so ${addHeld?.name} may have been added, and the list could not be read again. Reload the page in a moment and check it; change the name to add them again.`}
           </p>
         )}
         <button

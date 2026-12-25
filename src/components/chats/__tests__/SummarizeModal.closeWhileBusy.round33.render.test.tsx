@@ -50,4 +50,21 @@ describe("closing the summary while it is out", () => {
     fireEvent.keyDown(document, { key: "Escape" });
     expect(onClose).toHaveBeenCalledTimes(1);
   });
+
+  // Supervisor round 35: the note from one refused close showed again on the next post, though nobody had tried to close.
+  it("the next post does not repeat a note from an earlier refused close", async () => {
+    let found: (v: "not-posted") => void = () => {};
+    const onCheck = vi.fn(() => new Promise<"not-posted">((r) => { found = r; }));
+    let calls = 0;
+    const onPost = vi.fn(() => (++calls === 1 ? Promise.resolve("unsure" as const) : new Promise<void>(() => {})));
+    render(<SummarizeModal topic={topic} messages={[]} onClose={vi.fn()} onPost={onPost} onCheck={onCheck} />);
+    await act(async () => { fireEvent.click(screen.getByRole("button", { name: /Post to conversation/ })); });
+    await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Check the thread again" })); });
+    fireEvent.keyDown(document, { key: "Escape" });
+    expect(screen.getByText(/It can be closed once that is done/)).toBeTruthy();
+    await act(async () => { found("not-posted"); });
+    await act(async () => { fireEvent.click(screen.getByRole("button", { name: /Post to conversation/ })); });
+    expect(onPost).toHaveBeenCalledTimes(2);
+    expect(screen.queryByText(/It can be closed once that is done/)).toBeNull();
+  });
 });

@@ -49,7 +49,7 @@ describe("adding a staff member", () => {
   it("no answer and no new copy of the name: says they may have been added, keeps the form, and holds Add until it changes", async () => {
     const fetchMock = stub(async () => { throw new TypeError("Failed to fetch"); }, [["Ana Lopez"], ["Ana Lopez"]]);
     await add("Ana Lopez");
-    expect(await screen.findByText(/The server did not answer, so Ana Lopez may have been added\. Check the list below; change the form/)).toBeTruthy();
+    expect(await screen.findByText(/The server did not answer, so Ana Lopez may have been added\. Check the list below; change the name/)).toBeTruthy();
     expect((screen.getByLabelText("Name") as HTMLInputElement).value).toBe("Ana Lopez");
     const addBtn = screen.getByRole("button", { name: /Add staff/ }) as HTMLButtonElement;
     expect(addBtn.disabled).toBe(true);
@@ -86,7 +86,7 @@ describe("adding a staff member", () => {
     }));
     await add("Ana Lopez");
     expect(await screen.findByText(
-      "The server did not answer, so Ana Lopez may have been added, and the list could not be read again. Reload the page in a moment and check it; change the form to add them again.",
+      "The server did not answer, so Ana Lopez may have been added, and the list could not be read again. Reload the page in a moment and check it; change the name to add them again.",
     )).toBeTruthy();
     expect(screen.getByText("Ben Ortiz")).toBeTruthy();
     expect((screen.getByRole("button", { name: /Add staff/ }) as HTMLButtonElement).disabled).toBe(true);
