@@ -4,6 +4,7 @@ import { useCallback, useEffect, useState } from "react";
 import { KeyRound } from "lucide-react";
 import LoadFailedLine from "@/components/ui/LoadFailedLine";
 import { isCompanyAdminRole, useCurrentUserRole } from "@/lib/hooks/useCurrentUserRole";
+import { answerMayHaveLanded } from "@/lib/http/fetchJson";
 
 /**
  * Company admins only (0336, F3.8; founder "Admin grants, logged"): give one teammate access to this call with a reason,
@@ -22,14 +23,20 @@ export function CallAccessGrants({ sessionId }: { sessionId: string }) {
   const [busy, setBusy] = useState(false);
   const url = `/api/coach/remote/${encodeURIComponent(sessionId)}/grants`;
 
-  const load = useCallback(async () => {
+  // Resolves to whether the grants were read, so a line after a lost answer says "read again" only when it was. A failed
+  // read keeps the grants on screen under a notice.
+  const load = useCallback(async (): Promise<boolean> => {
     try {
       const r = await fetch(url, { cache: "no-store" });
       if (!r.ok) throw new Error();
-      setGrants(((await r.json()) as { grants: G[] }).grants);
+      const j = (await r.json()) as { grants?: unknown };
+      if (!Array.isArray(j.grants)) throw new Error("bad shape");
+      setGrants(j.grants as G[]);
       setFailed(false);
+      return true;
     } catch {
       setFailed(true);
+      return false;
     }
   }, [url]);
   useEffect(() => {
@@ -45,20 +52,27 @@ export function CallAccessGrants({ sessionId }: { sessionId: string }) {
   const send = async (method: "POST" | "DELETE", body: unknown, done: string) => {
     setBusy(true);
     setMsg(null);
+    // No answer had no catch: the button stopped and nothing was said (2026-12-24). Access may have changed, so the
+    // list is read again to show where it stands; the person and reason chosen stay. The line says whether that read
+    // worked: a failed one leaves the list as it was, and "check it" would point at an old list.
+    const unanswered = async () =>
+      setMsg(
+        (await load())
+          ? "The server did not answer, so this access change may have been saved. The list below was read again: check it before trying again, so it is not done twice."
+          : "The server did not answer, so this access change may have been saved, and the list could not be read again. Reload the page in a moment and check it before trying again, so it is not done twice.",
+      );
     try {
       const r = await fetch(url, { method, headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
-      const j = (await r.json().catch(() => ({}))) as { error?: string };
-      if (!r.ok) return setMsg(j.error ?? "That didn't work.");
+      const j = (await r.json().catch(() => null)) as { error?: string } | null;
+      // A gateway page or a timeout with no sentence can come after the change was made: as unknown as no answer.
+      if (answerMayHaveLanded(r.status, j)) return await unanswered();
+      if (!r.ok) return setMsg(j?.error ?? "That didn't work.");
       setMsg(done);
       setWho("");
       setReason("");
       await load();
     } catch {
-      // No answer had no catch: the button stopped and nothing was said (2026-12-24). Access may have changed, so the
-      // list is read again to show where it stands; the person and reason chosen stay.
-      // The standard no-answer words, as sendJson's MAY_HAVE_GONE_THROUGH (supervisor I5): one sentence everywhere.
-      setMsg("The server did not answer, so this access change may have been saved. The list below is read again: check it before trying again, so it is not done twice.");
-      await load();
+      await unanswered();
     } finally {
       setBusy(false);
     }

@@ -36,6 +36,11 @@ vi.mock("@/components/files/ClassificationModal", async () => {
 
 import FilesPage from "../page";
 
+const file = (id: string, title: string) => ({
+  id, title, description: null, mimeType: "text/plain", sizeBytes: 10, classificationLane: "casual", accessRole: "everyone",
+  uploaderId: "u1", createdAt: "2026-12-01T00:00:00Z", departmentIds: [], taskIds: [], tags: [], storagePath: "p/1",
+});
+
 let listReads = 0;
 function serve(meta: () => Promise<Response>) {
   listReads = 0;
@@ -65,6 +70,51 @@ describe("Files library: an upload whose file record had no answer", () => {
     await waitFor(() => expect(listReads).toBeGreaterThan(before));
     expect(screen.queryByText("save")).toBeNull();
     expect(screen.queryByText(/modal error/)).toBeNull();
+  });
+
+  it("no answer and a re-read that works: says the list was read again, and shows the file the read found", async () => {
+    let reads = 0;
+    vi.stubGlobal("fetch", vi.fn(async (u: string, init?: RequestInit) => {
+      const url = String(u);
+      if (url === "/api/files/upload-url") return new Response(JSON.stringify({ bucket: "b", storagePath: "p/x", token: "t" }));
+      if (url === "/api/files" && init?.method === "POST") throw new TypeError("Failed to fetch");
+      if (url.startsWith("/api/files?")) {
+        reads += 1;
+        return new Response(JSON.stringify({ files: reads === 1 ? [file("1", "Old deck")] : [file("1", "Old deck"), file("2", "brief")] }));
+      }
+      return new Response(JSON.stringify({ departments: [], tasks: [], members: [] }));
+    }));
+    render(<FilesPage />);
+    await screen.findByText("Old deck");
+    fireEvent.click(screen.getByText("pick"));
+    fireEvent.click(await screen.findByText("save"));
+    await waitFor(() => expect(toasts.error[0]?.[1]).toBe("The server did not answer, so a file may have been saved. The list was read again: check it before uploading it again."));
+    expect(await screen.findByText("brief")).toBeTruthy();
+  });
+
+  it("no answer and a re-read that fails: says the list could not be read, and keeps the files on screen", async () => {
+    let reads = 0;
+    vi.stubGlobal("fetch", vi.fn(async (u: string, init?: RequestInit) => {
+      const url = String(u);
+      if (url === "/api/files/upload-url") return new Response(JSON.stringify({ bucket: "b", storagePath: "p/x", token: "t" }));
+      if (url === "/api/files" && init?.method === "POST") throw new TypeError("Failed to fetch");
+      if (url.startsWith("/api/files?")) {
+        reads += 1;
+        if (reads > 1) throw new TypeError("Failed to fetch");
+        return new Response(JSON.stringify({ files: [file("1", "Old deck")] }));
+      }
+      return new Response(JSON.stringify({ departments: [], tasks: [], members: [] }));
+    }));
+    render(<FilesPage />);
+    await screen.findByText("Old deck");
+    fireEvent.click(screen.getByText("pick"));
+    fireEvent.click(await screen.findByText("save"));
+    await waitFor(() => expect(toasts.error[0]?.[1]).toBe(
+      "The server did not answer, so a file may have been saved, and the list could not be read again. Reload the page in a moment and check it before uploading it again.",
+    ));
+    expect(reads).toBe(2);
+    expect(screen.getByText("Old deck")).toBeTruthy();
+    expect(screen.queryByText(/Couldn.t load your files/)).toBeNull();
   });
 
   it("a refusal stays in the form with the route's sentence", async () => {

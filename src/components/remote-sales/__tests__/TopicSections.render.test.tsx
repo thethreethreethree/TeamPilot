@@ -65,4 +65,32 @@ describe("TopicSections", () => {
     await new Promise((r) => setTimeout(r, 0));
     expect(container.textContent).toBe("");
   });
+
+  it("a split with no answer and a re-read that works: says they were read again, and shows the sections it found", async () => {
+    let reads = 0;
+    vi.stubGlobal("fetch", vi.fn(async (_u: string, init?: RequestInit) => {
+      if (init?.method === "POST") throw new TypeError("Failed to fetch");
+      reads += 1;
+      return new Response(JSON.stringify({ sections: reads === 1 ? null : SECTIONS, lines: 10, of: 10, hasTranscript: true }));
+    }));
+    render(<TopicSections sessionId="s1" />);
+    fireEvent.click(await screen.findByRole("button", { name: /Show topic sections/ }));
+    expect(await screen.findByText("The server did not answer, so this call may have been split already. Its sections were read again: check them before splitting it again.")).toBeTruthy();
+    expect(screen.getByText("Pricing")).toBeTruthy();
+  });
+  it("a split with no answer and a re-read that fails: says they could not be read, and keeps the panel", async () => {
+    let reads = 0;
+    vi.stubGlobal("fetch", vi.fn(async (_u: string, init?: RequestInit) => {
+      if (init?.method === "POST") throw new TypeError("Failed to fetch");
+      reads += 1;
+      if (reads > 1) throw new TypeError("Failed to fetch");
+      return new Response(JSON.stringify({ sections: null, hasTranscript: true }));
+    }));
+    render(<TopicSections sessionId="s1" />);
+    fireEvent.click(await screen.findByRole("button", { name: /Show topic sections/ }));
+    expect(await screen.findByText("The server did not answer, so this call may have been split already, and its sections could not be read again. Reload the page in a moment and check them before splitting it again.")).toBeTruthy();
+    expect(screen.queryByText(/were read again/)).toBeNull();
+    expect(screen.getByText(/Split this call by what was discussed/)).toBeTruthy();
+    await waitFor(() => expect(reads).toBe(2));
+  });
 });

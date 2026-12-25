@@ -13,7 +13,7 @@ import { ProtectionSettings } from "../ProtectionSettings";
  */
 const fetchMock = vi.fn();
 const res = (status: number, body: unknown) => new Response(typeof body === "string" ? body : JSON.stringify(body), { status });
-const ENDPOINT = { id: "e1", url: "https://hooks.example.com/in", events: ["call.scored"], enabled: true, lastStatus: null, lastAt: null };
+const ENDPOINT = { id: "e1", url: "https://hooks.example.com/in", events: ["call.scored"], enabled: true, active: true, lastStatus: null, lastAt: null };
 
 function serve(addAnswer: () => Promise<Response>) {
   const seen = { lists: 0, adds: 0 };
@@ -43,7 +43,7 @@ async function addOne() {
   fireEvent.click(screen.getByRole("button", { name: /Add webhook/ }));
   return box;
 }
-const MAY = /may have been added\. Check the list below before adding it again/;
+const MAY = /may have been added\. The list below was read again: check it before adding it again\./;
 
 describe("Adding a webhook with no clear answer", () => {
   it("no answer says it may have been added, reads the list again, and keeps the address", async () => {
@@ -61,9 +61,76 @@ describe("Adding a webhook with no clear answer", () => {
     expect(await screen.findByText(MAY)).toBeTruthy();
   });
 
+  it("no answer and a re-read that works shows the address the read found", async () => {
+    serve(async () => { throw new TypeError("Failed to fetch"); });
+    await addOne();
+    expect(await screen.findByText(MAY)).toBeTruthy();
+    expect(screen.getByText(ENDPOINT.url)).toBeTruthy();
+  });
+
+  it("no answer and a re-read that fails: says the list could not be read, and keeps the list on screen", async () => {
+    const OLD = { ...ENDPOINT, id: "e0", url: "https://old.example.com/in" };
+    let lists = 0;
+    fetchMock.mockImplementation(async (url: string, init?: RequestInit) => {
+      const u = String(url);
+      if (u.includes("/webhooks") && init?.method === "POST") throw new TypeError("Failed to fetch");
+      if (u.includes("/webhooks")) { lists += 1; if (lists > 1) throw new TypeError("Failed to fetch"); return res(200, { configured: true, endpoints: [OLD] }); }
+      if (u.includes("/settings/retention")) return res(200, { isDefault: true, defaultKeep: 20, defaultDays: 90, min: 1, max: 1000, canManage: true, keepLastPerRep: null });
+      if (u.includes("/audit")) return res(200, { rows: [], more: false });
+      if (u.includes("/vocabulary")) return res(200, { terms: [], canManage: false });
+      if (u.includes("/erasure")) return res(200, { unfinished: [] });
+      return res(200, {});
+    });
+    const box = await addOne();
+    expect(await screen.findByText("The server did not answer, so the address may have been added, and the list could not be read again. Reload the page in a moment and check it before adding it again.")).toBeTruthy();
+    expect(screen.getByText(OLD.url)).toBeTruthy();
+    expect(screen.queryByText(/Couldn.t refresh webhooks/)).toBeNull();
+    expect(box.value).toBe(ENDPOINT.url);
+  });
+
   it("a refusal with a sentence shows it", async () => {
     serve(async () => res(400, { error: "Use an https address." }));
     await addOne();
     expect(await screen.findByText("Use an https address.")).toBeTruthy();
+  });
+});
+
+describe("Turning a webhook off with no answer", () => {
+  function serveOff(second: "works" | "fails") {
+    let lists = 0;
+    fetchMock.mockImplementation(async (url: string, init?: RequestInit) => {
+      const u = String(url);
+      if (u.includes("/webhooks") && init?.method === "PATCH") throw new TypeError("Failed to fetch");
+      if (u.includes("/webhooks")) {
+        lists += 1;
+        if (lists > 1 && second === "fails") throw new TypeError("Failed to fetch");
+        return res(200, { configured: true, endpoints: [{ ...ENDPOINT, active: lists === 1 }] });
+      }
+      if (u.includes("/settings/retention")) return res(200, { isDefault: true, defaultKeep: 20, defaultDays: 90, min: 1, max: 1000, canManage: true, keepLastPerRep: null });
+      if (u.includes("/audit")) return res(200, { rows: [], more: false });
+      if (u.includes("/vocabulary")) return res(200, { terms: [], canManage: false });
+      if (u.includes("/erasure")) return res(200, { unfinished: [] });
+      return res(200, {});
+    });
+  }
+  async function turnOff() {
+    render(<ProtectionSettings />);
+    fireEvent.click(await screen.findByRole("button", { name: "Turn off…" }));
+    fireEvent.click(screen.getByRole("button", { name: "Turn off" }));
+  }
+
+  it("a re-read that works says the list was read again", async () => {
+    serveOff("works");
+    await turnOff();
+    expect(await screen.findByText("The server did not answer, so it may have been turned off. The list below was read again.")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Turn off…" })).toBeNull();
+  });
+
+  it("a re-read that fails says the list could not be read, and keeps the list as it was", async () => {
+    serveOff("fails");
+    await turnOff();
+    expect(await screen.findByText("The server did not answer, so it may have been turned off, and the list could not be read again. Reload the page in a moment and check it.")).toBeTruthy();
+    expect(screen.getByText(ENDPOINT.url)).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Turn off…" })).toBeTruthy();
   });
 });

@@ -33,8 +33,35 @@ describe("Departments: creating one", () => {
   it("no answer says it may have been created, reads the list again and keeps the name", async () => {
     const reads = serve("drop");
     await createOne();
-    expect(await screen.findByText("The server did not answer, so “Field Sales” may have been created. Check the list below before creating it again.")).toBeTruthy();
+    expect(await screen.findByText("The server did not answer, so “Field Sales” may have been created. The list below was read again: check it before creating it again.")).toBeTruthy();
     await waitFor(() => expect(reads()).toBe(2));
+    expect((screen.getByLabelText("Name") as HTMLInputElement).value).toBe("Field Sales");
+  });
+
+  it("no answer and a re-read that works shows the department the read found", async () => {
+    let reads = 0;
+    vi.stubGlobal("fetch", vi.fn(async (_url: string, init?: RequestInit) => {
+      if (init?.method === "POST") throw new TypeError("Failed to fetch");
+      reads += 1;
+      return new Response(JSON.stringify({ departments: reads === 1 ? [] : [{ id: "d1", name: "Field Sales", description: null, archivedAt: null, createdAt: "2026-12-01T00:00:00Z" }] }));
+    }));
+    await createOne();
+    expect(await screen.findByText(/The list below was read again: check it before creating it again\./)).toBeTruthy();
+    expect(screen.getByText("Field Sales", { selector: "p" })).toBeTruthy();
+  });
+
+  it("no answer and a re-read that fails says the list could not be read, and keeps the list on screen", async () => {
+    let reads = 0;
+    vi.stubGlobal("fetch", vi.fn(async (_url: string, init?: RequestInit) => {
+      if (init?.method === "POST") throw new TypeError("Failed to fetch");
+      reads += 1;
+      if (reads > 1) throw new TypeError("Failed to fetch");
+      return new Response(JSON.stringify({ departments: [{ id: "d0", name: "Support", description: null, archivedAt: null, createdAt: "2026-12-01T00:00:00Z" }] }));
+    }));
+    await createOne();
+    expect(await screen.findByText("The server did not answer, so “Field Sales” may have been created, and the list could not be read again. Reload the page in a moment and check it before creating it again.")).toBeTruthy();
+    expect(screen.getByText("Support")).toBeTruthy();
+    expect(screen.queryByText(/Couldn.t load your departments/)).toBeNull();
     expect((screen.getByLabelText("Name") as HTMLInputElement).value).toBe("Field Sales");
   });
 

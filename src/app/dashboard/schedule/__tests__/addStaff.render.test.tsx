@@ -76,6 +76,22 @@ describe("adding a staff member", () => {
   });
 
   // Supervisor round 27: a gateway page can come after the person was added, so it is read as no answer.
+  it("no answer and a re-read that fails: says the list could not be read, keeps the list on screen, and holds Add", async () => {
+    let reads = 0;
+    vi.stubGlobal("fetch", vi.fn(async (_url: string, init?: RequestInit) => {
+      if (init?.method === "POST") throw new TypeError("Failed to fetch");
+      reads += 1;
+      if (reads > 1) throw new TypeError("Failed to fetch");
+      return roster(["Ben Ortiz"]);
+    }));
+    await add("Ana Lopez");
+    expect(await screen.findByText(
+      "The server did not answer, so Ana Lopez may have been added, and the list could not be read again. Reload the page in a moment and check it; change the form to add them again.",
+    )).toBeTruthy();
+    expect(screen.getByText("Ben Ortiz")).toBeTruthy();
+    expect((screen.getByRole("button", { name: /Add staff/ }) as HTMLButtonElement).disabled).toBe(true);
+  });
+
   it("a gateway page with no sentence says they may have been added, not to try again", async () => {
     stub(async () => new Response("<html>", { status: 502 }), [[]]);
     await add("Ana Lopez");

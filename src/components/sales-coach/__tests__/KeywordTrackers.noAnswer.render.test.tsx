@@ -73,10 +73,56 @@ describe("KeywordTrackers when a write gets no answer", () => {
     expect(seen.reads).toBe(before);
   });
 
+  it("no answer and a re-read that works: says the list was read again, and shows the tracker the read found", async () => {
+    let reads = 0;
+    vi.stubGlobal("fetch", vi.fn(async (_u: string, init?: { method?: string }) => {
+      if (init?.method) throw new TypeError("Failed to fetch");
+      reads += 1;
+      const PRICE = { id: "p1", name: "Price talk", phrases: ["price"], side: "any", active: true, draft: true, kind: "keyword" };
+      return new Response(JSON.stringify({ available: true, canManage: true, trackers: reads === 1 ? [DRAFT] : [DRAFT, PRICE] }));
+    }));
+    render(<KeywordTrackers />);
+    await fillForm();
+    fireEvent.click(screen.getByRole("button", { name: "Save as draft" }));
+    expect(await screen.findByText("The server did not answer, so the tracker may have been saved. The list has been read again: check it before saving again.")).toBeTruthy();
+    expect(screen.getByText("Price talk")).toBeTruthy();
+  });
+
+  it("no answer and a re-read that fails: says the list could not be read, and keeps the list on screen", async () => {
+    let reads = 0;
+    vi.stubGlobal("fetch", vi.fn(async (_u: string, init?: { method?: string }) => {
+      if (init?.method) throw new TypeError("Failed to fetch");
+      reads += 1;
+      if (reads > 1) throw new TypeError("Failed to fetch");
+      return new Response(JSON.stringify({ available: true, canManage: true, trackers: [DRAFT] }));
+    }));
+    render(<KeywordTrackers />);
+    await fillForm();
+    fireEvent.click(screen.getByRole("button", { name: "Save as draft" }));
+    expect(await screen.findByText("The server did not answer, so the tracker may have been saved, and the list could not be read again. Reload the page in a moment and check it before saving again.")).toBeTruthy();
+    expect(reads).toBe(2);
+    expect(screen.getByText("Disclosure")).toBeTruthy();
+    expect((screen.getByPlaceholderText("e.g. Competitors") as HTMLInputElement).value).toBe("Price");
+  });
+
+  it("Go live with no answer and a re-read that fails says the list could not be read, never that it was", async () => {
+    let reads = 0;
+    vi.stubGlobal("fetch", vi.fn(async (_u: string, init?: { method?: string }) => {
+      if (init?.method) throw new TypeError("Failed to fetch");
+      reads += 1;
+      if (reads > 1) throw new TypeError("Failed to fetch");
+      return new Response(JSON.stringify({ available: true, canManage: true, trackers: [DRAFT] }));
+    }));
+    render(<KeywordTrackers />);
+    fireEvent.click(await screen.findByRole("button", { name: "Go live" }));
+    expect(await screen.findByText("The server did not answer, so it may be live now, and the list could not be read again. Reload the page in a moment and check it before pressing again.")).toBeTruthy();
+    expect(screen.getByText("Disclosure")).toBeTruthy();
+  });
+
   it("Go live with no answer says it may be live, and the button is usable again", async () => {
     setup("throw");
     fireEvent.click(await screen.findByRole("button", { name: "Go live" }));
-    expect(await screen.findByText(/The server did not answer, so it may be live now/)).toBeTruthy();
+    expect(await screen.findByText("The server did not answer, so it may be live now. The list has been read again: check it before pressing again.")).toBeTruthy();
     await waitFor(() => expect((screen.getByRole("button", { name: "Go live" }) as HTMLButtonElement).disabled).toBe(false));
   });
 });

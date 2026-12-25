@@ -43,6 +43,39 @@ describe("Departments: archiving one", () => {
     await waitFor(() => expect(reads()).toBe(2));
   });
 
+  it("no answer and a re-read that works: the line says it was read, and the list shows the new state", async () => {
+    let reads = 0;
+    vi.stubGlobal("fetch", vi.fn(async (_url: string, init?: RequestInit) => {
+      if (init?.method === "PATCH") throw new TypeError("Failed to fetch");
+      reads += 1;
+      return new Response(JSON.stringify({ departments: [{ id: "d1", name: reads === 1 ? "Field Sales" : "Field Sales East", description: null, archivedAt: null, createdAt: "2026-12-01T00:00:00Z" }] }));
+    }));
+    render(<DepartmentsSettingsPage />);
+    fireEvent.click(await screen.findByRole("button", { name: "Archive" }));
+    expect((await screen.findByRole("alert")).textContent).toBe(
+      "The server did not answer, so the department may have been archived. The list below was read again: check it.",
+    );
+    expect(screen.getByText("Field Sales East")).toBeTruthy();
+  });
+
+  it("no answer and a re-read that fails: the line says it could not be read, and the list stays on screen", async () => {
+    let reads = 0;
+    vi.stubGlobal("fetch", vi.fn(async (_url: string, init?: RequestInit) => {
+      if (init?.method === "PATCH") throw new TypeError("Failed to fetch");
+      reads += 1;
+      if (reads > 1) throw new TypeError("Failed to fetch");
+      return new Response(JSON.stringify({ departments: [{ id: "d1", name: "Field Sales", description: null, archivedAt: null, createdAt: "2026-12-01T00:00:00Z" }] }));
+    }));
+    render(<DepartmentsSettingsPage />);
+    fireEvent.click(await screen.findByRole("button", { name: "Archive" }));
+    expect((await screen.findByRole("alert")).textContent).toBe(
+      "The server did not answer, so the department may have been archived, and the list could not be read again. Reload the page in a moment and check it.",
+    );
+    expect(reads).toBe(2);
+    expect(screen.getByText("Field Sales")).toBeTruthy();
+    expect(screen.queryByText(/Couldn.t load your departments/)).toBeNull();
+  });
+
   it("the route's sentence is shown as it is, without a re-read", async () => {
     const reads = serve(async () => new Response(JSON.stringify({ error: "Admin only." }), { status: 403 }));
     render(<DepartmentsSettingsPage />);

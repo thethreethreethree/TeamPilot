@@ -38,6 +38,40 @@ describe("TrainingManager — a save with no answer", () => {
     await waitFor(() => expect(reads()).toBe(2));
     expect((screen.getByPlaceholderText("The price-shopper on the phone") as HTMLInputElement).value).toBe("New one");
   });
+  it("no answer and a re-read that works shows the scenario the read found", async () => {
+    let reads = 0;
+    vi.stubGlobal("fetch", vi.fn((url: string, init?: { method?: string }) => {
+      if (init?.method === "POST") return Promise.reject(new TypeError("Failed to fetch"));
+      if (url === "/api/coach/remote/scenarios") { reads += 1; return json({ scenarios: reads === 1 ? [] : [{ id: "sc1", title: "Found after the read", persona: "", situation: "", focus: "", active: true }] }); }
+      if (url.startsWith("/api/coach/remote/scenarios")) return json({ tags: [], stages: [], items: [] });
+      if (url.startsWith("/api/coach/remote/assignments")) return json({ assignments: [] });
+      if (url === "/api/coach/remote/assignable-reps") return json({ members: [] });
+      return json({}, 500);
+    }));
+    await save();
+    expect(await screen.findByText(UNANSWERED)).toBeTruthy();
+    expect(screen.getAllByText(/Found after the read/).length).toBeGreaterThan(0);
+  });
+  it("no answer and a re-read that fails: says training could not be read, and keeps what was on screen", async () => {
+    let reads = 0;
+    vi.stubGlobal("fetch", vi.fn((url: string, init?: { method?: string }) => {
+      if (init?.method === "POST") return Promise.reject(new TypeError("Failed to fetch"));
+      if (url === "/api/coach/remote/scenarios") {
+        reads += 1;
+        if (reads > 1) return Promise.reject(new TypeError("Failed to fetch"));
+        return json({ scenarios: [{ id: "sc0", title: "Already there", persona: "", situation: "", focus: "", active: true }] });
+      }
+      if (url.startsWith("/api/coach/remote/scenarios")) return json({ tags: [], stages: [], items: [] });
+      if (url.startsWith("/api/coach/remote/assignments")) return json({ assignments: [] });
+      if (url === "/api/coach/remote/assignable-reps") return json({ members: [] });
+      return json({}, 500);
+    }));
+    await save();
+    expect(await screen.findByText("The server did not answer, so this may have been saved, and training could not be read again. Reload the page in a moment and check it before trying again.")).toBeTruthy();
+    expect(screen.queryByText(UNANSWERED)).toBeNull();
+    expect(screen.getAllByText(/Already there/).length).toBeGreaterThan(0);
+    expect((screen.getByPlaceholderText("The price-shopper on the phone") as HTMLInputElement).value).toBe("New one");
+  });
   it("a gateway failure with no sentence reads the same way", async () => {
     const reads = serve({ status: 502, body: {} });
     await save();

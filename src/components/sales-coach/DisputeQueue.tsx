@@ -44,6 +44,12 @@ const REPLY_UNKNOWN =
   "The server did not answer, so the reply may have been saved. The queue was read again: check it before replying again.";
 const CORRECT_UNKNOWN =
   "The server did not answer, so the score may have been corrected. The queue was read again: check the call's score before correcting it again.";
+// The same, when the queue could not be read again either: the list on screen is the old one, so it is not offered as
+// the thing to check.
+const REPLY_UNREAD =
+  "The server did not answer, so the reply may have been saved, and the queue could not be read again. Reload the page in a moment and check it before replying again.";
+const CORRECT_UNREAD =
+  "The server did not answer, so the score may have been corrected, and the queue could not be read again. Reload the page in a moment and check the call's score before correcting it again.";
 
 /**
  * What a refused answer says. null when it says nothing (a gateway page, a body cut off, a 5xx with no sentence): that
@@ -119,8 +125,9 @@ export function DisputeQueue({ repName, module = "sales_coach" }: { repName?: (r
   // The answered toggle stays clickable while a read is in flight; only the newest read may land.
   const loadSeq = useRef(0);
   // quiet: read again while the list stays on screen, so a card's typed note survives (a check after a lost answer,
-  // 2026-12-24). A quiet read that fails keeps the list it had.
-  const load = useCallback(async (quiet = false) => {
+  // 2026-12-24). A quiet read that fails keeps the list it had. Resolves to whether this read landed, so a line after
+  // a lost answer says "read again" only when it was.
+  const load = useCallback(async (quiet = false): Promise<boolean> => {
     const seq = ++loadSeq.current;
     if (!quiet) setState({ kind: "loading" });
     try {
@@ -129,13 +136,15 @@ export function DisputeQueue({ repName, module = "sales_coach" }: { repName?: (r
       const res = await fetch(`${ENDPOINT}${qs ? `?${qs}` : ""}`);
       if (!res.ok) {
         if (seq === loadSeq.current && !quiet) setState({ kind: "failed" });
-        return;
+        return false;
       }
       const body = (await res.json()) as { disputes: DisputeRow[] };
-      if (seq !== loadSeq.current) return;
+      if (seq !== loadSeq.current) return false;
       setState({ kind: "ready", disputes: body.disputes ?? [] });
+      return true;
     } catch {
       if (seq === loadSeq.current && !quiet) setState({ kind: "failed" });
+      return false;
     }
   }, [showAnswered, module]);
 
@@ -219,7 +228,7 @@ export function DisputeQueue({ repName, module = "sales_coach" }: { repName?: (r
       {state.kind === "ready" && state.disputes.length > 0 && (
         <ul className="space-y-3">
           {state.disputes.map((d) => (
-            <DisputeCard key={d.id} dispute={d} repName={repName} onAnswered={() => void load()} onCheck={() => void load(true)} />
+            <DisputeCard key={d.id} dispute={d} repName={repName} onAnswered={() => void load()} onCheck={() => load(true)} />
           ))}
         </ul>
       )}
@@ -236,8 +245,8 @@ function DisputeCard({
   dispute: DisputeRow;
   repName?: (repId: string) => string;
   onAnswered: () => void;
-  /** Read the queue again without clearing it, after an answer that never arrived. */
-  onCheck: () => void;
+  /** Read the queue again without clearing it, after an answer that never arrived. Resolves to whether it was read. */
+  onCheck: () => Promise<boolean>;
 }) {
   const [note, setNote] = useState("");
   const [sending, setSending] = useState(false);
@@ -251,7 +260,8 @@ function DisputeCard({
    * save" here would invite them to do it twice, and the second one is a second logged override on
    * a score that was already correct.
    */
-  const [correctedButUnreplied, setCorrectedButUnreplied] = useState<false | "refused" | "unknown">(false);
+  // "unread": the reply's answer was lost and the queue could not be read again either.
+  const [correctedButUnreplied, setCorrectedButUnreplied] = useState<false | "refused" | "unknown" | "unread">(false);
 
   const kind = itemKindOf(dispute.itemId);
 
@@ -277,8 +287,7 @@ function DisputeCard({
       setFailed(why);
     } catch {
       // The reply may have been saved: replying again would put a second reply on record (2026-12-24).
-      setFailed(REPLY_UNKNOWN);
-      onCheck();
+      setFailed((await onCheck()) ? REPLY_UNKNOWN : REPLY_UNREAD);
     } finally {
       setSending(false);
     }
@@ -314,18 +323,15 @@ function DisputeCard({
       });
     } catch {
       // The score may have moved: correcting again is a second logged override (the reason the state below exists).
-      setFailed(CORRECT_UNKNOWN);
+      setFailed((await onCheck()) ? CORRECT_UNKNOWN : CORRECT_UNREAD);
       setSending(false);
-      onCheck();
       return;
     }
     try {
       if (!res.ok) {
         const why = await refusal(res);
-        if (why === null) {
-          setFailed(CORRECT_UNKNOWN);
-          onCheck();
-        } else setFailed(why);
+        if (why === null) setFailed((await onCheck()) ? CORRECT_UNKNOWN : CORRECT_UNREAD);
+        else setFailed(why);
         return;
       }
       // The score has moved. From here nothing can un-move it, so no later failure may be
@@ -344,10 +350,8 @@ function DisputeCard({
       );
 
       if (answered === true) onAnswered();
-      else {
-        setCorrectedButUnreplied(answered);
-        if (answered === "unknown") onCheck();
-      }
+      else if (answered === "refused") setCorrectedButUnreplied("refused");
+      else setCorrectedButUnreplied((await onCheck()) ? "unknown" : "unread");
     } finally {
       setSending(false);
     }
@@ -459,11 +463,17 @@ function DisputeCard({
           )}
 
           {correctedButUnreplied && (
-            <p className="mt-2 text-[11px] text-amber-700 dark:text-amber-400">
+            <p role="status" className="mt-2 text-[11px] text-amber-700 dark:text-amber-400">
               {correctedButUnreplied === "unknown" ? (
                 <>
                   The score was corrected and {who} will see it. The server did not answer the reply, so it may have
                   been saved: the queue was read again. Check it before replying, and don&apos;t correct it again.
+                </>
+              ) : correctedButUnreplied === "unread" ? (
+                <>
+                  The score was corrected and {who} will see it. The server did not answer the reply, so it may have
+                  been saved, and the queue could not be read again. Reload the page in a moment and check it before
+                  replying, and don&apos;t correct it again.
                 </>
               ) : (
                 <>

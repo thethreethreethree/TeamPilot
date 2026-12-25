@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { countOf } from "@/lib/format/countOf";
 import LoadFailedLine from "@/components/ui/LoadFailedLine";
+import { answerMayHaveLanded } from "@/lib/http/fetchJson";
 
 /**
  * Remote Sales → Protection → Hide calls by phrase (0337, F33.8; company admins). A call whose transcript contains a
@@ -20,17 +21,28 @@ export function HidePhrasesPanel() {
   const [text, setText] = useState("");
   const [msg, setMsg] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-  const load = useCallback(async () => {
+  // Resolves to whether the phrases were read, so a line after a lost answer says "read again" only when it was. A failed
+  // read keeps the phrases on screen under a notice.
+  const load = useCallback(async (): Promise<boolean> => {
     try {
       const r = await fetch("/api/coach/remote/hide-phrases", { cache: "no-store" });
-      if (r.status === 403) return setState("hidden");
-      if (!r.ok) return setState("failed");
-      const j = (await r.json()) as { phrases: P[]; hiddenCalls?: H[] };
-      setPhrases(j.phrases);
+      if (r.status === 403) {
+        setState("hidden");
+        return false;
+      }
+      if (!r.ok) {
+        setState("failed");
+        return false;
+      }
+      const j = (await r.json()) as { phrases?: unknown; hiddenCalls?: H[] };
+      if (!Array.isArray(j.phrases)) throw new Error("bad shape");
+      setPhrases(j.phrases as P[]);
       setCalls(j.hiddenCalls ?? []);
       setState("ok");
+      return true;
     } catch {
       setState("failed");
+      return false;
     }
   }, []);
   useEffect(() => {
@@ -40,19 +52,26 @@ export function HidePhrasesPanel() {
   const send = async (method: "POST" | "DELETE", body: unknown, done: (j: { checking?: number | null }) => string) => {
     setBusy(true);
     setMsg(null);
+    // No answer had no catch: the button stopped and nothing was said (2026-12-24). The change may have been made, so
+    // the list is read again to show where it stands; the phrase typed stays in the box. The line says whether that read
+    // worked: a failed one leaves the list as it was, and "check it" would point at an old list.
+    const unanswered = async () =>
+      setMsg(
+        (await load())
+          ? "The server did not answer, so this may have been saved. The list below was read again: check it before trying again, so it is not done twice."
+          : "The server did not answer, so this may have been saved, and the list could not be read again. Reload the page in a moment and check it before trying again, so it is not done twice.",
+      );
     try {
       const r = await fetch("/api/coach/remote/hide-phrases", { method, headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
-      const j = (await r.json().catch(() => ({}))) as { error?: string; checking?: number | null };
-      if (!r.ok) return setMsg(j.error ?? "That didn't work.");
-      setMsg(done(j));
+      const j = (await r.json().catch(() => null)) as { error?: string; checking?: number | null } | null;
+      // A gateway page or a timeout with no sentence can come after the change was made: as unknown as no answer.
+      if (answerMayHaveLanded(r.status, j)) return await unanswered();
+      if (!r.ok) return setMsg(j?.error ?? "That didn't work.");
+      setMsg(done(j ?? {}));
       setText("");
       await load();
     } catch {
-      // No answer had no catch: the button stopped and nothing was said (2026-12-24). The change may have been made, so
-      // the list is read again to show where it stands; the phrase typed stays in the box.
-      // The standard no-answer words, as sendJson's MAY_HAVE_GONE_THROUGH (supervisor I5): one sentence everywhere.
-      setMsg("The server did not answer, so this may have been saved. The list below is read again: check it before trying again, so it is not done twice.");
-      await load();
+      await unanswered();
     } finally {
       setBusy(false);
     }
@@ -112,7 +131,7 @@ export function HidePhrasesPanel() {
       )}
       <div className="mt-3 flex flex-wrap gap-2">
         <input value={text} onChange={(e) => setText(e.currentTarget.value)} maxLength={120} placeholder="e.g. this is a personal call" aria-label="Phrase" className="min-w-0 flex-1 rounded-lg border border-default bg-base px-2 py-1 text-xs text-primary" />
-        <button type="button" disabled={busy || text.trim().length < 3} onClick={() => void send("POST", { phrase: text.trim() }, (j) => j.checking == null ? "Added. New calls are checked as they come in, but recent calls couldn't be checked — add it again later to retry." : `Added. Checking the last ${countOf(j.checking, "call")} for it now; new calls are checked as they come in.`)} className="rounded-lg bg-brand px-2.5 py-1 text-xs font-semibold text-black disabled:opacity-50">
+        <button type="button" disabled={busy || text.trim().length < 3} onClick={() => void send("POST", { phrase: text.trim() }, (j) => j.checking == null ? "Added. New calls are checked as they come in, but recent calls couldn't be checked." : `Added. Checking the last ${countOf(j.checking, "call")} for it now; new calls are checked as they come in.`)} className="rounded-lg bg-brand px-2.5 py-1 text-xs font-semibold text-black disabled:opacity-50">
           Add phrase
         </button>
       </div>

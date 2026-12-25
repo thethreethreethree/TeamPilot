@@ -23,6 +23,8 @@ const OPEN = {
   open: true,
   answer: null,
 };
+// A second dispute that only the read after the write finds, so a test can see which list is on screen.
+const OTHER = { ...OPEN, id: "d2", pitchId: "22222222-2222-4222-8222-222222222222", itemId: "deliv.pace", itemLabel: "Pace and pausing" };
 const QUEUE = "/api/coach/sales-session/pitch-score/disputes";
 const OVERRIDE = "/api/coach/sales-session/pitch-score/override";
 
@@ -50,7 +52,7 @@ beforeEach(() => {
         reads += 1;
         if (readFails === "lost" && reads > 1) return Promise.reject(new TypeError("Failed to fetch"));
         if (readFails === "500" && reads > 1) return ok({ error: "x" }, 500);
-        return ok({ disputes: [OPEN] });
+        return ok({ disputes: reads > 1 ? [OPEN, OTHER] : [OPEN] });
       }
       return ok({}, 404);
     }),
@@ -66,15 +68,17 @@ async function open() {
   await screen.findByText(/disputed/);
   fireEvent.change(screen.getByLabelText(/Reply to this dispute/i), { target: { value: "Listened back" } });
 }
-const note = () => (screen.getByLabelText(/Reply to this dispute/i) as HTMLTextAreaElement).value;
+// The first card's note: the read after a write can add a second card below it.
+const note = () => (screen.getAllByLabelText(/Reply to this dispute/i)[0] as HTMLTextAreaElement).value;
 
 describe("dispute reply with no answer", () => {
   it("says it may have been saved, reads the queue again, keeps the note", async () => {
     reply = lost;
     await open();
     fireEvent.click(screen.getByRole("button", { name: /^Reply$/ }));
-    expect(await screen.findByText(/the reply may have been saved/)).toBeTruthy();
+    expect(await screen.findByText("The server did not answer, so the reply may have been saved. The queue was read again: check it before replying again.")).toBeTruthy();
     await waitFor(() => expect(reads).toBe(2));
+    expect(screen.getByText("Pace and pausing")).toBeTruthy();
     expect(note()).toBe("Listened back");
     expect(screen.queryByText(/Nothing was recorded/)).toBeNull();
   });
@@ -91,9 +95,11 @@ describe("dispute reply with no answer", () => {
     readFails = how;
     await open();
     fireEvent.click(screen.getByRole("button", { name: /^Reply$/ }));
-    expect(await screen.findByText(/the reply may have been saved/)).toBeTruthy();
+    expect(await screen.findByText("The server did not answer, so the reply may have been saved, and the queue could not be read again. Reload the page in a moment and check it before replying again.")).toBeTruthy();
     await waitFor(() => expect(reads).toBe(2));
     expect(screen.queryByText(/could not be loaded/)).toBeNull();
+    expect(screen.queryByText(/was read again/)).toBeNull();
+    expect(screen.getByText("Tone and certainty")).toBeTruthy();
     expect(note()).toBe("Listened back");
   });
 
@@ -116,9 +122,23 @@ describe("correction with no answer", () => {
     reply = () => ok({ ok: true });
     await open();
     correct();
-    expect(await screen.findByText(/the score may have been corrected/)).toBeTruthy();
+    expect(await screen.findByText("The server did not answer, so the score may have been corrected. The queue was read again: check the call's score before correcting it again.")).toBeTruthy();
     expect(posts).toEqual([OVERRIDE]);
     await waitFor(() => expect(reads).toBe(2));
+    expect(screen.getByText("Pace and pausing")).toBeTruthy();
+    expect(note()).toBe("Listened back");
+  });
+
+  it("no answer and a re-read that fails: says the queue could not be read, and keeps the list and the note", async () => {
+    override = lost;
+    reply = () => ok({ ok: true });
+    readFails = "lost";
+    await open();
+    correct();
+    expect(await screen.findByText("The server did not answer, so the score may have been corrected, and the queue could not be read again. Reload the page in a moment and check the call's score before correcting it again.")).toBeTruthy();
+    expect(posts).toEqual([OVERRIDE]);
+    expect(screen.getByText("Tone and certainty")).toBeTruthy();
+    expect(screen.queryByText("Pace and pausing")).toBeNull();
     expect(note()).toBe("Listened back");
   });
 
@@ -143,9 +163,20 @@ describe("correction with no answer", () => {
     reply = lost;
     await open();
     correct();
-    expect(await screen.findByText(/server did not answer the reply, so it may have/)).toBeTruthy();
+    expect(await screen.findByText(/server did not answer the reply, so it may have\s+been saved: the queue was read again\./)).toBeTruthy();
     expect(screen.getByText(/don't correct it again/)).toBeTruthy();
     await waitFor(() => expect(reads).toBe(2));
+  });
+
+  it("corrected, then the reply's answer was lost and the queue could not be read: says so, never that it was read", async () => {
+    override = () => ok({ ok: true });
+    reply = lost;
+    readFails = "500";
+    await open();
+    correct();
+    expect(await screen.findByText(/so it may have\s+been saved, and the queue could not be read again\. Reload the page in a moment and check it before\s+replying, and don't correct it again\./)).toBeTruthy();
+    expect(screen.queryByText(/was read again/)).toBeNull();
+    expect(screen.getByText("Tone and certainty")).toBeTruthy();
   });
 
   it("corrected, then the reply was refused: says just reply", async () => {

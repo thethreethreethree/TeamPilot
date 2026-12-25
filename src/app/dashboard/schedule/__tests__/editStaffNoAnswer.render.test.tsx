@@ -122,4 +122,35 @@ describe("deactivating a staff member", () => {
     );
     await waitFor(() => expect(reads()).toBe(2));
   });
+
+  it("no answer and a re-read that works: the list shows the status the read found", async () => {
+    let reads = 0;
+    vi.stubGlobal("fetch", vi.fn(async (_url: string, init?: RequestInit) => {
+      if (init?.method === "PATCH") throw new TypeError("Failed to fetch");
+      reads += 1;
+      return new Response(JSON.stringify({ employees: [{ id: "e1", name: "Ana Lopez", role: null, skills: [], maxHoursWeek: null, status: reads === 1 ? "active" : "inactive" }] }));
+    }));
+    render(<RosterPage />);
+    fireEvent.click(await screen.findByRole("button", { name: "Deactivate" }));
+    expect(await screen.findByText(/Ana Lopez may have been deactivated\. The list below was read again: check it before pressing again\./)).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Reactivate" })).toBeTruthy();
+  });
+
+  it("no answer and a re-read that fails: says the list could not be read, and keeps the list as it was", async () => {
+    let reads = 0;
+    vi.stubGlobal("fetch", vi.fn(async (_url: string, init?: RequestInit) => {
+      if (init?.method === "PATCH") throw new TypeError("Failed to fetch");
+      reads += 1;
+      if (reads > 1) throw new TypeError("Failed to fetch");
+      return new Response(JSON.stringify({ employees: [{ id: "e1", name: "Ana Lopez", role: null, skills: [], maxHoursWeek: null, status: "active" }] }));
+    }));
+    render(<RosterPage />);
+    fireEvent.click(await screen.findByRole("button", { name: "Deactivate" }));
+    expect(await screen.findByText(
+      "The server did not answer, so Ana Lopez may have been deactivated, and the list could not be read again. Reload the page in a moment and check it before pressing again.",
+    )).toBeTruthy();
+    expect(screen.queryByText(/was read again/)).toBeNull();
+    expect(screen.getByRole("button", { name: "Deactivate" })).toBeTruthy();
+    expect(screen.getByText("Ana Lopez")).toBeTruthy();
+  });
 });

@@ -49,8 +49,42 @@ describe("CallAccessGrants", () => {
     fireEvent.change(screen.getByLabelText("Teammate"), { target: { value: "u2" } });
     fireEvent.change(screen.getByLabelText("Reason"), { target: { value: "Shadowing" } });
     fireEvent.click(screen.getByRole("button", { name: "Give access" }));
-    expect(await screen.findByText("The server did not answer, so this access change may have been saved. The list below is read again: check it before trying again, so it is not done twice.")).toBeTruthy();
+    expect(await screen.findByText("The server did not answer, so this access change may have been saved. The list below was read again: check it before trying again, so it is not done twice.")).toBeTruthy();
     await waitFor(() => expect(reads).toBe(2));
+    expect(screen.getByText(/Shadowing · by Max/)).toBeTruthy();
     expect((screen.getByLabelText("Reason") as HTMLInputElement).value).toBe("Shadowing");
+  });
+
+  it("taking access back with no answer and a re-read that fails says the list could not be read, and keeps the list", async () => {
+    let reads = 0;
+    vi.stubGlobal("fetch", vi.fn(async (u: string, init?: RequestInit) => {
+      if (!String(u).includes("/grants")) return new Response(JSON.stringify({ members: [] }));
+      if (init?.method === "DELETE") throw new TypeError("Failed to fetch");
+      reads += 1;
+      if (reads > 1) throw new TypeError("Failed to fetch");
+      return new Response(JSON.stringify({ grants: [GRANT] }));
+    }));
+    render(<CallAccessGrants sessionId="s1" />);
+    expect(await screen.findByText("Sam Rep")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Take back" }));
+    expect(await screen.findByText("The server did not answer, so this access change may have been saved, and the list could not be read again. Reload the page in a moment and check it before trying again, so it is not done twice.")).toBeTruthy();
+    expect(screen.queryByText(/was read again/)).toBeNull();
+    expect(screen.getByText("Sam Rep")).toBeTruthy();
+  });
+
+  it("a gateway page with no sentence is taken as no answer, not as a refusal", async () => {
+    let reads = 0;
+    vi.stubGlobal("fetch", vi.fn(async (u: string, init?: RequestInit) => {
+      if (!String(u).includes("/grants")) return new Response(JSON.stringify({ members: [] }));
+      if (init?.method === "DELETE") return new Response("<html>Bad gateway</html>", { status: 502 });
+      reads += 1;
+      return new Response(JSON.stringify({ grants: [GRANT] }));
+    }));
+    render(<CallAccessGrants sessionId="s1" />);
+    expect(await screen.findByText("Sam Rep")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Take back" }));
+    expect(await screen.findByText(/may have been saved\. The list below was read again/)).toBeTruthy();
+    expect(screen.queryByText("That didn't work.")).toBeNull();
+    expect(reads).toBe(2);
   });
 });

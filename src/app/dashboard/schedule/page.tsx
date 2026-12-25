@@ -30,10 +30,11 @@ export default function ScheduleRosterPage() {
   // An add with no answer whose person is not yet seen in the list: Add waits until the form is changed, so the same
   // person is never one stray press from being added twice (cross-exam round 30). Holds the name, and its sentence is
   // drawn from it rather than from formError, which an edit or a status change clears (cross-exam round 31).
-  const [addHeld, setAddHeld] = useState<string | null>(null);
+  // `read`: whether the roster was read again after it, so the sentence never points at a list that could not be read.
+  const [addHeld, setAddHeld] = useState<{ name: string; read: boolean } | null>(null);
   // Held while the form still names the person sent, not reset by an effect: a reset on every edit, then a hold set
   // after the re-read, landed on the next person typed while it saved (supervisor round 33).
-  const addIsHeld = addHeld !== null && form.name.trim() === addHeld;
+  const addIsHeld = addHeld !== null && form.name.trim() === addHeld.name;
   const [togglingId, setTogglingId] = useState<string | null>(null);
   const togglingRef = useRef<Set<string>>(new Set()); // per-id double-submit latch (RQ13 class)
   const [editingId, setEditingId] = useState<string | null>(null);
@@ -103,7 +104,7 @@ export default function ScheduleRosterPage() {
         clearSent();
         return;
       }
-      setAddHeld(name);
+      setAddHeld({ name, read: list !== null });
     };
     try {
       const res = await fetch("/api/schedule/employees", {
@@ -188,10 +189,16 @@ export default function ScheduleRosterPage() {
     setFormError(null);
     const next = emp.status === "active" ? "inactive" : "active";
     // No answer: the change may have landed. The roster is read again, so the button shows the status as it now stands
-    // (a second press on a stale row would set the same status, which is harmless).
+    // (a second press on a stale row would set the same status, which is harmless). The line says whether that read
+    // worked: a failed one leaves the list as it was, and "it was read again" would send the person to an old list.
     const statusNoAnswer = async () => {
-      await load();
-      setFormError(`The server did not answer, so ${emp.name} may have been ${next === "inactive" ? "deactivated" : "reactivated"}. The list below was read again: check it before pressing again.`);
+      const read = (await load()) !== null;
+      const done = next === "inactive" ? "deactivated" : "reactivated";
+      setFormError(
+        read
+          ? `The server did not answer, so ${emp.name} may have been ${done}. The list below was read again: check it before pressing again.`
+          : `The server did not answer, so ${emp.name} may have been ${done}, and the list could not be read again. Reload the page in a moment and check it before pressing again.`,
+      );
     };
     try {
       const res = await fetch(`/api/schedule/employees/${emp.id}`, {
@@ -259,7 +266,9 @@ export default function ScheduleRosterPage() {
         {formError && <p role="alert" className="text-xs text-red-300">{formError}</p>}
         {addIsHeld && (
           <p role="status" className="text-xs text-amber-300">
-            The server did not answer, so {addHeld} may have been added. Check the list below; change the form to add them again.
+            {addHeld?.read
+              ? `The server did not answer, so ${addHeld.name} may have been added. Check the list below; change the form to add them again.`
+              : `The server did not answer, so ${addHeld?.name} may have been added, and the list could not be read again. Reload the page in a moment and check it; change the form to add them again.`}
           </p>
         )}
         <button

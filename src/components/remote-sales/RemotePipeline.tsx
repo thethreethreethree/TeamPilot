@@ -195,24 +195,27 @@ export function RemotePipeline() {
   const [addNote, setAddNote] = useState<string | null>(null);
 
   const beginLoad = useLatestOnly();
-  const load = useCallback(async () => {
+  // Resolves to whether this read landed, so a line after a lost answer says "read again" only when it was.
+  const load = useCallback(async (): Promise<boolean> => {
     const isLatest = beginLoad();
     setFailed(false);
     try {
       const q = whose === "mine" ? "" : `?repId=${encodeURIComponent(whose)}`;
       const r = await fetch(`/api/coach/remote/prospects${q}`, { cache: "no-store" });
-      if (!isLatest()) return;
+      if (!isLatest()) return false;
       if (!r.ok) throw new Error(String(r.status));
       const j = await r.json();
       // Switching Whose pipeline quickly: only the newest person's answer is shown (audit 2026-12-15).
-      if (!isLatest()) return;
+      if (!isLatest()) return false;
       setData(j);
+      return true;
     } catch {
-      if (!isLatest()) return;
+      if (!isLatest()) return false;
       // A switch of "Whose pipeline" has already cleared the last person's deals (the effect below), so nothing of
       // theirs can stay above the failure. A refresh after editing a deal that fails keeps the pipeline and the open
       // deal under a notice, where clearing here used to empty the page and close the deal (2026-12-24).
       setFailed(true);
+      return false;
     }
   }, [whose, beginLoad]);
   // A different person's pipeline: clear the last one first (review 2026-11-26), so no view briefly shows the previous
@@ -340,7 +343,7 @@ export function RemotePipeline() {
         </div>
       </div>
 
-      {adding && whose === "mine" && <NewProspect org0={startOrg ?? ""} onUnsure={() => void load()} onDone={(id, note) => { setAdding(false); setAddNote(note ?? null); void load(); if (id) open(id); }} />}
+      {adding && whose === "mine" && <NewProspect org0={startOrg ?? ""} onUnsure={load} onDone={(id, note) => { setAdding(false); setAddNote(note ?? null); void load(); if (id) open(id); }} />}
       {addNote && (
         <p role="alert" className="text-xs text-amber-700 dark:text-amber-300">
           {addNote}{" "}
@@ -527,8 +530,14 @@ export function RemotePipeline() {
 
 const PROSPECT_NO_ANSWER =
   "The server did not answer, so the prospect may have been added. The list has been read again: if it is not there, press Add to pipeline again.";
+// The same, when the list could not be read again: the list on screen is the old one, so "if it is not there" would
+// send the person to add it a second time.
+const PROSPECT_NO_ANSWER_UNREAD =
+  "The server did not answer, so the prospect may have been added, and the list could not be read again. Reload the page in a moment and check it before adding it again.";
 
-function NewProspect({ onDone, onUnsure, org0 = "" }: { onDone: (id: string | null, note?: string) => void; onUnsure?: () => void; org0?: string }) {
+// onUnsure reads the list again and resolves to whether it did; a caller that cannot tell gives undefined, which is
+// taken as not read.
+function NewProspect({ onDone, onUnsure, org0 = "" }: { onDone: (id: string | null, note?: string) => void; onUnsure?: () => Promise<boolean> | void; org0?: string }) {
   const simpleNew = useContext(SimpleView);
   const [name, setName] = useState("");
   const [org, setOrg] = useState(org0);
@@ -562,8 +571,7 @@ function NewProspect({ onDone, onUnsure, org0 = "" }: { onDone: (id: string | nu
       // No answer, a gateway page or a 5xx with no sentence, or a success cut off before its id: it may have been added.
       // The form keeps what was typed and the list is read again, so a second press is a choice made looking at it.
       if (!r || (r.ok && !d.id) || (!r.ok && !d.id && answerMayHaveLanded(r.status, d))) {
-        setErr(PROSPECT_NO_ANSWER);
-        onUnsure?.();
+        setErr((await onUnsure?.()) === true ? PROSPECT_NO_ANSWER : PROSPECT_NO_ANSWER_UNREAD);
         return;
       }
       // Added, but a later step failed (its account): the deal exists, so the form closes on it and the warning goes

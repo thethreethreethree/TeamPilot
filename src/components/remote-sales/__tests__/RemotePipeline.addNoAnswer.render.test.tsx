@@ -82,3 +82,44 @@ describe("adding a prospect when the answer is lost", () => {
     expect(seen.listReads).toBe(before);
   });
 });
+
+describe("adding a prospect when the answer is lost: what the read after it found", () => {
+  const row = (id: string, name: string) => ({ id, repId: "r", name, organization: null, status: "open", stageLabel: null, source: null, amount: null, nextCallDate: null, nextCallTime: null, lastCallAt: null, callCount: 0, createdAt: "2026-11-20T00:00:00Z", openTodos: 0, nextTodo: null, sentiment: null });
+  const listOf = (rows: unknown[]) => new Response(JSON.stringify({ prospects: rows, totals: { open: { count: rows.length, amount: 0 }, won: { count: 0, amount: 0 }, lost: { count: 0, amount: 0 } }, viewerId: "r" }));
+  function serve(second: "works" | "fails") {
+    let reads = 0;
+    vi.stubGlobal("fetch", vi.fn(async (url: string, init?: { method?: string }) => {
+      if (url === "/api/coach/remote/prospects" && init?.method === "POST") throw new TypeError("Failed to fetch");
+      if (url.startsWith("/api/coach/remote/prospects")) {
+        reads += 1;
+        if (reads === 1) return listOf([row("p0", "Globex")]);
+        if (second === "fails") throw new TypeError("Failed to fetch");
+        return listOf([row("p0", "Globex"), row("p1", "Initech")]);
+      }
+      return new Response(JSON.stringify({}));
+    }));
+  }
+  async function add() {
+    render(<RemotePipeline />);
+    await screen.findByText("Globex");
+    fireEvent.click(screen.getByRole("button", { name: /New prospect/ }));
+    fireEvent.change(screen.getByLabelText("Prospect name"), { target: { value: "Initech" } });
+    fireEvent.click(screen.getByRole("button", { name: "Add to pipeline" }));
+  }
+
+  it("a re-read that works says the list has been read again, and shows the prospect it found", async () => {
+    serve("works");
+    await add();
+    expect(await screen.findByText("The server did not answer, so the prospect may have been added. The list has been read again: if it is not there, press Add to pipeline again.")).toBeTruthy();
+    expect(screen.getAllByText("Initech").length).toBeGreaterThan(0);
+  });
+
+  it("a re-read that fails says the list could not be read, and keeps the list on screen", async () => {
+    serve("fails");
+    await add();
+    expect(await screen.findByText("The server did not answer, so the prospect may have been added, and the list could not be read again. Reload the page in a moment and check it before adding it again.")).toBeTruthy();
+    expect(screen.getByText("Globex")).toBeTruthy();
+    expect(screen.queryByText(/if it is not there/)).toBeNull();
+    expect((screen.getByLabelText("Prospect name") as HTMLInputElement).value).toBe("Initech");
+  });
+});

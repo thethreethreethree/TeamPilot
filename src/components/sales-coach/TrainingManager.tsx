@@ -69,7 +69,8 @@ export function TrainingManager() {
   // Past the route's rep limit the rest are not read; say how many were (review 2026-12-20).
   const [needsPartial, setNeedsPartial] = useState<{ read: number; total: number } | null>(null);
 
-  const load = useCallback(async () => {
+  // Resolves to whether training was read, so a line after a lost answer says "read again" only when it was.
+  const load = useCallback(async (): Promise<boolean> => {
     const ok = (r: Response) => (r.ok ? r.json() : Promise.reject(new Error(String(r.status))));
     try {
       const [s, a, st, el] = await Promise.all([
@@ -89,8 +90,10 @@ export function TrainingManager() {
       setItemsReady(el?.available !== false);
       setItems(el?.items ?? []);
       setItemTags(el?.tags ?? []);
+      return true;
     } catch {
       setLoadFailed(true);
+      return false;
     }
   }, []);
 
@@ -161,7 +164,7 @@ export function TrainingManager() {
       const j = namingSignedOut(r.status, await r.json().catch(() => ({}))) as { error?: unknown };
       if (!r.ok) {
         if (typeof j.error === "string") setMsg(j.error);
-        else unanswered();
+        else await unanswered();
         return false;
       }
       setMsg(ok);
@@ -171,15 +174,19 @@ export function TrainingManager() {
       // No answer threw out of here unhandled, and the manager saw nothing, though the change may have been saved
       // (a second Save scenario made a second scenario). The list is read again, the form keeps its values, and the
       // line says to check (2026-12-24 sweep).
-      unanswered();
+      await unanswered();
       return false;
     } finally {
       setBusy(false);
     }
   };
-  const unanswered = () => {
-    setMsg("The server did not answer, so this may have been saved. Training was read again: check it below before trying again.");
-    void load();
+  // The line says whether training was read again: a failed read keeps what is on screen, which may be out of date.
+  const unanswered = async () => {
+    setMsg(
+      (await load())
+        ? "The server did not answer, so this may have been saved. Training was read again: check it below before trying again."
+        : "The server did not answer, so this may have been saved, and training could not be read again. Reload the page in a moment and check it before trying again.",
+    );
   };
 
   if (notReady) return <p className="text-xs text-muted">{notReady}</p>;

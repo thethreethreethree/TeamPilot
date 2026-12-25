@@ -21,18 +21,22 @@ export default function DocumentsPage() {
   const [docs, setDocs] = useState<Doc[] | null>(null);
   const [err, setErr] = useState<string | null>(null);
   const [openId, setOpenId] = useState<string | null>(null);
-  const load = useCallback(async () => {
+  // Resolves to whether the documents were read. A failed read keeps the documents on screen; `quiet` leaves its line
+  // to the caller, which says the versions could not be read again rather than claiming they were.
+  const load = useCallback(async (quiet = false): Promise<boolean> => {
     try {
       const r = await fetch("/api/coach/remote/documents", { cache: "no-store" });
       const j = (await r.json().catch(() => ({}))) as { documents?: Doc[]; error?: string };
       if (!r.ok || !Array.isArray(j.documents)) {
-        setErr(j.error ?? "Couldn't load your documents — try again.");
-        return;
+        if (!quiet) setErr(j.error ?? "Couldn't load your documents — try again.");
+        return false;
       }
       setErr(null);
       setDocs(j.documents);
+      return true;
     } catch {
-      setErr("Couldn't reach the server.");
+      if (!quiet) setErr("Couldn't reach the server.");
+      return false;
     }
   }, []);
   useEffect(() => {
@@ -75,7 +79,7 @@ export default function DocumentsPage() {
   );
 }
 
-function DocumentView({ doc, onBack, onRevised }: { doc: Doc; onBack: () => void; onRevised: () => Promise<void> }) {
+function DocumentView({ doc, onBack, onRevised }: { doc: Doc; onBack: () => void; onRevised: (quiet?: boolean) => Promise<boolean> }) {
   const latest = doc.versions[doc.versions.length - 1]!;
   const [shown, setShown] = useState(latest.version);
   const [instruction, setInstruction] = useState("");
@@ -86,10 +90,15 @@ function DocumentView({ doc, onBack, onRevised }: { doc: Doc; onBack: () => void
 
   // No answer, or a gateway failure with no sentence: the coach may have written a new version, and asking again made
   // (and paid for) another. The document is read again, so a new version opens if it was made, and the instruction
-  // stays in the box (2026-12-24 sweep).
-  const unanswered = () => {
-    setNote("The server did not answer, so a new version may have been made. The versions above were read again: check them before asking again.");
-    void onRevised();
+  // stays in the box (2026-12-24 sweep). The line says whether that read worked: a failed one leaves the versions as
+  // they were, and "they were read again" would send the person to check an old list.
+  const unanswered = async () => {
+    const read = await onRevised(true);
+    setNote(
+      read
+        ? "The server did not answer, so a new version may have been made. The versions above were read again: check them before asking again."
+        : "The server did not answer, so a new version may have been made, and the versions could not be read again. Reload the page in a moment and check them before asking again.",
+    );
   };
   const revise = async () => {
     if (instruction.trim().length < 3) return;
@@ -99,14 +108,14 @@ function DocumentView({ doc, onBack, onRevised }: { doc: Doc; onBack: () => void
       const r = await fetch(`/api/coach/remote/documents/${doc.id}/revise`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ instruction: instruction.trim() }) });
       const j = namingSignedOut(r.status, await r.json().catch(() => ({}))) as { version?: Version; suppressed?: boolean; error?: unknown };
       if (!r.ok && typeof j.error === "string") setNote(j.error);
-      else if (!r.ok) unanswered();
+      else if (!r.ok) await unanswered();
       else if (j.suppressed) setNote("The coach isn't answering on this account right now — nothing was changed.");
       else {
         setInstruction("");
         await onRevised();
       }
     } catch {
-      unanswered();
+      await unanswered();
     } finally {
       setBusy(false);
     }

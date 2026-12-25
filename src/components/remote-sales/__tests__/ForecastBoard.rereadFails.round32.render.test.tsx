@@ -28,6 +28,23 @@ async function submit(amount: string) {
   fireEvent.click(screen.getByRole("button", { name: "Save" }));
 }
 
+// Cross-exam round 34 survivor (FB quietOnSaved): a save that went in, followed by a failed read, had no test.
+describe("ForecastBoard: the read after a save that went in", () => {
+  it("fails: it says it was saved and could not be read again, and the board stays", async () => {
+    let posted = 0;
+    vi.stubGlobal("fetch", vi.fn(async (_u: string, init?: RequestInit) => {
+      if (init?.method === "POST") { posted += 1; return new Response(JSON.stringify({ ok: true })); }
+      if (posted > 0) return new Response("{}", { status: 500 });
+      return new Response(JSON.stringify({ period: "2026-Q4", viewerId: "me", submissions: [], targets: [] }));
+    }));
+    render(<ForecastBoard deals={[]} people={["me"]} isManager={false} nameOf={() => null} today="2026-11-27" />);
+    await submit("9000");
+    expect(await screen.findByText("Saved. The forecast could not be read again: reload to see the change.")).toBeTruthy();
+    expect(screen.queryByText(/Couldn.t load the forecast/)).toBeNull();
+    expect(screen.getAllByRole("button", { name: "Submit" }).length).toBeGreaterThan(0);
+  });
+});
+
 describe("ForecastBoard: the read after a save with no answer", () => {
   it("fails: the board and the typed amount stay, and the line says it could not be read", async () => {
     mount(true);

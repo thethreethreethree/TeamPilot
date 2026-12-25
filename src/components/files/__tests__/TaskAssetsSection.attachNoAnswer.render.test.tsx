@@ -65,6 +65,33 @@ describe("TaskAssetsSection: attaching with no answer", () => {
     expect(screen.queryByText(/modal error/)).toBeNull();
   });
 
+  it.each([
+    ["works", "The server did not answer, so the file may have been attached. The files below were read again: check them before attaching it again.", "brief"],
+    ["fails", "The server did not answer, so the file may have been attached, and the files could not be read again. Reload the page in a moment and check them before attaching it again.", "Old deck"],
+  ])("no answer and a re-read that %s: the toast says which, and the files on screen are the newest read", async (second, line, shown) => {
+    let reads = 0;
+    const row = (id: string, title: string) => ({ id, title, description: null, mimeType: "text/plain", sizeBytes: 1, classificationLane: "casual", accessRole: "everyone", uploaderId: "u1", createdAt: "2026-12-01T00:00:00Z", departmentIds: [], taskIds: ["t1"], tags: [] });
+    vi.stubGlobal("fetch", vi.fn(async (u: string, init?: RequestInit) => {
+      const url = String(u);
+      if (url === "/api/files" && init?.method === "POST") throw new TypeError("Failed to fetch");
+      if (url.startsWith("/api/files")) {
+        reads += 1;
+        if (reads === 1) return new Response(JSON.stringify({ files: [row("1", "Old deck")], casual: { remaining: 3 } }));
+        if (second === "fails") throw new TypeError("Failed to fetch");
+        return new Response(JSON.stringify({ files: [row("1", "Old deck"), row("2", "brief")], casual: { remaining: 3 } }));
+      }
+      return new Response(JSON.stringify({ departments: [], tasks: [] }));
+    }));
+    render(<TaskAssetsSection taskId="t1" />);
+    await screen.findByText("Old deck");
+    fireEvent.click(screen.getByText("pick"));
+    fireEvent.click(screen.getByText("save"));
+    await waitFor(() => expect(toasts.error[0]?.[1]).toBe(line));
+    expect(screen.getByText(shown)).toBeTruthy();
+    expect(screen.getByText("Old deck")).toBeTruthy();
+    expect(screen.queryByText(/Couldn.t load this task/)).toBeNull();
+  });
+
   it("a refusal stays in the form with the route's sentence", async () => {
     serve(async () => new Response(JSON.stringify({ error: "That file type isn't allowed." }), { status: 400 }));
     await attach();

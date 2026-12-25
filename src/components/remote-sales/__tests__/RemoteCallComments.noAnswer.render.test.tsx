@@ -177,3 +177,98 @@ describe("a comment after no answer", () => {
     expect(toRep.disabled).toBe(false);
   });
 });
+
+/**
+ * Supervisor: after no answer the line said "The comments were read again" without checking that the read worked. A
+ * failed read (common right after a dropped connection) left the old list on screen, the person found nothing there and
+ * pressed again. The line now says which, and a failed read keeps the comments already shown.
+ */
+describe("what the read after a lost answer found", () => {
+  const moment = (id: string, detail: string, atSeconds: number) => ({ id, kind: "comment", atSeconds, label: "Max", detail, points: null });
+  function serve(second: "works" | "fails", write: () => Promise<Response> = () => Promise.reject(new TypeError("Failed to fetch"))) {
+    let n = 0;
+    vi.stubGlobal("fetch", vi.fn((url: string, init?: { method?: string }) => {
+      if (url.startsWith(READ)) {
+        n += 1;
+        if (n > 1 && second === "fails") return Promise.reject(new TypeError("Failed to fetch"));
+        const moments = n === 1 ? [moment("c1", "Slow down here", 65)] : [moment("c1", "Slow down here", 65), moment("c2", "Ask about budget", 0)];
+        return ok({ moments, viewerId: "mgr", pitchId: "p1", repId: "rep1" });
+      }
+      if ((url === POST || url === REPLY) && init?.method === "POST") return write();
+      if (url === "/api/team") return ok({ members: [] });
+      return ok({}, 500);
+    }));
+  }
+
+  it("a comment, and a re-read that works: says the comments were read again, and shows the comment it found", async () => {
+    serve("works");
+    await writeComment();
+    fireEvent.click(screen.getByRole("button", { name: /send to rep/i }));
+    const line = await screen.findByText("The server did not answer, so the comment may have been saved. The comments were read again: check them before saving it again. Change the words to save it again.");
+    expect(line.getAttribute("role")).toBe("status");
+    // The box still holds the words, so the comment read back is the one outside it.
+    expect(screen.getAllByText("Ask about budget").some((e) => e.tagName !== "TEXTAREA")).toBe(true);
+  });
+
+  it("a comment, and a re-read that fails: says the comments could not be read, and keeps the comments shown", async () => {
+    serve("fails");
+    const box = await writeComment();
+    fireEvent.click(screen.getByRole("button", { name: /send to rep/i }));
+    expect(await screen.findByText("The server did not answer, so the comment may have been saved, and the comments could not be read again. Reload the page in a moment and check them before saving it again. Change the words to save it again.")).toBeTruthy();
+    expect(screen.queryByText(/were read again/)).toBeNull();
+    expect(screen.getByText("Slow down here")).toBeTruthy();
+    expect(screen.queryByText(/Couldn.t load the comments on this call/)).toBeNull();
+    expect(box.value).toBe("Ask about budget");
+    expect((screen.getByRole("button", { name: /send to rep/i }) as HTMLButtonElement).disabled).toBe(true);
+  });
+
+  it("a reply, and a re-read that fails: says the thread could not be read, and keeps the words", async () => {
+    serve("fails");
+    render(<RemoteCallComments sessionId="s1" />);
+    fireEvent.click(await screen.findByRole("button", { name: "Reply" }));
+    fireEvent.change(screen.getByLabelText("Reply"), { target: { value: "Will do" } });
+    fireEvent.click(screen.getByRole("button", { name: "Send reply" }));
+    expect(await screen.findByText("The server did not answer, so the reply may have been saved, and the thread could not be read again. Reload the page in a moment and check it, then change the words to send it again.")).toBeTruthy();
+    expect(screen.getByText("Slow down here")).toBeTruthy();
+    expect((screen.getByLabelText("Reply") as HTMLTextAreaElement).value).toBe("Will do");
+  });
+
+  it("a reply, and a re-read that works: says the thread was read again", async () => {
+    serve("works");
+    render(<RemoteCallComments sessionId="s1" />);
+    fireEvent.click(await screen.findByRole("button", { name: "Reply" }));
+    fireEvent.change(screen.getByLabelText("Reply"), { target: { value: "Will do" } });
+    fireEvent.click(screen.getByRole("button", { name: "Send reply" }));
+    expect(await screen.findByText("The server did not answer, so the reply may have been saved. The thread was read again: check it, then change the words to send it again.")).toBeTruthy();
+    expect(screen.getByText("Ask about budget")).toBeTruthy();
+  });
+
+  it("the hold is the words at that moment: the same note at another moment of the call can be saved", async () => {
+    serve("works");
+    await writeComment();
+    fireEvent.click(screen.getByRole("button", { name: /send to rep/i }));
+    await screen.findByText(/Change the words to save it again\./);
+    const toRep = screen.getByRole("button", { name: /send to rep/i }) as HTMLButtonElement;
+    expect(toRep.disabled).toBe(true);
+    fireEvent.change(screen.getByLabelText("At"), { target: { value: "1:05" } });
+    expect(toRep.disabled).toBe(false);
+    fireEvent.change(screen.getByLabelText("At"), { target: { value: "0:00" } });
+    expect(toRep.disabled).toBe(true);
+  });
+
+  it("when another line takes the place of the hold's, the reason stays on screen while Save is off", async () => {
+    let writes = 0;
+    serve("works", () => (++writes === 1 ? Promise.reject(new TypeError("Failed to fetch")) : ok({ error: "Keep comments to 2000 characters." }, 400)));
+    const box = await writeComment();
+    fireEvent.click(screen.getByRole("button", { name: /send to rep/i }));
+    await screen.findByText(/Change the words to save it again\./);
+    const HOLD = "This comment may have been saved already. Check the comments, then change the words to save it again.";
+    expect(screen.queryByText(HOLD)).toBeNull(); // the no-answer line already says it
+    fireEvent.change(box, { target: { value: "Ask about budget now" } });
+    fireEvent.click(screen.getByRole("button", { name: /send to rep/i }));
+    expect(await screen.findByText("Keep comments to 2000 characters.")).toBeTruthy();
+    fireEvent.change(box, { target: { value: "Ask about budget" } });
+    expect((screen.getByRole("button", { name: /send to rep/i }) as HTMLButtonElement).disabled).toBe(true);
+    expect(screen.getByText(HOLD).getAttribute("role")).toBe("status");
+  });
+});

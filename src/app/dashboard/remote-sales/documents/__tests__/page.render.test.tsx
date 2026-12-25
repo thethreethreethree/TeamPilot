@@ -91,6 +91,20 @@ describe("Documents page: a revision with no answer", () => {
     expect(await screen.findByText("With pricing part.")).toBeTruthy();
     expect((screen.getByPlaceholderText(/Make it shorter/) as HTMLInputElement).value).toBe("add pricing");
   });
+  it("no answer and a re-read that fails: says the versions could not be read, and keeps the document on screen", async () => {
+    let reads = 0;
+    vi.stubGlobal("fetch", vi.fn((_url: string, init?: { method?: string }) => {
+      if (init?.method === "POST") return Promise.reject(new TypeError("Failed to fetch"));
+      reads += 1;
+      if (reads > 1) return Promise.reject(new TypeError("Failed to fetch"));
+      return json({ available: true, documents: [DOC] });
+    }));
+    await ask();
+    expect(await screen.findByText("The server did not answer, so a new version may have been made, and the versions could not be read again. Reload the page in a moment and check them before asking again.")).toBeTruthy();
+    expect(screen.queryByText(/were read again/)).toBeNull();
+    expect(screen.getByText("Short: setup fee.")).toBeTruthy();
+    expect((screen.getByPlaceholderText(/Make it shorter/) as HTMLInputElement).value).toBe("add pricing");
+  });
   it("a gateway failure with no sentence reads the same way", async () => {
     const reads = serve({ status: 504, body: {} }, false);
     await ask();

@@ -135,15 +135,20 @@ export function KeywordTrackers() {
     }
   };
 
-  const load = useCallback(async () => {
+  // Resolves to whether the list was read, so a line after a lost answer never says it was read when it was not.
+  const load = useCallback(async (): Promise<boolean> => {
     try {
       const r = await fetch(API);
       if (r.ok) {
         setRead((await r.json()) as Read);
         setLoadFailed(false);
-      } else setLoadFailed(true);
+        return true;
+      }
+      setLoadFailed(true);
+      return false;
     } catch {
       setLoadFailed(true); // a loaded section stays as it was; an unloaded one says it failed
+      return false;
     }
   }, []);
   useEffect(() => {
@@ -159,8 +164,14 @@ export function KeywordTrackers() {
     const unknown = !r || answerMayHaveLanded(r.status, j);
     return { ok: !!r?.ok, unknown, j: unknown ? { ...j, error: unsure } : j };
   };
+  // After no answer the list is read again, and the line says whether that read worked: a failed one leaves the list
+  // as it was, and "it has been read again" would send the person to check an old list and press again.
+  const readAgainLine = async (mayHave: string, before: string) =>
+    (await load())
+      ? `The server did not answer, so ${mayHave}. The list has been read again: check it${before}.`
+      : `The server did not answer, so ${mayHave}, and the list could not be read again. Reload the page in a moment and check it${before}.`;
 
-  const SAVE_UNSURE = "The server did not answer, so the tracker may have been saved. The list has been read again: check it before saving again.";
+  const SAVE_UNSURE = "The server did not answer, so the tracker may have been saved.";
   const create = async (draft = false) => {
     // A question tracker is one question: the whole box, as one line (0426).
     const list = kind === "question" ? [phrases.replace(/\s+/g, " ").trim()].filter(Boolean) : phrases.split("\n").map((p) => p.trim()).filter(Boolean);
@@ -186,9 +197,8 @@ export function KeywordTrackers() {
     try {
       const { ok, unknown, j } = await send("POST", { name: name.trim(), phrases: list, side, ...(kind === "question" ? { kind: "smart", mode: "question" } : { kind }), ...w, startsOn: startsOn || null, endsOn: endsOn || null, channels: channelsBody(channels), ...(draft ? { draft: true } : {}) }, SAVE_UNSURE);
       if (!ok) {
-        setMsg(j.error ?? "Couldn't save the tracker.");
         // The form keeps what was typed either way; after no answer the list shows whether it was saved.
-        if (unknown) await load();
+        setMsg(unknown ? await readAgainLine("the tracker may have been saved", " before saving again") : j.error ?? "Couldn't save the tracker.");
         return;
       }
       setName("");
@@ -231,7 +241,8 @@ export function KeywordTrackers() {
   const goLive = async (t: Tracker) => {
     setBusy(true);
     try {
-      const { ok, j } = await send("PATCH", { id: t.id, action: "publish" }, "The server did not answer, so it may be live now. The list has been read again.");
+      const { ok, unknown, j } = await send("PATCH", { id: t.id, action: "publish" }, "The server did not answer, so it may be live now.");
+      if (unknown) return setMsg(await readAgainLine("it may be live now", " before pressing again"));
       setMsg(
         !ok
           ? j.error ?? "Couldn't put it live."
@@ -267,7 +278,8 @@ export function KeywordTrackers() {
   const switchOff = async (t: Tracker) => {
     setBusy(true);
     try {
-      const { ok, j } = await send("PATCH", { id: t.id }, "The server did not answer, so it may be switched off. The list has been read again.");
+      const { ok, unknown, j } = await send("PATCH", { id: t.id }, "The server did not answer, so it may be switched off.");
+      if (unknown) return setMsg(await readAgainLine("it may be switched off", " before pressing again"));
       setMsg(ok ? `"${t.name}" switched off. Its past mentions stay on the record.` : j.error ?? "Couldn't switch it off.");
       await load();
     } finally {
@@ -279,7 +291,8 @@ export function KeywordTrackers() {
   const packOn = async (key: string, name: string) => {
     setBusy(true);
     try {
-      const { ok, j } = await send("POST", { builtinKey: key }, "The server did not answer, so it may be on now. The list has been read again.");
+      const { ok, unknown, j } = await send("POST", { builtinKey: key }, "The server did not answer, so it may be on now.");
+      if (unknown) return setMsg(await readAgainLine("it may be on now", " before pressing again"));
       setMsg(ok ? `"${name}" is on. New phone and video calls are checked for it — Check recent calls to look back at the last 50.` : j.error ?? "Couldn't switch it on.");
       await load();
     } finally {

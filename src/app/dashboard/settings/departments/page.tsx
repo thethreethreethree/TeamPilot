@@ -32,20 +32,25 @@ export default function DepartmentsSettingsPage() {
 
   // A failed read must not look like "no departments": it shows its own message with a retry, and a network
   // error clears the spinner. Only the newest read (after a Show archived toggle) may write the list.
-  const refresh = async () => {
+  // `quiet`: a read after a write keeps the list on screen (no spinner) and, when it fails, keeps the list as it was
+  // and says so through the result, so the line after a lost answer never claims a read that failed.
+  const refresh = async (quiet = false): Promise<boolean> => {
     const isLatest = beginLoad();
-    setLoading(true);
+    if (!quiet) setLoading(true);
     const url = `/api/departments${includeArchived ? "?include_archived=1" : ""}`;
     try {
       const res = await fetch(url);
       if (!res.ok) throw new Error(String(res.status));
-      const data = await res.json();
-      if (!isLatest()) return;
-      setItems(data.departments ?? []);
+      const data = (await res.json()) as { departments?: unknown };
+      if (!Array.isArray(data.departments)) throw new Error("bad shape");
+      if (!isLatest()) return false;
+      setItems(data.departments as Dept[]);
       setLoadFailed(false);
+      return true;
     } catch {
-      if (!isLatest()) return;
-      setLoadFailed(true);
+      if (!isLatest()) return false;
+      if (!quiet) setLoadFailed(true);
+      return false;
     } finally {
       if (isLatest()) setLoading(false);
     }
@@ -78,8 +83,13 @@ export default function DepartmentsSettingsPage() {
         // No answer, or a gateway failure with no sentence: the department may have been created, and pressing again
         // made a second one. The list is read again, the form keeps its values, and the line says to check
         // (2026-12-24 sweep).
-        setError(`The server did not answer, so “${newName.trim()}” may have been created. Check the list below before creating it again.`);
-        void refresh();
+        const name = newName.trim();
+        const read = await refresh(true);
+        setError(
+          read
+            ? `The server did not answer, so “${name}” may have been created. The list below was read again: check it before creating it again.`
+            : `The server did not answer, so “${name}” may have been created, and the list could not be read again. Reload the page in a moment and check it before creating it again.`,
+        );
       } else {
         setError(typeof said === "string" ? said : "Couldn't create the department. Try again.");
       }
@@ -99,10 +109,14 @@ export default function DepartmentsSettingsPage() {
   const setArchivedState = async (id: string, action: "archive" | "unarchive") => {
     setError(null);
     // No answer: the change may have been made (supervisor round 28: it said it couldn't reach the server). The list is
-    // read again so it shows where the department now stands; pressing again is harmless.
-    const noAnswer = () => {
-      setError(`The server did not answer, so the department may have been ${action}d. The list below was read again: check it.`);
-      void refresh();
+    // read again so it shows where the department now stands; the line says whether that read worked.
+    const noAnswer = async () => {
+      const read = await refresh(true);
+      setError(
+        read
+          ? `The server did not answer, so the department may have been ${action}d. The list below was read again: check it.`
+          : `The server did not answer, so the department may have been ${action}d, and the list could not be read again. Reload the page in a moment and check it.`,
+      );
     };
     try {
       const res = await fetch("/api/departments", {
@@ -113,12 +127,12 @@ export default function DepartmentsSettingsPage() {
       if (!res.ok) {
         const data = await res.json().catch(() => null);
         // A gateway page or a timeout with no sentence can come after the change was saved (answerMayHaveLanded).
-        if (answerMayHaveLanded(res.status, data)) noAnswer();
+        if (answerMayHaveLanded(res.status, data)) await noAnswer();
         else setError(data?.error ?? `Couldn't ${action} the department.`);
         return;
       }
     } catch {
-      noAnswer();
+      await noAnswer();
       return;
     }
     void refresh();

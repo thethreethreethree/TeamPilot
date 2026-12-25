@@ -38,7 +38,8 @@ export function TopicGroups({ module, onChanged }: { module: "remote_sales" | "s
   // Only the newest read counts (cross-exam 2026-12-24): a save, an ungroup and a Try again each reload, and a slower,
   // older answer must neither bring back groups from before the change nor clear the failure line.
   const latest = useLatestOnly();
-  const load = useCallback(async () => {
+  // Resolves to true when this read landed, false when it failed (the groups on screen stay), or SUPERSEDED.
+  const load = useCallback(async (): Promise<boolean | typeof SUPERSEDED> => {
     const isLatest = latest();
     try {
       const j = await getJson<{ canManage: boolean; groups: Group[] }>("/api/coach/remote/market/topic-groups", { cache: "no-store" });
@@ -46,10 +47,12 @@ export function TopicGroups({ module, onChanged }: { module: "remote_sales" | "s
       setCanManage(j.canManage);
       setGroups(j.groups);
       setLoadFailed(false);
+      return true;
     } catch (e) {
       if (!isLatest()) return SUPERSEDED;
       setLoadReason(e instanceof ServerSaid ? e.message : null);
       setLoadFailed(true);
+      return false;
     }
   }, [latest]);
   useEffect(() => {
@@ -148,8 +151,12 @@ export function TopicGroups({ module, onChanged }: { module: "remote_sales" | "s
   const ungroup = async (id: string) => {
     const r = await sendJson(`/api/coach/remote/market/topic-groups?id=${encodeURIComponent(id)}`, { method: "DELETE" });
     if (r.unknown) {
-      await load();
-      return setNote("The server did not answer, so the group may have been ungrouped. The list is read again: check it before trying again.");
+      // The line says whether the list was read again: a failed read leaves the groups as they were.
+      return setNote(
+        (await load()) === true
+          ? "The server did not answer, so the group may have been ungrouped. The list was read again: check it before trying again."
+          : "The server did not answer, so the group may have been ungrouped, and the list could not be read again. Reload the page in a moment and check it before trying again.",
+      );
     }
     if (!r.ok) return setNote((r.j as { error?: string }).error ?? "Couldn't ungroup. Try again.");
     await load();
@@ -240,7 +247,7 @@ export function TopicGroups({ module, onChanged }: { module: "remote_sales" | "s
             : `${loadReason ? `${loadReason} ` : "Couldn't refresh the topic groups. "}What is shown is from the last load and may be out of date.`}
         </LoadFailedLine>
       )}
-      {note && <p className="mt-2 text-xs text-secondary">{note}</p>}
+      {note && <p role="status" className="mt-2 text-xs text-secondary">{note}</p>}
 
       {drafts && drafts.length > 0 && (
         <ul className="mt-3 space-y-2" aria-label="Suggested groups">

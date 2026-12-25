@@ -179,4 +179,26 @@ describe("TopicGroups: Try again (cross-exam 2026-12-24)", () => {
     expect(screen.getByText("tv")).toBeTruthy();
     expect(screen.queryByText("Couldn't load the topic groups.")).toBeNull();
   });
+
+  it.each([
+    ["works", "The server did not answer, so the group may have been ungrouped. The list was read again: check it before trying again."],
+    ["fails", "The server did not answer, so the group may have been ungrouped, and the list could not be read again. Reload the page in a moment and check it before trying again."],
+  ] as const)("ungrouping with no answer and a re-read that %s: the line says which, and the groups shown are the newest read", async (second, line) => {
+    let reads = 0;
+    const g = (id: string, name: string) => ({ id, name, members: [`${name} a`, `${name} b`], source: "manager" });
+    vi.stubGlobal("fetch", vi.fn((_url: string, init?: { method?: string }) => {
+      if (init?.method === "DELETE") return Promise.reject(new TypeError("Failed to fetch"));
+      reads += 1;
+      if (reads === 1) return json({ canManage: true, groups: [g("g1", "price"), g("g2", "tv")] });
+      if (second === "fails") return Promise.reject(new TypeError("Failed to fetch"));
+      return json({ canManage: true, groups: [g("g2", "tv")] });
+    }));
+    render(<TopicGroups module="remote_sales" onChanged={() => {}} />);
+    await screen.findByText("price");
+    fireEvent.click(screen.getAllByRole("button", { name: "Ungroup" })[0]!);
+    expect((await screen.findByText(line)).getAttribute("role")).toBe("status");
+    expect(screen.getByText("tv")).toBeTruthy();
+    if (second === "works") expect(screen.queryByText("price")).toBeNull();
+    else expect(screen.getByText("price")).toBeTruthy();
+  });
 });

@@ -47,9 +47,55 @@ describe("HidePhrasesPanel", () => {
     await screen.findByText(/personal call/);
     fireEvent.change(screen.getByLabelText("Phrase"), { target: { value: "doctor appointment" } });
     fireEvent.click(screen.getByRole("button", { name: "Add phrase" }));
-    expect(await screen.findByText("The server did not answer, so this may have been saved. The list below is read again: check it before trying again, so it is not done twice.")).toBeTruthy();
+    expect(await screen.findByText("The server did not answer, so this may have been saved. The list below was read again: check it before trying again, so it is not done twice.")).toBeTruthy();
     await waitFor(() => expect(reads).toBe(2));
     expect(await screen.findByText(/doctor appointment/, { selector: "span" })).toBeTruthy();
     expect((screen.getByLabelText("Phrase") as HTMLInputElement).value).toBe("doctor appointment");
+  });
+
+  it("adding a phrase with no answer and a re-read that fails says the list could not be read, and keeps the list", async () => {
+    let reads = 0;
+    vi.stubGlobal("fetch", vi.fn(async (_u: string, init?: RequestInit) => {
+      if (init?.method === "POST") throw new TypeError("Failed to fetch");
+      if (++reads > 1) throw new TypeError("Failed to fetch");
+      return new Response(JSON.stringify({ phrases: [P1], hiddenCalls: [] }));
+    }));
+    render(<HidePhrasesPanel />);
+    await screen.findByText(/personal call/);
+    fireEvent.change(screen.getByLabelText("Phrase"), { target: { value: "doctor appointment" } });
+    fireEvent.click(screen.getByRole("button", { name: "Add phrase" }));
+    expect(await screen.findByText("The server did not answer, so this may have been saved, and the list could not be read again. Reload the page in a moment and check it before trying again, so it is not done twice.")).toBeTruthy();
+    expect(screen.queryByText(/was read again/)).toBeNull();
+    expect(screen.getByText(/personal call/)).toBeTruthy();
+    expect((screen.getByLabelText("Phrase") as HTMLInputElement).value).toBe("doctor appointment");
+  });
+
+  it("a gateway page with no sentence is taken as no answer, not as a refusal", async () => {
+    let reads = 0;
+    vi.stubGlobal("fetch", vi.fn(async (_u: string, init?: RequestInit) => {
+      if (init?.method === "POST") return new Response("<html>Bad gateway</html>", { status: 502 });
+      reads++;
+      return new Response(JSON.stringify({ phrases: [P1], hiddenCalls: [] }));
+    }));
+    render(<HidePhrasesPanel />);
+    await screen.findByText(/personal call/);
+    fireEvent.change(screen.getByLabelText("Phrase"), { target: { value: "doctor appointment" } });
+    fireEvent.click(screen.getByRole("button", { name: "Add phrase" }));
+    expect(await screen.findByText(/may have been saved\. The list below was read again/)).toBeTruthy();
+    expect(screen.queryByText("That didn't work.")).toBeNull();
+    expect(reads).toBe(2);
+  });
+
+  it("added with recent calls unchecked: does not advise adding it again", async () => {
+    vi.stubGlobal("fetch", vi.fn(async (_u: string, init?: RequestInit) => {
+      if (init?.method === "POST") return new Response(JSON.stringify({ checking: null }));
+      return new Response(JSON.stringify({ phrases: [P1], hiddenCalls: [] }));
+    }));
+    render(<HidePhrasesPanel />);
+    await screen.findByText(/personal call/);
+    fireEvent.change(screen.getByLabelText("Phrase"), { target: { value: "doctor appointment" } });
+    fireEvent.click(screen.getByRole("button", { name: "Add phrase" }));
+    expect(await screen.findByText("Added. New calls are checked as they come in, but recent calls couldn't be checked.")).toBeTruthy();
+    expect(screen.queryByText(/again later/)).toBeNull();
   });
 });

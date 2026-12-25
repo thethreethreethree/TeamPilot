@@ -70,8 +70,11 @@ export function TaskAssetsSection({
   const [casualRemaining, setCasualRemaining] = useState(3);
   const toast = useToast();
 
-  const refresh = useCallback(async () => {
-    setLoading(true);
+  // Resolves to whether this task's files were read. `quiet`: a read after an upload keeps the cards on screen (no
+  // loading line) and, when it fails, keeps them as they were, so the toast can say whether the list was read again.
+  const refresh = useCallback(async (quiet = false): Promise<boolean> => {
+    if (!quiet) setLoading(true);
+    let read = false;
     try {
       const [filesRes, depsRes, tasksRes] = await Promise.all([
         fetch(`/api/files?task=${taskId}`),
@@ -84,7 +87,8 @@ export function TaskAssetsSection({
         setFiles(data.files ?? []);
         setCasualRemaining(data.casual?.remaining ?? 3);
         setLoadError(false);
-      } else {
+        read = true;
+      } else if (!quiet) {
         // Leaving `files` at its previous value and saying nothing is how this panel used to
         // report a failure: as an empty list, indistinguishable from a task with no assets.
         setLoadError(true);
@@ -109,10 +113,11 @@ export function TaskAssetsSection({
       }
     } catch {
       // No answer at all (2026-12-24): said, never an empty list or a rejection nobody sees.
-      setLoadError(true);
+      if (!quiet) setLoadError(true);
     } finally {
       setLoading(false);
     }
+    return read;
   }, [taskId]);
 
   useEffect(() => {
@@ -142,9 +147,15 @@ export function TaskAssetsSection({
     const res = await sendJson("/api/files", { method: "POST", body: form });
     if (res.unknown) {
       // No answer: the file may be attached, and saving again uploaded a second copy (round 30 sweep). The modal closes,
-      // the files are read again, and the toast says to check before attaching it again.
-      toast.error(UNSURE_TITLE, "The server did not answer, so the file may have been attached. The files below were read again: check them before attaching it again.");
-      await refresh();
+      // the files are read again, and the toast says to check before attaching it again. It says whether that read
+      // worked: a failed one keeps the files as they were.
+      const read = await refresh(true);
+      toast.error(
+        UNSURE_TITLE,
+        read
+          ? "The server did not answer, so the file may have been attached. The files below were read again: check them before attaching it again."
+          : "The server did not answer, so the file may have been attached, and the files could not be read again. Reload the page in a moment and check them before attaching it again.",
+      );
       return;
     }
     if (!res.ok) {

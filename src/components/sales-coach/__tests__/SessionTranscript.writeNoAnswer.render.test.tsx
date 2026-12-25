@@ -16,7 +16,7 @@ vi.mock("@/lib/hooks/useCurrentUserRole", () => ({
 }));
 import { SessionTranscript } from "../SessionTranscript";
 import { CALL_COMMENTS_CHANGED } from "@/lib/coach/remote/callCommentsEvent";
-import { COMMENT_NO_ANSWER } from "@/components/remote-sales/RemoteCallComments";
+import { COMMENT_NO_ANSWER_UNCHECKED } from "@/components/remote-sales/RemoteCallComments";
 
 afterEach(() => {
   cleanup();
@@ -63,7 +63,7 @@ describe("Transcript writes with no clear answer", () => {
     window.addEventListener(CALL_COMMENTS_CHANGED, heard);
     await open();
     comment();
-    expect((await screen.findByText(`${COMMENT_NO_ANSWER} Change the words to save it again.`)).getAttribute("role")).toBe("alert");
+    expect((await screen.findByText(COMMENT_NO_ANSWER_UNCHECKED)).getAttribute("role")).toBe("alert");
     expect(heard).toHaveBeenCalledTimes(1);
     expect((screen.getByLabelText("Comment for the rep") as HTMLTextAreaElement).value).toBe("Slow down");
     window.removeEventListener(CALL_COMMENTS_CHANGED, heard);
@@ -73,7 +73,7 @@ describe("Transcript writes with no clear answer", () => {
     const seen = stub(() => Promise.reject(new TypeError("Failed to fetch")));
     await open();
     comment();
-    await screen.findByText(`${COMMENT_NO_ANSWER} Change the words to save it again.`);
+    await screen.findByText(COMMENT_NO_ANSWER_UNCHECKED);
     const send = screen.getByRole("button", { name: "Send to the rep" }) as HTMLButtonElement;
     expect(send.disabled).toBe(true);
     fireEvent.click(send);
@@ -82,6 +82,34 @@ describe("Transcript writes with no clear answer", () => {
     expect(send.disabled).toBe(false);
     fireEvent.click(send);
     await vi.waitFor(() => expect(seen.posts).toBe(2));
+  });
+
+  // The transcript cannot learn whether the comments panel read again, so its line claims no read.
+  it("a comment with no answer says to check, and never that the comments were read again", async () => {
+    stub(() => Promise.reject(new TypeError("Failed to fetch")));
+    await open();
+    comment();
+    expect(await screen.findByText("The server did not answer, so the comment may have been saved. Check the call's comments in a moment, then change the words to save it again.")).toBeTruthy();
+    expect(screen.queryByText(/read again/)).toBeNull();
+  });
+
+  it("reopening the line clears its line, but the same words stay held and the reason stays on screen", async () => {
+    const seen = stub(() => Promise.reject(new TypeError("Failed to fetch")));
+    await open();
+    comment();
+    await screen.findByText(COMMENT_NO_ANSWER_UNCHECKED);
+    // Close and reopen the same line: the box empties and the result line goes.
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    fireEvent.click(screen.getAllByRole("button", { name: "Comment on this line for the rep" })[0]!);
+    expect(screen.queryByText(COMMENT_NO_ANSWER_UNCHECKED)).toBeNull();
+    fireEvent.change(screen.getByLabelText("Comment for the rep"), { target: { value: "Slow down" } });
+    const send = screen.getByRole("button", { name: "Send to the rep" }) as HTMLButtonElement;
+    expect(send.disabled).toBe(true);
+    expect(screen.getByText("This comment may have been saved already. Check the call's comments, then change the words to save it again.").getAttribute("role")).toBe("status");
+    fireEvent.click(send);
+    expect(seen.posts).toBe(1);
+    fireEvent.change(screen.getByLabelText("Comment for the rep"), { target: { value: "Slow down here" } });
+    expect(screen.queryByText(/This comment may have been saved already/)).toBeNull();
   });
 
   // Supervisor round 33, broken 3: words typed while the comment saved were wiped when it answered.

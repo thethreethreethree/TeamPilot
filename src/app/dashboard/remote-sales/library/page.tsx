@@ -156,19 +156,33 @@ export default function LibraryPage() {
   // Only the newest load writes (2026-11-26): switching tabs, or opening on ?scope=company, starts a second load, and an
   // older answer arriving last must not put the other tab's calls on screen.
   const loadSeq = useRef(0);
-  const load = useCallback(async (s: "mine" | "company") => {
+  // keep: a re-read after a write that got no answer. The list stays on screen if it fails, and the answer (true = the
+  // read worked) picks the sentence, so "the list is read again" is never said over a list from before.
+  const load = useCallback(async (s: "mine" | "company", keep = false): Promise<boolean> => {
     const seq = ++loadSeq.current;
-    setWire(null);
-    setFailed(false);
+    if (!keep) {
+      setWire(null);
+      setFailed(false);
+    }
     try {
       const r = await fetch(`/api/coach/remote/library?scope=${s}`);
       if (!r.ok) throw new Error(String(r.status));
       const w = (await r.json()) as Wire;
-      if (seq === loadSeq.current) setWire(w);
+      if (seq === loadSeq.current) {
+        setWire(w);
+        setFailed(false);
+      }
+      return true;
     } catch {
-      if (seq === loadSeq.current) setFailed(true);
+      if (seq === loadSeq.current && !keep) setFailed(true);
+      return false;
     }
   }, []);
+  /** The no-answer sentence for a write that may have landed, by whether the list could be read again. */
+  const unsure = async (what: string) =>
+    (await load(scope, true))
+      ? `The server did not answer, so ${what}. The list is read again.`
+      : `The server did not answer, so ${what}, and the list could not be read again, so what is below is from before. Reload the page in a moment to see.`;
   // The linked item (0359): scrolled to once the list is in; null = not here for this person.
   // Judged on the company tab only (review 2026-11-26): the linked call is a company-library call, so "not here" on the
   // Mine tab would be wrong.
@@ -188,8 +202,8 @@ export default function LibraryPage() {
       body: JSON.stringify({ action: "remove", itemId: id }),
     });
     // No answer: it may have been removed, so the list is read again and says so (2026-12-24 sweep).
-    if (r.ok || r.unknown) void load(scope);
-    if (r.unknown) setNote("The server did not answer, so it may have been removed. The list is read again.");
+    if (r.ok) void load(scope);
+    if (r.unknown) setNote(await unsure("it may have been removed"));
     else if (!r.ok) setNote((r.j as { error?: string }).error ?? "Couldn't remove it.");
   };
   // 0346 (F12.6): archive a folder (its calls stay in Search) or bring it back.
@@ -205,8 +219,7 @@ export default function LibraryPage() {
       setNote("Folder moved.");
       void load(scope);
     } else {
-      if (r.unknown) void load(scope);
-      setNote(r.unknown ? "The server did not answer, so the folder may have moved. The list is read again." : (j.error ?? "Couldn't move the folder."));
+      setNote(r.unknown ? await unsure("the folder may have moved") : (j.error ?? "Couldn't move the folder."));
     }
   };
   const setArchived = async (folderId: string, archive: boolean) => {
@@ -220,8 +233,7 @@ export default function LibraryPage() {
       setNote(archive ? "Folder archived. Its calls are still in Search; restore it below any time." : "Folder restored.");
       void load(scope);
     } else {
-      if (r.unknown) void load(scope);
-      setNote(r.unknown ? "The server did not answer, so the folder may have changed. The list is read again." : (j.error ?? "Couldn't change the folder."));
+      setNote(r.unknown ? await unsure("the folder may have changed") : (j.error ?? "Couldn't change the folder."));
     }
   };
   const ask = async (pitchId: string) => {
@@ -253,8 +265,7 @@ export default function LibraryPage() {
       setNote("Shared. Your team can hear it now.");
       void load(scope);
     } else {
-      if (r.unknown) void load(scope);
-      setNote(r.unknown ? "The server did not answer, so it may have been shared. The list is read again." : ((r.j as { error?: string }).error ?? "Couldn't share it. Try again."));
+      setNote(r.unknown ? await unsure("it may have been shared") : ((r.j as { error?: string }).error ?? "Couldn't share it. Try again."));
     }
   };
 

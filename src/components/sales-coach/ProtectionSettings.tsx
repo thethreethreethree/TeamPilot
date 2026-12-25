@@ -715,7 +715,9 @@ function WebhooksPanel() {
   const [loadFailed, setLoadFailed] = useState(false);
   const hasData = useRef(false);
 
-  const load = useCallback(async () => {
+  // Resolves to whether the list was read. `quiet`: the caller says what a failed read means (after a lost answer),
+  // so this does not put its own line over that one.
+  const load = useCallback(async (quiet = false): Promise<boolean> => {
     const r = await fetch("/api/coach/remote/webhooks").catch(() => null);
     // A body cut off is a failed read too (2026-12-24), said like the others.
     const d = r?.ok ? await r.json().catch(() => null) : null;
@@ -723,8 +725,11 @@ function WebhooksPanel() {
       hasData.current = true;
       setData(d);
       setLoadFailed(false);
-    } else if (!hasData.current) setLoadFailed(true);
-    else setMsg("Couldn't refresh webhooks. What is shown is from the last load.");
+      return true;
+    }
+    if (!hasData.current) setLoadFailed(true);
+    else if (!quiet) setMsg("Couldn't refresh webhooks. What is shown is from the last load.");
+    return false;
   }, []);
   useEffect(() => {
     void load();
@@ -746,8 +751,11 @@ function WebhooksPanel() {
     // No answer: the address may be added already, and a second add makes a second endpoint, so every event would
     // reach the receiver twice (supervisor round 28). Read the list again and say so; the address stays in the box.
     if (unknown) {
-      setMsg("The server did not answer, so the address may have been added. Check the list below before adding it again.");
-      return void load();
+      return setMsg(
+        (await load(true))
+          ? "The server did not answer, so the address may have been added. The list below was read again: check it before adding it again."
+          : "The server did not answer, so the address may have been added, and the list could not be read again. Reload the page in a moment and check it before adding it again.",
+      );
     }
     if (!ok) return setMsg(String(j.error ?? "Couldn't add it."));
     setUrl("");
@@ -770,8 +778,11 @@ function WebhooksPanel() {
     const { ok, unknown, j } = await send("PATCH", { endpointId: id }, `off:${id}`);
     setConfirmOff(null);
     if (unknown) {
-      setMsg("The server did not answer, so it may have been turned off. The list below was read again.");
-      return void load();
+      return setMsg(
+        (await load(true))
+          ? "The server did not answer, so it may have been turned off. The list below was read again."
+          : "The server did not answer, so it may have been turned off, and the list could not be read again. Reload the page in a moment and check it.",
+      );
     }
     if (!ok) return setMsg(String(j.error ?? "Couldn't turn it off."));
     setMsg("Turned off. Nothing more is sent to it, including retries.");

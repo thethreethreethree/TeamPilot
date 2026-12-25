@@ -77,10 +77,14 @@ export default function FilesLibraryPage() {
   const toast = useToast();
 
   const beginLoad = useLatestOnly();
-  const refresh = useCallback(async () => {
+  // Resolves to whether the library was read. `quiet`: a read after a write keeps the cards on screen (no loading line)
+  // and, when it fails, keeps them as they were, so a lost answer's toast can say whether the list was read again.
+  const refresh = useCallback(async (quiet = false): Promise<boolean> => {
     const isLatest = beginLoad();
-    setLoading(true);
-    setLoadError(false);
+    if (!quiet) {
+      setLoading(true);
+      setLoadError(false);
+    }
     const params = new URLSearchParams();
     if (search) params.set("q", search);
     if (departmentFilter) params.set("department", departmentFilter);
@@ -89,23 +93,27 @@ export default function FilesLibraryPage() {
     try {
       const filesRes = await fetch(`/api/files?${params.toString()}`);
       // A newer search started while this one ran: its answer wins, this one is dropped.
-      if (!isLatest()) return;
+      if (!isLatest()) return false;
       if (filesRes.ok) {
         const data = await filesRes.json();
-        if (!isLatest()) return;
+        if (!isLatest()) return false;
         setFiles(data.files ?? []);
         setCasualKnown(!!data.casual);
         setCasual(data.casual ?? { today: 0, cap: 3, remaining: 3 });
-      } else {
-        // The primary library fetch failed — flag it so the render shows an
-        // error, not the "No assets yet" empty state. (The department/task/team
-        // lists load once in loadLists; their failure just empties a dropdown.)
-        setLoadError(true);
+        setLoadError(false);
+        return true;
       }
+      // The primary library fetch failed — flag it so the render shows an
+      // error, not the "No assets yet" empty state. (The department/task/team
+      // lists load once in loadLists; their failure just empties a dropdown.)
+      // A quiet read keeps the cards already shown.
+      if (!quiet) setLoadError(true);
+      return false;
     } catch {
       // A network throw (or a non-JSON body) on the primary fetch — same
       // treatment: surface an error rather than a fake-empty library.
-      if (isLatest()) setLoadError(true);
+      if (isLatest() && !quiet) setLoadError(true);
+      return false;
     } finally {
       if (isLatest()) setLoading(false);
     }
@@ -241,9 +249,15 @@ export default function FilesLibraryPage() {
         archive: true, // scoped folder-zip allowance
       });
       if (got === "unsure") {
-        toast.error(UNSURE_TITLE, "The server did not answer, so the folder may have been uploaded. The list was read again: check it before uploading it again.");
+        // The toast says whether the list was read again: a failed read leaves the cards as they were.
         void loadLists();
-        await refresh();
+        const read = await refresh(true);
+        toast.error(
+          UNSURE_TITLE,
+          read
+            ? "The server did not answer, so the folder may have been uploaded. The list was read again: check it before uploading it again."
+            : "The server did not answer, so the folder may have been uploaded, and the list could not be read again. Reload the page in a moment and check it before uploading it again.",
+        );
         return;
       }
       const classified =
@@ -290,15 +304,18 @@ export default function FilesLibraryPage() {
       const refused = skipped[0]
         ? ` ${skipped.length === 1 ? `${skipped[0].name} was not uploaded` : `${skipped.length} files were not uploaded, for example ${skipped[0].name}`}: ${skipped[0].reason.replace(/[.\s]+$/, "")}.`
         : "";
+      // Read before the toast, so it says whether the list was read again (a failed read keeps the cards as they were).
+      void loadLists();
+      const read = await refresh(true);
+      const some = unsure === 1 ? "a file" : `${unsure} files`;
+      const them = unsure === 1 ? "it" : "them";
       toast.error(
         UNSURE_TITLE,
-        `The server did not answer, so ${unsure === 1 ? "a file" : `${unsure} files`} may have been saved. The list was read again: check it before uploading ${unsure === 1 ? "it" : "them"} again.${refused}`
+        (read
+          ? `The server did not answer, so ${some} may have been saved. The list was read again: check it before uploading ${them} again.`
+          : `The server did not answer, so ${some} may have been saved, and the list could not be read again. Reload the page in a moment and check it before uploading ${them} again.`) + refused
       );
-      if (uploaded === 0) {
-        void loadLists();
-        await refresh();
-        return;
-      }
+      if (uploaded === 0) return;
     }
     if (uploaded === 0) {
       const first = skipped[0];
@@ -319,8 +336,11 @@ export default function FilesLibraryPage() {
           ? ` ${skipped.length} skipped (unsupported type or error).`
           : "")
     );
-    void loadLists();
-    await refresh();
+    // A batch with an unsure file was read again above.
+    if (unsure === 0) {
+      void loadLists();
+      await refresh();
+    }
   };
 
   const cardData = useMemo<FileCardData[]>(
@@ -386,7 +406,7 @@ export default function FilesLibraryPage() {
     // nothing. Surface the real error now.
     const res = await sendJson(`/api/files/${id}`, { method: "DELETE" });
     if (!res.ok) {
-      if (res.unknown) await refresh();
+      if (res.unknown) await refresh(true);
       const data = res.j;
       toast.error(res.unknown ? UNSURE_TITLE : "Couldn't delete", data?.error ?? "Please try again.");
       return;

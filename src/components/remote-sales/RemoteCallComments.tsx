@@ -13,10 +13,22 @@ import { namingSignedOut } from "@/lib/http/signedOut";
 import { answerMayHaveLanded } from "@/lib/http/fetchJson";
 import { heldIn } from "@/lib/care/sendReadBack";
 
-export const COMMENT_NO_ANSWER =
+// Said after a comment or reply got no answer. Which one depends on whether the comments were then read again: a failed
+// read leaves the old list on screen, and "they were read again" would send the person to check it and press again.
+const COMMENT_NO_ANSWER =
   "The server did not answer, so the comment may have been saved. The comments were read again: check them before saving it again.";
+const COMMENT_NO_ANSWER_UNREAD =
+  "The server did not answer, so the comment may have been saved, and the comments could not be read again. Reload the page in a moment and check them before saving it again.";
+/**
+ * For a screen that asks this panel to read again (a transcript line's comment) but cannot learn whether that read
+ * worked: it says to check, and makes no claim that anything was read.
+ */
+export const COMMENT_NO_ANSWER_UNCHECKED =
+  "The server did not answer, so the comment may have been saved. Check the call's comments in a moment, then change the words to save it again.";
 const REPLY_NO_ANSWER =
   "The server did not answer, so the reply may have been saved. The thread was read again: check it, then change the words to send it again.";
+const REPLY_NO_ANSWER_UNREAD =
+  "The server did not answer, so the reply may have been saved, and the thread could not be read again. Reload the page in a moment and check it, then change the words to send it again.";
 // Said after COMMENT_NO_ANSWER here, where the Save buttons wait until the words change (cross-exam round 32).
 const CHANGE_TO_SAVE = " Change the words to save it again.";
 
@@ -57,7 +69,8 @@ export function RemoteCallComments({ sessionId, onSeek }: { sessionId: string; o
   const [viewerId, setViewerId] = useState<string | null>(null);
   const [failed, setFailed] = useState(false);
 
-  const load = useCallback(async () => {
+  // Resolves to whether the comments were read. A failed read keeps the comments on screen under a notice.
+  const load = useCallback(async (): Promise<boolean> => {
     try {
       const d = await fetch(`/api/coach/sales-session/pitch-recordings/comment?sessionId=${encodeURIComponent(sessionId)}`, { cache: "no-store" });
       if (!d.ok) throw new Error(String(d.status));
@@ -66,8 +79,10 @@ export function RemoteCallComments({ sessionId, onSeek }: { sessionId: string; o
       setComments((j.moments ?? []).filter((m) => m.kind === "comment"));
       setViewerId(j.viewerId ?? null);
       setFailed(false);
+      return true;
     } catch {
       setFailed(true);
+      return false;
     }
   }, [sessionId]);
 
@@ -108,21 +123,22 @@ export function RemoteCallComments({ sessionId, onSeek }: { sessionId: string; o
                       ))}
                     </ul>
                   )}
-                  <ReplyBox commentId={c.id} onSaved={() => void load()} />
+                  <ReplyBox commentId={c.id} onSaved={load} />
                 </CommentItem>
               ))}
             </ul>
           ) : (
             <p className="text-xs text-secondary">No comments on this call yet.</p>
           )}
-          {isManager && <Composer pitchId={call.pitchId} sessionId={sessionId} repId={call.repId} viewerId={viewerId} onSaved={() => void load()} />}
+          {isManager && <Composer pitchId={call.pitchId} sessionId={sessionId} repId={call.repId} viewerId={viewerId} onSaved={load} />}
         </>
       )}
     </section>
   );
 }
 
-function Composer({ pitchId, sessionId, repId, viewerId, onSaved }: { pitchId: string | null; sessionId: string; repId: string; viewerId: string | null; onSaved: () => void }) {
+// onSaved reads the comments again and resolves to whether it did; undefined is taken as not read.
+function Composer({ pitchId, sessionId, repId, viewerId, onSaved }: { pitchId: string | null; sessionId: string; repId: string; viewerId: string | null; onSaved: () => Promise<boolean> | void }) {
   const [text, setText] = useState("");
   const [at, setAt] = useState("0:00");
   const [visibility, setVisibility] = useState<"everyone" | "named" | "only_me">("everyone");
@@ -135,9 +151,12 @@ function Composer({ pitchId, sessionId, repId, viewerId, onSaved }: { pitchId: s
   const [busy, setBusy] = useState(false);
   const [said, setSaid] = useState<string | null>(null);
   // Words whose save got no answer: both Save buttons wait until they change, so one press never posts them twice and
-  // tells the rep twice (cross-exam round 32, as the chat composer does).
-  const [unsure, setUnsure] = useState<string | null>(null);
-  const held = heldIn(text, unsure) === "whole"; // These boxes never put words back above newer typing, so only the very words sent are held: an added line frees it (supervisor round 33).
+  // tells the rep twice (cross-exam round 32, as the chat composer does). Held by the words and the moment together:
+  // the same note at another moment of the call is a new comment (as RecordingsTab's Actions). These boxes never put
+  // words back above newer typing, so only the very words sent are held: an added line frees it (supervisor round 33).
+  const [unsure, setUnsure] = useState<{ body: string; atS: number; line: string } | null>(null);
+  const atS = parseClock(at);
+  const held = !!unsure && atS === unsure.atS && heldIn(text, unsure.body) === "whole";
 
   useEffect(() => {
     let live = true;
@@ -154,9 +173,9 @@ function Composer({ pitchId, sessionId, repId, viewerId, onSaved }: { pitchId: s
     };
   }, [viewerId, peopleTry]);
 
-  const atS = parseClock(at);
   const save = async (sendToRep: boolean) => {
     if (!text.trim() || busy || atS === null || held) return;
+    const sentAt = atS;
     const sent = text.trim();
     // Only a box still holding what was saved is cleared: words typed while it saved are the next comment.
     const clearSent = () => setText((t) => (t.trim() === sent ? "" : t));
@@ -202,10 +221,11 @@ function Composer({ pitchId, sessionId, repId, viewerId, onSaved }: { pitchId: s
       onSaved();
     } catch {
       // The comment may have been saved (and the rep told): saving again would post it twice. Read the comments again
-      // and keep the words, so the person checks first (2026-12-24).
-      setUnsure(sent);
-      setSaid(COMMENT_NO_ANSWER + CHANGE_TO_SAVE);
-      onSaved();
+      // and keep the words, so the person checks first (2026-12-24). The line says whether that read worked.
+      const fresh = await onSaved();
+      const line = (fresh === true ? COMMENT_NO_ANSWER : COMMENT_NO_ANSWER_UNREAD) + CHANGE_TO_SAVE;
+      setUnsure({ body: sent, atS: sentAt, line });
+      setSaid(line);
     } finally {
       setBusy(false);
     }
@@ -295,7 +315,14 @@ function Composer({ pitchId, sessionId, repId, viewerId, onSaved }: { pitchId: s
         </button>
       </div>
       {atS === null && <p className="mt-1 text-[11px] text-amber-700 dark:text-amber-300">Write the time as m:ss, for example 1:05.</p>}
-      {said && <p className="mt-2 text-xs text-muted">{said}</p>}
+      {said && <p role="status" className="mt-2 text-xs text-muted">{said}</p>}
+      {/* Another message can take the line's place while the box is still held: the reason stays on screen whenever the
+          Save buttons are off for it (as RecordingsTab's Actions). */}
+      {held && said !== unsure?.line && (
+        <p role="status" className="mt-2 text-xs text-muted">
+          This comment may have been saved already. Check the comments, then change the words to save it again.
+        </p>
+      )}
     </div>
   );
 }
@@ -320,7 +347,8 @@ export function threads(comments: KeyMoment[]): Array<{ c: KeyMoment; replies: K
 }
 
 /** 0467: reply to a thread. The route decides who may (whoever can read the comment); this only sends the words. */
-function ReplyBox({ commentId, onSaved }: { commentId: string; onSaved: () => void }) {
+// onSaved reads the thread again and resolves to whether it did; undefined is taken as not read.
+function ReplyBox({ commentId, onSaved }: { commentId: string; onSaved: () => Promise<boolean> | void }) {
   const [open, setOpen] = useState(false);
   const [text, setText] = useState("");
   const [busy, setBusy] = useState(false);
@@ -356,10 +384,11 @@ function ReplyBox({ commentId, onSaved }: { commentId: string; onSaved: () => vo
       }
       onSaved();
     } catch {
-      // The reply may have been saved: sending again would post it twice. Read the thread again, keep the words.
+      // The reply may have been saved: sending again would post it twice. Read the thread again, keep the words, and say
+      // whether that read worked.
+      const fresh = await onSaved();
       setUnsure(sent);
-      setErr(REPLY_NO_ANSWER);
-      onSaved();
+      setErr(fresh === true ? REPLY_NO_ANSWER : REPLY_NO_ANSWER_UNREAD);
     } finally {
       setBusy(false);
     }

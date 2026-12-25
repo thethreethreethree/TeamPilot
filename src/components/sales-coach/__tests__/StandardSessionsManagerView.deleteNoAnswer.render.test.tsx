@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { describe, it, expect, vi, afterEach } from "vitest";
 import { render, screen, waitFor, cleanup, fireEvent } from "@testing-library/react";
-import { StandardSessionsManagerView, DELETE_NO_ANSWER } from "../StandardSessionsManagerView";
+import { StandardSessionsManagerView, DELETE_NO_ANSWER, DELETE_NO_ANSWER_UNREAD } from "../StandardSessionsManagerView";
 
 /**
  * Deleting a recording with no answer, or behind a gateway page with no sentence: the audio may be gone, so the screen
@@ -10,7 +10,7 @@ import { StandardSessionsManagerView, DELETE_NO_ANSWER } from "../StandardSessio
 const MEMBERS = [{ id: "rep-a", fullName: "Knute Knudtson", companyRole: "staff", salesCoachRole: "staff" }];
 const SESSION = { id: "s1", clientLabel: "Mrs Patel, 14 Oak Road", startedAt: "2026-09-01T10:00:00.000Z", status: "reviewed", hasAudio: true, saved: false };
 
-function serve(del: "throw" | { status: number; body: unknown }, audioAfter: boolean) {
+function serve(del: "throw" | { status: number; body: unknown }, audioAfter: boolean, failReads: number[] = []) {
   const st = { activityReads: 0 };
   vi.stubGlobal("fetch", vi.fn(async (url: string) => {
     const u = String(url);
@@ -20,6 +20,7 @@ function serve(del: "throw" | { status: number; body: unknown }, audioAfter: boo
     }
     if (u.includes("rep-activity")) {
       st.activityReads++;
+      if (failReads.includes(st.activityReads)) throw new TypeError("Failed to fetch");
       const hasAudio = st.activityReads === 1 ? true : audioAfter;
       return { ok: true, status: 200, json: async () => ({ sessions: [{ ...SESSION, hasAudio }], savingAvailable: true, windowDays: 30 }) };
     }
@@ -57,5 +58,25 @@ describe("deleting a recording with no answer", () => {
     serve({ status: 409, body: { error: "This recording's location couldn't be read. Ask support to look at it." } }, true);
     await deleteIt();
     expect(await screen.findByText(/location couldn't be read/)).toBeTruthy();
+  });
+  it("a re-read that also fails keeps the row on screen and says the list could not be read again", async () => {
+    const st = serve("throw", false, [2]);
+    await deleteIt();
+    expect(await screen.findByText(DELETE_NO_ANSWER_UNREAD)).toBeTruthy();
+    expect(st.activityReads).toBe(2);
+    expect(screen.getByText(/Mrs Patel/)).toBeTruthy();
+    expect(screen.queryByText(DELETE_NO_ANSWER)).toBeNull();
+    expect(screen.queryByText(/Couldn't load this rep/)).toBeNull();
+  });
+});
+
+describe("a rep's activity that could not be read", () => {
+  it("offers Try again, and the list shows once the read works", async () => {
+    serve("throw", true, [1]);
+    render(<StandardSessionsManagerView fallback={<div>rep self-view</div>} />);
+    fireEvent.click(await waitFor(() => screen.getByText(/Knute Knudtson/)));
+    expect(await screen.findByText(/Couldn't load this rep's activity/)).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: /Try again/ }));
+    expect(await screen.findByText(/Mrs Patel/)).toBeTruthy();
   });
 });

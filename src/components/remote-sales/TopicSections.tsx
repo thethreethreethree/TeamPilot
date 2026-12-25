@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { Loader2, Rows3 } from "lucide-react";
 import { errorText } from "@/lib/http/errorText";
 import LoadFailedLine from "@/components/ui/LoadFailedLine";
@@ -31,27 +31,33 @@ export function TopicSections({ sessionId, onSeek }: { sessionId: string; onSeek
   // second, billed split. Only a failed FIRST read replaces the panel; a failed re-read keeps it, with a notice.
   const [refreshFailed, setRefreshFailed] = useState(false);
 
+  // Resolves to whether the sections were read, so a line after a lost answer says "read again" only when it was.
+  // `isLive` lets the effect drop an answer for a call no longer shown.
+  const read = useCallback(async (isLive: () => boolean = () => true): Promise<boolean> => {
+    try {
+      const r = await fetch(`/api/coach/remote/${sessionId}/topic-sections`, { cache: "no-store" });
+      if (!r.ok) throw new Error(String(r.status));
+      const j = (await r.json()) as { sections?: Section[] | null; lines?: number | null; of?: number | null; hasTranscript?: boolean; canRename?: boolean; titlesFailed?: boolean };
+      if (!isLive()) return false;
+      setState({ sections: Array.isArray(j.sections) ? j.sections : null, lines: j.lines ?? null, of: j.of ?? null, hasTranscript: j.hasTranscript !== false });
+      setCanRename(j.canRename === true);
+      setTitlesFailed(j.titlesFailed === true);
+      setRefreshFailed(false);
+      return true;
+    } catch {
+      if (!isLive()) return false;
+      setState((prev) => (typeof prev === "object" ? prev : "failed"));
+      setRefreshFailed(true);
+      return false;
+    }
+  }, [sessionId]);
   useEffect(() => {
     let live = true;
-    fetch(`/api/coach/remote/${sessionId}/topic-sections`, { cache: "no-store" })
-      .then(async (r) => {
-        if (!r.ok) throw new Error(String(r.status));
-        const j = (await r.json()) as { sections?: Section[] | null; lines?: number | null; of?: number | null; hasTranscript?: boolean; canRename?: boolean; titlesFailed?: boolean };
-        if (!live) return;
-        setState({ sections: Array.isArray(j.sections) ? j.sections : null, lines: j.lines ?? null, of: j.of ?? null, hasTranscript: j.hasTranscript !== false });
-        setCanRename(j.canRename === true);
-        setTitlesFailed(j.titlesFailed === true);
-        setRefreshFailed(false);
-      })
-      .catch(() => {
-        if (!live) return;
-        setState((prev) => (typeof prev === "object" ? prev : "failed"));
-        setRefreshFailed(true);
-      });
+    void read(() => live);
     return () => {
       live = false;
     };
-  }, [sessionId, reload]);
+  }, [read, reload]);
 
   const saveTitle = async (aiLabel: string, title: string | null) => {
     setBusy(true);
@@ -75,10 +81,14 @@ export function TopicSections({ sessionId, onSeek }: { sessionId: string; onSeek
     try {
       const r = await sendJson(`/api/coach/remote/${sessionId}/topic-sections`, { method: "POST" });
       const j = r.j as { error?: string; sections?: Section[]; lines?: number; of?: number };
-      // No answer: the split may have run (it is billed), so the saved sections are read again before asking twice.
+      // No answer: the split may have run (it is billed), so the saved sections are read again before asking twice. The
+      // line says whether that read worked: a failed one leaves the panel as it was.
       if (r.unknown) {
-        setReload((n) => n + 1);
-        throw new Error("The server did not answer, so this call may have been split already. Its sections are read again: check them before splitting it again.");
+        throw new Error(
+          (await read())
+            ? "The server did not answer, so this call may have been split already. Its sections were read again: check them before splitting it again."
+            : "The server did not answer, so this call may have been split already, and its sections could not be read again. Reload the page in a moment and check them before splitting it again.",
+        );
       }
       if (!r.ok || !Array.isArray(j.sections)) throw new Error(j.error ?? "Couldn't split this call into topics.");
       setState({ sections: j.sections, lines: j.lines ?? null, of: j.of ?? null, hasTranscript: true });

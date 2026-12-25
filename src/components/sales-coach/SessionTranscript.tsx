@@ -9,7 +9,7 @@ import { isCompanyAdminRole, useCurrentUserRole, useIsSalesCoachManager } from "
 import { CALL_COMMENTS_CHANGED } from "@/lib/coach/remote/callCommentsEvent";
 import { errorText } from "@/lib/http/errorText";
 import { sendJson } from "@/lib/http/fetchJson";
-import { COMMENT_NO_ANSWER } from "@/components/remote-sales/RemoteCallComments";
+import { COMMENT_NO_ANSWER_UNCHECKED } from "@/components/remote-sales/RemoteCallComments";
 import LoadFailedLine from "@/components/ui/LoadFailedLine";
 
 /**
@@ -81,7 +81,8 @@ export function SessionTranscript({
   const [commentBusy, setCommentBusy] = useState(false);
   // A line comment whose save got no answer: Send waits on that line until the words change, so the rep is never told
   // twice by one stray press (supervisor round 31, as the call's comments panel does).
-  const [commentUnsure, setCommentUnsure] = useState<{ seq: number; text: string } | null>(null);
+  // `line` is what was said about it, so the reason can stay on screen when another line has taken its place.
+  const [commentUnsure, setCommentUnsure] = useState<{ seq: number; text: string; line: string } | null>(null);
   const commentHeld = (seq: number) => commentUnsure !== null && commentUnsure.seq === seq && comment.trim() === commentUnsure.text;
   const [commented, setCommented] = useState<{ seq: number; ok: boolean; text: string } | null>(null);
   const sendComment = async (seq: number, atS: number) => {
@@ -96,10 +97,11 @@ export function SessionTranscript({
       });
       const j = (r.j ?? {}) as { error?: string; notified?: boolean };
       // No answer: the comment may be saved and the rep told, so sending again posted it twice (supervisor round 28).
-      // Same words and re-read as the call's own comments panel (A21); the words stay so they can check first.
+      // The call's comments panel is asked to read again, but this line cannot learn whether that read worked, so it
+      // says to check and claims no read (supervisor: "read again" was said over a read that had failed). The words stay.
       if (r.unknown) {
-        setCommentUnsure({ seq, text: sent });
-        setCommented({ seq, ok: false, text: `${COMMENT_NO_ANSWER} Change the words to save it again.` });
+        setCommentUnsure({ seq, text: sent, line: COMMENT_NO_ANSWER_UNCHECKED });
+        setCommented({ seq, ok: false, text: COMMENT_NO_ANSWER_UNCHECKED });
         window.dispatchEvent(new Event(CALL_COMMENTS_CHANGED));
         return;
       }
@@ -457,6 +459,13 @@ export function SessionTranscript({
                               </button>
                             )}
                           </span>
+                          {/* Reopening the line clears what was said about it, and Send is still off for these words: the
+                              reason stays whenever it is (as the call's comments panel does). */}
+                          {commentHeld(s.seq) && !(commented?.seq === s.seq && commented.text === commentUnsure?.line) && (
+                            <span role="status" className="block text-[11px] text-secondary">
+                              This comment may have been saved already. Check the call&apos;s comments, then change the words to save it again.
+                            </span>
+                          )}
                         </span>
                       )}
                       {commented?.seq === s.seq && <span role={commented.ok ? "status" : "alert"} className="mt-0.5 block text-[11px] text-secondary">{commented.text}</span>}
