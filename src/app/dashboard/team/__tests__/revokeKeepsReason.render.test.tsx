@@ -43,6 +43,13 @@ describe("Team page: revoking an invitation keeps the reason typed", () => {
     expect(reason()?.value).toBe("Hired someone else for the role");
   });
 
+  // Sweep 2026-12-25: a refusal with no sentence said "Something went wrong — try again.", which says nothing true.
+  it("a refusal without a reason says the server turned it down, and keeps the reason", async () => {
+    await revokeWith(async () => new Response("", { status: 400 }));
+    await waitFor(() => expect(toast.error).toHaveBeenCalledWith("Couldn't revoke the invitation", "The server turned this down without saying why. Try again in a moment."));
+    expect(reason()?.value).toBe("Hired someone else for the role");
+  });
+
   it("no answer closes it, and the reason comes back next time with a note", async () => {
     await revokeWith(async () => { throw new TypeError("Failed to fetch"); });
     await waitFor(() => expect(reason()).toBeNull());

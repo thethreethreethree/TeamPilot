@@ -26,7 +26,9 @@ import { ToastProvider } from "@/components/ui/toast";
 const NO_FLASH_THEME_SCRIPT = `
 (function() {
   try {
-    var stored = localStorage.getItem('execos.theme.v1');
+    var path = location.pathname;
+    var embedded = path === '/widget' || path.indexOf('/widget/') === 0;
+    var stored = embedded ? null : localStorage.getItem('execos.theme.v1');
     var pref = stored || 'system';
     var resolved;
     if (pref === 'light' || pref === 'dark') {

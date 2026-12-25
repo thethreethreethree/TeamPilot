@@ -93,7 +93,9 @@
     "height: 88px",
     "border: 0",
     "background: transparent",
-    "color-scheme: normal",
+    // "light dark" follows the visitor's device, as the widget page does. A scheme that differs from the page's makes
+    // the browser paint an opaque box behind the bubble and the open panel (supervisor round 39, broken 1).
+    "color-scheme: light dark",
   ].join(";");
   // Allow scripts + same-origin so our React widget runs.
   iframe.setAttribute(

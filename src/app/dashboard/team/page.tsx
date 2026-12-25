@@ -31,6 +31,10 @@ import { useDialog } from "@/components/ui/useDialog";
 import { formatInTimeZone } from "@/lib/datetime/format";
 import LoadFailedLine from "@/components/ui/LoadFailedLine";
 
+// A refusal the server sent without a sentence (a bare 4xx). sendJson already words no answer and a signed-out answer,
+// so this is the one case left; it was "Something went wrong — try again.", which says nothing true (sweep 2026-12-25).
+const REFUSED_NO_REASON = "The server turned this down without saying why. Try again in a moment.";
+
 // useSearchParams() needs a Suspense boundary or the page fails to prerender (missing-suspense-with-csr-bailout).
 export default function TeamPage() {
   return (
@@ -425,7 +429,7 @@ function MemberRow({
       toast.error(UNSURE_TITLE, "The server did not answer, so the password may have been reset without showing you the new one. Reset it again to get a password you can hand over.");
       return;
     }
-    toast.error("Couldn't reset the password", data?.error ?? "Something went wrong — try again.");
+    toast.error("Couldn't reset the password", data?.error ?? REFUSED_NO_REASON);
   };
   // Multi-factor sign-in (2026-11-23): remove a member's authenticators after a lost phone. Same visibility as the
   // password reset; the route refuses self and admin targets too.
@@ -437,7 +441,7 @@ function MemberRow({
     setResettingCodes(false);
     const data = res.j as { removed?: number; error?: string } | null;
     if (!res.ok) {
-      toast.error(res.unknown ? UNSURE_TITLE : "Couldn't reset sign-in codes", data?.error ?? "Something went wrong — try again.");
+      toast.error(res.unknown ? UNSURE_TITLE : "Couldn't reset sign-in codes", data?.error ?? REFUSED_NO_REASON);
       return;
     }
     toast.success(data?.removed ? "Sign-in codes removed" : "This member had no authenticator set up");
@@ -460,7 +464,7 @@ function MemberRow({
       onChanged();
     } else {
       const data = res.j as { error?: string } | null;
-      toast.error(res.unknown ? UNSURE_TITLE : "Couldn't set the manager", data?.error ?? "Something went wrong — try again.");
+      toast.error(res.unknown ? UNSURE_TITLE : "Couldn't set the manager", data?.error ?? REFUSED_NO_REASON);
     }
   };
   // Change this member's org tier (the `role` field). Admin-only, enforced server-side; C-Suite = admin authority.
@@ -478,7 +482,7 @@ function MemberRow({
       onChanged();
     } else {
       const data = res.j as { error?: string } | null;
-      toast.error(res.unknown ? UNSURE_TITLE : "Couldn't change the role", data?.error ?? "Something went wrong — try again.");
+      toast.error(res.unknown ? UNSURE_TITLE : "Couldn't change the role", data?.error ?? REFUSED_NO_REASON);
     }
   };
   /**
@@ -521,7 +525,7 @@ function MemberRow({
     }
     toast.error(
       res.unknown ? UNSURE_TITLE : "Couldn't save the department",
-      data?.error ?? "Something went wrong — try again."
+      data?.error ?? REFUSED_NO_REASON
     );
     if (res.unknown) onChanged();
     // A partial save returns what actually holds; refresh so the row stops showing the request.
@@ -546,7 +550,7 @@ function MemberRow({
     const data = res.j;
     toast.error(
       res.unknown ? UNSURE_TITLE : "Couldn't remove the member",
-      data?.error ?? "Something went wrong — try again."
+      data?.error ?? REFUSED_NO_REASON
     );
   };
   const initials = (member.fullName ?? "?")
@@ -857,7 +861,7 @@ function InviteRow({
       );
       return "unsure";
     }
-    toast.error("Couldn't revoke the invitation", data?.error ?? "Something went wrong — try again.");
+    toast.error("Couldn't revoke the invitation", data?.error ?? REFUSED_NO_REASON);
     return false;
   };
 

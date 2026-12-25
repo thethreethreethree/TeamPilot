@@ -56,6 +56,17 @@ function resolve(pref: ThemePreference): ResolvedTheme {
   return resolveSystem();
 }
 
+/**
+ * The embedded Care widget (/widget/*) runs in an iframe on a customer's site. It follows the visitor's device only:
+ * the iframe asks for "light dark" (public/care-widget.js), and Chrome paints an opaque box behind a transparent iframe
+ * whenever its page's scheme differs from the iframe's. A stored or signed-in theme would make them differ, so neither
+ * is read there, and the signed-in theme read is not sent from a customer's page (supervisor round 39, broken 1).
+ * layout.tsx's pre-paint script applies the same rule.
+ */
+export function isEmbeddedWidgetPath(pathname: string): boolean {
+  return pathname === "/widget" || pathname.startsWith("/widget/");
+}
+
 function isPref(v: unknown): v is ThemePreference {
   return v === "light" || v === "dark" || v === "system";
 }
@@ -125,8 +136,9 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
   useEffect(() => {
     let cancelled = false;
     let localRaw: string | null = null;
+    const embedded = isEmbeddedWidgetPath(window.location.pathname);
     try {
-      localRaw = window.localStorage.getItem(STORAGE_KEY);
+      if (!embedded) localRaw = window.localStorage.getItem(STORAGE_KEY);
     } catch {
       /* storage unavailable — keep default */
     }
@@ -142,7 +154,7 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
     // preference saved on another device, else the company default. Guarded — any
     // failure (offline, unauthenticated, migration 0201 pending) leaves the
     // localStorage-only behavior above intact (A34, non-breaking).
-    if (localRaw === null) {
+    if (localRaw === null && !embedded) {
       (async () => {
         try {
           const res = await fetch("/api/me/theme");
