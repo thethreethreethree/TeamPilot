@@ -89,10 +89,13 @@ export default function ScheduleRosterPage() {
     const name = form.name.trim();
     const copies = (list: Employee[]) => list.filter((x) => x.name.trim() === name).length;
     const copiesBefore = copies(roster);
+    // Only a form still holding the person who was added is cleared: the form stays editable while it saves, and a
+    // name typed meanwhile is the next person (supervisor round 32).
+    const clearSent = () => setForm((f) => (f.name.trim() === name ? EMPTY : f));
     const noAnswer = async () => {
       const list = await load();
       if (list && copies(list) > copiesBefore) {
-        setForm(EMPTY);
+        clearSent();
         return;
       }
       setAddHeld(name);
@@ -109,7 +112,7 @@ export default function ScheduleRosterPage() {
         }),
       });
       if (res.status === 201) {
-        setForm(EMPTY);
+        clearSent();
         await load();
       } else {
         // The route's refusals carry a sentence ("Only a manager can add staff."); a signed-out one gets the shared

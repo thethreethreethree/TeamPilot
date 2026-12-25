@@ -86,9 +86,13 @@ describe("Care chat widget: the retry after a stale session", () => {
     serve(() => Promise.reject(new TypeError("Failed to fetch")), "fail");
     const box = await send();
     expect((await screen.findByRole("alert")).textContent).toBe(
-      "The server did not answer, so your message may have been sent. Check the conversation before sending it again.",
+      "The server did not answer, so your message may have been sent. Check the conversation, then change it to send it again.",
     );
     expect(box.value).toBe(WORDS);
+    // Supervisor round 32: the visitor cannot see the old thread, so Send waits until the words change.
+    expect((screen.getByRole("button", { name: "Send message" }) as HTMLButtonElement).disabled).toBe(true);
+    fireEvent.change(box, { target: { value: WORDS + " (again)" } });
+    expect((screen.getByRole("button", { name: "Send message" }) as HTMLButtonElement).disabled).toBe(false);
   });
 
   it("no answer to the retry, read back as not kept, puts the words back to send again", async () => {

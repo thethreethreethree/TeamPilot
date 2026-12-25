@@ -1,0 +1,51 @@
+// @vitest-environment jsdom
+import { describe, it, expect, vi, afterEach } from "vitest";
+import { render, screen, cleanup, fireEvent } from "@testing-library/react";
+import { ForecastBoard } from "../ForecastBoard";
+
+/**
+ * Supervisor round 32: after a save with no answer, the line said "The forecast was read again" even when that read
+ * failed, and the failed read replaced the whole board (the editor with the typed amount included). The board stays,
+ * the line says the read failed, and the read count is pinned to grow (cross-exam survivor FB5).
+ */
+afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
+
+function mount(rereadFails: boolean) {
+  const st = { posts: 0, reads: 0 };
+  vi.stubGlobal("fetch", vi.fn(async (_u: string, init?: RequestInit) => {
+    if (init?.method === "POST") { st.posts += 1; throw new TypeError("Failed to fetch"); }
+    st.reads += 1;
+    if (rereadFails && st.posts > 0) return new Response("{}", { status: 500 });
+    return new Response(JSON.stringify({ period: "2026-Q4", viewerId: "me", submissions: [], targets: [] }));
+  }));
+  render(<ForecastBoard deals={[]} people={["me"]} isManager={false} nameOf={() => null} today="2026-11-27" />);
+  return st;
+}
+
+async function submit(amount: string) {
+  fireEvent.click((await screen.findAllByRole("button", { name: "Submit" }))[0]!);
+  fireEvent.change(screen.getByLabelText("Amount"), { target: { value: amount } });
+  fireEvent.click(screen.getByRole("button", { name: "Save" }));
+}
+
+describe("ForecastBoard: the read after a save with no answer", () => {
+  it("fails: the board and the typed amount stay, and the line says it could not be read", async () => {
+    mount(true);
+    await submit("9000");
+    expect(await screen.findByText(/and the forecast could not be read again/)).toBeTruthy();
+    expect(screen.queryByText(/The forecast was read again/)).toBeNull();
+    expect(screen.queryByText(/Couldn.t load the forecast/)).toBeNull();
+    expect((screen.getByLabelText("Amount") as HTMLInputElement).value).toBe("9000");
+    expect((screen.getByRole("button", { name: "Save" }) as HTMLButtonElement).disabled).toBe(true);
+  });
+
+  it("works: the forecast is read once more than before the save", async () => {
+    const st = mount(false);
+    fireEvent.click((await screen.findAllByRole("button", { name: "Submit" }))[0]!);
+    const before = st.reads;
+    fireEvent.change(screen.getByLabelText("Amount"), { target: { value: "9000" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    expect(await screen.findByText(/The forecast was read again/)).toBeTruthy();
+    expect(st.reads).toBe(before + 1);
+  });
+});

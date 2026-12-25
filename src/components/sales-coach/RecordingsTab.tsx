@@ -13,6 +13,7 @@ import { loadPeaks } from "@/lib/coach/recordings/peaks";
 import { useCallMediaSession } from "@/lib/hooks/useCallMediaSession";
 import { namingSignedOut } from "@/lib/http/signedOut";
 import { answerMayHaveLanded } from "@/lib/http/fetchJson";
+import { heldIn } from "@/lib/care/sendReadBack";
 
 /**
  * The Recordings tab — Project 4 of the 2026-09-19 coaching build.
@@ -709,6 +710,10 @@ function Transcript({
 
 function Actions({ wire, at, module, onSaved }: { wire: Wire; at: number; module?: "sales_coach" | "remote_sales"; onSaved?: () => Promise<boolean> | void }) {
   const [text, setText] = useState("");
+  // A comment whose save got no answer may be on the call: both Save buttons wait until the words change, so one press
+  // never posts it twice and tells the rep twice (cross-exam round 32, D6, as the chat composer does).
+  const [unsure, setUnsure] = useState<string | null>(null);
+  const held = heldIn(text, unsure) !== null;
   const [busy, setBusy] = useState(false);
   const [said, setSaid] = useState<string | null>(null);
   const [share, setShare] = useState<ShareState>(wire.share);
@@ -737,7 +742,10 @@ function Actions({ wire, at, module, onSaved }: { wire: Wire; at: number; module
   const toggleMention = (id: string) => setMentions((p) => (p.includes(id) ? p.filter((x) => x !== id) : [...p, id]));
 
   const comment = async (sendToRep: boolean) => {
-    if (!text.trim() || busy) return;
+    if (!text.trim() || busy || held) return;
+    const sent = text.trim();
+    // Only a box still holding what was saved is cleared: words typed while it saved are the next comment.
+    const clearSent = () => setText((t) => (t.trim() === sent ? "" : t));
     setBusy(true);
     setSaid(null);
     try {
@@ -747,7 +755,7 @@ function Actions({ wire, at, module, onSaved }: { wire: Wire; at: number; module
         body: JSON.stringify({
           pitchId: wire.pitchId,
           timestampS: Math.round(at),
-          body: text.trim(),
+          body: sent,
           sendToRep,
           visibility,
           mentions: visibility === "only_me" ? [] : mentions,
@@ -761,12 +769,14 @@ function Actions({ wire, at, module, onSaved }: { wire: Wire; at: number; module
       if (!res.ok) setSaid(d?.error ?? "Could not save the comment.");
       else if (!d) {
         // Saved, but what was said about it was cut off: the comment is there, so clear the box and read again.
-        setText("");
+        setUnsure(null);
+        clearSent();
         setMentions([]);
         setSaid(`Saved at ${clock(at)}.`);
         onSaved?.();
       } else {
-        setText("");
+        setUnsure(null);
+        clearSent();
         setMentions([]);
         const told = d.mentioned ? ` ${d.mentioned} mentioned ${d.mentioned === 1 ? "person was" : "people were"} told.` : "";
         setSaid(
@@ -783,11 +793,12 @@ function Actions({ wire, at, module, onSaved }: { wire: Wire; at: number; module
     } catch {
       // The comment may have been saved (and the rep told): saving again would post it twice. Read the call again and
       // keep the words, so the person checks the strip first (round 30 sweep).
+      setUnsure(sent);
       const fresh = await onSaved?.();
       setSaid(
         fresh
-          ? "The server did not answer, so the comment may have been saved. The call was read again: check its comments before saving it again."
-          : "The server did not answer, so the comment may have been saved, and the call could not be read again. Check its comments in a moment before saving it again.",
+          ? "The server did not answer, so the comment may have been saved. The call was read again: check its comments, then change the words to save it again."
+          : "The server did not answer, so the comment may have been saved, and the call could not be read again. Check its comments in a moment, then change the words to save it again.",
       );
     } finally {
       setBusy(false);
@@ -883,7 +894,7 @@ function Actions({ wire, at, module, onSaved }: { wire: Wire; at: number; module
       <div className="mt-2 flex flex-wrap items-center gap-2">
         <button
           type="button"
-          disabled={busy || !text.trim() || visibility === "only_me"}
+          disabled={busy || held || !text.trim() || visibility === "only_me"}
           title={visibility === "only_me" ? "A note only you can see isn't sent to the rep." : undefined}
           onClick={() => void comment(true)}
           className="flex items-center gap-1.5 rounded-lg bg-ember-400 px-3 py-1.5 text-xs font-medium text-ink-950 disabled:opacity-50"
@@ -893,7 +904,7 @@ function Actions({ wire, at, module, onSaved }: { wire: Wire; at: number; module
         </button>
         <button
           type="button"
-          disabled={busy || !text.trim()}
+          disabled={busy || held || !text.trim()}
           onClick={() => void comment(false)}
           className="rounded-lg border border-subtle px-3 py-1.5 text-xs text-muted hover:text-strong disabled:opacity-50"
         >

@@ -170,7 +170,10 @@ function ToastViewport({
       // z-[60] overlays; at the prior z-[60] toasts were EQUAL to them and showed only by DOM paint order — a
       // fragility introduced when CareShell became an overlay (2026-07-20). z-[70] (matching the Cmd+K palette)
       // makes toasts robustly visible over both product surfaces regardless of render order.
-      className="fixed top-[calc(1rem+env(safe-area-inset-top))] right-4 z-[70] flex flex-col gap-2 max-w-sm pointer-events-none"
+      // z-[120] (supervisor round 32): a refusal toasted from inside a raised dialog (the question box at z-[110], the
+      // screenshot editor at z-[90]) sat under its blurred backdrop and could not be read. Toasts now sit above every
+      // dialog, below only the keep-what-you-typed note (z-[1000]).
+      className="fixed top-[calc(1rem+env(safe-area-inset-top))] right-4 z-[120] flex flex-col gap-2 max-w-sm pointer-events-none"
     >
       {toasts.map((t) => {
         const Icon = ICON_MAP[t.kind];

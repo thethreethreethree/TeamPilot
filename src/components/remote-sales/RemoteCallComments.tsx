@@ -3,7 +3,7 @@
 import { CALL_COMMENTS_CHANGED } from "@/lib/coach/remote/callCommentsEvent";
 import Link from "next/link";
 import { splitTags } from "@/lib/coach/remote/commentTags";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import LoadFailedLine from "@/components/ui/LoadFailedLine";
 import { MessageSquare, Send } from "lucide-react";
 import { useIsSalesCoachManager, useCurrentUserRole, isCompanyAdminRole } from "@/lib/hooks/useCurrentUserRole";
@@ -11,11 +11,14 @@ import type { KeyMoment } from "@/lib/coach/recordings/keyMoments";
 import { momentLabel } from "@/lib/coach/recordings/momentLabel";
 import { namingSignedOut } from "@/lib/http/signedOut";
 import { answerMayHaveLanded } from "@/lib/http/fetchJson";
+import { heldIn } from "@/lib/care/sendReadBack";
 
 export const COMMENT_NO_ANSWER =
   "The server did not answer, so the comment may have been saved. The comments were read again: check them before saving it again.";
 const REPLY_NO_ANSWER =
-  "The server did not answer, so the reply may have been saved. The thread was read again: check it before sending again.";
+  "The server did not answer, so the reply may have been saved. The thread was read again: check it, then change the words to send it again.";
+// Said after COMMENT_NO_ANSWER here, where the Save buttons wait until the words change (cross-exam round 32).
+const CHANGE_TO_SAVE = " Change the words to save it again.";
 
 /**
  * Comments on a Remote Sales call (gap found in the 2026-11-22 Gong re-grade, F9.8 / F16.4).
@@ -131,6 +134,10 @@ function Composer({ pitchId, sessionId, repId, viewerId, onSaved }: { pitchId: s
   const [peopleTry, setPeopleTry] = useState(0);
   const [busy, setBusy] = useState(false);
   const [said, setSaid] = useState<string | null>(null);
+  // Words whose save got no answer: both Save buttons wait until they change, so one press never posts them twice and
+  // tells the rep twice (cross-exam round 32, as the chat composer does).
+  const [unsure, setUnsure] = useState<string | null>(null);
+  const held = heldIn(text, unsure) !== null;
 
   useEffect(() => {
     let live = true;
@@ -149,14 +156,17 @@ function Composer({ pitchId, sessionId, repId, viewerId, onSaved }: { pitchId: s
 
   const atS = parseClock(at);
   const save = async (sendToRep: boolean) => {
-    if (!text.trim() || busy || atS === null) return;
+    if (!text.trim() || busy || atS === null || held) return;
+    const sent = text.trim();
+    // Only a box still holding what was saved is cleared: words typed while it saved are the next comment.
+    const clearSent = () => setText((t) => (t.trim() === sent ? "" : t));
     setBusy(true);
     setSaid(null);
     try {
       const res = await fetch("/api/coach/sales-session/pitch-recordings/comment", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ ...(pitchId ? { pitchId } : { sessionId }), timestampS: atS, body: text.trim(), sendToRep, visibility, mentions: visibility === "only_me" ? [] : mentions }),
+        body: JSON.stringify({ ...(pitchId ? { pitchId } : { sessionId }), timestampS: atS, body: sent, sendToRep, visibility, mentions: visibility === "only_me" ? [] : mentions }),
       });
       const d = namingSignedOut(res.status, await res.json().catch(() => null)) as
         | { error?: string; notified?: boolean; mentioned?: number }
@@ -169,13 +179,15 @@ function Composer({ pitchId, sessionId, repId, viewerId, onSaved }: { pitchId: s
       }
       if (!d) {
         // Saved, but what was said about it was cut off: the comment is there, so clear the box and read again.
-        setText("");
+        setUnsure(null);
+        clearSent();
         setMentions([]);
         setSaid(`Saved at ${clock(atS)}.`);
         onSaved();
         return;
       }
-      setText("");
+      setUnsure(null);
+      clearSent();
       setMentions([]);
       const told = d.mentioned ? ` ${d.mentioned} mentioned ${d.mentioned === 1 ? "person was" : "people were"} told.` : "";
       setSaid(
@@ -191,7 +203,8 @@ function Composer({ pitchId, sessionId, repId, viewerId, onSaved }: { pitchId: s
     } catch {
       // The comment may have been saved (and the rep told): saving again would post it twice. Read the comments again
       // and keep the words, so the person checks first (2026-12-24).
-      setSaid(COMMENT_NO_ANSWER);
+      setUnsure(sent);
+      setSaid(COMMENT_NO_ANSWER + CHANGE_TO_SAVE);
       onSaved();
     } finally {
       setBusy(false);
@@ -264,7 +277,7 @@ function Composer({ pitchId, sessionId, repId, viewerId, onSaved }: { pitchId: s
       <div className="mt-2 flex flex-wrap items-center gap-2">
         <button
           type="button"
-          disabled={busy || !text.trim() || atS === null || visibility === "only_me"}
+          disabled={busy || held || !text.trim() || atS === null || visibility === "only_me"}
           title={visibility === "only_me" ? "A note only you can see isn't sent to the rep." : undefined}
           onClick={() => void save(true)}
           className="flex items-center gap-1.5 rounded-lg bg-brand px-3 py-1.5 text-xs font-semibold text-black disabled:opacity-50"
@@ -274,7 +287,7 @@ function Composer({ pitchId, sessionId, repId, viewerId, onSaved }: { pitchId: s
         </button>
         <button
           type="button"
-          disabled={busy || !text.trim() || atS === null}
+          disabled={busy || held || !text.trim() || atS === null}
           onClick={() => void save(false)}
           className="rounded-lg border border-subtle px-3 py-1.5 text-xs text-muted hover:text-primary disabled:opacity-50"
         >
@@ -312,6 +325,11 @@ function ReplyBox({ commentId, onSaved }: { commentId: string; onSaved: () => vo
   const [text, setText] = useState("");
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
+  // A reply whose send got no answer waits until its words change (cross-exam round 32).
+  const [unsure, setUnsure] = useState<string | null>(null);
+  const held = heldIn(text, unsure) !== null;
+  // What the box holds now, read when a send ends (the box stays editable while it sends).
+  const textRef = useRef("");
   if (!open) {
     return (
       <button type="button" onClick={() => setOpen(true)} className="mt-1.5 text-[11px] text-secondary hover:text-primary">
@@ -320,18 +338,26 @@ function ReplyBox({ commentId, onSaved }: { commentId: string; onSaved: () => vo
     );
   }
   const send = async () => {
+    if (held || busy) return;
+    const sent = text.trim();
     setBusy(true);
     setErr(null);
     try {
-      const r = await fetch("/api/coach/sales-session/pitch-recordings/reply", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ commentId, body: text.trim() }) });
+      const r = await fetch("/api/coach/sales-session/pitch-recordings/reply", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ commentId, body: sent }) });
       const j = namingSignedOut(r.status, await r.json().catch(() => null)) as { error?: string } | null;
       if (answerMayHaveLanded(r.status, j)) throw new Error("no answer");
       if (!r.ok) return setErr(j?.error ?? "Couldn't save the reply.");
-      setText("");
-      setOpen(false);
+      setUnsure(null);
+      // Words typed while it sent stay in an open box: closing would throw them away.
+      if (textRef.current.trim() === sent) {
+        setText("");
+        textRef.current = "";
+        setOpen(false);
+      }
       onSaved();
     } catch {
       // The reply may have been saved: sending again would post it twice. Read the thread again, keep the words.
+      setUnsure(sent);
       setErr(REPLY_NO_ANSWER);
       onSaved();
     } finally {
@@ -340,12 +366,12 @@ function ReplyBox({ commentId, onSaved }: { commentId: string; onSaved: () => vo
   };
   return (
     <div className="mt-2 space-y-1.5">
-      <textarea value={text} onChange={(e) => setText(e.currentTarget.value)} maxLength={2000} rows={2} aria-label="Reply" placeholder="Write a reply — everyone who can read this comment will see it." className="w-full rounded-lg border border-default bg-surface p-2 text-sm text-primary" />
+      <textarea value={text} onChange={(e) => { textRef.current = e.currentTarget.value; setText(e.currentTarget.value); }} maxLength={2000} rows={2} aria-label="Reply" placeholder="Write a reply — everyone who can read this comment will see it." className="w-full rounded-lg border border-default bg-surface p-2 text-sm text-primary" />
       <div className="flex gap-2 text-xs">
-        <button type="button" disabled={busy || !text.trim()} onClick={() => void send()} className="rounded-lg bg-brand px-2.5 py-1 font-semibold text-black disabled:opacity-50">
+        <button type="button" disabled={busy || held || !text.trim()} onClick={() => void send()} className="rounded-lg bg-brand px-2.5 py-1 font-semibold text-black disabled:opacity-50">
           {busy ? "Sending…" : "Send reply"}
         </button>
-        <button type="button" disabled={busy} onClick={() => { setOpen(false); setText(""); setErr(null); }} className="px-1 text-muted hover:text-primary">
+        <button type="button" disabled={busy} onClick={() => { setOpen(false); setText(""); textRef.current = ""; setErr(null); }} className="px-1 text-muted hover:text-primary">
           Cancel
         </button>
       </div>

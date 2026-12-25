@@ -58,6 +58,7 @@ import { CONTEXT_LABEL, isRemoteContext, micHearsRepOnly, type SalesContext } fr
 import { errorText } from "@/lib/http/errorText";
 import { namingSignedOut } from "@/lib/http/signedOut";
 import { sendJson, UNSURE_TITLE, MAY_HAVE_GONE_THROUGH } from "@/lib/http/fetchJson";
+import { composing } from "@/components/ui/useDialog";
 
 /**
  * After Pitch Summary — the rep's private "between doors" debrief (AMD-006
@@ -213,6 +214,8 @@ export default function AfterPitchPage() {
   const [outcomePromptOpen, setOutcomePromptOpen] = useState(false);
   // Spec 1b: name the session AFTER recording, once the rep knows what it was.
   const [renaming, setRenaming] = useState(false);
+  // The first Escape after an edit keeps the typed name; a second one cancels.
+  const [renameEscHeld, setRenameEscHeld] = useState(false);
   const [labelDraft, setLabelDraft] = useState("");
 
   // After a write whose answer was lost, read the call again so what is shown is the server's, not a guess.
@@ -613,6 +616,7 @@ export default function AfterPitchPage() {
                       type="button"
                       onClick={() => {
                         setLabelDraft("");
+                        setRenameEscHeld(false);
                         setRenaming(true);
                       }}
                       className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#09090B] bg-gradient-to-br from-ember-300 via-ember-400 to-ember-500 px-3 py-1.5 rounded-lg hover:shadow-[0_0_20px_-6px_rgba(250,204,21,0.6)] transition-shadow"
@@ -625,6 +629,7 @@ export default function AfterPitchPage() {
                       type="button"
                       onClick={() => {
                         setLabelDraft(session.clientLabel ?? "");
+                        setRenameEscHeld(false);
                         setRenaming(true);
                       }}
                       className="text-[11px] text-muted underline decoration-dotted hover:text-primary"
@@ -635,14 +640,21 @@ export default function AfterPitchPage() {
               </div>
             )}
             {session && renaming && (
-              <div className="mt-1 flex items-center justify-center gap-1.5">
+              <div className="mt-1 flex flex-wrap items-center justify-center gap-1.5">
                 <input aria-label="Name this call"
                   autoFocus
                   value={labelDraft}
-                  onChange={(e) => setLabelDraft(e.target.value)}
+                  onChange={(e) => { setLabelDraft(e.target.value); setRenameEscHeld(false); }}
                   onKeyDown={(e) => {
+                    if (composing(e.nativeEvent)) return;
                     if (e.key === "Enter") void saveRename();
-                    if (e.key === "Escape") setRenaming(false);
+                    if (e.key === "Escape") {
+                      if (e.repeat) return;
+                      const changed = labelDraft.trim() !== (session.clientLabel ?? "").trim();
+                      if (changed && !renameEscHeld) { setRenameEscHeld(true); return; }
+                      setRenameEscHeld(false);
+                      setRenaming(false);
+                    }
                   }}
                   placeholder="Name this call (e.g. angry customer)"
                   className="text-[11px] bg-surface border border-default rounded-md px-2 py-1 text-primary placeholder:text-muted focus:outline-none focus:border-strong"
@@ -654,6 +666,11 @@ export default function AfterPitchPage() {
                 >
                   Save
                 </button>
+                {renameEscHeld && (
+                  <p role="status" className="basis-full text-[10px] text-muted">
+                    Kept your change. Press Escape again to cancel it.
+                  </p>
+                )}
               </div>
             )}
           </div>

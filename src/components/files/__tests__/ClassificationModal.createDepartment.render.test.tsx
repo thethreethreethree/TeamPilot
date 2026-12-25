@@ -69,7 +69,7 @@ describe("ClassificationModal: creating a department", () => {
     const calls = serve(async () => new Response("<html>Bad gateway</html>", { status: 502 }), []);
     const input = create("Field Sales");
     expect((await screen.findByRole("alert")).textContent).toBe(
-      "The server did not answer, and “Field Sales” is not in the list, so it was not created. Press Create to make it.",
+      "The server did not answer, and “Field Sales” is not in the list yet. Press Create to make it.",
     );
     expect(calls).toContain("GET /api/departments");
     expect(input.value).toBe("Field Sales");

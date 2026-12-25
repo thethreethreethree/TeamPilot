@@ -285,9 +285,14 @@ export default function FilesLibraryPage() {
       console.warn("[files] skipped in batch:", skipped);
     }
     if (unsure > 0) {
+      // The refused ones are said too: with nothing else uploaded, this toast is the batch's only report (supervisor
+      // round 31).
+      const refused = skipped[0]
+        ? ` ${skipped.length === 1 ? "One file was" : `${skipped.length} files were`} not uploaded, e.g. ${skipped[0].name}: ${skipped[0].reason}.`
+        : "";
       toast.error(
         UNSURE_TITLE,
-        `The server did not answer, so ${unsure === 1 ? "a file" : `${unsure} files`} may have been saved. The list was read again: check it before uploading ${unsure === 1 ? "it" : "them"} again.`
+        `The server did not answer, so ${unsure === 1 ? "a file" : `${unsure} files`} may have been saved. The list was read again: check it before uploading ${unsure === 1 ? "it" : "them"} again.${refused}`
       );
       if (uploaded === 0) {
         void loadLists();

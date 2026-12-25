@@ -77,7 +77,7 @@ describe("ClassificationModal: reading the department list again in place", () =
     const calls = serve(noAnswer, ["fail", []]);
     const input = create("Field Sales");
     fireEvent.click(await screen.findByRole("button", { name: "Read the list again" }));
-    expect((await screen.findByRole("alert")).textContent).toBe("“Field Sales” is not in the list, so it was not created. Press Create to make it.");
+    expect((await screen.findByRole("alert")).textContent).toBe("“Field Sales” is not in the list yet. Press Create to make it.");
     expect(input.value).toBe("Field Sales");
     const createBtn = screen.getByRole("button", { name: "Create" }) as HTMLButtonElement;
     expect(createBtn.disabled).toBe(false);

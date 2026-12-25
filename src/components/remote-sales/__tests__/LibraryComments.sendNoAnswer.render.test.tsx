@@ -21,15 +21,31 @@ async function openAndType() {
 const box = () => screen.getByLabelText("Add a comment") as HTMLTextAreaElement;
 
 describe("LibraryComments: a post with no answer", () => {
-  it("reads the comments again, shows the one that landed, and keeps the words", async () => {
+  // Round 32: the comments read again decide. A new copy of my words there means it posted: the box clears, nothing is held.
+  it("reads the comments again; the one that landed is shown and the box clears", async () => {
     await openAndType();
     fetchMock.mockImplementationOnce(() => Promise.reject(new TypeError("Failed to fetch")));
     fetchMock.mockImplementationOnce(() => json({ comments: [saved] }));
     fireEvent.click(screen.getByRole("button", { name: "Post" }));
-    await waitFor(() => expect(screen.getByRole("alert").textContent).toMatch(/may have been saved.*read again/));
+    await waitFor(() => expect(box().value).toBe(""));
     expect(screen.getByText("Nice close", { selector: "p, span, div" })).toBeTruthy();
     expect(fetchMock.mock.calls[2]![0]).toBe("/api/coach/remote/library/i1/comments");
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
+  it("not in the comments read again: says it may have been saved, keeps the words, and holds Post until they change", async () => {
+    await openAndType();
+    fetchMock.mockImplementationOnce(() => Promise.reject(new TypeError("Failed to fetch")));
+    fetchMock.mockImplementationOnce(() => json({ comments: [] }));
+    fireEvent.click(screen.getByRole("button", { name: "Post" }));
+    await waitFor(() => expect(screen.getByRole("alert").textContent).toMatch(/may have been saved.*change the words to post it again/));
     expect(box().value).toBe("Nice close");
+    const post = screen.getByRole("button", { name: "Post" }) as HTMLButtonElement;
+    expect(post.disabled).toBe(true);
+    fireEvent.submit(post.closest("form")!);
+    expect(fetchMock).toHaveBeenCalledTimes(3);
+    fireEvent.change(box(), { target: { value: "Nice close!" } });
+    expect(post.disabled).toBe(false);
   });
 
   it("treats a gateway page the same way, and says to reload when the second read fails too", async () => {
@@ -41,13 +57,13 @@ describe("LibraryComments: a post with no answer", () => {
     expect(box().value).toBe("Nice close");
   });
 
-  it("a saved answer with no comment in it is not shown as a failure to save", async () => {
+  it("a saved answer with no comment in it is settled by the comments read again, not shown as a failure", async () => {
     await openAndType();
     fetchMock.mockImplementationOnce(() => json({}, 201));
     fetchMock.mockImplementationOnce(() => json({ comments: [saved] }));
     fireEvent.click(screen.getByRole("button", { name: "Post" }));
-    await waitFor(() => expect(screen.getByRole("alert").textContent).toMatch(/may have been saved/));
-    expect(box().value).toBe("Nice close");
+    await waitFor(() => expect(box().value).toBe(""));
+    expect(screen.queryByText(/couldn.t be saved/)).toBeNull();
   });
 
   it("a refusal shows the route's sentence and does not read again", async () => {

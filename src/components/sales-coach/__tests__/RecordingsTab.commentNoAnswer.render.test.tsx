@@ -113,4 +113,50 @@ describe("RecordingsTab: a comment with no answer", () => {
     fireEvent.click(await screen.findByRole("button", { name: /Save as team example/i }));
     await waitFor(() => expect(line()).toMatch(/may have been asked/));
   });
+
+  // Cross-exam round 32, D6: after no answer both Save buttons stayed live, one press from posting it twice.
+  it("no answer: both Save buttons wait until the words change", async () => {
+    let posts = 0;
+    post = () => { posts += 1; return Promise.reject(new TypeError("Failed to fetch")); };
+    const box = await typeComment();
+    fireEvent.click(screen.getByRole("button", { name: "Save privately" }));
+    await waitFor(() => expect(line()).toMatch(/change the words to save it again/));
+    const priv = screen.getByRole("button", { name: "Save privately" }) as HTMLButtonElement;
+    const toRep = screen.getByRole("button", { name: /Save and send to rep/ }) as HTMLButtonElement;
+    expect(priv.disabled).toBe(true);
+    expect(toRep.disabled).toBe(true);
+    fireEvent.click(priv);
+    expect(posts).toBe(1);
+    fireEvent.change(box, { target: { value: "Slow down here, please" } });
+    expect(priv.disabled).toBe(false);
+  });
+
+  it("a save that answers keeps words typed while it was saving", async () => {
+    let release: (r: Response) => void = () => {};
+    post = () => new Promise<Response>((r) => { release = r; });
+    const box = await typeComment();
+    fireEvent.click(screen.getByRole("button", { name: "Save privately" }));
+    fireEvent.change(box, { target: { value: "Also: the close" } });
+    release(json({ notified: false }));
+    await waitFor(() => expect(line()).toMatch(/^Saved at/));
+    expect(box.value).toBe("Also: the close");
+  });
+
+  // Cross-exam round 32 survivors RT4 and RT5.
+  it("a save that answers reads the call again, so the new comment shows on the strip", async () => {
+    post = async () => json({ notified: false });
+    await typeComment();
+    const before = detailReads;
+    fireEvent.click(screen.getByRole("button", { name: "Save privately" }));
+    await waitFor(() => expect(line()).toMatch(/^Saved at/));
+    await waitFor(() => expect(detailReads).toBe(before + 1));
+  });
+
+  it("asking the rep with a gateway page says they may have been asked, not a refusal", async () => {
+    post = async () => gateway();
+    render(<RecordingsTab repId="rep1" isManager />);
+    fireEvent.click(await screen.findByRole("button", { name: /Save as team example/i }));
+    await waitFor(() => expect(line()).toMatch(/may have been asked/));
+    expect(line()).not.toMatch(/Could not send the request/);
+  });
 });

@@ -8,6 +8,10 @@ import { createClient } from "@/lib/supabase/client";
 import { ConsentCheck, confirmRecordingConsent } from "@/components/remote-sales/RecordingConsent";
 import { RECORDING_ACCEPT } from "@/lib/coach/remote/bulkImport";
 import { errorText } from "@/lib/http/errorText";
+import { answerMayHaveLanded } from "@/lib/http/fetchJson";
+
+const TRANSCRIBE_NO_ANSWER =
+  "The recording is saved, but transcribing it got no answer, so the transcript may still arrive. Reload in a minute to check before transcribing it again: each transcription is charged.";
 
 
 /**
@@ -72,6 +76,25 @@ export function SessionRecordingUpload({
   // Shared response handling for both transcription entry points (fresh upload
   // and re-transcribe-from-storage) — they return the identical {segments,speakers}
   // shape and feed the same speaker-tap step.
+  // Transcribing with no answer: the audio is in storage and the transcript may still arrive, and each transcription is
+  // a new charge, so the sentence says to check before transcribing again, never to upload again (2026-12-25 sweep).
+  const [savedHere, setSavedHere] = useState(false);
+  const transcribeAnswer = async (call: () => Promise<Response>): Promise<Response> => {
+    let res: Response;
+    try {
+      res = await call();
+    } catch {
+      setSavedHere(true);
+      throw new Error(TRANSCRIBE_NO_ANSWER);
+    }
+    const said = await res.clone().json().catch(() => null);
+    if (answerMayHaveLanded(res.status, said)) {
+      setSavedHere(true);
+      throw new Error(TRANSCRIBE_NO_ANSWER);
+    }
+    return res;
+  };
+
   const applyTranscribeResponse = async (res: Response) => {
     const d = await res.json();
     if (!res.ok) throw new Error(d.error ?? `HTTP ${res.status}`);
@@ -129,13 +152,12 @@ export function SessionRecordingUpload({
       setStage("transcribing");
       // 3. Finalize: the server reads the real stored object, stamps the pointer, and
       //    transcribes from storage — returning the same { segments, speakers } shape.
-      const res = await fetch(
-        `/api/coach/sales-session/${sessionId}/upload-recording`,
-        {
+      const res = await transcribeAnswer(() =>
+        fetch(`/api/coach/sales-session/${sessionId}/upload-recording`, {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ storagePath }),
-        }
+        }),
       );
       await applyTranscribeResponse(res);
       setPhase("idle");
@@ -160,10 +182,7 @@ export function SessionRecordingUpload({
     setStage("transcribing"); // no upload here — the audio is already in storage.
     setError(null);
     try {
-      const res = await fetch(
-        `/api/coach/sales-session/${sessionId}/retranscribe`,
-        { method: "POST" }
-      );
+      const res = await transcribeAnswer(() => fetch(`/api/coach/sales-session/${sessionId}/retranscribe`, { method: "POST" }));
       await applyTranscribeResponse(res);
       setPhase("idle");
     } catch (err) {
@@ -338,7 +357,7 @@ export function SessionRecordingUpload({
           className="hidden"
         />
       </div>
-      {hasSavedRecording && (
+      {(hasSavedRecording || savedHere) && (
         <div className="mt-3 pt-3 border-t border-default/60">
           <p className="text-[11px] text-muted mb-2">
             This call&apos;s recording is saved, without a transcript yet. You can

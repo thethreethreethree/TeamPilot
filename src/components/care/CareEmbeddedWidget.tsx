@@ -10,7 +10,7 @@ import { HandoffCard, type HandoffCardPayload } from "./HandoffCard";
 import { DEFAULT_BUSINESS_TYPE, type BusinessType } from "@/lib/care/handoverTopics";
 import { WIDGET_HOST_HEADER, embeddingSiteOrigin } from "@/lib/care/widgetCaller";
 import { answerMayHaveLanded } from "@/lib/http/fetchJson";
-import { copiesOf, readBackSent, unsentLine, switchedUnsentLine, restoreUnsent, KEPT_NO_REPLY, saidSaved } from "@/lib/care/sendReadBack";
+import { copiesOf, readBackSent, unsentLine, switchedUnsentLine, restoreUnsent, KEPT_NO_REPLY, saidSaved, heldIn } from "@/lib/care/sendReadBack";
 
 /** The site this widget is embedded on, for the server allowed-list check (widgetCaller.ts). */
 function hostHeader(): Record<string, string> {
@@ -116,6 +116,10 @@ export function CareEmbeddedWidget({ embedToken }: { embedToken: string }) {
   const [session, setSession] = useState<StoredSession | null>(null);
   const [messages, setMessages] = useState<Message[]>([]);
   const [draft, setDraft] = useState("");
+  // Words put back when the thread could not be read to see whether they were kept: Send waits until they are changed,
+  // so one press never sends the team the same message twice (supervisor round 32, as the team chat does).
+  const [unsureBody, setUnsureBody] = useState<string | null>(null);
+  const held = heldIn(draft, unsureBody) !== null;
   const [sending, setSending] = useState(false);
   const [aiThinking, setAiThinking] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -427,8 +431,9 @@ export function CareEmbeddedWidget({ embedToken }: { embedToken: string }) {
     // Latch synchronously BEFORE the ensureSession await — `sending` and the
     // cleared draft are set only after it, so a double-click during that
     // round-trip would post two duplicate customer messages.
-    if (!body || sendingRef.current) return;
+    if (!body || sendingRef.current || heldIn(body, unsureBody)) return;
     sendingRef.current = true;
+    setUnsureBody(null);
     setError(null);
     setNotice(null);
     // No session yet: this send starts the conversation, so its thread is known to be empty.
@@ -456,6 +461,7 @@ export function CareEmbeddedWidget({ embedToken }: { embedToken: string }) {
         // come back in the box for the new one.
         if (!kept && !saved) {
           setDraft((d) => restoreUnsent(d, body));
+          if (kept === null) setUnsureBody(body);
           setError(switchedUnsentLine(kept));
         }
         return;
@@ -470,6 +476,7 @@ export function CareEmbeddedWidget({ embedToken }: { embedToken: string }) {
       if (list) setMessages(list);
       else setMessages((p) => p.filter((m) => m.id !== tempId));
       setDraft((d) => restoreUnsent(d, body));
+      if (kept === null) setUnsureBody(body);
       setError(unsentLine(kept));
     };
     setMessages((prev) => [
@@ -954,7 +961,7 @@ export function CareEmbeddedWidget({ embedToken }: { embedToken: string }) {
               <button
                 type="button"
                 onClick={() => void send()}
-                disabled={sending || !draft.trim()}
+                disabled={sending || held || !draft.trim()}
                 aria-label="Send"
                 style={{ backgroundColor: config.color }}
                 className="shrink-0 w-9 h-9 flex items-center justify-center rounded-lg text-[#09090B] disabled:opacity-40"

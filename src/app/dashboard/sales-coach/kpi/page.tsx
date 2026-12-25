@@ -3,6 +3,7 @@
 import { TeamPicker } from "@/components/remote-sales/TeamPicker";
 import { withTeam } from "@/lib/coach/remote/teamQuery";
 import { useCallback, useEffect, useRef, useState } from "react";
+import { composing } from "@/components/ui/useDialog";
 import LoadFailedLine from "@/components/ui/LoadFailedLine";
 import { PERIOD_METRICS, type PeriodDays } from "@/lib/coach/kpi/period";
 import Link from "next/link";
@@ -160,6 +161,8 @@ export default function KpiAnalyticsPage() {
   // Quota-target editor (manager only). The PATCH endpoint existed but nothing called it, so the Quota metric
   // could never leave "building" through the product — a layer-3 dead end (§1.5.1). This control closes it.
   const [editingQuota, setEditingQuota] = useState(false);
+  // The first Escape after an edit keeps the typed target; a second one cancels.
+  const [quotaEscHeld, setQuotaEscHeld] = useState(false);
   const [quotaDraft, setQuotaDraft] = useState("");
   const [savingQuota, setSavingQuota] = useState(false);
   const [quotaError, setQuotaError] = useState<string | null>(null);
@@ -821,10 +824,18 @@ export default function KpiAnalyticsPage() {
                   max={100000}
                   autoFocus
                   defaultValue={teamQuotaTarget ?? ""}
-                  onChange={(e) => setQuotaDraft(e.target.value)}
+                  onChange={(e) => { setQuotaDraft(e.target.value); setQuotaEscHeld(false); }}
                   onKeyDown={(e) => {
+                    if (composing(e.nativeEvent)) return;
                     if (e.key === "Enter") void saveQuota((e.target as HTMLInputElement).value);
-                    if (e.key === "Escape") { setEditingQuota(false); setQuotaError(null); }
+                    if (e.key === "Escape") {
+                      if (e.repeat) return;
+                      const changed = (e.target as HTMLInputElement).value.trim() !== String(teamQuotaTarget ?? "");
+                      if (changed && !quotaEscHeld) { setQuotaEscHeld(true); return; }
+                      setQuotaEscHeld(false);
+                      setEditingQuota(false);
+                      setQuotaError(null);
+                    }
                   }}
                   className="w-24 rounded border border-default bg-transparent px-2 py-1 text-xs text-primary tabular-nums focus:border-strong focus:outline-none"
                   placeholder="e.g. 8"
@@ -839,11 +850,16 @@ export default function KpiAnalyticsPage() {
                 </button>
                 <button
                   type="button"
-                  onClick={() => { setEditingQuota(false); setQuotaError(null); }}
+                  onClick={() => { setEditingQuota(false); setQuotaError(null); setQuotaEscHeld(false); }}
                   className="text-[11px] text-muted hover:text-secondary"
                 >
                   Cancel
                 </button>
+                {quotaEscHeld && (
+                  <span role="status" className="w-full text-[10px] text-muted">
+                    Kept your change. Press Escape again to cancel it.
+                  </span>
+                )}
                 {quotaError && <span role="alert" className="w-full text-[10px] text-red-400">{quotaError}</span>}
               </div>
             ) : teamQuotaTarget != null ? (
@@ -854,7 +870,7 @@ export default function KpiAnalyticsPage() {
                 </span>
                 <button
                   type="button"
-                  onClick={() => { setEditingQuota(true); setQuotaDraft(String(teamQuotaTarget)); }}
+                  onClick={() => { setEditingQuota(true); setQuotaEscHeld(false); setQuotaDraft(String(teamQuotaTarget)); }}
                   className="text-[10px] font-semibold text-brand/80 hover:text-brand shrink-0"
                 >
                   Edit
@@ -869,7 +885,7 @@ export default function KpiAnalyticsPage() {
                 </span>
                 <button
                   type="button"
-                  onClick={() => { setEditingQuota(true); setQuotaDraft(""); }}
+                  onClick={() => { setEditingQuota(true); setQuotaEscHeld(false); setQuotaDraft(""); }}
                   className="inline-flex items-center gap-1 rounded border border-ember-400/50 bg-ember-400/10 px-2.5 py-1 text-[11px] font-semibold text-brand hover:bg-ember-400/20 transition-colors shrink-0"
                 >
                   Set target

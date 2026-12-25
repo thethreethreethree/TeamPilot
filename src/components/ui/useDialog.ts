@@ -76,7 +76,8 @@ export function useDialogLayer(open: boolean): (e: KeyboardEvent) => boolean {
     };
   }, [open]);
   return useCallback(
-    (e: KeyboardEvent) => e.key === "Escape" && !composing(e) && openLayers[openLayers.length - 1] === layerRef.current,
+    // A held-down Escape repeats; only the first press counts, so holding it never closes what the first press kept.
+    (e: KeyboardEvent) => e.key === "Escape" && !e.repeat && !composing(e) && openLayers[openLayers.length - 1] === layerRef.current,
     [],
   );
 }
@@ -129,7 +130,7 @@ export function useKeepTyped<T extends HTMLElement = HTMLDivElement>(onClose: ()
     };
     const layer = {};
     ref.escapeIsMine = (e: KeyboardEvent) =>
-      e.key === "Escape" && !e.defaultPrevented && !composing(e) && openLayers[openLayers.length - 1] === layer;
+      e.key === "Escape" && !e.repeat && !e.defaultPrevented && !composing(e) && openLayers[openLayers.length - 1] === layer;
     ref.requestClose = () => {
       if (!note && (holdsTyping() || keepRef.current?.holds() === true)) {
         showNote();

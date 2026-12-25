@@ -58,20 +58,24 @@ export function ForecastBoard({ deals, people, isManager, nameOf, today, timeZon
   useEffect(() => setSplit(null), [editing]);
 
   const beginLoad = useLatestOnly();
-  const load = useCallback(async () => {
+  // `quiet`: a read after a save keeps the board (and the editor) on screen when it fails, and says whether it worked
+  // (supervisor round 32: a failed re-read replaced the whole board, and the line said it had been read).
+  const load = useCallback(async (quiet = false): Promise<boolean> => {
     const isLatest = beginLoad();
-    setFailed(false);
+    if (!quiet) setFailed(false);
     try {
       const r = await fetch(`/api/coach/remote/forecast?period=${period}`, { cache: "no-store" });
-      if (!isLatest()) return;
+      if (!isLatest()) return false;
       if (!r.ok) throw new Error(String(r.status));
       const j = (await r.json()) as Partial<Data>;
-      if (!isLatest()) return;
+      if (!isLatest()) return false;
       // A reply in any other shape is a failed read, said as one — never a board built on nothing.
       if (!Array.isArray(j.submissions) || !Array.isArray(j.targets) || typeof j.viewerId !== "string") throw new Error("shape");
       setData(j as Data);
+      return true;
     } catch {
-      if (isLatest()) setFailed(true);
+      if (isLatest() && !quiet) setFailed(true);
+      return false;
     }
   }, [period, beginLoad]);
   useEffect(() => {
@@ -120,15 +124,19 @@ export function ForecastBoard({ deals, people, isManager, nameOf, today, timeZon
         : { kind: "submit", period, category: editing.col, amount: v, ...(months ? { months } : {}) };
       const res = await sendJson("/api/coach/remote/forecast", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
       if (res.unknown) {
-        await load();
+        const read = await load(true);
         setSaveHeld(true);
-        setMsg("The server did not answer, so this may have been saved. The forecast was read again: check it, and change the amount to save again.");
+        setMsg(
+          read
+            ? "The server did not answer, so this may have been saved. The forecast was read again: check it, and change the amount to save again."
+            : "The server did not answer, so this may have been saved, and the forecast could not be read again. Reload in a moment to check it, or change the amount to save again.",
+        );
         return;
       }
       if (!res.ok) throw new Error((res.j as { error?: string }).error ?? "Couldn't save that.");
       setEditing(null);
       setAmount("");
-      await load();
+      if (!(await load(true))) setMsg("Saved. The forecast could not be read again: reload to see the change.");
     } catch (e) {
       setMsg(errorText(e, "Couldn't save that."));
     } finally {

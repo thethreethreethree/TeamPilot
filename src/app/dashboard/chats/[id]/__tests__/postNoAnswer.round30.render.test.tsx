@@ -18,6 +18,7 @@ const data = vi.hoisted(() => ({
   // Whether the insert reached the database before the answer was lost, and whether the thread can be read back.
   inserts: true,
   readFails: false,
+  succeeds: false,
   hold: null as null | Promise<void>,
 }));
 const toasts = vi.hoisted(() => ({ error: [] as unknown[][], success: [] as unknown[][] }));
@@ -61,7 +62,9 @@ vi.mock("@/lib/data/chats", async (orig) => ({
     data.posts.push(a);
     if (data.hold) await data.hold;
     // The insert reached the database (or not); the answer did not come back.
-    if (data.inserts) data.thread = [...data.thread, msg(`m-${data.thread.length + 1}`, a.body, "u-me", a.kind ?? "message")];
+    const made = msg(`m-${data.thread.length + 1}`, a.body, "u-me", a.kind ?? "message");
+    if (data.inserts) data.thread = [...data.thread, made];
+    if (data.succeeds) return made;
     throw new Error("TypeError: Failed to fetch");
   },
   editMessage: vi.fn(),
@@ -86,6 +89,7 @@ beforeEach(() => {
   data.thread = [msg("m-1", "Can we ship Friday?", "u-other"), msg("m-2", "Yes if QA signs off", "u-me")];
   data.inserts = true;
   data.readFails = false;
+  data.succeeds = false;
   data.hold = null;
   toasts.error.length = 0;
   toasts.success.length = 0;
@@ -256,5 +260,40 @@ describe("a message post with no answer", () => {
     await waitFor(() => expect(toasts.error[0]?.[0]).toBe("Couldn't post"));
     expect(screen.getByText(/Replying to Sam/)).toBeTruthy();
     expect(box().value).toBe("Friday works");
+  });
+
+  // Supervisor round 32, broken 3: the hold compared the whole box, so a line typed while the post was out freed it and
+  // one press posted the first message again.
+  it("words typed while it was out do not free the hold: Send waits until the held words are removed or changed", async () => {
+    data.readFails = true;
+    let release: () => void = () => {};
+    data.hold = new Promise<void>((r) => (release = r));
+    await send("Shipping Friday");
+    fireEvent.change(box(), { target: { value: "and QA by Thursday" } });
+    release();
+    await waitFor(() => expect(toasts.error[0]?.[0]).toBe("Not sure it went through"));
+    expect(box().value).toBe("Shipping Friday\n\nand QA by Thursday");
+    const sendBtn = screen.getByRole("button", { name: /^Send/ }) as HTMLButtonElement;
+    expect(sendBtn.disabled).toBe(true);
+    expect(screen.getByText(/The first part may have posted already\. Check the thread above, then remove or change it/)).toBeTruthy();
+    fireEvent.keyDown(box(), { key: "Enter" });
+    await new Promise((r) => setTimeout(r, 30));
+    expect(data.posts.length).toBe(1);
+    fireEvent.change(box(), { target: { value: "and QA by Thursday" } });
+    expect(sendBtn.disabled).toBe(false);
+    expect(screen.queryByText(/may have posted/)).toBeNull();
+  });
+
+  it("a later post that answers frees the held words", async () => {
+    data.readFails = true;
+    await send("ok");
+    await waitFor(() => expect(toasts.error[0]?.[0]).toBe("Not sure it went through"));
+    data.succeeds = true;
+    fireEvent.change(box(), { target: { value: "QA signed off" } });
+    fireEvent.keyDown(box(), { key: "Enter" });
+    await waitFor(() => expect(data.posts.length).toBe(2));
+    fireEvent.change(box(), { target: { value: "ok" } });
+    expect((screen.getByRole("button", { name: /^Send/ }) as HTMLButtonElement).disabled).toBe(false);
+    expect(screen.queryByText(/may have posted/)).toBeNull();
   });
 });

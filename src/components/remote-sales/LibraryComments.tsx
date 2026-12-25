@@ -1,6 +1,7 @@
 "use client";
 
 import { sendJson } from "@/lib/http/fetchJson";
+import { heldIn } from "@/lib/care/sendReadBack";
 import { useEffect, useState } from "react";
 
 /**
@@ -49,6 +50,10 @@ export function LibraryComments({ itemId, clip = null, clipOnly = false }: { ite
   const [draft, setDraft] = useState("");
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
+  // Words whose post got no answer and are not in the comments read again: Post waits until they change, so one press
+  // never posts them twice (cross-exam round 32, as the chat composer does).
+  const [unsure, setUnsure] = useState<string | null>(null);
+  const held = heldIn(draft, unsure) !== null;
 
   useEffect(() => {
     if (!open || list) return;
@@ -68,7 +73,10 @@ export function LibraryComments({ itemId, clip = null, clipOnly = false }: { ite
 
   const send = async () => {
     const text = draft.trim();
-    if (!text || text.length > MAX || saving) return;
+    if (!text || text.length > MAX || saving || held) return;
+    const mineOf = (cs: Comment[] | null) => (cs ?? []).filter((c) => c.mine && c.body.trim() === text).length;
+    const before = mineOf(list);
+    const clearSent = () => setDraft((d) => (d.trim() === text ? "" : d));
     setSaving(true);
     setSaveError(null);
     const r = await sendJson(`/api/coach/remote/library/${itemId}/comments`, {
@@ -84,11 +92,21 @@ export function LibraryComments({ itemId, clip = null, clipOnly = false }: { ite
         .then(async (x) => (x.ok ? ((await x.json()) as { comments?: unknown }).comments : null))
         .catch(() => null);
       setSaving(false);
-      if (Array.isArray(fresh)) setList(fresh as Comment[]);
+      if (Array.isArray(fresh)) {
+        setList(fresh as Comment[]);
+        // A new copy of these words by me in the comments read again means it posted: nothing is held or said.
+        if (mineOf(fresh as Comment[]) > before) {
+          setUnsure(null);
+          clearSent();
+          setAtMs(null);
+          return;
+        }
+      }
+      setUnsure(text);
       setSaveError(
         Array.isArray(fresh)
-          ? "The server did not answer, so the comment may have been saved. The comments were read again: check them before sending it again."
-          : "The server did not answer, so the comment may have been saved. Reload the page to check the comments before sending it again.",
+          ? "The server did not answer, so the comment may have been saved. The comments were read again: check them, then change the words to post it again."
+          : "The server did not answer, so the comment may have been saved. Reload the page to check the comments, then change the words to post it again.",
       );
       return;
     }
@@ -99,7 +117,8 @@ export function LibraryComments({ itemId, clip = null, clipOnly = false }: { ite
     }
     const added = w.comment as Comment;
     setList((l) => [...(l ?? []), added]);
-    setDraft("");
+    setUnsure(null);
+    clearSent();
     setAtMs(null);
   };
 
@@ -169,7 +188,7 @@ export function LibraryComments({ itemId, clip = null, clipOnly = false }: { ite
               </div>
               <div className="flex items-center justify-between gap-2">
                 <span className="text-muted">Comments can&apos;t be edited or deleted once posted.</span>
-                <button type="submit" disabled={saving || draft.trim().length === 0} className="rounded-lg bg-brand px-2 py-1 font-semibold text-black disabled:opacity-50">
+                <button type="submit" disabled={saving || held || draft.trim().length === 0} className="rounded-lg bg-brand px-2 py-1 font-semibold text-black disabled:opacity-50">
                   {saving ? "Posting…" : "Post"}
                 </button>
               </div>

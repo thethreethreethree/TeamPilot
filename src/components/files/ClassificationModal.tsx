@@ -229,7 +229,7 @@ export function ClassificationModal({
               setDepartmentIds((arr) => (arr.includes(found.id) ? arr : [...arr, found.id]));
               setNewDeptName((v) => (v.trim() === name ? "" : v));
             } else {
-              setDeptError(`The server did not answer, and “${name}” is not in the list, so it was not created. Press Create to make it.`);
+              setDeptError(`The server did not answer, and “${name}” is not in the list yet. Press Create to make it.`);
             }
           } else {
             setDeptLookup(name);
@@ -280,7 +280,7 @@ export function ClassificationModal({
         setNewDeptName((v) => (v.trim() === name ? "" : v));
       } else {
         setNewDeptName((v) => (v.trim() ? v : name));
-        setDeptError(`“${name}” is not in the list, so it was not created. Press Create to make it.`);
+        setDeptError(`“${name}” is not in the list yet. Press Create to make it.`);
       }
     } finally {
       setCreatingDept(false);

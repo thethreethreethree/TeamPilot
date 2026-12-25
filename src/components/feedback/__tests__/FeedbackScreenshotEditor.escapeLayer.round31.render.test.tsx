@@ -117,4 +117,20 @@ describe("screenshot editor Escape", () => {
     fireEvent.keyDown(document, { key: "Escape" });
     expect(onCancel).not.toHaveBeenCalled();
   });
+
+  // Cross-exam round 32 survivor FS1: an Escape something earlier already handled (a popover that left the layer stack
+  // before the editor's listener ran) is not the editor's.
+  it("an Escape already marked handled leaves the marks and the warning alone", async () => {
+    const onCancel = await withMark();
+    const takeFirst = (e: KeyboardEvent) => { if (e.key === "Escape") e.preventDefault(); };
+    document.addEventListener("keydown", takeFirst, true);
+    try {
+      act(() => { document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true })); });
+      act(() => { document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true })); });
+    } finally {
+      document.removeEventListener("keydown", takeFirst, true);
+    }
+    expect(note()).toBeNull();
+    expect(onCancel).not.toHaveBeenCalled();
+  });
 });

@@ -42,6 +42,11 @@ import { InteractionStatsCard } from "@/components/sales-coach/InteractionStatsC
 // Type-only import (server-only module erased at build) — the scenario is fetched over HTTP, not imported.
 import type { PracticeScenario } from "@/lib/coach/v5/practiceScenario";
 import { errorText } from "@/lib/http/errorText";
+import { sendJson } from "@/lib/http/fetchJson";
+
+// A review with no answer may have been made (and counted as a practice); another press makes a new one.
+const REVIEW_NO_ANSWER =
+  "The server did not answer, so the review may have been made. Pressing End & review again makes a new one.";
 
 type Msg = { role: "rep" | "prospect"; text: string; seal?: string };
 type Review = {
@@ -415,7 +420,7 @@ export default function SalesCoachRoleplayPage() {
   };
 
   const post = async (phaseArg: "turn" | "review", msgs: Msg[]) => {
-    const res = await fetch("/api/coach/sales-session/roleplay", {
+    const res = await sendJson("/api/coach/sales-session/roleplay", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
@@ -432,10 +437,11 @@ export default function SalesCoachRoleplayPage() {
       }),
     });
     if (!res.ok) {
-      const b = (await res.json().catch(() => null)) as { error?: string } | null;
-      throw new Error(b?.error ?? "Couldn't reach the coach");
+      if (res.unknown) throw new Error(phaseArg === "review" ? REVIEW_NO_ANSWER : "Couldn't reach the coach");
+      const said = (res.j as { error?: unknown }).error;
+      throw new Error(typeof said === "string" && said.trim() ? said : "Couldn't reach the coach");
     }
-    return res.json();
+    return res.j;
   };
 
   const send = async (spoken?: string) => {

@@ -82,13 +82,18 @@ export default function InventoryPage() {
       next.delete(id);
       return next;
     });
-  // A posting that went in clears its row, so the same numbers are not left one press from going in again.
-  const settleRow = (id: string, r: boolean | "unsure") => {
+  // A posting that went in clears its row, so the same numbers are not left one press from going in again. Only a box
+  // still holding what was sent is cleared: the row stays editable while it posts, and a number typed meanwhile is the
+  // person's next one (cross-exam round 32, D5). A Sell sends no cost, so it leaves the cost box alone.
+  const settleRow = (id: string, r: boolean | "unsure", sentQty: string, sentCost?: string) => {
     if (r === "unsure") holdRow(id);
     if (r !== true) return;
-    setQty((q) => ({ ...q, [id]: "" }));
-    setCost((c) => ({ ...c, [id]: "" }));
+    setQty((q) => (q[id] === sentQty ? { ...q, [id]: "" } : q));
+    if (sentCost !== undefined) setCost((c) => (c[id] === sentCost ? { ...c, [id]: "" } : c));
   };
+  // An Add item with no answer may have created the item: Add waits until the SKU or name changes.
+  const [addHeld, setAddHeld] = useState<{ sku: string; name: string } | null>(null);
+  const addIsHeld = addHeld !== null && addHeld.sku === sku.trim() && addHeld.name === name.trim();
 
   // Only the newest load counts: the banner's Try again can overlap a refresh after an action, and an older answer must
   // neither set its data nor clear the banner over data that may be out of date.
@@ -352,18 +357,29 @@ export default function InventoryPage() {
             <button
               onClick={() => {
                 if (!sku.trim() || !name.trim()) return toast.error("A SKU and a name, please.");
-                void post({ action: "create", sku: sku.trim(), name: name.trim() }, "Item added").then((added) => {
-                  // Only an accepted add clears the form; "unsure" keeps it, as before.
+                if (addIsHeld) return;
+                const sent = { sku: sku.trim(), name: name.trim() };
+                void post({ action: "create", ...sent }, "Item added").then((added) => {
+                  // Only an accepted add clears the form, and only boxes still holding what was sent; "unsure" keeps
+                  // it and holds Add (cross-exam round 32).
+                  if (added === "unsure") return setAddHeld(sent);
                   if (added !== true) return;
-                  setSku("");
-                  setName("");
+                  setAddHeld(null);
+                  setSku((v) => (v.trim() === sent.sku ? "" : v));
+                  setName((v) => (v.trim() === sent.name ? "" : v));
                 });
               }}
-              disabled={busy}
+              disabled={busy || addIsHeld}
               className="inline-flex items-center gap-1 rounded-md bg-neutral-900 px-3 py-1.5 text-sm text-white disabled:opacity-40"
             >
               <Plus size={14} /> Add item
             </button>
+            {addIsHeld && (
+              <p role="status" className="basis-full text-xs text-amber-700">
+                The server did not answer, so this item may have been added. Check the list below, then change the SKU or
+                name to add it again.
+              </p>
+            )}
           </div>
         </section>
 
@@ -424,11 +440,13 @@ export default function InventoryPage() {
                       />
                       <button
                         onClick={() => {
-                          const q = parseMoneyInput(qty[i.id] ?? "");
-                          const c = parseMoneyInput(cost[i.id] ?? "");
+                          const rawQ = qty[i.id] ?? "";
+                          const rawC = cost[i.id] ?? "";
+                          const q = parseMoneyInput(rawQ);
+                          const c = parseMoneyInput(rawC);
                           if (!Number.isFinite(q) || q <= 0) return toast.error("Enter a quantity.");
                           if (!Number.isFinite(c)) return toast.error("Enter the unit cost you paid.");
-                          void post({ action: "receive", itemId: i.id, qty: q, unitCost: c }, "Stock received").then((r) => settleRow(i.id, r));
+                          void post({ action: "receive", itemId: i.id, qty: q, unitCost: c }, "Stock received").then((r) => settleRow(i.id, r, rawQ, rawC));
                         }}
                         disabled={busy || unsureRows.has(i.id)}
                         className="rounded-md border border-neutral-300 px-2 py-1 text-xs disabled:opacity-40"
@@ -437,9 +455,10 @@ export default function InventoryPage() {
                       </button>
                       <button
                         onClick={() => {
-                          const q = parseMoneyInput(qty[i.id] ?? "");
+                          const rawQ = qty[i.id] ?? "";
+                          const q = parseMoneyInput(rawQ);
                           if (!Number.isFinite(q) || q <= 0) return toast.error("Enter a quantity.");
-                          void post({ action: "sell", itemId: i.id, qty: q }, "Sale posted — COGS recorded").then((r) => settleRow(i.id, r));
+                          void post({ action: "sell", itemId: i.id, qty: q }, "Sale posted — COGS recorded").then((r) => settleRow(i.id, r, rawQ));
                         }}
                         disabled={busy || unsureRows.has(i.id)}
                         className="rounded-md bg-neutral-900 px-2 py-1 text-xs text-white disabled:opacity-40"

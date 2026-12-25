@@ -102,4 +102,19 @@ describe("usePromptDialog while its write runs and after no answer", () => {
     expect(proceeds().value).toBe("0");
     expect(screen.queryByRole("status")).toBeNull();
   });
+
+  // Round 31 survivors PD1, PD2 and PD10.
+  it("while the write runs, the button is off and a second submit does not write again", async () => {
+    await sendFirst("250");
+    expect(submitBtn().disabled).toBe(true);
+    fireEvent.submit(submitBtn().closest("form")!);
+    expect(sent).toHaveLength(1);
+  });
+
+  it("another question asked while a write runs opens ready to send", async () => {
+    await sendFirst("250");
+    fireEvent.click(screen.getByText("second laptop"));
+    expect(proceeds().value).toBe("0");
+    expect(submitBtn().disabled).toBe(false);
+  });
 });

@@ -1,0 +1,102 @@
+// @vitest-environment jsdom
+import { describe, it, expect, vi, afterEach } from "vitest";
+import { render, screen, fireEvent, waitFor, cleanup } from "@testing-library/react";
+
+/**
+ * 2026-12-25 sweep: a prep document whose save got no answer said "Couldn't add that file ... try again", and trying
+ * again uploaded it and added a second copy (reading a file can outlast the answer). It is now decided from the
+ * prep's list read again, with Check again in place of a blind retry; an image's Add waits for that check.
+ */
+vi.mock("@/lib/supabase/client", () => ({
+  createClient: () => ({ storage: { from: () => ({ uploadToSignedUrl: async () => ({ error: null }) }) } }),
+}));
+
+import { MeetingPrepUp } from "../MeetingPrepUp";
+
+type Doc = { id: string; filename: string; kind: string; note: string; extractedText: string };
+const st = { confirms: 0, confirm: "drop" as "drop" | "refuse", docs: [] as Doc[], readFails: false };
+const doc = (id: string, filename: string, kind = "pdf"): Doc => ({ id, filename, kind, note: "", extractedText: "" });
+
+function serve() {
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async (url: string, init?: { method?: string; body?: string }) => {
+      const method = init?.method ?? "GET";
+      const body = init?.body ? JSON.parse(init.body) : null;
+      if (url === "/api/coach/meeting-prep" && method === "POST") return new Response(JSON.stringify({ prep: { id: "prep-1" } }));
+      if (url.endsWith("/document") && body?.kind === "sign") return new Response(JSON.stringify({ storagePath: "co1/x", token: "t" }));
+      if (url.endsWith("/document") && body?.kind === "confirm") {
+        st.confirms += 1;
+        if (st.confirm === "refuse") return new Response(JSON.stringify({ error: "Uploaded file not found." }), { status: 400 });
+        throw new TypeError("Failed to fetch");
+      }
+      if (url === "/api/coach/meeting-prep/prep-1" && method === "GET") {
+        if (st.readFails) return new Response("{}", { status: 500 });
+        return new Response(JSON.stringify({ prep: { id: "prep-1" }, documents: st.docs }));
+      }
+      return new Response(JSON.stringify({}));
+    }),
+  );
+}
+
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+  st.confirms = 0;
+  st.confirm = "drop";
+  st.docs = [];
+  st.readFails = false;
+});
+
+async function pick(file: File) {
+  render(<MeetingPrepUp />);
+  await waitFor(() => expect(screen.getByText("Documents")).toBeTruthy());
+  fireEvent.change(document.querySelector('input[type="file"]') as HTMLInputElement, { target: { files: [file] } });
+}
+const pdf = () => new File(["agenda"], "agenda.pdf", { type: "application/pdf" });
+
+describe("a prep document save with no answer", () => {
+  it("the list read again has it: it is listed, with no error", async () => {
+    serve();
+    st.docs = [doc("d1", "agenda.pdf")];
+    await pick(pdf());
+    expect(await screen.findByText("agenda.pdf")).toBeTruthy();
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(screen.queryByRole("button", { name: "Check again" })).toBeNull();
+  });
+
+  it("not in the list yet: says it may still be added and offers Check again, which then finds it", async () => {
+    serve();
+    await pick(pdf());
+    expect((await screen.findByRole("alert")).textContent).toMatch(/may still be added.*not in the list yet/);
+    st.docs = [doc("d1", "agenda.pdf")];
+    fireEvent.click(screen.getByRole("button", { name: "Check again" }));
+    expect(await screen.findByText("agenda.pdf")).toBeTruthy();
+    await waitFor(() => expect(screen.queryByRole("alert")).toBeNull());
+    expect(st.confirms).toBe(1);
+  });
+
+  it("the list cannot be read: says it may have been added", async () => {
+    serve();
+    st.readFails = true;
+    await pick(pdf());
+    expect((await screen.findByRole("alert")).textContent).toMatch(/may have been added, and the list could not be read again/);
+  });
+
+  it("an image with no answer keeps its note step but holds Add image for that file", async () => {
+    serve();
+    await pick(new File(["x"], "board.png", { type: "image/png" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Add image" }));
+    await screen.findByRole("alert");
+    expect((screen.getByRole("button", { name: "Add image" }) as HTMLButtonElement).disabled).toBe(true);
+    expect(st.confirms).toBe(1);
+  });
+
+  it("a refusal shows the route's sentence and offers no check", async () => {
+    serve();
+    st.confirm = "refuse";
+    await pick(pdf());
+    expect((await screen.findByRole("alert")).textContent).toBe("Uploaded file not found.");
+    expect(screen.queryByRole("button", { name: "Check again" })).toBeNull();
+  });
+});

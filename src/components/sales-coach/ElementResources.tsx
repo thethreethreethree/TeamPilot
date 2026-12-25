@@ -109,6 +109,10 @@ export function ElementResourceManager() {
   // the same link is never one stray press from being attached twice (round 31).
   const [attachHeld, setAttachHeld] = useState(false);
   useEffect(() => setAttachHeld(false), [title, url, elementId]);
+  // On from the press until the list read after no answer is in: send() ends its own busy before that read, which left
+  // Attach live for a moment with nothing holding it (cross-exam round 32, D2).
+  const [attaching, setAttaching] = useState(false);
+  const attachingRef = useRef(false);
 
   // Try again reads once more (2026-12-24 sweep: the line had nothing to press).
   if (failed) return <LoadFailedLine onRetry={reload} className="text-xs text-secondary">Couldn&apos;t load the learning resources.</LoadFailedLine>;
@@ -142,30 +146,37 @@ export function ElementResourceManager() {
   const copiesOf = (rs: Resource[], el: string, t: string, u: string) =>
     rs.filter((r) => r.rubric === rubric && r.elementId === el && r.title.trim() === t && r.url.trim() === u).length;
   const attach = async () => {
-    if (attachHeld) return;
-    const t = title.trim();
-    const u = url.trim();
-    const before = copiesOf(wire.resources, elementId, t, u);
-    const done = await send({ kind: "add", rubric, elementId, title, url });
-    if (done === true) {
-      setTitle("");
-      setUrl("");
-      return;
+    if (attachHeld || attachingRef.current) return;
+    attachingRef.current = true;
+    setAttaching(true);
+    try {
+      const t = title.trim();
+      const u = url.trim();
+      const before = copiesOf(wire.resources, elementId, t, u);
+      const done = await send({ kind: "add", rubric, elementId, title, url });
+      if (done === true) {
+        setTitle("");
+        setUrl("");
+        return;
+      }
+      if (done !== "unsure") return;
+      // A fresh copy in the list read again means it went in: the form clears. Otherwise it may still be on its way.
+      const read = await reload();
+      if (read && copiesOf(read.resources, elementId, t, u) > before) {
+        setTitle("");
+        setUrl("");
+        return;
+      }
+      setAttachHeld(true);
+      setMsg(
+        read
+          ? "The server did not answer, so this may have been attached. Check the list below; change the title or link to attach it again."
+          : "The server did not answer, so this may have been attached, and the list could not be read again. Change the title or link to attach it again.",
+      );
+    } finally {
+      attachingRef.current = false;
+      setAttaching(false);
     }
-    if (done !== "unsure") return;
-    // A fresh copy in the list read again means it went in: the form clears. Otherwise it may still be on its way.
-    const read = await reload();
-    if (read && copiesOf(read.resources, elementId, t, u) > before) {
-      setTitle("");
-      setUrl("");
-      return;
-    }
-    setAttachHeld(true);
-    setMsg(
-      read
-        ? "The server did not answer, so this may have been attached. Check the list below; change the title or link to attach it again."
-        : "The server did not answer, so this may have been attached, and the list could not be read again. Change the title or link to attach it again.",
-    );
   };
   const full = (byElement.get(elementId)?.length ?? 0) >= PER_ELEMENT_MAX;
 
@@ -214,7 +225,7 @@ export function ElementResourceManager() {
         <input id="er-title" value={title} maxLength={120} onChange={(e) => setTitle(e.target.value)} placeholder="Title, e.g. Handling the price objection" className="rounded-lg border border-default bg-surface px-2 py-1.5 text-xs text-primary" />
         <label className="sr-only" htmlFor="er-url">Link</label>
         <input id="er-url" value={url} maxLength={500} onChange={(e) => setUrl(e.target.value)} placeholder="https://… or /dashboard/remote-sales/library?…" className="rounded-lg border border-default bg-surface px-2 py-1.5 text-xs text-primary" />
-        <button type="submit" disabled={busy || full || attachHeld || !title.trim() || !url.trim()} className="inline-flex items-center justify-center gap-1 rounded-lg bg-ember-400 px-3 py-1.5 text-xs font-semibold text-ink-950 disabled:opacity-50">
+        <button type="submit" disabled={busy || attaching || full || attachHeld || !title.trim() || !url.trim()} className="inline-flex items-center justify-center gap-1 rounded-lg bg-ember-400 px-3 py-1.5 text-xs font-semibold text-ink-950 disabled:opacity-50">
           {busy ? <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden /> : <Plus className="h-3.5 w-3.5" aria-hidden />} Attach
         </button>
       </form>

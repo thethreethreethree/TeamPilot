@@ -87,7 +87,7 @@ import { ListChecks, ListPlus, MessageSquarePlus } from "lucide-react";
 import { FeedbackPanel } from "@/components/feedback/FeedbackPanel";
 import { errorText } from "@/lib/http/errorText";
 import { UNSURE_TITLE } from "@/lib/http/fetchJson";
-import { restoreUnsent } from "@/lib/care/sendReadBack";
+import { heldIn, heldNote, restoreUnsent } from "@/lib/care/sendReadBack";
 import { authoredCopies, readBackPost } from "@/lib/chats/postReadBack";
 
 export default function TeamChatTopicPage() {
@@ -587,7 +587,7 @@ export default function TeamChatTopicPage() {
     // postMessage appends a chat_messages row. sendingRef is set synchronously
     // so the second click bails before the first await. (The effect above keeps
     // it mirrored for the polling tick; here it doubles as the re-entrancy latch.)
-    if (!trimmed || submittingRef.current || trimmed === postHeld) return;
+    if (!trimmed || submittingRef.current || heldIn(trimmed, postHeld)) return;
     submittingRef.current = true;
     setSubmitting(true);
     const aiFlag = opts?.aiAssisted ?? aiAssisted;
@@ -607,12 +607,15 @@ export default function TeamChatTopicPage() {
       });
       setMessages((prev) => [...prev, msg]);
       announce(msg, trimmed, replyToSnapshot);
+      // A post that answered settles any earlier doubt: the held words are free to send again once changed or not.
+      setPostHeld(null);
     } catch (err) {
       // The insert may have landed before the connection dropped, so the thread is read back before anything is put
       // back (supervisor round 29, as the C.A.R.E widgets do, A21): a posted message is never offered for a second send.
       const { landed, messages: fresh } = await readBackPost(() => fetchMessages(topicId), currentUserId, trimmed, copiesBefore);
       if (landed && fresh) {
         setMessages(fresh);
+        setPostHeld(null);
         const mine = [...fresh].reverse().find((m) => m.authorId === currentUserId && m.body === trimmed);
         if (mine) announce(mine, trimmed, replyToSnapshot);
         return;
@@ -1567,9 +1570,9 @@ export default function TeamChatTopicPage() {
                 className="w-full min-w-0 bg-transparent text-base md:text-sm text-primary placeholder:text-muted px-4 py-3 focus:outline-none resize-none"
               />
               </div>
-              {postHeld !== null && draft.trim() === postHeld && (
+              {heldIn(draft, postHeld) && (
                 <p role="status" className="px-4 pb-1 text-xs text-amber-700 dark:text-amber-300">
-                  This message may have posted. Check the thread above, then change it to send it again.
+                  {heldNote(heldIn(draft, postHeld)!)}
                 </p>
               )}
               {/* Composer footer — three lanes:
@@ -1658,9 +1661,9 @@ export default function TeamChatTopicPage() {
                 >
                   <button
                     type="submit"
-                    disabled={!draft.trim() || submitting || draft.trim() === postHeld}
+                    disabled={!draft.trim() || submitting || heldIn(draft, postHeld) !== null}
                     onPointerDown={() => {
-                      if (draft.trim() && !submitting && draft.trim() !== postHeld) hapticSend();
+                      if (draft.trim() && !submitting && !heldIn(draft, postHeld)) hapticSend();
                     }}
                     className="flex items-center gap-1.5 bg-ember-400 hover:bg-ember-500 active:scale-95 disabled:opacity-40 disabled:active:scale-100 text-[#09090B] font-semibold px-3 py-1.5 rounded-lg transition-all duration-150 text-xs flex-shrink-0"
                   >

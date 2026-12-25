@@ -1,0 +1,72 @@
+// @vitest-environment jsdom
+import { describe, it, expect, vi, afterEach } from "vitest";
+import { render, screen, cleanup, fireEvent } from "@testing-library/react";
+
+/**
+ * 2026-12-25 sweep: a practice review that got no answer said "Couldn't reach the server ... try again", although the
+ * review may have been made and counted. It now says so, and that another press makes a new one. A turn with no
+ * answer keeps its own sentence, and a refusal shows the route's.
+ */
+vi.mock("next/navigation", () => ({ useRouter: () => ({ push: vi.fn(), replace: vi.fn() }), usePathname: () => "/dashboard/sales-coach/roleplay", useSearchParams: () => new URLSearchParams() }));
+vi.mock("@/components/layout/TopBar", () => ({ default: () => null }));
+import RoleplayPage from "../page";
+Element.prototype.scrollTo = function scrollTo() {} as typeof Element.prototype.scrollTo;
+
+const DEAL = "22222222-2222-4222-8222-222222222222";
+const RUN = { title: "Practice the next call", persona: "The CFO.", situation: "Comparing options.", focus: "Confirm the date", hasBrief: true, personas: [] };
+
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+  sessionStorage.clear();
+  window.history.replaceState(null, "", "/");
+});
+
+function serve(review: "drop" | "refuse", turn: "ok" | "drop" = "ok") {
+  window.history.replaceState(null, "", `/dashboard/sales-coach/roleplay?deal=${DEAL}`);
+  vi.stubGlobal("fetch", vi.fn(async (u: string, init?: RequestInit) => {
+    if (String(u).includes("/dry-run")) return new Response(JSON.stringify(RUN));
+    if (String(u).includes("/roleplay") && init?.body) {
+      const phase = (JSON.parse(String(init.body)) as { phase: string }).phase;
+      if (phase === "turn") {
+        if (turn === "drop") throw new TypeError("Failed to fetch");
+        return new Response(JSON.stringify({ reply: "What does it cost?" }));
+      }
+      if (review === "drop") throw new TypeError("Failed to fetch");
+      return new Response(JSON.stringify({ error: "This practice was already scored. Start it again for a new attempt.", already: true }), { status: 409 });
+    }
+    return new Response(JSON.stringify({}));
+  }));
+}
+
+async function talk() {
+  render(<RoleplayPage />);
+  await screen.findAllByText(RUN.title);
+  fireEvent.click(screen.getByRole("button", { name: /Start roleplay/ }));
+  fireEvent.change(screen.getByLabelText("Your line to the prospect"), { target: { value: "Hi there" } });
+  fireEvent.click(screen.getByRole("button", { name: "Send" }));
+}
+
+describe("roleplay review and turn failures", () => {
+  it("a review with no answer says it may have been made and that pressing again makes a new one", async () => {
+    serve("drop");
+    await talk();
+    await screen.findByText("What does it cost?", undefined, { timeout: 5000 });
+    fireEvent.click(screen.getByRole("button", { name: /End & review/ }));
+    expect(await screen.findByText("The server did not answer, so the review may have been made. Pressing End & review again makes a new one.")).toBeTruthy();
+  });
+
+  it("a refused review shows the route's sentence", async () => {
+    serve("refuse");
+    await talk();
+    await screen.findByText("What does it cost?", undefined, { timeout: 5000 });
+    fireEvent.click(screen.getByRole("button", { name: /End & review/ }));
+    expect(await screen.findByText("This practice was already scored. Start it again for a new attempt.")).toBeTruthy();
+  });
+
+  it("a turn with no answer keeps its own sentence", async () => {
+    serve("drop", "drop");
+    await talk();
+    expect(await screen.findByText(/Couldn.t reach the coach/, undefined, { timeout: 5000 })).toBeTruthy();
+  });
+});

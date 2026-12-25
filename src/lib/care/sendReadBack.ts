@@ -49,7 +49,7 @@ export async function readBackSent<M extends Said>(
 export function unsentLine(kept: boolean | null): string {
   return kept === false
     ? "Couldn't send. Please try again."
-    : "The server did not answer, so your message may have been sent. Check the conversation before sending it again.";
+    : "The server did not answer, so your message may have been sent. Check the conversation, then change it to send it again.";
 }
 
 /**
@@ -59,7 +59,7 @@ export function unsentLine(kept: boolean | null): string {
 export function switchedUnsentLine(kept: boolean | null): string {
   return kept === false
     ? "Your last message wasn't sent before you started a new conversation. It is back in the box."
-    : "Your last message may not have been sent before you started a new conversation. It is back in the box: send it again only if it is still needed.";
+    : "Your last message may already be with our team, from before you started a new conversation. It is back in the box in case it did not arrive.";
 }
 
 /**
@@ -68,6 +68,25 @@ export function switchedUnsentLine(kept: boolean | null): string {
  */
 export function restoreUnsent(current: string, body: string): string {
   return current.trim() ? `${body}\n\n${current}` : body;
+}
+
+/**
+ * Whether words that may already be posted are still in the box, so Send waits: "whole" when the box holds only them,
+ * "start" when restoreUnsent put them back above words typed since (supervisor round 32: comparing the whole box let
+ * one press post them again as soon as anything else was typed). Any change to the held words themselves frees it.
+ */
+export function heldIn(draft: string, held: string | null): "whole" | "start" | null {
+  if (held === null || !held) return null;
+  const d = draft.trim();
+  if (d === held) return "whole";
+  return d.startsWith(`${held}\n`) ? "start" : null;
+}
+
+/** The status line under a box whose words may already be posted, for either shape heldIn reports. */
+export function heldNote(shape: "whole" | "start", what = "message", where = "the thread above"): string {
+  return shape === "whole"
+    ? `This ${what} may have posted. Check ${where}, then change it to send it again.`
+    : `The first part may have posted already. Check ${where}, then remove or change it before sending.`;
 }
 
 /**

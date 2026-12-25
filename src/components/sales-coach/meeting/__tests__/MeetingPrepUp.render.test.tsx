@@ -23,15 +23,15 @@ function mockFetch(calls: Call[]) {
       const body = init?.body ? JSON.parse(init.body) : null;
       calls.push({ url, method, body });
       if (url === "/api/coach/meeting-prep" && method === "POST") {
-        return { ok: true, json: async () => ({ prep: { id: "prep-1", goal: "", topics: [], status: "draft" } }) };
+        return new Response(JSON.stringify({ prep: { id: "prep-1", goal: "", topics: [], status: "draft" } }));
       }
       if (url.endsWith("/document") && body?.kind === "sign") {
-        return { ok: true, json: async () => ({ storagePath: "co1/x.pdf", token: "t" }) };
+        return new Response(JSON.stringify({ storagePath: "co1/x.pdf", token: "t" }));
       }
       if (url.endsWith("/document") && body?.kind === "confirm") {
-        return { ok: true, json: async () => ({ document: { id: "d1", filename: body.filename, kind: "pdf", note: "", extractedText: "agenda text" } }) };
+        return new Response(JSON.stringify({ document: { id: "d1", filename: body.filename, kind: "pdf", note: "", extractedText: "agenda text" } }));
       }
-      return { ok: true, json: async () => ({ prep: { id: "prep-1" } }) };
+      return new Response(JSON.stringify({ prep: { id: "prep-1" } }));
     }),
   );
 }

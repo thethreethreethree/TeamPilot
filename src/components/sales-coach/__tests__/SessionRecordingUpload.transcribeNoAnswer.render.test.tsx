@@ -1,0 +1,77 @@
+// @vitest-environment jsdom
+import { describe, it, expect, vi, afterEach } from "vitest";
+import { render, screen, cleanup, fireEvent, waitFor } from "@testing-library/react";
+
+/**
+ * 2026-12-25 sweep: transcribing an uploaded recording that got no answer said "Couldn't reach the server ... try
+ * again", and trying again uploaded the file and paid for a second transcription. The recording is in storage by
+ * then, so the sentence now says it is saved, that the transcript may still arrive, and that each transcription is
+ * charged; and the saved-recording path is offered instead of another upload.
+ */
+vi.mock("@/lib/supabase/client", () => ({
+  createClient: () => ({ storage: { from: () => ({ uploadToSignedUrl: async () => ({ error: null }) }) } }),
+}));
+vi.mock("@/components/learning/LearningHint", () => ({ LearningHint: ({ children }: { children: React.ReactNode }) => <>{children}</> }));
+
+import { SessionRecordingUpload } from "../SessionRecordingUpload";
+
+const st = { finalize: "drop" as "drop" | "gateway" | "refuse", retrans: 0 };
+function serve() {
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async (url: string) => {
+      if (url.endsWith("/upload-recording/sign")) return new Response(JSON.stringify({ bucket: "b", storagePath: "p", token: "t" }));
+      if (url.endsWith("/upload-recording")) {
+        if (st.finalize === "drop") throw new TypeError("Failed to fetch");
+        if (st.finalize === "gateway") return new Response("<html>Gateway Timeout</html>", { status: 504 });
+        return new Response(JSON.stringify({ error: "That file type isn't supported." }), { status: 400 });
+      }
+      if (url.endsWith("/retranscribe")) {
+        st.retrans += 1;
+        throw new TypeError("Failed to fetch");
+      }
+      return new Response("{}");
+    }),
+  );
+}
+
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+  st.finalize = "drop";
+  st.retrans = 0;
+});
+
+function upload() {
+  const { container } = render(<SessionRecordingUpload sessionId="s1" onLabeled={() => {}} />);
+  fireEvent.change(container.querySelector('input[type="file"]') as HTMLInputElement, {
+    target: { files: [new File(["x"], "call.m4a", { type: "audio/mp4" })] },
+  });
+}
+
+describe("transcribing an uploaded recording with no answer", () => {
+  it.each(["drop", "gateway"] as const)("%s: says the recording is saved and charged per transcription, and offers the saved recording", async (kind) => {
+    st.finalize = kind;
+    serve();
+    upload();
+    const alert = await screen.findByRole("alert");
+    expect(alert.textContent).toMatch(/recording is saved.*may still arrive.*each transcription is charged/);
+    expect(screen.getByRole("button", { name: /Re-transcribe from saved recording/ })).toBeTruthy();
+  });
+
+  it("a refusal keeps its own sentence and offers no saved-recording path", async () => {
+    st.finalize = "refuse";
+    serve();
+    upload();
+    expect((await screen.findByRole("alert")).textContent).toBe("That file type isn't supported.");
+    expect(screen.queryByRole("button", { name: /Re-transcribe from saved recording/ })).toBeNull();
+  });
+
+  it("a re-transcription with no answer says the same", async () => {
+    serve();
+    render(<SessionRecordingUpload sessionId="s1" onLabeled={() => {}} hasSavedRecording />);
+    fireEvent.click(screen.getByRole("button", { name: /Re-transcribe from saved recording/ }));
+    await waitFor(() => expect(st.retrans).toBe(1));
+    expect((await screen.findByRole("alert")).textContent).toMatch(/may still arrive.*each transcription is charged/);
+  });
+});

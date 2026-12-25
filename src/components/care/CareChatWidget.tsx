@@ -17,7 +17,7 @@ import { LearningHint } from "@/components/learning/LearningHint";
 import { HandoffCard, type HandoffCardPayload } from "./HandoffCard";
 import { DEFAULT_BUSINESS_TYPE, type BusinessType } from "@/lib/care/handoverTopics";
 import { answerMayHaveLanded } from "@/lib/http/fetchJson";
-import { copiesOf, readBackSent, unsentLine, switchedUnsentLine, restoreUnsent, KEPT_NO_REPLY, saidSaved } from "@/lib/care/sendReadBack";
+import { copiesOf, readBackSent, unsentLine, switchedUnsentLine, restoreUnsent, KEPT_NO_REPLY, saidSaved, heldIn } from "@/lib/care/sendReadBack";
 
 /**
  * Route prefixes where the customer-facing Care widget MUST NOT
@@ -124,6 +124,10 @@ export function CareChatWidget() {
   // localStorage so a prior read isn't forgotten; drives the unread dot on the bubble.
   const [lastViewedAt, setLastViewedAt] = useState<number>(0);
   const [draft, setDraft] = useState("");
+  // Words put back when the thread could not be read to see whether they were kept: Send waits until they are changed,
+  // so one press never sends the team the same message twice (supervisor round 32, as the team chat does).
+  const [unsureBody, setUnsureBody] = useState<string | null>(null);
+  const held = heldIn(draft, unsureBody) !== null;
   const [sending, setSending] = useState(false);
   const [aiThinking, setAiThinking] = useState(false);
   const [conversationClosed, setConversationClosed] = useState(false);
@@ -396,8 +400,9 @@ export function CareChatWidget() {
     // the cleared draft are both set only AFTER that await (a network round-
     // trip on the first message), so without this a double-click / Enter-mash
     // passes the guard twice and posts two duplicate customer messages.
-    if (!body || sendingRef.current) return;
+    if (!body || sendingRef.current || heldIn(body, unsureBody)) return;
     sendingRef.current = true;
+    setUnsureBody(null);
     setError(null);
     setNotice(null);
 
@@ -432,6 +437,7 @@ export function CareChatWidget() {
         // come back in the box for the new one.
         if (!kept && !saved) {
           setDraft((d) => restoreUnsent(d, body));
+          if (kept === null) setUnsureBody(body);
           setError(switchedUnsentLine(kept));
         }
         return;
@@ -446,6 +452,7 @@ export function CareChatWidget() {
       if (list) setMessages(list);
       else setMessages((prev) => prev.filter((m) => m.id !== tempId));
       setDraft((d) => restoreUnsent(d, body));
+      if (kept === null) setUnsureBody(body);
       setError(unsentLine(kept));
     };
     setMessages((prev) => [
@@ -973,7 +980,7 @@ export function CareChatWidget() {
                 <button
                   type="button"
                   onClick={() => void handleSend()}
-                  disabled={sending || !draft.trim()}
+                  disabled={sending || held || !draft.trim()}
                   aria-label="Send message"
                   className="shrink-0 w-9 h-9 flex items-center justify-center rounded-lg bg-ember-400 hover:bg-ember-500 disabled:opacity-40 disabled:cursor-not-allowed text-[#09090B] transition-colors"
                 >

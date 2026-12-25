@@ -426,6 +426,12 @@ export function ConversationsApp({
     return () => window.removeEventListener(REPLY_KEPT_EVENT, take);
   }, []);
   const [isInternalNote, setIsInternalNote] = useState(false);
+  // The mode the composer is in now: the note toggle stays live while Co-pilot drafts, so words put back after a draft
+  // keep the mode they were typed in, not the one from when Co-pilot was pressed (supervisor round 32).
+  const noteRef = useRef(false);
+  useEffect(() => {
+    noteRef.current = isInternalNote;
+  }, [isInternalNote]);
   const [sending, setSending] = useState(false);
   // The conversation whose thread `messages` holds, or null while none has been read (cross-exam round 19). A reply
   // with no answer is taken as landed only by comparing against a thread read BEFORE Send: with nothing read, the
@@ -1859,7 +1865,7 @@ export function ConversationsApp({
         // The agent's own words (typed before or during the draft) are kept to put back: the draft replaced them with
         // no way back (supervisor round 30).
         const mine = draftRef.current;
-        setReplacedByAi(mine.trim() && mine !== draftText ? { text: mine, note: isInternalNote } : null);
+        setReplacedByAi(mine.trim() && mine !== draftText ? { text: mine, note: noteRef.current } : null);
         // Mirrored at once, not on the next render: a send answering in the same batch reads draftRef to decide whether
         // the composer still holds the sent reply, and would clear this draft (cross-exam round 16).
         draftRef.current = draftText;

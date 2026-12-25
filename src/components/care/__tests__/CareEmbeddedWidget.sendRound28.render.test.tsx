@@ -59,7 +59,7 @@ describe("Embedded C.A.R.E widget: round 28", () => {
   it("thread never read, the same words said earlier, send not kept: says it may have been sent and keeps the words", async () => {
     serve(gateway, "fail", [customer("old")]);
     const box = await send();
-    expect(await screen.findByText("The server did not answer, so your message may have been sent. Check the conversation before sending it again.")).toBeTruthy();
+    expect(await screen.findByText("The server did not answer, so your message may have been sent. Check the conversation, then change it to send it again.")).toBeTruthy();
     expect(box.value).toBe(WORDS);
   });
 

@@ -132,4 +132,48 @@ describe("a reply whose answer never arrived", () => {
     fireEvent.click(screen.getByRole("button", { name: "Send reply" }));
     expect(await screen.findByText(/the reply may have been saved/)).toBeTruthy();
   });
+
+  // Cross-exam round 32: after no answer the words stayed with Send live, one press from posting the reply twice.
+  it("after no answer, Send reply waits until the words change", async () => {
+    render(<RemoteCallComments sessionId="s1" />);
+    fireEvent.click(await screen.findByRole("button", { name: "Reply" }));
+    fireEvent.change(screen.getByLabelText("Reply"), { target: { value: "Will do" } });
+    post = () => Promise.reject(new TypeError("Failed to fetch"));
+    fireEvent.click(screen.getByRole("button", { name: "Send reply" }));
+    expect(await screen.findByText(/change the words to send it again/)).toBeTruthy();
+    const send = screen.getByRole("button", { name: "Send reply" }) as HTMLButtonElement;
+    expect(send.disabled).toBe(true);
+    fireEvent.change(screen.getByLabelText("Reply"), { target: { value: "Will do, today" } });
+    expect(send.disabled).toBe(false);
+  });
+
+  it("a reply that answers keeps the box open with words typed while it sent", async () => {
+    render(<RemoteCallComments sessionId="s1" />);
+    fireEvent.click(await screen.findByRole("button", { name: "Reply" }));
+    fireEvent.change(screen.getByLabelText("Reply"), { target: { value: "Will do" } });
+    let release: (r: Response) => void = () => {};
+    post = () => new Promise<Response>((r) => { release = r; });
+    fireEvent.click(screen.getByRole("button", { name: "Send reply" }));
+    fireEvent.change(screen.getByLabelText("Reply"), { target: { value: "Will do. Also the close" } });
+    release(new Response(JSON.stringify({ ok: true }), { status: 200 }));
+    await waitFor(() => expect(screen.getByRole("button", { name: "Send reply" })).toBeTruthy());
+    await new Promise((r) => setTimeout(r, 20));
+    expect((screen.getByLabelText("Reply") as HTMLTextAreaElement).value).toBe("Will do. Also the close");
+  });
+});
+
+describe("a comment after no answer", () => {
+  it("both Save buttons wait until the words change", async () => {
+    let posts = 0;
+    post = () => { posts += 1; return Promise.reject(new TypeError("Failed to fetch")); };
+    const box = await writeComment();
+    fireEvent.click(screen.getByRole("button", { name: /send to rep/i }));
+    expect(await screen.findByText(/Change the words to save it again\./)).toBeTruthy();
+    const toRep = screen.getByRole("button", { name: /send to rep/i }) as HTMLButtonElement;
+    expect(toRep.disabled).toBe(true);
+    fireEvent.click(toRep);
+    expect(posts).toBe(1);
+    fireEvent.change(box, { target: { value: "Ask about budget first" } });
+    expect(toRep.disabled).toBe(false);
+  });
 });

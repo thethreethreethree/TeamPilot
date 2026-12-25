@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { Copy, Sparkles } from "lucide-react";
 import { errorText } from "@/lib/http/errorText";
 
@@ -18,8 +18,15 @@ export function DealEmailDraft({ dealId, contacts, endpoint, words }: { dealId: 
   const [copied, setCopied] = useState(false);
   // The text the coach last wrote, so a new draft that lands over the rep's own changes keeps them one press away
   // (the Co-pilot draft keeps what an agent typed the same way, A21).
-  const [written, setWritten] = useState<string | null>(null);
   const [replaced, setReplaced] = useState<string | null>(null);
+  // The box stays editable while the coach writes, so the text compared when a draft lands is what the box holds then,
+  // not what it held when the button was pressed.
+  const draftRef = useRef<string | null>(null);
+  const writtenRef = useRef<string | null>(null);
+  const showDraft = (v: string | null) => {
+    draftRef.current = v;
+    setDraft(v);
+  };
 
   const run = async () => {
     setBusy(true);
@@ -35,9 +42,12 @@ export function DealEmailDraft({ dealId, contacts, endpoint, words }: { dealId: 
         return;
       }
       const next = j.draft ?? "";
-      setReplaced(draft !== null && draft.trim() && draft !== written && draft !== next ? draft : null);
-      setWritten(next);
-      setDraft(next);
+      const now = draftRef.current;
+      // An unedited draft replaced by another keeps the earlier offer: the rep's changes stay one press away.
+      const edited = now !== null && now.trim() !== "" && now !== writtenRef.current && now !== next;
+      setReplaced((prev) => (edited ? now : prev));
+      writtenRef.current = next;
+      showDraft(next);
     } catch (e) {
       setNote(errorText(e, "Couldn't draft the email — try again."));
     } finally {
@@ -69,7 +79,7 @@ export function DealEmailDraft({ dealId, contacts, endpoint, words }: { dealId: 
           <button
             type="button"
             onClick={() => {
-              setDraft(replaced);
+              showDraft(replaced);
               setReplaced(null);
             }}
             className="font-semibold text-primary underline"
@@ -80,7 +90,7 @@ export function DealEmailDraft({ dealId, contacts, endpoint, words }: { dealId: 
       )}
       {draft !== null && (
         <>
-          <textarea value={draft} onChange={(e) => setDraft(e.currentTarget.value)} rows={8} aria-label={words.textarea} className="w-full rounded-lg border border-default bg-surface p-2 text-sm text-primary" />
+          <textarea value={draft} onChange={(e) => showDraft(e.currentTarget.value)} rows={8} aria-label={words.textarea} className="w-full rounded-lg border border-default bg-surface p-2 text-sm text-primary" />
           <div className="flex items-center gap-2">
             <button
               type="button"
