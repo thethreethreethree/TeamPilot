@@ -27,3 +27,12 @@ describe("SalesTeamAccess admin-only notice", () => {
     expect(text).not.toContain(`uses${product}`);
   });
 });
+
+describe("SalesTeamAccess: a read cut off mid-answer (2026-12-24)", () => {
+  it("says the team could not load, never the admin-only gate", async () => {
+    vi.stubGlobal("fetch", vi.fn(async () => new Response("{\"isManager\": tr", { status: 200 })));
+    render(<SalesTeamAccess product="Remote Sales" />);
+    expect((await screen.findByText(/Couldn.t load your team right now/)).textContent).toContain("not an empty team");
+    expect(screen.queryByText("Team management is admin-only")).toBeNull();
+  });
+});

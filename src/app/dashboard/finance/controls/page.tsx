@@ -186,7 +186,7 @@ export default function FinanceControlsPage() {
       }),
     });
     const j = res.j;
-    if (!res.ok) return toast.error(j.error ?? "Could not save the policy.");
+    if (!res.ok) { if (res.unknown) void load().catch(loadFailure); return toast.error(j.error ?? "Could not save the policy."); }
     setPCategory("");
     setPMax("");
     setPReceiptAbove("");
@@ -209,7 +209,7 @@ export default function FinanceControlsPage() {
       ),
     });
     const j = res.j;
-    if (!res.ok) return toast.error(j.error ?? "Could not save the rate.");
+    if (!res.ok) { if (res.unknown) void load().catch(loadFailure); return toast.error(j.error ?? "Could not save the rate."); }
     setMRate("");
     setDRate("");
     toast.success("Rate saved", "Claims dated from today use it. Earlier claims keep their old rate.");
@@ -240,7 +240,7 @@ export default function FinanceControlsPage() {
     });
     const j = res.j;
     // The database's refusal is the honest one ("you cannot delegate authority you do not have"). Show it.
-    if (!res.ok) return toast.error(j.error ?? "Could not delegate.");
+    if (!res.ok) { if (res.unknown) void load().catch(loadFailure); return toast.error(j.error ?? "Could not delegate."); }
     setGTo("");
     setGUntil("");
     setGReason("");
@@ -255,7 +255,7 @@ export default function FinanceControlsPage() {
       body: JSON.stringify({ action: "revoke", id }),
     });
     const j = res.j;
-    if (!res.ok) return toast.error(j.error ?? "Could not revoke.");
+    if (!res.ok) { if (res.unknown) void load().catch(loadFailure); return toast.error(j.error ?? "Could not revoke."); }
     toast.success("Revoked", "Their borrowed authority ended immediately.");
     void load().catch(loadFailure);
   }
@@ -552,7 +552,7 @@ export default function FinanceControlsPage() {
                             body: JSON.stringify({ accountId: a.id, costType: e.target.value }),
                           });
                           const j = res.j;
-                          if (!res.ok) return toast.error(j.error ?? "Could not update the account.");
+                          if (!res.ok) { if (res.unknown) void load().catch(loadFailure); return toast.error(j.error ?? "Could not update the account."); }
                           toast.success("Updated", "Break-even and overhead sharing will re-compute.");
                           void load().catch(loadFailure);
                         }}
@@ -745,7 +745,7 @@ export default function FinanceControlsPage() {
                       body: JSON.stringify({ kind: "fx", fromCurrency: fxFrom, toCurrency: fxTo, rate: r }),
                     });
                     const j = res.j;
-                    if (!res.ok) return toast.error(j.error ?? "Could not save the rate.");
+                    if (!res.ok) { if (res.unknown) void load().catch(loadFailure); return toast.error(j.error ?? "Could not save the rate."); }
                     setFxRate("");
                     toast.success("Rate saved", "It applies from today. Earlier transactions keep their own rate.");
                     void load().catch(loadFailure);

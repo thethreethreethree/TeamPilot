@@ -5,6 +5,7 @@ import Link from "next/link";
 import { Loader2 } from "lucide-react";
 import { MIN_CLOSED_FOR_RATE } from "@/lib/coach/remote/adoption";
 import { wholeDollars } from "@/lib/format/wholeDollars";
+import LoadFailedLine from "@/components/ui/LoadFailedLine";
 
 /**
  * Every tracked message on one board (2026-11-23; ledger F18.1): its share of calls since it started listening, its
@@ -33,6 +34,8 @@ export function AdoptionBoard({ onOpen, canManage = false }: { onOpen: (trackerI
   const [days, setDays] = useState<30 | 90>(90);
   const [rows, setRows] = useState<Row[] | null>(null);
   const [failed, setFailed] = useState(false);
+  // Try again builds the board again (2026-12-24 sweep: it said only to refresh the page).
+  const [attempt, setAttempt] = useState(0);
   // F18.4 (2026-11-26): managers can see each message by team — a manager and everyone below them.
   const [view, setView] = useState<"all" | "team" | "deals" | "rep">("all");
   const [teams, setTeams] = useState<Team[]>([]);
@@ -61,7 +64,7 @@ export function AdoptionBoard({ onOpen, canManage = false }: { onOpen: (trackerI
     return () => {
       live = false;
     };
-  }, [days, view]);
+  }, [days, view, attempt]);
 
   if (rows && rows.length === 0) return null;
   return (
@@ -87,7 +90,7 @@ export function AdoptionBoard({ onOpen, canManage = false }: { onOpen: (trackerI
         </div>
       </div>
       {failed ? (
-        <p role="alert" className="mt-2 text-xs text-muted">Couldn&apos;t build the board. Refresh to try again.</p>
+        <LoadFailedLine onRetry={() => setAttempt((n) => n + 1)} className="mt-2 text-xs text-muted">Couldn&apos;t build the board.</LoadFailedLine>
       ) : !rows || rowsFor !== want ? (
         <p className="mt-2 flex items-center gap-1.5 text-xs text-muted"><Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden /> Counting…</p>
       ) : view === "deals" ? (

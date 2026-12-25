@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import LoadFailedLine from "@/components/ui/LoadFailedLine";
 import Link from "next/link";
 import { Archive, Download, Loader2, Play, Pause, Trash2 } from "lucide-react";
 import TopBar from "@/components/layout/TopBar";
@@ -11,6 +12,7 @@ import { LibraryTranscript } from "@/components/remote-sales/LibraryTranscript";
 import { downloadFolderUsage, usageReady } from "@/lib/coach/remote/libraryUsageReport";
 import { downloadClip } from "@/lib/coach/remote/downloadClipClient";
 import { useBusyLatch } from "@/lib/hooks/useSubmitLatch";
+import { sendJson } from "@/lib/http/fetchJson";
 
 /**
  * Sales Coach → Library (RSS Phase 5; docs/rss/docs/06-UI-SPEC.md "Library": Mine and Company).
@@ -180,62 +182,80 @@ export default function LibraryPage() {
 
   const remove = async (id: string) => {
     setNote(null);
-    const r = await fetch("/api/coach/remote/library", {
+    const r = await sendJson("/api/coach/remote/library", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ action: "remove", itemId: id }),
-    }).catch(() => null);
-    if (r?.ok) void load(scope);
-    else setNote("Couldn't remove it.");
+    });
+    // No answer: it may have been removed, so the list is read again and says so (2026-12-24 sweep).
+    if (r.ok || r.unknown) void load(scope);
+    if (r.unknown) setNote("The server did not answer, so it may have been removed. The list is read again.");
+    else if (!r.ok) setNote((r.j as { error?: string }).error ?? "Couldn't remove it.");
   };
   // 0346 (F12.6): archive a folder (its calls stay in Search) or bring it back.
   // 0360 (F12.6): move a folder — the server (and the database) refuse a loop or a fourth level, with a sentence.
   const moveFolder = async (folderId: string, toFolderId: string | null) => {
-    const r = await fetch("/api/coach/remote/library", {
+    const r = await sendJson("/api/coach/remote/library", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ action: "move", folderId, toFolderId }),
-    }).catch(() => null);
-    const j = r ? ((await r.json().catch(() => ({}))) as { error?: string }) : {};
-    if (r?.ok) {
+    });
+    const j = r.j as { error?: string };
+    if (r.ok) {
       setNote("Folder moved.");
       void load(scope);
-    } else setNote(j.error ?? "Couldn't move the folder.");
+    } else {
+      if (r.unknown) void load(scope);
+      setNote(r.unknown ? "The server did not answer, so the folder may have moved. The list is read again." : (j.error ?? "Couldn't move the folder."));
+    }
   };
   const setArchived = async (folderId: string, archive: boolean) => {
-    const r = await fetch("/api/coach/remote/library", {
+    const r = await sendJson("/api/coach/remote/library", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ action: archive ? "archive" : "restore", folderId }),
-    }).catch(() => null);
-    const j = r ? ((await r.json().catch(() => ({}))) as { error?: string }) : {};
-    if (r?.ok) {
+    });
+    const j = r.j as { error?: string };
+    if (r.ok) {
       setNote(archive ? "Folder archived. Its calls are still in Search; restore it below any time." : "Folder restored.");
       void load(scope);
-    } else setNote(j.error ?? "Couldn't change the folder.");
+    } else {
+      if (r.unknown) void load(scope);
+      setNote(r.unknown ? "The server did not answer, so the folder may have changed. The list is read again." : (j.error ?? "Couldn't change the folder."));
+    }
   };
   const ask = async (pitchId: string) => {
-    const r = await fetch("/api/coach/sales-session/pitch-recordings/share", {
+    const r = await sendJson("/api/coach/sales-session/pitch-recordings/share", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ pitchId, kind: "requested" }),
-    }).catch(() => null);
-    setNote(r?.ok ? "Asked. The rep sees the request in their notifications." : "Couldn't send the request.");
+    });
+    // No answer: the rep may already have the request, and asking again would send a second one.
+    setNote(
+      r.ok
+        ? "Asked. The rep sees the request in their notifications."
+        : r.unknown
+          ? "The server did not answer, so the rep may already have the request. Check with them before asking again."
+          : ((r.j as { error?: string }).error ?? "Couldn't send the request."),
+    );
   };
   // The rep's own call waiting on their own approval (review 2026-12-15): they say yes here, as themselves (the
   // share route's rep path; its insert policy is what makes it the rep's yes). "Ask again" was shown to them instead,
   // and the server refuses a rep asking themselves.
   const approve = async (pitchId: string) => {
     setNote(null);
-    const r = await fetch("/api/coach/sales-session/pitch-recordings/share", {
+    const r = await sendJson("/api/coach/sales-session/pitch-recordings/share", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ pitchId, kind: "granted" }),
-    }).catch(() => null);
-    if (r?.ok) {
+    });
+    if (r.ok) {
       setNote("Shared. Your team can hear it now.");
       void load(scope);
-    } else setNote("Couldn't share it. Try again.");
+    } else {
+      if (r.unknown) void load(scope);
+      setNote(r.unknown ? "The server did not answer, so it may have been shared. The list is read again." : ((r.j as { error?: string }).error ?? "Couldn't share it. Try again."));
+    }
   };
 
   // Grouped by folder id (two folders may share a name across owners); the heading is the folder's name.
@@ -320,7 +340,11 @@ export default function LibraryPage() {
         {!wire && !failed && (
           <p className="flex items-center gap-2 text-xs text-muted"><Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden /> Loading…</p>
         )}
-        {failed && <p role="alert" className="text-xs text-amber-700 dark:text-amber-300">The library couldn&apos;t be loaded. Reload to try again.</p>}
+        {failed && (
+          <LoadFailedLine onRetry={() => load(scope)} className="text-xs text-amber-700 dark:text-amber-300">
+            The library couldn&apos;t be loaded.
+          </LoadFailedLine>
+        )}
         {wire && !wire.available && <p className="text-xs text-muted">{wire.reason}</p>}
         {wire && wire.available && wire.items.length === 0 && (
           <p className="text-xs text-muted">

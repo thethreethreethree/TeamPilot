@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import { DEFAULT_RISK_LIMITS, RISK_LIMIT_BOUNDS, type RiskLimits } from "@/lib/coach/remote/dealRisk";
 import { forgetRiskLimits } from "@/lib/hooks/useRiskLimits";
+import LoadFailedLine from "@/components/ui/LoadFailedLine";
 
 /**
  * The company's deal-warning limits (R4, 0407; Gong F20.5): when a deal counts as gone quiet, ghosted, short of
@@ -20,6 +21,8 @@ const FIELDS: Array<{ key: keyof RiskLimits; label: string; unit: string }> = [
 export function WarningLimitsEditor({ onSaved }: { onSaved: () => void }) {
   const [vals, setVals] = useState<Record<keyof RiskLimits, string> | null>(null);
   const [failed, setFailed] = useState(false);
+  // Bumped by Try again: the read runs again.
+  const [attempt, setAttempt] = useState(0);
   const [saving, setSaving] = useState(false);
   const [msg, setMsg] = useState<string | null>(null);
   useEffect(() => {
@@ -30,8 +33,8 @@ export function WarningLimitsEditor({ onSaved }: { onSaved: () => void }) {
         setVals(Object.fromEntries(FIELDS.map((f) => [f.key, String(j.limits[f.key])])) as Record<keyof RiskLimits, string>);
       })
       .catch(() => setFailed(true));
-  }, []);
-  if (failed) return <p role="alert" className="text-xs text-secondary">Couldn&apos;t load the warning limits.</p>;
+  }, [attempt]);
+  if (failed) return <LoadFailedLine onRetry={() => { setFailed(false); setAttempt((n) => n + 1); }} className="text-xs text-secondary">Couldn&apos;t load the warning limits.</LoadFailedLine>;
   if (!vals) return <p className="text-xs text-muted">Loading…</p>;
   const parsed = Object.fromEntries(FIELDS.map((f) => [f.key, Number(vals[f.key])])) as RiskLimits;
   const bad = FIELDS.filter((f) => {
@@ -51,7 +54,8 @@ export function WarningLimitsEditor({ onSaved }: { onSaved: () => void }) {
       forgetRiskLimits();
       onSaved();
     } catch {
-      setMsg("Couldn't save. Nothing changed.");
+      // No answer is not "nothing changed": the save may have landed. Setting the same limits twice is harmless.
+      setMsg("The server did not answer, so these limits may or may not have saved. Saving again is safe.");
     } finally {
       setSaving(false);
     }

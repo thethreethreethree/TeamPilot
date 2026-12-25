@@ -95,4 +95,39 @@ describe("runTeamBriefPregeneration", () => {
     expect(r.failed).toBe(0); // too little signal is an honest "insufficient", not a failure
     expect(r.bounded).toBe(true);
   });
+
+  // 2026-12-24: a rerun (a manual run, a retry) built every company's brief again, a paid call each, for the same days.
+  it("skips a company briefed in the last 20 hours and says how many; an older brief is built again", async () => {
+    const ago = (h: number) => new Date(Date.now() - h * 3_600_000).toISOString();
+    mk(fetchAllPaged).mockResolvedValue([{ company_id: "a" }, { company_id: "b" }, { company_id: "c" }]);
+    mk(fetchAllPagedIn).mockResolvedValue([
+      { id: "1", company_id: "a", created_at: ago(2) },
+      { id: "2", company_id: "b", created_at: ago(30) },
+      { id: "3", company_id: "c", created_at: ago(19.5) },
+    ]);
+    seen.companies.length = 0;
+    const r = await runTeamBriefPregeneration(10);
+    expect([...new Set(seen.companies)]).toEqual(["b"]);
+    expect(r.companies).toBe(1);
+    expect(r.skippedRecent).toBe(2);
+    expect(r.bounded).toBe(false);
+  });
+
+  it("the cap counts only the companies left after the recent ones", async () => {
+    const ago = (h: number) => new Date(Date.now() - h * 3_600_000).toISOString();
+    mk(fetchAllPaged).mockResolvedValue([{ company_id: "a" }, { company_id: "b" }, { company_id: "c" }]);
+    mk(fetchAllPagedIn).mockResolvedValue([{ id: "1", company_id: "a", created_at: ago(1) }]);
+    const r = await runTeamBriefPregeneration(2);
+    expect(r.companies).toBe(2);
+    expect(r.bounded).toBe(false);
+    expect(r.skippedRecent).toBe(1);
+  });
+
+  it("an unreadable history briefs everyone, as before", async () => {
+    mk(fetchAllPaged).mockResolvedValue([{ company_id: "a" }, { company_id: "b" }]);
+    mk(fetchAllPagedIn).mockRejectedValue(new Error("db down"));
+    const r = await runTeamBriefPregeneration(10);
+    expect(r.companies).toBe(2);
+    expect(r.skippedRecent).toBe(0);
+  });
 });

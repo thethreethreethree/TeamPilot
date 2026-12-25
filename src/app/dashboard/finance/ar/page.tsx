@@ -11,7 +11,7 @@ import { Plus, Send, DollarSign } from "lucide-react";
 import { accountsFrom } from "@/lib/finance/accountsFrom";
 import FinanceLoadFailed from "@/components/finance/FinanceLoadFailed";
 import { getJson } from "@/lib/finance/getJson";
-import { sendJson } from "@/lib/http/fetchJson";
+import { sendJson, UNSURE_TITLE } from "@/lib/http/fetchJson";
 import { useLoadFailure } from "@/lib/finance/useLoadFailure";
 import FinanceStaleNotice from "@/components/finance/FinanceStaleNotice";
 import { useLatestOnly, SUPERSEDED } from "@/lib/hooks/useLatestOnly";
@@ -133,7 +133,7 @@ export default function ArPage() {
       setCName("");
       toast.success("Customer added");
       void load();
-    } else toast.error("Couldn't add customer", j?.error ?? "");
+    } else { if (res.unknown) void load(); toast.error(res.unknown ? UNSURE_TITLE : "Couldn't add customer", j?.error ?? ""); }
   });
 
   const [iCust, setICust] = useState("");
@@ -186,7 +186,7 @@ export default function ArPage() {
       setILines([{ revenueAccountId: "", amount: "", taxAmount: "", description: "", costCenterId: "", projectId: "", taxCodeId: "", itemId: "", qty: "" }]);
       toast.success("Draft invoice created");
       void load();
-    } else toast.error("Couldn't create invoice", j?.error ?? "");
+    } else { if (res.unknown) void load(); toast.error(res.unknown ? UNSURE_TITLE : "Couldn't create invoice", j?.error ?? ""); }
   });
 
   const act = (id: string, action: "issue" | "receipt", amount?: number) => runLatched(async () => {
@@ -204,7 +204,7 @@ export default function ArPage() {
     if (res.ok) {
       toast.success(action === "issue" ? "Issued & posted to the ledger" : "Payment recorded");
       void load();
-    } else toast.error(`Couldn't ${action}`, j?.error ?? "");
+    } else { if (res.unknown) void load(); toast.error(res.unknown ? UNSURE_TITLE : `Couldn't ${action}`, j?.error ?? ""); }
   });
 
   if (loadFailed) return <FinanceLoadFailed feature="Accounts Receivable" reason={staleNote} />;

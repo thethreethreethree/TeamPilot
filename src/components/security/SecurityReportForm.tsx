@@ -2,8 +2,12 @@
 
 import { useState } from "react";
 import { errorText } from "@/lib/http/errorText";
+import { sendJson } from "@/lib/http/fetchJson";
 
 /** The public security-report form (/security; 2026-11-23, 0312). No account needed. */
+/** A report whose answer never came. A second copy only means the founders read it twice (the route just stores it). */
+const REPORT_MAY_HAVE_GONE =
+  "The server did not answer, so your report may have been received. There is no way to check from this page. Sending it again is fine: if the first one arrived, we will simply have it twice.";
 const field = "w-full rounded-lg border border-default bg-surface px-3 py-2 text-sm text-primary";
 
 export function SecurityReportForm() {
@@ -30,8 +34,11 @@ export function SecurityReportForm() {
         setBusy(true);
         setErr(null);
         try {
-          const r = await fetch("/api/security-report", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(f) });
-          const j = (await r.json().catch(() => ({}))) as { error?: string; reference?: string | null };
+          const r = await sendJson("/api/security-report", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(f) });
+          // No answer: the report may have been sent. A visitor here has nothing to check it against (supervisor B2:
+          // sendJson's "check before trying again" pointed at nothing), so the line says what a second send costs instead.
+          if (r.unknown) throw new Error(REPORT_MAY_HAVE_GONE);
+          const j = r.j as { error?: string; reference?: string | null };
           if (!r.ok) throw new Error(j.error ?? "Your report could not be sent. Please try again.");
           setDone(j.reference ?? null);
         } catch (x) {

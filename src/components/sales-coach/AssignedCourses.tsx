@@ -1,9 +1,11 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import LoadFailedLine from "@/components/ui/LoadFailedLine";
 import Link from "next/link";
 import { BookOpen, Check, Pause, Play } from "lucide-react";
 import { clampSeek, listenSecondsLeft } from "@/lib/coach/remote/lessonListen";
+import { sendJson, MAY_HAVE_GONE_THROUGH } from "@/lib/http/fetchJson";
 
 /**
  * "Your courses" — the training courses a manager gave this rep (2026-11-26, Gong F17.1; migrations 0355, 0357). Each
@@ -37,6 +39,8 @@ export function AssignedCourses() {
   const [openStep, setOpenStep] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<string | null>(null);
+  // A step saved whose refresh failed: Try again on the refresh line finishes the move to the next step (2026-12-24 sweep).
+  const pendingAdvance = useRef<Course | null>(null);
 
   const load = useCallback(async () => {
     try {
@@ -58,9 +62,14 @@ export function AssignedCourses() {
 
   if (failed && !items) {
     return (
-      <p role="alert" className="rounded-2xl border border-default bg-surface p-4 text-xs text-muted" aria-label="Your courses">
-        Couldn&apos;t load your courses. Refresh to try again.
-      </p>
+      <LoadFailedLine
+        onRetry={() => {
+          setFailed(false);
+          void load();
+        }}
+        className="rounded-2xl border border-default bg-surface p-4 text-xs text-muted">
+        Couldn&apos;t load your courses.
+      </LoadFailedLine>
     );
   }
   if (!items || items.length === 0) return null;
@@ -71,8 +80,13 @@ export function AssignedCourses() {
     const list = await load();
     // The save worked but the refresh didn't (review 2026-11-26): say that, never "You finished".
     if (!list) {
-      setMsg("Saved. Couldn't refresh your course — reload the page to see your next step.");
+      pendingAdvance.current = c;
+      setMsg("Saved. Couldn't refresh your course, so your next step is not open yet.");
       return;
+    }
+    if (pendingAdvance.current) {
+      pendingAdvance.current = null;
+      setMsg(null);
     }
     const fresh = list.find((x) => x.id === c.id);
     const next = fresh?.steps?.find((x) => !x.done && !x.retired);
@@ -105,7 +119,11 @@ export function AssignedCourses() {
         <BookOpen className="h-4 w-4 text-brand" aria-hidden /> Your courses
       </p>
       {msg && <p role="status" className="text-xs text-secondary">{msg}</p>}
-      {failed && <p role="alert" className="text-xs text-muted">Couldn&apos;t refresh your courses — what you see may be out of date. Reload the page.</p>}
+      {failed && (
+        <LoadFailedLine onRetry={() => (pendingAdvance.current ? advance(pendingAdvance.current) : load())}>
+          Couldn&apos;t refresh your courses, so what you see may be out of date.
+        </LoadFailedLine>
+      )}
       <ul className="space-y-2">
         {order.map((c) => (
           <li key={c.id} className="rounded-xl border border-default p-2">
@@ -334,8 +352,15 @@ export function QuizTake({ assignmentId, step, onPassed, onChanged }: { assignme
     setBusy(true);
     setErr(null);
     try {
-      const res = await fetch("/api/coach/remote/course-assignments/quiz", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ assignmentId, stepUid: step.uid, answers: picked }) });
-      const j = (await res.json().catch(() => ({}))) as Partial<Graded> & { error?: string };
+      const res = await sendJson("/api/coach/remote/course-assignments/quiz", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ assignmentId, stepUid: step.uid, answers: picked }) });
+      const j = res.j as Partial<Graded> & { error?: string };
+      if (res.unknown) {
+        // No answer: the answers may have been graded and counted as a try. Say so and read the course again, which
+        // shows the result if it landed.
+        setErr(MAY_HAVE_GONE_THROUGH);
+        onChanged();
+        return;
+      }
       if (!res.ok) {
         setErr(j.error ?? "Couldn't check your answers — try again.");
         if (res.status === 409) onChanged();

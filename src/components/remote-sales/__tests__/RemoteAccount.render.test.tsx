@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { describe, it, expect, vi, afterEach } from "vitest";
-import { render, screen, cleanup, within } from "@testing-library/react";
+import { render, screen, cleanup, within, fireEvent } from "@testing-library/react";
 import { RemoteAccount } from "../RemoteAccount";
 
 /** One account (revenue Phase 1): totals, a timeline that links where each item lives, and a not-found that says so. */
@@ -119,5 +119,38 @@ describe("RemoteAccount — contact preference (0465)", () => {
     expect(within(row("Dana")).getByText(/couldn.t check contact preference/)).toBeTruthy();
     expect(within(row("Lee")).queryByText(/couldn.t check|Do not contact/)).toBeNull();
     expect(within(row("Sam")).getByText("Do not contact")).toBeTruthy();
+  });
+});
+
+describe("RemoteAccount — Try again (2026-12-24)", () => {
+  it("a failed first read offers Try again, which shows the account", async () => {
+    let reads = 0;
+    vi.stubGlobal("fetch", vi.fn(async (url: string) => {
+      if (!String(url).includes("/api/coach/remote/accounts/a1")) return new Response(JSON.stringify({}));
+      reads += 1;
+      return reads === 1 ? new Response("{}", { status: 500 }) : new Response(JSON.stringify({ account: { id: "a1", name: "Acme" }, deals: [], contacts: [], timeline: [] }));
+    }));
+    render(<RemoteAccount id="a1" />);
+    await screen.findByText(/Couldn.t load this account/);
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+    expect(await screen.findByText("Acme")).toBeTruthy();
+    expect(screen.queryByText(/The last refresh did not finish/)).toBeNull();
+  });
+  it("a rename whose reload fails keeps the account shown and says it may be out of date", async () => {
+    let reads = 0;
+    vi.stubGlobal("fetch", vi.fn(async (url: string, init?: RequestInit) => {
+      if (init?.method === "POST") return new Response(JSON.stringify({ ok: true }));
+      if (!String(url).includes("/api/coach/remote/accounts/a1")) return new Response(JSON.stringify({}));
+      reads += 1;
+      return reads === 1 ? new Response(JSON.stringify({ account: { id: "a1", name: "Acme" }, deals: [], contacts: [], timeline: [] })) : new Response("{}", { status: 500 });
+    }));
+    render(<RemoteAccount id="a1" />);
+    await screen.findByText("Acme");
+    fireEvent.click(screen.getByRole("button", { name: "Rename" }));
+    fireEvent.change(screen.getByLabelText("Account name"), { target: { value: "Acme Corp" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    expect(await screen.findByText(/The last refresh did not finish/)).toBeTruthy();
+    expect(screen.queryByText(/^Couldn.t load this account\.$/)).toBeNull();
+    expect(screen.getByRole("button", { name: "Rename" })).toBeTruthy();
   });
 });

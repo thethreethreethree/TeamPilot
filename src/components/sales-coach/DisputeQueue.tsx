@@ -4,6 +4,7 @@ import { useCallback, useEffect, useState, useRef } from "react";
 import { Loader2, Flag, AlertTriangle, Check } from "lucide-react";
 import type { DisputeRow } from "@/lib/coach/pitchScore/readDisputes";
 import { itemKindInAnyRubric } from "@/lib/coach/pitchScore/rubricRegistry";
+import { namingSignedOut } from "@/lib/http/signedOut";
 
 /**
  * The manager's side of a dispute.
@@ -37,6 +38,23 @@ import { itemKindInAnyRubric } from "@/lib/coach/pitchScore/rubricRegistry";
 
 const ENDPOINT = "/api/coach/sales-session/pitch-score/disputes";
 const OVERRIDE_ENDPOINT = "/api/coach/sales-session/pitch-score/override";
+
+const NOTHING_RECORDED = "That didn't save. Nothing was recorded — please try again.";
+const REPLY_UNKNOWN =
+  "The server did not answer, so the reply may have been saved. The queue was read again: check it before replying again.";
+const CORRECT_UNKNOWN =
+  "The server did not answer, so the score may have been corrected. The queue was read again: check the call's score before correcting it again.";
+
+/**
+ * What a refused answer says. null when it says nothing (a gateway page, a body cut off, a 5xx with no sentence): that
+ * is as unknown as no answer, and the change may have been made (2026-12-24).
+ */
+async function refusal(res: Response): Promise<string | null> {
+  const body = namingSignedOut(res.status, await res.json().catch(() => null)) as { error?: unknown } | null;
+  // A refusal is made before anything is written, so it still says nothing was recorded.
+  if (typeof body?.error === "string" && body.error.trim()) return `${body.error.trim().replace(/[^.!?]$/, "$&.")} Nothing was recorded.`;
+  return res.status >= 500 ? null : NOTHING_RECORDED;
+}
 
 /**
  * Which vocabulary an item id belongs to, asked of the rubric rather than parsed from the id.
@@ -100,22 +118,24 @@ export function DisputeQueue({ repName, module = "sales_coach" }: { repName?: (r
 
   // The answered toggle stays clickable while a read is in flight; only the newest read may land.
   const loadSeq = useRef(0);
-  const load = useCallback(async () => {
+  // quiet: read again while the list stays on screen, so a card's typed note survives (a check after a lost answer,
+  // 2026-12-24). A quiet read that fails keeps the list it had.
+  const load = useCallback(async (quiet = false) => {
     const seq = ++loadSeq.current;
-    setState({ kind: "loading" });
+    if (!quiet) setState({ kind: "loading" });
     try {
       // Each module shows its own calls' disputes (the route filters by channel).
       const qs = new URLSearchParams({ ...(showAnswered ? { includeAnswered: "1" } : {}), ...(module === "remote_sales" ? { module } : {}) }).toString();
       const res = await fetch(`${ENDPOINT}${qs ? `?${qs}` : ""}`);
       if (!res.ok) {
-        if (seq === loadSeq.current) setState({ kind: "failed" });
+        if (seq === loadSeq.current && !quiet) setState({ kind: "failed" });
         return;
       }
       const body = (await res.json()) as { disputes: DisputeRow[] };
       if (seq !== loadSeq.current) return;
       setState({ kind: "ready", disputes: body.disputes ?? [] });
     } catch {
-      if (seq === loadSeq.current) setState({ kind: "failed" });
+      if (seq === loadSeq.current && !quiet) setState({ kind: "failed" });
     }
   }, [showAnswered, module]);
 
@@ -184,7 +204,7 @@ export function DisputeQueue({ repName, module = "sales_coach" }: { repName?: (r
               assume it is empty.
             </span>
           </p>
-          <button type="button" onClick={load} className="mt-2 text-[11px] font-semibold text-brand hover:underline">
+          <button type="button" onClick={() => void load()} className="mt-2 text-[11px] font-semibold text-brand hover:underline">
             Try again
           </button>
         </div>
@@ -199,7 +219,7 @@ export function DisputeQueue({ repName, module = "sales_coach" }: { repName?: (r
       {state.kind === "ready" && state.disputes.length > 0 && (
         <ul className="space-y-3">
           {state.disputes.map((d) => (
-            <DisputeCard key={d.id} dispute={d} repName={repName} onAnswered={load} />
+            <DisputeCard key={d.id} dispute={d} repName={repName} onAnswered={() => void load()} onCheck={() => void load(true)} />
           ))}
         </ul>
       )}
@@ -211,14 +231,18 @@ function DisputeCard({
   dispute,
   repName,
   onAnswered,
+  onCheck,
 }: {
   dispute: DisputeRow;
   repName?: (repId: string) => string;
   onAnswered: () => void;
+  /** Read the queue again without clearing it, after an answer that never arrived. */
+  onCheck: () => void;
 }) {
   const [note, setNote] = useState("");
   const [sending, setSending] = useState(false);
-  const [failed, setFailed] = useState(false);
+  // What went wrong, in a sentence; null when nothing did.
+  const [failed, setFailed] = useState<string | null>(null);
   const [newValue, setNewValue] = useState("");
   /**
    * The one state worth naming. A correction that landed while the reply failed is NOT a failure
@@ -227,14 +251,14 @@ function DisputeCard({
    * save" here would invite them to do it twice, and the second one is a second logged override on
    * a score that was already correct.
    */
-  const [correctedButUnreplied, setCorrectedButUnreplied] = useState(false);
+  const [correctedButUnreplied, setCorrectedButUnreplied] = useState<false | "refused" | "unknown">(false);
 
   const kind = itemKindOf(dispute.itemId);
 
   const send = async () => {
     if (!note.trim() || sending) return;
     setSending(true);
-    setFailed(false);
+    setFailed(null);
     try {
       const res = await fetch(ENDPOINT, {
         method: "POST",
@@ -247,10 +271,14 @@ function DisputeCard({
       });
       // Only a confirmed 200 counts. Reporting a reply as saved when it was not leaves the rep in
       // silence — the exact state filing a dispute was meant to end.
-      if (res.ok) onAnswered();
-      else setFailed(true);
+      if (res.ok) return onAnswered();
+      const why = await refusal(res);
+      if (why === null) throw new Error("no answer");
+      setFailed(why);
     } catch {
-      setFailed(true);
+      // The reply may have been saved: replying again would put a second reply on record (2026-12-24).
+      setFailed(REPLY_UNKNOWN);
+      onCheck();
     } finally {
       setSending(false);
     }
@@ -269,10 +297,11 @@ function DisputeCard({
   const correct = async () => {
     if (!note.trim() || !newValue || !kind || !dispute.itemId || sending) return;
     setSending(true);
-    setFailed(false);
+    setFailed(null);
     setCorrectedButUnreplied(false);
+    let res: Response;
     try {
-      const res = await fetch(OVERRIDE_ENDPOINT, {
+      res = await fetch(OVERRIDE_ENDPOINT, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -283,13 +312,25 @@ function DisputeCard({
           reason: note.trim(),
         }),
       });
+    } catch {
+      // The score may have moved: correcting again is a second logged override (the reason the state below exists).
+      setFailed(CORRECT_UNKNOWN);
+      setSending(false);
+      onCheck();
+      return;
+    }
+    try {
       if (!res.ok) {
-        setFailed(true);
+        const why = await refusal(res);
+        if (why === null) {
+          setFailed(CORRECT_UNKNOWN);
+          onCheck();
+        } else setFailed(why);
         return;
       }
       // The score has moved. From here nothing can un-move it, so no later failure may be
       // reported as though the correction did not happen.
-      const answered = await fetch(ENDPOINT, {
+      const answered: true | "refused" | "unknown" = await fetch(ENDPOINT, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -297,12 +338,16 @@ function DisputeCard({
           ...(dispute.itemId ? { itemId: dispute.itemId } : {}),
           note: note.trim(),
         }),
-      }).then((r) => r.ok, () => false);
+      }).then(
+        async (r) => (r.ok ? true : (await refusal(r)) === null ? "unknown" : "refused"),
+        () => "unknown" as const,
+      );
 
-      if (answered) onAnswered();
-      else setCorrectedButUnreplied(true);
-    } catch {
-      setFailed(true);
+      if (answered === true) onAnswered();
+      else {
+        setCorrectedButUnreplied(answered);
+        if (answered === "unknown") onCheck();
+      }
     } finally {
       setSending(false);
     }
@@ -358,7 +403,7 @@ function DisputeCard({
           />
           {failed && (
             <p role="alert" className="mt-1 text-[11px] text-amber-700 dark:text-amber-400">
-              That didn&apos;t save. Nothing was recorded — please try again.
+              {failed}
             </p>
           )}
 
@@ -415,8 +460,17 @@ function DisputeCard({
 
           {correctedButUnreplied && (
             <p className="mt-2 text-[11px] text-amber-700 dark:text-amber-400">
-              The score was corrected and {who} will see it. The reply didn&apos;t send — don&apos;t
-              correct it again; just reply.
+              {correctedButUnreplied === "unknown" ? (
+                <>
+                  The score was corrected and {who} will see it. The server did not answer the reply, so it may have
+                  been saved: the queue was read again. Check it before replying, and don&apos;t correct it again.
+                </>
+              ) : (
+                <>
+                  The score was corrected and {who} will see it. The reply didn&apos;t send — don&apos;t
+                  correct it again; just reply.
+                </>
+              )}
             </p>
           )}
 

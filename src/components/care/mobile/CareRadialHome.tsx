@@ -21,6 +21,20 @@ import {
 import RcdMobileSheet from "@/components/care/mobile/RcdMobileSheet";
 import { isSignedOut, SIGNED_OUT } from "@/lib/http/signedOut";
 import { readUnconfirmedReply, markUnconfirmedReply, clearUnconfirmedReply } from "@/lib/care/unconfirmedReply";
+import { readKeptReplyDraft, keepReplyDraft } from "@/lib/care/keptReplyDraft";
+
+// The reply typed on the phone, kept for its own conversation (founder 2026-12-24: a stray tap, a sign-in or a switch to
+// the desktop view must not wipe what was typed). The same per-conversation store the desktop inbox uses, so a reply
+// started here is there when the desktop opens the conversation, and the other way round. The phone has no note mode,
+// so a desktop internal note is never brought back here (Send would post it to the customer) and never overwritten.
+function keptPhoneReply(conversationId: string): string {
+  const kept = readKeptReplyDraft(conversationId);
+  return kept && !kept.note ? kept.text : "";
+}
+function keepPhoneReply(conversationId: string, text: string) {
+  if (readKeptReplyDraft(conversationId)?.note) return;
+  keepReplyDraft(conversationId, text, false);
+}
 
 /**
  * Mobile C.A.R.E — radial home (founder mockup 2026-07-25).
@@ -146,6 +160,8 @@ export function CareRadialHome() {
     // Ask Coach grades the DRAFT on this same surface (A16 compose) — Coach needs
     // a non-empty draft (the route requires min length 1), so it lives here.
     coach?: { loading: boolean; suggestion: string | null; error: string | null };
+    // What the agent had typed when a Co-Pilot draft replaced it, to put back (supervisor round 30), as on the desktop.
+    replaced?: string;
   } | null>(null);
 
   const [moreOpen, setMoreOpen] = useState(false);
@@ -247,6 +263,9 @@ export function CareRadialHome() {
     // Not cleared until a send lands: a refused re-send puts the words back, and the next tap must still ask (cross-exam
     // round 21).
     setReply({ ...reply, sending: true, error: null, confirmResend: false });
+    // The kept copy is forgotten as the send starts, so a reply that went out can never come back to be sent twice; a
+    // clear refusal keeps it again below, and an answer that never came does not (the customer may have it).
+    keepPhoneReply(sentTo, "");
     // The answer acts on the sheet as it is then (the Coach may have answered meanwhile), never on the copy taken here.
     const unsent = (error: string) => setReply((r) => (r ? { ...r, sending: false, error } : r));
     try {
@@ -268,6 +287,7 @@ export function CareRadialHome() {
         const signedOut = isSignedOut(res.status, data);
         // The route's mayHaveLanded (it could not confirm the save) is the same as no answer: asked before a re-send.
         if (!signedOut && (data?.mayHaveLanded === true || typeof said !== "string")) markUnconfirmedReply(sentTo, words, false);
+        else keepPhoneReply(sentTo, words); // refused or signed out: nothing was posted, so it is kept for a sign-in
         unsent(signedOut ? SIGNED_OUT : typeof said === "string" ? said : MAY_HAVE_BEEN_SENT);
         return;
       }
@@ -338,7 +358,17 @@ export function CareRadialHome() {
         return;
       }
       setSheet(null);
-      setReply({ text: data.draft, sending: false, error: null, sent: false });
+      // The agent's words (open in the sheet, or kept from before it closed) are kept to put back: the draft replaced
+      // them with no way back (supervisor round 30). The kept store holds the draft, as the composer does on the desktop.
+      const mine = reply && !reply.sent ? reply.text : keptPhoneReply(current.id);
+      setReply({
+        text: data.draft,
+        sending: false,
+        error: null,
+        sent: false,
+        ...(mine.trim() && mine !== data.draft ? { replaced: mine } : {}),
+      });
+      keepPhoneReply(current.id, data.draft);
     } catch {
       setSheet({
         tool: "copilot",
@@ -410,7 +440,7 @@ export function CareRadialHome() {
     }
     if (tool === "coach") {
       setReply(
-        (r) => r ?? { text: "", sending: false, error: null, sent: false }
+        (r) => r ?? { text: keptPhoneReply(current.id), sending: false, error: null, sent: false }
       );
       return;
     }
@@ -618,7 +648,7 @@ export function CareRadialHome() {
               <button
                 type="button"
                 onClick={() =>
-                  setReply({ text: "", sending: false, error: null, sent: false })
+                  setReply({ text: keptPhoneReply(current.id), sending: false, error: null, sent: false })
                 }
                 className="rounded-lg bg-amber-400 text-[#09090B] text-sm font-semibold py-2"
               >
@@ -759,9 +789,10 @@ export function CareRadialHome() {
               <>
                 <textarea aria-label="Type your reply"
                   value={reply.text}
-                  onChange={(e) =>
-                    setReply({ ...reply, text: e.target.value, confirmResend: false })
-                  }
+                  onChange={(e) => {
+                    setReply({ ...reply, text: e.target.value, confirmResend: false });
+                    if (current) keepPhoneReply(current.id, e.target.value);
+                  }}
                   // Read-only while the reply sends: the answer restores the sheet as it was sent, so text typed meanwhile
                   // was lost (cross-exam round 16).
                   readOnly={reply.sending}
@@ -770,6 +801,22 @@ export function CareRadialHome() {
                   autoFocus
                   className="w-full rounded-lg bg-black/50 border border-white/10 p-3 text-sm text-white placeholder:text-white/30 focus:outline-none focus:border-amber-400/50 resize-none"
                 />
+                {reply.replaced && (
+                  <p role="status" className="mt-2 flex flex-wrap items-center gap-2 text-xs text-white/60">
+                    The Co-Pilot draft replaced what you typed.
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const back = reply.replaced ?? "";
+                        setReply({ ...reply, text: back, replaced: undefined, confirmResend: false });
+                        if (current) keepPhoneReply(current.id, back);
+                      }}
+                      className="font-semibold text-amber-300 underline"
+                    >
+                      Put back what you typed
+                    </button>
+                  </p>
+                )}
                 {reply.error && (
                   <p className="mt-2 text-xs text-red-300" role="alert">
                     {reply.error}
@@ -857,7 +904,8 @@ export function CareRadialHome() {
                   type="button"
                   onClick={() => {
                     setReading(null);
-                    setReply({ text: "", sending: false, error: null, sent: false });
+                    // The reply kept for this conversation comes back, as from the main Reply (supervisor round 30).
+                    setReply({ text: current ? keptPhoneReply(current.id) : "", sending: false, error: null, sent: false });
                   }}
                   className="text-xs font-semibold text-[#09090B] bg-amber-400 rounded-full px-3 py-1"
                 >

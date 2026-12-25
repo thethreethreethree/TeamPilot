@@ -1,12 +1,12 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import LoadFailedLine from "@/components/ui/LoadFailedLine";
 import Link from "next/link";
 import { BookOpen, ExternalLink, Loader2, Plus, X } from "lucide-react";
 import { lowScoreResources, PER_ELEMENT_MAX, RUBRIC_ELEMENTS, type Resource, type ResourceRubric } from "@/lib/coach/remote/elementResources";
 import { errorText } from "@/lib/http/errorText";
-import { namingSignedOut } from "@/lib/http/signedOut";
+import { sendJson } from "@/lib/http/fetchJson";
 
 /**
  * Learning resources on a scorecard element (RSS Phase 14b, 0416; Gong F15.16).
@@ -22,14 +22,20 @@ type Wire = { available: boolean; canEdit?: boolean; resources: Resource[] };
 function useResources() {
   const [wire, setWire] = useState<Wire | null>(null);
   const [failed, setFailed] = useState(false);
-  const load = useCallback(async () => {
+  // Only a failed first read replaces the panel: a failed re-read keeps the list and the form on screen.
+  const hasWire = useRef(false);
+  const load = useCallback(async (): Promise<Wire | null> => {
     setFailed(false);
     try {
       const r = await fetch(URL_, { cache: "no-store" });
       if (!r.ok) throw new Error(String(r.status));
-      setWire((await r.json()) as Wire);
+      const w = (await r.json()) as Wire;
+      hasWire.current = true;
+      setWire(w);
+      return w;
     } catch {
-      setFailed(true);
+      if (!hasWire.current) setFailed(true);
+      return null;
     }
   }, []);
   useEffect(() => {
@@ -99,6 +105,10 @@ export function ElementResourceManager() {
   const [url, setUrl] = useState("");
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<string | null>(null);
+  // An attach with no answer whose resource is not yet in the list: Attach waits until the title or link changes, so
+  // the same link is never one stray press from being attached twice (round 31).
+  const [attachHeld, setAttachHeld] = useState(false);
+  useEffect(() => setAttachHeld(false), [title, url, elementId]);
 
   // Try again reads once more (2026-12-24 sweep: the line had nothing to press).
   if (failed) return <LoadFailedLine onRetry={reload} className="text-xs text-secondary">Couldn&apos;t load the learning resources.</LoadFailedLine>;
@@ -107,13 +117,18 @@ export function ElementResourceManager() {
   const byElement = new Map<string, Resource[]>();
   for (const r of mine) byElement.set(r.elementId, [...(byElement.get(r.elementId) ?? []), r]);
 
-  const send = async (body: Record<string, unknown>) => {
+  // "unsure": no answer, or a gateway page; the list has been read again.
+  const send = async (body: Record<string, unknown>): Promise<boolean | "unsure"> => {
     setBusy(true);
     setMsg(null);
     try {
-      const r = await fetch(URL_, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
-      const j = (namingSignedOut(r.status, await r.json().catch(() => ({})))) as { error?: string; resources?: Resource[] | null };
-      if (!r.ok) throw new Error(j.error ?? "Couldn't save that.");
+      const res = await sendJson(URL_, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+      const j = res.j as { error?: string; resources?: Resource[] | null };
+      if (res.unknown) return "unsure";
+      if (!res.ok) {
+        setMsg(j.error ?? "Couldn't save that.");
+        return false;
+      }
       if (j.resources) setWire({ ...wire, resources: j.resources });
       else void reload();
       return true;
@@ -123,6 +138,34 @@ export function ElementResourceManager() {
     } finally {
       setBusy(false);
     }
+  };
+  const copiesOf = (rs: Resource[], el: string, t: string, u: string) =>
+    rs.filter((r) => r.rubric === rubric && r.elementId === el && r.title.trim() === t && r.url.trim() === u).length;
+  const attach = async () => {
+    if (attachHeld) return;
+    const t = title.trim();
+    const u = url.trim();
+    const before = copiesOf(wire.resources, elementId, t, u);
+    const done = await send({ kind: "add", rubric, elementId, title, url });
+    if (done === true) {
+      setTitle("");
+      setUrl("");
+      return;
+    }
+    if (done !== "unsure") return;
+    // A fresh copy in the list read again means it went in: the form clears. Otherwise it may still be on its way.
+    const read = await reload();
+    if (read && copiesOf(read.resources, elementId, t, u) > before) {
+      setTitle("");
+      setUrl("");
+      return;
+    }
+    setAttachHeld(true);
+    setMsg(
+      read
+        ? "The server did not answer, so this may have been attached. Check the list below; change the title or link to attach it again."
+        : "The server did not answer, so this may have been attached, and the list could not be read again. Change the title or link to attach it again.",
+    );
   };
   const full = (byElement.get(elementId)?.length ?? 0) >= PER_ELEMENT_MAX;
 
@@ -154,10 +197,7 @@ export function ElementResourceManager() {
         className="mt-3 grid gap-2 sm:grid-cols-[minmax(0,14rem)_minmax(0,1fr)_minmax(0,1fr)_auto]"
         onSubmit={async (e) => {
           e.preventDefault();
-          if (await send({ kind: "add", rubric, elementId, title, url })) {
-            setTitle("");
-            setUrl("");
-          }
+          void attach();
         }}
       >
         <label className="sr-only" htmlFor="er-element">Element</label>
@@ -174,7 +214,7 @@ export function ElementResourceManager() {
         <input id="er-title" value={title} maxLength={120} onChange={(e) => setTitle(e.target.value)} placeholder="Title, e.g. Handling the price objection" className="rounded-lg border border-default bg-surface px-2 py-1.5 text-xs text-primary" />
         <label className="sr-only" htmlFor="er-url">Link</label>
         <input id="er-url" value={url} maxLength={500} onChange={(e) => setUrl(e.target.value)} placeholder="https://… or /dashboard/remote-sales/library?…" className="rounded-lg border border-default bg-surface px-2 py-1.5 text-xs text-primary" />
-        <button type="submit" disabled={busy || full || !title.trim() || !url.trim()} className="inline-flex items-center justify-center gap-1 rounded-lg bg-ember-400 px-3 py-1.5 text-xs font-semibold text-ink-950 disabled:opacity-50">
+        <button type="submit" disabled={busy || full || attachHeld || !title.trim() || !url.trim()} className="inline-flex items-center justify-center gap-1 rounded-lg bg-ember-400 px-3 py-1.5 text-xs font-semibold text-ink-950 disabled:opacity-50">
           {busy ? <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden /> : <Plus className="h-3.5 w-3.5" aria-hidden />} Attach
         </button>
       </form>
@@ -191,7 +231,13 @@ export function ElementResourceManager() {
                 {byElement.get(el.id)!.map((r) => (
                   <li key={r.key} className="flex flex-wrap items-center gap-2">
                     <ResourceLink r={r} />
-                    <button type="button" disabled={busy} onClick={() => void send({ kind: "remove", key: r.key })} className="inline-flex items-center gap-0.5 text-[11px] text-muted hover:text-primary disabled:opacity-50" aria-label={`Remove ${r.title}`}>
+                    <button type="button" disabled={busy} onClick={() =>
+                        void send({ kind: "remove", key: r.key }).then(async (d) => {
+                          if (d !== "unsure") return;
+                          const read = await reload();
+                          setMsg(read ? "The server did not answer, so it may have been removed. The list below was read again." : "The server did not answer, so it may have been removed, and the list could not be read again.");
+                        })
+                      } className="inline-flex items-center gap-0.5 text-[11px] text-muted hover:text-primary disabled:opacity-50" aria-label={`Remove ${r.title}`}>
                       <X className="h-3 w-3" aria-hidden /> Remove
                     </button>
                   </li>

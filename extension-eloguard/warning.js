@@ -83,7 +83,10 @@
   if (severity === "critical") $("override").remove();
   $("leave").addEventListener("click", () => {
     $("leave").disabled = true;
-    chrome.runtime.sendMessage({ type: "leave", alert: { rule, severity, platform, domain, resolution: "left_page", note: "" } }).catch(() => {
+    // The worker answers false when it could not move the tab: leave on our own, as content.js does.
+    chrome.runtime.sendMessage({ type: "leave", alert: { rule, severity, platform, domain, resolution: "left_page", note: "" } }).then((ok) => {
+      if (ok !== true) location.replace("about:blank");
+    }).catch(() => {
       location.replace("about:blank");
     });
   });

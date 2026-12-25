@@ -4,6 +4,7 @@ import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { FileText, Loader2 } from "lucide-react";
 import TopBar from "@/components/layout/TopBar";
+import { namingSignedOut } from "@/lib/http/signedOut";
 import { CitedAnswer, type Citation } from "@/components/sales-coach/CitedAnswer";
 
 /**
@@ -83,21 +84,29 @@ function DocumentView({ doc, onBack, onRevised }: { doc: Doc; onBack: () => void
   useEffect(() => setShown(latest.version), [latest.version]);
   const v = doc.versions.find((x) => x.version === shown) ?? latest;
 
+  // No answer, or a gateway failure with no sentence: the coach may have written a new version, and asking again made
+  // (and paid for) another. The document is read again, so a new version opens if it was made, and the instruction
+  // stays in the box (2026-12-24 sweep).
+  const unanswered = () => {
+    setNote("The server did not answer, so a new version may have been made. The versions above were read again: check them before asking again.");
+    void onRevised();
+  };
   const revise = async () => {
     if (instruction.trim().length < 3) return;
     setBusy(true);
     setNote(null);
     try {
       const r = await fetch(`/api/coach/remote/documents/${doc.id}/revise`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ instruction: instruction.trim() }) });
-      const j = (await r.json().catch(() => ({}))) as { version?: Version; suppressed?: boolean; error?: string };
-      if (!r.ok) setNote(j.error ?? "Couldn't revise it — try again.");
+      const j = namingSignedOut(r.status, await r.json().catch(() => ({}))) as { version?: Version; suppressed?: boolean; error?: unknown };
+      if (!r.ok && typeof j.error === "string") setNote(j.error);
+      else if (!r.ok) unanswered();
       else if (j.suppressed) setNote("The coach isn't answering on this account right now — nothing was changed.");
       else {
         setInstruction("");
         await onRevised();
       }
     } catch {
-      setNote("Couldn't reach the server.");
+      unanswered();
     } finally {
       setBusy(false);
     }

@@ -12,6 +12,7 @@ import {
 import { LearningHint } from "@/components/learning/LearningHint";
 import { micHearsRepOnly, type SalesContext } from "@/lib/coach/sessionContext";
 import { errorText } from "@/lib/http/errorText";
+import { sendJson } from "@/lib/http/fetchJson";
 
 /**
  * StartSessionPanel — the "Start a coaching session" card, self-contained so it
@@ -38,6 +39,9 @@ export function StartSessionPanel({ module = "sales_coach" }: { module?: "sales_
   const [starting, setStarting] = useState(false);
   const startingRef = useRef(false);
   const [error, setError] = useState<string | null>(null);
+  // The session may have started (no answer, or an answer cut off): the button stays off and the line opens the calls
+  // list fresh, so the same session is not started twice (cross-exam round 29, the After Pitch rule; A21).
+  const [startMaybe, setStartMaybe] = useState(false);
   // Voice-enrollment prompt (9/2 meeting): NON-BLOCKING for now (founder rollout choice — prompt now,
   // hard-enforce after the flow is verified in prod). null = unknown/loading, false = show the prompt.
   const [voiceEnrolled, setVoiceEnrolled] = useState<boolean | null>(null);
@@ -64,7 +68,7 @@ export function StartSessionPanel({ module = "sales_coach" }: { module?: "sales_
     setStarting(true);
     setError(null);
     try {
-      const res = await fetch("/api/coach/sales-session", {
+      const res = await sendJson("/api/coach/sales-session", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -76,14 +80,23 @@ export function StartSessionPanel({ module = "sales_coach" }: { module?: "sales_
           ...(noRubric ? { rubric: false } : {}),
         }),
       });
-      if (!res.ok) {
-        const b = (await res.json().catch(() => null)) as {
-          error?: string;
-        } | null;
-        throw new Error(b?.error ?? "Couldn't start");
+      // No answer: the session may exist already, and the route has no duplicate guard, so a second press made a
+      // second session. Same words and checks as the Sales Coach home start (A21: one feature, one behavior).
+      if (res.unknown) {
+        setError("The server did not answer, so the session may have started. Check your sessions before starting another, so it is not counted twice.");
+        setStartMaybe(true);
+        setStarting(false);
+        return;
       }
-      const { session } = await res.json();
-      router.push(remote ? `/dashboard/remote-sales/calls/${session.id}` : `/dashboard/sales-coach/${session.id}`);
+      if (!res.ok) throw new Error((res.j as { error?: string } | null)?.error ?? "Couldn't start");
+      const sessionId = (res.j as { session?: { id?: unknown } } | null)?.session?.id;
+      if (typeof sessionId !== "string" || !sessionId) {
+        setError("The session started, but the answer was cut off. Check your sessions to open it, rather than starting another.");
+        setStartMaybe(true);
+        setStarting(false);
+        return;
+      }
+      router.push(remote ? `/dashboard/remote-sales/calls/${sessionId}` : `/dashboard/sales-coach/${sessionId}`);
     } catch (e) {
       setError(errorText(e));
       startingRef.current = false;
@@ -218,7 +231,7 @@ export function StartSessionPanel({ module = "sales_coach" }: { module?: "sales_
         <DeckButton
           pending={starting}
           onClick={() => void start()}
-          disabled={!clientLabel.trim() || starting}
+          disabled={!clientLabel.trim() || starting || startMaybe}
           icon={<Mic className={micHearsRepOnly(context) ? "w-6 h-6" : "w-4 h-4"} aria-hidden />}
           // Founder edits 2026-11-30 (E4): on a phone/video call the start button is the one thing on the screen —
           // tall, large and glowing, so nobody wonders "how do I start the session".
@@ -231,7 +244,20 @@ export function StartSessionPanel({ module = "sales_coach" }: { module?: "sales_
       {micHearsRepOnly(context) && !clientLabel.trim() && (
         <p className="mt-1.5 text-center text-[11px] text-muted">Name the client above, then tap {remote ? "Start Coaching" : "Start session"}.</p>
       )}
-      {error && <p role="alert" className="text-[11px] text-amber-300 mt-2">{error}</p>}
+      {error && (
+        <p role="alert" className="text-[11px] text-amber-300 mt-2">
+          {error}
+          {startMaybe && (
+            <>
+              {" "}
+              {/* A full load, not a client link: the panel can sit on the very list it points to, which must be read again. */}
+              <a href={remote ? "/dashboard/remote-sales/recordings" : "/dashboard/sales-coach/sessions"} className="font-semibold underline">
+                Open your sessions
+              </a>
+            </>
+          )}
+        </p>
+      )}
       <button
         type="button"
         onClick={() => setShowCapture((v) => !v)}

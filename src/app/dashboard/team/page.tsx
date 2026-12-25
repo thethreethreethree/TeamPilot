@@ -26,9 +26,10 @@ import { Suspense, useEffect, useRef, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import { useToast } from "@/components/ui/toast";
 import { useConfirmDialog, usePromptDialog } from "@/components/ui/usePromptDialog";
-import { sendJson } from "@/lib/http/fetchJson";
+import { sendJson, UNSURE_TITLE } from "@/lib/http/fetchJson";
 import { useDialog } from "@/components/ui/useDialog";
 import { formatInTimeZone } from "@/lib/datetime/format";
+import LoadFailedLine from "@/components/ui/LoadFailedLine";
 
 // useSearchParams() needs a Suspense boundary or the page fails to prerender (missing-suspense-with-csr-bailout).
 export default function TeamPage() {
@@ -111,7 +112,7 @@ function TeamInner() {
     // "live-error" (distinct from "live-empty"); show it honestly.
     if (snap.mode === "live-error") {
       setError(
-        "Couldn't load the team — the database rejected the request. Refresh to retry; if it persists it's likely an access-policy issue."
+        "Couldn't load the team — the database rejected the request. If it keeps failing, it is likely an access-policy issue."
       );
     }
     setLoading(false);
@@ -239,8 +240,9 @@ function TeamInner() {
               </div>
             )}
 
+            {/* Try again reads the team once more (2026-12-24 sweep: it said "Refresh to retry", reloading the page). */}
             {!loading && error && (
-              <p className="text-xs text-red-400">{error}</p>
+              <LoadFailedLine onRetry={() => void refresh()} className="text-xs text-red-400">{error}</LoadFailedLine>
             )}
 
             {!loading && !error && (
@@ -375,8 +377,13 @@ function MemberRow({
   // The generated password is shown ONCE, in a panel the admin can copy from — never a toast. A credential that
   // auto-dismisses after four seconds is a credential the admin has to ask for again.
   const [reset, setReset] = useState<{ password: string; forced: boolean; note?: string } | null>(null);
-  const resetRef = useDialog(() => setReset(null), !!reset);
   const [copied, setCopied] = useState(false);
+  // The password is shown once: a stray Escape or click outside before it is copied is held once, like typed text
+  // (cross-exam round 29). "Done" and a second close still close at once.
+  const resetRef = useDialog(() => setReset(null), !!reset, {
+    holds: () => !copied,
+    note: "Kept open so you don't lose the password: it is shown only once. Press Escape or click outside again to close without it.",
+  });
   const toast = useToast();
 
   const resetPassword = async () => {
@@ -398,6 +405,12 @@ function MemberRow({
       setReset({ password: data.password, forced: data.mustChangeOnLogin === true, note: res.ok ? undefined : data.error });
       return;
     }
+    // No answer: the password may have been changed without the new one reaching this screen. Resetting again is the way
+    // to get a password to hand over (it replaces whatever the lost answer set).
+    if (res.unknown) {
+      toast.error(UNSURE_TITLE, "The server did not answer, so the password may have been reset without showing you the new one. Reset it again to get a password you can hand over.");
+      return;
+    }
     toast.error("Couldn't reset the password", data?.error ?? "Something went wrong — try again.");
   };
   // Multi-factor sign-in (2026-11-23): remove a member's authenticators after a lost phone. Same visibility as the
@@ -410,7 +423,7 @@ function MemberRow({
     setResettingCodes(false);
     const data = res.j as { removed?: number; error?: string } | null;
     if (!res.ok) {
-      toast.error("Couldn't reset sign-in codes", data?.error ?? "Something went wrong — try again.");
+      toast.error(res.unknown ? UNSURE_TITLE : "Couldn't reset sign-in codes", data?.error ?? "Something went wrong — try again.");
       return;
     }
     toast.success(data?.removed ? "Sign-in codes removed" : "This member had no authenticator set up");
@@ -433,7 +446,7 @@ function MemberRow({
       onChanged();
     } else {
       const data = res.j as { error?: string } | null;
-      toast.error("Couldn't set the manager", data?.error ?? "Something went wrong — try again.");
+      toast.error(res.unknown ? UNSURE_TITLE : "Couldn't set the manager", data?.error ?? "Something went wrong — try again.");
     }
   };
   // Change this member's org tier (the `role` field). Admin-only, enforced server-side; C-Suite = admin authority.
@@ -451,7 +464,7 @@ function MemberRow({
       onChanged();
     } else {
       const data = res.j as { error?: string } | null;
-      toast.error("Couldn't change the role", data?.error ?? "Something went wrong — try again.");
+      toast.error(res.unknown ? UNSURE_TITLE : "Couldn't change the role", data?.error ?? "Something went wrong — try again.");
     }
   };
   /**
@@ -493,9 +506,10 @@ function MemberRow({
       return;
     }
     toast.error(
-      "Couldn't save the department",
+      res.unknown ? UNSURE_TITLE : "Couldn't save the department",
       data?.error ?? "Something went wrong — try again."
     );
+    if (res.unknown) onChanged();
     // A partial save returns what actually holds; refresh so the row stops showing the request.
     if (data?.departmentIds) onChanged();
   };
@@ -517,7 +531,7 @@ function MemberRow({
     // company); show them.
     const data = res.j;
     toast.error(
-      "Couldn't remove the member",
+      res.unknown ? UNSURE_TITLE : "Couldn't remove the member",
       data?.error ?? "Something went wrong — try again."
     );
   };
@@ -694,7 +708,7 @@ function MemberRow({
       </div>
 
       {reset && (
-        <div className="fixed inset-0 z-[80] flex items-center justify-center p-4 bg-black/60" onClick={() => setReset(null)}>
+        <div className="fixed inset-0 z-[80] flex items-center justify-center p-4 bg-black/60" onClick={() => resetRef.requestClose()}>
           <div ref={resetRef} role="dialog" aria-modal="true" aria-label="Temporary password" className="w-full max-w-md rounded-2xl border border-white/10 bg-surface p-5" onClick={(e) => e.stopPropagation()}>
             <div className="flex items-center gap-2 mb-3">
               <KeyRound className="w-4 h-4 text-brand" aria-hidden />
@@ -783,8 +797,9 @@ function InviteRow({
     }
   };
 
+  // Revoked from inside the dialog, so a refusal keeps the reason typed (cross-exam round 30).
   const revoke = async () => {
-    const r = await ask({
+    await ask({
       title: "Revoke this invitation",
       submitLabel: "Revoke",
       fields: [
@@ -795,9 +810,11 @@ function InviteRow({
           validate: (s) => (s.trim() ? null : "Give a reason; it is kept with the invitation."),
         },
       ],
+      submit: async (r) => revokeWith((r.reason ?? "").trim()),
     });
-    const reason = r?.reason?.trim();
-    if (!reason) return;
+  };
+
+  const revokeWith = async (reason: string): Promise<boolean | "unsure"> => {
     setBusy(true);
     const res = await sendJson(
       `/api/team?invitationId=${encodeURIComponent(invitation.id)}&reason=${encodeURIComponent(reason)}`,
@@ -806,7 +823,7 @@ function InviteRow({
     setBusy(false);
     if (res.ok) {
       onRevoked();
-      return;
+      return true;
     }
     // §3.4 + the 558ce56 lesson (MemberRow above): a failed revoke must be
     // VISIBLE. This branch used to be absent — a rejected revoke (403 not-admin
@@ -815,9 +832,10 @@ function InviteRow({
     // closed. Surface the route's honest error.
     const data = res.j;
     toast.error(
-      "Couldn't revoke the invitation",
+      res.unknown ? UNSURE_TITLE : "Couldn't revoke the invitation",
       data?.error ?? "Something went wrong — try again."
     );
+    return res.unknown ? "unsure" : false;
   };
 
   return (

@@ -4,6 +4,8 @@ import { useEffect, useRef, useState } from "react";
 import { Loader2, MessageCircle, Send, X } from "lucide-react";
 import { LearningBulb } from "./LearningBulb";
 import { useLearningMode } from "./LearningModeProvider";
+import { useKeepTyped } from "@/components/ui/useDialog";
+import { isSignedOut, SIGNED_OUT } from "@/lib/http/signedOut";
 
 // The route takes at most 12 earlier turns of at most 4,000 characters each, and the question on its own. Sending the
 // whole thread (question included) refused every ask from the 7th on with a 400 that read as "couldn't reach the
@@ -37,6 +39,12 @@ export function AskJeffPanel() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const bodyRef = useRef<HTMLDivElement | null>(null);
+  // A question half-typed is not thrown away by a stray Escape or backdrop click (2026-12-25, useKeepTyped). Nor is the
+  // conversation: it is not saved, and reopening starts empty (supervisor round 30).
+  const panelRef = useKeepTyped<HTMLDivElement>(closeAskJeff, !!askJeffContext, {
+    holds: () => turns.length > 0,
+    note: "Kept open so you don't lose this conversation with Jeff: it isn't saved. Press Escape or click outside again to close it.",
+  });
 
   // Reset state when a new feature is opened.
   useEffect(() => {
@@ -58,11 +66,11 @@ export function AskJeffPanel() {
   useEffect(() => {
     if (!askJeffContext) return;
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") closeAskJeff();
+      if (panelRef.escapeIsMine(e)) panelRef.requestClose();
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [askJeffContext, closeAskJeff]);
+  }, [askJeffContext, panelRef]);
 
   if (!askJeffContext) return null;
 
@@ -93,8 +101,16 @@ export function AskJeffPanel() {
           userQuestion: trimmed,
         }),
       });
-      if (!res.ok) return failed("Jeff couldn't reach the server. Your question is back in the box — try again.");
-      const data = await res.json();
+      // A refusal says what happened (an ended sign-in, a limit), not "couldn't reach the server", which sent people
+      // looking at their connection; an answer cut off on the way says that (batch G, 2026-12-24).
+      if (!res.ok) {
+        const body = await res.json().catch(() => null);
+        if (isSignedOut(res.status, body)) return failed(`${SIGNED_OUT} Your question is back in the box.`);
+        const said = typeof body?.error === "string" && body.error.trim() ? body.error.trim().replace(/[.!?]\s*$/, "") : "Jeff couldn't answer that";
+        return failed(`${said}. Your question is back in the box.`);
+      }
+      const data = await res.json().catch(() => null);
+      if (!data) return failed("Jeff's answer was cut off on the way. Your question is back in the box.");
       if (data.suppressed) {
         setTurns((t) => [...t, { role: "jeff", content: data.answer }]);
         return;
@@ -117,10 +133,11 @@ export function AskJeffPanel() {
       // z-[60] it was equal to the shells and relied on DOM paint order; z-[70] makes the Ask-Jeff slide-out
       // robustly appear over both product surfaces.
       className="fixed inset-0 z-[70] bg-black/40 flex justify-end"
-      onClick={closeAskJeff}
+      onClick={() => panelRef.requestClose()}
     >
       <div
         // A dialog to assistive tech (audit 2026-12-15); Escape already closes it above.
+        ref={panelRef}
         role="dialog"
         aria-modal="true"
         aria-label="Ask Jeff"

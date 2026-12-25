@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import LoadFailedLine from "@/components/ui/LoadFailedLine";
 import { OutcomeBadge } from "@/components/sales-coach/OutcomeBadge";
 import { Mic, Play, Pause, RotateCcw, RotateCw, Send, SlidersHorizontal, Share2, Info } from "lucide-react";
 import type { PitchRecordingRow, PitchRecordingDetail } from "@/lib/coach/recordings/readRecordings";
@@ -10,6 +11,8 @@ import { linesAround } from "@/lib/coach/recordings/keyMoments";
 import { momentLabel } from "@/lib/coach/recordings/momentLabel";
 import { loadPeaks } from "@/lib/coach/recordings/peaks";
 import { useCallMediaSession } from "@/lib/hooks/useCallMediaSession";
+import { namingSignedOut } from "@/lib/http/signedOut";
+import { answerMayHaveLanded } from "@/lib/http/fetchJson";
 
 /**
  * The Recordings tab — Project 4 of the 2026-09-19 coaching build.
@@ -302,6 +305,18 @@ function Player({ pitchId, isManager, module }: { pitchId: string; isManager: bo
       live = false;
     };
   }, [pitchId]);
+  // Read the call again after a comment, so one that was saved shows on the strip. A failed re-read keeps what is shown.
+  // Reads the call again after a save. Resolves false when the read failed, and the call on screen is kept as it was.
+  const reread = useCallback(async (): Promise<boolean> => {
+    try {
+      const r = await fetch(`/api/coach/sales-session/pitch-recordings?pitchId=${encodeURIComponent(pitchId)}`);
+      if (!r.ok) return false;
+      setWire((await r.json()) as Wire);
+      return true;
+    } catch {
+      return false;
+    }
+  }, [pitchId]);
 
   // Real peaks or none. See peaks.ts — a drawn-from-nothing waveform under clickable markers is
   // a picture of audio that is not this audio, on the one screen built for checking the machine.
@@ -479,7 +494,7 @@ function Player({ pitchId, isManager, module }: { pitchId: string; isManager: bo
 
       <KeyMoments wire={wire} onSeek={seek} />
       <Transcript win={win} approximate={wire.linesApproximate} at={at} />
-      {isManager && <Actions wire={wire} at={at} module={module} />}
+      {isManager && <Actions wire={wire} at={at} module={module} onSaved={reread} />}
     </div>
   );
 }
@@ -692,7 +707,7 @@ function Transcript({
    The three buttons
    ═══════════════════════════════════════════════════════════════════════════════════════════ */
 
-function Actions({ wire, at, module }: { wire: Wire; at: number; module?: "sales_coach" | "remote_sales" }) {
+function Actions({ wire, at, module, onSaved }: { wire: Wire; at: number; module?: "sales_coach" | "remote_sales"; onSaved?: () => Promise<boolean> | void }) {
   const [text, setText] = useState("");
   const [busy, setBusy] = useState(false);
   const [said, setSaid] = useState<string | null>(null);
@@ -704,6 +719,7 @@ function Actions({ wire, at, module }: { wire: Wire; at: number; module?: "sales
   const [people, setPeople] = useState<Array<{ id: string; name: string }> | null>(null);
   // A failed teammate read hid the mention list with no word, so "Only the people I mention" named nobody (review 2026-12-17).
   const [peopleFailed, setPeopleFailed] = useState(false);
+  const [peopleAttempt, setPeopleAttempt] = useState(0);
   useEffect(() => {
     let live = true;
     fetch("/api/team")
@@ -717,7 +733,7 @@ function Actions({ wire, at, module }: { wire: Wire; at: number; module?: "sales
     return () => {
       live = false;
     };
-  }, [wire.viewerId]);
+  }, [wire.viewerId, peopleAttempt]);
   const toggleMention = (id: string) => setMentions((p) => (p.includes(id) ? p.filter((x) => x !== id) : [...p, id]));
 
   const comment = async (sendToRep: boolean) => {
@@ -737,9 +753,19 @@ function Actions({ wire, at, module }: { wire: Wire; at: number; module?: "sales
           mentions: visibility === "only_me" ? [] : mentions,
         }),
       });
-      const d = (await res.json()) as { error?: string; notified?: boolean; mentioned?: number };
-      if (!res.ok) setSaid(d.error ?? "Could not save the comment.");
-      else {
+      const d = namingSignedOut(res.status, await res.json().catch(() => null)) as
+        | { error?: string; notified?: boolean; mentioned?: number }
+        | null;
+      // A failure with no sentence (a gateway page, a body cut off) is as unknown as no answer, as in RemoteCallComments (A21).
+      if (answerMayHaveLanded(res.status, d)) throw new Error("no answer");
+      if (!res.ok) setSaid(d?.error ?? "Could not save the comment.");
+      else if (!d) {
+        // Saved, but what was said about it was cut off: the comment is there, so clear the box and read again.
+        setText("");
+        setMentions([]);
+        setSaid(`Saved at ${clock(at)}.`);
+        onSaved?.();
+      } else {
         setText("");
         setMentions([]);
         const told = d.mentioned ? ` ${d.mentioned} mentioned ${d.mentioned === 1 ? "person was" : "people were"} told.` : "";
@@ -752,9 +778,17 @@ function Actions({ wire, at, module }: { wire: Wire; at: number; module?: "sales
                 : `Saved at ${clock(at)} and visible to the rep, but the notification did not go out.`
               : `Saved at ${clock(at)}. Not sent — the rep cannot see it yet.`) + told
         );
+        onSaved?.();
       }
     } catch {
-      setSaid("Could not reach the server.");
+      // The comment may have been saved (and the rep told): saving again would post it twice. Read the call again and
+      // keep the words, so the person checks the strip first (round 30 sweep).
+      const fresh = await onSaved?.();
+      setSaid(
+        fresh
+          ? "The server did not answer, so the comment may have been saved. The call was read again: check its comments before saving it again."
+          : "The server did not answer, so the comment may have been saved, and the call could not be read again. Check its comments in a moment before saving it again.",
+      );
     } finally {
       setBusy(false);
     }
@@ -770,14 +804,16 @@ function Actions({ wire, at, module }: { wire: Wire; at: number; module?: "sales
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ pitchId: wire.pitchId, kind: "requested" }),
       });
-      const d = (await res.json()) as { error?: string };
-      if (!res.ok) setSaid(d.error ?? "Could not send the request.");
+      const d = namingSignedOut(res.status, await res.json().catch(() => null)) as { error?: string } | null;
+      // Asking twice only asks again, but a lost answer is not a refusal: say it may have gone (round 30 sweep).
+      if (answerMayHaveLanded(res.status, d)) throw new Error("no answer");
+      if (!res.ok) setSaid(d?.error ?? "Could not send the request.");
       else {
         setShare({ ...share, status: "pending", requestedAt: new Date().toISOString() });
         setSaid("Asked the rep. Nobody else can hear it until they say yes.");
       }
     } catch {
-      setSaid("Could not reach the server.");
+      setSaid("The server did not answer, so the rep may have been asked. Reload the page to see before asking again.");
     } finally {
       setBusy(false);
     }
@@ -815,9 +851,15 @@ function Actions({ wire, at, module }: { wire: Wire; at: number; module?: "sales
         </select>
       </div>
       {visibility !== "only_me" && peopleFailed && (
-        <p role="status" className="mt-2 text-xs text-muted">
-          Couldn&apos;t load your teammates, so no one can be mentioned right now. Reload to try again.
-        </p>
+        <LoadFailedLine
+          onRetry={() => {
+            setPeopleFailed(false);
+            setPeopleAttempt((n) => n + 1);
+          }}
+          className="mt-2 text-xs text-muted"
+        >
+          Couldn&apos;t load your teammates, so no one can be mentioned right now.
+        </LoadFailedLine>
       )}
       {visibility !== "only_me" && people && people.length > 0 && (
         <fieldset className="mt-2">
@@ -877,7 +919,7 @@ function Actions({ wire, at, module }: { wire: Wire; at: number; module?: "sales
         <ShareButton share={share} busy={busy} onAsk={() => void askToShare()} />
       </div>
 
-      {said && <p className="mt-2 text-xs text-muted">{said}</p>}
+      {said && <p role="status" className="mt-2 text-xs text-muted">{said}</p>}
     </div>
   );
 }

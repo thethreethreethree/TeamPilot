@@ -158,6 +158,38 @@ describe("what a manager can do", () => {
   });
 });
 
+// 2026-12-24 sweep: the log is append-only and the route writes before closing and notifying. A dropped answer said
+// "Could not reach the server", which invited the same entry twice.
+describe("an unconfirmed write", () => {
+  it("no answer says it may have been recorded, reads the log again, and keeps the note", async () => {
+    fetchMock.mockImplementation(async () => {
+      throw new TypeError("Failed to fetch");
+    });
+    view();
+    fireEvent.change(screen.getByRole("textbox"), { target: { value: "Notice first, question second." } });
+    fireEvent.click(screen.getByRole("button", { name: /Add note/i }));
+    expect(await screen.findByText(/The server did not answer, so this may have been recorded/i)).toBeTruthy();
+    expect(onWritten).toHaveBeenCalled();
+    expect((screen.getByRole("textbox") as HTMLTextAreaElement).value).toBe("Notice first, question second.");
+    expect(screen.queryByText(/reach the server/i)).toBeNull();
+  });
+
+  it("a recorded entry whose body cannot be read still says it was recorded", async () => {
+    fetchMock.mockImplementation(async () => ({ ok: true, json: async () => { throw new SyntaxError("Unexpected end of JSON input"); } }));
+    view();
+    fireEvent.click(screen.getByRole("button", { name: /Mark as coached/i }));
+    expect(await screen.findByText(/Marked as coached\./)).toBeTruthy();
+  });
+
+  it("a crash with no sentence is unconfirmed, not a refusal", async () => {
+    fetchMock.mockImplementation(async () => ({ ok: false, status: 500, json: async () => { throw new SyntaxError("Unexpected token <"); } }));
+    view();
+    fireEvent.click(screen.getByRole("button", { name: /Mark as coached/i }));
+    expect(await screen.findByText(/The server did not answer, so this may have been recorded/i)).toBeTruthy();
+    expect(onWritten).toHaveBeenCalled();
+  });
+});
+
 describe("what a rep can do on their own pattern", () => {
   const AS_REP = { isManager: false, viewerId: "rep-1" } as const;
 

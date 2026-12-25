@@ -15,6 +15,7 @@ import {
 import { transcribeUploadedAudio } from "@/lib/coach/v5/transcribeUpload";
 import { recordAudit } from "@/lib/audit/recordAudit";
 import { recordApiUsage, type ApiCaller } from "./publicApi";
+import { claimOnce, releaseOnce, releaseStaleOnce } from "@/lib/coach/remote/onceClaims";
 
 /**
  * Upload a call by API (Engage plan E6; Gong F6.9; founder pickers 2026-11-27 "Add an 'upload calls' key scope" and, for
@@ -98,6 +99,62 @@ async function earlierCall(admin: ReturnType<typeof createAdminClient>, caller: 
   const { data, error } = await admin.from("audit_log").select("object_id").eq("company_id", caller.companyId).eq("action", "call.api_upload").eq("meta->>keyId", caller.keyId).eq("meta->>idem", idem).gte("created_at", since).limit(1).maybeSingle();
   if (error) return "failed";
   return data ? String(data.object_id) : null;
+}
+
+/**
+ * Two requests with the same Idempotency-Key at the same moment (a tool that retries while the first is still running)
+ * both found no earlier call and made two (open since 16 December). The key is now held in once_claims (0591, scope
+ * api_upload) while its call is made and recorded, and given back once the record exists: from then on the record is
+ * what a retry finds. A held key with no record yet answers 409, try again in a moment. A hold older than
+ * STALE_HOLD_MS was left by a request that died part-way, so it is replaced rather than blocking the key for ever.
+ */
+const STALE_HOLD_MS = 10 * 60 * 1000;
+type Hold = { kind: "held" | "none"; claim?: { scope: "api_upload"; key: string; companyId: string } } | { kind: "busy" | "failed" };
+
+async function holdKey(admin: ReturnType<typeof createAdminClient>, caller: ApiCaller, idem: string | null): Promise<Hold> {
+  if (!idem) return { kind: "none" };
+  const claim = { scope: "api_upload" as const, key: `${caller.keyId}:${idem}`, companyId: caller.companyId };
+  try {
+    let won = await claimOnce(admin, claim);
+    if (won === "taken" && (await releaseStaleOnce(admin, claim, STALE_HOLD_MS))) won = await claimOnce(admin, claim);
+    if (won === "taken") return { kind: "busy" };
+    // "unavailable": 0591 is not applied yet, so the key is checked as before (the record lookup alone).
+    return won === "won" ? { kind: "held", claim } : { kind: "none" };
+  } catch (e) {
+    console.error(`[api-upload] idempotency hold failed: ${e instanceof Error ? e.message : String(e)}`);
+    return { kind: "failed" };
+  }
+}
+
+/** What a request answers when another request holds its key: that request's call if it is recorded, else try again. */
+async function busyAnswer(admin: ReturnType<typeof createAdminClient>, caller: ApiCaller, idem: string | null) {
+  const prior = await earlierCall(admin, caller, idem);
+  if (prior === "failed") return done(caller, { error: "Couldn't check the Idempotency-Key. Try again." }, 503);
+  if (prior) return replay(admin, caller, prior);
+  return done(caller, { error: "A request with this Idempotency-Key is still being made. Try again in a moment." }, 409);
+}
+
+/** The precheck and the new call, with the key held around them; the hold is given back however they end. */
+async function startHeld(admin: ReturnType<typeof createAdminClient>, caller: ApiCaller, m: Meta, idem: string | null): Promise<NextResponse | SalesSession> {
+  const hold = await holdKey(admin, caller, idem);
+  if (hold.kind === "failed") return done(caller, { error: "Couldn't check the Idempotency-Key. Try again." }, 503);
+  if (hold.kind === "busy") return busyAnswer(admin, caller, idem);
+  try {
+    // Looked up again now the key is ours (cross-exam round 27): the lookup before the hold can run just before another
+    // request records its call and gives the key back, and this one would then make a second call for the same key.
+    if (idem) {
+      const prior = await earlierCall(admin, caller, idem);
+      if (prior === "failed") return done(caller, { error: "Couldn't check the Idempotency-Key. Try again." }, 503);
+      if (prior) return replay(admin, caller, prior);
+    }
+    const pre = await precheck(admin, caller, m.repId);
+    if (pre) return done(caller, { error: pre.error }, pre.status);
+    const session = await startCall(admin, caller, m, idem);
+    if (!session) return done(caller, { error: "Couldn't create the call. Try again." }, 500);
+    return session;
+  } finally {
+    if (hold.kind === "held" && hold.claim) await releaseOnce(admin, hold.claim);
+  }
 }
 
 /** Make the call for the rep, and record it (the record is what the daily count and a retry's lookup read). */
@@ -186,10 +243,8 @@ export async function uploadCall(req: Request, caller: ApiCaller): Promise<NextR
     const prior = await earlierCall(admin, caller, idem);
     if (prior === "failed") return done(caller, { error: "Couldn't check the Idempotency-Key. Try again." }, 503);
     if (prior) return replay(admin, caller, prior);
-    const pre = await precheck(admin, caller, m.repId);
-    if (pre) return done(caller, { error: pre.error }, pre.status);
-    const session = await startCall(admin, caller, m, idem);
-    if (!session) return done(caller, { error: "Couldn't create the call. Try again." }, 500);
+    const session = await startHeld(admin, caller, m, idem);
+    if (session instanceof NextResponse) return session;
     const bytes = Buffer.from(await file.arrayBuffer());
     const storagePath = buildStoragePath({ companyId: caller.companyId, fileId: session.id, originalFilename: file.name || "recording.webm" });
     const up = await uploadAssetBytes({ storagePath, bytes, contentType: file.type });
@@ -220,10 +275,8 @@ export async function uploadCall(req: Request, caller: ApiCaller): Promise<NextR
   const prior = await earlierCall(admin, caller, idem);
   if (prior === "failed") return done(caller, { error: "Couldn't check the Idempotency-Key. Try again." }, 503);
   if (prior) return replay(admin, caller, prior);
-  const pre = await precheck(admin, caller, m.repId);
-  if (pre) return done(caller, { error: pre.error }, pre.status);
-  const session = await startCall(admin, caller, m, idem);
-  if (!session) return done(caller, { error: "Couldn't create the call. Try again." }, 500);
+  const session = await startHeld(admin, caller, m, idem);
+  if (session instanceof NextResponse) return session;
   // Named after the call (fileId = its id): finalize accepts only this file for only this call.
   const target = await createSignedUploadTarget({ companyId: caller.companyId, fileId: session.id, originalFilename: filename });
   if (!target.ok) {

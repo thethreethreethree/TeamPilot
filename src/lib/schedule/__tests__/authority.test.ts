@@ -160,6 +160,34 @@ describe("evaluateChange — the single authority (A40)", () => {
     expect(v.autoApprovable).toBe(true);
   });
 
+  it("assigning someone already on the shift is a no-op, not an hours-cap refusal (2026-12-24)", () => {
+    // A re-sent create assigns the same people again. They are already counted on S1, so judging it added S1's 9h a
+    // second time: 9 + 9 = 18 > 10. Nothing changes, so nothing is refused.
+    const s1 = shift({ id: "S1", date: "2026-08-20", start: "09:00", end: "18:00", assigned: ["a"] });
+    const ctx = ctxOf([s1], [emp({ id: "a", maxHoursWeek: 10 })], () => null);
+    const v = evaluateChange({ kind: "assign", shiftId: "S1", employeeId: "a" }, ctx);
+    expect(v.violations).toEqual([]);
+    expect(v.approvable).toBe(true);
+    // The same person on a DIFFERENT shift that week is still judged.
+    const s2 = shift({ id: "S2", date: "2026-08-21", start: "09:00", end: "18:00", assigned: [] });
+    const ctx2 = ctxOf([s1, s2], [emp({ id: "a", maxHoursWeek: 10 })], () => null);
+    expect(evaluateChange({ kind: "assign", shiftId: "S2", employeeId: "a" }, ctx2).violations.some((x) => x.kind === "over_hours")).toBe(true);
+  });
+
+  it("a swap to someone already on the shift counts their hours once and leaves them in the cover once (round 29)", () => {
+    // b is already on S1 (9h). Their week holds S1 once: 9 ≤ 10. Counting it twice (18 > 10) refused the swap.
+    const s1 = shift({ id: "S1", date: "2026-08-20", start: "09:00", end: "18:00", assigned: ["a", "b"], requiredHeadcount: 2 });
+    const ctx = ctxOf([s1], [emp({ id: "a" }), emp({ id: "b", maxHoursWeek: 10 })], () => ({ minHeadcount: 2, minByRole: {} }));
+    const v = evaluateChange({ kind: "swap", shiftId: "S1", fromEmployeeId: "a", toEmployeeId: "b" }, ctx);
+    expect(v.violations.some((x) => x.kind === "over_hours")).toBe(false);
+    // The cover after is b alone, one of two: a gap, not a full shift with b counted twice.
+    expect(v.violations.some((x) => x.kind === "coverage")).toBe(true);
+    // Someone NOT on the shift is still judged on the whole week.
+    const s2 = shift({ id: "S2", date: "2026-08-21", start: "09:00", end: "18:00", assigned: ["c"] });
+    const ctx2 = ctxOf([s1, s2], [emp({ id: "a" }), emp({ id: "b", maxHoursWeek: 10 }), emp({ id: "c" })], () => null);
+    expect(evaluateChange({ kind: "swap", shiftId: "S2", fromEmployeeId: "c", toEmployeeId: "b" }, ctx2).violations.some((x) => x.kind === "over_hours")).toBe(true);
+  });
+
   it("an ABSOLUTE violation dominates a coverage gap (mixed → not approvable)", () => {
     // ineligible AND coverage would still be short → absolute wins, approvable=false.
     const s = shift({ id: "S1", assigned: [], requiredByRole: { nurse: 2 } });

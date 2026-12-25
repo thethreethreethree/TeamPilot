@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useMeetingCoaching } from "@/lib/coach/v5/useMeetingCoaching";
 import { MeetingTrendTile } from "@/components/sales-coach/MeetingTrendTile";
 import { MeetingHistoryList } from "@/components/sales-coach/MeetingHistoryList";
+import { sendJson } from "@/lib/http/fetchJson";
 
 /**
  * MeetingCoachingPanel — the facilitator's surface for a live Meeting/Huddle Coach session (Team-Sync).
@@ -56,6 +57,9 @@ export function MeetingCoachingPanel({ initialPrepId }: { initialPrepId?: string
   const [prepId, setPrepId] = useState<string | undefined>(initialPrepId);
   // The prep didn't attach (used already, or not this person's): say so rather than "Your prep is loaded".
   const [prepNotLinked, setPrepNotLinked] = useState(false);
+  // Bumped after a start that got no answer: the meetings list below mounts again and reads again, so the "check before
+  // starting again" line has something to check (supervisor B2: nothing re-read it, and the person started it twice).
+  const [historyKey, setHistoryKey] = useState(0);
 
   const coach = useMeetingCoaching(sessionId ?? "", kind);
 
@@ -102,15 +106,17 @@ export function MeetingCoachingPanel({ initialPrepId }: { initialPrepId?: string
     setCreating(true);
     setCreateError(null);
     try {
-      const res = await fetch("/api/coach/meeting-session", {
+      const res = await sendJson("/api/coach/meeting-session", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         // Carry the Prep-up link so the session binds to its agenda (the coach loads goal + topics + docs).
         body: JSON.stringify({ kind, context, title: title.trim(), ...(prepId ? { prepId } : {}) }),
       });
-      const data = (await res.json().catch(() => null)) as { session?: { id: string }; error?: string; prepLinked?: boolean } | null;
-      if (!res.ok || !data?.session) {
-        setCreateError(data?.error ?? "Couldn't start the session.");
+      const data = res.j as { session?: { id: string }; error?: string; prepLinked?: boolean };
+      if (!res.ok || !data.session) {
+        // No answer: the meeting session may exist already (sendJson's words say to check before starting again).
+        if (res.unknown) setHistoryKey((n) => n + 1);
+        setCreateError(data.error ?? "Couldn't start the session.");
         return;
       }
       setPrepNotLinked(!!prepId && data.prepLinked === false);
@@ -278,7 +284,7 @@ export function MeetingCoachingPanel({ initialPrepId }: { initialPrepId?: string
           {creating ? "Starting…" : "Start coaching"}
         </button>
 
-        <MeetingHistoryList />
+        <MeetingHistoryList key={historyKey} />
       </div>
     );
   }

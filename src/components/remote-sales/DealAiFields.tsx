@@ -6,6 +6,7 @@ import { CheckCircle2, Loader2, Sparkles } from "lucide-react";
 import { valueWord, type AiField, type FieldValue, type FieldView } from "@/lib/coach/remote/revenue/aiFields";
 import type { NoteState } from "@/lib/coach/remote/revenue/playbook";
 import { errorText } from "@/lib/http/errorText";
+import LoadFailedLine from "@/components/ui/LoadFailedLine";
 
 /**
  * A deal's AI fields (0470; Gong gap C-AI-09), in the deal panel under the playbook. One row per field the company set
@@ -52,7 +53,13 @@ export function DealAiFields({ dealId }: { dealId: string }) {
     setMsg(null);
     try {
       const r = await fetch(`/api/coach/remote/prospects/${dealId}/ai-fields`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
-      const j = (await r.json().catch(() => ({}))) as { error?: string; found?: number; of?: number; calls?: number };
+      const j = (await r.json().catch(() => ({}))) as { error?: string; found?: number; of?: number; calls?: number; changed?: boolean };
+      // Changed since it was opened: read the fields again here and say so, rather than asking for a page refresh.
+      if (j.changed) {
+        await load();
+        setMsg("That field changed since you opened it. What it holds now is shown.");
+        return false;
+      }
       if (!r.ok) throw new Error(j.error ?? "Couldn't save that.");
       if (body.action === "fill") setMsg(`Read ${j.calls} call${j.calls === 1 ? "" : "s"}: answers for ${j.found} of ${j.of} fields.`);
       await load();
@@ -65,7 +72,7 @@ export function DealAiFields({ dealId }: { dealId: string }) {
     }
   };
 
-  if (failed) return <p role="alert" className="text-xs text-muted">Couldn&apos;t load this deal&apos;s AI fields.</p>;
+  if (failed) return <LoadFailedLine onRetry={() => load()}>Couldn&apos;t load this deal&apos;s AI fields.</LoadFailedLine>;
   if (!data || !data.available) return null;
   if (!data.fields) {
     return (

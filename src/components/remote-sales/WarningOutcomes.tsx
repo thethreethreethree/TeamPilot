@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import { RISK_WORDS, type RiskReason } from "@/lib/coach/remote/dealRisk";
 import { MIN_SAMPLE, type WarningOutcome } from "@/lib/coach/remote/revenue/warningOutcomes";
+import LoadFailedLine from "@/components/ui/LoadFailedLine";
 
 /**
  * Beside the warning limits (gap C-DEAL-28): how each warning turned out on the deals that closed in the last year —
@@ -13,6 +14,8 @@ const pct = (n: number | null) => (n === null ? "—" : `${Math.round(n * 100)}%
 export function WarningOutcomes() {
   const [res, setRes] = useState<{ deals: number; won: number; rows: WarningOutcome[] } | null>(null);
   const [failed, setFailed] = useState(false);
+  // Bumped by Try again: the read runs again.
+  const [attempt, setAttempt] = useState(0);
   useEffect(() => {
     let live = true;
     fetch("/api/coach/remote/deal-warning-limits/outcomes", { cache: "no-store" })
@@ -25,8 +28,8 @@ export function WarningOutcomes() {
     return () => {
       live = false;
     };
-  }, []);
-  if (failed) return <p role="alert" className="text-xs text-secondary">Couldn&apos;t load how the warnings turned out.</p>;
+  }, [attempt]);
+  if (failed) return <LoadFailedLine onRetry={() => { setFailed(false); setAttempt((n) => n + 1); }} className="text-xs text-secondary">Couldn&apos;t load how the warnings turned out.</LoadFailedLine>;
   if (!res) return null;
   return (
     <section aria-label="How each warning turned out" className="space-y-2 rounded-xl border border-default bg-surface p-3 text-xs">

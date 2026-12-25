@@ -11,7 +11,7 @@ afterEach(() => {
 const ID = "11111111-1111-4111-8111-111111111111";
 
 describe("SubjectNotes", () => {
-  it("a note that can't reach the server says so and keeps the text (review 2026-12-20)", async () => {
+  it("a note with no answer says it may have gone through and keeps the text (review 2026-12-20)", async () => {
     vi.stubGlobal("fetch", vi.fn(async (_u: string, init?: RequestInit) => {
       if (init?.method === "POST") throw new TypeError("Failed to fetch");
       return new Response(JSON.stringify({ notes: [] }));
@@ -20,7 +20,7 @@ describe("SubjectNotes", () => {
     const box = (await screen.findByLabelText("Note on this deal")) as HTMLTextAreaElement;
     fireEvent.change(box, { target: { value: "Call back Monday" } });
     fireEvent.click(screen.getByRole("button", { name: "Add note" }));
-    expect(await screen.findByText(/Could not reach the server/)).toBeTruthy();
+    expect(await screen.findByText(/may have gone through/)).toBeTruthy();
     expect(box.value).toBe("Call back Monday");
   });
   it("lists notes, adds one and clears the box, and offers Remove only on your own", async () => {
@@ -62,5 +62,21 @@ describe("SubjectNotes", () => {
     vi.stubGlobal("fetch", vi.fn(async () => new Response("{}", { status: 500 })));
     render(<SubjectNotes subject="deal" id={ID} />);
     expect(await screen.findByText(/Couldn.t load the notes/)).toBeTruthy();
+  });
+  it("a reload that fails after adding a note keeps the notes and says they may be out of date", async () => {
+    let reads = 0;
+    vi.stubGlobal("fetch", vi.fn(async (_u: string, init?: RequestInit) => {
+      if (init?.method === "POST") return new Response(JSON.stringify({ ok: true }));
+      reads += 1;
+      if (reads === 2) return new Response("{}", { status: 500 });
+      return new Response(JSON.stringify({ notes: [{ id: 1, body: "Budget in Q1", byName: "Sam", at: "2026-12-11T10:00:00Z", mine: false }] }));
+    }));
+    render(<SubjectNotes subject="deal" id={ID} />);
+    expect(await screen.findByText("Budget in Q1")).toBeTruthy();
+    fireEvent.change(screen.getByLabelText("Note on this deal"), { target: { value: "Champion is Dana" } });
+    fireEvent.click(screen.getByRole("button", { name: "Add note" }));
+    expect(await screen.findByText(/The last refresh did not finish/)).toBeTruthy();
+    expect(screen.getByText("Budget in Q1")).toBeTruthy();
+    expect(screen.queryByText(/Couldn.t load the notes/)).toBeNull();
   });
 });

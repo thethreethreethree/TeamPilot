@@ -4,10 +4,18 @@ import { CALL_COMMENTS_CHANGED } from "@/lib/coach/remote/callCommentsEvent";
 import Link from "next/link";
 import { splitTags } from "@/lib/coach/remote/commentTags";
 import { useCallback, useEffect, useState } from "react";
+import LoadFailedLine from "@/components/ui/LoadFailedLine";
 import { MessageSquare, Send } from "lucide-react";
 import { useIsSalesCoachManager, useCurrentUserRole, isCompanyAdminRole } from "@/lib/hooks/useCurrentUserRole";
 import type { KeyMoment } from "@/lib/coach/recordings/keyMoments";
 import { momentLabel } from "@/lib/coach/recordings/momentLabel";
+import { namingSignedOut } from "@/lib/http/signedOut";
+import { answerMayHaveLanded } from "@/lib/http/fetchJson";
+
+export const COMMENT_NO_ANSWER =
+  "The server did not answer, so the comment may have been saved. The comments were read again: check them before saving it again.";
+const REPLY_NO_ANSWER =
+  "The server did not answer, so the reply may have been saved. The thread was read again: check it before sending again.";
 
 /**
  * Comments on a Remote Sales call (gap found in the 2026-11-22 Gong re-grade, F9.8 / F16.4).
@@ -54,6 +62,7 @@ export function RemoteCallComments({ sessionId, onSeek }: { sessionId: string; o
       setCall({ pitchId: j.pitchId ?? null, repId: j.repId ?? "" });
       setComments((j.moments ?? []).filter((m) => m.kind === "comment"));
       setViewerId(j.viewerId ?? null);
+      setFailed(false);
     } catch {
       setFailed(true);
     }
@@ -68,7 +77,7 @@ export function RemoteCallComments({ sessionId, onSeek }: { sessionId: string; o
   }, [load]);
 
   // Nothing to say to a rep with no comments: an empty panel on every call trains them to stop looking.
-  if (!isManager && (failed || !comments || comments.length === 0)) return null;
+  if (!isManager && (!comments || comments.length === 0)) return null;
 
   return (
     <section className="rounded-xl border border-default bg-surface p-4" aria-label="Comments on this call">
@@ -76,12 +85,14 @@ export function RemoteCallComments({ sessionId, onSeek }: { sessionId: string; o
         <MessageSquare className="h-3.5 w-3.5" aria-hidden />
         {isManager ? "Comments" : "From your manager"}
       </h3>
-      {failed ? (
-        <p role="alert" className="text-xs text-muted">Couldn&apos;t load the comments on this call. Refresh to try again.</p>
+      {failed && call === undefined ? (
+        <LoadFailedLine onRetry={() => load()} className="text-xs text-muted">Couldn&apos;t load the comments on this call.</LoadFailedLine>
       ) : call === undefined ? (
         <p className="text-xs text-muted">Loading…</p>
       ) : (
         <>
+          {/* A refresh after a reply or an edit that fails keeps the comments already on screen and says so. */}
+          {failed && <LoadFailedLine onRetry={() => load()} className="mb-2 text-xs text-amber-700 dark:text-amber-300">The last refresh did not finish. What is shown is from the last load and may be out of date.</LoadFailedLine>}
           {comments && comments.length > 0 ? (
             <ul className="space-y-2">
               {threads(comments).map(({ c, replies }) => (
@@ -116,6 +127,8 @@ function Composer({ pitchId, sessionId, repId, viewerId, onSaved }: { pitchId: s
   const [people, setPeople] = useState<Person[] | null>(null);
   // A failed teammate read hid the mention list with no word, so "Only the people I mention" named nobody (review 2026-12-17).
   const [peopleFailed, setPeopleFailed] = useState(false);
+  // Try again reads the team once more and keeps the comment being written (2026-12-24 sweep: it said to reload).
+  const [peopleTry, setPeopleTry] = useState(0);
   const [busy, setBusy] = useState(false);
   const [said, setSaid] = useState<string | null>(null);
 
@@ -132,7 +145,7 @@ function Composer({ pitchId, sessionId, repId, viewerId, onSaved }: { pitchId: s
     return () => {
       live = false;
     };
-  }, [viewerId]);
+  }, [viewerId, peopleTry]);
 
   const atS = parseClock(at);
   const save = async (sendToRep: boolean) => {
@@ -145,9 +158,21 @@ function Composer({ pitchId, sessionId, repId, viewerId, onSaved }: { pitchId: s
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ ...(pitchId ? { pitchId } : { sessionId }), timestampS: atS, body: text.trim(), sendToRep, visibility, mentions: visibility === "only_me" ? [] : mentions }),
       });
-      const d = (await res.json().catch(() => ({}))) as { error?: string; notified?: boolean; mentioned?: number };
+      const d = namingSignedOut(res.status, await res.json().catch(() => null)) as
+        | { error?: string; notified?: boolean; mentioned?: number }
+        | null;
+      // A failure with no sentence (a gateway page, a body cut off) is as unknown as no answer (2026-12-24).
+      if (answerMayHaveLanded(res.status, d)) throw new Error("no answer");
       if (!res.ok) {
-        setSaid(d.error ?? "Could not save the comment.");
+        setSaid(d?.error ?? "Could not save the comment.");
+        return;
+      }
+      if (!d) {
+        // Saved, but what was said about it was cut off: the comment is there, so clear the box and read again.
+        setText("");
+        setMentions([]);
+        setSaid(`Saved at ${clock(atS)}.`);
+        onSaved();
         return;
       }
       setText("");
@@ -164,7 +189,10 @@ function Composer({ pitchId, sessionId, repId, viewerId, onSaved }: { pitchId: s
       );
       onSaved();
     } catch {
-      setSaid("Could not reach the server.");
+      // The comment may have been saved (and the rep told): saving again would post it twice. Read the comments again
+      // and keep the words, so the person checks first (2026-12-24).
+      setSaid(COMMENT_NO_ANSWER);
+      onSaved();
     } finally {
       setBusy(false);
     }
@@ -208,9 +236,11 @@ function Composer({ pitchId, sessionId, repId, viewerId, onSaved }: { pitchId: s
         </select>
       </div>
       {visibility !== "only_me" && peopleFailed && (
-        <p role="status" className="mt-2 text-xs text-muted">
-          Couldn&apos;t load your teammates, so no one can be mentioned right now. Reload to try again.
-        </p>
+        <div className="mt-2">
+          <LoadFailedLine onRetry={() => { setPeopleFailed(false); setPeopleTry((n) => n + 1); }} className="text-xs text-muted">
+            Couldn&apos;t load your teammates, so no one can be mentioned right now.
+          </LoadFailedLine>
+        </div>
       )}
       {visibility !== "only_me" && people && people.length > 0 && (
         <fieldset className="mt-2">
@@ -294,13 +324,16 @@ function ReplyBox({ commentId, onSaved }: { commentId: string; onSaved: () => vo
     setErr(null);
     try {
       const r = await fetch("/api/coach/sales-session/pitch-recordings/reply", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ commentId, body: text.trim() }) });
-      const j = (await r.json().catch(() => ({}))) as { error?: string };
-      if (!r.ok) return setErr(j.error ?? "Couldn't save the reply.");
+      const j = namingSignedOut(r.status, await r.json().catch(() => null)) as { error?: string } | null;
+      if (answerMayHaveLanded(r.status, j)) throw new Error("no answer");
+      if (!r.ok) return setErr(j?.error ?? "Couldn't save the reply.");
       setText("");
       setOpen(false);
       onSaved();
     } catch {
-      setErr("Couldn't reach the server. Try again.");
+      // The reply may have been saved: sending again would post it twice. Read the thread again, keep the words.
+      setErr(REPLY_NO_ANSWER);
+      onSaved();
     } finally {
       setBusy(false);
     }
@@ -336,8 +369,8 @@ function CommentItem({ c, mine, onSeek, onChanged, reply = false, children }: { 
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ commentId: c.id, ...payload }),
       });
-      const j = (await r.json().catch(() => ({}))) as { error?: string };
-      if (!r.ok) return setErr(j.error ?? "Couldn't save the change.");
+      const j = namingSignedOut(r.status, await r.json().catch(() => null)) as { error?: string } | null;
+      if (!r.ok) return setErr(j?.error ?? "Couldn't save the change.");
       setEditing(false);
       setConfirmRemove(false);
       onChanged();

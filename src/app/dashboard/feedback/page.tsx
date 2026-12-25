@@ -112,6 +112,7 @@ function MyFeedbackInner() {
   const [rows, setRows] = useState<FeedbackRow[]>([]);
   // A failed load must not read as "you haven't filed any feedback yet".
   const [loadError, setLoadError] = useState(false);
+  const [attempt, setAttempt] = useState(0);
   const [expanded, setExpanded] = useState<string | null>(null);
   // Compose panel state — opens immediately when the page is
   // entered via ?intent=feedback (from the landing-page Feedback
@@ -161,7 +162,7 @@ function MyFeedbackInner() {
       live = false;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [statusFilter]);
+  }, [statusFilter, attempt]);
 
   const counts = useMemo(() => {
     const c: Record<FeedbackStatus, number> = {
@@ -287,9 +288,11 @@ function MyFeedbackInner() {
               Couldn&apos;t load your feedback.
             </p>
             <p className="text-xs text-muted max-w-sm mx-auto leading-relaxed">
-              This is a load error, not an empty list. Change the filter or
-              refresh to try again.
+              This is a load error, not an empty list.
             </p>
+            <button type="button" onClick={() => setAttempt((n) => n + 1)} className="mt-3 rounded-lg border border-default px-3 py-1 text-xs text-primary hover:bg-surface-raised">
+              Try again
+            </button>
           </div>
         ) : rows.length === 0 ? (
           <div className="glass-card p-8 text-center">

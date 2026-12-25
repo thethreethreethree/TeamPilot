@@ -4,7 +4,7 @@ import { render, screen, cleanup, fireEvent } from "@testing-library/react";
 import { SessionTranscript } from "../SessionTranscript";
 
 /** C-CI-81 on screen: the bulb sits on customer lines only, files the rep's words, and a refusal is shown. */
-const json = (body: unknown, status = 200) => Promise.resolve({ ok: status < 400, status, json: () => Promise.resolve(body) });
+const json = (body: unknown, status = 200) => Promise.resolve({ ok: status < 400, status, json: () => Promise.resolve(body), text: () => Promise.resolve(JSON.stringify(body)) });
 afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();

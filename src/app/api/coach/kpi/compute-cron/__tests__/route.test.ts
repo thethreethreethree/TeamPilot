@@ -14,6 +14,11 @@ import { GET } from "../route";
 const req = (authHeader: string | null) =>
   ({ headers: { get: (k: string) => (k.toLowerCase() === "authorization" ? authHeader : null) } }) as unknown as Parameters<typeof GET>[0];
 
+/** insert(...).select("id, computed_at") as PostgREST answers it: the new rows' ids and times, or the error. */
+const insertAnswer = (rows: unknown[], error: unknown = null) => ({
+  select: () => Promise.resolve(error ? { data: null, error } : { data: rows.map((_, i) => ({ id: `new-${i}`, computed_at: "2026-12-24T12:00:00.000Z" })), error: null }),
+});
+
 const savedSecret = process.env.CRON_SECRET;
 beforeEach(() => {
   delete process.env.CRON_SECRET;
@@ -74,9 +79,12 @@ describe("GET /api/coach/kpi/compute-cron — auth", () => {
         chain.delete = () => chain;
         chain.insert = (obj: { metric: string; period: string } | { metric: string; period: string }[]) => {
           insertCalls += 1;
-          for (const o of Array.isArray(obj) ? obj : [obj]) inserts.push({ metric: o.metric, period: o.period });
-          return Promise.resolve({ error: null });
+          const list = Array.isArray(obj) ? obj : [obj];
+          for (const o of list) inserts.push({ metric: o.metric, period: o.period });
+          return insertAnswer(list);
         };
+        chain.not = () => chain;
+        chain.lt = () => chain;
         chain.then = (resolve: (v: unknown) => unknown) => {
           if (t === "coaching_sessions") {
             return resolve(
@@ -121,9 +129,10 @@ describe("GET /api/coach/kpi/compute-cron — auth", () => {
     expect(insertCalls).toBe(1);
   });
 
-  it("surfaces snapshot insert failures instead of silently dropping them (a dropped KPI must never be silent)", async () => {
+  it("surfaces snapshot insert failures, and keeps the previous rows (no clear runs)", async () => {
     process.env.CRON_SECRET = "s3cret-value";
     const errSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+    let deleteCalls = 0;
     (createAdminClient as unknown as ReturnType<typeof vi.fn>).mockReturnValue({
       rpc: async () => ({ data: [{ company_id: "co1", agent_id: "a1" }], error: null }),
       from: (t: string) => {
@@ -133,10 +142,12 @@ describe("GET /api/coach/kpi/compute-cron — auth", () => {
         chain.range = () => chain;
         chain.eq = () => chain;
         chain.in = () => chain;
-        chain.delete = () => chain;
-        // Every insert FAILS — the delete already ran, so this is the silent-drop scenario. Pre-fix the
-        // failure was swallowed (no counter, no log); it must now be surfaced.
-        chain.insert = () => Promise.resolve({ error: { message: "insert failed" } });
+        chain.delete = () => { deleteCalls += 1; return chain; };
+        chain.not = () => chain;
+        chain.lt = () => chain;
+        // Every insert FAILS. Since 2026-12-24 the insert runs first, so the previous rows are never cleared for a
+        // write that did not land; the failure is still counted and logged, never swallowed.
+        chain.insert = (rows: unknown[]) => insertAnswer(rows, { message: "insert failed" });
         chain.then = (resolve: (v: unknown) => unknown) => {
           if (t === "coaching_sessions") {
             return resolve(
@@ -171,6 +182,7 @@ describe("GET /api/coach/kpi/compute-cron — auth", () => {
     expect(body.snapshots).toBe(0);
     expect(body.snapshotErrors).toBe(12);
     expect(errSpy).toHaveBeenCalled(); // the failure is logged, not swallowed
+    expect(deleteCalls).toBe(0); // the previous rows stay
   });
 
   // DATA-AS-ASSET (§3.1) — the frozen-month guarantee lives on the DELETE side, and that is the real
@@ -182,7 +194,8 @@ describe("GET /api/coach/kpi/compute-cron — auth", () => {
   // month} — never a past month. A regression that broadens the clear fails here.
   it("only ever DELETES the 'current' + current-month snapshots — never a frozen past month (Data-as-Asset)", async () => {
     process.env.CRON_SECRET = "s3cret-value";
-    const deletes: { periodScoped: boolean; periods: string[] }[] = [];
+    const deletes: { periodScoped: boolean; periods: string[]; keeps: string | null }[] = [];
+    const steps: string[] = [];
     (createAdminClient as unknown as ReturnType<typeof vi.fn>).mockReturnValue({
       rpc: async () => ({ data: [{ company_id: "co1", agent_id: "a1" }], error: null }),
       from: (t: string) => {
@@ -190,7 +203,10 @@ describe("GET /api/coach/kpi/compute-cron — auth", () => {
         let isDelete = false;
         let deletePeriods: string[] = [];
         let deleteHasPeriodFilter = false;
+        let deleteKeeps: string | null = null;
         chain.select = (c: unknown) => { chain._enum = typeof c === "string" && c.includes("company_id"); return chain; };
+        chain.not = (col: string, op: string, val: string) => { if (isDelete && col === "id" && op === "in") deleteKeeps = val; return chain; };
+        chain.lt = () => chain;
         chain.order = () => chain;
         chain.range = () => chain;
         chain.delete = () => {
@@ -206,7 +222,7 @@ describe("GET /api/coach/kpi/compute-cron — auth", () => {
           return chain;
         };
         chain.eq = () => chain;
-        chain.insert = () => Promise.resolve({ error: null });
+        chain.insert = (rows: unknown[]) => { steps.push("insert"); return insertAnswer(rows); };
         chain.then = (resolve: (v: unknown) => unknown) => {
           if (t === "coaching_sessions") {
             return resolve(
@@ -230,10 +246,12 @@ describe("GET /api/coach/kpi/compute-cron — auth", () => {
           }
           // kpi_snapshot delete resolves here — record its scope, then reset for the chain's next use.
           if (isDelete) {
-            deletes.push({ periodScoped: deleteHasPeriodFilter, periods: deletePeriods });
+            deletes.push({ periodScoped: deleteHasPeriodFilter, periods: deletePeriods, keeps: deleteKeeps });
+            steps.push("delete");
             isDelete = false;
             deleteHasPeriodFilter = false;
             deletePeriods = [];
+            deleteKeeps = null;
           }
           return resolve({ data: [], error: null });
         };
@@ -251,6 +269,9 @@ describe("GET /api/coach/kpi/compute-cron — auth", () => {
     const thisMonth = `${now.getUTCFullYear()}-${String(now.getUTCMonth() + 1).padStart(2, "0")}`;
     const clearedPeriods = new Set(deletes.flatMap((d) => d.periods));
     expect([...clearedPeriods].sort()).toEqual(["current", thisMonth].sort());
+    // 2026-12-24: the new rows are written first, and the clear spares exactly them.
+    expect(steps).toEqual(["insert", "delete"]);
+    expect(deletes[0]?.keeps).toBe(`(${Array.from({ length: 12 }, (_, i) => `new-${i}`).join(",")})`);
   });
 
   // 2026-10-03: per-(metric, period) writes made 24 round trips an agent; 12 agents ran past the 60 s budget on
@@ -272,7 +293,9 @@ describe("GET /api/coach/kpi/compute-cron — auth", () => {
         chain.eq = () => chain;
         chain.in = () => chain;
         chain.delete = () => { isDelete = true; return chain; };
-        chain.insert = (rows: unknown[]) => { insertCalls += 1; inserted += rows.length; return Promise.resolve({ error: null }); };
+        chain.insert = (rows: unknown[]) => { insertCalls += 1; inserted += rows.length; return insertAnswer(rows); };
+        chain.not = () => chain;
+        chain.lt = () => chain;
         chain.then = (resolve: (v: unknown) => unknown) => {
           if (t === "coaching_sessions") {
             return resolve(
@@ -295,7 +318,7 @@ describe("GET /api/coach/kpi/compute-cron — auth", () => {
     expect(body.snapshots).toBe(36);
   });
 
-  it("a failed clear skips the insert (no duplicate rows) and is counted, not silent", async () => {
+  it("a failed clear after the insert keeps the new rows beside the older ones, and is counted, not silent", async () => {
     process.env.CRON_SECRET = "s3cret-value";
     const errSpy = vi.spyOn(console, "error").mockImplementation(() => {});
     let insertCalls = 0;
@@ -310,7 +333,9 @@ describe("GET /api/coach/kpi/compute-cron — auth", () => {
         chain.eq = () => chain;
         chain.in = () => chain;
         chain.delete = () => { isDelete = true; return chain; };
-        chain.insert = () => { insertCalls += 1; return Promise.resolve({ error: null }); };
+        chain.insert = (rows: unknown[]) => { insertCalls += 1; return insertAnswer(rows); };
+        chain.not = () => chain;
+        chain.lt = () => chain;
         chain.then = (resolve: (v: unknown) => unknown) => {
           if (t === "coaching_sessions") {
             return resolve(
@@ -325,10 +350,50 @@ describe("GET /api/coach/kpi/compute-cron — auth", () => {
         return chain;
       },
     });
-    const body = (await (await GET(req("Bearer s3cret-value"))).json()) as { snapshots: number; snapshotErrors: number };
-    expect(insertCalls).toBe(0);
-    expect(body.snapshots).toBe(0);
-    expect(body.snapshotErrors).toBe(12);
+    const res = await GET(req("Bearer s3cret-value"));
+    const body = (await res.json()) as { snapshots: number; snapshotErrors: number; olderKept: number };
+    expect(insertCalls).toBe(1);
+    expect(body.snapshots).toBe(12); // the new rows landed; the reader takes the newest per month
+    expect(body.snapshotErrors).toBe(0);
+    expect(body.olderKept).toBe(1);
+    expect(res.status).toBe(200);
+    expect(errSpy).toHaveBeenCalled();
+  });
+
+  it("an insert that does not return every new id clears nothing, so it can never remove what it just wrote", async () => {
+    process.env.CRON_SECRET = "s3cret-value";
+    const errSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+    let deleteCalls = 0;
+    (createAdminClient as unknown as ReturnType<typeof vi.fn>).mockReturnValue({
+      rpc: async () => ({ data: [{ company_id: "co1", agent_id: "a1" }], error: null }),
+      from: (t: string) => {
+        const chain: Record<string, unknown> = {};
+        chain.select = (c: unknown) => { chain._enum = typeof c === "string" && c.includes("company_id"); return chain; };
+        chain.order = () => chain;
+        chain.range = () => chain;
+        chain.eq = () => chain;
+        chain.in = () => chain;
+        chain.not = () => chain;
+        chain.lt = () => chain;
+        chain.delete = () => { deleteCalls += 1; return chain; };
+        chain.insert = (rows: unknown[]) => insertAnswer(rows.slice(1));
+        chain.then = (resolve: (v: unknown) => unknown) => {
+          if (t === "coaching_sessions") {
+            return resolve(
+              chain._enum
+                ? { data: [{ company_id: "co1", agent_id: "a1" }], error: null }
+                : { data: [{ id: "s1", company_id: "co1", agent_id: "a1", outcome: "sold", deal_value: 100, started_at: "2026-07-01T10:00:00.000Z", ended_at: "2026-07-01T10:30:00.000Z" }], error: null }
+            );
+          }
+          return resolve({ data: [], error: null });
+        };
+        return chain;
+      },
+    });
+    const body = (await (await GET(req("Bearer s3cret-value"))).json()) as { snapshots: number; olderKept: number };
+    expect(deleteCalls).toBe(0);
+    expect(body.snapshots).toBe(12);
+    expect(body.olderKept).toBe(1);
     expect(errSpy).toHaveBeenCalled();
   });
   // Cron review 2026-12-14: an agent who moved companies had both companies' sessions blended into one snapshot
@@ -351,8 +416,10 @@ describe("GET /api/coach/kpi/compute-cron — auth", () => {
         chain.delete = () => { isDelete = true; return chain; };
         chain.insert = (rows: { company_id: string; metric: string; value: number | null }[]) => {
           for (const r of rows) insertsByCompany.set(r.company_id, (insertsByCompany.get(r.company_id) ?? 0) + 1);
-          return Promise.resolve({ error: null });
+          return insertAnswer(rows);
         };
+        chain.not = () => chain;
+        chain.lt = () => chain;
         chain.then = (resolve: (v: unknown) => unknown) => {
           if (t === "coaching_sessions") {
             return resolve({

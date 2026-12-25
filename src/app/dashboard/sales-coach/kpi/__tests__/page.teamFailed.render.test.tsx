@@ -13,7 +13,7 @@ beforeEach(() => {
   vi.stubGlobal(
     "fetch",
     vi.fn((url: string) => {
-      const json = (body: unknown, status = 200) => Promise.resolve({ ok: status < 400, status, json: () => Promise.resolve(body) });
+      const json = (body: unknown, status = 200) => Promise.resolve({ ok: status < 400, status, json: () => Promise.resolve(body), text: () => Promise.resolve(JSON.stringify(body)) });
       if (url.startsWith("/api/coach/kpi/me")) return json({ sessionCount: 0, minSessions: 5, metrics: {}, sessions: {}, periodDays: null, scope: "self", team: null, canPool: false });
       if (url.startsWith("/api/coach/kpi/team")) return json({ error: "x" }, teamStatus);
       return json({}, 500);

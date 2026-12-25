@@ -4,6 +4,7 @@ import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { MessageCircle } from "lucide-react";
 import { useLearningMode } from "./LearningModeProvider";
+import { useDialogLayer } from "@/components/ui/useDialog";
 
 /**
  * Wrap any element with a Learning Mode hint.
@@ -155,6 +156,8 @@ export function LearningHint({
   const popoverRef = useRef<HTMLDivElement | null>(null);
   const closeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const id = useId();
+  // While shown, the top layer: Escape dismisses the hint and leaves the dialog it sits in alone (cross-exam round 30).
+  const escapeIsMine = useDialogLayer(open);
 
   // createPortal requires document to be available — only after mount.
   useEffect(() => {
@@ -196,7 +199,11 @@ export function LearningHint({
       setOpen(false);
     };
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") setOpen(false);
+      // Marked as handled, so a dialog beneath that checks defaultPrevented leaves it alone whatever order the
+      // listeners run in (cross-exam round 31).
+      if (!escapeIsMine(e)) return;
+      e.preventDefault();
+      setOpen(false);
     };
     document.addEventListener("mousedown", onDocClick);
     document.addEventListener("keydown", onKey);
@@ -204,7 +211,7 @@ export function LearningHint({
       document.removeEventListener("mousedown", onDocClick);
       document.removeEventListener("keydown", onKey);
     };
-  }, [open]);
+  }, [open, escapeIsMine]);
 
   // Recompute position when opening, on resize, and on scroll.
   useLayoutEffect(() => {

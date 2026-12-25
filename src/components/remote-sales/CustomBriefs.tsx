@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { ListChecks } from "lucide-react";
+import LoadFailedLine from "@/components/ui/LoadFailedLine";
 
 /**
  * Brief templates on a call (2026-11-26, Gong F13.2; migration 0364). Pick one of the company's templates and run it:
@@ -17,6 +18,8 @@ const mmss = (ms: number) => `${Math.floor(ms / 60000)}:${String(Math.floor((ms 
 export function CustomBriefs({ sessionId, onSeek }: { sessionId: string; onSeek?: (seconds: number) => void }) {
   const [templates, setTemplates] = useState<Template[] | null>(null);
   const [failed, setFailed] = useState(false);
+  // Bumped by Try again: the read runs again.
+  const [attempt, setAttempt] = useState(0);
   const [picked, setPicked] = useState("");
   const [answers, setAnswers] = useState<Answer[] | null>(null);
   const [busy, setBusy] = useState(false);
@@ -37,7 +40,7 @@ export function CustomBriefs({ sessionId, onSeek }: { sessionId: string; onSeek?
         if (first) setPicked(first.id);
       })
       .catch(() => setFailed(true));
-  }, [sessionId]);
+  }, [sessionId, attempt]);
 
   // The stored run for the picked template, if any.
   useEffect(() => {
@@ -55,7 +58,7 @@ export function CustomBriefs({ sessionId, onSeek }: { sessionId: string; onSeek?
     };
   }, [picked, sessionId]);
 
-  if (failed) return <p role="alert" className="rounded-2xl border border-default bg-surface p-4 text-xs text-muted">Couldn&apos;t load brief templates.</p>;
+  if (failed) return <LoadFailedLine onRetry={() => { setFailed(false); setAttempt((n) => n + 1); }} className="rounded-2xl border border-default bg-surface p-4 text-xs text-muted">Couldn&apos;t load brief templates.</LoadFailedLine>;
   if (!templates || templates.length === 0) return null;
   const run = async () => {
     const asked = picked;

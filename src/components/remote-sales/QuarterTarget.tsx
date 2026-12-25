@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import { coverage, dealCategories, metrics, periodOf, scopeTarget, type FDeal, type TargetRow } from "@/lib/coach/remote/revenue/forecast";
 import { wholeDollars } from "@/lib/format/wholeDollars";
+import LoadFailedLine from "@/components/ui/LoadFailedLine";
 
 /**
  * The quarter at a glance on the deal board (Gong deal-board tiles; gap C-DEAL-75): closed won against the target, the
@@ -17,6 +18,8 @@ export function QuarterTarget({ deals, whose, today, onOpenForecast, people }: {
   const period = periodOf(today);
   const [data, setData] = useState<Forecast | null>(null);
   const [failed, setFailed] = useState(false);
+  // Bumped by Try again: the read runs again.
+  const [attempt, setAttempt] = useState(0);
   useEffect(() => {
     let live = true;
     fetch(`/api/coach/remote/forecast?period=${period}`, { cache: "no-store" })
@@ -29,8 +32,8 @@ export function QuarterTarget({ deals, whose, today, onOpenForecast, people }: {
     return () => {
       live = false;
     };
-  }, [period]);
-  if (failed) return <p role="alert" className="text-[11px] text-muted">Couldn&apos;t read this quarter&apos;s target.</p>;
+  }, [period, attempt]);
+  if (failed) return <LoadFailedLine onRetry={() => { setFailed(false); setAttempt((n) => n + 1); }} className="text-[11px] text-muted">Couldn&apos;t read this quarter&apos;s target.</LoadFailedLine>;
   if (!data) return null;
   // Whose numbers: yours (your share of each deal), the team's (every deal shown), or the one rep picked.
   const team = whose === "team";

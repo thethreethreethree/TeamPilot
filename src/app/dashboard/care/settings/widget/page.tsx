@@ -1,12 +1,13 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
+import LoadFailedLine from "@/components/ui/LoadFailedLine";
 import { AlertTriangle, Copy, Loader2, Save, ShieldCheck } from "lucide-react";
 import { useToast } from "@/components/ui/toast";
 import { SettingsTabs } from "@/components/care/SettingsTabs";
 import { CURATED_VOICES } from "@/lib/care/voice/curated-client";
 import { LearningHint } from "@/components/learning/LearningHint";
-import { sendJson } from "@/lib/http/fetchJson";
+import { sendJson, UNSURE_TITLE, MAY_HAVE_GONE_THROUGH } from "@/lib/http/fetchJson";
 
 // Normalize an origin entry the way Origin headers actually appear:
 //   "  https://Foo.com/  " → "https://foo.com"
@@ -148,8 +149,14 @@ export default function CareWidgetSettingsPage() {
         setDraft(data.config);
         toast.success("Saved", "Widget config updated.");
       } else {
-        toast.error("Couldn't save.");
+        // The route's own sentence when it gives one (a refused origin, a signed-out session), not a bare "Couldn't save".
+        const said = ((await res.json().catch(() => null)) as { error?: unknown } | null)?.error;
+        toast.error(typeof said === "string" ? `Couldn't save — ${said}` : "Couldn't save.");
       }
+    } catch {
+      // No answer had no catch: an unhandled rejection that said nothing. The edits stay in the form (not re-read over
+      // them); saving the same settings again is safe.
+      toast.error("The server could not be reached, so the settings may not have saved. Your edits are still here: save again.");
     } finally {
       setSaving(false);
     }
@@ -576,7 +583,7 @@ export default function CareWidgetSettingsPage() {
                         );
                         toast.success("Removed", "Logo cleared.");
                       } else {
-                        toast.error("Failed", "Couldn't remove logo.");
+                        toast.error(res.unknown ? UNSURE_TITLE : "Failed", res.unknown ? MAY_HAVE_GONE_THROUGH : "Couldn't remove logo.");
                       }
                     }}
                     className="text-[11px] text-secondary hover:text-red-700 dark:hover:text-red-300 border border-default hover:border-red-500/40 rounded-md px-2 py-1"
@@ -616,7 +623,7 @@ export default function CareWidgetSettingsPage() {
                     );
                     toast.success("Uploaded", "Logo saved.");
                   } else {
-                    toast.error("Upload failed", res.j.error ?? "Try again.");
+                    toast.error(res.unknown ? UNSURE_TITLE : "Upload failed", res.j.error ?? "Try again.");
                   }
                   // Reset the file input so the same file can be re-selected
                   e.target.value = "";
@@ -838,6 +845,7 @@ function WidgetLoadEvents() {
   const [summary, setSummary] = useState<LoadEventsSummary | null>(null);
   const [loading, setLoading] = useState(true);
   const [failed, setFailed] = useState(false);
+  const [attempt, setAttempt] = useState(0);
   useEffect(() => {
     let cancelled = false;
     void (async () => {
@@ -855,7 +863,7 @@ function WidgetLoadEvents() {
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [attempt]);
 
   return (
     <Section
@@ -867,9 +875,16 @@ function WidgetLoadEvents() {
           <Loader2 className="w-3.5 h-3.5 animate-spin" /> Loading…
         </div>
       ) : failed ? (
-        <p role="alert" className="text-[11px] text-muted italic">
-          Couldn&apos;t load widget traffic. Refresh to try again.
-        </p>
+        <LoadFailedLine
+          onRetry={() => {
+            setFailed(false);
+            setLoading(true);
+            setAttempt((n) => n + 1);
+          }}
+          className="text-[11px] text-muted italic"
+        >
+          Couldn&apos;t load widget traffic.
+        </LoadFailedLine>
       ) : !summary || summary.total === 0 ? (
         <p className="text-[11px] text-muted italic">
           No widget loads recorded yet.

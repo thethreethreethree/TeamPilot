@@ -7,6 +7,7 @@ import { Loader2, Radar } from "lucide-react";
 import type { Coverage } from "@/lib/coach/remote/coverageShare";
 import { MIN_CALLS } from "@/lib/coach/remote/coverageShare";
 import { MIN_EACH, MIN_GAP, type TalkRecommendation } from "@/lib/coach/remote/talkRecommendations";
+import LoadFailedLine from "@/components/ui/LoadFailedLine";
 
 /**
  * Remote Sales → Coaching → What the team's calls cover (2026-11-25; Gong ledger F10.11). For managers: over 7, 30 or 90
@@ -42,6 +43,8 @@ export function TeamCoverage({ team }: { team?: string } = {}) {
   const [days, setDays] = useState<7 | 30 | 90>(30);
   const [data, setData] = useState<Resp | null>(null);
   const [state, setState] = useState<"loading" | "hidden" | "failed" | "ok">("loading");
+  // Try again runs the read again (2026-12-24 sweep: this line said only to refresh the page).
+  const [attempt, setAttempt] = useState(0);
   const [rep, setRep] = useState("");
 
   useEffect(() => {
@@ -59,7 +62,7 @@ export function TeamCoverage({ team }: { team?: string } = {}) {
     return () => {
       live = false;
     };
-  }, [days, team, rep]);
+  }, [days, team, rep, attempt]);
 
   if (state === "hidden") return null;
   const from = data ? data.since.slice(0, 10) : "";
@@ -91,7 +94,7 @@ export function TeamCoverage({ team }: { team?: string } = {}) {
           <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden /> Loading…
         </p>
       ) : state === "failed" || !data ? (
-        <p role="alert" className="mt-3 text-xs text-muted">Couldn&apos;t load what the team&apos;s calls cover. Refresh to try again.</p>
+        <LoadFailedLine onRetry={() => { setState("loading"); setAttempt((n) => n + 1); }} className="mt-3 text-xs text-muted">Couldn&apos;t load what the team&apos;s calls cover.</LoadFailedLine>
       ) : !data.enough ? (
         <p className="mt-3 text-xs text-secondary">
           {data.calls === 0 ? "No finished phone or video calls" : `Only ${data.calls} finished phone or video ${data.calls === 1 ? "call" : "calls"}`} in the last {data.days} days.

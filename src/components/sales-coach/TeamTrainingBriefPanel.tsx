@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
+import LoadFailedLine from "@/components/ui/LoadFailedLine";
 import { ClipboardCheck } from "lucide-react";
 import { LoadingButton } from "@/components/sales-coach/ui/LoadingButton";
 // type-only (server-only module erased at build)
@@ -23,6 +24,7 @@ export function TeamTrainingBriefPanel() {
   const [cachedUnread, setCachedUnread] = useState(false);
   // A manager of part of the company: no overnight brief (it covers everyone); Build makes one from their reps.
   const [scoped, setScoped] = useState(false);
+  const [attempt, setAttempt] = useState(0);
 
   // Show the pre-generated brief the overnight cron cached, so the manager opens to a ready brief (no Build click).
   useEffect(() => {
@@ -40,7 +42,7 @@ export function TeamTrainingBriefPanel() {
     return () => {
       alive = false;
     };
-  }, []);
+  }, [attempt]);
 
   const run = useCallback(async () => {
     setLoading(true);
@@ -107,9 +109,15 @@ export function TeamTrainingBriefPanel() {
         {scoped && " It covers the reps on your team."}
       </p>
       {!brief && cachedUnread && (
-        <p role="alert" className="text-[11px] text-amber-700 dark:text-amber-300 mb-3">
-          Couldn&apos;t load the brief prepared overnight. Refresh to try again — Build makes a new one.
-        </p>
+        <LoadFailedLine
+          onRetry={() => {
+            setCachedUnread(false);
+            setAttempt((n) => n + 1);
+          }}
+          className="mb-3 text-[11px] text-amber-700 dark:text-amber-300"
+        >
+          Couldn&apos;t load the brief prepared overnight. Build makes a new one.
+        </LoadFailedLine>
       )}
       {brief && (
         <>

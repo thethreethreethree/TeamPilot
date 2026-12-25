@@ -66,3 +66,61 @@ describe("CoachingPlans", () => {
     expect(progressWords({ before: { graded: 4, misses: 3, partials: 0, rate: 0.75 }, since: null, trend: null }, "X")).toBe("“X”: not enough scored calls since it started to tell yet (3 are needed); before it, missed on 3 of 4 scored calls.");
   });
 });
+
+/**
+ * 2026-12-24 sweep: saving or ending a plan when no answer comes back. "Couldn't reach the server. Try again." made a
+ * second plan for the rep when the first had been saved. It now says the plan may have been saved, reads the list
+ * again and keeps the form; a gateway failure with no sentence is the same; a signed-out refusal says so.
+ */
+describe("CoachingPlans: a save with no answer", () => {
+  const serve = (post: "drop" | Response) => {
+    let reads = 0;
+    vi.stubGlobal("fetch", vi.fn(async (url: string, init?: RequestInit) => {
+      const u = String(url);
+      if (init?.method === "POST") { if (post === "drop") throw new TypeError("Failed to fetch"); return post; }
+      if (u.includes("/coaching-plans")) { reads += 1; return new Response(JSON.stringify({ available: true, plans: [P] })); }
+      if (u.includes("/assignable-reps")) return new Response(JSON.stringify({ members: [{ id: "r1", full_name: "Ana" }] }));
+      if (u.includes("/scenarios/elements")) return new Response(JSON.stringify({ items: [{ id: "intro.who", label: "Who and what" }] }));
+      return new Response("{}");
+    }));
+    return () => reads;
+  };
+  const save = async () => {
+    render(<CoachingPlans manager />);
+    await screen.findByRole("option", { name: "Who and what" });
+    await screen.findByRole("option", { name: "Ana" });
+    fireEvent.change(screen.getByLabelText("Rep for the plan"), { target: { value: "r1" } });
+    fireEvent.change(screen.getByLabelText("Plan goal"), { target: { value: "Say who you are first" } });
+    fireEvent.change(screen.getByLabelText("Plan due day"), { target: { value: "2026-12-31" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save plan" }));
+  };
+  it("no answer says the plan may have been saved, reads the list again and keeps the form", async () => {
+    const reads = serve("drop");
+    await save();
+    expect(await screen.findByText("The server did not answer, so the plan may have been saved. Check the plans above before saving it again.")).toBeTruthy();
+    await waitFor(() => expect(reads()).toBe(2));
+    expect((screen.getByLabelText("Plan goal") as HTMLTextAreaElement).value).toBe("Say who you are first");
+  });
+  it("a gateway failure with no sentence reads the same way", async () => {
+    const reads = serve(new Response("<html>504</html>", { status: 504 }));
+    await save();
+    expect(await screen.findByText(/the plan may have been saved/)).toBeTruthy();
+    await waitFor(() => expect(reads()).toBe(2));
+  });
+  it("the route's sentence is shown; signed out reads the shared sentence", async () => {
+    serve(new Response(JSON.stringify({ error: "That rep isn't on your team." }), { status: 403 }));
+    await save();
+    expect(await screen.findByText("That rep isn't on your team.")).toBeTruthy();
+    cleanup();
+    serve(new Response(JSON.stringify({ error: "Not authenticated." }), { status: 401 }));
+    await save();
+    expect(await screen.findByText("Your sign-in has ended. Sign in again.")).toBeTruthy();
+  });
+  it("ending a plan with no answer says it may have been ended and reads the list again", async () => {
+    const reads = serve("drop");
+    render(<CoachingPlans manager />);
+    fireEvent.click(await screen.findByRole("button", { name: "End plan" }));
+    expect(await screen.findByText("The server did not answer, so the plan for Ana may have been ended. Check the plans above before ending it again.")).toBeTruthy();
+    await waitFor(() => expect(reads()).toBe(2));
+  });
+});

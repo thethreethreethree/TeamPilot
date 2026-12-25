@@ -6,6 +6,7 @@ import { Loader2, Send, Users, X } from "lucide-react";
 import { useCurrentUserId } from "@/lib/hooks/useCurrentUserId";
 import { errorText } from "@/lib/http/errorText";
 import { namingSignedOut } from "@/lib/http/signedOut";
+import { sendJson } from "@/lib/http/fetchJson";
 
 /**
  * Share this call with a colleague, with a note (RSS Phase 15b; Gong F9.10). Anyone who can open the call: pick a
@@ -55,7 +56,10 @@ export function ShareWithColleague({ sessionId, repId }: { sessionId: string; re
       .catch(() => setTeamFailed(true));
   }, [open, team.length, teamTry]);
 
-  if (failed || !shares) return null;
+  // A failed FIRST read hides the panel, as before. A failed re-read (after a share that got no answer, when the
+  // connection is often still down) keeps the panel, the chosen teammate, the note and the "may have gone through"
+  // line on screen with a notice; returning null there lost all of it and invited a second share (cross-exam round 27).
+  if (!shares) return null;
   const already = new Set(shares.map((s) => s.granteeId));
   const choices = team.filter((m) => m.id !== me && m.id !== repId && !already.has(m.id)).sort((a, b) => (a.full_name ?? "").localeCompare(b.full_name ?? ""));
 
@@ -63,9 +67,10 @@ export function ShareWithColleague({ sessionId, repId }: { sessionId: string; re
     setBusy(true);
     setMsg(null);
     try {
-      const r = await fetch(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ granteeId: who, ...(note.trim() ? { note: note.trim() } : {}) }) });
-      const j = (namingSignedOut(r.status, await r.json().catch(() => ({})))) as { error?: string };
-      if (!r.ok) throw new Error(j.error ?? "Couldn't share the call.");
+      const r = await sendJson(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ granteeId: who, ...(note.trim() ? { note: note.trim() } : {}) }) });
+      const j = r.j as { error?: string };
+      // No answer: it may have been shared (and they notified). The shares are read again before sharing twice.
+      if (!r.ok) { if (r.unknown) await load(); throw new Error(j.error ?? "Couldn't share the call."); }
       setMsg({ ok: true, text: "Shared. They'll see it in their notifications." });
       setWho("");
       setNote("");
@@ -123,6 +128,11 @@ export function ShareWithColleague({ sessionId, repId }: { sessionId: string; re
           </div>
           <p className="text-[11px] text-muted">They&apos;ll be able to open this call and see your note. The rep on the call is told who you shared it with.</p>
         </div>
+      )}
+      {failed && (
+        <LoadFailedLine onRetry={() => load()} className="text-xs text-amber-700 dark:text-amber-300">
+          The last refresh of your shares did not finish. What is shown is from the last load and may be out of date.
+        </LoadFailedLine>
       )}
       {msg && <p className={`text-xs ${msg.ok ? "text-secondary" : "text-amber-700 dark:text-amber-300"}`} role={msg.ok ? undefined : "alert"}>{msg.text}</p>}
       {shares.length > 0 && (

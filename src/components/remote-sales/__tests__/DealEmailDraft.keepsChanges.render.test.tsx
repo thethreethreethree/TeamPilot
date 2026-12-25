@@ -1,0 +1,74 @@
+// @vitest-environment jsdom
+import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
+import { render, screen, fireEvent, cleanup, waitFor } from "@testing-library/react";
+import { RenewalDraft } from "../RenewalDraft";
+import { RescueDraft } from "../RescueDraft";
+
+/**
+ * A deal email draft is the rep's to change. Draft again wrote the new draft over their changes with no way back, and a
+ * suppressed answer wiped the box. A new draft now keeps the changes one press away, and a suppressed answer leaves the
+ * box as it is. Renewal, rescue and pre-meeting drafts are one component (A21).
+ */
+const fetchMock = vi.fn();
+beforeEach(() => {
+  fetchMock.mockReset();
+  vi.stubGlobal("fetch", fetchMock);
+});
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+});
+const ok = (j: unknown) => ({ ok: true, status: 200, json: async () => j });
+
+async function firstDraft() {
+  fetchMock.mockResolvedValueOnce(ok({ draft: "First draft" }));
+  render(<RenewalDraft dealId="d1" closeDate={null} contacts={[]} />);
+  fireEvent.click(screen.getByRole("button", { name: /Draft the renewal email/ }));
+  const box = (await screen.findByLabelText("Renewal email draft")) as HTMLTextAreaElement;
+  await waitFor(() => expect(box.value).toBe("First draft"));
+  return box;
+}
+
+describe("deal email drafts keep the rep's changes", () => {
+  it("Draft again over changed text shows the new draft and offers the changes back", async () => {
+    const box = await firstDraft();
+    fireEvent.change(box, { target: { value: "My own words" } });
+    fetchMock.mockResolvedValueOnce(ok({ draft: "Second draft" }));
+    fireEvent.click(screen.getByRole("button", { name: /Draft again/ }));
+    await waitFor(() => expect(box.value).toBe("Second draft"));
+    expect(screen.getByText(/The new draft replaced your changes/)).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Put back your changes" }));
+    expect(box.value).toBe("My own words");
+    expect(screen.queryByText(/The new draft replaced your changes/)).toBeNull();
+  });
+
+  it("Draft again over an unchanged draft offers nothing back", async () => {
+    const box = await firstDraft();
+    fetchMock.mockResolvedValueOnce(ok({ draft: "Second draft" }));
+    fireEvent.click(screen.getByRole("button", { name: /Draft again/ }));
+    await waitFor(() => expect(box.value).toBe("Second draft"));
+    expect(screen.queryByText(/The new draft replaced your changes/)).toBeNull();
+  });
+
+  it("a suppressed answer leaves the changed draft in the box", async () => {
+    const box = await firstDraft();
+    fireEvent.change(box, { target: { value: "My own words" } });
+    fetchMock.mockResolvedValueOnce(ok({ suppressed: true }));
+    fireEvent.click(screen.getByRole("button", { name: /Draft again/ }));
+    expect(await screen.findByText(/isn't writing drafts on this account/)).toBeTruthy();
+    expect((screen.getByLabelText("Renewal email draft") as HTMLTextAreaElement).value).toBe("My own words");
+  });
+
+  it("the rescue draft behaves the same", async () => {
+    fetchMock.mockResolvedValueOnce(ok({ draft: "First draft" }));
+    render(<RescueDraft dealId="d1" contacts={[]} />);
+    fireEvent.click(screen.getByRole("button", { name: /Draft a re-engagement email/ }));
+    const box = (await screen.findByLabelText("Re-engagement email draft")) as HTMLTextAreaElement;
+    await waitFor(() => expect(box.value).toBe("First draft"));
+    fireEvent.change(box, { target: { value: "Mine" } });
+    fetchMock.mockResolvedValueOnce(ok({ draft: "Second draft" }));
+    fireEvent.click(screen.getByRole("button", { name: /Draft again/ }));
+    fireEvent.click(await screen.findByRole("button", { name: "Put back your changes" }));
+    expect(box.value).toBe("Mine");
+  });
+});

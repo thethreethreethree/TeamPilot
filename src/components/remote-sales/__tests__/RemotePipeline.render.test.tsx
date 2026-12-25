@@ -41,6 +41,24 @@ beforeEach(() => {
 afterEach(cleanup);
 
 describe("the pipeline", () => {
+  it("what changed: a failed read offers Try again, which reads it again (2026-12-24 sweep)", async () => {
+    let changeReads = 0;
+    fetchMock.mockImplementation(async (url: string) => {
+      if (String(url).includes("/prospects/changes")) {
+        changeReads += 1;
+        return { ok: false, json: async () => ({}) };
+      }
+      if (String(url).includes("/api/coach/remote/prospects")) return { ok: true, json: async () => MINE };
+      return { ok: true, json: async () => ({}) };
+    });
+    render(<RemotePipeline />);
+    await screen.findByText("Pat Prospect");
+    fireEvent.click(screen.getByRole("button", { name: "Forecast" }));
+    const line = await screen.findByText(/Couldn.t load the changes/);
+    fireEvent.click(within(line.closest('[role="alert"]') as HTMLElement).getByRole("button", { name: "Try again" }));
+    await waitFor(() => expect(changeReads).toBe(2));
+  });
+
   it("shows stage totals and the open prospects", async () => {
     respond({ "/api/coach/remote/prospects": MINE });
     render(<RemotePipeline />);
@@ -74,6 +92,26 @@ describe("the pipeline", () => {
     fireEvent.change(screen.getByLabelText(/whose pipeline/i), { target: { value: "rep-2" } });
     expect(await screen.findByText(/couldn.t load the pipeline/i)).toBeTruthy();
     await waitFor(() => expect(screen.queryByText(/1 prospect\b/)).toBeNull());
+  });
+
+  it("a refresh that fails after adding a deal keeps the pipeline on screen and says it may be out of date", async () => {
+    let reads = 0;
+    fetchMock.mockImplementation(async (url: string, init?: { method?: string }) => {
+      if (String(url) === "/api/coach/remote/prospects" && init?.method === "POST") return { ok: true, json: async () => ({}) };
+      if (String(url).includes("/api/coach/remote/prospects")) {
+        reads += 1;
+        return reads === 1 ? { ok: true, json: async () => MINE } : { ok: false, json: async () => ({}) };
+      }
+      return { ok: true, json: async () => ({}) };
+    });
+    render(<RemotePipeline />);
+    await screen.findByText("Pat Prospect");
+    fireEvent.click(screen.getByRole("button", { name: /New prospect/ }));
+    fireEvent.change(screen.getByLabelText("Prospect name"), { target: { value: "Acme" } });
+    fireEvent.click(screen.getByRole("button", { name: "Add to pipeline" }));
+    expect(await screen.findByText(/The last refresh of the pipeline did not finish/)).toBeTruthy();
+    expect(screen.getByText("Pat Prospect")).toBeTruthy();
+    expect(screen.queryByText(/couldn.t load the pipeline/i)).toBeNull();
   });
 
   it("Forecast shows open deals by expected close month, with past-due apart and undated counted (0320)", async () => {

@@ -147,6 +147,9 @@ export async function POST(
   // obvious instead of "500 — somewhere".
   const { id } = await context.params;
   if (!isUuid(id)) return NextResponse.json({ error: "Not found." }, { status: 404 });
+  // Set once the customer's words are saved. A failure after that point is not a refusal: answering with a sentence made
+  // both chat widgets put the words back in the box, and the customer sent them twice (2026-12-24 sweep).
+  let savedMsg: Awaited<ReturnType<typeof postCustomerMessage>> = null;
   try {
     const limited = rateLimit(req, {
       id: "care-messages-write",
@@ -251,6 +254,7 @@ export async function POST(
       body: body.body,
       medium: body.medium ?? "text",
     });
+    savedMsg = customerMsg;
     if (!customerMsg) {
       // eslint-disable-next-line no-console
       console.error(
@@ -464,6 +468,19 @@ export async function POST(
     // client. This is a PUBLIC, unauthenticated customer endpoint — a raw exception (Postgres table/column
     // names, missing-env-var names) in the response is an information leak (CWE-209) with no upside, since
     // the operator reads it in Vercel logs. Audit 2026-07-27.
+    // After the save, no error sentence: the widgets read a sentence as "not sent". Without one they read the thread
+    // back, find the words kept, and leave them there.
+    if (savedMsg) {
+      // The words are in but no reply is coming, so the team takes the thread, as when the AI reply itself fails above:
+      // the customer is not left waiting on nobody, and managers are told when no agent is assigned. Best effort; a
+      // failed flip is logged inside.
+      try {
+        await markConversationHandedOff(id);
+      } catch {
+        /* logged by markConversationHandedOff */
+      }
+      return NextResponse.json({ saved: true }, { status: 500 });
+    }
     return NextResponse.json(
       { error: "Server error." },
       { status: 500 }

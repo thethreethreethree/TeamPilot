@@ -62,7 +62,9 @@ describe("brief step decisions route", () => {
     expect(st.inserts).toEqual([]);
   });
   it("refused: a replaced brief, a step not in it, 'added' without a to-do, a deal not visible", async () => {
-    expect((await post({ briefId: 6, step: 0, decision: "declined" })).status).toBe(409);
+    const replaced = await post({ briefId: 6, step: 0, decision: "declined" });
+    expect(replaced.status).toBe(409);
+    expect(await replaced.json()).toEqual({ error: "A newer brief replaced this one.", replaced: true });
     st.brief = null;
     expect((await post({ briefId: 7, step: 0, decision: "declined" })).status).toBe(409);
     st.brief = { id: 7, basis: "b", brief: { standing: "", happened: [], risks: [], next: [{ text: "x", cites: [] }] }, createdAt: "x" };
@@ -91,7 +93,9 @@ describe("brief step decisions route", () => {
     const r = await get("?briefId=7");
     expect(r.status).toBe(200);
     expect((await r.json()).steps[0].state).toBe("added");
-    expect((await get("?briefId=8")).status).toBe(409);
+    const other = await get("?briefId=8");
+    expect(other.status).toBe(409);
+    expect((await other.json()).replaced).toBe(true);
     expect((await get("?briefId=abc")).status).toBe(404);
     st.steps = "failed";
     expect((await get("?briefId=7")).status).toBe(500);

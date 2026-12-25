@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import type { ChurnReasons as Data } from "@/lib/coach/remote/revenue/churnReasons";
+import LoadFailedLine from "@/components/ui/LoadFailedLine";
 
 /**
  * Why customers churned (Gong gap C-CS-11): the risks the last account brief before each churn cited, counted per
@@ -12,6 +13,8 @@ const WORD: Record<string, string> = { sentiment: "Sentiment", competitor: "Comp
 export function ChurnReasons() {
   const [d, setD] = useState<Data | null>(null);
   const [failed, setFailed] = useState(false);
+  // Bumped by Try again: the read runs again.
+  const [attempt, setAttempt] = useState(0);
   useEffect(() => {
     let live = true;
     fetch("/api/coach/remote/accounts/churn-reasons", { cache: "no-store" })
@@ -25,8 +28,8 @@ export function ChurnReasons() {
     return () => {
       live = false;
     };
-  }, []);
-  if (failed) return <p role="alert" className="text-[11px] text-muted">Couldn&apos;t read why customers churned.</p>;
+  }, [attempt]);
+  if (failed) return <LoadFailedLine onRetry={() => { setFailed(false); setAttempt((n) => n + 1); }} className="text-[11px] text-muted">Couldn&apos;t read why customers churned.</LoadFailedLine>;
   if (!d || d.churned === 0) return null;
   return (
     <section aria-label="Why customers churned" className="rounded-xl border border-default bg-surface p-3 text-xs">

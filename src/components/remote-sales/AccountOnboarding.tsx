@@ -4,6 +4,7 @@ import { useCallback, useEffect, useState } from "react";
 import { CheckCircle2 } from "lucide-react";
 import { sendJson } from "@/lib/http/fetchJson";
 import { useBusyLatch } from "@/lib/hooks/useSubmitLatch";
+import LoadFailedLine from "@/components/ui/LoadFailedLine";
 
 /**
  * A customer's onboarding checklist (0541; Gong gap C-CS-08). The company's steps, each ticked as it is done; the
@@ -40,11 +41,11 @@ export function AccountOnboarding({ accountId }: { accountId: string }) {
     run(async () => {
       setMsg(null);
       const r = await sendJson(`/api/coach/remote/accounts/${accountId}/onboarding`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ step, done }) });
-      if (!r.ok) return setMsg(r.j?.error ?? "Couldn't save that step.");
+      if (!r.ok) { if (r.unknown) await load(); return setMsg(r.j?.error ?? "Couldn't save that step."); }
       await load();
     });
 
-  if (failed && !d) return <section aria-label="Onboarding" className="rounded-xl border border-default bg-surface p-4"><p role="alert" className="text-xs text-amber-700 dark:text-amber-300">Couldn&apos;t load onboarding just now. Refresh to try again.</p></section>;
+  if (failed && !d) return <section aria-label="Onboarding" className="rounded-xl border border-default bg-surface p-4"><LoadFailedLine onRetry={() => load()} className="text-xs text-amber-700 dark:text-amber-300">Couldn&apos;t load onboarding just now.</LoadFailedLine></section>;
   if (!d || d.status === "none") return null;
   return (
     <section aria-label="Onboarding" className="rounded-xl border border-default bg-surface p-4">

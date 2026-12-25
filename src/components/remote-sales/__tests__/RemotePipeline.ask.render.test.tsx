@@ -12,7 +12,7 @@ vi.mock("@/lib/hooks/useCurrentUserRole", () => ({ useIsSalesCoachManager: () =>
 
 import { RemotePipeline } from "../RemotePipeline";
 
-const json = (body: unknown, status = 200) => Promise.resolve({ ok: status < 400, status, json: () => Promise.resolve(body) });
+const json = (body: unknown, status = 200) => Promise.resolve({ ok: status < 400, status, json: () => Promise.resolve(body), text: () => Promise.resolve(JSON.stringify(body)) });
 const P = (id: string, name: string, status: "open" | "won" | "lost") => ({
   id, repId: "r", name, organization: null, status, stageLabel: null, source: null, amount: 100, nextCallDate: null, lastCallAt: null,
   callCount: 0, createdAt: "2026-11-01T00:00:00Z", openTodos: 0, nextTodo: null, sentiment: null,

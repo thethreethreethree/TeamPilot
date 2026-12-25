@@ -9,7 +9,7 @@ vi.mock("@/lib/hooks/useCurrentUserRole", () => ({ useIsSalesCoachManager: () =>
 
 import { RemotePipeline } from "../RemotePipeline";
 
-const json = (body: unknown, status = 200) => Promise.resolve({ ok: status < 400, status, json: () => Promise.resolve(body) });
+const json = (body: unknown, status = 200) => Promise.resolve({ ok: status < 400, status, json: () => Promise.resolve(body), text: () => Promise.resolve(JSON.stringify(body)) });
 const PROSPECT = { id: "p1", repId: "r", name: "Acme", organization: null, status: "open", stageLabel: "Demo", source: null, amount: 100, nextCallDate: null, lastCallAt: null, callCount: 0, createdAt: "2026-11-01T00:00:00Z", openTodos: 0, nextTodo: null, sentiment: null };
 function stub(canStart: boolean) {
   const posts: unknown[] = [];

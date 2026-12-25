@@ -9,6 +9,7 @@ import {
   type ReactNode,
 } from "react";
 import { createPortal } from "react-dom";
+import { useDialogLayer } from "./useDialog";
 
 /**
  * FloatingMenu — portaled, viewport-aware dropdown shell.
@@ -193,6 +194,8 @@ export function FloatingMenu({
     };
   }, [open, placement, anchorRef, minWidth]);
 
+  // The top layer while open, so Escape closes the menu and not the dialog it sits in (supervisor round 30).
+  const escapeIsMine = useDialogLayer(open);
   // Click outside / Escape to close.
   useEffect(() => {
     if (!open) return;
@@ -202,7 +205,11 @@ export function FloatingMenu({
       onClose();
     };
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") onClose();
+      // Marked as handled, so a dialog beneath that checks defaultPrevented leaves it alone whatever order the
+      // listeners run in (cross-exam round 31).
+      if (!escapeIsMine(e)) return;
+      e.preventDefault();
+      onClose();
     };
     document.addEventListener("mousedown", onDocDown);
     document.addEventListener("keydown", onKey);
@@ -210,7 +217,7 @@ export function FloatingMenu({
       document.removeEventListener("mousedown", onDocDown);
       document.removeEventListener("keydown", onKey);
     };
-  }, [open, onClose, anchorRef]);
+  }, [open, onClose, anchorRef, escapeIsMine]);
 
   if (!open || !mounted || !pos) return null;
 

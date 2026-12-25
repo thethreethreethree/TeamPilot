@@ -90,6 +90,15 @@ export function PatternActions({ pattern, isManager, viewerId, nameByActor, onWr
     if (withBody && !draft.trim()) return;
     setBusy(true);
     setSaid(null);
+    // No answer, or a crash with no sentence: the entry may already be in the log, which is append-only. "Could not
+    // reach the server" invited the same note a second time, so the log is read again and the line says to check it.
+    // The note stays in the box, so it is not lost if it really was not recorded (2026-12-24 sweep).
+    const unconfirmed = () => {
+      onWritten();
+      // The standard no-answer words, as sendJson's MAY_HAVE_GONE_THROUGH (supervisor I5): one sentence everywhere.
+      if (showing.current === pattern.id)
+        setSaid("The server did not answer, so this may have been recorded. Check the log before sending this again, so it is not recorded twice.");
+    };
     try {
       const res = await fetch("/api/coach/sales-session/patterns/event", {
         method: "POST",
@@ -100,13 +109,16 @@ export function PatternActions({ pattern, isManager, viewerId, nameByActor, onWr
           ...(withBody || draft.trim() ? { body: draft.trim() } : {}),
         }),
       });
-      const d = (await res.json()) as { error?: string; closed?: boolean };
+      const d = (await res.json().catch(() => ({}))) as { error?: string; closed?: boolean };
       if (showing.current !== pattern.id) {
         onWritten(); // the board still re-reads, so the other pattern's status is right
         return;
       }
       if (!res.ok) {
-        setSaid(d.error ?? "Could not record that.");
+        // The route's refusals all carry a sentence and come before the write. A failure without one is a crash,
+        // which can come after it (closing and notifying run later), so it is treated as unconfirmed.
+        if (d.error) setSaid(d.error);
+        else unconfirmed();
         return;
       }
       setDraft("");
@@ -115,7 +127,7 @@ export function PatternActions({ pattern, isManager, viewerId, nameByActor, onWr
       // "Mark as coached" — the pattern moves from New to Coaching and the manager sees it.
       onWritten();
     } catch {
-      if (showing.current === pattern.id) setSaid("Could not reach the server.");
+      unconfirmed();
     } finally {
       if (showing.current === pattern.id) setBusy(false);
     }

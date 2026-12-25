@@ -5,6 +5,7 @@ import { Check, Pencil, Pin, PinOff, Reply, Sparkles, X } from "lucide-react";
 import { hapticThreshold } from "@/lib/pwa/haptics";
 import { type ChatMessage, isWithinEditWindow } from "@/lib/data/chats";
 import { formatTime } from "./utils";
+import { composing } from "@/components/ui/useDialog";
 import {
   avatarColorFor,
   avatarInitialsFor,
@@ -89,18 +90,23 @@ export function MessageRow({
   const [draft, setDraft] = useState(msg.body ?? "");
   const [savingEdit, setSavingEdit] = useState(false);
   const [editError, setEditError] = useState<string | null>(null);
+  // The first Escape after the edit text changed is held, so a stray
+  // key never drops a rewrite. The Cancel button still cancels at once.
+  const [escapeHeld, setEscapeHeld] = useState(false);
 
   const startEdit = () => {
     setDraft(msg.body ?? "");
     setEditError(null);
+    setEscapeHeld(false);
     setEditing(true);
   };
   const cancelEdit = () => {
     setEditing(false);
     setEditError(null);
+    setEscapeHeld(false);
   };
   const saveEdit = async () => {
-    if (!onEdit) return;
+    if (!onEdit || savingEdit) return;
     const trimmed = draft.trim();
     if (trimmed.length === 0) {
       setEditError("A message can't be empty.");
@@ -288,13 +294,25 @@ export function MessageRow({
             <div className="space-y-1.5">
               <textarea aria-label="Edit message"
                 value={draft}
-                onChange={(e) => setDraft(e.target.value)}
+                onChange={(e) => {
+                  setDraft(e.target.value);
+                  setEscapeHeld(false);
+                }}
                 onKeyDown={(e) => {
+                  // While a save runs the keys wait like the buttons do: a second ⌘Enter would send the edit twice,
+                  // and an Escape would close the editor before a failure could show (cross-exam round 31).
                   if ((e.metaKey || e.ctrlKey) && e.key === "Enter") {
                     e.preventDefault();
                     void saveEdit();
-                  } else if (e.key === "Escape") {
+                  } else if (e.key === "Escape" && !composing(e.nativeEvent)) {
                     e.preventDefault();
+                    if (savingEdit) return;
+                    // A held-down Escape repeats; only a fresh press is the second one.
+                    if (e.repeat) return;
+                    if (draft !== (msg.body ?? "") && !escapeHeld) {
+                      setEscapeHeld(true);
+                      return;
+                    }
                     cancelEdit();
                   }
                 }}
@@ -302,6 +320,11 @@ export function MessageRow({
                 autoFocus
                 className="w-full bg-base border border-ember-400/40 rounded-md px-2.5 py-1.5 text-sm text-primary focus:outline-none focus:border-ember-400/70 resize-none"
               />
+              {escapeHeld && (
+                <p role="status" className="text-[11px] text-secondary">
+                  Kept your edit. Press Escape again to cancel it.
+                </p>
+              )}
               {editError && (
                 <p role="alert" className="text-[11px] text-red-300">{editError}</p>
               )}

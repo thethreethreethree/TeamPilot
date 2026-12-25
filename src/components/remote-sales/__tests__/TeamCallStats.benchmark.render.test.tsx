@@ -5,7 +5,7 @@ import { TeamCallStats } from "../TeamCallStats";
 
 /** C-ENAB-39 readiness benchmarking: compare with top performers or picked reps; a benchmark row; each other rep's
  *  difference in the stat's unit; the choice is kept; too few scored calls is said. */
-const json = (body: unknown, status = 200) => Promise.resolve({ ok: status < 400, status, json: () => Promise.resolve(body) });
+const json = (body: unknown, status = 200) => Promise.resolve({ ok: status < 400, status, json: () => Promise.resolve(body), text: () => Promise.resolve(JSON.stringify(body)) });
 const A = (o: object) => ({ calls: 0, talkRatioTime: null, longestRepMonologueMs: null, longestCustomerStoryMs: null, interactivity: null, patienceMs: null, repQuestionsPerHour: null, ...o });
 const reps = [
   { repId: "a", name: "Ana", ...A({ calls: 4, talkRatioTime: 0.45, patienceMs: 1200 }) },

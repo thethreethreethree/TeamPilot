@@ -158,17 +158,28 @@ export function TrainingManager() {
     setMsg(null);
     try {
       const r = await fetch(url, { method, headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
-      const j = (namingSignedOut(r.status, await r.json().catch(() => ({})))) as { error?: string };
+      const j = namingSignedOut(r.status, await r.json().catch(() => ({}))) as { error?: unknown };
       if (!r.ok) {
-        setMsg(j.error ?? "That didn't work.");
+        if (typeof j.error === "string") setMsg(j.error);
+        else unanswered();
         return false;
       }
       setMsg(ok);
       await load();
       return true;
+    } catch {
+      // No answer threw out of here unhandled, and the manager saw nothing, though the change may have been saved
+      // (a second Save scenario made a second scenario). The list is read again, the form keeps its values, and the
+      // line says to check (2026-12-24 sweep).
+      unanswered();
+      return false;
     } finally {
       setBusy(false);
     }
+  };
+  const unanswered = () => {
+    setMsg("The server did not answer, so this may have been saved. Training was read again: check it below before trying again.");
+    void load();
   };
 
   if (notReady) return <p className="text-xs text-muted">{notReady}</p>;

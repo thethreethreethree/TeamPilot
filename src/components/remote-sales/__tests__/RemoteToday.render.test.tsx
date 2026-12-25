@@ -113,3 +113,39 @@ describe("Today's flow steps", () => {
     expect(screen.queryByText(/nothing due today/i)).toBeNull();
   });
 });
+
+describe("Today: a refresh that fails keeps the day (2026-12-24)", () => {
+  const TODO = { prospectId: "p1", name: "Michelle", title: "Send the quote", due: null, overdue: false };
+
+  it("a failed first load offers Try again, which loads the day", async () => {
+    let reads = 0;
+    fetchMock.mockImplementation(async (url: string) => {
+      if (String(url).includes("/api/coach/remote/day")) return ++reads === 1 ? { ok: false, json: async () => ({}) } : { ok: true, json: async () => DAY(PLAN) };
+      return { ok: true, json: async () => ({}) };
+    });
+    render(<RemoteToday />);
+    await screen.findByText(/couldn.t load your plan for today/i);
+    screen.getAllByRole("button", { name: "Try again" })[0]!.click();
+    expect(await screen.findByText("Close Michelle")).toBeTruthy();
+    expect(screen.queryAllByRole("button", { name: "Try again" })).toHaveLength(0);
+  });
+
+  it("saving the plan, then a refresh that fails: the to-dos stay, under a notice", async () => {
+    let reads = 0;
+    fetchMock.mockImplementation(async (url: string, init?: { method?: string }) => {
+      if (String(url).includes("/api/coach/remote/day")) {
+        if (init?.method === "POST") return { ok: true, json: async () => ({ organized: true }) };
+        return ++reads === 1 ? { ok: true, json: async () => ({ ...DAY(null), today: { calls: [], todos: [TODO] } }) } : { ok: false, json: async () => ({}) };
+      }
+      return { ok: true, json: async () => ({}) };
+    });
+    const { fireEvent } = await import("@testing-library/react");
+    render(<RemoteToday />);
+    expect(await screen.findByText(/Send the quote/)).toBeTruthy();
+    fireEvent.change(screen.getByLabelText("Your day"), { target: { value: "Call Michelle at 9" } });
+    fireEvent.click(screen.getByRole("button", { name: /plan my day/i }));
+    expect(await screen.findByText(/last refresh of today did not finish/i)).toBeTruthy();
+    expect(screen.getByText(/Send the quote/)).toBeTruthy();
+    expect(screen.queryByText(/couldn.t load today.s calls/i)).toBeNull();
+  });
+});

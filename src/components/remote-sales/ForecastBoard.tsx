@@ -17,6 +17,7 @@ import { GROUP_WORD, NOT_SET, groupRollUp, type GroupKind } from "@/lib/coach/re
 import { dealRisk, viewerTimeZone } from "@/lib/coach/remote/dealRisk";
 import { useRiskLimits } from "@/lib/hooks/useRiskLimits";
 import { errorText } from "@/lib/http/errorText";
+import { sendJson } from "@/lib/http/fetchJson";
 import { useLatestOnly } from "@/lib/hooks/useLatestOnly";
 import { typedAmount, NOT_AN_AMOUNT } from "@/lib/format/typedAmount";
 import { wholeDollars } from "@/lib/format/wholeDollars";
@@ -90,8 +91,12 @@ export function ForecastBoard({ deals, people, isManager, nameOf, today, timeZon
   }, [people, data, teamView]);
 
   const savingRef = useRef(false);
+  // A save with no answer may have appended the submission: Save waits until the amount or a month is changed, so
+  // the same forecast is never one stray press from being sent twice (round 31).
+  const [saveHeld, setSaveHeld] = useState(false);
+  useEffect(() => setSaveHeld(false), [amount, split, editing]);
   const save = async () => {
-    if (!editing || !data) return;
+    if (!editing || !data || saveHeld) return;
     // "abc" read as 0 and submitted a forecast of $0 (2026-12-15): text that is no amount is said, nothing sent.
     const v = typedAmount(amount);
     if (v === "empty") return setMsg("Enter an amount.");
@@ -113,9 +118,14 @@ export function ForecastBoard({ deals, people, isManager, nameOf, today, timeZon
       const body = editing.col === "target" || editing.col === "team_target"
         ? { kind: "target", period, userId: editing.userId, amount: v, ...(editing.col === "team_target" ? { team: true } : {}) }
         : { kind: "submit", period, category: editing.col, amount: v, ...(months ? { months } : {}) };
-      const r = await fetch("/api/coach/remote/forecast", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
-      const j = (await r.json().catch(() => ({}))) as { error?: string };
-      if (!r.ok) throw new Error(j.error ?? "Couldn't save that.");
+      const res = await sendJson("/api/coach/remote/forecast", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+      if (res.unknown) {
+        await load();
+        setSaveHeld(true);
+        setMsg("The server did not answer, so this may have been saved. The forecast was read again: check it, and change the amount to save again.");
+        return;
+      }
+      if (!res.ok) throw new Error((res.j as { error?: string }).error ?? "Couldn't save that.");
       setEditing(null);
       setAmount("");
       await load();
@@ -465,7 +475,7 @@ export function ForecastBoard({ deals, people, isManager, nameOf, today, timeZon
           {(editing.col === "target" || editing.col === "team_target" ? isManager : editing.userId === data.viewerId) ? (
             <div className="flex flex-wrap gap-2">
               <input autoFocus value={amount} onChange={(e) => setAmount(e.currentTarget.value)} inputMode="decimal" aria-label="Amount" placeholder="Amount" className="w-32 rounded-lg border border-default bg-base px-2 py-1 text-xs text-primary" />
-              <button type="button" disabled={busy} onClick={() => void save()} className="rounded-lg bg-brand px-3 py-1 font-semibold text-black disabled:opacity-50">{busy ? "Saving…" : "Save"}</button>
+              <button type="button" disabled={busy || saveHeld} onClick={() => void save()} className="rounded-lg bg-brand px-3 py-1 font-semibold text-black disabled:opacity-50">{busy ? "Saving…" : "Save"}</button>
               <button type="button" onClick={() => setEditing(null)} className="px-2 text-muted hover:text-primary">Cancel</button>
               {editing.col !== "target" && editing.col !== "team_target" && (
                 split ? (

@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useState, useRef } from "react";
 import { Target, Loader2, Check } from "lucide-react";
+import { answerMayHaveLanded } from "@/lib/http/fetchJson";
 
 /**
  * RepGoalPanel — a manager sets a rep's DAILY SALES GOAL (door home screen, Q1: manager sets it per rep).
@@ -10,6 +11,12 @@ import { Target, Loader2, Check } from "lucide-react";
  */
 
 type Member = { id: string; full_name: string | null };
+
+/**
+ * A save with no answer may have landed (supervisor round 28: it said "Couldn't reach the server."). Setting the same goal
+ * twice does no harm, so the fields keep what was typed (reading the goal again would overwrite them) and Save stays.
+ */
+const GOAL_NO_ANSWER = "The server did not answer, so the goal may have been saved. Press Save again to make sure: saving it twice does no harm.";
 
 export function RepGoalPanel() {
   const [members, setMembers] = useState<Member[] | null>(null);
@@ -83,9 +90,10 @@ export function RepGoalPanel() {
       });
       if (!res.ok) {
         const b = (await res.json().catch(() => null)) as { error?: string } | null;
-        setError(b?.error ?? "Couldn't save the goal.");
+        // A gateway page or a timeout with no sentence can come after the goal was saved (answerMayHaveLanded).
+        setError(answerMayHaveLanded(res.status, b) ? GOAL_NO_ANSWER : b?.error ?? "Couldn't save the goal.");
       } else { setSaved(true); }
-    } catch { setError("Couldn't reach the server."); } finally { setSaving(false); }
+    } catch { setError(GOAL_NO_ANSWER); } finally { setSaving(false); }
   }, [repId, value, saleValue, goalUnread]);
 
   return (

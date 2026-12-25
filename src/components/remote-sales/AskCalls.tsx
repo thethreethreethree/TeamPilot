@@ -5,6 +5,8 @@ import { Sparkles } from "lucide-react";
 import { CitedAnswer, citedPlainText, type Citation } from "@/components/sales-coach/CitedAnswer";
 import { CopyAnswer } from "@/components/sales-coach/CopyAnswer";
 import { PromptLibrary } from "./PromptLibrary";
+import LoadFailedLine from "@/components/ui/LoadFailedLine";
+import { sendJson } from "@/lib/http/fetchJson";
 
 /**
  * Ask the coach about a set of calls (revenue Phase 5; Gong Ask Anything on a deal or account, #14). The same Ask Coach
@@ -55,6 +57,8 @@ export function AskCalls({ title, calls, starters = [], onDemand = false, dealId
   const [ranAgent, setRanAgent] = useState<string | null>(null);
   // A failed agent list is said, not shown as "no agents" (2026-12-20).
   const [agentsFailed, setAgentsFailed] = useState(false);
+  // Try again runs the read again (2026-12-24 sweep: this line said only to refresh the page).
+  const [attempt, setAttempt] = useState(0);
   // Phase 22b (F13.11): what the last question asked — its calls and the coach's own words — so it can be saved.
   const [lastAsk, setLastAsk] = useState<{ question: string; sessionIds: string[]; text: string; citations: Citation[] } | null>(null);
   useEffect(() => {
@@ -69,7 +73,7 @@ export function AskCalls({ title, calls, starters = [], onDemand = false, dealId
       })
       .catch(() => live && setAgentsFailed(true));
     return () => { live = false; };
-  }, [onDemand]);
+  }, [onDemand, attempt]);
   const [win, setWin] = useState<number>(0);
   const [notesOpen, setNotesOpen] = useState(false);
   const [notes, setNotes] = useState("");
@@ -191,7 +195,7 @@ export function AskCalls({ title, calls, starters = [], onDemand = false, dealId
           ))}
         </div>
       )}
-      {agentsFailed && <p role="status" className="mt-1 text-[11px] text-muted">Couldn&apos;t load your team&apos;s agents. Refresh to try again.</p>}
+      {agentsFailed && <LoadFailedLine onRetry={() => { setAgentsFailed(false); setAttempt((n) => n + 1); }} className="mt-1 text-[11px] text-muted">Couldn&apos;t load your team&apos;s agents.</LoadFailedLine>}
       {err && <p role="alert" className="mt-1 text-amber-700 dark:text-amber-300">{err}</p>}
       {answer && ranAgent && <p className="mt-1 text-[11px] text-muted">{ranAgent} · not saved</p>}
       {answer?.recordLeftOut && <p className="mt-1 text-[11px] text-muted">From the calls only: this {dealId ? "deal" : "account"}&apos;s record isn&apos;t open to you.</p>}
@@ -222,10 +226,11 @@ function SaveAsDocument({ ask }: { ask: { question: string; sessionIds: string[]
     setState("saving");
     setErr(null);
     try {
-      const r = await fetch("/api/coach/remote/documents", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ title: title.trim(), sessionIds: ask.sessionIds, content: ask.text, citations: ask.citations }) });
-      const j = (await r.json().catch(() => ({}))) as { error?: string };
+      const r = await sendJson("/api/coach/remote/documents", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ title: title.trim(), sessionIds: ask.sessionIds, content: ask.text, citations: ask.citations }) });
+      const j = r.j as { error?: string };
       if (!r.ok) {
-        setErr(j.error ?? "Couldn't save it — try again.");
+        // No answer: the document may have been saved; "try again" would save it twice (2026-12-24 sweep).
+        setErr(r.unknown ? "The server did not answer, so the document may have been saved. Check Documents before saving it again." : (j.error ?? "Couldn't save it — try again."));
         setState("idle");
       } else setState("saved");
     } catch {

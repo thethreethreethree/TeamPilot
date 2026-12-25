@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import { CheckCircle2, Loader2, Maximize2, Minus, NotebookPen, Plus, Target } from "lucide-react";
 import type { DebriefFeedback } from "@/lib/coach/remote/debrief";
 import { useBusyLatch } from "@/lib/hooks/useSubmitLatch";
+import LoadFailedLine from "@/components/ui/LoadFailedLine";
 
 /**
  * Meeting Debrief (Action Mode edits, 2026-12-15): under the call's player, the rep writes how they think the meeting
@@ -22,6 +23,8 @@ export function MeetingDebrief({ sessionId }: { sessionId: string }) {
   const [editing, setEditing] = useState(false);
   const [err, setErr] = useState<string | null>(null);
   const [minimized, setMinimized] = useState(true);
+  // Try again runs the read again (2026-12-24 sweep: this line said only to refresh the page).
+  const [attempt, setAttempt] = useState(0);
   const latch = useBusyLatch();
 
   useEffect(() => {
@@ -38,7 +41,7 @@ export function MeetingDebrief({ sessionId }: { sessionId: string }) {
     return () => {
       live = false;
     };
-  }, [sessionId]);
+  }, [sessionId, attempt]);
 
   if (state === "hidden") return null;
 
@@ -90,7 +93,7 @@ export function MeetingDebrief({ sessionId }: { sessionId: string }) {
       {minimized ? null : state === null ? (
         <p className="mt-2 flex items-center gap-2 text-xs text-muted"><Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden /> Loading…</p>
       ) : state === "failed" ? (
-        <p role="alert" className="mt-2 text-xs text-secondary">Couldn&apos;t load the debrief. Refresh to try again.</p>
+        <LoadFailedLine onRetry={() => setAttempt((n) => n + 1)} className="mt-2 text-xs text-secondary">Couldn&apos;t load the debrief.</LoadFailedLine>
       ) : (
         <>
           {writing ? (

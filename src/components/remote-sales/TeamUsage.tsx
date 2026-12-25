@@ -5,6 +5,7 @@ import { useEffect, useState } from "react";
 import { Activity, Loader2 } from "lucide-react";
 import type { CallTime, Counts, PersonUsage } from "@/lib/coach/remote/usage";
 import { countOf } from "@/lib/format/countOf";
+import LoadFailedLine from "@/components/ui/LoadFailedLine";
 
 /**
  * Remote Sales → Coaching → Team usage (2026-11-23, usage.ts). For managers: who used the product in the last 7 and 30
@@ -44,6 +45,8 @@ const ago = (iso: string | null) => {
 export function TeamUsage({ team }: { team?: string } = {}) {
   const [data, setData] = useState<Resp | null>(null);
   const [state, setState] = useState<"loading" | "hidden" | "failed" | "ok">("loading");
+  // Try again runs the read again (2026-12-24 sweep: this line said only to refresh the page).
+  const [attempt, setAttempt] = useState(0);
   const [range, setRange] = useState<"last7" | "last30">("last7");
 
   useEffect(() => {
@@ -60,7 +63,7 @@ export function TeamUsage({ team }: { team?: string } = {}) {
     return () => {
       live = false;
     };
-  }, [team]);
+  }, [team, attempt]);
 
   if (state === "hidden") return null;
   return (
@@ -82,7 +85,7 @@ export function TeamUsage({ team }: { team?: string } = {}) {
           <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden /> Loading…
         </p>
       ) : state === "failed" || !data ? (
-        <p role="alert" className="mt-3 text-xs text-muted">Couldn&apos;t load team usage. Refresh to try again.</p>
+        <LoadFailedLine onRetry={() => { setState("loading"); setAttempt((n) => n + 1); }} className="mt-3 text-xs text-muted">Couldn&apos;t load team usage.</LoadFailedLine>
       ) : (
         <>
           <p className="mt-2 text-xs text-secondary">

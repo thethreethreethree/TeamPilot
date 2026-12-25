@@ -1,12 +1,16 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import LoadFailedLine from "@/components/ui/LoadFailedLine";
 import { useConfirmDialog } from "@/components/ui/usePromptDialog";
 import { ArrowDown, ArrowUp, BookOpen, Trash2 } from "lucide-react";
 import { dayOf, dueEndOfDay } from "@/lib/coach/remote/dueDay";
 import { useCurrentUserId } from "@/lib/hooks/useCurrentUserId";
 import { namingSignedOut } from "@/lib/http/signedOut";
+import { answerMayHaveLanded } from "@/lib/http/fetchJson";
+
+/** A course write with no answer may have saved; the lists are read again so the person checks before repeating it. */
+export const COURSE_NO_ANSWER = "The server did not answer, so that may have saved. Check the courses and assignments below before doing it again.";
 
 /**
  * Training courses for managers (2026-11-26, Gong F17.1; migration 0355): write a course as ordered lessons, change it
@@ -94,6 +98,11 @@ export function CourseManager() {
   // The editor: null = closed; id null = a new course.
   const [editing, setEditing] = useState<{ id: string | null; title: string; summary: string; steps: Step[]; version?: number } | null>(null);
   const [restored, setRestored] = useState(false);
+  // A new course whose Save got no answer may be in the list already: Save waits until the editor is changed, so the
+  // same course is never one stray press from being made twice (cross-exam round 30).
+  const [saveHeld, setSaveHeld] = useState(false);
+  const noAnswerRef = useRef(false);
+  useEffect(() => setSaveHeld(false), [editing]);
   // Open the editor — with this browser's unsaved draft when there is one for the same starting point.
   const openEditor = (start: { id: string | null; title: string; summary: string; steps: Step[]; version: number }) => {
     const d = readDraft(start.id);
@@ -207,6 +216,14 @@ export function CourseManager() {
       const r = await fetch(url, { method, headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
       const j = (namingSignedOut(r.status, await r.json().catch(() => ({})))) as Record<string, unknown>;
       if (!r.ok) {
+        // A gateway page or timeout with no sentence can come after the save (a new course is a plain insert, so a
+        // second Save makes a second course): the list is read again to check (CLAUDE.md §2.2: answerMayHaveLanded).
+        if (answerMayHaveLanded(r.status, j)) {
+          noAnswerRef.current = true;
+          setMsg(COURSE_NO_ANSWER);
+          await load();
+          return null;
+        }
         setMsg(typeof j.error === "string" ? j.error : "That didn't save.");
         // 502 = part of it saved (the course, not its practice): show what's true now (review 2026-11-26).
         if (r.status === 502) await load();
@@ -216,7 +233,10 @@ export function CourseManager() {
       await load();
       return j;
     } catch {
-      setMsg("Couldn't reach the server.");
+      // No answer: the write may have reached the server, so the list is read again rather than inviting a second one.
+      noAnswerRef.current = true;
+      setMsg(COURSE_NO_ANSWER);
+      await load();
       return null;
     } finally {
       setBusy(false);
@@ -369,13 +389,17 @@ export function CourseManager() {
               </button>
               <button
                 type="button"
-                disabled={busy || !editing.title.trim() || !editing.steps.every(ready)}
+                disabled={busy || saveHeld || !editing.title.trim() || !editing.steps.every(ready)}
                 onClick={async () => {
                   const steps = editing.steps.map((s) => ({ uid: s.uid, title: s.title, body: s.body, kind: s.kind, scenarioId: s.scenarioId, libraryItemId: s.kind === "lesson" ? s.libraryItemId ?? null : null, linkUrl: s.kind === "lesson" ? s.linkUrl ?? null : null, mustWatch: s.kind === "lesson" && !!s.libraryItemId && s.mustWatch === true, ...(s.kind === "quiz" ? { quiz: s.quiz, answers: s.answers } : {}) }));
+                  noAnswerRef.current = false;
                   const j = editing.id
                     ? await send("PUT", "/api/coach/remote/courses", { courseId: editing.id, steps }, "Saved. Reps keep the steps they've already done.")
                     : await send("POST", "/api/coach/remote/courses", { title: editing.title, summary: editing.summary, steps }, "Course saved — now pick who takes it.");
-                  if (!j) return;
+                  if (!j) {
+                    if (noAnswerRef.current && !editing.id) setSaveHeld(true);
+                    return;
+                  }
                   if (j.practiceAssigned === false) setMsg("Saved, but a new practice step didn't reach everyone taking the course. Assign that scenario from Scenarios below.");
                   // A new course goes straight to Assign; an edited one closes back to the list.
                   if (!editing.id && typeof j.id === "string") {
@@ -390,6 +414,11 @@ export function CourseManager() {
               </button>
               <button type="button" onClick={() => closeEditor(editing.id)} className="rounded-lg px-2 py-1 text-xs text-muted">Cancel</button>
             </div>
+            {saveHeld && (
+              <p role="status" className="text-xs text-muted">
+                This course may have been saved. Check the list below; change anything here to save it again.
+              </p>
+            )}
           </div>
         )}
         {live.length === 0 && !editing && <p className="text-xs text-muted">No courses yet. A course is a set of lessons and practice reps work through in order, with a due date.</p>}

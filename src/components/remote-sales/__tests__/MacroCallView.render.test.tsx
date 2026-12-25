@@ -252,7 +252,7 @@ describe("Send to CRM (0330 — the PDF's CRM integration, via the company's web
     fetchMock.mockImplementation((url: string, init?: { method?: string }) => {
       if (url.includes("/send-to-crm")) {
         posts.push(url);
-        return Promise.resolve({ ok: status < 400, status, json: () => Promise.resolve(body) });
+        return Promise.resolve(new Response(JSON.stringify(body), { status }));
       }
       return base(url, init);
     });
@@ -275,6 +275,24 @@ describe("Send to CRM (0330 — the PDF's CRM integration, via the company's web
     fireEvent.click(screen.getByRole("button", { name: "Send to CRM" }));
     expect(await screen.findByText("Your company hasn't connected a CRM yet.")).toBeTruthy();
     await waitFor(() => expect((screen.getByRole("button", { name: "Send to CRM" }) as HTMLButtonElement).disabled).toBe(false));
+  });
+  // Supervisor round 28: every press queues another delivery, so "try again" after no answer sent the call twice.
+  it("no answer says it may have been sent and to check the CRM first, never try again", async () => {
+    const base = fetchMock.getMockImplementation()!;
+    fetchMock.mockImplementation((url: string, init?: { method?: string }) =>
+      url.includes("/send-to-crm") ? Promise.reject(new TypeError("Failed to fetch")) : base(url, init));
+    render(<MacroCallView sessionId="s1" onFullView={() => {}} />);
+    await screen.findByText("Needs it live before March");
+    fireEvent.click(screen.getByRole("button", { name: "Send to CRM" }));
+    const note = await screen.findByText(/may have been sent\. Check your CRM before sending again/);
+    expect(note.textContent).not.toMatch(/try again/i);
+  });
+  it("a gateway page with no sentence says the same", async () => {
+    withCrm(504, {});
+    render(<MacroCallView sessionId="s1" onFullView={() => {}} />);
+    await screen.findByText("Needs it live before March");
+    fireEvent.click(screen.getByRole("button", { name: "Send to CRM" }));
+    expect(await screen.findByText(/may have been sent\. Check your CRM before sending again/)).toBeTruthy();
   });
 });
 

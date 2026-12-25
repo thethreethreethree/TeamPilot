@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { countOf } from "@/lib/format/countOf";
+import LoadFailedLine from "@/components/ui/LoadFailedLine";
 
 /**
  * Remote Sales → Protection → Hide calls by phrase (0337, F33.8; company admins). A call whose transcript contains a
@@ -46,6 +47,12 @@ export function HidePhrasesPanel() {
       setMsg(done(j));
       setText("");
       await load();
+    } catch {
+      // No answer had no catch: the button stopped and nothing was said (2026-12-24). The change may have been made, so
+      // the list is read again to show where it stands; the phrase typed stays in the box.
+      // The standard no-answer words, as sendJson's MAY_HAVE_GONE_THROUGH (supervisor I5): one sentence everywhere.
+      setMsg("The server did not answer, so this may have been saved. The list below is read again: check it before trying again, so it is not done twice.");
+      await load();
     } finally {
       setBusy(false);
     }
@@ -58,10 +65,16 @@ export function HidePhrasesPanel() {
         teammates can&apos;t open it, and it leaves lists, search and the library. Nothing is deleted; an admin can unhide a
         call from its page.
       </p>
+      {/* A reload after a change that fails keeps the phrases on screen and says so (2026-12-24 sweep). */}
+      {state === "failed" && phrases !== null && (
+        <LoadFailedLine onRetry={() => load()} className="mt-2 text-xs text-muted">
+          Couldn&apos;t refresh the hide phrases. What is shown is from the last load and may be out of date.
+        </LoadFailedLine>
+      )}
       {state === "loading" ? (
         <p className="mt-2 text-xs text-muted">Loading…</p>
-      ) : state === "failed" ? (
-        <p role="alert" className="mt-2 text-xs text-muted">Couldn&apos;t load hide phrases. Refresh to try again.</p>
+      ) : state === "failed" && phrases === null ? (
+        <LoadFailedLine onRetry={() => load()} className="mt-2 text-xs text-muted">Couldn&apos;t load hide phrases.</LoadFailedLine>
       ) : phrases && phrases.length > 0 ? (
         <ul className="mt-2 space-y-1 text-xs">
           {phrases.map((p) => (

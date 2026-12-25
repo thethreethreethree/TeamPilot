@@ -5,6 +5,7 @@ import Modal from "@/components/ui/Modal";
 import { Loader2, Tag, X } from "lucide-react";
 import { LearningHint } from "@/components/learning/LearningHint";
 import { errorText } from "@/lib/http/errorText";
+import { sendJson } from "@/lib/http/fetchJson";
 
 /**
  * Asset System v1 — the classification gate UI.
@@ -176,31 +177,111 @@ export function ClassificationModal({
   const [newDeptName, setNewDeptName] = useState("");
   const [creatingDept, setCreatingDept] = useState(false);
   const [deptError, setDeptError] = useState<string | null>(null);
+  // The name of a department that may exist but could not be found because the list read failed. Closing the modal
+  // to look would drop the picked files, so the list is read again in place from a button.
+  const [deptLookup, setDeptLookup] = useState<string | null>(null);
 
   const allDepartments = [...departments, ...localDepts];
+  // Department names are unique regardless of case (0055_departments.sql indexes lower(name)).
+  const sameName = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
 
+  // The company's departments read again, and any this modal doesn't list yet added to it. Null when the read failed.
+  const rereadDepts = async (): Promise<ClassificationDept[] | null> => {
+    try {
+      const r = await fetch("/api/departments");
+      if (!r.ok) return null;
+      const d = (await r.json()) as { departments?: Array<{ id: string; name: string }> };
+      if (!Array.isArray(d?.departments)) return null;
+      const list = d.departments.map((x) => ({ id: String(x.id), name: String(x.name) }));
+      setLocalDepts((prev) => {
+        const have = new Set([...departments.map((x) => x.id), ...prev.map((x) => x.id)]);
+        return [...prev, ...list.filter((x) => !have.has(x.id))];
+      });
+      return list;
+    } catch {
+      return null;
+    }
+  };
+
+  // Settings → Departments creates the same department and answers a lost reply the same way (A21: one feature, one
+  // behaviour): a department that may have been created is never invited a second time. The list is read again and
+  // the typed name stays, so one that really was not made is one press away.
   const createDept = async () => {
     const name = newDeptName.trim();
-    if (!name || creatingDept) return;
+    if (!name || creatingDept || name === deptLookup) return;
     setCreatingDept(true);
     setDeptError(null);
     try {
-      const res = await fetch("/api/departments", {
+      const res = await sendJson("/api/departments", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ name }),
       });
-      const data = await res.json().catch(() => null);
       if (!res.ok) {
-        setDeptError(data?.error ?? "Couldn't create department.");
+        const said = (res.j as { error?: unknown }).error;
+        // sendJson's verdict alone decides "may have landed" (CLAUDE.md §2.2): a refusal with no sentence was refused.
+        if (res.unknown) {
+          const list = await rereadDepts();
+          if (list) {
+            // The list just read answers it (cross-exam round 31): there, it is selected; not there, it was not made.
+            const found = list.find((d) => sameName(d.name, name));
+            if (found) {
+              setDepartmentIds((arr) => (arr.includes(found.id) ? arr : [...arr, found.id]));
+              setNewDeptName((v) => (v.trim() === name ? "" : v));
+            } else {
+              setDeptError(`The server did not answer, and “${name}” is not in the list, so it was not created. Press Create to make it.`);
+            }
+          } else {
+            setDeptLookup(name);
+            setDeptError(`The server did not answer, so “${name}” may have been created, and the list could not be read again. Read the list again before creating it again.`);
+          }
+        } else {
+          setDeptError(typeof said === "string" ? said : "Couldn't create the department. Try again.");
+        }
         return;
       }
-      const dep = data.department as { id: string; name: string };
-      setLocalDepts((arr) => [...arr, { id: dep.id, name: dep.name }]);
-      setDepartmentIds((arr) => [...arr, dep.id]); // auto-select it
+      const dep = (res.j as { department?: { id?: unknown; name?: unknown } }).department;
+      if (!dep || typeof dep.id !== "string") {
+        // Created, but the answer was cut off on the way back: find it in a fresh read and select it, never create again.
+        setNewDeptName("");
+        const found = (await rereadDepts())?.find((d) => sameName(d.name, name));
+        if (found) setDepartmentIds((arr) => (arr.includes(found.id) ? arr : [...arr, found.id]));
+        else {
+          setDeptLookup(name);
+          setDeptError(`“${name}” was created, but the list could not be read again. Read the list again to pick it.`);
+        }
+        return;
+      }
+      const made = { id: dep.id, name: typeof dep.name === "string" ? dep.name : name };
+      setLocalDepts((arr) => [...arr, made]);
+      setDepartmentIds((arr) => [...arr, made.id]); // auto-select it
       setNewDeptName("");
-    } catch {
-      setDeptError("Network error creating department.");
+    } finally {
+      setCreatingDept(false);
+    }
+  };
+
+  // Reads the list again for the department named in deptLookup and selects it when it is there.
+  const lookAgain = async () => {
+    const name = deptLookup;
+    if (!name || creatingDept) return;
+    setCreatingDept(true);
+    try {
+      const list = await rereadDepts();
+      if (!list) {
+        setDeptError(`The list still could not be read, so “${name}” is not confirmed either way. Try again in a moment.`);
+        return;
+      }
+      setDeptLookup(null);
+      const found = list.find((d) => sameName(d.name, name));
+      if (found) {
+        setDepartmentIds((arr) => (arr.includes(found.id) ? arr : [...arr, found.id]));
+        setDeptError(null);
+        setNewDeptName((v) => (v.trim() === name ? "" : v));
+      } else {
+        setNewDeptName((v) => (v.trim() ? v : name));
+        setDeptError(`“${name}” is not in the list, so it was not created. Press Create to make it.`);
+      }
     } finally {
       setCreatingDept(false);
     }
@@ -218,6 +299,7 @@ export function ClassificationModal({
       setLocalDepts([]);
       setNewDeptName("");
       setDeptError(null);
+      setDeptLookup(null);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, fileId]);
@@ -503,7 +585,7 @@ export function ClassificationModal({
             <button
               type="button"
               onClick={() => void createDept()}
-              disabled={creatingDept || !newDeptName.trim()}
+              disabled={creatingDept || !newDeptName.trim() || newDeptName.trim() === deptLookup}
               className="text-xs px-3 py-1.5 rounded-md border border-default text-secondary hover:text-primary hover:border-strong disabled:opacity-40"
             >
               {creatingDept ? "…" : "Create"}
@@ -511,6 +593,16 @@ export function ClassificationModal({
           </div>
           {deptError && (
             <p role="alert" className="text-[11px] text-red-300 mt-1">{deptError}</p>
+          )}
+          {deptLookup && (
+            <button
+              type="button"
+              onClick={() => void lookAgain()}
+              disabled={creatingDept}
+              className="mt-1 text-[11px] px-2.5 py-1 rounded-md border border-default text-secondary hover:text-primary hover:border-strong disabled:opacity-40"
+            >
+              {creatingDept ? "Reading…" : "Read the list again"}
+            </button>
           )}
         </div>
         </LearningHint>

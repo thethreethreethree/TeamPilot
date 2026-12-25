@@ -176,4 +176,50 @@ describe("the brief's time frame (C-AI-05)", () => {
     expect(screen.getByText("Ninety-day brief.")).toBeTruthy();
     expect(screen.queryByText("Written for newest calls.")).toBeNull();
   });
+
+  it("a decision on a brief a newer one replaced reads the new brief here and says so, never to reload the page", async () => {
+    const NEW = { ...BRIEF, next: [{ text: "Book the CFO call.", cites: [{ sessionId: "s1", seq: 11, atMs: null }] }] };
+    let briefReads = 0;
+    vi.stubGlobal("fetch", vi.fn(async (u: string) => {
+      if (String(u).endsWith("/brief/steps")) return new Response(JSON.stringify({ error: "A newer brief replaced this one.", replaced: true }), { status: 409 });
+      briefReads += 1;
+      const b = briefReads === 1 ? { brief: BRIEF, briefId: 7 } : { brief: NEW, briefId: 8 };
+      return new Response(JSON.stringify({ available: true, ...b, steps: {}, callDates: { s1: new Date().toISOString() }, createdAt: "2026-11-27T10:00:00Z", stale: false }));
+    }));
+    render(<DealBrief dealId="d1" addTodo={vi.fn(async () => "t1")} />);
+    fireEvent.click(await screen.findByRole("button", { name: "Not doing" }));
+    expect(await screen.findByText("A newer brief replaced this one and is shown now. Its steps are below.")).toBeTruthy();
+    expect(await screen.findByText(/Book the CFO call/)).toBeTruthy();
+    expect(screen.queryByText(/Send the pricing sheet/)).toBeNull();
+    expect(screen.queryByText(/reload/i)).toBeNull();
+  });
+
+  it("the step check before a to-do, on a replaced brief, reads the new brief and makes no to-do", async () => {
+    let briefReads = 0;
+    vi.stubGlobal("fetch", vi.fn(async (u: string) => {
+      if (String(u).includes("/brief/steps?briefId=")) return new Response(JSON.stringify({ error: "A newer brief replaced this one.", replaced: true }), { status: 409 });
+      briefReads += 1;
+      return new Response(JSON.stringify({ available: true, brief: BRIEF, briefId: 7 + briefReads, steps: {}, callDates: { s1: new Date().toISOString() }, createdAt: "2026-11-27T10:00:00Z", stale: false }));
+    }));
+    const addTodo = vi.fn(async () => "t1");
+    render(<DealBrief dealId="d1" addTodo={addTodo} />);
+    fireEvent.click(await screen.findByRole("button", { name: /Add as to-do/ }));
+    expect(await screen.findByText("A newer brief replaced this one and is shown now. Its steps are below.")).toBeTruthy();
+    expect(addTodo).not.toHaveBeenCalled();
+    expect(briefReads).toBe(2);
+  });
+
+  it("a to-do made, then the brief found replaced as it is marked: says the to-do was added and the new brief is shown", async () => {
+    let briefReads = 0;
+    vi.stubGlobal("fetch", vi.fn(async (u: string) => {
+      if (String(u).includes("/brief/steps?briefId=")) return new Response(JSON.stringify({ steps: {} }));
+      if (String(u).endsWith("/brief/steps")) return new Response(JSON.stringify({ error: "A newer brief replaced this one.", replaced: true }), { status: 409 });
+      briefReads += 1;
+      return new Response(JSON.stringify({ available: true, brief: BRIEF, briefId: 7 + briefReads, steps: {}, callDates: { s1: new Date().toISOString() }, createdAt: "2026-11-27T10:00:00Z", stale: false }));
+    }));
+    render(<DealBrief dealId="d1" addTodo={vi.fn(async () => "t1")} />);
+    fireEvent.click(await screen.findByRole("button", { name: /Add as to-do/ }));
+    expect(await screen.findByText("The to-do was added. A newer brief replaced this one and is shown now, so its steps may offer it again.")).toBeTruthy();
+    expect(briefReads).toBe(2);
+  });
 });

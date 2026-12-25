@@ -29,32 +29,69 @@ export type PromptField = {
 
 export type PromptRequest = {
   title: string;
+  /**
+   * What the question is about, when the title alone does not say (two assets can share a name). The values of a submit
+   * that got no answer come back only for the same key; without one, the title is used.
+   */
+  key?: string;
   description?: string;
   fields: PromptField[];
   submitLabel?: string;
+  /**
+   * The write the answers are for, run while the dialog stays open, so a failure never throws away what was typed
+   * (cross-exam round 30: the dialog closed before the request and a refusal had nowhere to put the values back).
+   * true: done, the dialog closes. false: refused, it stays open with the values. "unsure": no answer, so it may be done;
+   * the dialog closes and the values come back the next time the same question opens, with the submit button off until
+   * a field is changed, so one press never repeats a write that may already have landed. While a submit runs the dialog
+   * cannot be closed: its outcome always has somewhere to go.
+   */
+  submit?: (values: Record<string, string>) => Promise<boolean | "unsure">;
 };
 
+const UNSURE_FILLED =
+  "Filled in from your last try, which got no answer and may have gone through. Check it first, then change a value to try again.";
+
 type Open = PromptRequest & { resolve: (v: Record<string, string> | null) => void };
+
+const memoryKey = (r: PromptRequest) => r.key ?? r.title;
 
 export function usePromptDialog(): [(req: PromptRequest) => Promise<Record<string, string> | null>, React.ReactNode] {
   const [open, setOpen] = useState<Open | null>(null);
   const [values, setValues] = useState<Record<string, string>>({});
   const [errors, setErrors] = useState<Record<string, string>>({});
+  const [busy, setBusy] = useState(false);
+  // Refilled from a submit that got no answer: the submit button stays off until a field changes.
+  const [held, setHeld] = useState(false);
   const openRef = useRef<Open | null>(null);
+  // The values of a submit that got no answer, by question key, offered back when that question opens again.
+  const unsureRef = useRef(new Map<string, Record<string, string>>());
 
   const ask = useCallback(
     (req: PromptRequest) =>
       new Promise<Record<string, string> | null>((resolve) => {
-        // A second ask while one is open answers the first as cancelled, so no caller waits forever.
+        // A second ask while one is open answers the first as cancelled, so no caller waits forever. The same question
+        // asked again while open keeps what is typed in it (cross-exam round 30).
+        const same = openRef.current !== null && memoryKey(openRef.current) === memoryKey(req);
         openRef.current?.resolve(null);
         const next = { ...req, resolve };
         openRef.current = next;
-        setValues(Object.fromEntries(req.fields.map((f) => [f.name, f.defaultValue ?? ""])));
-        setErrors({});
+        if (!same) {
+          const back = unsureRef.current.get(memoryKey(req));
+          setValues(Object.fromEntries(req.fields.map((f) => [f.name, back?.[f.name] ?? f.defaultValue ?? ""])));
+          setErrors({});
+          setHeld(back !== undefined && req.fields.length > 0);
+        }
+        setBusy(false);
         setOpen(next);
       }),
     [],
   );
+
+  // Cancel, Escape and the backdrop do nothing while a submit runs (cross-exam round 31: closing mid-submit threw away a
+  // refusal's values and forgot an unanswered write).
+  const dismiss = () => {
+    if (!busy) finish(null);
+  };
 
   const finish = (v: Record<string, string> | null) => {
     const cur = openRef.current;
@@ -72,16 +109,41 @@ export function usePromptDialog(): [(req: PromptRequest) => Promise<Record<strin
       if (msg) found[f.name] = msg;
     }
     setErrors(found);
-    if (Object.keys(found).length === 0) finish(values);
+    if (Object.keys(found).length > 0) return;
+    const run = open.submit;
+    if (!run) return finish(values);
+    if (busy || held) return;
+    const asked = open;
+    const sent = values;
+    setBusy(true);
+    void run(sent).then(
+      (outcome) => {
+        // Remembered even when another question has replaced this one meanwhile.
+        if (outcome === "unsure") unsureRef.current.set(memoryKey(asked), sent);
+        else if (outcome === true) unsureRef.current.delete(memoryKey(asked));
+        if (openRef.current !== asked) return;
+        setBusy(false);
+        if (outcome === false) return;
+        finish(sent);
+      },
+      () => {
+        if (openRef.current === asked) setBusy(false);
+      },
+    );
   };
 
   const dialog = (
     // z-[110]: above every panel, sheet and banner in the app (the chat widget panel is z-[55], the update banner z-[80],
     // the screenshot editor z-[90]); a question opened behind the panel that asked it was invisible on a phone.
-    <Modal open={open !== null} onClose={() => finish(null)} title={open?.title ?? ""} size="sm" layerClass="z-[110]">
+    <Modal open={open !== null} onClose={dismiss} title={open?.title ?? ""} size="sm" layerClass="z-[110]">
       {open && (
         <form onSubmit={submit} noValidate className="space-y-4">
           {open.description && <p className="text-sm text-secondary">{open.description}</p>}
+          {unsureRef.current.has(memoryKey(open)) && (
+            <p role="status" className="text-xs text-amber-700 dark:text-amber-300">
+              {UNSURE_FILLED}
+            </p>
+          )}
           {open.fields.map((f) => {
             const id = `prompt-${f.name}`;
             const err = errors[f.name];
@@ -96,7 +158,10 @@ export function usePromptDialog(): [(req: PromptRequest) => Promise<Record<strin
                   inputMode={f.inputMode ?? "text"}
                   value={values[f.name] ?? ""}
                   placeholder={f.placeholder}
-                  onChange={(e) => setValues((v) => ({ ...v, [f.name]: e.target.value }))}
+                  onChange={(e) => {
+                    setHeld(false);
+                    setValues((v) => ({ ...v, [f.name]: e.target.value }));
+                  }}
                   aria-invalid={err ? true : undefined}
                   aria-describedby={err ? `${id}-err` : f.hint ? `${id}-hint` : undefined}
                   className="w-full rounded-lg border border-default bg-surface px-3 py-2 text-sm text-primary focus:border-strong focus:outline-none"
@@ -115,10 +180,10 @@ export function usePromptDialog(): [(req: PromptRequest) => Promise<Record<strin
             );
           })}
           <div className="flex justify-end gap-2 pt-1">
-            <button type="button" onClick={() => finish(null)} className="rounded-lg border border-default px-3 py-1.5 text-sm text-secondary hover:text-primary">
+            <button type="button" onClick={dismiss} disabled={busy} className="rounded-lg border border-default px-3 py-1.5 text-sm text-secondary hover:text-primary disabled:opacity-50">
               Cancel
             </button>
-            <button type="submit" className="rounded-lg bg-ember-400 px-3 py-1.5 text-sm font-semibold text-[#09090B] hover:bg-ember-500">
+            <button type="submit" disabled={busy || held} className="rounded-lg bg-ember-400 disabled:opacity-50 px-3 py-1.5 text-sm font-semibold text-[#09090B] hover:bg-ember-500">
               {open.submitLabel ?? "OK"}
             </button>
           </div>

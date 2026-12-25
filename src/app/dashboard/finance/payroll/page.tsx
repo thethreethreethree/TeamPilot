@@ -143,7 +143,7 @@ export default function PayrollPage() {
       }),
     });
     const j = res.j;
-    if (!res.ok) return toast.error(j.error ?? "Could not record the run.");
+    if (!res.ok) { if (res.unknown) void load().catch(loadFailure); return toast.error(j.error ?? "Could not record the run."); }
     setGross("");
     setNet("");
     setWh("");
@@ -164,7 +164,7 @@ export default function PayrollPage() {
       const j = res.j;
       // The database's message names the three figures if they don't reconcile — exactly what an
       // accountant needs. Don't replace it with something generic.
-      if (!res.ok) return toast.error(j.error ?? "Could not post payroll.");
+      if (!res.ok) { if (res.unknown) void load().catch(loadFailure); return toast.error(j.error ?? "Could not post payroll."); }
       toast.success("Payroll posted", "Salary + employer cost expensed; net pay and taxes now show as owed.");
       void load().catch(loadFailure);
     } finally {

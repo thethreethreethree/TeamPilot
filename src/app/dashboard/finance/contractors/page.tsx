@@ -8,7 +8,7 @@ import { formatMoney } from "@/lib/finance/format";
 import { useToast } from "@/components/ui/toast";
 import { HardHat, AlertTriangle, Download } from "lucide-react";
 import { toCsv } from "@/lib/export/toCsv";
-import { sendJson } from "@/lib/http/fetchJson";
+import { sendJson, UNSURE_TITLE } from "@/lib/http/fetchJson";
 import { namingSignedOut } from "@/lib/http/signedOut";
 import { useLatestOnly, SUPERSEDED } from "@/lib/hooks/useLatestOnly";
 import { loadErrorSuffix } from "@/lib/finance/loadErrorText";
@@ -127,7 +127,14 @@ export default function ContractorsPage() {
       body: JSON.stringify({ vendorId, is1099 }),
     });
     const j = res.j;
-    if (!res.ok) return toast.error(j.error ?? "Could not update the vendor.");
+    // No answer: the vendor may have changed. The worksheet is read again so the person can see where it stands before
+    // pressing again (supervisor B2: nothing re-read it, so "check" had nothing new to check).
+    if (res.unknown) {
+      toast.error(UNSURE_TITLE, j.error);
+      load(year ?? undefined).catch(loadFailure);
+      return;
+    }
+    if (!res.ok) { return toast.error(j.error ?? "Could not update the vendor."); }
     toast.success(is1099 ? "Marked as a 1099 contractor" : "No longer 1099-reportable");
     load(year ?? undefined).catch(loadFailure);
   }

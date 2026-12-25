@@ -1,8 +1,10 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
+import LoadFailedLine from "@/components/ui/LoadFailedLine";
 import { Loader2, CheckCircle2, AlertTriangle } from "lucide-react";
 import { useToast } from "@/components/ui/toast";
+import { sendJson, UNSURE_TITLE, MAY_HAVE_GONE_THROUGH } from "@/lib/http/fetchJson";
 
 /**
  * CalibrationTool — Phase 6. A manager hand-scores a transcript BLIND on the five judged dimensions, submits, then
@@ -61,26 +63,42 @@ export function CalibrationTool() {
     if (!data?.next || busy) return;
     setBusy(true);
     try {
-      const res = await fetch("/api/coach/gamification/calibration", {
+      const res = await sendJson("/api/coach/gamification/calibration", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ sessionId: data.next.sessionId, scores }),
       });
       if (res.ok) {
-        const d = (await res.json()) as { model: Partial<Scores> };
+        const d = res.j as { model: Partial<Scores> };
         setReveal({ human: scores, model: d.model });
+      } else if (res.unknown) {
+        // No answer: the scores may have been saved, so "weren't saved" would be untrue. Read the queue again: a saved
+        // submit moves on to the next call.
+        toast.error(UNSURE_TITLE, MAY_HAVE_GONE_THROUGH);
+        void load();
       } else {
         // A refused submit used to leave the form as it was with no word (review 2026-12-15).
-        toast.error("Your scores weren't saved", ((await res.json().catch(() => ({}))) as { error?: string }).error ?? "Try again.");
+        toast.error("Your scores weren't saved", (res.j as { error?: string }).error ?? "Try again.");
       }
     } catch {
       toast.error("Your scores weren't saved", "Couldn't reach the server. Try again.");
     } finally {
       setBusy(false);
     }
-  }, [data, scores, busy, toast]);
+  }, [data, scores, busy, toast, load]);
 
-  if (!data && loadFailed) return <p role="alert" className="p-8 text-sm text-amber-700 dark:text-amber-300">Calibration couldn&apos;t be loaded. Reload to try again.</p>;
+  if (!data && loadFailed)
+    return (
+      <LoadFailedLine
+        onRetry={() => {
+          setLoadFailed(false);
+          void load();
+        }}
+        className="p-8 text-sm text-amber-700 dark:text-amber-300"
+      >
+        Calibration couldn&apos;t be loaded.
+      </LoadFailedLine>
+    );
   if (!data) return <div className="flex items-center gap-2 p-8 text-sm text-muted"><Loader2 className="animate-spin" size={16} /> Loading…</div>;
 
   return (

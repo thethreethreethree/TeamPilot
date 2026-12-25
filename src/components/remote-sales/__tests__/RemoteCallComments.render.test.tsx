@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
-import { render, screen, cleanup, waitFor } from "@testing-library/react";
+import { render, screen, cleanup, waitFor, fireEvent, act } from "@testing-library/react";
+import { CALL_COMMENTS_CHANGED } from "@/lib/coach/remote/callCommentsEvent";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 
@@ -162,5 +163,28 @@ describe("RemoteCallComments — replies (0467, C-CI-28)", () => {
     fireEvent.change(screen.getByLabelText("Reply"), { target: { value: "Got it" } });
     fireEvent.click(screen.getByRole("button", { name: "Send reply" }));
     await waitFor(() => expect(posts).toEqual([{ commentId: "k1", body: "Got it" }]));
+  });
+});
+
+describe("RemoteCallComments: a refresh that fails", () => {
+  it("keeps the comments on screen for a rep too, says they may be out of date, and Try again reads again", async () => {
+    manager = false;
+    let reads = 0;
+    fetchMock.mockImplementation((url: string) => {
+      if (url.startsWith(READ)) {
+        reads += 1;
+        if (reads === 2) return json({}, false);
+        return json({ moments: [{ id: "c1", kind: "comment", atSeconds: 5, label: "Max", detail: "Great opener", points: null }], viewerId: "rep1", pitchId: "p1", repId: "rep1" });
+      }
+      return json({}, false);
+    });
+    render(<RemoteCallComments sessionId="s1" />);
+    expect(await screen.findByText(/Great opener/)).toBeTruthy();
+    act(() => { window.dispatchEvent(new Event(CALL_COMMENTS_CHANGED)); });
+    expect(await screen.findByText(/The last refresh did not finish/)).toBeTruthy();
+    expect(screen.getByText(/Great opener/)).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+    await waitFor(() => expect(screen.queryByText(/The last refresh did not finish/)).toBeNull());
+    expect(screen.getByText(/Great opener/)).toBeTruthy();
   });
 });

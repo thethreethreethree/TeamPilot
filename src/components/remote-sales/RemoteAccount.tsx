@@ -11,6 +11,7 @@ import { SubjectNotes } from "./SubjectNotes";
 import { AccountOnboarding } from "./AccountOnboarding";
 import { activityWord } from "@/lib/coach/remote/dealActivities";
 import { sendJson } from "@/lib/http/fetchJson";
+import LoadFailedLine from "@/components/ui/LoadFailedLine";
 
 /**
  * One account (revenue Phase 1, 0370; Gong F21.2 panel + F21.3 console): the name (editable), open/won/lost totals, its
@@ -96,14 +97,14 @@ export function RemoteAccount({ id }: { id: string }) {
     setMsg(null);
     const r = await sendJson(`/api/coach/remote/accounts/${id}`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ name: name.trim() }) });
     const j = r.j as { error?: string };
-    if (!r.ok) return setMsg(j.error ?? "Couldn't rename this account.");
+    if (!r.ok) { if (r.unknown) await load(); return setMsg(j.error ?? "Couldn't rename this account."); }
     setRenaming(false);
     await load();
   };
 
   if (state === "loading") return <p className="flex items-center gap-2 text-xs text-muted"><Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden /> Loading…</p>;
   if (state === "missing") return <p className="text-xs text-secondary">This account doesn&apos;t exist or isn&apos;t one you can open. <Link href="/dashboard/remote-sales/accounts" className="text-primary underline-offset-2 hover:underline">Back to accounts</Link></p>;
-  if (state === "failed" || !d) return <p role="alert" className="text-xs text-secondary">Couldn&apos;t load this account. Refresh to try again.</p>;
+  if (!d) return <LoadFailedLine onRetry={() => load()} className="text-xs text-secondary">Couldn&apos;t load this account.</LoadFailedLine>;
 
   const dealName = new Map(d.deals.map((x) => [x.id, x.name ?? "A deal"]));
   // The account's calls are read apart from the timeline's newest-300 cut (review 2026-12-20): calls only, or one person's
@@ -120,6 +121,8 @@ export function RemoteAccount({ id }: { id: string }) {
 
   return (
     <div className="space-y-4">
+      {/* A reload after a rename or a new deal that fails keeps the account shown and says so. */}
+      {state === "failed" && <LoadFailedLine onRetry={() => load()} className="text-xs text-amber-700 dark:text-amber-300">The last refresh did not finish. What is shown is from the last load and may be out of date.</LoadFailedLine>}
       <Link href="/dashboard/remote-sales/accounts" className="inline-flex items-center gap-1 text-xs text-secondary hover:text-primary"><ArrowLeft className="h-3.5 w-3.5" aria-hidden /> Accounts</Link>
       <header className="rounded-xl border border-default bg-surface p-4">
         {renaming ? (

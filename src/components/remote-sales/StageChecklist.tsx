@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { CheckCircle2, Circle } from "lucide-react";
+import LoadFailedLine from "@/components/ui/LoadFailedLine";
 
 /**
  * Gong gap C-DEAL-77 (0482): on a deal, what each gated stage still needs heard on the deal's calls before the deal can
@@ -15,6 +16,8 @@ type Gate = { id: string; name: string; items: Item[] };
 export function StageChecklist({ dealId, currentStage, version = "" }: { dealId: string; currentStage: string | null; version?: string }) {
   const [stages, setStages] = useState<Gate[] | null>(null);
   const [failed, setFailed] = useState(false);
+  // Bumped by Try again: the read runs again.
+  const [attempt, setAttempt] = useState(0);
   useEffect(() => {
     let live = true;
     fetch(`/api/coach/remote/prospects/${dealId}/checklist`, { cache: "no-store" })
@@ -30,9 +33,9 @@ export function StageChecklist({ dealId, currentStage, version = "" }: { dealId:
     return () => {
       live = false;
     };
-  }, [dealId, version]);
+  }, [dealId, version, attempt]);
 
-  if (failed) return <p role="alert" className="text-xs text-amber-700 dark:text-amber-300">Couldn&apos;t load the stage checklist.</p>;
+  if (failed) return <LoadFailedLine onRetry={() => { setFailed(false); setAttempt((n) => n + 1); }} className="text-xs text-amber-700 dark:text-amber-300">Couldn&apos;t load the stage checklist.</LoadFailedLine>;
   if (!stages || !stages.length) return null;
   const here = (currentStage ?? "").trim().toLowerCase();
   return (

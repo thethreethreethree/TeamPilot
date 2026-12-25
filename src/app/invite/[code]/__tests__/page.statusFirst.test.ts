@@ -29,6 +29,6 @@ describe("invite page — a sign-up that waits on email confirmation (audit 2026
     expect(src).toMatch(/if \(!data\.session\) \{[\s\S]{0,200}rememberPendingInvite\(code\);[\s\S]{0,80}Check your email/);
   });
   it("forgets it once the invitation is accepted", () => {
-    expect(src).toMatch(/if \(!res\.ok\) throw new Error\(data\.error \?\? "Accept failed\."\);\s*clearPendingInvite\(\);/);
+    expect(src).toMatch(/throw new Error\(data\?\.error \?\? "Accept failed\."\);\s*\}\s*clearPendingInvite\(\);/);
   });
 });

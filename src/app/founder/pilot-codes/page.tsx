@@ -52,7 +52,7 @@ export default async function FounderPilotCodesPage() {
   // and rendered "0 / 0 codes redeemed" — telling the founder there are ZERO redemptions when the query
   // actually errored (the error-dressed-as-no-data class — ironically the one this session swept; caught by
   // the adversarial audit of this very page). A server component can't retry in place, so the honest signal
-  // is an explicit error + a refresh hint.
+  // is an explicit error + a Try again link that re-runs this server read.
   if (codesErr) {
     return (
       <div className="min-h-screen bg-base px-4 py-10">
@@ -63,7 +63,10 @@ export default async function FounderPilotCodesPage() {
           <div className="glass-card p-6">
             <p role="alert" className="text-sm text-primary mb-1">Couldn&apos;t load pilot codes</p>
             <p className="text-xs text-muted">
-              A temporary error reading the code table — not a sign of zero redemptions. Refresh to retry.
+              A temporary error reading the code table — not a sign of zero redemptions.{" "}
+              <a href="/founder/pilot-codes" className="font-medium text-brand underline underline-offset-2">
+                Try again
+              </a>
             </p>
           </div>
         </div>

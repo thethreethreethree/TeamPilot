@@ -159,6 +159,13 @@ export function evaluateChange(change: Change, ctx: EvalContext): Verdict {
         return verdictOf([], []); // nothing to evaluate against; caller validated existence upstream
       }
       affected.add(shift.id);
+      // Already on this shift (a re-sent create): it is still judged, because the re-send may have moved the shift to a
+      // day the person is already working or is off (cross-exam round 28). Only its own hours are left out of the week,
+      // or a re-sent create near a person's cap was refused for counting this shift twice (2026-12-24). The clash and
+      // time-off checks already leave this shift out.
+      const without = shift.assigned.includes(emp.id)
+        ? { ...state, shifts: { ...state.shifts, [shift.id]: { ...shift, assigned: shift.assigned.filter((id) => id !== emp.id) } } }
+        : state;
       // eligibility (role/skill/cert + active)
       if (!isEligible(emp, { role: shift.requiredByRole && Object.keys(shift.requiredByRole).length === 1 ? Object.keys(shift.requiredByRole)[0] : null })) {
         violations.push({ kind: "ineligible", shiftId: shift.id, employeeId: emp.id, overridable: false });
@@ -180,7 +187,7 @@ export function evaluateChange(change: Change, ctx: EvalContext): Verdict {
         violations.push({ kind: "unavailable", shiftId: shift.id, employeeId: emp.id, overridable: true });
       }
       // hours cap (their current hours THAT WEEK + this shift; week bucketed on the company workweek-start)
-      const proposed = weeklyHoursOf(state, emp.id, shift.date, ctx.weekStartDay ?? 1) + shiftDurationHours(shift.start, shift.end);
+      const proposed = weeklyHoursOf(without, emp.id, shift.date, ctx.weekStartDay ?? 1) + shiftDurationHours(shift.start, shift.end);
       const lim = withinLimits(emp, proposed);
       if (!lim.within) violations.push({ kind: "over_hours", employeeId: emp.id, overBy: lim.overBy, overridable: false });
       break;
@@ -199,7 +206,13 @@ export function evaluateChange(change: Change, ctx: EvalContext): Verdict {
       const to = employees[change.toEmployeeId];
       if (shift && to) {
         affected.add(shift.id);
-        const after = shift.assigned.filter((id) => id !== change.fromEmployeeId).concat(to.id);
+        // Someone already on this shift is counted once: in the cover after the swap, and in their week, which already
+        // holds this shift's hours (the assign path's re-sent create rule, cross-exam round 29).
+        const alreadyOn = shift.assigned.includes(to.id);
+        const after = shift.assigned.filter((id) => id !== change.fromEmployeeId && id !== to.id).concat(to.id);
+        const withoutTo = alreadyOn
+          ? { ...state, shifts: { ...state.shifts, [shift.id]: { ...shift, assigned: shift.assigned.filter((id) => id !== to.id) } } }
+          : state;
         if (!isEligible(to, { role: shift.requiredByRole && Object.keys(shift.requiredByRole).length === 1 ? Object.keys(shift.requiredByRole)[0] : null })) {
           violations.push({ kind: "ineligible", shiftId: shift.id, employeeId: to.id, overridable: false });
         }
@@ -216,7 +229,7 @@ export function evaluateChange(change: Change, ctx: EvalContext): Verdict {
           (o) => o.id !== shift.id && o.assigned.includes(to.id) && shiftsTimeClash(o, shift),
         );
         if (swapClash) violations.push({ kind: "double_booked", shiftId: shift.id, employeeId: to.id, overridable: false });
-        const proposed = weeklyHoursOf(state, to.id, shift.date, ctx.weekStartDay ?? 1) + shiftDurationHours(shift.start, shift.end);
+        const proposed = weeklyHoursOf(withoutTo, to.id, shift.date, ctx.weekStartDay ?? 1) + shiftDurationHours(shift.start, shift.end);
         const lim = withinLimits(to, proposed);
         if (!lim.within) violations.push({ kind: "over_hours", employeeId: to.id, overBy: lim.overBy, overridable: false });
         coverageAfter(shift.id, after);

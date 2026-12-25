@@ -49,6 +49,20 @@ const announces = (a: ts.JsxAttributes) =>
     return true;
   });
 
+/**
+ * Components that render their own live region. A wrapper whose content is one of them is heard: LoadFailedLine renders
+ * role="alert" (pinned below). Putting role="alert" on the wrapper as well would announce the failure twice (2026-12-24:
+ * the feedback list and the provider tiles wrap it in a card).
+ */
+const LIVE_COMPONENTS = new Set(["LoadFailedLine"]);
+const wrapsLive = (r: ts.Expression) =>
+  ts.isJsxElement(r) &&
+  r.children.some(
+    (c) =>
+      (ts.isJsxElement(c) && LIVE_COMPONENTS.has(c.openingElement.tagName.getText())) ||
+      (ts.isJsxSelfClosingElement(c) && LIVE_COMPONENTS.has(c.tagName.getText())),
+  );
+
 export function silentErrors(source: string, file = "x.tsx"): number[] {
   const sf = ts.createSourceFile(file, source, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
   const lines: number[] = [];
@@ -70,7 +84,7 @@ export function silentErrors(source: string, file = "x.tsx"): number[] {
       while (ts.isParenthesizedExpression(r)) r = r.expression;
       const el = ts.isJsxElement(r) ? r.openingElement : ts.isJsxSelfClosingElement(r) ? r : null;
       if (name && (ERR.test(name) || NOTICE.test(name)) && el && ["p", "div", "span"].includes(el.tagName.getText())) {
-        if (!announces(el.attributes) && !insideLive(n)) lines.push(sf.getLineAndCharacterOfPosition(el.getStart()).line + 1);
+        if (!announces(el.attributes) && !wrapsLive(r) && !insideLive(n)) lines.push(sf.getLineAndCharacterOfPosition(el.getStart()).line + 1);
       }
     }
     // `error ? <p>…</p> : …` shows the same line as `error && <p>…</p>`.
@@ -81,7 +95,7 @@ export function silentErrors(source: string, file = "x.tsx"): number[] {
       while (ts.isParenthesizedExpression(r)) r = r.expression;
       const el = ts.isJsxElement(r) ? r.openingElement : ts.isJsxSelfClosingElement(r) ? r : null;
       if (name && ERR.test(name) && el && ["p", "div", "span"].includes(el.tagName.getText())) {
-        if (!announces(el.attributes) && !insideLive(n)) lines.push(sf.getLineAndCharacterOfPosition(el.getStart()).line + 1);
+        if (!announces(el.attributes) && !wrapsLive(r) && !insideLive(n)) lines.push(sf.getLineAndCharacterOfPosition(el.getStart()).line + 1);
       }
     }
     // A failure sentence however it is reached (2026-12-21): `if (failed) return <p>Couldn't load…</p>` escaped both
@@ -124,6 +138,17 @@ describe("an error that appears is announced", () => {
     expect(silentErrors(`const a = <div>{unknown && <p className="x">We couldn&apos;t check access just now.</p>}</div>;`)).toEqual([1]);
     // A lowercase per-row label inside a list is not a sentence the guard reads.
     expect(silentErrors(`const a = <li>{x === null && <span>couldn&apos;t check contact preference</span>}</li>;`)).toEqual([]);
+    // A card around LoadFailedLine is heard through it; a card around plain text is not.
+    expect(silentErrors(`const a = <div>{capsFailed && (<div className="mb-3"><LoadFailedLine onRetry={r}>Couldn&apos;t read it.</LoadFailedLine></div>)}</div>;`)).toEqual([]);
+    expect(silentErrors(`const a = <div>{loadFailed ? (<div className="card"><LoadFailedLine onRetry={r}>x</LoadFailedLine></div>) : null}</div>;`)).toEqual([]);
+    expect(silentErrors(`const a = <div>{capsFailed && (<div className="mb-3"><p>Couldn&apos;t read it.</p><Other /></div>)}</div>;`)).toEqual([1]);
+  });
+
+  it("every component trusted as a live region renders one", () => {
+    for (const name of LIVE_COMPONENTS) {
+      const src = readFileSync(join(process.cwd(), "src", "components", "ui", `${name}.tsx`), "utf8");
+      expect(src).toMatch(/role="alert"/);
+    }
   });
 
   it("no screen shows an error a screen reader never hears", () => {

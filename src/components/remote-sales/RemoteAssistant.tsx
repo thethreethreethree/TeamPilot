@@ -7,6 +7,7 @@ import { MessageSquare, Sparkles } from "lucide-react";
 import { useIsSalesCoachManager } from "@/lib/hooks/useCurrentUserRole";
 import { AskPipeline } from "./RemotePipeline";
 import { AskAccounts } from "./AskAccounts";
+import LoadFailedLine from "@/components/ui/LoadFailedLine";
 
 /**
  * Remote Sales → Assistant (C-AI-28; Gong Assistant as one place to ask). One entry for the questions that span more
@@ -24,6 +25,8 @@ export function RemoteAssistant() {
   const [over, setOver] = useState<Over>("pipeline");
   const [whose, setWhose] = useState<"mine" | "team">("mine");
   const [saved, setSaved] = useState<SavedChat[] | "failed" | null>(null);
+  // Try again runs the read again (2026-12-24 sweep: this line said only to refresh the page).
+  const [attempt, setAttempt] = useState(0);
   // C-AI-32: search your saved questions (titles, questions and answers), a moment after typing stops.
   const [find, setFind] = useState("");
   const term = find.trim().length >= 2 ? find.trim().slice(0, 100) : "";
@@ -46,7 +49,7 @@ export function RemoteAssistant() {
       live = false;
       clearTimeout(t);
     };
-  }, [term]);
+  }, [term, attempt]);
   const scope = isManager ? whose : "mine";
   const pill = (on: boolean) => `px-2.5 py-1 text-xs ${on ? "bg-brand/15 font-semibold text-primary" : "text-secondary hover:text-primary"}`;
 
@@ -100,7 +103,7 @@ export function RemoteAssistant() {
         {saved === null ? (
           <p className="text-xs text-muted">Loading…</p>
         ) : saved === "failed" ? (
-          <p role="alert" className="text-xs text-amber-700 dark:text-amber-300">Couldn&apos;t load your saved questions. Refresh to try again.</p>
+          <LoadFailedLine onRetry={() => setAttempt((n) => n + 1)} className="text-xs text-amber-700 dark:text-amber-300">Couldn&apos;t load your saved questions.</LoadFailedLine>
         ) : saved.length === 0 ? (
           <p className="text-xs text-secondary">{term ? `No saved question or answer mentions “${term}”.` : "None yet. Questions you ask on a call are saved and listed here."}</p>
         ) : (

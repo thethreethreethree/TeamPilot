@@ -82,6 +82,9 @@ export function FileMentionAutocomplete({
         setResults(data.files ?? []);
         setOpen((data.files?.length ?? 0) > 0);
         setSelected(0);
+      } catch {
+        // Suggestions are a convenience: a failed lookup keeps what is shown and the person keeps typing (2026-12-24;
+        // before, an unhandled rejection).
       } finally {
         if (!cancelled) setLoading(false);
       }

@@ -3,6 +3,7 @@
 import { TeamPicker } from "@/components/remote-sales/TeamPicker";
 import { withTeam } from "@/lib/coach/remote/teamQuery";
 import { useCallback, useEffect, useRef, useState } from "react";
+import LoadFailedLine from "@/components/ui/LoadFailedLine";
 import { PERIOD_METRICS, type PeriodDays } from "@/lib/coach/kpi/period";
 import Link from "next/link";
 import { TrendingDown, TrendingUp, Target, MessageSquareText, Gauge, Sparkles, Info, Loader2, ChevronRight, Users, Download } from "lucide-react";
@@ -743,7 +744,9 @@ export default function KpiAnalyticsPage() {
       </div>
 
       {!team && teamFailed && (
-        <p role="alert" className="mt-6 text-xs text-amber-700 dark:text-amber-300">Couldn&apos;t load your team&apos;s numbers. Refresh to try again.</p>
+        <LoadFailedLine onRetry={() => loadTeam(true)} className="mt-6 text-xs text-amber-700 dark:text-amber-300">
+          Couldn&apos;t load your team&apos;s numbers.
+        </LoadFailedLine>
       )}
       {team && (
         <section className="mt-6 rounded-2xl border border-default bg-surface p-4">

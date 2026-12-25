@@ -52,7 +52,7 @@ export default function RcdMobileSheet({ onClose }: { onClose: () => void }) {
   const dialogRef = useDialog(onClose);
 
   return (
-    <div className="fixed inset-0 z-[70] bg-black/60 flex items-end" onClick={onClose}>
+    <div className="fixed inset-0 z-[70] bg-black/60 flex items-end" onClick={() => dialogRef.requestClose()}>
       <div
         ref={dialogRef}
         role="dialog"

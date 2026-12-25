@@ -7,6 +7,7 @@ import { SettingsTabs } from "@/components/care/SettingsTabs";
 import { ALL_TAG_COLORS, tagTone } from "@/lib/care/tagColors";
 import { useToast } from "@/components/ui/toast";
 import { LearningHint } from "@/components/learning/LearningHint";
+import { sendJson, UNSURE_TITLE, MAY_HAVE_GONE_THROUGH } from "@/lib/http/fetchJson";
 
 type Tag = {
   id: string;
@@ -44,7 +45,7 @@ export default function CareTagsPage() {
     if (!newName.trim() || creating) return;
     setCreating(true);
     try {
-      const res = await fetch("/api/care/agent/tags", {
+      const res = await sendJson("/api/care/agent/tags", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ name: newName.trim(), color: newColor }),
@@ -53,8 +54,13 @@ export default function CareTagsPage() {
         toast.success(`Tag "${newName.trim()}" created.`);
         setNewName("");
         await refresh();
+      } else if (res.unknown) {
+        // No answer: the tag may have been created. The list is read again and the form keeps what was typed, so it is
+        // not created twice without a look (2026-12-24 sweep).
+        await refresh();
+        toast.error(UNSURE_TITLE, MAY_HAVE_GONE_THROUGH);
       } else {
-        const data = await res.json().catch(() => ({}));
+        const data = res.j as { error?: string };
         toast.error(
           data.error
             ? `Could not create tag — ${data.error}`

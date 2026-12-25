@@ -50,7 +50,8 @@ export function buildTrajectory(rows: TrajectorySnapshotRow[]): Trajectory {
   const monthsCovered = distinctPeriods.size;
 
   // One point per (metric, period) (2026-12-14): kpi_snapshot has no unique key, so two overlapping cron runs can
-  // each insert a month's row. A duplicate would make "previous" the same month and the delta a false 0.
+  // each insert a month's row. A duplicate would make "previous" the same month and the delta a false 0. The first
+  // row seen is kept; the trajectory route reads newest first within a month, so that is the latest computation.
   const byMetric = new Map<string, { layer: number; rows: TrajectorySnapshotRow[] }>();
   const seen = new Set<string>();
   for (const r of rows) {

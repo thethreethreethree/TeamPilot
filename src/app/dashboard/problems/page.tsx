@@ -119,8 +119,10 @@ function ProblemsInner() {
             <p role="alert" className="text-sm text-primary mb-2">Couldn&apos;t load your problems.</p>
             <p className="text-xs text-muted max-w-md mx-auto leading-relaxed">
               This is a load error, not an empty list — your problems are safe.
-              Refresh to try again.
             </p>
+            <button type="button" onClick={() => void refresh()} className="mt-3 rounded-lg border border-default px-3 py-1 text-xs text-primary hover:bg-surface-raised">
+              Try again
+            </button>
           </div>
         )}
 
@@ -184,16 +186,17 @@ function ProblemRow({
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ id: problem.id, status: "surfaced" }),
       });
-      const data = await res.json();
+      // A gateway page or a cut-off body is not JSON: read as no sentence rather than thrown away unsaid (2026-12-24).
+      const data = (await res.json().catch(() => null)) as { gateHold?: boolean; error?: unknown } | null;
       if (!res.ok) {
-        setError(
-          data.gateHold
-            ? `Gate refused: ${data.error}`
-            : data.error ?? "Could not surface."
-        );
+        const said = typeof data?.error === "string" ? data.error : null;
+        setError(data?.gateHold && said ? `Gate refused: ${said}` : said ?? "Could not surface.");
         return;
       }
       onChanged();
+    } catch {
+      // No answer had no catch: the button stopped spinning and nothing was said. Surfacing again is safe.
+      setError("The server could not be reached, so this may not be surfaced yet. Try again.");
     } finally {
       setBusy(false);
     }

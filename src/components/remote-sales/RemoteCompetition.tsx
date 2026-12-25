@@ -5,7 +5,7 @@ import LoadFailedLine from "@/components/ui/LoadFailedLine";
 import { SUPERSEDED } from "@/lib/hooks/useLatestOnly";
 import { Loader2, Trophy } from "lucide-react";
 import { MEASURE_LABEL, LIMITS, type CompetitionMeasure, type CompetitionStatus, type Tally } from "@/lib/coach/remote/competition";
-import { namingSignedOut } from "@/lib/http/signedOut";
+import { sendJson } from "@/lib/http/fetchJson";
 
 /**
  * Online Sales → Competition (Action mode; founder revision 2026-12-13: "team vs team or 1-on-1, a prize, your stats vs
@@ -113,7 +113,7 @@ export function RemoteCompetition() {
         )}
       </div>
       {failed && <LoadFailedLine onRetry={load} className="text-[11px] text-amber-700 dark:text-amber-400">Couldn&apos;t refresh, so these are the last results.</LoadFailedLine>}
-      {creating && <NewCompetition people={wire.people} onDone={(made) => { setCreating(false); if (made) void load(); }} />}
+      {creating && <NewCompetition people={wire.people} onDone={(made) => { setCreating(false); if (made) void load(); }} onRecheck={() => void load()} />}
 
       {active.length === 0 && !creating && (
         <p className="text-xs text-muted">
@@ -197,7 +197,7 @@ function Card({ c, name, meId, now, canCancel, onCancel }: { c: Comp; name: (id:
   );
 }
 
-function NewCompetition({ people, onDone }: { people: Array<{ id: string; name: string }>; onDone: (made: boolean) => void }) {
+function NewCompetition({ people, onDone, onRecheck }: { people: Array<{ id: string; name: string }>; onDone: (made: boolean) => void; onRecheck: () => void }) {
   const today = new Date();
   // Local YYYY-MM-DD (en-CA), not toISOString(): submit reads these as LOCAL days, and the UTC date pre-filled
   // tomorrow for a US evening and yesterday for an Asian morning (2026-12-15).
@@ -225,15 +225,19 @@ function NewCompetition({ people, onDone }: { people: Array<{ id: string; name: 
     // Dates are local days: from the start of the first to the end of the last.
     const startsAt = new Date(`${start}T00:00:00`).toISOString();
     const endsAt = midnightAfter(end);
-    const r = await fetch("/api/coach/remote/competitions", {
+    const r = await sendJson("/api/coach/remote/competitions", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ title, measure, prize, startsAt, endsAt, sideA: { name: aName, reps: repsOn("a") }, sideB: { name: bName, reps: repsOn("b") } }),
-    }).catch(() => null);
+    });
     setBusy(false);
-    if (r?.ok) return onDone(true);
-    const body = r ? ((namingSignedOut(r.status, await r.json().catch(() => ({})))) as { error?: string }) : {};
-    setError(body.error ?? "Couldn't set it up.");
+    if (r.ok) return onDone(true);
+    // No answer: the competition may have been set up. The form stays, and the line says to check the list before setting
+    // it up again, so the team is not given two (2026-12-24 sweep). sendJson names a signed-out answer itself.
+    // The list behind the form is read again, so "check" has something to check (supervisor B2: nothing re-read it, so the
+    // check found nothing and the competition was set up twice). A failed re-read keeps the last results, with a notice.
+    if (r.unknown) onRecheck();
+    setError((r.j as { error?: string }).error ?? "Couldn't set it up.");
   };
 
   const input = "rounded border border-default bg-base px-2 py-1 text-xs text-primary";

@@ -10,12 +10,16 @@ import { errorText } from "@/lib/http/errorText";
  * call (C-AI-47, pre-meeting-draft). `endpoint` is the draft route under the deal; the words are the caller's.
  */
 export type DealEmailWords = { section: string; heading: string; button: string; textarea: string; footer: string };
-export function DealEmailDraft({ dealId, contacts, endpoint, words }: { dealId: string; contacts: Array<{ id: string; name: string }>; endpoint: "rescue-draft" | "pre-meeting-draft"; words: DealEmailWords }) {
+export function DealEmailDraft({ dealId, contacts, endpoint, words }: { dealId: string; contacts: Array<{ id: string; name: string }>; endpoint: "rescue-draft" | "pre-meeting-draft" | "renewal-draft"; words: DealEmailWords }) {
   const [contactId, setContactId] = useState(contacts[0]?.id ?? "");
   const [draft, setDraft] = useState<string | null>(null);
   const [note, setNote] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [copied, setCopied] = useState(false);
+  // The text the coach last wrote, so a new draft that lands over the rep's own changes keeps them one press away
+  // (the Co-pilot draft keeps what an agent typed the same way, A21).
+  const [written, setWritten] = useState<string | null>(null);
+  const [replaced, setReplaced] = useState<string | null>(null);
 
   const run = async () => {
     setBusy(true);
@@ -26,11 +30,14 @@ export function DealEmailDraft({ dealId, contacts, endpoint, words }: { dealId: 
       const j = (await r.json().catch(() => ({}))) as { draft?: string | null; suppressed?: boolean; error?: string };
       if (!r.ok) throw new Error(j.error ?? "Couldn't draft the email — try again.");
       if (j.suppressed) {
-        setDraft(null);
+        // An edited draft stays on screen; the note says why no new one came.
         setNote("The coach isn't writing drafts on this account right now.");
         return;
       }
-      setDraft(j.draft ?? "");
+      const next = j.draft ?? "";
+      setReplaced(draft !== null && draft.trim() && draft !== written && draft !== next ? draft : null);
+      setWritten(next);
+      setDraft(next);
     } catch (e) {
       setNote(errorText(e, "Couldn't draft the email — try again."));
     } finally {
@@ -56,6 +63,21 @@ export function DealEmailDraft({ dealId, contacts, endpoint, words }: { dealId: 
         </button>
       </div>
       {note && <p role="status" className="text-xs text-amber-700 dark:text-amber-300">{note}</p>}
+      {replaced !== null && (
+        <p role="status" className="flex flex-wrap items-center gap-2 text-xs text-secondary">
+          The new draft replaced your changes.
+          <button
+            type="button"
+            onClick={() => {
+              setDraft(replaced);
+              setReplaced(null);
+            }}
+            className="font-semibold text-primary underline"
+          >
+            Put back your changes
+          </button>
+        </p>
+      )}
       {draft !== null && (
         <>
           <textarea value={draft} onChange={(e) => setDraft(e.currentTarget.value)} rows={8} aria-label={words.textarea} className="w-full rounded-lg border border-default bg-surface p-2 text-sm text-primary" />

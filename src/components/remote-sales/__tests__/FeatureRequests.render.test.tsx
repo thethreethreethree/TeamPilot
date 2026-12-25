@@ -4,7 +4,7 @@ import { render, screen, cleanup, fireEvent, waitFor } from "@testing-library/re
 import { FeatureRequests } from "../FeatureRequests";
 
 /** The Market page's feature-request list: groups, moment links, the year toggle, and a failed read shown. */
-const json = (body: unknown, status = 200) => Promise.resolve({ ok: status < 400, status, json: () => Promise.resolve(body) });
+const json = (body: unknown, status = 200) => Promise.resolve({ ok: status < 400, status, json: () => Promise.resolve(body), text: () => Promise.resolve(JSON.stringify(body)) });
 afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
@@ -31,6 +31,49 @@ describe("FeatureRequests", () => {
     vi.stubGlobal("fetch", vi.fn(() => json({}, 500)));
     render(<FeatureRequests />);
     expect(await screen.findByText(/Couldn't load feature requests/)).toBeTruthy();
+  });
+
+  it("a failed read offers Try again, which loads the list", async () => {
+    let fail = true;
+    vi.stubGlobal("fetch", vi.fn(() => (fail ? json({}, 500) : json({ available: true, days: 90, erased: 0, groups: [{ title: "Spanish menu", calls: 1, count: 1, moments: [] }] }))));
+    render(<FeatureRequests />);
+    await screen.findByText(/Couldn't load feature requests/);
+    expect(screen.queryByRole("button", { name: "Show 90 days" })).toBeNull();
+    fail = false;
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+    expect(await screen.findByRole("button", { name: /Spanish menu/ })).toBeTruthy();
+  });
+
+  it("a failed switch to a year can go back to 90 days", async () => {
+    const urls: string[] = [];
+    vi.stubGlobal("fetch", vi.fn((url: string) => {
+      urls.push(url);
+      if (url.includes("days=365")) return json({}, 504);
+      return json({ available: true, days: 90, erased: 0, groups: [{ title: "Spanish menu", calls: 1, count: 1, moments: [] }] });
+    }));
+    render(<FeatureRequests />);
+    fireEvent.click(await screen.findByRole("button", { name: "A year" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Show 90 days" }));
+    expect(await screen.findByRole("button", { name: /Spanish menu/ })).toBeTruthy();
+    expect(urls.at(-1)).toContain("days=90");
+  });
+
+  it("possible requests that fail to load offer Try again, which loads them", async () => {
+    let failSuggested = true;
+    vi.stubGlobal("fetch", vi.fn((url: string) => {
+      if (url.includes("/suggested")) {
+        return failSuggested ? json({}, 500) : json({ available: true, calls: 3, more: false, suggestions: [
+          { sessionId: "c9", seq: 7, t: 95, text: "Does it integrate with Salesforce?", category: "capability", label: "Acme", startedAt: "2026-12-15T10:00:00Z" },
+        ] });
+      }
+      return json({ available: true, days: 90, erased: 0, groups: [] });
+    }));
+    render(<FeatureRequests />);
+    fireEvent.click(await screen.findByRole("button", { name: "Possible requests not flagged yet" }));
+    await screen.findByText(/Couldn't look for possible requests/);
+    failSuggested = false;
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+    expect((await screen.findByRole("list", { name: "Possible feature requests" })).textContent).toContain("Does it integrate with Salesforce?");
   });
 
   it("before the table exists it renders nothing", async () => {

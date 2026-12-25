@@ -43,3 +43,14 @@ describe("RemoteContacts", () => {
     expect(screen.queryByText(/most recently called/)).toBeNull();
   });
 });
+
+describe("RemoteContacts — Try again (2026-12-24)", () => {
+  it("a failed read offers Try again, which reads the list again", async () => {
+    let reads = 0;
+    vi.stubGlobal("fetch", vi.fn(async () => (++reads === 1 ? new Response("{}", { status: 500 }) : new Response(JSON.stringify({ contacts: [{ id: "c1", name: "Ann", title: null, accountId: null, accountName: null, deals: 0, calls: 0, lastCallAt: null }] })))));
+    render(<RemoteContacts />);
+    await screen.findByText(/Couldn.t load contacts/);
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+    expect(await screen.findByRole("link", { name: "Ann" })).toBeTruthy();
+  });
+});

@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { Plus, X } from "lucide-react";
+import LoadFailedLine from "@/components/ui/LoadFailedLine";
 
 /**
  * A deal's split (revenue plan phase 10, 0394; Gong F20.12). Shows who shares the deal's revenue and how; the deal's
@@ -16,6 +17,8 @@ export function DealSplit({ repId, split, busy, post, readOnly = false }: { repI
   const [people, setPeople] = useState<Person[] | null>(null);
   // A failed team read is said, never shown as "no one to pick" (noFailedReadAsEmpty).
   const [teamFailed, setTeamFailed] = useState(false);
+  // Try again runs the read again (2026-12-24 sweep: this line said only to refresh the page).
+  const [attempt, setAttempt] = useState(0);
   const [editing, setEditing] = useState(false);
   const [rows, setRows] = useState<Share[]>([]);
   useEffect(() => {
@@ -34,7 +37,7 @@ export function DealSplit({ repId, split, busy, post, readOnly = false }: { repI
     return () => {
       live = false;
     };
-  }, []);
+  }, [attempt]);
   // Someone named in the split but no longer on the team list (removed) is still shown, never silently swapped.
   const name = (id: string) => people?.find((p) => p.id === id)?.name ?? (people ? "A former teammate" : "A teammate");
   const current = split && split.length ? split : null;
@@ -85,7 +88,7 @@ export function DealSplit({ repId, split, busy, post, readOnly = false }: { repI
             {current && <button type="button" disabled={busy} onClick={() => void save([{ userId: repId, pct: 100 }])} className="text-[11px] text-secondary hover:text-primary">Back to one owner</button>}
             <button type="button" onClick={() => setEditing(false)} className="text-[11px] text-muted hover:text-primary">Cancel</button>
           </div>
-          {teamFailed && <p role="alert" className="text-amber-700 dark:text-amber-300">Couldn&apos;t load your team, so owners can&apos;t be picked. Refresh to try again.</p>}
+          {teamFailed && <LoadFailedLine onRetry={() => { setTeamFailed(false); setAttempt((n) => n + 1); }} className="text-amber-700 dark:text-amber-300">Couldn&apos;t load your team, so owners can&apos;t be picked.</LoadFailedLine>}
           <p className="text-[11px] text-muted">The forecast counts each owner&apos;s share. Who can see the deal doesn&apos;t change.</p>
         </div>
       )}

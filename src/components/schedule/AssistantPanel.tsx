@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import { Loader2, Send, Check, AlertTriangle, CheckCircle2 } from "lucide-react";
 import { namingSignedOut } from "@/lib/http/signedOut";
+import { answerMayHaveLanded } from "@/lib/http/fetchJson";
 
 /**
  * Schedule Management System — the conversational AI assistant PANEL (the chat + command box), reusable so it
@@ -72,8 +73,17 @@ export function AssistantPanel({ variant = "full", examples = DEFAULT_EXAMPLES }
         putBack(message);
         return;
       }
-      const d = (await res.json()) as { reply: string; proposals: Proposal[] };
-      setMessages((m) => [...m, { role: "assistant", content: d.reply, proposals: d.proposals }]);
+      // Answered, but the answer was cut off on the way back: that is not "couldn't reach the server". The assistant only
+      // proposes (nothing is applied until the manager confirms), so sending the instruction again is safe.
+      const d = (await res.json().catch(() => null)) as { reply?: unknown; proposals?: unknown } | null;
+      if (!d || typeof d.reply !== "string") {
+        setError("The assistant's answer was cut off on the way back. Your instruction is back in the box: send it again.");
+        putBack(message);
+        return;
+      }
+      const reply = d.reply;
+      const proposals = Array.isArray(d.proposals) ? (d.proposals as Proposal[]) : [];
+      setMessages((m) => [...m, { role: "assistant", content: reply, proposals }]);
     } catch {
       setError("Couldn't reach the server. Your instruction is back in the box.");
       putBack(message);
@@ -91,8 +101,20 @@ export function AssistantPanel({ variant = "full", examples = DEFAULT_EXAMPLES }
         method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(ev),
       }).catch(() => null);
       if (!res || !res.ok) {
-        const said = res ? ((namingSignedOut(res.status, await res.json().catch(() => null))) as { error?: string } | null)?.error : undefined;
-        setApplyError((e) => ({ ...e, [key]: said ?? "Couldn't reach the server." }));
+        const body = res ? await res.json().catch(() => null) : null;
+        const said = res ? ((namingSignedOut(res.status, body)) as { error?: string } | null)?.error : undefined;
+        // No answer, or a gateway page or timeout with no sentence, says nothing about whether this step was recorded:
+        // the change may be partly made, so the manager looks at the schedule before applying again. The shared rule
+        // (answerMayHaveLanded), so a timeout (408) counts too (CLAUDE.md §2.2: one verdict, not a copy that drifts).
+        const unknown = !res || answerMayHaveLanded(res.status, body);
+        setApplyError((e) => ({
+          ...e,
+          [key]: unknown
+            ? "The server did not answer, so part of this change may have been made. Check the schedule before applying again."
+            : said
+              ? `Couldn't apply: ${said.replace(/[.!?]\s*$/, "")}.`
+              : "Couldn't apply.",
+        }));
         return false;
       }
     }
@@ -183,7 +205,7 @@ export function AssistantPanel({ variant = "full", examples = DEFAULT_EXAMPLES }
                                 ) : st === "error" ? (
                                   <button type="button" onClick={() => { setApplied((a) => { const n = { ...a }; delete n[key]; return n; }); void applyProposal(key, p); }}
                                     className="text-[11px] text-red-300 hover:underline">
-                                    Couldn&apos;t apply{applyError[key] ? `: ${applyError[key]}` : ""}. Retry
+                                    {applyError[key] ?? "Couldn't apply."} Retry
                                   </button>
                                 ) : (
                                   <button type="button" onClick={() => void applyProposal(key, p)} disabled={applying === key}

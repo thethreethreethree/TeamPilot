@@ -75,3 +75,25 @@ describe("Search — following a saved search (0342)", () => {
   });
 });
 
+
+describe("Search: Try again on saved searches that failed to load (2026-12-24)", () => {
+  it("reads them again, and a bell link marks its search seen once, after the read that lands", async () => {
+    window.history.replaceState(null, "", "/dashboard/remote-sales/search?q=price&saved=s1");
+    let savedReads = 0;
+    const posts: unknown[] = [];
+    vi.stubGlobal("fetch", vi.fn((u: string, init?: { method?: string; body?: string }) => {
+      if (init?.method === "POST") posts.push(JSON.parse(init.body ?? "{}"));
+      if (u === "/api/coach/remote/saved-searches/events") return json({ ok: true });
+      if (u === "/api/coach/remote/saved-searches") return ++savedReads === 1 ? json({}, false) : json({ available: true, searches: SAVED });
+      return json({ rows: [], trackers: [], members: [] });
+    }));
+    render(<SearchCallsPage />);
+    await screen.findByText("Couldn't load your saved searches.");
+    expect(posts).toEqual([]);
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+    expect(await screen.findByRole("button", { name: "Demos" })).toBeTruthy();
+    expect(screen.queryByText("Couldn't load your saved searches.")).toBeNull();
+    await waitFor(() => expect(posts).toEqual([{ id: "s1", kind: "seen" }]));
+    window.history.replaceState(null, "", "/");
+  });
+});

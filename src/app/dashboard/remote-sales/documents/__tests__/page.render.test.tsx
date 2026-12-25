@@ -6,7 +6,7 @@ import { render, screen, cleanup, fireEvent, waitFor } from "@testing-library/re
 vi.mock("@/components/layout/TopBar", () => ({ default: ({ title }: { title: string }) => <h1>{title}</h1> }));
 import DocumentsPage from "../page";
 
-const json = (body: unknown, status = 200) => Promise.resolve({ ok: status < 400, status, json: () => Promise.resolve(body) });
+const json = (body: unknown, status = 200) => Promise.resolve({ ok: status < 400, status, json: () => Promise.resolve(body), text: () => Promise.resolve(JSON.stringify(body)) });
 afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
@@ -54,5 +54,56 @@ describe("Documents page", () => {
     fireEvent.click(screen.getByRole("button", { name: "Revise" }));
     await waitFor(() => expect(screen.getByText("With pricing part.")).toBeTruthy());
     expect(posts).toEqual([{ url: "/api/coach/remote/documents/d1/revise", body: { instruction: "add pricing" } }]);
+  });
+});
+
+/**
+ * 2026-12-24 sweep: a revision with no answer. "Couldn't reach the server." invited a second revision that made (and
+ * paid for) another version. It now says a version may have been made, reads the document again (a version that was
+ * made opens) and keeps the instruction.
+ */
+describe("Documents page: a revision with no answer", () => {
+  const serve = (post: "drop" | { status: number; body: unknown }, madeOne: boolean) => {
+    let reads = 0;
+    let docs = [DOC];
+    vi.stubGlobal("fetch", vi.fn((_url: string, init?: { method?: string }) => {
+      if (init?.method === "POST") {
+        if (madeOne) docs = [{ ...DOC, versions: [...DOC.versions, { version: 3, content: "With pricing part.", citations: [], instruction: "add pricing", createdAt: "2026-12-05T10:00:00Z" }] }];
+        if (post === "drop") return Promise.reject(new TypeError("Failed to fetch"));
+        return json(post.body, post.status);
+      }
+      reads += 1;
+      return json({ available: true, documents: docs });
+    }));
+    return () => reads;
+  };
+  const ask = async () => {
+    render(<DocumentsPage />);
+    fireEvent.click(await screen.findByRole("button", { name: /Pricing objections/ }));
+    fireEvent.change(screen.getByPlaceholderText(/Make it shorter/), { target: { value: "add pricing" } });
+    fireEvent.click(screen.getByRole("button", { name: "Revise" }));
+  };
+  it("no answer says a version may have been made, reads again (the new version opens) and keeps the instruction", async () => {
+    const reads = serve("drop", true);
+    await ask();
+    expect(await screen.findByText("The server did not answer, so a new version may have been made. The versions above were read again: check them before asking again.")).toBeTruthy();
+    await waitFor(() => expect(reads()).toBe(2));
+    expect(await screen.findByText("With pricing part.")).toBeTruthy();
+    expect((screen.getByPlaceholderText(/Make it shorter/) as HTMLInputElement).value).toBe("add pricing");
+  });
+  it("a gateway failure with no sentence reads the same way", async () => {
+    const reads = serve({ status: 504, body: {} }, false);
+    await ask();
+    expect(await screen.findByText(/a new version may have been made/)).toBeTruthy();
+    await waitFor(() => expect(reads()).toBe(2));
+  });
+  it("a refusal shows the route's sentence; signed out reads the shared sentence", async () => {
+    serve({ status: 429, body: { error: "Too many revisions — wait a minute." } }, false);
+    await ask();
+    expect(await screen.findByText("Too many revisions — wait a minute.")).toBeTruthy();
+    cleanup();
+    serve({ status: 401, body: { error: "Not authenticated." } }, false);
+    await ask();
+    expect(await screen.findByText("Your sign-in has ended. Sign in again.")).toBeTruthy();
   });
 });

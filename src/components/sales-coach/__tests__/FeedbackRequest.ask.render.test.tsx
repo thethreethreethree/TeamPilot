@@ -4,7 +4,7 @@ import { render, screen, cleanup, fireEvent, waitFor } from "@testing-library/re
 import { FeedbackRequest } from "../FeedbackRequest";
 
 /** Ask anyone above you (F16.1, 2026-12-06): the rep picks who; the direct manager is the default. */
-const json = (body: unknown) => Promise.resolve({ ok: true, status: 200, json: () => Promise.resolve(body) });
+const json = (body: unknown) => Promise.resolve({ ok: true, status: 200, json: () => Promise.resolve(body), text: () => Promise.resolve(JSON.stringify(body)) });
 const chain = [{ id: "mgr1", name: "Mo" }, { id: "mgr2", name: "Di" }];
 afterEach(() => {
   cleanup();

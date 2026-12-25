@@ -7,6 +7,8 @@ import { ThemeSpotter } from "./ThemeSpotter";
 import { CitedAnswer, citedPlainText, type Citation } from "@/components/sales-coach/CitedAnswer";
 import { useIsSalesCoachManager } from "@/lib/hooks/useCurrentUserRole";
 import { errorText } from "@/lib/http/errorText";
+import LoadFailedLine from "@/components/ui/LoadFailedLine";
+import { sendJson } from "@/lib/http/fetchJson";
 
 /**
  * Market (2026-11-23, market.ts): which competitors come up on calls, how often and how deals go when they do, and the
@@ -15,6 +17,19 @@ import { errorText } from "@/lib/http/errorText";
 type Comp = { name: string; calls: number; share: number; closed: number; winRate: number | null; weeks: Array<{ weekStart: string; calls: number }> };
 type Res = { calls: number; withIntel: number; closed: number; winRate: number | null; competitors: Comp[]; topics: Array<{ name: string; calls: number; variants?: string[] }> };
 const pct = (r: number | null) => (r === null ? "—" : `${Math.round(r * 100)}%`);
+
+/** Whether the company already has a tracker with this name (case and outer spaces ignored); false when it can't be read. */
+async function trackerExists(name: string): Promise<boolean> {
+  try {
+    const r = await fetch("/api/coach/remote/trackers", { cache: "no-store" });
+    if (!r.ok) return false;
+    const j = (await r.json()) as { trackers?: Array<{ name?: unknown }> };
+    const want = name.trim().toLowerCase();
+    return (j.trackers ?? []).some((x) => typeof x.name === "string" && x.name.trim().toLowerCase() === want);
+  } catch {
+    return false;
+  }
+}
 
 export function MarketView({ module }: { module: "remote_sales" | "sales_coach" }) {
   const [days, setDays] = useState<30 | 90>(90);
@@ -42,13 +57,19 @@ export function MarketView({ module }: { module: "remote_sales" | "sales_coach" 
   const track = async (t: { name: string; variants?: string[] }) => {
     setTracked((x) => ({ ...x, [t.name]: "saving" }));
     try {
-      const r = await fetch("/api/coach/remote/trackers", {
+      const r = await sendJson("/api/coach/remote/trackers", {
         method: "POST",
         headers: { "content-type": "application/json" },
         body: JSON.stringify({ name: t.name.slice(0, 60), phrases: [t.name, ...(t.variants ?? [])].slice(0, 200), side: "customer" }),
       });
-      const j = (await r.json().catch(() => ({}))) as { error?: string };
-      if (!r.ok) throw new Error(j.error ?? "Couldn't create the tracker.");
+      const j = r.j as { error?: string };
+      // No answer: the tracker may exist, and the line says so (its words come from sendJson) rather than inviting a
+      // second, duplicate tracker (2026-12-24 sweep).
+      // No answer: the trackers are read again (supervisor B2: nothing re-read them, so "check" found nothing and the
+      // tracker was made twice; the route does not refuse a second one with the same name). Found: it went through, so it
+      // carries on as a success (the scan, then Tracking). Not found, or the read failed too: the "may have gone through"
+      // line stays.
+      if (!r.ok && !(r.unknown && (await trackerExists(t.name.slice(0, 60))))) throw new Error(j.error ?? "Couldn't create the tracker.");
       void fetch("/api/coach/remote/trackers", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ action: "scan" }) }).catch(() => {});
       setTracked((x) => ({ ...x, [t.name]: "done" }));
     } catch (e) {
@@ -87,7 +108,7 @@ export function MarketView({ module }: { module: "remote_sales" | "sales_coach" 
       </div>
 
       {failed ? (
-        <p role="alert" className="rounded-xl border border-default bg-surface p-6 text-center text-xs text-muted">Couldn&apos;t build the market view. Refresh to try again.</p>
+        <LoadFailedLine onRetry={() => setVersion((v) => v + 1)} className="justify-center rounded-xl border border-default bg-surface p-6 text-xs text-muted">Couldn&apos;t build the market view.</LoadFailedLine>
       ) : !res ? (
         <p className="flex items-center justify-center gap-2 p-6 text-xs text-muted"><Loader2 className="h-4 w-4 animate-spin" aria-hidden /> Adding up your calls…</p>
       ) : res.withIntel === 0 ? (

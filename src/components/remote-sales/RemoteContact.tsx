@@ -9,6 +9,7 @@ import { ContactFlows } from "./ContactFlows";
 import { AskCalls } from "./AskCalls";
 import { ContactBrief } from "./DealBrief";
 import { sendJson } from "@/lib/http/fetchJson";
+import LoadFailedLine from "@/components/ui/LoadFailedLine";
 
 /**
  * One contact (gap C-ACCT-13; Gong's contact page): name, title, email and phone (each editable, as an event), their
@@ -51,18 +52,22 @@ export function RemoteContact({ id }: { id: string }) {
   const [value, setValue] = useState("");
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<string | null>(null);
+  // A saved change whose refresh failed: the page says so with Try again, which reads it again (2026-12-24 sweep; it said
+  // "refresh to see the change", which reloaded the whole page).
+  const [refreshFailed, setRefreshFailed] = useState(false);
   const [kind, setKind] = useState<"all" | Item["kind"]>("all");
 
   // `after` = the refresh that follows a saved change (review 2026-12-20): if only that refresh fails, the page keeps what
   // it shows and says the change was saved, rather than turning into "Couldn't load this contact".
   const load = useCallback(async (after = false) => {
-    const failed = () => (after ? setMsg("Saved. Couldn't refresh this page; refresh to see the change.") : setState("failed"));
+    const failed = () => (after ? setRefreshFailed(true) : setState("failed"));
     try {
       const r = await fetch(`/api/coach/remote/contacts/${id}`, { cache: "no-store" });
       if (r.status === 404) return setState("missing");
       if (!r.ok) return failed();
       setD((await r.json()) as Data);
       setState("ok");
+      setRefreshFailed(false);
     } catch {
       failed();
     }
@@ -81,7 +86,7 @@ export function RemoteContact({ id }: { id: string }) {
       // sendJson (review 2026-12-20): a dropped connection is a message, not an unhandled rejection that showed nothing.
       const r = await sendJson(`/api/coach/remote/contacts/${id}`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ kind: editing, value: v || (editing === "name" ? "" : null) }) });
       const j = r.j as { error?: string };
-      if (!r.ok) return setMsg(r.status === 400 ? `That ${FIELD_WORD[editing].toLowerCase()} doesn't look right.` : j.error ?? "Couldn't save that change.");
+      if (!r.ok) { if (r.unknown) await load(true); return setMsg(r.status === 400 ? `That ${FIELD_WORD[editing].toLowerCase()} doesn't look right.` : j.error ?? "Couldn't save that change."); }
       setEditing(null);
       await load(true);
     } finally {
@@ -95,7 +100,7 @@ export function RemoteContact({ id }: { id: string }) {
     try {
       const r = await sendJson(`/api/coach/remote/contacts/${id}`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ kind: "do_not_contact", value: on }) });
       const j = r.j as { error?: string };
-      if (!r.ok) return setMsg(j.error ?? "Couldn't save that change.");
+      if (!r.ok) { if (r.unknown) await load(true); return setMsg(j.error ?? "Couldn't save that change."); }
       await load(true);
     } finally {
       setBusy(false);
@@ -104,7 +109,7 @@ export function RemoteContact({ id }: { id: string }) {
 
   if (state === "loading") return <p className="flex items-center gap-2 text-xs text-muted"><Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden /> Loading…</p>;
   if (state === "missing") return <p className="text-xs text-secondary">This contact doesn&apos;t exist or isn&apos;t one you can open. <Link href="/dashboard/remote-sales/accounts" className="text-primary underline-offset-2 hover:underline">Back to accounts</Link></p>;
-  if (state === "failed" || !d) return <p role="alert" className="text-xs text-secondary">Couldn&apos;t load this contact. Refresh to try again.</p>;
+  if (state === "failed" || !d) return <LoadFailedLine onRetry={() => load()} className="text-xs text-secondary">Couldn&apos;t load this contact.</LoadFailedLine>;
 
   const c = d.contact;
   // The calls come from their own list (review 2026-12-20), so many recent edits can't push them out of Calls, the brief
@@ -178,6 +183,11 @@ export function RemoteContact({ id }: { id: string }) {
           );
         })()}
         {msg && <p role="alert" className="text-xs text-amber-700 dark:text-amber-300">{msg}</p>}
+        {refreshFailed && (
+          <LoadFailedLine onRetry={() => load(true)} className="text-xs text-amber-700 dark:text-amber-300">
+            Saved. Couldn&apos;t refresh this page, so the change is not shown yet.
+          </LoadFailedLine>
+        )}
       </header>
 
       <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(0,20rem)]">

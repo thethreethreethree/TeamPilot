@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import LoadFailedLine from "@/components/ui/LoadFailedLine";
 import { Loader2, TrendingUp } from "lucide-react";
 import { MIN_CLOSED } from "@/lib/coach/remote/winLoss";
 import type { Side } from "@/lib/coach/remote/coachingImpact";
@@ -16,6 +17,7 @@ type Program = { scenarioId: string; title: string | null; reps: number; before:
 export function TrainingImpact() {
   const [programs, setPrograms] = useState<Program[] | null>(null);
   const [state, setState] = useState<"loading" | "hidden" | "failed" | "ok">("loading");
+  const [attempt, setAttempt] = useState(0);
 
   useEffect(() => {
     let live = true;
@@ -31,7 +33,7 @@ export function TrainingImpact() {
     return () => {
       live = false;
     };
-  }, []);
+  }, [attempt]);
 
   if (state === "hidden") return null;
   return (
@@ -40,7 +42,15 @@ export function TrainingImpact() {
       {state === "loading" ? (
         <p className="flex items-center gap-1 text-xs text-muted"><Loader2 className="h-3 w-3 animate-spin" aria-hidden /> Loading…</p>
       ) : state === "failed" || !programs ? (
-        <p role="alert" className="text-xs text-amber-700 dark:text-amber-300">Couldn&apos;t read the practice and deals behind this. Reload to try again.</p>
+        <LoadFailedLine
+          onRetry={() => {
+            setState("loading");
+            setAttempt((n) => n + 1);
+          }}
+          className="text-xs text-amber-700 dark:text-amber-300"
+        >
+          Couldn&apos;t read the practice and deals behind this.
+        </LoadFailedLine>
       ) : programs.length === 0 ? (
         <p className="text-xs text-muted">No rep has completed an assigned scenario yet.</p>
       ) : (

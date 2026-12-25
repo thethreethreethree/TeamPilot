@@ -43,4 +43,19 @@ describe("VoicePracticePanel", () => {
     const { container } = render(<VoicePracticePanel />);
     await waitFor(() => expect(container.innerHTML).toBe(""));
   });
+  it("a save that lands but whose re-read fails keeps Saved. on screen and says the figure may be out of date", async () => {
+    let reads = 0;
+    vi.stubGlobal("fetch", vi.fn(async (_u: string, init?: RequestInit) => {
+      if (init?.method === "PUT") return new Response(JSON.stringify({ capMinutes: 120, state: "saved" }));
+      reads += 1;
+      return reads === 1 ? new Response(JSON.stringify({ ...base, state: "off", capMinutes: null, usedMinutes: 0 })) : new Response("{}", { status: 500 });
+    }));
+    render(<VoicePracticePanel />);
+    await screen.findByLabelText("Voice practice this month");
+    fireEvent.change(screen.getByLabelText("Voice practice minutes a month"), { target: { value: "120" } });
+    fireEvent.click(screen.getByRole("button", { name: "Turn on" }));
+    expect(await screen.findByText("Saved.")).toBeTruthy();
+    expect(screen.getByText(/The last refresh did not finish/)).toBeTruthy();
+    expect(screen.queryByText(/Couldn.t check this month.s voice practice minutes/)).toBeNull();
+  });
 });

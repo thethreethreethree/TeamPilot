@@ -4,6 +4,7 @@ import { useCallback, useEffect, useState } from "react";
 import { UserPlus, X } from "lucide-react";
 import { AddContact } from "./DealAccountContacts";
 import { errorText } from "@/lib/http/errorText";
+import LoadFailedLine from "@/components/ui/LoadFailedLine";
 
 /**
  * Who was on this call (revenue Phase 1, 0370; Gong F29.1 by hand — there is no CRM to match attendees against, plan
@@ -23,13 +24,18 @@ export function CallContacts({ sessionId }: { sessionId: string }) {
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
 
+  // The failure stays up until an answer lands, so Try again can say it is trying and say so if it fails again.
   const load = useCallback(async () => {
-    setFailed(false);
     try {
       const r = await fetch(`/api/coach/remote/${sessionId}/contacts`, { cache: "no-store" });
-      if (r.status === 404) return setData(null);
+      if (r.status === 404) {
+        setData(null);
+        setFailed(false);
+        return;
+      }
       if (!r.ok) throw new Error(String(r.status));
       setData((await r.json()) as { contacts: C[]; accountId: string | null; suggested?: Suggested | null });
+      setFailed(false);
     } catch {
       setFailed(true);
     }
@@ -54,10 +60,12 @@ export function CallContacts({ sessionId }: { sessionId: string }) {
     }
   };
 
-  if (failed) return <p role="alert" className="rounded-lg border border-default px-3 py-2 text-xs text-muted">Couldn&apos;t load who was on this call.</p>;
+  // A reload after a save that fails keeps who is shown and says it may be out of date; only a first read replaces it.
+  if (failed && !data) return <LoadFailedLine onRetry={() => load()} className="rounded-lg border border-default px-3 py-2 text-xs text-muted">Couldn&apos;t load who was on this call.</LoadFailedLine>;
   if (!data) return null;
   return (
     <section aria-label="Who was on this call" className="rounded-lg border border-default px-3 py-2 text-xs">
+      {failed && <LoadFailedLine onRetry={() => load()} className="mb-1 text-amber-700 dark:text-amber-300">The last refresh did not finish. What is shown is from the last load and may be out of date.</LoadFailedLine>}
       <div className="flex flex-wrap items-center gap-2">
         <span className="text-secondary">With:</span>
         {data.contacts.length === 0 && <span className="text-muted">no contact yet</span>}

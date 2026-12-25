@@ -18,7 +18,7 @@ afterEach(() => {
   vi.unstubAllGlobals();
   window.localStorage.clear();
 });
-const ok = (body: unknown, status = 200) => Promise.resolve({ ok: status < 400, status, json: () => Promise.resolve(body) });
+const ok = (body: unknown, status = 200) => Promise.resolve({ ok: status < 400, status, json: () => Promise.resolve(body), text: () => Promise.resolve(JSON.stringify(body)) });
 const QZ = { pass: 100, questions: [{ q: "What comes first?", choices: ["Pitch", "Discovery"] }, { q: "Ask open questions?", choices: ["Yes", "No"] }] };
 
 describe("CourseManager — quiz", () => {

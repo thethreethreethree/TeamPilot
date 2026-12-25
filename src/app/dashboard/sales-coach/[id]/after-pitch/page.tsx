@@ -57,6 +57,7 @@ import {
 import { CONTEXT_LABEL, isRemoteContext, micHearsRepOnly, type SalesContext } from "@/lib/coach/sessionContext";
 import { errorText } from "@/lib/http/errorText";
 import { namingSignedOut } from "@/lib/http/signedOut";
+import { sendJson, UNSURE_TITLE, MAY_HAVE_GONE_THROUGH } from "@/lib/http/fetchJson";
 
 /**
  * After Pitch Summary — the rep's private "between doors" debrief (AMD-006
@@ -175,6 +176,10 @@ export default function AfterPitchPage() {
   const [starting, setStarting] = useState(false);
   const startingRef = useRef(false);
   const [error, setError] = useState<string | null>(null);
+  // Start Next Door's own line, shown next to its button (cross-exam round 29). It never takes over the summary panel,
+  // whose "Try again" re-runs the summary, not the start. `maybe` = the door may have started: the button stays off
+  // and the line links to the sessions list, so the same door is not counted twice.
+  const [nextDoorError, setNextDoorError] = useState<{ text: string; maybe: boolean } | null>(null);
   const toast = useToast();
   // The EXACT cause of a generation failure (incl. a 504 timeout), rendered as a rep-facing explanation instead
   // of a raw "HTTP 504" (founder request 2026-08-14). Set only by generate(); kept separate from `error` (which
@@ -210,23 +215,43 @@ export default function AfterPitchPage() {
   const [renaming, setRenaming] = useState(false);
   const [labelDraft, setLabelDraft] = useState("");
 
+  // After a write whose answer was lost, read the call again so what is shown is the server's, not a guess.
+  const rereadSession = useCallback(async () => {
+    try {
+      const r = await fetch(`/api/coach/sales-session/${id}`);
+      const fresh = r.ok ? ((await r.json().catch(() => null)) as { session?: Session } | null)?.session : undefined;
+      if (fresh) setSession(fresh);
+    } catch {
+      // The notice already says the change may or may not have landed; the screen keeps what it had.
+    }
+  }, [id]);
+  const keepOrReread = useCallback(
+    (fresh: Session | undefined) => {
+      if (fresh) setSession(fresh);
+      else void rereadSession();
+    },
+    [rereadSession]
+  );
+
   const saveRename = useCallback(async () => {
     const label = labelDraft.trim();
     setRenaming(false);
     if (!label) return;
-    try {
-      const res = await fetch(`/api/coach/sales-session/${id}`, {
-        method: "PATCH",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ clientLabel: label }),
-      });
-      // A refused rename used to keep the old name with no word (review 2026-12-15).
-      if (res.ok) setSession((await res.json()).session);
-      else toast.error("The new name wasn't saved", "The call keeps its old name. Try again.");
-    } catch {
-      toast.error("The new name wasn't saved", "Couldn't reach the server. Try again.");
-    }
-  }, [id, labelDraft, toast]);
+    const res = await sendJson(`/api/coach/sales-session/${id}`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ clientLabel: label }),
+    });
+    // A refused rename used to keep the old name with no word (review 2026-12-15).
+    // A 200 cut off on the way back has no call in it: keep the one on screen and read it again, rather than blank the
+    // header and "Next door" until a reload (supervisor round 28).
+    if (res.ok) keepOrReread((res.j as { session?: Session } | null)?.session);
+    else if (res.unknown) {
+      // No answer: the new name may have been saved, so "keeps its old name" would be untrue.
+      toast.error(UNSURE_TITLE, MAY_HAVE_GONE_THROUGH);
+      void rereadSession();
+    } else toast.error("The new name wasn't saved", res.j.error ?? "The call keeps its old name. Try again.");
+  }, [id, labelDraft, toast, rereadSession, keepOrReread]);
 
   // Log the call's result. Append-only, same endpoint the session page uses:
   // re-selecting records a correction, never erases the earlier read. This is the
@@ -243,15 +268,20 @@ export default function AfterPitchPage() {
       outcomeSubmitRef.current = true;
       setSavingOutcome(outcome);
       try {
-        const res = await fetch(`/api/coach/sales-session/${id}/outcome`, {
+        const res = await sendJson(`/api/coach/sales-session/${id}/outcome`, {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           // Send dealValue only when provided (omit = leave unchanged) — mirrors the session page's chokepoint.
           body: JSON.stringify({ outcome, ...(dealValue !== undefined ? { dealValue } : {}) }),
         });
         // A refused result used to look saved for a moment and then simply not be there (review 2026-12-15).
-        if (res.ok) setSession((await res.json()).session);
-        else toast.error("The result wasn't saved", ((namingSignedOut(res.status, await res.json().catch(() => ({})))) as { error?: string }).error ?? "Try again.");
+        // sendJson names a signed-out answer as namingSignedOut did. No answer at all: the result may have been
+        // recorded (the log is append-only), so "wasn't saved" would be untrue; read the call again instead.
+        if (res.ok) keepOrReread((res.j as { session?: Session } | null)?.session);
+        else if (res.unknown) {
+          toast.error(UNSURE_TITLE, MAY_HAVE_GONE_THROUGH);
+          void rereadSession();
+        } else toast.error("The result wasn't saved", (res.j as { error?: string }).error ?? "Try again.");
       } catch {
         toast.error("The result wasn't saved", "Couldn't reach the server. Try again.");
       } finally {
@@ -259,7 +289,7 @@ export default function AfterPitchPage() {
         outcomeSubmitRef.current = false;
       }
     },
-    [id, toast]
+    [id, toast, rereadSession, keepOrReread]
   );
   // Deal value — only meaningful on a 'sold' outcome (Layer-1 KPI, 0205). Optional; routes through recordOutcome
   // (the append-only chokepoint), mirroring the session page so both surfaces validate + save the value identically.
@@ -482,9 +512,9 @@ export default function AfterPitchPage() {
     startingRef.current = true;
     setOutcomePromptOpen(false);
     setStarting(true);
-    setError(null);
+    setNextDoorError(null);
     try {
-      const res = await fetch("/api/coach/sales-session", {
+      const res = await sendJson("/api/coach/sales-session", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -495,14 +525,24 @@ export default function AfterPitchPage() {
           offer: session.offer || undefined,
         }),
       });
-      if (!res.ok) {
-        const b = (namingSignedOut(res.status, await res.json().catch(() => null))) as { error?: string } | null;
-        throw new Error(b?.error ?? "Couldn't start the next door.");
+      // No answer: the next door may have started; starting again would count a second door (2026-12-24 sweep).
+      if (res.unknown) {
+        setNextDoorError({ text: "The server did not answer, so the session may have started. Check your sessions before starting another, so the same door is not counted twice.", maybe: true });
+        setStarting(false);
+        return;
       }
-      const { session: next } = await res.json();
-      router.push(`/dashboard/sales-coach/${next.id}`);
+      if (!res.ok) throw new Error((res.j as { error?: string }).error ?? "Couldn't start the next door.");
+      // An answer cut off on the way back is still a started door: say so, never a raw "cannot read 'id'" error, and
+      // never invite a second door (supervisor round 28; the home start does the same, A21).
+      const nextId = (res.j as { session?: { id?: unknown } } | null)?.session?.id;
+      if (typeof nextId !== "string" || !nextId) {
+        setNextDoorError({ text: "The next door started, but the answer was cut off. Check your sessions to open it, rather than starting another.", maybe: true });
+        setStarting(false);
+        return;
+      }
+      router.push(`/dashboard/sales-coach/${nextId}`);
     } catch (e) {
-      setError(errorText(e));
+      setNextDoorError({ text: errorText(e), maybe: false });
       startingRef.current = false;
       setStarting(false);
     }
@@ -938,13 +978,26 @@ export default function AfterPitchPage() {
                 <LoadingButton
                   pending={starting}
                   onClick={() => void startNextDoor()}
-                  disabled={!session || starting}
+                  disabled={!session || starting || nextDoorError?.maybe === true}
                   icon={<ChevronRight className="w-4 h-4" aria-hidden />}
                   spinnerClassName="w-4 h-4"
                   className="w-full inline-flex items-center justify-center gap-2 text-sm font-bold text-[#09090B] bg-gradient-to-br from-ember-300 via-ember-400 to-ember-500 hover:shadow-[0_0_26px_-6px_rgba(250,204,21,0.65)] disabled:opacity-50 px-4 py-3 rounded-xl transition-colors"
                 >
                   Start Next Door
                 </LoadingButton>
+                {nextDoorError && (
+                  <p role="alert" className="mt-2 text-xs text-primary text-center leading-relaxed">
+                    {nextDoorError.text}
+                    {nextDoorError.maybe && (
+                      <>
+                        {" "}
+                        <Link href="/dashboard/sales-coach/sessions" className="font-semibold text-brand underline">
+                          Open your sessions
+                        </Link>
+                      </>
+                    )}
+                  </p>
+                )}
               </LearningHint>
             ) : (
               summary?.hasSignal && (

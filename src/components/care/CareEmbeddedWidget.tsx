@@ -9,6 +9,8 @@ import { LearningHint } from "@/components/learning/LearningHint";
 import { HandoffCard, type HandoffCardPayload } from "./HandoffCard";
 import { DEFAULT_BUSINESS_TYPE, type BusinessType } from "@/lib/care/handoverTopics";
 import { WIDGET_HOST_HEADER, embeddingSiteOrigin } from "@/lib/care/widgetCaller";
+import { answerMayHaveLanded } from "@/lib/http/fetchJson";
+import { copiesOf, readBackSent, unsentLine, switchedUnsentLine, restoreUnsent, KEPT_NO_REPLY, saidSaved } from "@/lib/care/sendReadBack";
 
 /** The site this widget is embedded on, for the server allowed-list check (widgetCaller.ts). */
 function hostHeader(): Record<string, string> {
@@ -117,6 +119,8 @@ export function CareEmbeddedWidget({ embedToken }: { embedToken: string }) {
   const [sending, setSending] = useState(false);
   const [aiThinking, setAiThinking] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // A send whose words were kept but whose reply never came: said, not an error (KEPT_NO_REPLY).
+  const [notice, setNotice] = useState<string | null>(null);
   // Handover capture (0188) — the card shown when Jeff hands off to a human.
   const [handoffNeeded, setHandoffNeeded] = useState(false);
   const [handoffDismissed, setHandoffDismissed] = useState(false);
@@ -306,6 +310,18 @@ export function CareEmbeddedWidget({ embedToken }: { embedToken: string }) {
     scrollRef.current.scrollTop = scrollRef.current.scrollHeight;
   }, [messages.length, aiThinking]);
 
+  // The conversation whose thread this widget has read at least once. Until then the on-screen list is not the thread,
+  // so a send's read-back cannot tell an earlier copy of the same words from this one (sendReadBack.ts). Same as the
+  // site chat widget (A21).
+  const threadReadFor = useRef<string | null>(null);
+  // Bumped when the visitor starts a new conversation: a send that settles after that belongs to the old thread and
+  // must not put it back on screen (cross-exam round 29).
+  const sessionGen = useRef(0);
+  // The thread as last rendered, for the voice turn's count (useVoiceMode copiesBefore).
+  const messagesRef = useRef<Message[]>([]);
+  useEffect(() => {
+    messagesRef.current = messages;
+  }, [messages]);
   const loadMessages = useCallback(async () => {
     if (!session) return;
     try {
@@ -323,6 +339,7 @@ export function CareEmbeddedWidget({ embedToken }: { embedToken: string }) {
       }
       const data = await res.json();
       setMessages(data.messages ?? []);
+      if (Array.isArray(data.messages)) threadReadFor.current = session.conversationId;
       if (data.handoffCaptureNeeded) setHandoffNeeded(true);
       if (typeof data.conversation?.aiResponding === "boolean") {
         setHandedOff(data.conversation.aiResponding === false);
@@ -413,6 +430,9 @@ export function CareEmbeddedWidget({ embedToken }: { embedToken: string }) {
     if (!body || sendingRef.current) return;
     sendingRef.current = true;
     setError(null);
+    setNotice(null);
+    // No session yet: this send starts the conversation, so its thread is known to be empty.
+    const startsConversation = session === null;
     const active = await ensureSession();
     if (!active) {
       sendingRef.current = false;
@@ -422,6 +442,36 @@ export function CareEmbeddedWidget({ embedToken }: { embedToken: string }) {
     setSending(true);
     setAiThinking(true);
     const tempId = `temp-${Date.now()}`;
+    const gen = sessionGen.current;
+    const stale = () => sessionGen.current !== gen;
+    // No answer, a gateway page with no sentence, or an answer cut off on the way back: the words may have been saved
+    // before the reply ran out of time (supervisor round 27, the same path the site chat widget has). The thread is read
+    // back with this send's session; the words go back in the box only when the thread shows they were not kept.
+    const copiesBefore = startsConversation || threadReadFor.current === active.conversationId ? copiesOf(messages, body) : null;
+    // saved: the route said the words were saved (saidSaved), which holds even when the thread cannot be read back.
+    const settleUnanswered = async (saved = false) => {
+      const { kept, messages: list } = await readBackSent<Message>(active.conversationId, active.sessionToken, body, copiesBefore);
+      if (stale()) {
+        // A new conversation was started meanwhile: the old thread stays off screen, but words not known to be kept
+        // come back in the box for the new one.
+        if (!kept && !saved) {
+          setDraft((d) => restoreUnsent(d, body));
+          setError(switchedUnsentLine(kept));
+        }
+        return;
+      }
+      if (list) threadReadFor.current = active.conversationId;
+      if (kept || saved) {
+        if (list) setMessages(list);
+        setNotice(KEPT_NO_REPLY);
+        return;
+      }
+      // Not known to be kept: the thread as read (when it could be) replaces the optimistic copy, and the words go back.
+      if (list) setMessages(list);
+      else setMessages((p) => p.filter((m) => m.id !== tempId));
+      setDraft((d) => restoreUnsent(d, body));
+      setError(unsentLine(kept));
+    };
     setMessages((prev) => [
       ...prev,
       {
@@ -443,24 +493,69 @@ export function CareEmbeddedWidget({ embedToken }: { embedToken: string }) {
           body: JSON.stringify({ body }),
         }
       );
+      if (stale()) {
+        // Answered after a new conversation was started: a refusal puts the words back for the new one, and an answer
+        // that may have landed is read back first (never dropped, supervisor round 31).
+        if (!res.ok) {
+          const j = await res.json().catch(() => null);
+          if (answerMayHaveLanded(res.status, j)) await settleUnanswered(saidSaved(j));
+          else {
+            setDraft((d) => restoreUnsent(d, body));
+            setError(switchedUnsentLine(false));
+          }
+        }
+        return;
+      }
       if (!res.ok) {
-        setError("Couldn't send. Please try again.");
+        const j = await res.json().catch(() => null);
+        if (answerMayHaveLanded(res.status, j)) {
+          await settleUnanswered(saidSaved(j));
+          return;
+        }
+        // The stored session points at something the server no longer accepts (401 token, 404 conversation): it is
+        // dropped, so the next Send starts a fresh conversation, as loadMessages does on a 404. Before, every retry
+        // sent the same dead session and failed the same way. The words go back for that one press. The dead
+        // conversation's handoff, concern note and any call go with it, as Start new clears them (cross-exam round 31).
+        if (res.status === 401 || res.status === 404) {
+          resetConversation();
+          setDraft((d) => restoreUnsent(d, body));
+          setError("This conversation has ended. Press Send to start a new one with your message.");
+          return;
+        }
+        // A refusal in the route's own words ("This conversation is closed."), never a status code.
+        const said = typeof j?.error === "string" && j.error.trim() ? j.error.trim().slice(0, 200) : null;
+        setError(said ?? "Couldn't send. Please try again.");
         // Restore the draft so the customer can retry without re-typing.
-        setDraft(body);
+        setDraft((d) => restoreUnsent(d, body));
         setMessages((p) => p.filter((m) => m.id !== tempId));
         return;
       }
-      const data = await res.json();
-      setMessages(data.messages ?? []);
+      // A 2xx means the words were saved, even when the answer is cut off: the message stays and the thread is read again,
+      // never the words put back for a second send (the site chat widget does the same, A21).
+      const data = await res.json().catch(() => null);
+      if (stale()) return;
+      if (!data || typeof data !== "object" || !Array.isArray(data.messages)) {
+        void loadMessages();
+        return;
+      }
+      // A partial answer carries only the new turns: they are added to the thread, which stays (as the site chat widget's
+      // applySent does). A full answer is the whole thread.
+      if (data.partial) {
+        const incoming = data.messages as Message[];
+        setMessages((prev) => {
+          const have = new Set(prev.map((m) => m.id));
+          return [...prev.filter((m) => m.id !== tempId), ...incoming.filter((m) => !have.has(m.id))];
+        });
+      } else {
+        setMessages(data.messages);
+      }
       if (data.handoff) {
         setHandoffNeeded(true);
         setHandoffDismissed(false);
       }
       if (typeof data.aiResponding === "boolean") setHandedOff(data.aiResponding === false);
     } catch {
-      setError("Couldn't reach the server.");
-      setDraft(body);
-      setMessages((p) => p.filter((m) => m.id !== tempId));
+      await settleUnanswered();
     } finally {
       sendingRef.current = false;
       setSending(false);
@@ -538,6 +633,9 @@ export function CareEmbeddedWidget({ embedToken }: { embedToken: string }) {
       setMessages((prev) => prev.filter((m) => m.id !== tempId));
     },
     onError: setError,
+    onNotice: setNotice,
+    // Read from refs: the voice turn runs inside a recorder callback armed on an earlier render.
+    copiesBefore: (conversationId, body) => (threadReadFor.current === conversationId ? copiesOf(messagesRef.current, body) : null),
     // Voice handoff: the hook already ended the call; surface the capture card in the
     // text view the customer drops back into.
     onHandoff: () => {
@@ -556,9 +654,11 @@ export function CareEmbeddedWidget({ embedToken }: { embedToken: string }) {
       safeLS.remove(storageKey);
     }
     setSession(null);
+    sessionGen.current += 1;
     setMessages([]);
     setError(null);
-    setDraft("");
+    setNotice(null);
+    // What the visitor typed and has not sent stays in the box for the fresh thread (supervisor round 30).
     setHandoffNeeded(false);
     setHandoffDismissed(false);
     setHandoffError(null);
@@ -749,6 +849,11 @@ export function CareEmbeddedWidget({ embedToken }: { embedToken: string }) {
           </div>
 
           {/* role=alert so a screen-reader customer HEARS why a send failed. */}
+          {notice && !error && (
+            <div role="status" className="px-4 py-2 text-[11px] text-secondary border-t border-default bg-surface/40">
+              {notice}
+            </div>
+          )}
           {error && (
             <div
               role="alert"

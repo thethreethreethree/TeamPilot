@@ -48,4 +48,15 @@ describe("OnboardingStepsEditor", () => {
     fireEvent.change(ta, { target: { value: Array.from({ length: 13 }, (_, i) => `Step ${i}`).join("\n") } });
     expect((screen.getByText("Save steps") as HTMLButtonElement).disabled).toBe(true);
   });
+
+  it("a failed read offers Try again, which loads the steps (2026-12-24 sweep)", async () => {
+    let reads = 0;
+    vi.stubGlobal("fetch", vi.fn(async () => (++reads === 1 ? new Response("{}", { status: 500 }) : new Response(JSON.stringify({ steps: ["Kickoff call"] })))));
+    render(<OnboardingStepsEditor />);
+    fireEvent.click(screen.getByText(/onboarding steps/i, { selector: "summary, button" }));
+    await screen.findByText(/Couldn.t load the onboarding steps/);
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+    await waitFor(() => expect(screen.queryByText(/Couldn.t load the onboarding steps/)).toBeNull());
+    expect(reads).toBe(2);
+  });
 });

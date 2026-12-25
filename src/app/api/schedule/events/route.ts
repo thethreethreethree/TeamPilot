@@ -82,7 +82,9 @@ async function enforceAssignmentAuthority(
   // Finding D — the referenced shift + assignee must exist in THIS company's derived state / roster. A phantom id
   // slips past evaluateChange (which returns approvable for a missing shift/employee) and would inflate coverage.
   if (!ctx.state.shifts[shiftId]) {
-    return NextResponse.json({ error: "That shift no longer exists — refresh and try again." }, { status: 409 });
+    // `gone` is the verdict the pages branch on: they read the schedule again themselves (2026-12-24 sweep: this said to
+    // refresh the page, and the gap it was filling stayed on screen).
+    return NextResponse.json({ error: "That shift no longer exists. The schedule changed since this page loaded.", gone: true }, { status: 409 });
   }
   if (!ctx.employees[assigneeId]) {
     return NextResponse.json({ error: "That employee isn't on the roster." }, { status: 409 });

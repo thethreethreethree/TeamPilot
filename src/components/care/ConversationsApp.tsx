@@ -451,6 +451,11 @@ export function ConversationsApp({
   // draft so we can later record (draft, sent) into the learning
   // corpus on send.
   const [aiOriginalDraft, setAiOriginalDraft] = useState<string | null>(null);
+  // What the agent had typed when a Co-Pilot draft replaced it, so it can be put back (supervisor round 30). Never sent
+  // and never stored as the reply: only the composer's text is.
+  // The agent's words a Co-pilot draft replaced, with whether they were an internal note: putting them back restores
+  // the note mode too, so a note is never sent to the customer as a reply (supervisor round 31).
+  const [replacedByAi, setReplacedByAi] = useState<{ text: string; note: boolean } | null>(null);
   const [resolveModalOpen, setResolveModalOpen] = useState(false);
   // End-of-conversation Coach debrief (§3.6). On C.A.R.E the resolve
   // action auto-advances to the next conversation, so the debrief
@@ -1073,6 +1078,7 @@ export function ConversationsApp({
     // reply is kept for its own conversation and put back when that one is opened again, below: never in another.)
     setDraft("");
     setAiOriginalDraft(null);
+    setReplacedByAi(null);
     setAiReasoning(null);
     setAiPrecedents([]);
     setIsInternalNote(false);
@@ -1669,6 +1675,7 @@ export function ConversationsApp({
       draftRef.current = "";
       setDraft("");
       setAiOriginalDraft(null);
+      setReplacedByAi(null);
       setAiReasoning(null);
       toast.success(sentNote ? "The note was saved: it shows in the conversation." : "Your reply was sent: it shows in the conversation.");
     };
@@ -1704,6 +1711,7 @@ export function ConversationsApp({
           // Clear the Co-Pilot context once sent so the next reply
           // captures fresh. (Opening another conversation already cleared both.)
           setAiOriginalDraft(null);
+          setReplacedByAi(null);
           setAiReasoning(null);
           // An earlier reply to this conversation that was refused while this one was out is still kept: it was not sent,
           // and the composer is free now, so it comes back rather than waiting unseen for the next visit (cross-exam
@@ -1848,6 +1856,10 @@ export function ConversationsApp({
           return;
         }
         const draftText = data.draft ?? "";
+        // The agent's own words (typed before or during the draft) are kept to put back: the draft replaced them with
+        // no way back (supervisor round 30).
+        const mine = draftRef.current;
+        setReplacedByAi(mine.trim() && mine !== draftText ? { text: mine, note: isInternalNote } : null);
         // Mirrored at once, not on the next render: a send answering in the same batch reads draftRef to decide whether
         // the composer still holds the sent reply, and would clear this draft (cross-exam round 16).
         draftRef.current = draftText;
@@ -2339,6 +2351,19 @@ export function ConversationsApp({
                   aiDrafting={aiDrafting}
                   aiReasoning={aiReasoning}
                   aiPrecedents={aiPrecedents}
+                  replacedByAi={replacedByAi?.text ?? null}
+                  onRestoreMine={() => {
+                    if (replacedByAi === null) return;
+                    // Back to what the agent wrote: the Co-Pilot draft is set aside, so it is no longer the reply's origin.
+                    draftRef.current = replacedByAi.text;
+                    setDraft(replacedByAi.text);
+                    setIsInternalNote(replacedByAi.note);
+                    setAiOriginalDraft(null);
+                    setAiReasoning(null);
+                    setAiPrecedents([]);
+                    setReplacedByAi(null);
+                    composerRef.current?.focus();
+                  }}
                   composerRef={composerRef}
                   conversationId={selected.id}
                   onSpawnTask={() => setSpawnTaskOpen(true)}
@@ -3661,6 +3686,8 @@ function Composer({
   aiDrafting,
   aiReasoning,
   aiPrecedents,
+  replacedByAi,
+  onRestoreMine,
   composerRef,
   conversationId,
   onSpawnTask,
@@ -3686,6 +3713,8 @@ function Composer({
     category: string | null;
     whatWorked: string;
   }>;
+  replacedByAi?: string | null;
+  onRestoreMine?: () => void;
   composerRef: React.RefObject<HTMLTextAreaElement | null>;
   conversationId: string;
   onSpawnTask: () => void;
@@ -3866,7 +3895,9 @@ function Composer({
               endpoint={`/api/care/conversations/${conversationId}/agent-upload`}
               signEndpoint={`/api/care/conversations/${conversationId}/agent-upload/sign`}
               onUploadComplete={(r) => {
-                if (r.ok) onAssetUploaded?.();
+                // An upload with no clear answer may have posted the file to the thread: read it again before anyone
+                // uploads it a second time.
+                if (r.ok || r.unknown) onAssetUploaded?.();
               }}
             />
           </>
@@ -3916,6 +3947,14 @@ function Composer({
             </ul>
           </div>
         </AdvancedDetail>
+      )}
+      {replacedByAi && onRestoreMine && (
+        <p role="status" className="mb-2 flex flex-wrap items-center gap-2 text-[11px] text-secondary">
+          The Co-pilot draft replaced what you typed.
+          <button type="button" onClick={onRestoreMine} className="font-semibold text-brand underline">
+            Put back what you typed
+          </button>
+        </p>
       )}
       <div className="flex items-end gap-2">
         <textarea
@@ -5485,7 +5524,7 @@ function ToolPanelShell({
   return (
     <div
       className="fixed inset-0 z-50 bg-black/40 flex justify-end"
-      onClick={onClose}
+      onClick={() => dialogRef.requestClose()}
     >
       <div
         ref={dialogRef}

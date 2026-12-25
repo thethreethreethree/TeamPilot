@@ -60,4 +60,13 @@ describe("AccountOnboarding", () => {
     render(<AccountOnboarding accountId="a1" />);
     expect((await screen.findByRole("alert")).textContent).toContain("Couldn't load onboarding");
   });
+
+  it("a failed first read offers Try again, which shows the steps when it reads (2026-12-24 sweep)", async () => {
+    let reads = 0;
+    stub(() => (++reads === 1 ? new Response("{}", { status: 500 }) : new Response(JSON.stringify(body()))));
+    render(<AccountOnboarding accountId="a1" />);
+    await screen.findByText(/Couldn.t load onboarding just now/);
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+    expect(await screen.findByText("1 of 2 done")).toBeTruthy();
+  });
 });

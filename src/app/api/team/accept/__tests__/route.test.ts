@@ -13,10 +13,11 @@ vi.mock("@/lib/supabase/config", () => ({ supabaseEnabled: true }));
 import { createClient } from "@/lib/supabase/server";
 import { POST } from "../route";
 
-function fakeSb(o: { user?: { id: string } | null; rpcData?: unknown; rpcErr?: unknown }) {
+function fakeSb(o: { user?: { id: string } | null; rpcData?: unknown; rpcErr?: unknown; invite?: unknown }) {
   return {
     auth: { getUser: async () => ({ data: { user: o.user === undefined ? { id: "u1" } : o.user } }) },
     rpc: async () => ({ data: o.rpcData ?? null, error: o.rpcErr ?? null }),
+    from: () => ({ select: () => ({ eq: () => ({ maybeSingle: async () => ({ data: o.invite ?? null, error: null }) }) }) }),
   };
 }
 const mock = (sb: unknown) =>
@@ -65,5 +66,29 @@ describe("POST /api/team/accept", () => {
     const res = await POST(req({ code: "INV123", fullName: "Alice" }));
     expect(res.status).toBe(200);
     expect((await res.json()).companyId).toBe("co-1");
+  });
+
+  describe("pressed again after an answer that was lost (2026-12-24)", () => {
+    const already = { code: "P0001", message: "Invitation already accepted" };
+    it("accepted by this same person, and visible to them: a success with the company", async () => {
+      mock(fakeSb({ rpcErr: already, invite: { company_id: "co-1", accepted_by: "u1" } }));
+      const res = await POST(req({ code: "INV123" }));
+      expect(res.status).toBe(200);
+      expect(await res.json()).toEqual({ companyId: "co-1", alreadyAccepted: true });
+    });
+    it("accepted by someone else: still refused", async () => {
+      mock(fakeSb({ rpcErr: already, invite: { company_id: "co-1", accepted_by: "someone-else" } }));
+      const res = await POST(req({ code: "INV123" }));
+      expect(res.status).toBe(422);
+      expect((await res.json()).error).toBe("Invitation already accepted");
+    });
+    it("not visible to them (not in that company): still refused", async () => {
+      mock(fakeSb({ rpcErr: already, invite: null }));
+      expect((await POST(req({ code: "INV123" }))).status).toBe(422);
+    });
+    it("another refusal never reads the invitation as a success", async () => {
+      mock(fakeSb({ rpcErr: { code: "P0001", message: "Invitation expired" }, invite: { company_id: "co-1", accepted_by: "u1" } }));
+      expect((await POST(req({ code: "INV123" }))).status).toBe(422);
+    });
   });
 });

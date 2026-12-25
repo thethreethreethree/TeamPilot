@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
+import LoadFailedLine from "@/components/ui/LoadFailedLine";
 import { Loader2, ShieldCheck, Trash2 } from "lucide-react";
 
 /**
@@ -78,9 +79,11 @@ export function TwoFactorPanel() {
     setNote(null);
     try {
       const r = await fetch("/api/me/mfa", { method: "DELETE", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ factorId: f.id }) });
-      const j = (await r.json().catch(() => ({}))) as { error?: string; on?: boolean };
+      const j = (await r.json().catch(() => ({}))) as { error?: string; on?: boolean; removed?: boolean };
       if (!r.ok) {
         setNote(j.error ?? "Couldn't remove it.");
+        // Removed, but what is left could not be confirmed: the list is read again here so it shows what is there now.
+        if (j.removed) await load();
         return;
       }
       setNote(j.on ? "Removed. Your other authenticator still protects sign-in." : "Removed. Signing in no longer asks for a code.");
@@ -108,7 +111,14 @@ export function TwoFactorPanel() {
       </p>
 
       {failed ? (
-        <p role="alert" className="text-xs text-muted">Couldn&apos;t load your sign-in methods. Refresh to try again.</p>
+        <LoadFailedLine
+          onRetry={() => {
+            setFailed(false);
+            void load();
+          }}
+        >
+          Couldn&apos;t load your sign-in methods.
+        </LoadFailedLine>
       ) : factors === null ? (
         <p className="flex items-center gap-2 text-xs text-muted"><Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden /> Loading…</p>
       ) : (

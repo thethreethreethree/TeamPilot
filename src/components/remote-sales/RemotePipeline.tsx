@@ -55,6 +55,8 @@ import { errorText } from "@/lib/http/errorText";
 import { useLatestOnly } from "@/lib/hooks/useLatestOnly";
 import { typedAmount, NOT_AN_AMOUNT } from "@/lib/format/typedAmount";
 import { signedWholeDollars, wholeDollars } from "@/lib/format/wholeDollars";
+import LoadFailedLine from "@/components/ui/LoadFailedLine";
+import { answerMayHaveLanded } from "@/lib/http/fetchJson";
 
 /**
  * Remote Sales → Pipeline (Macro Mode, docs/rss/MACRO-MODE-SPEC.md, 0303) — ELOSTATE's own simple CRM, so a rep does
@@ -207,9 +209,9 @@ export function RemotePipeline() {
       setData(j);
     } catch {
       if (!isLatest()) return;
-      // Clear what was shown (2026-11-23): otherwise, after switching "Whose pipeline", the stage totals kept the
-      // PREVIOUS person's amounts and counts above "Couldn't load the pipeline".
-      setData(null);
+      // A switch of "Whose pipeline" has already cleared the last person's deals (the effect below), so nothing of
+      // theirs can stay above the failure. A refresh after editing a deal that fails keeps the pipeline and the open
+      // deal under a notice, where clearing here used to empty the page and close the deal (2026-12-24).
       setFailed(true);
     }
   }, [whose, beginLoad]);
@@ -338,7 +340,7 @@ export function RemotePipeline() {
         </div>
       </div>
 
-      {adding && whose === "mine" && <NewProspect org0={startOrg ?? ""} onDone={(id, note) => { setAdding(false); setAddNote(note ?? null); void load(); if (id) open(id); }} />}
+      {adding && whose === "mine" && <NewProspect org0={startOrg ?? ""} onUnsure={() => void load()} onDone={(id, note) => { setAdding(false); setAddNote(note ?? null); void load(); if (id) open(id); }} />}
       {addNote && (
         <p role="alert" className="text-xs text-amber-700 dark:text-amber-300">
           {addNote}{" "}
@@ -354,9 +356,14 @@ export function RemotePipeline() {
       {/* Stage names already used in this pipeline (2026-11-23): picking one keeps spellings the same, so a practice
           scenario tagged "Demo" reaches every prospect at "Demo" (stage tags match on the normalised name). */}
       <datalist id="stage-names-in-use">{stagesInUse((data?.prospects ?? []).map((p) => p.stageLabel)).map((s) => <option key={s} value={s} />)}</datalist>
+      {failed && data && (
+        <LoadFailedLine onRetry={() => load()} className="text-xs text-amber-700 dark:text-amber-300">
+          The last refresh of the pipeline did not finish. What is shown is from the last load and may be out of date.
+        </LoadFailedLine>
+      )}
       {view === "board" ? (
-        failed ? (
-          <p role="alert" className="rounded-xl border border-default bg-surface p-6 text-center text-xs text-muted">Couldn&apos;t load the pipeline. Refresh to try again.</p>
+        failed && !data ? (
+          <LoadFailedLine onRetry={() => load()} className="justify-center rounded-xl border border-default bg-surface p-6 text-center text-xs text-muted">Couldn&apos;t load the pipeline.</LoadFailedLine>
         ) : !data ? (
           <p className="flex items-center justify-center gap-2 p-6 text-xs text-muted"><Loader2 className="h-4 w-4 animate-spin" aria-hidden /> Loading pipeline…</p>
         ) : (
@@ -418,7 +425,7 @@ export function RemotePipeline() {
               timeZone={companyZone}
             />
           )}
-          <ForecastView prospects={data?.prospects ?? null} failed={failed} onOpen={goTo} />
+          <ForecastView prospects={data?.prospects ?? null} failed={failed} onOpen={goTo} onRetry={() => load()} />
           {data && <PipelineChanges key={whose} whose={whose} onOpen={goTo} />}
           {/* Founder picker 2026-12-12 (C-DEAL-45, C-DASH-10): win/loss back on screen, for managers, below the forecast. */}
           {data && isManager && <WinLossBreakdown key={`wl-${whose}`} whose={whose} prospects={data.prospects} onOpen={goTo} nameOf={(id) => (id === data.viewerId ? "You" : nameOf(id))} />}
@@ -429,8 +436,8 @@ export function RemotePipeline() {
 
       {!simple && data && data.prospects.length > 0 && <AskPipeline key={whose} scope={whose} onOpen={goTo} />}
 
-      {failed ? (
-        <p role="alert" className="rounded-xl border border-default bg-surface p-6 text-center text-xs text-muted">Couldn&apos;t load the pipeline. Refresh to try again.</p>
+      {failed && !data ? (
+        <LoadFailedLine onRetry={() => load()} className="justify-center rounded-xl border border-default bg-surface p-6 text-center text-xs text-muted">Couldn&apos;t load the pipeline.</LoadFailedLine>
       ) : !data ? (
         <p className="flex items-center justify-center gap-2 p-6 text-xs text-muted">
           <Loader2 className="h-4 w-4 animate-spin" aria-hidden /> Loading pipeline…
@@ -518,7 +525,10 @@ export function RemotePipeline() {
   );
 }
 
-function NewProspect({ onDone, org0 = "" }: { onDone: (id: string | null, note?: string) => void; org0?: string }) {
+const PROSPECT_NO_ANSWER =
+  "The server did not answer, so the prospect may have been added. The list has been read again: if it is not there, press Add to pipeline again.";
+
+function NewProspect({ onDone, onUnsure, org0 = "" }: { onDone: (id: string | null, note?: string) => void; onUnsure?: () => void; org0?: string }) {
   const simpleNew = useContext(SimpleView);
   const [name, setName] = useState("");
   const [org, setOrg] = useState(org0);
@@ -547,8 +557,15 @@ function NewProspect({ onDone, org0 = "" }: { onDone: (id: string | null, note?:
           ...(next ? { nextCallDate: next } : {}),
           ...(source.trim() ? { source: source.trim() } : {}),
         }),
-      });
-      const d = (await r.json().catch(() => ({}))) as { id?: string; error?: string };
+      }).catch(() => null);
+      const d = (r ? await r.json().catch(() => ({})) : {}) as { id?: string; error?: string };
+      // No answer, a gateway page or a 5xx with no sentence, or a success cut off before its id: it may have been added.
+      // The form keeps what was typed and the list is read again, so a second press is a choice made looking at it.
+      if (!r || (r.ok && !d.id) || (!r.ok && !d.id && answerMayHaveLanded(r.status, d))) {
+        setErr(PROSPECT_NO_ANSWER);
+        onUnsure?.();
+        return;
+      }
       // Added, but a later step failed (its account): the deal exists, so the form closes on it and the warning goes
       // with it. Leaving the form filled invited a second click and a second deal (review 2026-12-15).
       if (!r.ok && d.id) return onDone(d.id, d.error ?? "The prospect was added, but not everything was saved.");
@@ -1264,6 +1281,8 @@ function StagePractice({ prospectId }: { prospectId: string }) {
   const router = useRouter();
   const [res, setRes] = useState<{ stage: string | null; canStart: boolean; scenarios: StageScenario[] } | null>(null);
   const [failed, setFailed] = useState(false);
+  // Bumped by Try again: the read runs again.
+  const [attempt, setAttempt] = useState(0);
   const [busy, setBusy] = useState<string | null>(null);
   const [err, setErr] = useState<string | null>(null);
 
@@ -1276,9 +1295,9 @@ function StagePractice({ prospectId }: { prospectId: string }) {
     return () => {
       live = false;
     };
-  }, [prospectId]);
+  }, [prospectId, attempt]);
 
-  if (failed) return <p role="alert" className="text-xs text-muted">Couldn&apos;t load practice for this stage.</p>;
+  if (failed) return <LoadFailedLine onRetry={() => { setFailed(false); setAttempt((n) => n + 1); }}>Couldn&apos;t load practice for this stage.</LoadFailedLine>;
   if (!res || res.scenarios.length === 0) return null;
 
   const start = async (s: StageScenario) => {
@@ -1523,6 +1542,8 @@ function PipelineChanges({ whose, onOpen }: { whose: string; onOpen: (id: string
   const [week, setWeek] = useState<0 | 1>(0);
   const [res, setRes] = useState<{ summary: { new: number; newValue: number; won: number; wonValue: number; lost: number; lostValue: number; moved: number; slipped: number }; changes: ChangeRow[]; trend?: Array<{ at: string; open: number; value: number; unpriced: number }>; trendByCategory?: CategoryWeek[]; created?: CreatedWeek[]; waterfall?: Waterfall } | null>(null);
   const [failed, setFailed] = useState(false);
+  // Try again reads the changes again (2026-12-24 sweep: the line said only to refresh the page).
+  const [attempt, setAttempt] = useState(0);
   useEffect(() => {
     let live = true;
     const monday = weekStart(today());
@@ -1543,7 +1564,7 @@ function PipelineChanges({ whose, onOpen }: { whose: string; onOpen: (id: string
     return () => {
       live = false;
     };
-  }, [whose, week]);
+  }, [whose, week, attempt]);
   const detail = (c: ChangeRow) =>
     c.kind === "stage" ? `${c.from ?? "no stage"} → ${c.to ?? "no stage"}`
     : c.kind === "amount" ? `${c.from == null ? "none" : money(Number(c.from))} → ${c.to == null ? "none" : money(Number(c.to))}`
@@ -1562,7 +1583,7 @@ function PipelineChanges({ whose, onOpen }: { whose: string; onOpen: (id: string
         </div>
       </div>
       {failed ? (
-        <p role="alert" className="mt-2 text-xs text-muted">Couldn&apos;t load the changes. Refresh to try again.</p>
+        <LoadFailedLine onRetry={() => setAttempt((n) => n + 1)} className="mt-2 text-xs text-muted">Couldn&apos;t load the changes.</LoadFailedLine>
       ) : !res ? (
         <p className="mt-2 flex items-center gap-2 text-xs text-muted"><Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden /> Reading the pipeline&apos;s history…</p>
       ) : res.changes.length === 0 ? (
@@ -1820,9 +1841,10 @@ function StageConversion({ prospects }: { prospects: Prospect[] }) {
   );
 }
 
-function ForecastView({ prospects, failed, onOpen }: { prospects: Prospect[] | null; failed: boolean; onOpen: (id: string) => void }) {
+function ForecastView({ prospects, failed, onOpen, onRetry }: { prospects: Prospect[] | null; failed: boolean; onOpen: (id: string) => void; onRetry: () => void | Promise<unknown> }) {
   const { limits, words: RISK_WORDS, failed: limitsFailed } = useRiskLimits();
-  if (failed) return <p role="alert" className="rounded-xl border border-default bg-surface p-6 text-center text-xs text-muted">Couldn&apos;t load the pipeline. Refresh to try again.</p>;
+  // Deals already on screen stay when a refresh fails; the page says that refresh did not finish (2026-12-24 sweep).
+  if (failed && !prospects) return <LoadFailedLine onRetry={onRetry} className="justify-center rounded-xl border border-default bg-surface p-6 text-xs text-muted">Couldn&apos;t load the pipeline.</LoadFailedLine>;
   if (!prospects)
     return (
       <p className="flex items-center justify-center gap-2 p-6 text-xs text-muted">

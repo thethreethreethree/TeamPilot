@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
-import { render, screen, fireEvent, cleanup } from "@testing-library/react";
+import { render, screen, fireEvent, cleanup, waitFor } from "@testing-library/react";
 
 /**
  * Door player (2026-12-06). Allowed: a recording → a player, and each transcript time is a "Play from" button.
@@ -48,5 +48,38 @@ describe("door pitch player", () => {
     await screen.findByText("Got fiber?");
     expect(container.querySelector("audio")).toBeNull();
     expect(screen.queryByRole("button", { name: /Play from/ })).toBeNull();
+  });
+
+  it("Try again fetches a fresh link in place and the player comes back, without the page reloading", async () => {
+    const f = vi.fn()
+      .mockResolvedValueOnce({ ok: true, status: 200, json: async () => detail("https://signed.example/old") })
+      .mockResolvedValueOnce({ ok: true, status: 200, json: async () => detail("https://signed.example/new") });
+    vi.stubGlobal("fetch", f);
+    const { container } = render(<PitchDetail pitchId="p1" />);
+    await screen.findByRole("button", { name: "Play from 0:01" });
+    fireEvent.error(container.querySelector("audio")!);
+    await screen.findByText(/won.t play in this browser/i);
+    expect(screen.queryByText(/reload the page/i)).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: /try again/i }));
+    await waitFor(() => expect(container.querySelector("audio")?.getAttribute("src")).toBe("https://signed.example/new"));
+    expect(f).toHaveBeenCalledTimes(2);
+    expect(f.mock.calls[1]?.[0]).toBe("/api/coach/sales-session/report-card/p1");
+    expect(screen.getByText("Got fiber?")).toBeTruthy();
+    expect(screen.queryByText(/won.t play in this browser/i)).toBeNull();
+  });
+
+  it("a fresh-link read that fails keeps the message and says it still did not load", async () => {
+    const f = vi.fn()
+      .mockResolvedValueOnce({ ok: true, status: 200, json: async () => detail("https://signed.example/old") })
+      .mockResolvedValueOnce({ ok: false, status: 500, json: async () => ({}) });
+    vi.stubGlobal("fetch", f);
+    const { container } = render(<PitchDetail pitchId="p1" />);
+    await screen.findByRole("button", { name: "Play from 0:01" });
+    fireEvent.error(container.querySelector("audio")!);
+    await screen.findByText(/won.t play in this browser/i);
+    fireEvent.click(screen.getByRole("button", { name: /try again/i }));
+    expect(await screen.findByText(/still did not load/i)).toBeTruthy();
+    expect(container.querySelector("audio")).toBeNull();
+    expect(screen.getByText("Got fiber?")).toBeTruthy();
   });
 });

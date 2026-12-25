@@ -100,6 +100,10 @@ describe("deal AI fields", () => {
     const r = await post({ action: "validate", fieldId: "budget" });
     expect(r.status).toBe(403);
     expect((await r.json()).error).toMatch(/rep or their manager/);
+    // A write the policy refuses is a field that changed: said with the verdict the panel reads again on.
+    const w = await post({ action: "write", fieldId: "budget", value: false });
+    expect(w.status).toBe(403);
+    expect(await w.json()).toEqual({ error: "That field changed since you opened it.", changed: true });
   });
   it("fill: runs on the calls the caller can open and maps every result", async () => {
     expect(await (await post({ action: "fill" })).json()).toEqual({ ok: true, found: 1, of: 2, calls: 1 });

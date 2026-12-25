@@ -35,6 +35,7 @@ import { LearningHint } from "@/components/learning/LearningHint";
 import { ONE_LINERS_LABEL, ROLEPLAY_PRACTICE_LABEL } from "@/lib/coach/labels";
 import type { SalesContext } from "@/lib/coach/sessionContext";
 import { errorText } from "@/lib/http/errorText";
+import { sendJson } from "@/lib/http/fetchJson";
 
 /**
  * /dashboard/sales-coach — Sales Coach product home.
@@ -78,6 +79,9 @@ export default function SalesCoachHome() {
   const [starting, setStarting] = useState(false);
   const startingRef = useRef(false);
   const [error, setError] = useState<string | null>(null);
+  // The session may have started (no answer, or an answer cut off): the start button stays off and the line links to
+  // the sessions list, so the same session is not started twice (cross-exam round 29, the After Pitch rule).
+  const [startMaybe, setStartMaybe] = useState(false);
 
   // Macro Mode (per-rep). The dashboard owns this so it can FOCUS the mobile home when it's on: hide the two
   // non-door-to-door cards and swap the stat pills for the 3 all-time door KPIs (founder 2026-08-18).
@@ -85,6 +89,37 @@ export default function SalesCoachHome() {
   const [macroSaving, setMacroSaving] = useState(false);
   // A failed switch flips back; say why, or the rep sees a switch that will not move (audit 2026-12-15).
   const [macroError, setMacroError] = useState<string | null>(null);
+  // The server did not answer a switch and a read-back failed too: the line offers Check again, in place.
+  const [macroUnsure, setMacroUnsure] = useState(false);
+
+  /** The setting as the server has it, or null when that cannot be read either. */
+  const readMacro = useCallback(async (): Promise<boolean | null> => {
+    try {
+      const r = await fetch("/api/coach/sales-session/macro-mode");
+      return r.ok ? Boolean(((await r.json()) as { enabled?: unknown }).enabled) : null;
+    } catch {
+      return null;
+    }
+  }, []);
+  const showMacro = useCallback((actual: boolean) => {
+    setMacroOn(actual);
+    window.dispatchEvent(new CustomEvent("elostate:macro-mode", { detail: actual }));
+  }, []);
+  // Check again: reads the setting in place. "Reload the page" cleared what the rep had typed on this home
+  // (supervisor round 27, the same class as the sign-in wipe the founder reported).
+  const checkMacro = useCallback(async () => {
+    if (macroSaving) return;
+    setMacroSaving(true);
+    const actual = await readMacro();
+    setMacroSaving(false);
+    if (actual === null) {
+      setMacroError("Still no answer from the server, so where Macro Mode stands is unknown. Check again in a moment.");
+      return;
+    }
+    showMacro(actual);
+    setMacroUnsure(false);
+    setMacroError(null);
+  }, [macroSaving, readMacro, showMacro]);
 
   useEffect(() => {
     fetch("/api/coach/sales-session/macro-mode")
@@ -98,19 +133,34 @@ export default function SalesCoachHome() {
     const next = !macroOn;
     setMacroSaving(true);
     setMacroError(null);
+    setMacroUnsure(false);
     setMacroOn(next); // optimistic
     // Broadcast so SalesCoachShell's sidebar hides/shows the two focus-out entries in sync with the toggle.
     window.dispatchEvent(new CustomEvent("elostate:macro-mode", { detail: next }));
     try {
-      const res = await fetch("/api/coach/sales-session/macro-mode", {
+      const res = await sendJson("/api/coach/sales-session/macro-mode", {
         method: "POST",
         headers: { "content-type": "application/json" },
         body: JSON.stringify({ enabled: next }),
       });
+      if (res.unknown) {
+        // No answer: the switch may have changed on the server. Flipping it back and saying "didn't change" could be
+        // untrue, so read the setting again and show the server's answer.
+        const actual = await readMacro();
+        if (actual === null) {
+          setMacroUnsure(true);
+          setMacroError(`The server did not answer, so Macro Mode may or may not be ${next ? "on" : "off"}.`);
+        } else {
+          showMacro(actual);
+          if (actual !== next) setMacroError(`Couldn't turn Macro Mode ${next ? "on" : "off"}. Try again.`);
+        }
+        return;
+      }
       if (!res.ok) {
         setMacroOn(!next);
         window.dispatchEvent(new CustomEvent("elostate:macro-mode", { detail: !next }));
-        setMacroError(`Couldn't turn Macro Mode ${next ? "on" : "off"}. Try again.`);
+        // The route's sentence when it gave one (a signed-out rep reads that the sign-in has ended, not "Try again").
+        setMacroError((res.j as { error?: string } | null)?.error ?? `Couldn't turn Macro Mode ${next ? "on" : "off"}. Try again.`);
       }
     } catch {
       setMacroOn(!next);
@@ -119,7 +169,7 @@ export default function SalesCoachHome() {
     } finally {
       setMacroSaving(false);
     }
-  }, [macroOn, macroSaving]);
+  }, [macroOn, macroSaving, readMacro, showMacro]);
 
   const load = useCallback(async () => {
     // Home fetches the dashboard stats (desktop tiles + mobile PITCHES pill)
@@ -171,7 +221,7 @@ export default function SalesCoachHome() {
     setStarting(true);
     setError(null);
     try {
-      const res = await fetch("/api/coach/sales-session", {
+      const res = await sendJson("/api/coach/sales-session", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -182,12 +232,24 @@ export default function SalesCoachHome() {
           offer: offer.trim() || undefined,
         }),
       });
-      if (!res.ok) {
-        const b = (await res.json().catch(() => null)) as { error?: string } | null;
-        throw new Error(b?.error ?? "Couldn't start");
+      // No answer: the session may exist already; starting again would make a second one (2026-12-24 sweep).
+      if (res.unknown) {
+        setError("The server did not answer, so the session may have started. Check your sessions before starting another, so it is not counted twice.");
+        setStartMaybe(true);
+        setStarting(false);
+        return;
       }
-      const { session } = await res.json();
-      router.push(`/dashboard/sales-coach/${session.id}`);
+      if (!res.ok) throw new Error((res.j as { error?: string }).error ?? "Couldn't start");
+      // An answer cut off on the way back is still a started session: say so, never a raw "cannot read 'id'" error
+      // (supervisor round 27).
+      const sessionId = (res.j as { session?: { id?: unknown } } | null)?.session?.id;
+      if (typeof sessionId !== "string" || !sessionId) {
+        setError("The session started, but the answer was cut off. Check your sessions to open it, rather than starting another.");
+        setStartMaybe(true);
+        setStarting(false);
+        return;
+      }
+      router.push(`/dashboard/sales-coach/${sessionId}`);
     } catch (e) {
       setError(errorText(e));
       startingRef.current = false;
@@ -270,7 +332,16 @@ export default function SalesCoachHome() {
               <ArrowLeft className="w-3 h-3" aria-hidden />
               {macroSaving ? "Leaving…" : "Exit Macro Mode"}
             </button>
-            {macroError && <span role="alert" className="text-[11px] text-amber-700 dark:text-amber-300">{macroError}</span>}
+            {macroError && (
+              <span role="alert" className="text-[11px] text-amber-700 dark:text-amber-300">
+                {macroError}
+                {macroUnsure && (
+                  <button type="button" onClick={() => void checkMacro()} disabled={macroSaving} className="ml-1.5 underline font-medium disabled:opacity-50">
+                    Check again
+                  </button>
+                )}
+              </span>
+            )}
             </span>
           </div>
           <MobileHomePager
@@ -292,7 +363,7 @@ export default function SalesCoachHome() {
                     <MobileCard href="/dashboard/sales-coach/doors" icon={DoorOpen} title="Door Log" sub="Log every door, fast" />
                   </div>
                 </div>
-                <MacroModeToggle enabled={macroOn} saving={macroSaving} onToggle={toggleMacro} error={macroError} />
+                <MacroModeToggle enabled={macroOn} saving={macroSaving} onToggle={toggleMacro} error={macroError} onCheck={macroUnsure ? () => void checkMacro() : undefined} />
                 <Link
                   href="/extension/download-sales"
                   className="mt-3 hidden sm:flex items-center justify-between gap-2 rounded-xl border border-ember-400/30 bg-ember-400/[0.06] px-4 py-3 hover:bg-ember-400/[0.1] transition-colors"
@@ -385,7 +456,7 @@ export default function SalesCoachHome() {
         )}
 
         {/* Macro Mode — per-rep door-to-door toggle (reveals Door Log + Report Card). */}
-        <MacroModeToggle enabled={macroOn} saving={macroSaving} onToggle={toggleMacro} error={macroError} />
+        <MacroModeToggle enabled={macroOn} saving={macroSaving} onToggle={toggleMacro} error={macroError} onCheck={macroUnsure ? () => void checkMacro() : undefined} />
 
         {/* Stat bubbles — Pitches + Roleplays (the non-macro home; Roleplays is honestly 0 until Roleplay
             Practice ships — the no-instant-results honesty rule). Held while macroOn===null so nothing flashes
@@ -448,11 +519,24 @@ export default function SalesCoachHome() {
                   placeholder="Client / campaign (required)"
                 />
               )}
-              {error && <p role="alert" className="text-[11px] text-amber-300">{error}</p>}
+              {error && (
+                <p role="alert" className="text-[11px] text-amber-300">
+                  {error}
+                  {startMaybe && (
+                <>
+                  {" "}
+                  <Link href="/dashboard/sales-coach/sessions" className="font-semibold underline">
+                    Open your sessions
+                  </Link>
+                </>
+              )}
+                </p>
+              )}
               <DeckButton
                 pending={starting}
                 icon={<Mic className="w-4 h-4" aria-hidden />}
                 onClick={() => void start()}
+                disabled={startMaybe}
                 className="w-full"
               >
                 Start session
@@ -556,7 +640,7 @@ export default function SalesCoachHome() {
             <DeckButton
               pending={starting}
               onClick={() => void start()}
-              disabled={!isStandard && !clientLabel.trim()}
+              disabled={startMaybe || (!isStandard && !clientLabel.trim())}
               icon={<Mic className="w-4 h-4" aria-hidden />}
               className="w-full"
             >
@@ -601,7 +685,19 @@ export default function SalesCoachHome() {
               />
             </div>
           )}
-          {error && <p role="alert" className="text-xs text-amber-300 mt-2">{error}</p>}
+          {error && (
+            <p role="alert" className="text-xs text-amber-300 mt-2">
+              {error}
+              {startMaybe && (
+                <>
+                  {" "}
+                  <Link href="/dashboard/sales-coach/sessions" className="font-semibold underline">
+                    Open your sessions
+                  </Link>
+                </>
+              )}
+            </p>
+          )}
         </DeckCard>
 
         {/* Macro Mode — per-rep door-to-door toggle. showLinks: on DESKTOP this card carries the nav to the 3

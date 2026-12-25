@@ -11,6 +11,7 @@ import {
   type ClassificationDraft,
 } from "./ClassificationModal";
 import { useToast } from "@/components/ui/toast";
+import { sendJson, UNSURE_TITLE } from "@/lib/http/fetchJson";
 
 /**
  * Asset System v1 — Tasks integration.
@@ -77,8 +78,9 @@ export function TaskAssetsSection({
         fetch("/api/departments"),
         fetch("/api/tasks"),
       ]);
-      if (filesRes.ok) {
-        const data = await filesRes.json();
+      // A body cut off is a failed read too (2026-12-24), said like the others.
+      const data = filesRes.ok ? await filesRes.json().catch(() => null) : null;
+      if (data && typeof data === "object") {
         setFiles(data.files ?? []);
         setCasualRemaining(data.casual?.remaining ?? 3);
         setLoadError(false);
@@ -88,7 +90,7 @@ export function TaskAssetsSection({
         setLoadError(true);
       }
       if (depsRes.ok) {
-        const data = await depsRes.json();
+        const data = (await depsRes.json().catch(() => null)) ?? {};
         setDepartments(
           (data.departments ?? []).map((d: { id: string; name: string }) => ({
             id: d.id,
@@ -97,7 +99,7 @@ export function TaskAssetsSection({
         );
       }
       if (tasksRes.ok) {
-        const data = await tasksRes.json();
+        const data = (await tasksRes.json().catch(() => null)) ?? {};
         setTasks(
           (data.tasks ?? []).map((t: { id: string; title: string }) => ({
             id: t.id,
@@ -105,6 +107,9 @@ export function TaskAssetsSection({
           }))
         );
       }
+    } catch {
+      // No answer at all (2026-12-24): said, never an empty list or a rejection nobody sees.
+      setLoadError(true);
     } finally {
       setLoading(false);
     }
@@ -134,10 +139,16 @@ export function TaskAssetsSection({
       form.append("department_ids", draft.departmentIds.join(","));
     if (draft.tags.length) form.append("tags", draft.tags.join(","));
     form.append("access_role", draft.accessRole);
-    const res = await fetch("/api/files", { method: "POST", body: form });
+    const res = await sendJson("/api/files", { method: "POST", body: form });
+    if (res.unknown) {
+      // No answer: the file may be attached, and saving again uploaded a second copy (round 30 sweep). The modal closes,
+      // the files are read again, and the toast says to check before attaching it again.
+      toast.error(UNSURE_TITLE, "The server did not answer, so the file may have been attached. The files below were read again: check them before attaching it again.");
+      await refresh();
+      return;
+    }
     if (!res.ok) {
-      const data = await res.json().catch(() => null);
-      throw new Error(data?.error ?? "Upload failed.");
+      throw new Error((res.j as { error?: string }).error ?? "Upload failed.");
     }
     const classified =
       draft.departmentIds.length > 0 && draft.description.trim().length > 0;
@@ -151,14 +162,19 @@ export function TaskAssetsSection({
   };
 
   const openFile = async (id: string) => {
-    const res = await fetch(`/api/files/${id}`);
+    // No answer, or an answer cut off, says so (2026-12-24): before, either was a rejection and the click did nothing.
+    const res = await fetch(`/api/files/${id}`).catch(() => null);
+    if (!res) {
+      toast.error("Couldn't open file", "Couldn't reach the server. Try again.");
+      return;
+    }
     if (!res.ok) {
       const data = await res.json().catch(() => null);
       toast.error("Couldn't open file", data?.error ?? "Please try again.");
       return;
     }
-    const data = await res.json();
-    if (data.downloadUrl) {
+    const data = (await res.json().catch(() => null)) as { downloadUrl?: string | null } | null;
+    if (data?.downloadUrl) {
       window.open(data.downloadUrl, "_blank", "noopener");
     } else {
       toast.error("Couldn't open file", "No download link was returned.");

@@ -107,7 +107,9 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ pid
       company_id: r.deal.company_id, prospect_id: pid, field_id: f.id, field_type: f.type, action: body.action, value, actor_id: ctx.userId,
     });
     if (error) {
-      if (error.code === "42501") return NextResponse.json({ error: body.action === "validate" ? "Only the deal's rep or their manager can validate a value." : "That field has changed. Refresh and try again." }, { status: 403 });
+      // `changed` is the verdict the panel branches on: it reads the fields again itself (2026-12-24 sweep: this said
+      // to refresh the page).
+      if (error.code === "42501") return NextResponse.json(body.action === "validate" ? { error: "Only the deal's rep or their manager can validate a value." } : { error: "That field changed since you opened it.", changed: true }, { status: 403 });
       console.error(`[deal-ai-fields] value failed deal=${pid}: ${error.message}`);
       return NextResponse.json({ error: "Couldn't save that value." }, { status: 500 });
     }

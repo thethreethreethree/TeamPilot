@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { describe, it, expect, vi, afterEach } from "vitest";
-import { render, screen, cleanup, fireEvent } from "@testing-library/react";
+import { render, screen, cleanup, fireEvent, within } from "@testing-library/react";
 
 /** The accounts list: near-duplicate names are suggested to a person (never merged); no suggestion when none collide. */
 vi.mock("@/lib/hooks/useCurrentUserRole", () => ({ useIsSalesCoachManager: () => false }));
@@ -179,7 +179,7 @@ describe("RemoteAccounts — segments (C-ACCT-02)", () => {
 });
 
 describe("RemoteAccounts — saving a tab when the connection drops (2026-12-15)", () => {
-  it("says the server could not be reached instead of doing nothing", async () => {
+  it("a tab save with no answer says it may have gone through, instead of doing nothing", async () => {
     vi.stubGlobal("fetch", vi.fn(async (_u: string, init?: RequestInit) => {
       if (init?.method === "POST") throw new TypeError("Failed to fetch");
       return new Response(JSON.stringify({ accounts: [row("1", "Acme")], capped: false, views: [] }));
@@ -188,7 +188,7 @@ describe("RemoteAccounts — saving a tab when the connection drops (2026-12-15)
     await screen.findByText("Acme");
     fireEvent.change(screen.getByLabelText("Tab name"), { target: { value: "Hot" } });
     fireEvent.click(screen.getByRole("button", { name: "Save tab" }));
-    expect(await screen.findByText(/Could not reach the server/)).toBeTruthy();
+    expect(await screen.findByText(/may have gone through/)).toBeTruthy();
   });
   it("a double click on Save tab saves it once (audit 2026-12-15)", async () => {
     let release!: () => void;
@@ -256,5 +256,48 @@ describe("RemoteAccounts — review 2026-12-15", () => {
     fireEvent.click(screen.getByRole("button", { name: /^Ask$/ }));
     await screen.findByText("Fine.");
     expect(asks[0]!.ids).toEqual(["11111111-1111-4111-8111-111111111111"]);
+  });
+});
+
+describe("RemoteAccounts — a reload that fails (2026-12-24)", () => {
+  it("a search that fails keeps the accounts shown with a notice, and Try again reads again", async () => {
+    let reads = 0;
+    vi.stubGlobal("fetch", vi.fn(async (url: string) => {
+      if (!String(url).includes("/api/coach/remote/accounts?scope=")) return new Response(JSON.stringify({}));
+      reads += 1;
+      return reads === 2 ? new Response("{}", { status: 500 }) : new Response(JSON.stringify({ accounts: [row("1", "Acme")], capped: false }));
+    }));
+    render(<RemoteAccounts />);
+    await screen.findByText("Acme");
+    fireEvent.change(screen.getByPlaceholderText("Search accounts"), { target: { value: "glo" } });
+    const notice = (await screen.findByText(/The last refresh did not finish/)).closest("[role=alert]") as HTMLElement;
+    expect(screen.getByText("Acme")).toBeTruthy();
+    expect(screen.queryByText(/Couldn.t load accounts/)).toBeNull();
+    fireEvent.click(within(notice).getByRole("button", { name: "Try again" }));
+    await vi.waitFor(() => expect(reads).toBe(3));
+    await vi.waitFor(() => expect(screen.queryByText(/The last refresh did not finish/)).toBeNull());
+    expect(screen.getByText("Acme")).toBeTruthy();
+  });
+  it("the notice stays up while Try again runs, says Trying…, and says it still did not load when it fails again", async () => {
+    let reads = 0;
+    let release: (() => void) | null = null;
+    vi.stubGlobal("fetch", vi.fn(async (url: string) => {
+      if (!String(url).includes("/api/coach/remote/accounts?scope=")) return new Response(JSON.stringify({}));
+      reads += 1;
+      if (reads === 1) return new Response(JSON.stringify({ accounts: [row("1", "Acme")], capped: false }));
+      if (reads === 3) await new Promise<void>((r) => { release = r; });
+      return new Response("{}", { status: 500 });
+    }));
+    render(<RemoteAccounts />);
+    await screen.findByText("Acme");
+    fireEvent.change(screen.getByPlaceholderText("Search accounts"), { target: { value: "glo" } });
+    const notice = (await screen.findByText(/The last refresh did not finish/)).closest("[role=alert]") as HTMLElement;
+    fireEvent.click(within(notice).getByRole("button", { name: "Try again" }));
+    await vi.waitFor(() => expect(release).not.toBeNull());
+    expect(notice.isConnected).toBe(true);
+    expect(within(notice).getByRole("button", { name: "Trying…" })).toBeTruthy();
+    release!();
+    await vi.waitFor(() => expect(notice.textContent).toContain("It still did not load."));
+    expect(screen.getByText("Acme")).toBeTruthy();
   });
 });

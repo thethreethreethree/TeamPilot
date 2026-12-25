@@ -35,6 +35,32 @@ function serve(stats: () => { ok: boolean; body?: unknown; status?: number }) {
 }
 
 describe("RemoteCallPanel stats states", () => {
+  it("cut sections not checked: Try again asks again in place, and a check that runs brings the player (2026-12-24 sweep)", async () => {
+    const answers = [{ ok: true, body: { ...WIRE, audioUnchecked: true } }, { ok: true, body: { ...WIRE, audioUrl: "https://x/a.mp3" } }];
+    const f = serve(() => answers.shift() ?? { ok: true, body: { ...WIRE, audioUrl: "https://x/a.mp3" } });
+    render(<RemoteCallPanel sessionId="s1" />);
+    const line = await screen.findByText(/Couldn.t check this recording for cut sections/);
+    expect(line.textContent).not.toMatch(/Refresh/);
+    const before = f.mock.calls.filter((c) => String(c[0]).endsWith("/stats")).length;
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+    await waitFor(() => expect(screen.queryByText(/Couldn.t check this recording for cut sections/)).toBeNull());
+    expect(f.mock.calls.filter((c) => String(c[0]).endsWith("/stats")).length).toBe(before + 1);
+  });
+  it("cut sections still not checked: the line says the second try failed too", async () => {
+    serve(() => ({ ok: true, body: { ...WIRE, audioUnchecked: true } }));
+    render(<RemoteCallPanel sessionId="s1" />);
+    await screen.findByText(/Couldn.t check this recording for cut sections/);
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+    expect(await screen.findByText(/It still did not load/)).toBeTruthy();
+  });
+  it("cut sections not checked and the second read fails: the line stays and says so", async () => {
+    const answers = [{ ok: true, body: { ...WIRE, audioUnchecked: true } }, { ok: false }];
+    serve(() => answers.shift() ?? { ok: false });
+    render(<RemoteCallPanel sessionId="s1" />);
+    await screen.findByText(/Couldn.t check this recording for cut sections/);
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+    expect(await screen.findByText(/It still did not load/)).toBeTruthy();
+  });
   it("a failed first read says so, and Try again reads it again", async () => {
     const answers = [{ ok: false }, { ok: true, body: { ...WIRE, ownCall: true } }];
     serve(() => answers.shift() ?? { ok: true, body: WIRE });

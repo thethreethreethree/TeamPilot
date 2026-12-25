@@ -121,6 +121,7 @@ export default function CareAgentsPage() {
       toast.success("Saved.");
       void refresh();
     } else {
+      if (res.unknown) void refresh();
       toast.error("Couldn't save routing settings.");
     }
   };

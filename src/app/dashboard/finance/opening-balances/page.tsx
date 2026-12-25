@@ -134,7 +134,7 @@ export default function OpeningBalancesPage() {
         }),
       });
       const j = res.j;
-      if (!res.ok) return toast.error(j.error ?? "Could not stage the import.");
+      if (!res.ok) { if (res.unknown) void load().catch(loadFailure); return toast.error(j.error ?? "Could not stage the import."); }
       setRaw("");
       toast.success("Trial balance staged", "Review it below, then post it to the ledger.");
       void load().catch(loadFailure);
@@ -153,7 +153,7 @@ export default function OpeningBalancesPage() {
         body: JSON.stringify({ action: "post", batchId: id, periodId: openPeriod.id }),
       });
       const j = res.j;
-      if (!res.ok) return toast.error(j.error ?? "Could not post opening balances.");
+      if (!res.ok) { if (res.unknown) void load().catch(loadFailure); return toast.error(j.error ?? "Could not post opening balances."); }
       toast.success("Opening balances posted", "Your books now start where the old ones ended.");
       void load().catch(loadFailure);
     } finally {

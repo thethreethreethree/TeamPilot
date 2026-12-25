@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { describe, it, expect, vi, afterEach } from "vitest";
-import { render, screen, waitFor, cleanup } from "@testing-library/react";
+import { render, screen, waitFor, cleanup, fireEvent } from "@testing-library/react";
 
 /**
  * RepArena — the rep's gamification dashboard has three states (loading / empty / populated). This locks all three,
@@ -123,5 +123,15 @@ describe("RepArena — Deals closed", () => {
     render(<RepArena />);
     await waitFor(() => expect(screen.getByText("Deals closed")).toBeTruthy());
     expect(dealsValue()).toBe("—");
+  });
+
+  it("a failed points read offers Try again, which reads again (2026-12-24 sweep)", async () => {
+    const f = vi.fn(async () => new Response("{}", { status: 500 }));
+    vi.stubGlobal("fetch", f);
+    render(<RepArena />);
+    await screen.findByText(/Couldn.t load your points/);
+    const before = f.mock.calls.length;
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+    await waitFor(() => expect(f.mock.calls.length).toBeGreaterThan(before));
   });
 });

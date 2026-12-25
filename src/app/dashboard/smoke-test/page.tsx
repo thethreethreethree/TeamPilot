@@ -17,6 +17,7 @@ import {
 import TopBar from "@/components/layout/TopBar";
 import { LearningHint } from "@/components/learning/LearningHint";
 import { useToast } from "@/components/ui/toast";
+import LoadFailedLine from "@/components/ui/LoadFailedLine";
 import { MentionInput, type MentionMember } from "@/components/ui/MentionInput";
 import { fetchTeam } from "@/lib/data/team";
 import { CoachPanelV5 } from "@/components/chats/CoachPanelV5";
@@ -24,7 +25,7 @@ import { AskCoachButton } from "@/components/chats/AskCoachButton";
 import type { CoachContextPayload } from "@/lib/coach/v5/types";
 import { useCoachEnabled } from "@/lib/coach/useCoachEnabled";
 import { hapticSend, hapticSuccess } from "@/lib/pwa/haptics";
-import { sendJson } from "@/lib/http/fetchJson";
+import { sendJson, UNSURE_TITLE } from "@/lib/http/fetchJson";
 
 /**
  * /dashboard/smoke-test
@@ -103,20 +104,23 @@ export default function SmokeTestPage() {
     };
   }, []);
 
+  // A failed read is said, with Try again (2026-12-24). Before, it showed "No checklist published yet", telling a tester
+  // there was nothing to test, and no answer said nothing at all.
+  const [loadFailed, setLoadFailed] = useState(false);
   const load = async () => {
     setLoading(true);
     try {
-      const res = await fetch("/api/smoke-test/active");
-      if (!res.ok) {
-        toast.error("Couldn't load checklist");
+      const res = await fetch("/api/smoke-test/active").catch(() => null);
+      const data = res && res.ok
+        ? ((await res.json().catch(() => null)) as { version: SmokeTestVersion | null; myResults: Record<string, SmokeTestResult> } | null)
+        : null;
+      if (!data) {
+        setLoadFailed(true);
         return;
       }
-      const data = (await res.json()) as {
-        version: SmokeTestVersion | null;
-        myResults: Record<string, SmokeTestResult>;
-      };
+      setLoadFailed(false);
       setVersion(data.version);
-      setResults(data.myResults);
+      setResults(data.myResults ?? {});
     } finally {
       setLoading(false);
     }
@@ -151,8 +155,9 @@ export default function SmokeTestPage() {
       }),
     });
     if (!res.ok) {
+      if (res.unknown) void load();
       const data = res.j;
-      toast.error("Submit failed", data.error ?? `HTTP ${res.status}`);
+      toast.error(res.unknown ? UNSURE_TITLE : "Submit failed", data.error ?? `HTTP ${res.status}`);
       return;
     }
     // Coach v2 mirror (A11) — log per-heuristic observations on the
@@ -182,7 +187,15 @@ export default function SmokeTestPage() {
           </div>
         )}
 
-        {!loading && !version && (
+        {!loading && loadFailed && !version && (
+          <div className="glass-card p-6">
+            <LoadFailedLine onRetry={load} className="justify-center text-xs text-muted">
+              Couldn&apos;t load the checklist.
+            </LoadFailedLine>
+          </div>
+        )}
+
+        {!loading && !loadFailed && !version && (
           <div className="glass-card p-6 text-center">
             <ClipboardList className="w-6 h-6 text-muted mx-auto mb-2" aria-hidden />
             <p className="text-sm text-primary mb-1">No checklist published yet.</p>

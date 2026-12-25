@@ -6,7 +6,7 @@ import { render, screen, cleanup, fireEvent, waitFor } from "@testing-library/re
 vi.mock("@/lib/hooks/useCurrentUserRole", () => ({ useIsSalesCoachManager: () => false }));
 import { MarketView } from "../MarketView";
 
-const json = (body: unknown, status = 200) => Promise.resolve({ ok: status < 400, status, json: () => Promise.resolve(body) });
+const json = (body: unknown, status = 200) => Promise.resolve({ ok: status < 400, status, json: () => Promise.resolve(body), text: () => Promise.resolve(JSON.stringify(body)) });
 const MARKET = { calls: 10, withIntel: 9, closed: 0, winRate: null, topics: [], competitors: [{ name: "Spectrum", calls: 4, share: 0.4, closed: 0, winRate: null, weeks: [] }] };
 afterEach(() => {
   cleanup();

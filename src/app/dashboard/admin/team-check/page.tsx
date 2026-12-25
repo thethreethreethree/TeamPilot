@@ -20,6 +20,7 @@ import { useCompanyName } from "@/lib/hooks/useCompany";
 import { errorText } from "@/lib/http/errorText";
 import { useDialog } from "@/components/ui/useDialog";
 import { namingSignedOut } from "@/lib/http/signedOut";
+import { sendJson } from "@/lib/http/fetchJson";
 
 /**
  * /dashboard/admin/team-check — Pillar 2 admin digest.
@@ -277,6 +278,9 @@ function NudgeModal({
   const [body, setBody] = useState(row.suggestedNextStep);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState("");
+  // A send with no answer (supervisor B2). The digest does not show check-ins, so reading it again proves nothing; the
+  // place a check-in shows is the task's thread, so the line points there, opened in a new tab to keep what was typed.
+  const [unsure, setUnsure] = useState(false);
   // Escape closes, Tab stays inside, focus moves in and back (audit 2026-12-15).
   const dialogRef = useDialog(onClose);
 
@@ -294,13 +298,17 @@ function NudgeModal({
     }
     setSubmitting(true);
     setError("");
+    setUnsure(false);
     try {
-      const res = await fetch("/api/admin/team-check/nudge", {
+      const res = await sendJson("/api/admin/team-check/nudge", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ taskId: row.taskId, body }),
       });
-      const data = namingSignedOut(res.status, await res.json());
+      const data = res.j as { error?: string };
+      // No answer: the nudge may have reached them. The line says so rather than "Send failed", which invited a second
+      // nudge to the same person (2026-12-24 sweep), and links the thread where it would show (supervisor B2).
+      if (res.unknown) return setUnsure(true);
       if (!res.ok) throw new Error(data.error ?? "Send failed.");
       onSent();
     } catch (err) {
@@ -362,6 +370,15 @@ function NudgeModal({
         {error && (
           <p className="text-[11px] text-red-400 mt-2" role="alert">
             {error}
+          </p>
+        )}
+        {unsure && (
+          <p className="text-[11px] text-amber-700 dark:text-amber-300 mt-2" role="alert">
+            The server did not answer, so this check-in may have been posted.{" "}
+            <a href={`/dashboard/operations/${row.taskId}`} target="_blank" rel="noopener" className="underline">
+              Open the task&apos;s thread
+            </a>{" "}
+            to check before sending it again, so it is not sent twice.
           </p>
         )}
         <div className="flex items-center justify-end gap-2 mt-3">

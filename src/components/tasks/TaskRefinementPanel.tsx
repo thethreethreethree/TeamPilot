@@ -11,6 +11,7 @@ import type {
 } from "@/lib/taskSpawn/types";
 import { LearningHint } from "@/components/learning/LearningHint";
 import { errorText } from "@/lib/http/errorText";
+import { sendJson } from "@/lib/http/fetchJson";
 
 /**
  * TaskRefinementPanel — shared review surface for the Task Spawn
@@ -78,16 +79,23 @@ export default function TaskRefinementPanel({
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify(body),
         });
-        const json = await res.json();
+        // A gateway page or a cut-off answer is not JSON: say so in a sentence, never the parser's error. A draft stores
+        // nothing, so asking again is safe.
+        const json = (await res.json().catch(() => null)) ?? {};
         if (!res.ok) {
-          throw new Error(json.error ?? "Spawn engine failed.");
+          throw new Error(json.error ?? "Couldn't draft the task. Try again.");
         }
+        // A draft the safety gate held back arrives with no task, so it is read first: otherwise it read as cut off and
+        // invited a retry the gate refuses again (cross-exam round 28).
         if (json.suppressed) {
           throw new Error(
             json.reason
               ? `Suppressed by gate: ${json.reason}`
               : "Suppressed by safety gate."
           );
+        }
+        if (!json.task || typeof json.task.title !== "string") {
+          throw new Error("The draft was cut off on the way back. Try again.");
         }
         // The save allows 200 characters (TaskCreateSchema); a longer drafted title used to fail at Save with a 400.
         const t = json.task as SpawnedTaskDraft;
@@ -137,13 +145,22 @@ export default function TaskRefinementPanel({
           body.linkedMessageIds = contextPayload.selectedMessageIds;
         }
       }
-      const res = await fetch("/api/tasks", {
+      const res = await sendJson("/api/tasks", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(body),
       });
-      const json = await res.json();
+      // No answer, or a gateway page with no sentence: the task may exist, and saving again would make a second one
+      // (supervisor round 27 sweep). The panel stays open with the draft.
+      if (res.unknown) throw new Error("The server did not answer, so the task may have been created. Check your tasks before saving again.");
+      const json = res.j as { error?: string; taskId?: unknown; stepsSaved?: boolean };
       if (!res.ok) throw new Error(json.error ?? "Save failed.");
+      if (typeof json.taskId !== "string" || !json.taskId) {
+        // Created, but the answer was cut off before its id: the panel closes on it rather than invite a second task.
+        toast.success("Task created", "The answer was cut off on the way back, so open it from your tasks.");
+        onClose();
+        return;
+      }
       toast.success("Task created from " + (contextType === "decision" ? "decision." : "chat."));
       if (json.stepsSaved === false) toast.error("The task was created, but its steps didn't save. Add them on the task page.");
       onSaved?.(json.taskId);

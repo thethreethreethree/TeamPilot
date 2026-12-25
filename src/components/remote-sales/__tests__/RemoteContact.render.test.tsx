@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { describe, it, expect, vi, afterEach } from "vitest";
-import { render, screen, cleanup, fireEvent, waitFor } from "@testing-library/react";
+import { render, screen, cleanup, fireEvent, waitFor, within } from "@testing-library/react";
 import { RemoteContact } from "../RemoteContact";
 import { resetDialerStatus } from "../DialPanel";
 
@@ -51,7 +51,7 @@ describe("RemoteContact", () => {
     fireEvent.click(screen.getByRole("button", { name: "Calls" }));
     expect(screen.getByRole("link", { name: /Phone call · Dana/ }).getAttribute("href")).toBe("/dashboard/remote-sales/calls/s-old");
   });
-  it("a save that can't reach the server says so; a failed refresh after a saved change keeps the page (review 2026-12-20)", async () => {
+  it("a save with no answer says it may have gone through; a failed refresh after a saved change keeps the page (review 2026-12-20)", async () => {
     let mode: "drop" | "saveThenFail" = "drop";
     let gets = 0;
     vi.stubGlobal("fetch", vi.fn(async (u: string, init?: RequestInit) => {
@@ -68,7 +68,7 @@ describe("RemoteContact", () => {
     fireEvent.click(await screen.findByRole("button", { name: "Edit title" }));
     fireEvent.change(screen.getByLabelText("Title"), { target: { value: "CRO" } });
     fireEvent.click(screen.getByRole("button", { name: "Save" }));
-    expect(await screen.findByText(/Could not reach the server/)).toBeTruthy();
+    expect(await screen.findByText(/may have gone through/)).toBeTruthy();
     expect(screen.getByLabelText("Title")).toBeTruthy(); // the edit stays open to try again
     mode = "saveThenFail";
     gets = 1;
@@ -76,6 +76,14 @@ describe("RemoteContact", () => {
     expect(await screen.findByText(/Saved. Couldn.t refresh this page/)).toBeTruthy();
     expect(screen.queryByText(/Couldn.t load this contact/)).toBeNull();
     expect(screen.getByRole("heading", { name: /Dana/ })).toBeTruthy();
+    expect(screen.queryByText(/refresh to see/i)).toBeNull();
+    // Try again reads the page again; one that fails again says so, one that works clears the line.
+    const retry = () => within(screen.getByText(/Saved. Couldn.t refresh this page/).closest("[role=alert]") as HTMLElement).getByRole("button", { name: "Try again" });
+    fireEvent.click(retry());
+    expect(await screen.findByText(/It still did not load/)).toBeTruthy();
+    mode = "drop";
+    fireEvent.click(retry());
+    await waitFor(() => expect(screen.queryByText(/Saved. Couldn.t refresh this page/)).toBeNull());
   });
   it("0465: shows Do not contact from the verdict, says a flow opt-out, and turns the flag on or (managers) off", async () => {
     const posts: unknown[] = [];

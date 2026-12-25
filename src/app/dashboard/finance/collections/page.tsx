@@ -116,7 +116,7 @@ export default function CollectionsPage() {
         body: JSON.stringify({ invoiceId: inv.invoice_id, stage, channel }),
       });
       const j = res.j;
-      if (!res.ok) return toast.error(j.error ?? "Could not record the action.");
+      if (!res.ok) { if (res.unknown) void load().catch(loadFailure); return toast.error(j.error ?? "Could not record the action."); }
       toast.success("Chase recorded", "This is a permanent record — it cannot be edited or deleted.");
       void load().catch(loadFailure);
     } finally {
@@ -192,7 +192,7 @@ export default function CollectionsPage() {
                   // One removal at a time (review 2026-12-17): a second click on a step already gone said it failed.
                   onClick={() => void latch.run(async () => {
                     const res = await sendJson(`/api/finance/ar/dunning?id=${p.id}`, { method: "DELETE" });
-                    if (!res.ok) return void toast.error("Could not remove that step.");
+                    if (!res.ok) { if (res.unknown) await load().catch(loadFailure); return void toast.error(res.unknown ? res.j.error : "Could not remove that step."); }
                     await load().catch(loadFailure);
                   })}
                   disabled={latch.busy}
@@ -231,7 +231,7 @@ export default function CollectionsPage() {
                   body: JSON.stringify({ action: "policy", stage, daysOverdue: days, label: pLabel.trim() }),
                 });
                 const j = res.j;
-                if (!res.ok) return toast.error(j.error ?? "Could not add that step.");
+                if (!res.ok) { if (res.unknown) void load().catch(loadFailure); return toast.error(j.error ?? "Could not add that step."); }
                 setPLabel("");
                 toast.success("Step added", "Invoices past this point are now flagged for a chase.");
                 void load().catch(loadFailure);

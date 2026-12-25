@@ -1,7 +1,12 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
+import LoadFailedLine from "@/components/ui/LoadFailedLine";
+import { answerMayHaveLanded } from "@/lib/http/fetchJson";
 import Link from "next/link";
+
+/** A delete with no answer may have removed the audio; the row shows which once the list is read again. */
+export const DELETE_NO_ANSWER = "The server did not answer, so the recording may have been deleted. The list is read again; the row shows whether it still has a recording.";
 
 /**
  * ELOSALES Standard revision — the MANAGER view of the Standard Sessions tab: a roster of team members with each
@@ -35,6 +40,7 @@ export function StandardSessionsManagerView({ fallback }: { fallback: React.Reac
   const [activityLoaded, setActivityLoaded] = useState(false);
   const [isManager, setIsManager] = useState<boolean | null>(null);
   const [error, setError] = useState(false);
+  const [attempt, setAttempt] = useState(0);
   const [selected, setSelected] = useState<Member | null>(null);
 
   useEffect(() => {
@@ -55,9 +61,20 @@ export function StandardSessionsManagerView({ fallback }: { fallback: React.Reac
       .then((d) => { if (!cancelled) { setActivity(d.byAgent ?? {}); setActivityLoaded(true); } })
       .catch(() => {});
     return () => { cancelled = true; };
-  }, []);
+  }, [attempt]);
 
-  if (error) return <div role="alert" className="text-sm text-muted">Couldn&apos;t load your team — refresh to try again.</div>;
+  if (error)
+    return (
+      <LoadFailedLine
+        onRetry={() => {
+          setError(false);
+          setAttempt((n) => n + 1);
+        }}
+        className="text-sm text-muted"
+      >
+        Couldn&apos;t load your team.
+      </LoadFailedLine>
+    );
   if (isManager === null) return <div className="text-sm text-muted">Loading team…</div>;
   if (isManager === false) return <>{fallback}</>;
   if (selected) return <RepActivity member={selected} onBack={() => setSelected(null)} />;
@@ -182,13 +199,22 @@ function RepActivity({ member, onBack }: { member: Member; onBack: () => void })
         // The server's own sentence, when it gave one. A 409 here means the pointer could not be interpreted
         // and a person needs to look at it — quite different from "try again", so the two must not merge.
         const body = (await res.json().catch(() => ({}))) as { error?: string };
+        // A gateway page or a timeout with no sentence can come after the audio was removed, so "Nothing was changed"
+        // is said only when the route said it (CLAUDE.md §2.2: one rule, answerMayHaveLanded).
+        if (answerMayHaveLanded(res.status, body)) {
+          setDeleteError(DELETE_NO_ANSWER);
+          void load();
+          return;
+        }
         setDeleteError(body.error ?? "Couldn't delete the recording. Nothing was changed.");
         return;
       }
       setSessions((xs) => (xs ?? []).map((x) => (x.id === s.id ? { ...x, hasAudio: false, saved: false } : x)));
       setConfirmingId(null);
     } catch {
-      setDeleteError("Couldn't reach the server. Nothing was changed.");
+      // No answer: the delete may have reached the server, so the list is read again rather than saying nothing changed.
+      setDeleteError(DELETE_NO_ANSWER);
+      void load();
     } finally {
       setDeletingId(null);
     }

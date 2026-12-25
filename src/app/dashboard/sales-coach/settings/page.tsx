@@ -12,6 +12,7 @@ import {
 import TopBar from "@/components/layout/TopBar";
 import { SignOutButton } from "@/components/auth/SignOutButton";
 import { useToast } from "@/components/ui/toast";
+import LoadFailedLine from "@/components/ui/LoadFailedLine";
 import { LearningModePanel } from "@/components/settings/LearningModePanel";
 import { ExperienceModePanel } from "@/components/settings/ExperienceModePanel";
 import { QuotaTargetPanel } from "@/components/sales-coach/QuotaTargetPanel";
@@ -46,13 +47,18 @@ export default function SalesCoachSettingsPage() {
   const [ctx, setCtx] = useState<SettingsCtx | null>(null);
   const [loading, setLoading] = useState(true);
   const [tab, setTab] = useState<"account" | "coaching">("account");
+  // The settings could not be read: said, with Try again. Before, the page showed its tabs with nothing under them and
+  // hid the Coaching tab, so a manager read it as having lost access (2026-12-24).
+  const [loadFailed, setLoadFailed] = useState(false);
 
   const load = useCallback(async () => {
     try {
       const res = await fetch("/api/coach/sales-session/settings").catch(
         () => null
       );
-      if (res && res.ok) setCtx(await res.json());
+      const d = res && res.ok ? ((await res.json().catch(() => null)) as SettingsCtx | null) : null;
+      if (d) setCtx(d);
+      setLoadFailed(!d);
     } finally {
       setLoading(false);
     }
@@ -78,6 +84,10 @@ export default function SalesCoachSettingsPage() {
             <Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden />
             Loading…
           </div>
+        ) : loadFailed && !ctx ? (
+          <LoadFailedLine onRetry={load} className="text-xs text-muted py-6">
+            Couldn&apos;t load your Sales Coach settings.
+          </LoadFailedLine>
         ) : (
           <>
             {/* Tabs — Coaching only shown to managers */}
@@ -259,6 +269,9 @@ function VoicePicker() {
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [previewing, setPreviewing] = useState<string | null>(null);
+  // The saved voice could not be read: said, rather than showing "Follow C.A.R.E" as if it were the saved choice
+  // (2026-12-24).
+  const [loadFailed, setLoadFailed] = useState(false);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -266,11 +279,12 @@ function VoicePicker() {
       const res = await fetch("/api/coach/sales-session/voice").catch(
         () => null
       );
-      if (res && res.ok) {
-        const d: VoiceData = await res.json();
+      const d = res && res.ok ? ((await res.json().catch(() => null)) as VoiceData | null) : null;
+      if (d) {
         setData(d);
         setSelected(d.salesCoachVoiceId);
       }
+      setLoadFailed(!d);
     } finally {
       setLoading(false);
     }
@@ -360,6 +374,10 @@ function VoicePicker() {
           <Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden />
           Loading…
         </div>
+      ) : loadFailed && !data ? (
+        <LoadFailedLine onRetry={load} className="text-xs text-muted py-2">
+          Couldn&apos;t load the saved cue voice.
+        </LoadFailedLine>
       ) : (
         <>
           <LearningHint

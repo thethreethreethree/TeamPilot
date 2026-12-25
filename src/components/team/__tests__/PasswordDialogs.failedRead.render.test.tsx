@@ -8,7 +8,9 @@ import { AddAgentDialog } from "../AddAgentDialog";
  * 2026-11-23 sweep: a failed read of the team passwords was shown as "No team password yet — create one", which
  * invites a duplicate. A failure now says so; a real empty list still reads as empty.
  */
-const res = (ok: boolean, body: unknown) => Promise.resolve({ ok, status: ok ? 200 : 500, json: () => Promise.resolve(body) });
+const res = (ok: boolean, body: unknown) => Promise.resolve({ ok, status: ok ? 200 : 500, json: () => Promise.resolve(body), text: () => Promise.resolve(JSON.stringify(body)) });
+// A delete the route refused (it answered): the password is still there. A 500 with no sentence is no answer at all.
+const refused = () => Promise.resolve({ ok: false, status: 403, json: () => Promise.resolve({}), text: () => Promise.resolve("{}") });
 afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
@@ -57,7 +59,7 @@ describe("team passwords: a failed delete or copy says so", () => {
   const PW = { id: "p1", title: "Door team", secret: "Zz9!synthetic-pass", created_at: "2026-12-01" };
   it("a refused delete puts the password back and says it is still active", async () => {
     vi.stubGlobal("fetch", vi.fn((_u: string, init?: RequestInit) =>
-      init?.method === "DELETE" ? res(false, {}) : res(true, { passwords: [PW] })));
+      init?.method === "DELETE" ? refused() : res(true, { passwords: [PW] })));
     render(<TeamPasswordsDialog open onClose={() => {}} />);
     fireEvent.click(await screen.findByTitle("Delete"));
     fireEvent.click(screen.getByRole("button", { name: "Delete" }));
@@ -67,7 +69,7 @@ describe("team passwords: a failed delete or copy says so", () => {
   it("a refused delete whose reload also fails keeps the list and says it may be out of date (2026-12-24)", async () => {
     let reads = 0;
     vi.stubGlobal("fetch", vi.fn((_u: string, init?: RequestInit) => {
-      if (init?.method === "DELETE") return res(false, {});
+      if (init?.method === "DELETE") return refused();
       reads += 1;
       return reads === 1 ? res(true, { passwords: [PW] }) : res(false, {});
     }));
@@ -79,6 +81,21 @@ describe("team passwords: a failed delete or copy says so", () => {
     expect(screen.queryByText(/Couldn.t load the team passwords/)).toBeNull();
     // The password the server refused to delete is still listed.
     expect(screen.getByText(PW.title)).toBeTruthy();
+  });
+  it("a delete with no answer does not say it is still active: it may have gone through, and the list is read again", async () => {
+    let reads = 0;
+    vi.stubGlobal("fetch", vi.fn((_u: string, init?: RequestInit) => {
+      if (init?.method === "DELETE") return Promise.reject(new TypeError("Failed to fetch"));
+      reads += 1;
+      return res(true, { passwords: reads === 1 ? [PW] : [] });
+    }));
+    render(<TeamPasswordsDialog open onClose={() => {}} />);
+    fireEvent.click(await screen.findByTitle("Delete"));
+    fireEvent.click(screen.getByRole("button", { name: "Delete" }));
+    expect((await screen.findByRole("alert")).textContent).toMatch(/may have gone through/);
+    expect(screen.queryByText(/It's still active/)).toBeNull();
+    await waitFor(() => expect(screen.queryByText("Door team")).toBeNull());
+    expect(reads).toBe(2);
   });
   it("a blocked clipboard says to copy by hand", async () => {
     vi.stubGlobal("fetch", vi.fn(() => res(true, { passwords: [PW] })));
@@ -122,7 +139,7 @@ describe("team passwords: a refused delete puts the row back at its place (cross
     const rows = ["Alpha team", "Bravo team", "Charlie team"].map((title, i) => ({ id: `p${i}`, title, secret: `Zz9!synthetic-${i}`, created_at: "2026-12-01" }));
     let reads = 0;
     vi.stubGlobal("fetch", vi.fn((_u: string, init?: RequestInit) => {
-      if (init?.method === "DELETE") return res(false, {});
+      if (init?.method === "DELETE") return refused();
       reads += 1;
       return reads === 1 ? res(true, { passwords: rows }) : res(false, {});
     }));
@@ -145,7 +162,7 @@ describe("team passwords: a refused delete puts the row back at its place (cross
     let reads = 0;
     const held: Array<() => void> = [];
     vi.stubGlobal("fetch", vi.fn((_u: string, init?: RequestInit) => {
-      if (init?.method === "DELETE") return res(false, {});
+      if (init?.method === "DELETE") return refused();
       if (init?.method === "POST") { server = [PW, NEW]; return res(true, { ok: true }); }
       reads += 1;
       const snapshot = server.slice();
@@ -238,7 +255,7 @@ describe("team passwords: a refused delete puts the row back at its place (cross
     const PW = { id: "p1", title: "Door team", secret: "Zz9!synthetic-pass", created_at: "2026-12-01" };
     let reads = 0;
     vi.stubGlobal("fetch", vi.fn((_u: string, init?: RequestInit) => {
-      if (init?.method === "DELETE") return res(false, {});
+      if (init?.method === "DELETE") return refused();
       reads += 1;
       return reads === 2 ? res(false, {}) : res(true, { passwords: [PW] });
     }));

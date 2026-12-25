@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, afterEach } from "vitest";
-import { fetchJson, FetchJsonError, jsonNamingRefusal, sendJson, UNREACHABLE } from "../fetchJson";
+import { fetchJson, FetchJsonError, jsonNamingRefusal, sendJson, UNREACHABLE, MAY_HAVE_GONE_THROUGH } from "../fetchJson";
 
 /**
  * fetchJson turns every detectable failure into a typed throw, so a caller can
@@ -107,23 +107,43 @@ describe("fetchJson", () => {
 });
 
 describe("sendJson — never throws, so a write always reaches its failure branch", () => {
-  it("network failure → ok false, status 0, an unreachable error", async () => {
+  it("a write with no answer may have gone through: unknown, and says so", async () => {
     vi.stubGlobal("fetch", vi.fn(async () => { throw new TypeError("Failed to fetch"); }));
     const r = await sendJson("/x", { method: "POST" });
-    expect(r).toEqual({ ok: false, status: 0, j: { error: UNREACHABLE } });
+    expect(r).toEqual({ ok: false, status: 0, unknown: true, j: { error: MAY_HAVE_GONE_THROUGH } });
     vi.unstubAllGlobals();
   });
-  it("HTML error page → ok false with an empty body, so the caller's own wording shows", async () => {
+  it("a read with no answer simply failed", async () => {
+    vi.stubGlobal("fetch", vi.fn(async () => { throw new TypeError("Failed to fetch"); }));
+    expect(await sendJson("/x")).toEqual({ ok: false, status: 0, unknown: false, j: { error: UNREACHABLE } });
+    expect(await sendJson("/x", { method: "head" })).toMatchObject({ unknown: false });
+    vi.unstubAllGlobals();
+  });
+  it("a write answered by a gateway page or a timeout may have gone through", async () => {
+    for (const [body, status] of [["<html>oops</html>", 500], ["<html>Bad gateway</html>", 502], ["", 504], ['{"message":"Internal"}', 500], ["", 408]] as const) {
+      vi.stubGlobal("fetch", vi.fn(async () => new Response(body, { status })));
+      const r = await sendJson("/x", { method: "PATCH" });
+      expect(r).toMatchObject({ ok: false, status, unknown: true, j: { error: MAY_HAVE_GONE_THROUGH } });
+    }
+    vi.unstubAllGlobals();
+  });
+  it("a read answered by a gateway page is a plain failure, so the caller's own wording shows", async () => {
     vi.stubGlobal("fetch", vi.fn(async () => new Response("<html>oops</html>", { status: 500 })));
-    const r = await sendJson("/x", { method: "POST" });
-    expect(r).toEqual({ ok: false, status: 500, j: {} });
+    expect(await sendJson("/x")).toEqual({ ok: false, status: 500, unknown: false, j: {} });
+    vi.unstubAllGlobals();
+  });
+  it("a route that names its error has answered: a refusal in its words, even on a 5xx", async () => {
+    vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify({ error: "Couldn't save the bill." }), { status: 500 })));
+    expect(await sendJson("/x", { method: "POST" })).toEqual({ ok: false, status: 500, unknown: false, j: { error: "Couldn't save the bill." } });
+    vi.stubGlobal("fetch", vi.fn(async () => new Response("<html>nope</html>", { status: 403 })));
+    expect(await sendJson("/x", { method: "POST" })).toEqual({ ok: false, status: 403, unknown: false, j: {} });
     vi.unstubAllGlobals();
   });
   it("JSON answers pass through, including a route's error", async () => {
     vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify({ error: "Period closed" }), { status: 409 })));
-    expect(await sendJson("/x", { method: "POST" })).toEqual({ ok: false, status: 409, j: { error: "Period closed" } });
+    expect(await sendJson("/x", { method: "POST" })).toEqual({ ok: false, status: 409, unknown: false, j: { error: "Period closed" } });
     vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify({ id: "a" }), { status: 200 })));
-    expect(await sendJson("/x", { method: "POST" })).toEqual({ ok: true, status: 200, j: { id: "a" } });
+    expect(await sendJson("/x", { method: "POST" })).toEqual({ ok: true, status: 200, unknown: false, j: { id: "a" } });
     vi.unstubAllGlobals();
   });
 });

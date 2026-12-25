@@ -5,6 +5,8 @@ import Link from "next/link";
 import { Loader2, Sparkles } from "lucide-react";
 import { themeTrackerDraft } from "@/lib/coach/remote/themeSpotter";
 import { countOf } from "@/lib/format/countOf";
+import LoadFailedLine from "@/components/ui/LoadFailedLine";
+import { sendJson } from "@/lib/http/fetchJson";
 
 /**
  * Theme Spotter (RSS Phase 19b, 0424; Gong F14.1, F14.2, F14.5). A manager asks a question over the customers' side of
@@ -85,12 +87,17 @@ export function ThemeSpotter() {
     setBusy(true);
     setMsg(null);
     try {
-      const r = await fetch("/api/coach/remote/themes", {
+      const r = await sendJson("/api/coach/remote/themes", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ question: question.trim(), days, ...(trackerId ? { trackerId } : {}) }),
       });
-      const j = (await r.json().catch(() => ({}))) as { id?: string; calls?: number; error?: string };
+      const j = r.j as { id?: string; calls?: number; error?: string };
+      // No answer: the analysis may have started (and is billed), so the list is read again before asking twice.
+      if (r.unknown) {
+        await load();
+        return setMsg("The server did not answer, so the analysis may have started. Check the list below before starting it again.");
+      }
       if (!r.ok) return setMsg(j.error ?? "Couldn't start the analysis.");
       setQuestion("");
       setMsg(`Reading ${j.calls} ${j.calls === 1 ? "call" : "calls"} now — it shows below in a minute or two.`);
@@ -149,15 +156,14 @@ export function ThemeSpotter() {
         </button>
       </div>
       {msg && <p role="status" className="mt-2 text-xs text-secondary">{msg}</p>}
-      {failed ? (
-        <p role="alert" className="mt-3 text-xs text-secondary">
-          Couldn&apos;t load Theme Spotter.{" "}
-          <button type="button" onClick={() => void load()} className="underline hover:text-primary">Try again</button>
-        </p>
+      {failed && !list ? (
+        <LoadFailedLine onRetry={() => load()} className="mt-3 text-xs text-secondary">Couldn&apos;t load Theme Spotter.</LoadFailedLine>
       ) : !list ? (
         <p className="mt-3 flex items-center gap-1.5 text-xs text-muted"><Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden /> Loading…</p>
       ) : (
         <>
+          {/* A check-back while a run reads, or the refresh after starting one, that fails keeps the list and says so. */}
+          {failed && <LoadFailedLine onRetry={() => load()} className="mt-3 text-xs text-amber-700 dark:text-amber-300">The last refresh did not finish. What is shown is from the last load and may be out of date.</LoadFailedLine>}
           {list.remaining !== null && <p className="mt-2 text-[11px] text-muted">{list.remaining} analyses left this month.</p>}
           {list.analyses.length === 0 ? (
             <p className="mt-2 text-xs text-muted">No analyses yet.</p>
@@ -256,12 +262,12 @@ function TrackTheme({ theme }: { theme: Theme }) {
     setBusy(true);
     setErr(null);
     try {
-      const r = await fetch("/api/coach/remote/trackers", {
+      const r = await sendJson("/api/coach/remote/trackers", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ name: name.trim(), phrases, side: "customer", kind: "smart" }),
       });
-      const j = (await r.json().catch(() => ({}))) as { backfilling?: number; error?: string };
+      const j = r.j as { backfilling?: number; error?: string };
       if (!r.ok) return setErr(j.error ?? "Couldn't save the tracker.");
       setDone({ name: name.trim(), backfilling: j.backfilling ?? 0 });
     } catch {

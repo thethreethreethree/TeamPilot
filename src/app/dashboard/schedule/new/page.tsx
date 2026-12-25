@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import LoadFailedLine from "@/components/ui/LoadFailedLine";
 import Link from "next/link";
 import { Loader2, CalendarPlus, CheckCircle2, CalendarDays, AlertTriangle, Sparkles } from "lucide-react";
 import type { Employee } from "@/lib/schedule/types";
@@ -8,6 +9,8 @@ import { describeViolation } from "@/lib/schedule/assignEval";
 import type { AssignmentImpact } from "@/lib/schedule/assignEval";
 import type { ResolutionCandidate } from "@/lib/schedule/resolution";
 import { ScheduleNav } from "@/components/schedule/ScheduleNav";
+import { namingSignedOut } from "@/lib/http/signedOut";
+import { answerMayHaveLanded } from "@/lib/http/fetchJson";
 
 /**
  * Schedule Management System — manual shift builder (Phase 5 completion). Create a shift by hand (date +
@@ -22,6 +25,9 @@ import { ScheduleNav } from "@/components/schedule/ScheduleNav";
 
 type Done = { assigned: number; total: number };
 
+// Pressing again is safe: the same shift id redefines the same shift instead of making a second one.
+const NO_ANSWER = "The server did not answer, so the shift may have been created. Press Create shift again to finish it: it will not make a second one.";
+
 export default function ScheduleBuildPage() {
   const [roster, setRoster] = useState<Employee[]>([]);
   // A failed roster load said "No active staff" (review 2026-12-14).
@@ -34,6 +40,13 @@ export default function ScheduleBuildPage() {
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [busy, setBusy] = useState(false);
   const busyRef = useRef(false);
+  // One shift id per form, kept until the form is reset (the only way on from a created shift). A create whose answer was lost used
+  // a fresh id on the next press, so the shift was made twice; the same id redefines the same shift (deriveState keeps
+  // its assignments, and assigning someone already on it changes nothing) (2026-12-24 sweep).
+  const shiftIdRef = useRef<string | null>(null);
+  // Everyone an assignment was sent for under that id, answered or not (cross-exam round 27): someone unticked after a
+  // lost press is taken off the redefined shift on the next press, instead of staying assigned from the press before.
+  const triedRef = useRef<Set<string>>(new Set());
   const [error, setError] = useState<string | null>(null);
   const [done, setDone] = useState<Done | null>(null);
   const [conflicts, setConflicts] = useState<Record<string, string[]>>({}); // employeeId -> conflict reasons
@@ -117,7 +130,7 @@ export default function ScheduleBuildPage() {
   };
 
   const reset = () => {
-    setDone(null); setError(null);
+    setDone(null); setError(null); shiftIdRef.current = null; triedRef.current = new Set();
     setDate(""); setStart(""); setEnd(""); setHeadcount("1"); setSelected(new Set()); setConflicts({}); setSuggestions(null);
   };
 
@@ -126,7 +139,8 @@ export default function ScheduleBuildPage() {
     busyRef.current = true;
     setBusy(true);
     setError(null);
-    const shiftId = crypto.randomUUID();
+    const shiftId = shiftIdRef.current ?? crypto.randomUUID();
+    shiftIdRef.current = shiftId;
     const post = (type: string, payload: Record<string, unknown>) =>
       fetch("/api/schedule/events", {
         method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ type, payload }),
@@ -134,20 +148,40 @@ export default function ScheduleBuildPage() {
     try {
       const shiftRes = await post("SHIFT_DEFINED", { shiftId, date, start, end, requiredHeadcount: Number(headcount) });
       if (!shiftRes.ok) {
-        setError(shiftRes.status === 403 ? "Only a manager can build the schedule." : "Couldn't create the shift.");
+        // The route's own sentence ("Only a manager can perform this action."), and the shared one when signed out.
+        const j = ((await shiftRes.json().catch(() => null)) ?? {}) as { error?: string };
+        // A gateway page or a timeout with no sentence can come after the shift was saved: the same as no answer
+        // (supervisor round 27), never "Couldn't create", which reads as nothing made.
+        if (answerMayHaveLanded(shiftRes.status, j)) {
+          setError(NO_ANSWER);
+          return;
+        }
+        setError(namingSignedOut(shiftRes.status, j).error ?? "Couldn't create the shift.");
         return;
       }
       // Assign each selected staff. Incremental — a failure leaves the shift + prior assignments intact.
       const ids = [...selected];
       let ok = 0;
       for (const employeeId of ids) {
+        triedRef.current.add(employeeId);
         const r = await post("EMPLOYEE_ASSIGNED", { shiftId, employeeId });
         if (r.ok) ok += 1;
       }
-      if (ok < ids.length) setError(`Shift created, but ${ids.length - ok} assignment(s) failed — open the shift to retry.`);
+      // Anyone sent under this id in an earlier press and unticked since comes off the shift.
+      let offFailed = 0;
+      for (const employeeId of [...triedRef.current]) {
+        if (selected.has(employeeId)) continue;
+        const r = await post("EMPLOYEE_UNASSIGNED", { shiftId, employeeId });
+        if (r.ok) triedRef.current.delete(employeeId);
+        else offFailed += 1;
+      }
+      if (ok < ids.length || offFailed > 0) {
+        const parts = [ok < ids.length ? `${ids.length - ok} assignment(s) failed` : "", offFailed > 0 ? `${offFailed} unticked staff could not be taken off` : ""].filter(Boolean);
+        setError(`Shift created, but ${parts.join(" and ")} — open the shift to retry.`);
+      }
       setDone({ assigned: ok, total: ids.length });
     } catch {
-      setError("Couldn't reach the server.");
+      setError(NO_ANSWER);
     } finally {
       setBusy(false);
       busyRef.current = false;
@@ -243,7 +277,9 @@ export default function ScheduleBuildPage() {
             {loading ? (
               <div className="flex items-center gap-2 text-xs text-muted py-3"><Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden /> Loading roster…</div>
             ) : rosterFailed ? (
-              <p role="alert" className="text-xs text-amber-700 dark:text-amber-300">Couldn&apos;t load the roster. You can create the shift now and assign people later, or reload to try again.</p>
+              <LoadFailedLine onRetry={() => load()} className="text-xs text-amber-700 dark:text-amber-300">
+                Couldn&apos;t load the roster. You can create the shift now and assign people later.
+              </LoadFailedLine>
             ) : roster.length === 0 ? (
               <p className="text-xs text-muted">No active staff. Add staff on the Roster tab, or create the shift now and assign later.</p>
             ) : (

@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import { errorText } from "@/lib/http/errorText";
 import type { CueMode, TranscriptSpeaker, SalesContext } from "@/lib/data/salesCoach";
 import {
   isFillerSpike,
@@ -1959,7 +1960,9 @@ export function useLiveCoaching(sessionId: string, context?: SalesContext) {
         }
       };
     } catch (err) {
-      setError(err instanceof Error ? err.message : String(err));
+      // The browser's own words ("Failed to fetch", a JSON parse error from an answer cut off) are not a sentence a
+      // person can act on (2026-12-24); errorText keeps a real sentence and says the rest plainly.
+      setError(errorText(err, "Couldn't start live coaching. Try again."));
       // A failure DURING a reconnect (e.g. the realtime-token endpoint 503s under load, or getUserMedia
       // hiccups) must NOT latch the session dead — stop() sets stoppedRef=true and permanently disables
       // reconnect. Schedule another bounded attempt instead so a transient hiccup on the retry doesn't end

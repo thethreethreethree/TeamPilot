@@ -10,6 +10,7 @@ import { callSkillScores } from "@/lib/coach/remote/yesterdayMetrics";
 import { RemoteCallComments } from "@/components/remote-sales/RemoteCallComments";
 import { downloadIcs } from "@/lib/coach/remote/ics";
 import { errorText } from "@/lib/http/errorText";
+import { sendJson } from "@/lib/http/fetchJson";
 import { Collapsible } from "@/components/ui/Collapsible";
 import { BaseBySection } from "@/components/sales-coach/PitchDetail";
 import type { StoredPitch } from "@/lib/coach/pitchScore/readPitchScore";
@@ -326,14 +327,14 @@ function FollowUp({ sessionId }: { sessionId: string }) {
   const [crm, setCrm] = useState<{ state: "idle" | "sending" | "sent" | "failed"; note?: string }>({ state: "idle" });
   const sendToCrm = async () => {
     setCrm({ state: "sending" });
-    try {
-      const r = await fetch(`/api/coach/remote/${sessionId}/send-to-crm`, { method: "POST" });
-      const j = (await r.json().catch(() => ({}))) as { queued?: number; error?: string };
-      if (!r.ok) return setCrm({ state: "failed", note: j.error ?? "Couldn't send it. Try again." });
-      setCrm({ state: "sent", note: "Sent to your CRM — the brief, key points, next steps and follow-up go to your company's connection within a few minutes." });
-    } catch {
-      setCrm({ state: "failed", note: "Couldn't reach the server. Try again." });
+    const r = await sendJson(`/api/coach/remote/${sessionId}/send-to-crm`, { method: "POST" });
+    // No answer: the delivery may be queued already, and every press queues another, so "try again" sent the call to
+    // the company's CRM twice (supervisor round 28). Say it may have gone and let them check first.
+    if (r.unknown) {
+      return setCrm({ state: "failed", note: "The server did not answer, so it may have been sent. Check your CRM before sending again, or it arrives twice." });
     }
+    if (!r.ok) return setCrm({ state: "failed", note: (r.j as { error?: string } | null)?.error ?? "Couldn't send it. Try again." });
+    setCrm({ state: "sent", note: "Sent to your CRM — the brief, key points, next steps and follow-up go to your company's connection within a few minutes." });
   };
   useEffect(() => {
     let live = true;

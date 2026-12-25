@@ -21,6 +21,7 @@ import {
   Users,
 } from "lucide-react";
 import { LearningHint } from "@/components/learning/LearningHint";
+import { useDialogLayer } from "@/components/ui/useDialog";
 
 /**
  * Command palette. Bound to Cmd+K (mac) and Ctrl+K (everywhere else).
@@ -109,6 +110,7 @@ export default function CommandPalette() {
   const [query, setQuery] = useState("");
   const [active, setActive] = useState(0);
   const inputRef = useRef<HTMLInputElement | null>(null);
+  const escapeIsMine = useDialogLayer(open);
   const listRef = useRef<HTMLDivElement | null>(null);
 
   // Quick-action defs that close the palette and route + emit a "create" intent.
@@ -250,6 +252,8 @@ export default function CommandPalette() {
     if (!open) return;
     const onKey = (e: KeyboardEvent) => {
       if (e.key === "Escape") {
+        // The palette opens over dialogs: as the top layer, its Escape closes it alone (cross-exam round 30).
+        if (!escapeIsMine(e)) return;
         e.preventDefault();
         close();
         return;
@@ -274,7 +278,7 @@ export default function CommandPalette() {
     };
     document.addEventListener("keydown", onKey);
     return () => document.removeEventListener("keydown", onKey);
-  }, [open, filtered, active, close, runAction]);
+  }, [open, filtered, active, close, runAction, escapeIsMine]);
 
   // Scroll active row into view
   useEffect(() => {

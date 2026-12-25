@@ -5,6 +5,8 @@ import Link from "next/link";
 import { Loader2, UserPlus, Users, CalendarDays } from "lucide-react";
 import type { Employee } from "@/lib/schedule/types";
 import { ScheduleNav } from "@/components/schedule/ScheduleNav";
+import { namingSignedOut } from "@/lib/http/signedOut";
+import { answerMayHaveLanded } from "@/lib/http/fetchJson";
 
 /**
  * Schedule Management System — the staff roster page (Phase 5). Standalone tool: a manager enters staff
@@ -13,6 +15,8 @@ import { ScheduleNav } from "@/components/schedule/ScheduleNav";
  */
 
 type FormState = { name: string; role: string; skills: string; maxHours: string };
+/** An edit with no answer: it may have been saved, and saving the same values again is harmless. */
+const EDIT_NO_ANSWER = "The server did not answer, so the changes may have been saved. Press Save again to make sure: saving them twice does no harm.";
 const EMPTY: FormState = { name: "", role: "", skills: "", maxHours: "" };
 
 export default function ScheduleRosterPage() {
@@ -23,27 +27,47 @@ export default function ScheduleRosterPage() {
   const [saving, setSaving] = useState(false);
   const savingRef = useRef(false);
   const [formError, setFormError] = useState<string | null>(null);
+  // An add with no answer whose person is not yet seen in the list: Add waits until the form is changed, so the same
+  // person is never one stray press from being added twice (cross-exam round 30). Holds the name, and its sentence is
+  // drawn from it rather than from formError, which an edit or a status change clears (cross-exam round 31).
+  const [addHeld, setAddHeld] = useState<string | null>(null);
+  useEffect(() => setAddHeld(null), [form]);
   const [togglingId, setTogglingId] = useState<string | null>(null);
   const togglingRef = useRef<Set<string>>(new Set()); // per-id double-submit latch (RQ13 class)
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editForm, setEditForm] = useState<FormState>(EMPTY);
   const savingEditRef = useRef(false);
 
-  const load = useCallback(async () => {
-    setLoading(true);
+  // Reading the roster again (after a save, or a save with no answer) keeps the list and any open edit row on screen,
+  // so the person keeps their place and their cursor; only the first read shows the loading line (cross-exam round 29).
+  const hasRosterRef = useRef(false);
+  const [refreshFailed, setRefreshFailed] = useState(false);
+  // Resolves to the roster as read, or null when the read failed.
+  const load = useCallback(async (): Promise<Employee[] | null> => {
+    const first = !hasRosterRef.current;
+    if (first) setLoading(true);
     setError(false);
+    setRefreshFailed(false);
     try {
       const res = await fetch("/api/schedule/employees");
       if (res.ok) {
         const d = await res.json();
-        setRoster(d.employees ?? []);
-      } else {
+        const list: Employee[] = d.employees ?? [];
+        setRoster(list);
+        hasRosterRef.current = true;
+        return list;
+      } else if (first) {
         setError(true);
+      } else {
+        setRefreshFailed(true);
       }
+      return null;
     } catch {
-      setError(true);
+      if (first) setError(true);
+      else setRefreshFailed(true);
+      return null;
     } finally {
-      setLoading(false);
+      if (first) setLoading(false);
     }
   }, []);
 
@@ -55,10 +79,24 @@ export default function ScheduleRosterPage() {
     e.preventDefault();
     // savingRef is a synchronous latch — the `saving` state alone can double-fire (two fast clicks both
     // read saving === false before the re-render), creating a DUPLICATE staff record.
-    if (!form.name.trim() || saving || savingRef.current) return;
+    if (!form.name.trim() || saving || savingRef.current || addHeld !== null) return;
     savingRef.current = true;
     setSaving(true);
     setFormError(null);
+    // No answer: the person may have been added, and "Please try again" added them twice. The roster is read again,
+    // and the form keeps what was typed, so a person who really was not added is one press away (2026-12-24 sweep).
+    // A fresh copy of the name in the roster read again means the add went in: the form clears.
+    const name = form.name.trim();
+    const copies = (list: Employee[]) => list.filter((x) => x.name.trim() === name).length;
+    const copiesBefore = copies(roster);
+    const noAnswer = async () => {
+      const list = await load();
+      if (list && copies(list) > copiesBefore) {
+        setForm(EMPTY);
+        return;
+      }
+      setAddHeld(name);
+    };
     try {
       const res = await fetch("/api/schedule/employees", {
         method: "POST",
@@ -73,13 +111,16 @@ export default function ScheduleRosterPage() {
       if (res.status === 201) {
         setForm(EMPTY);
         await load();
-      } else if (res.status === 403) {
-        setFormError("Only a manager can add staff.");
       } else {
-        setFormError("Couldn't add the staff member. Please try again.");
+        // The route's refusals carry a sentence ("Only a manager can add staff."); a signed-out one gets the shared
+        // sentence, since trying again cannot work (2026-12-24 sweep: every refusal but 403 said "Please try again").
+        const j = ((await res.json().catch(() => null)) ?? {}) as { error?: string };
+        // A gateway page or a timeout with no sentence can come after the person was added (supervisor round 27).
+        if (answerMayHaveLanded(res.status, j)) await noAnswer();
+        else setFormError(namingSignedOut(res.status, j).error ?? "Couldn't add the staff member. Please try again.");
       }
     } catch {
-      setFormError("Couldn't reach the server. Please try again.");
+      await noAnswer();
     } finally {
       setSaving(false);
       savingRef.current = false;
@@ -102,6 +143,12 @@ export default function ScheduleRosterPage() {
     if (savingEditRef.current || !editForm.name.trim()) return;
     savingEditRef.current = true;
     setFormError(null);
+    // No answer: the change may have been saved. Saving the same values again does no harm, so the form stays open with
+    // what was typed, and the roster is read again behind it (supervisor round 28: it said "Couldn't reach the server.").
+    const editNoAnswer = async () => {
+      await load();
+      setFormError(EDIT_NO_ANSWER);
+    };
     try {
       const res = await fetch(`/api/schedule/employees/${id}`, {
         method: "PATCH",
@@ -114,8 +161,13 @@ export default function ScheduleRosterPage() {
         }),
       });
       if (res.ok) { setEditingId(null); await load(); }
-      else setFormError(res.status === 403 ? "Only a manager can update staff." : "Couldn't save the changes.");
-    } catch { setFormError("Couldn't reach the server."); }
+      else {
+        const j = await res.json().catch(() => null);
+        // A gateway page or a timeout with no sentence can come after the change was saved (answerMayHaveLanded).
+        if (answerMayHaveLanded(res.status, j)) await editNoAnswer();
+        else setFormError(res.status === 403 ? "Only a manager can update staff." : "Couldn't save the changes.");
+      }
+    } catch { await editNoAnswer(); }
     finally { savingEditRef.current = false; }
   };
 
@@ -127,6 +179,12 @@ export default function ScheduleRosterPage() {
     setTogglingId(emp.id);
     setFormError(null);
     const next = emp.status === "active" ? "inactive" : "active";
+    // No answer: the change may have landed. The roster is read again, so the button shows the status as it now stands
+    // (a second press on a stale row would set the same status, which is harmless).
+    const statusNoAnswer = async () => {
+      await load();
+      setFormError(`The server did not answer, so ${emp.name} may have been ${next === "inactive" ? "deactivated" : "reactivated"}. The list below was read again: check it before pressing again.`);
+    };
     try {
       const res = await fetch(`/api/schedule/employees/${emp.id}`, {
         method: "PATCH",
@@ -134,9 +192,13 @@ export default function ScheduleRosterPage() {
         body: JSON.stringify({ status: next }),
       });
       if (res.ok) await load();
-      else setFormError(res.status === 403 ? "Only a manager can update staff." : "Couldn't update the staff member.");
+      else {
+        const j = await res.json().catch(() => null);
+        if (answerMayHaveLanded(res.status, j)) await statusNoAnswer();
+        else setFormError(res.status === 403 ? "Only a manager can update staff." : "Couldn't update the staff member.");
+      }
     } catch {
-      setFormError("Couldn't reach the server.");
+      await statusNoAnswer();
     } finally {
       setTogglingId(null);
       togglingRef.current.delete(emp.id);
@@ -187,9 +249,14 @@ export default function ScheduleRosterPage() {
           />
         </div>
         {formError && <p role="alert" className="text-xs text-red-300">{formError}</p>}
+        {addHeld !== null && (
+          <p role="status" className="text-xs text-amber-300">
+            The server did not answer, so {addHeld} may have been added. Check the list below; change the form to add them again.
+          </p>
+        )}
         <button
           type="submit"
-          disabled={!form.name.trim() || saving}
+          disabled={!form.name.trim() || saving || addHeld !== null}
           className="inline-flex items-center gap-2 rounded-lg bg-brand px-4 py-2 text-sm font-semibold text-black disabled:opacity-50"
         >
           {saving ? <Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden /> : <UserPlus className="w-3.5 h-3.5" aria-hidden />}
@@ -198,6 +265,14 @@ export default function ScheduleRosterPage() {
       </form>
 
       {/* Roster list */}
+      {refreshFailed && (
+        <p role="alert" className="mb-2 text-xs text-amber-700 dark:text-amber-300">
+          Couldn&apos;t read the roster again, so the list below may be out of date.{" "}
+          <button type="button" onClick={() => void load()} className="font-semibold text-brand hover:underline">
+            Retry
+          </button>
+        </p>
+      )}
       {error ? (
         <div role="alert" className="glass-card p-5 border border-red-500/30">
           <p className="text-sm text-red-300">

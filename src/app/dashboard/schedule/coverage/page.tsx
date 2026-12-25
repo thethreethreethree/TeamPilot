@@ -6,6 +6,8 @@ import type { CoverageRequirement } from "@/lib/schedule/types";
 import type { ShiftCoverageGap } from "@/lib/schedule/coverageStatus";
 import { ScheduleNav } from "@/components/schedule/ScheduleNav";
 import { useToast } from "@/components/ui/toast";
+import { namingSignedOut } from "@/lib/http/signedOut";
+import { answerMayHaveLanded } from "@/lib/http/fetchJson";
 
 /**
  * Schedule Management System — coverage requirements editor (Phase 5). Set the "no lapse" rules the System
@@ -60,9 +62,23 @@ export default function CoveragePage() {
       });
       // A refused assignment used to leave the gap with no word (review 2026-12-15): say why, the gap stays.
       if (res.ok) await load(); // reload — the gap shrinks or disappears
-      else toast.error("Couldn't assign that shift", ((await res.json().catch(() => ({}))) as { error?: string }).error ?? "Try again.");
+      else {
+        const body = ((await res.json().catch(() => null)) ?? {}) as { error?: string; gone?: boolean };
+        // The shift is gone: the gaps are read again here, so the one that was being filled leaves the list.
+        if (body.gone) {
+          toast.error("Couldn't assign that shift", "That shift no longer exists. The gaps below are up to date.");
+          await load();
+        } else if (answerMayHaveLanded(res.status, body)) {
+          // A gateway page or a timeout can come after the assignment landed (supervisor round 27).
+          toast.error("The server did not answer", `${c.name} may have been assigned. Check the gaps below before assigning again.`);
+          await load();
+        } else toast.error("Couldn't assign that shift", namingSignedOut(res.status, body).error ?? "Try again.");
+      }
     } catch {
-      toast.error("Couldn't reach the server", "The gap is still open. Try again.");
+      // No answer: the assignment may have landed, so "The gap is still open" could be false. The gaps are read again
+      // and the line says to check them (2026-12-24 sweep).
+      toast.error("The server did not answer", `${c.name} may have been assigned. Check the gaps below before assigning again.`);
+      await load();
     }
     finally { coverRef.current = false; setCovering(null); }
   };
@@ -76,6 +92,12 @@ export default function CoveragePage() {
     savingRef.current = true;
     setSaving(true);
     setFormError(null);
+    // No answer: the requirement may have been saved, and requirements combine (RQ20), so a second press could add
+    // the same floor twice. The list is read again and the form keeps what was entered (2026-12-24 sweep).
+    const requirementNoAnswer = async () => {
+      await load();
+      setFormError("The server did not answer, so the requirement may have been saved. Check the list below before adding it again.");
+    };
     try {
       const res = await fetch("/api/schedule/coverage", {
         method: "POST", headers: { "Content-Type": "application/json" },
@@ -89,9 +111,17 @@ export default function CoveragePage() {
         }),
       });
       if (res.status === 201) { setForm(EMPTY); await load(); }
-      else if (res.status === 403) setFormError("Only a manager can set coverage.");
-      else setFormError("Couldn't save. Try again.");
-    } catch { setFormError("Couldn't reach the server."); }
+      else {
+        // The route's own sentence ("Only a manager can set coverage."), and the shared one when signed out.
+        const j = ((await res.json().catch(() => null)) ?? {}) as { error?: string };
+        // A gateway page or a timeout can come after the save, and requirements combine: the same as no answer
+        // (supervisor round 27), so a second press does not double the floor.
+        if (answerMayHaveLanded(res.status, j)) await requirementNoAnswer();
+        else setFormError(namingSignedOut(res.status, j).error ?? "Couldn't save. Try again.");
+      }
+    } catch {
+      await requirementNoAnswer();
+    }
     finally { setSaving(false); savingRef.current = false; }
   };
 
@@ -103,7 +133,10 @@ export default function CoveragePage() {
     try {
       const res = await fetch(`/api/schedule/coverage?requirementId=${encodeURIComponent(id)}`, { method: "DELETE" });
       if (res.ok) await load();
-      else setFormError(res.status === 403 ? "Only a manager can remove coverage." : "Couldn't remove it. Try again.");
+      else {
+        const j = ((await res.json().catch(() => null)) ?? {}) as { error?: string };
+        setFormError(namingSignedOut(res.status, j).error ?? "Couldn't remove it. Try again.");
+      }
     } catch { setFormError("Couldn't reach the server."); }
     finally { setRemovingId(null); removingRef.current.delete(id); }
   };

@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
+import LoadFailedLine from "@/components/ui/LoadFailedLine";
 import { gradeSkill } from "@/lib/coach/v5/skillGrade";
 
 /**
@@ -27,6 +28,7 @@ export function StandardAnalyticsManagerView({ fallback }: { fallback: React.Rea
   const [members, setMembers] = useState<Member[] | null>(null);
   const [isManager, setIsManager] = useState<boolean | null>(null);
   const [error, setError] = useState(false);
+  const [attempt, setAttempt] = useState(0);
   const [selected, setSelected] = useState<Member | null>(null);
 
   useEffect(() => {
@@ -41,9 +43,20 @@ export function StandardAnalyticsManagerView({ fallback }: { fallback: React.Rea
       // §3.4: a failed read is NOT "you're not a manager". Show an honest error, never silently the rep view.
       .catch(() => { if (!cancelled) setError(true); });
     return () => { cancelled = true; };
-  }, []);
+  }, [attempt]);
 
-  if (error) return <div role="alert" className="text-sm text-muted">Couldn&apos;t load your team — refresh to try again.</div>;
+  if (error)
+    return (
+      <LoadFailedLine
+        onRetry={() => {
+          setError(false);
+          setAttempt((n) => n + 1);
+        }}
+        className="text-sm text-muted"
+      >
+        Couldn&apos;t load your team.
+      </LoadFailedLine>
+    );
   if (isManager === null) return <div className="text-sm text-muted">Loading team…</div>;
   // Confirmed non-manager → the rep sees their own self-view (A10).
   if (isManager === false) return <>{fallback}</>;

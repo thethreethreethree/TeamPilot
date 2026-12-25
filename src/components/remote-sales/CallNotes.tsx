@@ -3,6 +3,8 @@
 import { useCallback, useEffect, useState } from "react";
 import { Loader2, StickyNote } from "lucide-react";
 import { errorText } from "@/lib/http/errorText";
+import LoadFailedLine from "@/components/ui/LoadFailedLine";
+import { sendJson } from "@/lib/http/fetchJson";
 
 /**
  * The rep's notes on a call (2026-11-23; 0316; Gong F9.20). The call's rep writes during or after the call; a note
@@ -47,9 +49,11 @@ export function CallNotes({ sessionId, onSeek }: { sessionId: string; onSeek?: (
     setBusy(true);
     setErr(null);
     try {
-      const r = await fetch(`/api/coach/sales-session/${sessionId}/notes`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ body }) });
-      const j = (await r.json().catch(() => ({}))) as { error?: string };
-      if (!r.ok) throw new Error(j.error ?? "Couldn't save the note.");
+      const r = await sendJson(`/api/coach/sales-session/${sessionId}/notes`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ body }) });
+      const j = r.j as { error?: string };
+      // No answer: the note may have been saved. The notes are read again and the draft stays, so it is not posted twice
+      // without a look (2026-12-24 sweep).
+      if (!r.ok) { if (r.unknown) await load(); throw new Error(j.error ?? "Couldn't save the note."); }
       setDraft("");
       await load();
     } catch (e) {
@@ -60,7 +64,15 @@ export function CallNotes({ sessionId, onSeek }: { sessionId: string; onSeek?: (
   };
 
   if (notReady) return null;
-  if (failed) return <p role="alert" className="rounded-xl border border-default bg-surface p-3 text-xs text-muted">Couldn&apos;t load the notes on this call.</p>;
+  // Only a failed FIRST read replaces the panel. A re-read after a save (above all one that got no answer, when the
+  // connection is often still down) keeps the notes, the draft and the "may have gone through" line on screen with a
+  // notice, so the person is not shown a bare failure and invited to post the note twice (cross-exam round 27).
+  if (failed && !notes)
+    return (
+      <LoadFailedLine onRetry={() => load()} className="rounded-xl border border-default bg-surface p-3 text-xs text-muted">
+        Couldn&apos;t load the notes on this call.
+      </LoadFailedLine>
+    );
   if (!notes) return null;
   if (!canWrite && notes.length === 0) return null;
   return (
@@ -68,6 +80,11 @@ export function CallNotes({ sessionId, onSeek }: { sessionId: string; onSeek?: (
       <h3 className="flex items-center gap-1.5 text-sm font-semibold text-primary">
         <StickyNote className="h-4 w-4 text-brand" aria-hidden /> Notes
       </h3>
+      {failed && (
+        <LoadFailedLine onRetry={() => load()} className="mt-1 text-xs text-amber-700 dark:text-amber-300">
+          The last refresh of the notes did not finish. What is shown is from the last load and may be out of date.
+        </LoadFailedLine>
+      )}
       {notes.length > 0 && (
         <ul className="mt-2 space-y-1.5">
           {notes.map((n) => (

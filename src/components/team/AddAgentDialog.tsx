@@ -6,6 +6,7 @@ import { Loader2, UserPlus, X, KeyRound, Mail, User, Copy, Check } from "lucide-
 import { siteUrl } from "@/lib/siteUrl";
 import { useDialog } from "@/components/ui/useDialog";
 import { namingSignedOut } from "@/lib/http/signedOut";
+import { sendJson } from "@/lib/http/fetchJson";
 
 /**
  * Streamlined "Add agent" (2026-08-21). Two paths, no manual invite link:
@@ -23,11 +24,15 @@ export function AddAgentDialog({
   open,
   onClose,
   onAdded,
+  onMaybeAdded,
   product = "Sales Coach",
 }: {
   open: boolean;
   onClose: () => void;
   onAdded: (msg: string) => void;
+  /** No answer: the team list behind the dialog is read again, so the line's "check the team list" has a list to check
+   *  (supervisor round 28). The dialog stays open with what was typed. */
+  onMaybeAdded?: () => void;
   /** The product the access is for, in the copy only (Remote Sales → People, 2026-12-24). The role is the same. */
   product?: string;
 }) {
@@ -80,11 +85,14 @@ export function AddAgentDialog({
       const payload = mode === "new"
         ? { mode: "new", email: addr, teamPasswordId, salesCoachRole: coachRole, fullName: fullName.trim() || undefined }
         : { mode: "existing", email: addr, salesCoachRole: coachRole };
-      const res = await fetch("/api/team/add-member", {
+      const res = await sendJson("/api/team/add-member", {
         method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload),
       });
-      if (!res.ok) { const j = namingSignedOut(res.status, await res.json().catch(() => null)); setError(j?.error ?? "Couldn't add that member."); return; }
-      const d = namingSignedOut(res.status, await res.json().catch(() => null));
+      // No answer: the member may have been added. Adding again would read as "already on the team" or make a second
+      // invitation, so the line says to check the team list first (2026-12-24 sweep).
+      if (res.unknown) { setError("The server did not answer, so this member may have been added. Check the team list before adding them again."); onMaybeAdded?.(); return; }
+      if (!res.ok) { const j = res.j as { error?: string }; setError(j.error ?? "Couldn't add that member."); return; }
+      const d = res.j as { mode?: string; code?: unknown };
       if (d?.mode === "invited" && typeof d.code === "string") {
         setInvite({ email: addr, url: `${siteUrl()}/invite/${d.code}` });
         return;
@@ -98,7 +106,7 @@ export function AddAgentDialog({
   };
 
   return (
-    <div className="fixed inset-0 z-[80] flex items-center justify-center p-4 bg-black/60" onClick={onClose}>
+    <div className="fixed inset-0 z-[80] flex items-center justify-center p-4 bg-black/60" onClick={() => dialogRef.requestClose()}>
       <div ref={dialogRef} role="dialog" aria-modal="true" aria-label="Add agent" className="w-full max-w-md rounded-2xl border border-default bg-surface p-5" onClick={(e) => e.stopPropagation()}>
         <div className="flex items-center justify-between mb-3">
           <div className="flex items-center gap-2">

@@ -2,6 +2,7 @@
 
 import { FOLLOW_SEEN_EVENT } from "@/components/sales-coach/NotificationBell";
 import { useCallback, useEffect, useMemo, useState } from "react";
+import LoadFailedLine from "@/components/ui/LoadFailedLine";
 import Link from "next/link";
 import { Bell, BellRing, Download, Loader2, Search, Share2, Star, X } from "lucide-react";
 import TopBar from "@/components/layout/TopBar";
@@ -11,6 +12,7 @@ import { WordsTrend } from "@/components/remote-sales/WordsTrend";
 import { ELEMENTS } from "@/lib/coach/pitchScore/rubric";
 import { REMOTE_ELEMENTS } from "@/lib/coach/pitchScore/rubricRemote";
 import { downloadFile } from "@/lib/http/downloadFile";
+import { sendJson } from "@/lib/http/fetchJson";
 
 /**
  * Sales Coach → Search calls (RSS Phase 5; docs/rss/docs/06-UI-SPEC.md "Find").
@@ -110,12 +112,10 @@ export default function SearchCallsPage() {
     }
   }, []);
 
-  useEffect(() => {
-    // Filters can arrive in the URL (2026-11-25): Team call stats links a rep's row to ?rep=<id>, and any shared
-    // search link opens as that search. Same parser as a saved search (fromQuery); unknown keys are ignored.
-    const initial = typeof window !== "undefined" && window.location.search ? fromQuery(window.location.search.slice(1)) : EMPTY;
-    setF(initial);
-    void run(initial);
+  // The saved searches, read on open and again from Try again. A bell link's "seen" record is written only after a
+  // read that succeeds, so a retry after a failed read writes it for the first time, not twice.
+  const loadSaved = useCallback(() => {
+    setListFailed((x) => ({ ...x, saved: false }));
     fetch("/api/coach/remote/saved-searches")
       .then((r) => (r.ok ? r.json() : Promise.reject(new Error(String(r.status)))))
       .then((j: { available: boolean; searches: Saved[] } | null) => {
@@ -137,6 +137,15 @@ export default function SearchCallsPage() {
         }
       })
       .catch(() => setListFailed((x) => ({ ...x, saved: true })));
+  }, []);
+
+  useEffect(() => {
+    // Filters can arrive in the URL (2026-11-25): Team call stats links a rep's row to ?rep=<id>, and any shared
+    // search link opens as that search. Same parser as a saved search (fromQuery); unknown keys are ignored.
+    const initial = typeof window !== "undefined" && window.location.search ? fromQuery(window.location.search.slice(1)) : EMPTY;
+    setF(initial);
+    void run(initial);
+    loadSaved();
     fetch("/api/coach/remote/trackers")
       .then((r) => (r.ok ? r.json() : Promise.reject(new Error(String(r.status)))))
       // A draft tracker (0352) has never been checked on a call, so it can't find any: not offered as a filter.
@@ -147,7 +156,7 @@ export default function SearchCallsPage() {
       .then((r) => (r.ok ? r.json() : Promise.reject(new Error(String(r.status)))))
       .then((j: { categories?: Array<{ id: string; name: string }> }) => setCategories(j.categories ?? []))
       .catch(() => setCategoriesFailed(true));
-  }, [run]);
+  }, [run, loadSaved]);
 
   useEffect(() => {
     if (!isManager) return;
@@ -160,16 +169,30 @@ export default function SearchCallsPage() {
   const query = useMemo(() => toQuery(f), [f]);
   const set = (k: keyof Filters) => (e: { target: { value: string } }) => setF({ ...f, [k]: e.target.value });
 
+  // Saving creates a saved search, so a second press while one is on its way, or after an answer that never came,
+  // would make two. No answer reads the list again and keeps the name; a cut-off success reads it too (CLAUDE.md §2.2:
+  // sendJson decides what an answer means).
+  const [savingSearch, setSavingSearch] = useState(false);
   const save = async () => {
-    const r = await fetch("/api/coach/remote/saved-searches", {
+    if (savingSearch) return;
+    setSavingSearch(true);
+    setErr(null);
+    const r = await sendJson("/api/coach/remote/saved-searches", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ name: saveName.trim(), query }),
-    }).catch(() => null);
-    const j = r ? ((await r.json().catch(() => ({}))) as { search?: Saved; error?: string }) : {};
-    if (r?.ok && j.search) {
-      setSaved([j.search, ...saved]);
+    });
+    setSavingSearch(false);
+    const j = r.j as { search?: Saved; error?: string };
+    if (r.unknown) {
+      setErr("The server did not answer, so the search may have been saved. Check your saved searches before saving it again.");
+      loadSaved();
+    } else if (r.ok && j.search) {
+      setSaved((xs) => [j.search!, ...xs]);
       setSaveName("");
+    } else if (r.ok) {
+      setSaveName("");
+      loadSaved();
     } else setErr(j.error ?? "Couldn't save the search.");
   };
   const toggleShare = async (s: Saved) => {
@@ -395,12 +418,16 @@ export default function SearchCallsPage() {
               <button type="button" onClick={() => { setF(EMPTY); void run(EMPTY); }} className="rounded-lg px-2 py-1.5 text-xs text-muted hover:text-primary">Clear</button>
             </div>
 
-            {listFailed.saved && <p role="status" className="border-t border-default pt-3 text-[11px] text-muted">Couldn&apos;t load your saved searches. Refresh to try again.</p>}
+            {listFailed.saved && (
+              <LoadFailedLine onRetry={loadSaved} className="border-t border-default pt-3 text-[11px] text-muted">
+                Couldn&apos;t load your saved searches.
+              </LoadFailedLine>
+            )}
             {savedAvailable && !listFailed.saved && (
               <div className="space-y-1 border-t border-default pt-3">
                 <div className="flex gap-1">
                   <input value={saveName} onChange={(e) => setSaveName(e.target.value)} maxLength={60} placeholder="Name this search" aria-label="Saved search name" className={input} />
-                  <button type="button" disabled={!saveName.trim()} onClick={save} aria-label="Save search" className="rounded-lg border border-default px-2 text-muted hover:text-primary disabled:opacity-50">
+                  <button type="button" disabled={!saveName.trim() || savingSearch} onClick={() => void save()} aria-label="Save search" className="rounded-lg border border-default px-2 text-muted hover:text-primary disabled:opacity-50">
                     <Star className="h-3.5 w-3.5" aria-hidden />
                   </button>
                 </div>

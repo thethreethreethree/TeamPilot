@@ -32,7 +32,8 @@ import {
   type CrmNote,
   type CrmSubscription,
 } from "@/lib/crm/types";
-import { sendJson } from "@/lib/http/fetchJson";
+import { sendJson, UNSURE_TITLE, MAY_HAVE_GONE_THROUGH } from "@/lib/http/fetchJson";
+import LoadFailedLine from "@/components/ui/LoadFailedLine";
 import { billingPeriodLabel } from "@/lib/crm/billingPeriod";
 
 type Detail = {
@@ -145,7 +146,10 @@ export default function CrmAccountDetailPage() {
     );
   }
 
-  if (loading || !detail) {
+  // Only the FIRST load shows the spinner. A reload after a write (including one that got no answer, which reads the
+  // account again so the "check before trying again" toast has something to check) keeps the page and its open forms
+  // mounted: swapping it for the spinner threw away a typed note or contact the person may still need (cross-exam 27).
+  if (!detail) {
     return (
       <div className="min-h-screen bg-base">
         <TopBar title="Account" subtitle="Loading…" />
@@ -175,6 +179,13 @@ export default function CrmAccountDetailPage() {
         >
           <ArrowLeft className="w-3 h-3" aria-hidden /> Back to accounts
         </Link>
+
+        {/* A reload that failed keeps the account on screen and says so (the "Couldn't load" card is for a first load). */}
+        {loadError && !loading && (
+          <LoadFailedLine onRetry={() => load()} className="text-xs text-amber-700 dark:text-amber-300">
+            The last refresh did not finish. What is shown is from the last load and may be out of date.
+          </LoadFailedLine>
+        )}
 
         {/* Hero */}
         <div className="glass-card p-5 flex items-start justify-between gap-3 flex-wrap">
@@ -224,7 +235,8 @@ export default function CrmAccountDetailPage() {
                   }),
                 });
                 if (!res.ok) {
-                  toast.error("Couldn't update the account", "Please try again.");
+                  if (res.unknown) void load();
+                  toast.error(res.unknown ? UNSURE_TITLE : "Couldn't update the account", res.unknown ? MAY_HAVE_GONE_THROUGH : "Please try again.");
                   return;
                 }
                 void load();
@@ -412,7 +424,9 @@ function LifecycleSwitcher({
     // §3.4: a failed lifecycle change (the most important field) must be VISIBLE,
     // not silently dropped while the UI re-fetches and looks unchanged.
     if (!res.ok) {
-      toast.error("Couldn't change the lifecycle stage", "Please try again.");
+      // No answer: the stage may have changed. The account is read again so the badge shows what holds (supervisor B2).
+      if (res.unknown) onChanged();
+      toast.error(res.unknown ? UNSURE_TITLE : "Couldn't change the lifecycle stage", res.unknown ? MAY_HAVE_GONE_THROUGH : "Please try again.");
       return;
     }
     if (res.j?.aiGuidanceOpened === false) {
@@ -499,7 +513,9 @@ function OverviewTab({
     setSaving(false);
     // §3.4: don't close the editor + claim saved if the write failed.
     if (!res.ok) {
-      toast.error("Couldn't save the account", "Please try again.");
+      // No answer: the fields may have saved. The account is read again; the editor stays open with what was typed.
+      if (res.unknown) onChanged();
+      toast.error(res.unknown ? UNSURE_TITLE : "Couldn't save the account", res.unknown ? MAY_HAVE_GONE_THROUGH : "Please try again.");
       return;
     }
     setEditing(false);
@@ -768,7 +784,10 @@ function ContactsTab({
     });
     setSaving(false);
     if (!res.ok) {
-      toast.error("Couldn't add the contact", "Please try again.");
+      // No answer: the contact may have been added. The list is read again so the person can see it before adding it
+      // twice; the form stays filled in case it was not (supervisor B2).
+      if (res.unknown) onChanged();
+      toast.error(res.unknown ? UNSURE_TITLE : "Couldn't add the contact", res.unknown ? MAY_HAVE_GONE_THROUGH : "Please try again.");
       return;
     }
     setAdding(false);
@@ -786,7 +805,9 @@ function ContactsTab({
     if (!(await confirm({ title: "Remove this contact?", confirmLabel: "Remove" }))) return;
     const res = await sendJson(`/api/admin/crm/contacts/${id}`, { method: "DELETE" });
     if (!res.ok) {
-      toast.error("Couldn't remove the contact", "Please try again.");
+      // No answer: the contact may be gone. The list is read again to show it.
+      if (res.unknown) onChanged();
+      toast.error(res.unknown ? UNSURE_TITLE : "Couldn't remove the contact", res.unknown ? MAY_HAVE_GONE_THROUGH : "Please try again.");
       return;
     }
     onChanged();
@@ -966,7 +987,9 @@ function SubscriptionTab({
     // §3.4: MRR/plan/seats are the vendor's revenue truth — a silent failed save
     // would corrupt the metrics the vendor reads. Surface it.
     if (!res.ok) {
-      toast.error("Couldn't save the subscription", "Please try again.");
+      // No answer: the subscription may have saved. It is read again so the figures shown are what holds.
+      if (res.unknown) onChanged();
+      toast.error(res.unknown ? UNSURE_TITLE : "Couldn't save the subscription", res.unknown ? MAY_HAVE_GONE_THROUGH : "Please try again.");
       return;
     }
     if (res.j?.aiGuidanceOpened === false) {
@@ -1000,7 +1023,10 @@ function SubscriptionTab({
     setSaving(false);
     if (!res.ok) {
       const why = typeof (res.j as { error?: unknown }).error === "string" ? String((res.j as { error: string }).error) : "Please try again.";
-      toast.error("Couldn't generate the invoice", why);
+      // No answer: the invoice may have been made, and the route has no duplicate guard, so a second press is a second
+      // invoice (a money record). The invoices are read again so the person can see it first (supervisor B2).
+      if (res.unknown) onChanged();
+      toast.error(res.unknown ? UNSURE_TITLE : "Couldn't generate the invoice", why);
       return;
     }
     setStubAmount("0");
@@ -1227,7 +1253,10 @@ function NotesTab({
     });
     setSaving(false);
     if (!res.ok) {
-      toast.error("Couldn't save the note", "Please try again.");
+      // No answer: the note may have saved. The notes are read again so the person can see it before posting it twice;
+      // the box keeps the text in case it did not (supervisor B2).
+      if (res.unknown) onChanged();
+      toast.error(res.unknown ? UNSURE_TITLE : "Couldn't save the note", res.unknown ? MAY_HAVE_GONE_THROUGH : "Please try again.");
       return;
     }
     setBody("");

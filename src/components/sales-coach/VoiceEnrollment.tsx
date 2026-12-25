@@ -5,6 +5,8 @@ import { Mic, Loader2, CheckCircle2, RotateCcw } from "lucide-react";
 import { detectF0 } from "@/lib/coach/v5/pitchSeparation";
 import { deriveEnrollmentF0, MIN_VOICED_FRAMES } from "@/lib/coach/v5/voiceEnrollment";
 
+const CHECK_FAILED = "Couldn't check whether your voice is already enrolled. Check again, or enroll now.";
+
 /**
  * VoiceEnrollment — the mandatory voice-recognition gate's capture surface (partner meeting 9/2).
  *
@@ -30,6 +32,9 @@ export function VoiceEnrollment() {
   const [level, setLevel] = useState(0);
   const [voiced, setVoiced] = useState(0);
   const [message, setMessage] = useState<string | null>(null);
+  // The enrollment read failed (its message is on screen): Check again reads it once more (2026-12-24 sweep: it said
+  // "Refresh to check again").
+  const mountedRef = useRef(true);
 
   // Audio graph + capture buffers, held in refs so re-renders don't touch them.
   const streamRef = useRef<MediaStream | null>(null);
@@ -55,20 +60,30 @@ export function VoiceEnrollment() {
     startingRef.current = false; // a fresh take may start once this one is fully torn down
   }, []);
 
-  // Load current enrollment status.
+  // Load current enrollment status. A check that lands while a take is under way leaves the take alone.
+  const readStatus = useCallback(
+    () =>
+      fetch("/api/coach/voice-enrollment")
+        .then((r) => (r.ok ? r.json() : Promise.reject(new Error(String(r.status)))))
+        .then((d) => {
+          if (!mountedRef.current) return;
+          setF0(d.f0Hz ?? null);
+          setPhase((p) => (p === "loading" || p === "error" ? (d.enrolled ? "enrolled" : "idle") : p));
+          setMessage((m) => (m === CHECK_FAILED ? null : m));
+        })
+        // A failed read is not "not enrolled" (2026-11-23): say so, rather than present a rep who is enrolled as new.
+        .catch(() => {
+          if (!mountedRef.current) return;
+          setPhase("error");
+          setMessage(CHECK_FAILED);
+        }),
+    [],
+  );
   useEffect(() => {
-    let live = true;
-    void fetch("/api/coach/voice-enrollment")
-      .then((r) => (r.ok ? r.json() : Promise.reject(new Error(String(r.status)))))
-      .then((d) => { if (!live) return; setF0(d.f0Hz ?? null); setPhase(d.enrolled ? "enrolled" : "idle"); })
-      // A failed read is not "not enrolled" (2026-11-23): say so, rather than present a rep who is enrolled as new.
-      .catch(() => {
-        if (!live) return;
-        setPhase("error");
-        setMessage("Couldn't check whether your voice is already enrolled. Refresh to check again, or enroll now.");
-      });
-    return () => { live = false; teardown(); };
-  }, [teardown]);
+    mountedRef.current = true;
+    void readStatus();
+    return () => { mountedRef.current = false; teardown(); };
+  }, [teardown, readStatus]);
 
   const submit = useCallback(async () => {
     const derived = deriveEnrollmentF0(samplesRef.current);
@@ -255,6 +270,11 @@ export function VoiceEnrollment() {
       )}
 
       {message && <p role="status" className="text-xs text-amber-600 dark:text-amber-300 mt-2">{message}</p>}
+      {phase === "error" && message === CHECK_FAILED && (
+        <button type="button" onClick={() => void readStatus()} className="mt-1 text-xs font-semibold text-primary hover:underline">
+          Check again
+        </button>
+      )}
     </section>
   );
 }

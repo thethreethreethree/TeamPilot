@@ -10,7 +10,7 @@ describe("redeem page — a sign-up that waits on email confirmation", () => {
     expect(src).toMatch(/if \(!signUpData\.session\) \{[\s\S]{0,300}rememberPendingRedeem\(\);[\s\S]{0,120}Check your email/);
   });
   it("clears it once the key is redeemed", () => {
-    expect(src).toMatch(/if \(!res\.ok\) throw new Error\(data\.error \?\? "Redemption failed\."\);\s*clearPendingRedeem\(\);/);
+    expect(src).toMatch(/throw new Error\(data!\.error \?\? "Redemption failed\."\);\s*\}\s*clearPendingRedeem\(\);/);
   });
   it("never stores the key itself", () => {
     expect(src).not.toMatch(/localStorage\.setItem\([^)]*code/);

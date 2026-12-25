@@ -14,14 +14,18 @@ vi.mock("@/components/ui/toast", () => ({ useToast: () => ({ success: vi.fn(), e
 
 import ReportsPage from "../page";
 
-function stubFetch(save: "network" | "html") {
+let reads = 0;
+function stubFetch(save: "network" | "html" | "refused") {
+  reads = 0;
   vi.stubGlobal(
     "fetch",
     vi.fn(async (_url: string, init?: RequestInit) => {
       if (init?.method === "POST") {
         if (save === "network") throw new TypeError("Failed to fetch");
+        if (save === "refused") return new Response("<html>Forbidden</html>", { status: 403 });
         return new Response("<html>504 Gateway Timeout</html>", { status: 504 });
       }
+      reads += 1;
       return new Response(JSON.stringify({ reports: [] }), { status: 200 });
     }),
   );
@@ -41,13 +45,21 @@ async function clickSave() {
 }
 
 describe("Finance reports — a failed save is said", () => {
-  it("the connection drops: the person is told the server could not be reached", async () => {
+  // A save whose answer was lost may have been made: it is not called a failure, and the list is read again so the
+  // person sees whether it is there before saving a second copy (2026-12-24 sendJson sweep).
+  it("the connection drops: the save may have gone through, and the list is read again", async () => {
     stubFetch("network");
     await clickSave();
-    await waitFor(() => expect(toastError).toHaveBeenCalledWith(expect.stringMatching(/could not reach the server/i)));
+    await waitFor(() => expect(toastError).toHaveBeenCalledWith(expect.stringMatching(/may have gone through/i)));
+    await waitFor(() => expect(reads).toBeGreaterThanOrEqual(2));
   });
-  it("an HTML error page comes back: the page's own wording shows", async () => {
+  it("a gateway page comes back: the same", async () => {
     stubFetch("html");
+    await clickSave();
+    await waitFor(() => expect(toastError).toHaveBeenCalledWith(expect.stringMatching(/may have gone through/i)));
+  });
+  it("a refusal with no sentence: the page's own wording shows", async () => {
+    stubFetch("refused");
     await clickSave();
     await waitFor(() => expect(toastError).toHaveBeenCalledWith("Could not save the report."));
   });

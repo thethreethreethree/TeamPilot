@@ -99,6 +99,7 @@ export default function SchedulesPage() {
       });
       const j = res.j;
       if (!res.ok) {
+        if (res.unknown) void load().catch(loadFailure);
         // The RPC's message is the useful one — it names the actual remaining balance when an execution
         // would over-pay. Surfacing our own generic wording instead would throw away the only fact the
         // clerk needs.

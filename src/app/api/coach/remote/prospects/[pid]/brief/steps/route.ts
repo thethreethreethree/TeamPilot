@@ -33,6 +33,10 @@ const Body = z.discriminatedUnion("decision", [
  * is still open right before it creates a to-do, so a step added in another tab or by a teammate doesn't get a second
  * to-do). 409 when that brief is no longer the current one.
  */
+/** The brief on screen is not the current one. `replaced` is the verdict the panel branches on (it reads the current brief
+ * itself), since 409 also means "this step is already decided" (2026-12-24 sweep: it said to reload the page). */
+const REPLACED = { error: "A newer brief replaced this one.", replaced: true } as const;
+
 export async function GET(req: NextRequest, { params }: { params: Promise<{ pid: string }> }) {
   const limited = rateLimit(req, { id: "remote-deal-brief-steps-read", windowMs: 60_000, max: 120 });
   if (limited) return limited;
@@ -49,7 +53,7 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ pid:
   if (dc === "failed") return NextResponse.json({ error: "Couldn't check that step — try again." }, { status: 500 });
   const brief = await currentDealBrief(db, createAdminClient(), pid, ctx.userId, basisKey(dc.calls));
   if (brief === "failed") return NextResponse.json({ error: "Couldn't check that step — try again." }, { status: 500 });
-  if (brief === "missing" || !brief || brief.id !== briefId) return NextResponse.json({ error: "This brief has been replaced — reload to see the current one." }, { status: 409 });
+  if (brief === "missing" || !brief || brief.id !== briefId) return NextResponse.json(REPLACED, { status: 409 });
   const steps = await readStepDecisions(db, brief.id);
   if (steps === "failed") return NextResponse.json({ error: "Couldn't check that step — try again." }, { status: 500 });
   return NextResponse.json({ steps });
@@ -75,7 +79,7 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ pid
   if (dc === "failed") return NextResponse.json({ error: "Couldn't record that — try again." }, { status: 500 });
   const brief = await currentDealBrief(db, createAdminClient(), pid, ctx.userId, basisKey(dc.calls));
   if (brief === "failed") return NextResponse.json({ error: "Couldn't record that — try again." }, { status: 500 });
-  if (brief === "missing" || !brief || brief.id !== body.briefId) return NextResponse.json({ error: "This brief has been replaced — reload to see the current one." }, { status: 409 });
+  if (brief === "missing" || !brief || brief.id !== body.briefId) return NextResponse.json(REPLACED, { status: 409 });
   if (body.step >= brief.brief.next.length) return NextResponse.json({ error: "That next step isn't in this brief." }, { status: 400 });
   const steps = await readStepDecisions(db, brief.id);
   if (steps === "failed") return NextResponse.json({ error: "Couldn't record that — try again." }, { status: 500 });

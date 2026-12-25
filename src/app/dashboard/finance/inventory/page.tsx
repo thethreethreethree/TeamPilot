@@ -8,7 +8,7 @@ import { formatMoney, parseMoneyInput } from "@/lib/finance/format";
 import { useToast } from "@/components/ui/toast";
 import { usePromptDialog } from "@/components/ui/usePromptDialog";
 import { Package, AlertTriangle, Plus } from "lucide-react";
-import { sendJson } from "@/lib/http/fetchJson";
+import { sendJson, UNSURE_TITLE } from "@/lib/http/fetchJson";
 import { namingSignedOut } from "@/lib/http/signedOut";
 import { inventoryRequestBody, type InventoryAction } from "@/lib/finance/inventoryRequest";
 import { loadErrorSuffix } from "@/lib/finance/loadErrorText";
@@ -70,6 +70,25 @@ export default function InventoryPage() {
   const [name, setName] = useState("");
   const [qty, setQty] = useState<Record<string, string>>({});
   const [cost, setCost] = useState<Record<string, string>>({});
+  // The rows whose Receive or Sell got no answer and may be posted: their buttons wait until that row's quantity or cost
+  // is changed, so the same posting is never one stray press from going in twice (cross-exam round 30). Each row is held
+  // on its own: a second unsure row never frees the first (cross-exam round 31).
+  const [unsureRows, setUnsureRows] = useState<ReadonlySet<string>>(() => new Set());
+  const holdRow = (id: string) => setUnsureRows((s) => new Set(s).add(id));
+  const releaseRow = (id: string) =>
+    setUnsureRows((s) => {
+      if (!s.has(id)) return s;
+      const next = new Set(s);
+      next.delete(id);
+      return next;
+    });
+  // A posting that went in clears its row, so the same numbers are not left one press from going in again.
+  const settleRow = (id: string, r: boolean | "unsure") => {
+    if (r === "unsure") holdRow(id);
+    if (r !== true) return;
+    setQty((q) => ({ ...q, [id]: "" }));
+    setCost((c) => ({ ...c, [id]: "" }));
+  };
 
   // Only the newest load counts: the banner's Try again can overlap a refresh after an action, and an older answer must
   // neither set its data nor clear the banner over data that may be out of date.
@@ -122,8 +141,9 @@ export default function InventoryPage() {
     return () => document.removeEventListener("visibilitychange", onVisible);
   }, [refresh]);
 
-  // Resolves true only when the server accepted the action, so a form clears on success and keeps its input on failure.
-  async function post(action: InventoryAction, ok: string): Promise<boolean> {
+  // Resolves true only when the server accepted the action, so a form clears on success and keeps its input on failure;
+  // "unsure" when there was no answer (it may be posted).
+  async function post(action: InventoryAction, ok: string): Promise<boolean | "unsure"> {
     const req = inventoryRequestBody(action, periodId);
     if ("needsPeriod" in req) {
       toast.error(
@@ -140,6 +160,13 @@ export default function InventoryPage() {
         body: JSON.stringify(req.body),
       });
       const j = res.j;
+      // No answer: the posting may be in the ledger. Say so, read the stock again, and keep the form, so the person
+      // checks the stock on hand before posting a second time (cross-exam round 29).
+      if (res.unknown) {
+        toast.error(UNSURE_TITLE, "The server did not answer, so this may have been posted. Check the stock on hand below before posting it again.");
+        refresh();
+        return "unsure";
+      }
       // The database's message is the useful one — it names the quantity actually on hand.
       if (!res.ok) {
         toast.error(j.error ?? "That didn't work.");
@@ -158,8 +185,11 @@ export default function InventoryPage() {
   async function adjust(item: Item) {
     // The reason is required by the API schema, not merely requested here. A write-off with no reason is the
     // shape every inventory fraud takes. Both answers sit on one form, so a wrong change is caught before the reason.
-    const r = await ask({
+    // The adjustment posts from inside the dialog, so a refusal keeps the change and the reason on screen (cross-exam
+    // round 30).
+    await ask({
       title: `Adjust ${item.sku}`,
+      key: `adjust:${item.id}`,
       description: `Currently ${item.qty_on_hand} on hand.`,
       submitLabel: "Post adjustment",
       fields: [
@@ -180,9 +210,9 @@ export default function InventoryPage() {
           validate: (s) => (s.trim().length >= 3 ? null : "An adjustment needs a reason: this is the record of where the stock went."),
         },
       ],
+      submit: (r) =>
+        post({ action: "adjust", itemId: item.id, qtyDelta: Number((r.delta ?? "").trim()), reason: (r.reason ?? "").trim() }, "Adjustment posted"),
     });
-    if (!r) return;
-    post({ action: "adjust", itemId: item.id, qtyDelta: Number((r.delta ?? "").trim()), reason: (r.reason ?? "").trim() }, "Adjustment posted");
   }
 
   if (loadFailed) return <FinanceLoadFailed feature="Inventory" reason={loadError} />;
@@ -323,7 +353,8 @@ export default function InventoryPage() {
               onClick={() => {
                 if (!sku.trim() || !name.trim()) return toast.error("A SKU and a name, please.");
                 void post({ action: "create", sku: sku.trim(), name: name.trim() }, "Item added").then((added) => {
-                  if (!added) return;
+                  // Only an accepted add clears the form; "unsure" keeps it, as before.
+                  if (added !== true) return;
                   setSku("");
                   setName("");
                 });
@@ -373,14 +404,20 @@ export default function InventoryPage() {
                     <div className="flex flex-wrap items-center gap-1">
                       <input aria-label="Quantity"
                         value={qty[i.id] ?? ""}
-                        onChange={(e) => setQty({ ...qty, [i.id]: e.target.value })}
+                        onChange={(e) => {
+                          setQty({ ...qty, [i.id]: e.target.value });
+                          releaseRow(i.id);
+                        }}
                         placeholder="qty"
                         inputMode="decimal"
                         className="w-16 rounded-md border border-neutral-300 px-1.5 py-1 text-xs"
                       />
                       <input aria-label="Unit cost"
                         value={cost[i.id] ?? ""}
-                        onChange={(e) => setCost({ ...cost, [i.id]: e.target.value })}
+                        onChange={(e) => {
+                          setCost({ ...cost, [i.id]: e.target.value });
+                          releaseRow(i.id);
+                        }}
                         placeholder="unit cost"
                         inputMode="decimal"
                         className="w-20 rounded-md border border-neutral-300 px-1.5 py-1 text-xs"
@@ -391,9 +428,9 @@ export default function InventoryPage() {
                           const c = parseMoneyInput(cost[i.id] ?? "");
                           if (!Number.isFinite(q) || q <= 0) return toast.error("Enter a quantity.");
                           if (!Number.isFinite(c)) return toast.error("Enter the unit cost you paid.");
-                          post({ action: "receive", itemId: i.id, qty: q, unitCost: c }, "Stock received");
+                          void post({ action: "receive", itemId: i.id, qty: q, unitCost: c }, "Stock received").then((r) => settleRow(i.id, r));
                         }}
-                        disabled={busy}
+                        disabled={busy || unsureRows.has(i.id)}
                         className="rounded-md border border-neutral-300 px-2 py-1 text-xs disabled:opacity-40"
                       >
                         Receive
@@ -402,9 +439,9 @@ export default function InventoryPage() {
                         onClick={() => {
                           const q = parseMoneyInput(qty[i.id] ?? "");
                           if (!Number.isFinite(q) || q <= 0) return toast.error("Enter a quantity.");
-                          post({ action: "sell", itemId: i.id, qty: q }, "Sale posted — COGS recorded");
+                          void post({ action: "sell", itemId: i.id, qty: q }, "Sale posted — COGS recorded").then((r) => settleRow(i.id, r));
                         }}
-                        disabled={busy}
+                        disabled={busy || unsureRows.has(i.id)}
                         className="rounded-md bg-neutral-900 px-2 py-1 text-xs text-white disabled:opacity-40"
                       >
                         Sell
@@ -417,6 +454,11 @@ export default function InventoryPage() {
                         Adjust
                       </button>
                     </div>
+                    {unsureRows.has(i.id) && (
+                      <p role="status" className="mt-1 text-xs text-amber-700">
+                        This may have been posted. Check the stock on hand, then change the quantity to post again.
+                      </p>
+                    )}
                   </td>
                 </tr>
               ))}

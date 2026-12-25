@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { describe, it, expect, vi, afterEach } from "vitest";
-import { render, screen, cleanup, fireEvent, waitFor } from "@testing-library/react";
+import { render, screen, cleanup, fireEvent, waitFor, within } from "@testing-library/react";
 
 /**
  * Review 2026-12-15: the call page signs its recording for an hour and the player had no error path, so a rep who came
@@ -58,5 +58,24 @@ describe("RemoteCallPanel — expired recording link", () => {
     fireEvent.error(container.querySelector("audio")!);
     expect((await screen.findByRole("alert")).textContent).toMatch(/Couldn.t play the recording/);
     expect(reads()).toBe(2);
+  });
+  it("Try again on that line asks for a fresh link at once and resumes at the same place (2026-12-24 sweep)", async () => {
+    const reads = serve();
+    const { container } = render(<RemoteCallPanel sessionId="s1" simple />);
+    await waitFor(() => expect(container.querySelector("audio")?.getAttribute("src")).toBe("https://example.test/call.mp3?sig=1"));
+    fireEvent.error(container.querySelector("audio")!);
+    await waitFor(() => expect(container.querySelector("audio")?.getAttribute("src")).toBe("https://example.test/call.mp3?sig=2"));
+    container.querySelector("audio")!.currentTime = 30;
+    fireEvent.error(container.querySelector("audio")!);
+    const line = await screen.findByRole("alert");
+    expect(line.textContent).not.toMatch(/Refresh/);
+    fireEvent.click(within(line).getByRole("button", { name: "Try again" }));
+    await waitFor(() => expect(container.querySelector("audio")?.getAttribute("src")).toBe("https://example.test/call.mp3?sig=3"));
+    expect(reads()).toBe(3);
+    const fresh = container.querySelector("audio")!;
+    fresh.currentTime = 0;
+    fireEvent.loadedMetadata(fresh);
+    expect(fresh.currentTime).toBe(30);
+    expect(screen.queryByRole("alert")).toBeNull();
   });
 });

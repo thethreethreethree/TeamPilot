@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { describe, it, expect, vi, afterEach } from "vitest";
-import { render, screen, cleanup } from "@testing-library/react";
+import { render, screen, cleanup, fireEvent, waitFor } from "@testing-library/react";
 import { EngageTemplateResults } from "../EngageTemplateResults";
 
 /**
@@ -40,5 +40,14 @@ describe("EngageTemplateResults", () => {
     render(<EngageTemplateResults days={90} />);
     expect(await screen.findByText(/No email step was marked done from a template in the last 90 days/)).toBeTruthy();
     expect(screen.queryByRole("table")).toBeNull();
+  });
+
+  it("a failed read offers Try again, which reads again (2026-12-24 sweep)", async () => {
+    const f = vi.fn(async () => new Response("{}", { status: 500 }));
+    vi.stubGlobal("fetch", f);
+    render(<EngageTemplateResults days={30} />);
+    await screen.findByText(/Couldn.t load the template results/);
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+    await waitFor(() => expect(f).toHaveBeenCalledTimes(2));
   });
 });

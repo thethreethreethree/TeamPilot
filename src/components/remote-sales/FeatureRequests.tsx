@@ -6,6 +6,7 @@ import { Lightbulb } from "lucide-react";
 import type { RequestGroup } from "@/lib/coach/remote/featureRequests";
 import { Collapsible } from "@/components/ui/Collapsible";
 import { SuggestedRequests } from "./SuggestedRequests";
+import LoadFailedLine from "@/components/ui/LoadFailedLine";
 
 /**
  * Feature requests from calls (0488; Gong gap C-CI-81), on the Market page: what reps flagged as customers' asks,
@@ -40,7 +41,25 @@ export function FeatureRequests() {
       live = false;
     };
   }, [days, tick]);
-  if (failed) return <p role="alert" className="text-xs text-secondary">Couldn&apos;t load feature requests.</p>;
+  // A failed read offers a way back: Try again, and after a failed switch to a year, the 90 days that did load. Before,
+  // the alert replaced the whole panel, buttons included, so only reloading the page brought it back.
+  // Only a failed FIRST read (or a new period's) replaces the panel. A refresh after filing that fails keeps it, with a
+  // notice: replacing it unmounted the suggestions below, so a filing with no answer lost its "may have gone through" line
+  // and the typed title, and the person was invited to file it twice (cross-exam round 27).
+  if (failed && !d)
+    return (
+      <div role="alert" className="flex flex-wrap items-center gap-2 text-xs text-secondary">
+        <span>Couldn&apos;t load feature requests.</span>
+        <button type="button" onClick={() => setTick((n) => n + 1)} className="rounded-lg border border-default px-2 py-0.5 text-primary hover:bg-surface-raised">
+          Try again
+        </button>
+        {days !== 90 && (
+          <button type="button" onClick={() => setDays(90)} className="rounded-lg border border-default px-2 py-0.5 text-primary hover:bg-surface-raised">
+            Show 90 days
+          </button>
+        )}
+      </div>
+    );
   if (!d || !d.available) return null;
   const groups = d.groups ?? [];
   return (
@@ -53,6 +72,11 @@ export function FeatureRequests() {
           ))}
         </div>
       </div>
+      {failed && (
+        <LoadFailedLine onRetry={() => setTick((n) => n + 1)} className="text-amber-700 dark:text-amber-300">
+          The last refresh did not finish. What is shown is from the last load and may be out of date.
+        </LoadFailedLine>
+      )}
       {groups.length === 0 ? (
         <p className="text-secondary">None flagged yet. On a call&apos;s transcript, the bulb on a customer&apos;s line files what they asked for.</p>
       ) : (

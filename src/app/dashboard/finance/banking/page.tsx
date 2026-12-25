@@ -13,7 +13,7 @@ import { accountsFrom } from "@/lib/finance/accountsFrom";
 import FinanceLoadFailed from "@/components/finance/FinanceLoadFailed";
 import { getJson, ServerSaid } from "@/lib/finance/getJson";
 import { loadErrorSuffix } from "@/lib/finance/loadErrorText";
-import { sendJson } from "@/lib/http/fetchJson";
+import { sendJson, UNSURE_TITLE } from "@/lib/http/fetchJson";
 import { useLoadFailure } from "@/lib/finance/useLoadFailure";
 import FinanceStaleNotice from "@/components/finance/FinanceStaleNotice";
 import LoadFailedLine from "@/components/ui/LoadFailedLine";
@@ -175,7 +175,7 @@ export default function BankingPage() {
       setNName(""); setNInst(""); setNMask("");
       toast.success("Bank account added");
       void load();
-    } else toast.error("Couldn't add bank account", j?.error ?? "");
+    } else { if (res.unknown) void load(); toast.error(res.unknown ? UNSURE_TITLE : "Couldn't add bank account", j?.error ?? ""); }
   });
 
   const onFile = (bankId: string, file: File) => runLatched(async () => {
@@ -211,7 +211,7 @@ export default function BankingPage() {
       }
       void load();
       refreshTxns(bankId);
-    } else toast.error("Import failed", j?.error ?? "");
+    } else { if (res.unknown) void load(); toast.error(res.unknown ? UNSURE_TITLE : "Import failed", j?.error ?? ""); }
   });
 
   const autoMatch = (bankId: string) => runLatched(async () => {
@@ -223,7 +223,7 @@ export default function BankingPage() {
       toast.success(`Auto-matched ${j.matched} transaction${j.matched === 1 ? "" : "s"}`, "Equal amount, within ±3 days, single candidate.");
       void load();
       refreshTxns(bankId);
-    } else toast.error("Auto-match failed", j?.error ?? "");
+    } else { if (res.unknown) void load(); toast.error(res.unknown ? UNSURE_TITLE : "Auto-match failed", j?.error ?? ""); }
   });
 
   /**
@@ -254,9 +254,10 @@ export default function BankingPage() {
     const j = res.j;
     setBusy(false);
     if (!res.ok) {
+      if (res.unknown) void load();
       // The database's message names the real obstacle ("no OPEN period covers that date"). Replacing it
       // with our own wording would throw away the only fact the clerk can act on.
-      toast.error("Couldn't create the entry", j.error ?? undefined);
+      toast.error(res.unknown ? UNSURE_TITLE : "Couldn't create the entry", j.error ?? undefined);
       return;
     }
     toast.success("Entry posted and matched", "The bank line is now explained by a real ledger entry.");
@@ -278,6 +279,7 @@ export default function BankingPage() {
     });
     setBusy(false);
     if (res.ok) { void load(); refreshTxns(bankId); }
+    else if (res.unknown) { void load(); refreshTxns(bankId); toast.error(UNSURE_TITLE, res.j.error); }
     else toast.error("Couldn't ignore");
   });
 

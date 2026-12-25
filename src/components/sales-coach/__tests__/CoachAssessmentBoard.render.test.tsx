@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
-import { render, screen, cleanup, fireEvent } from "@testing-library/react";
+import { render, screen, cleanup, fireEvent, within, waitFor } from "@testing-library/react";
 
 /**
  * The manager dashboard.
@@ -359,8 +359,14 @@ describe("what the rebuild had to keep", () => {
     respond(wire());
     fetchMock.mockImplementation(async () => ({ ok: false, status: 500, json: async () => ({ error: "x" }) }));
     render(<CoachAssessmentBoard />);
-    expect((await screen.findAllByText(/Couldn't load the coaching notes/i)).length).toBe(2);
+    // Said once for the panel, with Try again, which reads the notes again (2026-12-24 sweep).
+    const line = (await screen.findAllByText(/Couldn't load the coaching notes/i));
+    expect(line.length).toBe(1);
     expect(screen.queryByText(/No coaching signal yet/i)).toBeNull();
+    const notesReads = () => fetchMock.mock.calls.filter((c) => String(c[0]).includes("coach-assessment")).length;
+    const before = notesReads();
+    fireEvent.click(within(line[0]!.closest('[role="alert"]') as HTMLElement).getByRole("button", { name: "Try again" }));
+    await waitFor(() => expect(notesReads()).toBe(before + 1));
   });
 });
 
@@ -407,6 +413,31 @@ describe("a brief that could not be read is not a brief that does not exist", ()
     expect(screen.queryByText(/No training brief yet/)).toBeNull();
     expect(screen.queryByText(/Rebuild the brief/)).toBeNull();
     expect(screen.getByText(/Couldn.t load the brief\./)).toBeTruthy();
+  });
+  it("Try again on the brief line reads the board again with the board left on screen (2026-12-24 sweep)", async () => {
+    let dash: "briefFailed" | "ok" | "down" = "briefFailed";
+    let reads = 0;
+    fetchMock.mockImplementation(async (u: string) => {
+      if (String(u).includes("coach-assessment/dashboard")) {
+        reads += 1;
+        if (dash === "down") return { ok: false, status: 500, json: async () => ({}) };
+        return { ok: true, status: 200, json: async () => wire({ briefFailed: dash === "briefFailed", reps: [rep({ focus: null })] }) };
+      }
+      return { ok: true, status: 200, json: async () => ({ team: [] }) };
+    });
+    render(<CoachAssessmentBoard />);
+    const line = (await screen.findByText(/Couldn.t load the training brief/)).closest('[role="alert"]') as HTMLElement;
+    expect(line.textContent).not.toContain("Refresh");
+    dash = "down";
+    fireEvent.click(within(line).getByRole("button", { name: "Try again" }));
+    expect(await within(line).findByText(/It still did not load/)).toBeTruthy();
+    expect(screen.queryByText(/The team.s figures could not be loaded/)).toBeNull();
+    expect(screen.queryByText(/Loading the team.s figures/)).toBeNull();
+    dash = "ok";
+    fireEvent.click(within(line).getByRole("button", { name: "Try again" }));
+    expect(await screen.findByText(/No training brief yet/)).toBeTruthy();
+    expect(screen.queryByText(/Couldn.t load the training brief/)).toBeNull();
+    expect(reads).toBe(3);
   });
   it("with no brief yet, still says so and offers the rebuild", async () => {
     respond(wire({ reps: [rep({ focus: null })] }));
@@ -485,5 +516,25 @@ describe("the Remote Sales board (module=remote_sales)", () => {
     render(<CoachAssessmentBoard module="remote_sales" />);
     await screen.findByText("Team activity");
     expect(screen.getByText("no call outcomes yet")).toBeTruthy();
+  });
+});
+
+describe("Generate missing with no answer (batch I, 2026-12-24)", () => {
+  it("says some reviews may have been made and reads the board again, never 'couldn't generate'", async () => {
+    let boardReads = 0;
+    fetchMock.mockImplementation(async (input: unknown, init?: { method?: string }) => {
+      const url = String(input);
+      if (url.includes("backfill-dissects") && init?.method === "POST") throw new TypeError("Failed to fetch");
+      if (url.includes("coaching-notes") || url.includes("notes")) return { ok: true, status: 200, json: async () => ({ team: [] }), text: async () => JSON.stringify({ team: [] }) };
+      if (url.includes("coach-assessment/dashboard")) boardReads += 1;
+      return { ok: true, status: 200, json: async () => wire(), text: async () => JSON.stringify(wire()) };
+    });
+    render(<CoachAssessmentBoard />);
+    const btn = await screen.findByRole("button", { name: /Generate missing/i });
+    const before = boardReads;
+    fireEvent.click(btn);
+    expect(await screen.findByText(/may have gone through/)).toBeTruthy();
+    await waitFor(() => expect(boardReads).toBeGreaterThan(before));
+    expect(screen.queryByText(/Couldn't generate the missing reviews/)).toBeNull();
   });
 });

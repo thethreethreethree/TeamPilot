@@ -5,6 +5,7 @@ import Link from "next/link";
 import { REQUEST_CATEGORY_LABEL, type RequestCategory } from "@/lib/coach/remote/requestPhrases";
 import { TITLE_MAX } from "@/lib/coach/remote/featureRequests";
 import { errorText } from "@/lib/http/errorText";
+import { sendJson } from "@/lib/http/fetchJson";
 
 /**
  * Possible feature requests (Gong gap C-CS-06), inside Feature requests from calls on Market: customer lines that read
@@ -21,6 +22,8 @@ const clock = (t: number) => `${Math.floor(t / 60)}:${String(t % 60).padStart(2,
 export function SuggestedRequests({ days, onFiled }: { days: 90 | 365; onFiled: () => void }) {
   const [d, setD] = useState<Data | null>(null);
   const [failed, setFailed] = useState(false);
+  // Bumped by Try again: the read runs again for the same period.
+  const [attempt, setAttempt] = useState(0);
   const [filing, setFiling] = useState<string | null>(null);
   const [title, setTitle] = useState("");
   const [busy, setBusy] = useState(false);
@@ -43,7 +46,7 @@ export function SuggestedRequests({ days, onFiled }: { days: 90 | 365; onFiled: 
     return () => {
       live = false;
     };
-  }, [days]);
+  }, [days, attempt]);
 
   const file = async (s: Suggestion) => {
     const words = title.trim();
@@ -53,13 +56,15 @@ export function SuggestedRequests({ days, onFiled }: { days: 90 | 365; onFiled: 
     setBusy(true);
     setMsg(null);
     try {
-      const r = await fetch(`/api/coach/remote/${s.sessionId}/feature-requests`, {
+      const r = await sendJson(`/api/coach/remote/${s.sessionId}/feature-requests`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ seq: s.seq, atMs: s.t === null ? null : s.t * 1000, title: words }),
       });
-      const j = (await r.json().catch(() => ({}))) as { error?: string };
-      if (!r.ok) throw new Error(j.error ?? "Couldn't save the feature request.");
+      const j = r.j as { error?: string };
+      // No answer: the request may have been filed. The list is read again, and the line says to check it before filing
+      // it twice (its words come from sendJson; 2026-12-24 sweep).
+      if (!r.ok) { if (r.unknown) onFiled(); throw new Error(j.error ?? "Couldn't save the feature request."); }
       setFiled((f) => new Set(f).add(keyOf(s)));
       setFiling(null);
       setTitle("");
@@ -72,7 +77,15 @@ export function SuggestedRequests({ days, onFiled }: { days: 90 | 365; onFiled: 
     }
   };
 
-  if (failed) return <p role="alert" className="text-secondary">Couldn&apos;t look for possible requests.</p>;
+  if (failed)
+    return (
+      <div role="alert" className="flex flex-wrap items-center gap-2 text-secondary">
+        <span>Couldn&apos;t look for possible requests.</span>
+        <button type="button" onClick={() => setAttempt((n) => n + 1)} className="rounded-lg border border-default px-2 py-0.5 text-primary hover:bg-surface-raised">
+          Try again
+        </button>
+      </div>
+    );
   if (!d) return <p className="text-muted">Looking through recent calls…</p>;
   if (!d.available) return null;
   const list = (d.suggestions ?? []).filter((s) => !filed.has(keyOf(s)));

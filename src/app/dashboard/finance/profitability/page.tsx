@@ -10,7 +10,7 @@ import { Plus } from "lucide-react";
 import { accountsFrom } from "@/lib/finance/accountsFrom";
 import FinanceLoadFailed from "@/components/finance/FinanceLoadFailed";
 import { getJson } from "@/lib/finance/getJson";
-import { sendJson } from "@/lib/http/fetchJson";
+import { sendJson, UNSURE_TITLE } from "@/lib/http/fetchJson";
 import { useLoadFailure } from "@/lib/finance/useLoadFailure";
 import FinanceStaleNotice from "@/components/finance/FinanceStaleNotice";
 import { useLatestOnly, SUPERSEDED } from "@/lib/hooks/useLatestOnly";
@@ -89,7 +89,7 @@ export default function ProfitabilityPage() {
     const j = res.j;
     setBusy(false);
     if (res.ok) { reset(); toast.success("Created"); void load(); }
-    else toast.error("Couldn't create", j?.error ?? "");
+    else { if (res.unknown) void load(); toast.error(res.unknown ? UNSURE_TITLE : "Couldn't create", j?.error ?? ""); }
   };
 
   if (loadFailed) return <FinanceLoadFailed feature="Profitability" reason={staleNote} />;

@@ -1,0 +1,104 @@
+// @vitest-environment jsdom
+import { describe, it, expect, vi, afterEach } from "vitest";
+import { render, screen, cleanup, fireEvent } from "@testing-library/react";
+
+/**
+ * Supervisor round 28: a manager's line comment, or a feature request, with no answer said "Couldn't reach the server."
+ * and kept the words, so pressing again posted a second comment (and told the rep twice) or filed a second request.
+ * Now each says it may have been saved; the comment also asks the call's comments panel to read again, as the panel's
+ * own send does. A comment whose answer was cut off says it was saved, without claiming the rep was or was not told.
+ */
+const who = vi.hoisted(() => ({ manager: true }));
+vi.mock("@/lib/hooks/useCurrentUserRole", () => ({
+  useIsSalesCoachManager: () => who.manager,
+  useCurrentUserRole: () => "member",
+  isCompanyAdminRole: () => false,
+}));
+import { SessionTranscript } from "../SessionTranscript";
+import { CALL_COMMENTS_CHANGED } from "@/lib/coach/remote/callCommentsEvent";
+import { COMMENT_NO_ANSWER } from "@/components/remote-sales/RemoteCallComments";
+
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+  who.manager = true;
+});
+const START = "2026-12-15T10:00:00.000Z";
+const SEGS = [
+  { speaker: "agent", text: "anything else you need", seq: 1, spoken_at: "2026-12-15T10:00:05.000Z" },
+  { speaker: "customer", text: "we need a Spanish menu", seq: 2, spoken_at: "2026-12-15T10:00:29.000Z" },
+];
+function stub(post: () => Promise<Response>) {
+  const seen = { posts: 0 };
+  vi.stubGlobal("fetch", vi.fn(async (url: string, init?: { method?: string }) => {
+    if (init?.method === "POST") { seen.posts += 1; return post(); }
+    if (url.includes("transcript-edit")) return new Response(JSON.stringify({ canEdit: false, edits: [] }), { status: 200 });
+    return new Response(JSON.stringify({ segments: SEGS }), { status: 200 });
+  }));
+  return seen;
+}
+const open = async () => {
+  render(<SessionTranscript sessionId="s1" startedAt={START} onSeek={() => {}} featureRequests lineComments />);
+  fireEvent.click(screen.getByRole("button", { name: /Full transcript/ }));
+  await screen.findByText("we need a Spanish menu");
+};
+const comment = () => {
+  fireEvent.click(screen.getAllByRole("button", { name: "Comment on this line for the rep" })[0]!);
+  fireEvent.change(screen.getByLabelText("Comment for the rep"), { target: { value: "Slow down" } });
+  fireEvent.click(screen.getByRole("button", { name: "Send to the rep" }));
+};
+const request = () => {
+  fireEvent.click(screen.getByRole("button", { name: "Flag this line as a feature request" }));
+  fireEvent.change(screen.getByLabelText("Feature request"), { target: { value: "Spanish menu" } });
+  fireEvent.click(screen.getByRole("button", { name: "Save request" }));
+};
+
+describe("Transcript writes with no clear answer", () => {
+  it.each([
+    ["no answer", () => Promise.reject(new TypeError("Failed to fetch"))],
+    ["a gateway page", async () => new Response("<html>Gateway timeout</html>", { status: 504 })],
+  ] as Array<[string, () => Promise<Response>]>)("a comment with %s says it may have been saved, asks the comments to read again, keeps the words", async (_l, answer) => {
+    stub(answer);
+    const heard = vi.fn();
+    window.addEventListener(CALL_COMMENTS_CHANGED, heard);
+    await open();
+    comment();
+    expect((await screen.findByText(COMMENT_NO_ANSWER)).getAttribute("role")).toBe("alert");
+    expect(heard).toHaveBeenCalledTimes(1);
+    expect((screen.getByLabelText("Comment for the rep") as HTMLTextAreaElement).value).toBe("Slow down");
+    window.removeEventListener(CALL_COMMENTS_CHANGED, heard);
+  });
+
+  it("a comment whose answer was cut off says saved, without claiming the rep was or was not told", async () => {
+    stub(async () => new Response("", { status: 200 }));
+    await open();
+    comment();
+    const line = await screen.findByText("Saved. It's in the call's comments.");
+    expect(line.textContent).not.toMatch(/notification/);
+  });
+
+  it("a feature request with no answer says it may have been saved, never Couldn't reach the server", async () => {
+    who.manager = false;
+    stub(() => Promise.reject(new TypeError("Failed to fetch")));
+    await open();
+    request();
+    expect((await screen.findByText(/request may have been saved\. Check the Market page before saving it again/)).textContent).not.toMatch(/reach the server/);
+  });
+
+  // Round 28 sweep: each notes refresh is several paid AI calls and the route has no guard against a second one.
+  it("an AI notes refresh with no answer says it may be running and holds the button, never try again", async () => {
+    const seen = { puts: 0 };
+    vi.stubGlobal("fetch", vi.fn(async (url: string, init?: { method?: string }) => {
+      if (url.includes("transcript-edit") && init?.method === "PUT") { seen.puts += 1; throw new TypeError("Failed to fetch"); }
+      if (url.includes("transcript-edit")) return new Response(JSON.stringify({ canEdit: true, edits: [{ seq: 1, original: "x", editedAt: "2026-11-23T10:00:00Z", editedByName: "Rob", count: 1 }] }), { status: 200 });
+      return new Response(JSON.stringify({ segments: SEGS }), { status: 200 });
+    }));
+    render(<SessionTranscript sessionId="s1" />);
+    fireEvent.click(screen.getByRole("button", { name: /Full transcript/ }));
+    fireEvent.click(await screen.findByRole("button", { name: "Refresh the AI notes with these corrections" }));
+    const line = await screen.findByText(/notes may be refreshing already\. Reload the call in a minute before asking again/);
+    expect(line.textContent).not.toMatch(/try again/i);
+    expect(screen.queryByRole("button", { name: "Refresh the AI notes with these corrections" })).toBeNull();
+    expect(seen.puts).toBe(1);
+  });
+});

@@ -108,6 +108,17 @@ export function ReviewFlagQueue({
     }
     if (!reason.trim()) return;
 
+    // No answer, or a crash with no sentence: the correction may already be written, and the log is append-only.
+    // Saying "could not reach the server" and leaving the row up invited a second override on the same item, so the
+    // list is read again and the line says to check (2026-12-24 sweep).
+    const mayHaveLanded = () => {
+      setReasonFor(null);
+      setReason("");
+      // The standard no-answer words, as sendJson's MAY_HAVE_GONE_THROUGH (supervisor I5): one sentence everywhere.
+      setSaid("The server did not answer, so this review may have been recorded. Check the pitch before answering it again, so it is not recorded twice.");
+      onReviewed();
+    };
+
     setBusy(key);
     setSaid(null);
     try {
@@ -122,9 +133,12 @@ export function ReviewFlagQueue({
           reason: reason.trim(),
         }),
       });
-      const d = (await res.json()) as { error?: string };
+      const d = (await res.json().catch(() => ({}))) as { error?: string };
       if (!res.ok) {
-        setSaid(d.error ?? "The review could not be recorded.");
+        // The route's refusals all carry a sentence and all come before the write. A failure without one is a crash,
+        // which can come after it (notify and audit run later), so it is treated as unconfirmed (2026-12-24 sweep).
+        if (d.error) setSaid(d.error);
+        else mayHaveLanded();
         return;
       }
       setReasonFor(null);
@@ -137,7 +151,7 @@ export function ReviewFlagQueue({
       // Re-read: removing changes the score, and both answers take the row out of this queue.
       onReviewed();
     } catch {
-      setSaid("Could not reach the server.");
+      mayHaveLanded();
     } finally {
       setBusy(null);
     }

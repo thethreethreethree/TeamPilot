@@ -73,9 +73,16 @@ export function FollowThroughPanel({ sessionId, onSeek }: { sessionId: string; o
     setErr(null);
     try {
       const r = await fetch(url, { method: "POST" });
-      const j = (namingSignedOut(r.status, await r.json().catch(() => ({})))) as Wire & { error?: string };
-      if (!r.ok) setErr(j.error ?? "Couldn't read the call.");
+      const j = (namingSignedOut(r.status, await r.json().catch(() => null))) as (Wire & { error?: string }) | null;
+      if (!r.ok) setErr(typeof j?.error === "string" ? j.error : "Couldn't read the call.");
+      // Read, but the answer was cut off on the way back: the saved read is fetched again rather than shown broken.
+      else if (!j || typeof j.available !== "boolean") setAttempt((n) => n + 1);
       else setWire(j);
+    } catch {
+      // No answer had no catch: the button stopped and nothing was said (2026-12-24). The read may have finished on the
+      // server, so the panel is fetched again to show it rather than inviting a second read.
+      setErr("The server could not be reached, so the call may have been read anyway. If it was, it shows here; if not, read it again.");
+      setAttempt((n) => n + 1);
     } finally {
       setBusy(false);
     }

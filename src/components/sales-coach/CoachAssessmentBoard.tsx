@@ -17,9 +17,11 @@ import type { RepDetail } from "@/lib/coach/assessment/readTeamAssessment";
 // Arena gauge and "Strong" in the card beneath it, on one page. Scores run 0-130 and the band
 // scale is 0-100; `bandFor` clamps, so 106.5 bands as Elite, which is the right answer.
 import { bandFor } from "@/lib/coach/pitchScore/storePitchScore";
-import { useLatestOnly } from "@/lib/hooks/useLatestOnly";
+import { useLatestOnly, SUPERSEDED } from "@/lib/hooks/useLatestOnly";
 import { countOf } from "@/lib/format/countOf";
 import { Collapsible } from "@/components/ui/Collapsible";
+import LoadFailedLine from "@/components/ui/LoadFailedLine";
+import { sendJson, MAY_HAVE_GONE_THROUGH } from "@/lib/http/fetchJson";
 
 /**
  * Coach Assessment — the manager dashboard, guide Step 3.
@@ -158,6 +160,8 @@ export function CoachAssessmentBoard({ module = "sales_coach" }: { module?: "sal
   // "loading" | "ready" | "failed". Before (review 2026-12-15) a failed read and a read still on its way both drew
   // "No coaching signal yet for this rep", a claim about the rep that nothing had checked.
   const [coachingState, setCoachingState] = useState<"loading" | "ready" | "failed">("loading");
+  // Try again reads the coaching notes again (2026-12-24 sweep: the panel said only to refresh the page).
+  const [coachingAttempt, setCoachingAttempt] = useState(0);
   const [selected, setSelected] = useState<string | null>(null);
   // The rep panel's two tabs, as the board shows them: the assessment, and "Recordings (n)".
   // Resets to the assessment when the manager picks a different rep — carrying "Recordings" over
@@ -180,29 +184,33 @@ export function CoachAssessmentBoard({ module = "sales_coach" }: { module?: "sal
   const [backfillMsg, setBackfillMsg] = useState<string | null>(null);
 
   const beginLoad = useLatestOnly();
-  const load = useCallback(async () => {
+  // quiet: the training brief's Try again reads the board again with the board left on screen; a failure then keeps
+  // what is shown, and the brief line says it still did not load (2026-12-24 sweep: it said to refresh the page).
+  const load = useCallback(async (opts?: { quiet?: boolean }) => {
+    const quiet = opts?.quiet === true;
     const isLatest = beginLoad();
-    setState({ kind: "loading" });
+    if (!quiet) setState({ kind: "loading" });
     try {
       const res = await fetch(
         // The viewer's local date, so Day/Week count the same doors as the rep's own screen (route note, 2026-12-10).
         `/api/coach/sales-session/coach-assessment/dashboard?period=${period}&today=${new Date().toLocaleDateString("en-CA")}${remote ? "&module=remote_sales" : ""}`
       );
-      if (!isLatest()) return;
+      if (!isLatest()) return SUPERSEDED;
       if (res.status === 403) {
         setState({ kind: "forbidden" });
         return;
       }
       if (!res.ok) {
-        setState({ kind: "failed" });
+        if (!quiet) setState({ kind: "failed" });
         return;
       }
       const wire = (await res.json()) as Wire;
-      if (!isLatest()) return;
+      if (!isLatest()) return SUPERSEDED;
       setState({ kind: "ready", wire });
       setSelected((prev) => prev ?? wire.reps[0]?.repId ?? null);
     } catch {
-      if (isLatest()) setState({ kind: "failed" });
+      if (!isLatest()) return SUPERSEDED;
+      if (!quiet) setState({ kind: "failed" });
     }
   }, [period, beginLoad, remote]);
 
@@ -230,7 +238,7 @@ export function CoachAssessmentBoard({ module = "sales_coach" }: { module?: "sal
     return () => {
       live = false;
     };
-  }, [remote]);
+  }, [remote, coachingAttempt]);
 
   /**
    * "Generate missing" — carried over verbatim, because the guide's item 4 says to KEEP it.
@@ -243,9 +251,16 @@ export function CoachAssessmentBoard({ module = "sales_coach" }: { module?: "sal
     setBackfilling(true);
     setBackfillMsg(null);
     try {
-      const res = await fetch("/api/coach/sales-session/backfill-dissects", { method: "POST" });
+      const res = await sendJson("/api/coach/sales-session/backfill-dissects", { method: "POST" });
+      if (res.unknown) {
+        // A long run often outlasts the gateway: no answer does not mean nothing was made, and every run is billed.
+        // Say so and read the board again, so the manager sees the count before running it again.
+        setBackfillMsg(MAY_HAVE_GONE_THROUGH);
+        await load();
+        return;
+      }
       if (!res.ok) throw new Error(String(res.status));
-      const d = (await res.json()) as { generated?: number; remaining?: number; thinOrFailed?: number };
+      const d = res.j as { generated?: number; remaining?: number; thinOrFailed?: number };
       setBackfillMsg(
         `Generated ${d.generated ?? 0}${d.thinOrFailed ? `, ${d.thinOrFailed} too thin` : ""}. ${d.remaining ?? 0} still to generate.`
       );
@@ -527,9 +542,9 @@ export function CoachAssessmentBoard({ module = "sales_coach" }: { module?: "sal
                 )}
               </div>
               {wire.briefFailed ? (
-                <p role="alert" className="mt-2 text-xs text-amber-700 dark:text-amber-300">
-                  Couldn&apos;t load the training brief. Refresh the page to try again.
-                </p>
+                <LoadFailedLine onRetry={() => load({ quiet: true })} className="mt-2 text-xs text-amber-700 dark:text-amber-300">
+                  Couldn&apos;t load the training brief.
+                </LoadFailedLine>
               ) : wire.priorities.length === 0 ? (
                 <p className="mt-2 text-xs text-muted">
                   No training brief yet. These cards reshape the brief the Training page generates —
@@ -847,48 +862,50 @@ export function CoachAssessmentBoard({ module = "sales_coach" }: { module?: "sal
                 {/* The coaching notes, kept. They are this rep's own words from their Dissects and
                     are never ranked against anyone — which is why they live here and not in the
                     table above. */}
-                <div className="mt-4 grid gap-4 lg:grid-cols-2">
-                  <div>
-                    <p className="text-[10px] font-bold uppercase tracking-widest text-emerald-700 dark:text-emerald-400">
-                      Doing well
-                    </p>
-                    {notes && notes.strengths.length > 0 ? (
-                      <ul className="mt-1 space-y-1">
-                        {notes.strengths.slice(0, 3).map((s, i) => (
-                          <li key={i} className="text-xs text-secondary leading-relaxed">{s}</li>
-                        ))}
-                      </ul>
-                    ) : (
-                      <p className="mt-1 text-xs text-muted">
-                        {coachingState === "failed"
-                          ? "Couldn't load the coaching notes. Refresh to try again."
-                          : coachingState === "loading"
-                            ? "Loading…"
-                            : "No coaching signal yet for this rep."}
+                {coachingState === "failed" ? (
+                  <LoadFailedLine onRetry={() => { setCoachingState("loading"); setCoachingAttempt((n) => n + 1); }} className="mt-4 text-xs text-muted">
+                    Couldn&apos;t load the coaching notes.
+                  </LoadFailedLine>
+                ) : (
+                  <div className="mt-4 grid gap-4 lg:grid-cols-2">
+                    <div>
+                      <p className="text-[10px] font-bold uppercase tracking-widest text-emerald-700 dark:text-emerald-400">
+                        Doing well
                       </p>
-                    )}
-                  </div>
-                  <div>
-                    <p className="text-[10px] font-bold uppercase tracking-widest text-brand">
-                      Coaching focus
-                    </p>
-                    {notes && notes.growthAreas.length > 0 ? (
-                      <ul className="mt-1 space-y-1">
-                        {notes.growthAreas.slice(0, 3).map((s, i) => (
-                          <li key={i} className="text-xs text-secondary leading-relaxed">{s}</li>
-                        ))}
-                      </ul>
-                    ) : (
-                      <p className="mt-1 text-xs text-muted">
-                        {coachingState === "failed"
-                          ? "Couldn't load the coaching notes. Refresh to try again."
-                          : coachingState === "loading"
-                            ? "Loading…"
-                            : "No coaching signal yet for this rep."}
+                      {notes && notes.strengths.length > 0 ? (
+                        <ul className="mt-1 space-y-1">
+                          {notes.strengths.slice(0, 3).map((s, i) => (
+                            <li key={i} className="text-xs text-secondary leading-relaxed">{s}</li>
+                          ))}
+                        </ul>
+                      ) : (
+                        <p className="mt-1 text-xs text-muted">
+                          {coachingState === "loading"
+                              ? "Loading…"
+                              : "No coaching signal yet for this rep."}
+                        </p>
+                      )}
+                    </div>
+                    <div>
+                      <p className="text-[10px] font-bold uppercase tracking-widest text-brand">
+                        Coaching focus
                       </p>
-                    )}
+                      {notes && notes.growthAreas.length > 0 ? (
+                        <ul className="mt-1 space-y-1">
+                          {notes.growthAreas.slice(0, 3).map((s, i) => (
+                            <li key={i} className="text-xs text-secondary leading-relaxed">{s}</li>
+                          ))}
+                        </ul>
+                      ) : (
+                        <p className="mt-1 text-xs text-muted">
+                          {coachingState === "loading"
+                              ? "Loading…"
+                              : "No coaching signal yet for this rep."}
+                        </p>
+                      )}
+                    </div>
                   </div>
-                </div>
+                )}
 
                 {/* Skill scores — guide Step 3 item 7. The same component the old page used, moved
                     rather than rewritten, so the six /10 scores have one reading. */}

@@ -9,6 +9,7 @@ import Link from "next/link";
 import { Building2, UserPlus, X } from "lucide-react";
 import { errorText } from "@/lib/http/errorText";
 import { namingSignedOut } from "@/lib/http/signedOut";
+import { sendJson } from "@/lib/http/fetchJson";
 
 /**
  * A deal's account and contacts (revenue Phase 1, 0370; Gong F20.3 Contacts tab). Inside the Pipeline deal panel.
@@ -296,12 +297,23 @@ export function AddContact({
     setSaving(true);
     onError(null);
     try {
-      const r = await fetch("/api/coach/remote/contacts", {
+      const r = await sendJson("/api/coach/remote/contacts", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ name: q.trim(), title: title.trim() || null, accountId }),
       });
-      const j = (namingSignedOut(r.status, await r.json().catch(() => ({})))) as { id?: string; error?: string };
+      // No answer, or a made contact whose answer was cut off: it may exist, and New contact again made a second one
+      // (round 30 sweep). Search again with the name kept, so a contact that was made shows above to pick.
+      if (r.unknown || (r.ok && !(r.j as { id?: unknown }).id)) {
+        setFoundTry((n) => n + 1);
+        onError(
+          r.unknown
+            ? "The server did not answer, so the contact may have been made. If it shows in the list above, pick it rather than making it again."
+            : "The contact was made, but the answer was cut off. Pick it from the list above rather than making it again.",
+        );
+        return;
+      }
+      const j = r.j as { id?: string; error?: string };
       if (!r.ok || !j.id) throw new Error(j.error ?? "Couldn't add the contact.");
       // It exists now: never offer to make it again. Shown as a pick, so a failed add below is retried by picking it.
       setMade({ id: j.id, name: q.trim(), title: title.trim() || null });

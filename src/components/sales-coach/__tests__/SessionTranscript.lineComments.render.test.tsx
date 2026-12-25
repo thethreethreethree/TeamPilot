@@ -15,7 +15,7 @@ vi.mock("@/lib/hooks/useCurrentUserRole", () => ({
 import { SessionTranscript } from "../SessionTranscript";
 import { CALL_COMMENTS_CHANGED } from "@/lib/coach/remote/callCommentsEvent";
 
-const json = (body: unknown, status = 200) => Promise.resolve({ ok: status < 400, status, json: () => Promise.resolve(body) });
+const json = (body: unknown, status = 200) => Promise.resolve({ ok: status < 400, status, json: () => Promise.resolve(body), text: () => Promise.resolve(JSON.stringify(body)) });
 afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();

@@ -89,4 +89,32 @@ describe("enrollment status (2026-11-23)", () => {
     render(<VoiceEnrollment />);
     expect(await screen.findByText(/voice enrolled/i)).toBeTruthy();
   });
+
+describe("VoiceEnrollment — a failed enrollment check (2026-12-24 sweep)", () => {
+  it("never says to refresh; Check again reads it again, and an enrolled rep is shown as enrolled", async () => {
+    let n = 0;
+    vi.stubGlobal("fetch", vi.fn(async () => {
+      n += 1;
+      if (n === 1) return { ok: false, status: 500, json: async () => ({}) } as Response;
+      return { ok: true, json: async () => ({ enrolled: true, f0Hz: 120 }) } as Response;
+    }));
+    render(<VoiceEnrollment />);
+    const msg = await screen.findByText(/Couldn.t check whether your voice is already enrolled/);
+    expect(msg.textContent).not.toMatch(/Refresh/);
+    fireEvent.click(screen.getByRole("button", { name: "Check again" }));
+    await waitFor(() => expect(screen.queryByText(/Couldn.t check whether your voice/)).toBeNull());
+    expect(screen.queryByRole("button", { name: "Check again" })).toBeNull();
+    expect(screen.queryByText("Try again")).toBeNull();
+    expect(n).toBe(2);
+  });
+  it("a second failed check keeps the line and Check again", async () => {
+    vi.stubGlobal("fetch", vi.fn(async () => ({ ok: false, status: 500, json: async () => ({}) }) as Response));
+    render(<VoiceEnrollment />);
+    await screen.findByText(/Couldn.t check whether your voice/);
+    fireEvent.click(screen.getByRole("button", { name: "Check again" }));
+    await waitFor(() => expect(fetch).toHaveBeenCalledTimes(2));
+    expect(screen.getByText(/Couldn.t check whether your voice/)).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Check again" })).toBeTruthy();
+  });
+});
 });

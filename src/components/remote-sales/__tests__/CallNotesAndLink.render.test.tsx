@@ -9,7 +9,7 @@ import { CallPipelineLink } from "../CallPipelineLink";
  * What could fail a person on screen: a note box that hides who can read it, a manager offered a box they can't use,
  * a failed load shown as "no notes"; a link control that only creates new prospects, or offers "add" on a linked call.
  */
-const json = (body: unknown, status = 200) => Promise.resolve({ ok: status < 400, status, json: () => Promise.resolve(body) });
+const json = (body: unknown, status = 200) => Promise.resolve({ ok: status < 400, status, json: () => Promise.resolve(body), text: () => Promise.resolve(JSON.stringify(body)) });
 afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();

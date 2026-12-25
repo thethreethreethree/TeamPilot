@@ -6,6 +6,7 @@ import { Loader2, Plus, Zap } from "lucide-react";
 import { SettingsTabs } from "@/components/care/SettingsTabs";
 import { useToast } from "@/components/ui/toast";
 import { LearningHint } from "@/components/learning/LearningHint";
+import { sendJson, UNSURE_TITLE, MAY_HAVE_GONE_THROUGH } from "@/lib/http/fetchJson";
 
 type Shortcut = {
   id: string;
@@ -45,7 +46,7 @@ export default function CareShortcutsPage() {
     }
     setCreating(true);
     try {
-      const res = await fetch("/api/care/agent/shortcuts", {
+      const res = await sendJson("/api/care/agent/shortcuts", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(draft),
@@ -54,8 +55,13 @@ export default function CareShortcutsPage() {
         toast.success(`Shortcut ${draft.shortcut} created.`);
         setDraft({ shortcut: "", title: "", body: "" });
         await refresh();
+      } else if (res.unknown) {
+        // No answer: the shortcut may have been created. The list is read again and the form keeps what was typed, so it is
+        // not created twice without a look (2026-12-24 sweep).
+        await refresh();
+        toast.error(UNSURE_TITLE, MAY_HAVE_GONE_THROUGH);
       } else {
-        const data = await res.json().catch(() => ({}));
+        const data = res.j as { error?: string };
         toast.error(
           data.error
             ? `Could not create shortcut — ${data.error}`

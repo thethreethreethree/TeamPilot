@@ -10,7 +10,7 @@ import { parseMoneyInput } from "@/lib/finance/format";
 import { accountsFrom } from "@/lib/finance/accountsFrom";
 import FinanceLoadFailed from "@/components/finance/FinanceLoadFailed";
 import { getJson } from "@/lib/finance/getJson";
-import { sendJson } from "@/lib/http/fetchJson";
+import { sendJson, UNSURE_TITLE } from "@/lib/http/fetchJson";
 import { useLoadFailure } from "@/lib/finance/useLoadFailure";
 import FinanceStaleNotice from "@/components/finance/FinanceStaleNotice";
 import { useLatestOnly, SUPERSEDED } from "@/lib/hooks/useLatestOnly";
@@ -87,7 +87,7 @@ export default function PosPage() {
       setAmount("");
       toast.success("Draft PO created");
       void load();
-    } else toast.error("Couldn't create PO", j?.error ?? "");
+    } else { if (res.unknown) void load(); toast.error(res.unknown ? UNSURE_TITLE : "Couldn't create PO", j?.error ?? ""); }
   };
 
   const act = async (po: PO, action: "approve" | "convert") => {
@@ -106,7 +106,7 @@ export default function PosPage() {
     if (res.ok) {
       toast.success(action === "approve" ? "PO approved" : "Converted to a draft bill (approve it on Payable)");
       void load();
-    } else toast.error(`Couldn't ${action}`, j?.error ?? "");
+    } else { if (res.unknown) void load(); toast.error(res.unknown ? UNSURE_TITLE : `Couldn't ${action}`, j?.error ?? ""); }
   };
 
   if (loadFailed) return <FinanceLoadFailed feature="Purchase Orders" reason={staleNote} />;

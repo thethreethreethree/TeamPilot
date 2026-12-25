@@ -8,6 +8,9 @@ import { ChevronDown, Loader2, FileText, MessageSquarePlus, Pencil, Search } fro
 import { isCompanyAdminRole, useCurrentUserRole, useIsSalesCoachManager } from "@/lib/hooks/useCurrentUserRole";
 import { CALL_COMMENTS_CHANGED } from "@/lib/coach/remote/callCommentsEvent";
 import { errorText } from "@/lib/http/errorText";
+import { sendJson } from "@/lib/http/fetchJson";
+import { COMMENT_NO_ANSWER } from "@/components/remote-sales/RemoteCallComments";
+import LoadFailedLine from "@/components/ui/LoadFailedLine";
 
 /**
  * SessionTranscript — a collapsible full-transcript view for a session (partner meeting 9/2, John Ramos: admin
@@ -78,17 +81,30 @@ export function SessionTranscript({
     if (!comment.trim() || commentBusy) return;
     setCommentBusy(true);
     try {
-      const r = await fetch("/api/coach/sales-session/pitch-recordings/comment", {
+      const r = await sendJson("/api/coach/sales-session/pitch-recordings/comment", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ sessionId, timestampS: Math.floor(atS), body: comment.trim(), sendToRep: true, visibility: "everyone", mentions: [] }),
       });
-      const j = (await r.json().catch(() => ({}))) as { error?: string; notified?: boolean };
+      const j = (r.j ?? {}) as { error?: string; notified?: boolean };
+      // No answer: the comment may be saved and the rep told, so sending again posted it twice (supervisor round 28).
+      // Same words and re-read as the call's own comments panel (A21); the words stay so they can check first.
+      if (r.unknown) {
+        setCommented({ seq, ok: false, text: COMMENT_NO_ANSWER });
+        window.dispatchEvent(new Event(CALL_COMMENTS_CHANGED));
+        return;
+      }
       if (!r.ok) {
         setCommented({ seq, ok: false, text: j.error ?? "Couldn't save the comment." });
         return;
       }
-      setCommented({ seq, ok: true, text: j.notified ? "Sent to the rep. It's in the call's comments." : "Saved and visible to the rep, but the notification didn't go out." });
+      // An answer cut off on the way back still saved it; whether the rep was told is then unknown, so say neither way.
+      const told = typeof j.notified === "boolean" ? j.notified : null;
+      setCommented({
+        seq,
+        ok: true,
+        text: told === true ? "Sent to the rep. It's in the call's comments." : told === false ? "Saved and visible to the rep, but the notification didn't go out." : "Saved. It's in the call's comments.",
+      });
       setCommenting(null);
       setComment("");
       window.dispatchEvent(new Event(CALL_COMMENTS_CHANGED));
@@ -106,8 +122,13 @@ export function SessionTranscript({
   const fileRequest = async (seq: number, atMs: number | null) => {
     setAskBusy(true);
     try {
-      const r = await fetch(`/api/coach/remote/${sessionId}/feature-requests`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ seq, atMs, title: ask.trim() }) });
-      const j = (await r.json().catch(() => ({}))) as { error?: string };
+      const r = await sendJson(`/api/coach/remote/${sessionId}/feature-requests`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ seq, atMs, title: ask.trim() }) });
+      const j = (r.j ?? {}) as { error?: string };
+      // No answer: the request may be filed (the list is append-only), so saving again filed it twice.
+      if (r.unknown) {
+        setAsked({ seq, ok: false, text: "The server did not answer, so the request may have been saved. Check the Market page before saving it again." });
+        return;
+      }
       setAsked(r.ok ? { seq, ok: true, text: "Saved as a feature request — it's listed on the Market page." } : { seq, ok: false, text: j.error ?? "Couldn't save it." });
       if (r.ok) {
         setAsking(null);
@@ -123,20 +144,21 @@ export function SessionTranscript({
   const [refreshing, setRefreshing] = useState<"idle" | "sending" | "sent">("idle");
   const refreshNotes = async () => {
     setRefreshing("sending");
-    try {
-      const r = await fetch(`/api/coach/sales-session/${sessionId}/transcript-edit`, { method: "PUT" });
-      const j = (await r.json().catch(() => ({}))) as { error?: string };
-      if (!r.ok) {
-        setNote(j.error ?? "Couldn't refresh the notes. Try again.");
-        setRefreshing("idle");
-        return;
-      }
-      setNote("Refreshing the summary, review and follow-through from the corrected transcript — reload the call in a minute to see them.");
+    const r = await sendJson(`/api/coach/sales-session/${sessionId}/transcript-edit`, { method: "PUT" });
+    // No answer: the refresh may be running already, and each one is several paid AI calls with no guard against a
+    // second, so "Try again" could pay twice (round 28 sweep). Say so and hold the button as if it was sent.
+    if (r.unknown) {
+      setNote("The server did not answer, so the notes may be refreshing already. Reload the call in a minute before asking again.");
       setRefreshing("sent");
-    } catch {
-      setNote("Couldn't reach the server. Try again.");
-      setRefreshing("idle");
+      return;
     }
+    if (!r.ok) {
+      setNote((r.j as { error?: string } | null)?.error ?? "Couldn't refresh the notes. Try again.");
+      setRefreshing("idle");
+      return;
+    }
+    setNote("Refreshing the summary, review and follow-through from the corrected transcript — reload the call in a minute to see them.");
+    setRefreshing("sent");
   };
 
   const load = useCallback(async () => {
@@ -247,21 +269,19 @@ export function SessionTranscript({
       </button>
       {open && (
         <div className="border-t border-default px-4 py-3">
-          {loading ? (
+          {/* Only the first read swaps the transcript for a spinner. The re-read after a correction keeps the lines (and the
+              reader's place) on screen; if it fails, they stay and a line says they may be out of date. */}
+          {loading && segs === null ? (
             <div className="flex items-center gap-2 py-6 text-sm text-muted">
               <Loader2 size={14} className="animate-spin" /> Loading the transcript…
             </div>
-          ) : error ? (
-            <p role="alert" className="py-4 text-sm text-amber-600 dark:text-amber-400">
-              Couldn&apos;t load the transcript.{" "}
-              <button type="button" onClick={() => void load()} className="font-semibold underline">
-                Retry
-              </button>
-            </p>
+          ) : error && segs === null ? (
+            <LoadFailedLine onRetry={() => load()} className="py-4 text-sm text-amber-600 dark:text-amber-400">Couldn&apos;t load the transcript.</LoadFailedLine>
           ) : segs && segs.length === 0 ? (
             <p className="py-4 text-sm text-muted">No transcript captured for this session.</p>
           ) : (
             <div className="flex flex-col gap-2.5">
+              {error && !loading && <LoadFailedLine onRetry={() => load()} className="text-xs text-amber-700 dark:text-amber-300">The last refresh did not finish. What is shown is from the last load and may be out of date.</LoadFailedLine>}
               <label className="sticky top-0 z-10 flex items-center gap-1.5 rounded-lg border border-default bg-base px-2 py-1">
                 <Search size={14} className="text-muted" aria-hidden />
                 <span className="sr-only">Search the transcript</span>

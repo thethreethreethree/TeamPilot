@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import { Download, FileText, Image as ImageIcon, Loader2, Lock, Music } from "lucide-react";
 import { useToast } from "@/components/ui/toast";
 import { LearningHint } from "@/components/learning/LearningHint";
+import LoadFailedLine from "@/components/ui/LoadFailedLine";
 
 /**
  * Inline attachment card — shown in chat thread + C.A.R.E
@@ -42,6 +43,11 @@ export function InlineAttachment({
     tags: string[];
   } | null>(null);
   const [downloadUrl, setDownloadUrl] = useState<string | null>(null);
+  // The read failed (no answer, a server error, a body cut off) rather than the file being gone or closed to this
+  // person (2026-12-24). Said with Try again: before, a dropped connection was an unhandled rejection and every failure
+  // read "Attachment unavailable", as if the file had been removed.
+  const [failed, setFailed] = useState(false);
+  const [attempt, setAttempt] = useState(0);
 
   useEffect(() => {
     if (!fileId) {
@@ -49,17 +55,26 @@ export function InlineAttachment({
       return;
     }
     let cancelled = false;
+    setFailed(false);
+    setLoading(true);
     void (async () => {
       try {
         const res = await fetch(`/api/files/${fileId}`);
         if (!res.ok) {
-          if (!cancelled) setLoading(false);
+          // Gone or not this person's to open: unavailable. Anything else is a read that failed.
+          if (!cancelled && res.status !== 403 && res.status !== 404) setFailed(true);
           return;
         }
-        const data = await res.json();
+        const data = (await res.json().catch(() => null)) as { file?: unknown; downloadUrl?: string | null } | null;
         if (cancelled) return;
-        setFile(data.file);
+        if (!data || !data.file) {
+          setFailed(true);
+          return;
+        }
+        setFile(data.file as Parameters<typeof setFile>[0]);
         setDownloadUrl(data.downloadUrl ?? null);
+      } catch {
+        if (!cancelled) setFailed(true);
       } finally {
         if (!cancelled) setLoading(false);
       }
@@ -67,7 +82,7 @@ export function InlineAttachment({
     return () => {
       cancelled = true;
     };
-  }, [fileId]);
+  }, [fileId, attempt]);
 
   if (!fileId) {
     return (
@@ -83,6 +98,14 @@ export function InlineAttachment({
         <Loader2 className="w-3 h-3 animate-spin" aria-hidden />
         Loading attachment…
       </div>
+    );
+  }
+
+  if (!file && failed) {
+    return (
+      <LoadFailedLine onRetry={() => setAttempt((n) => n + 1)} className="text-xs text-muted">
+        Couldn&apos;t load this attachment{fallbackTitle ? ` (${fallbackTitle})` : ""}.
+      </LoadFailedLine>
     );
   }
 

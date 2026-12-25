@@ -6,6 +6,7 @@ import { Coins } from "lucide-react";
 import type { CostGroup, CostReport } from "@/lib/coach/remote/costReport";
 import { useLatestOnly } from "@/lib/hooks/useLatestOnly";
 import { namingSignedOut } from "@/lib/http/signedOut";
+import { sendJson } from "@/lib/http/fetchJson";
 
 /**
  * The vendor AI cost view (RSS Phase 0 step 6, Gong F28.7). Vendor-super-admin only (server layout + API).
@@ -177,12 +178,19 @@ function PriceForm({
     setBusy(true);
     setMsg(null);
     try {
-      const r = await fetch("/api/admin/ai-cost/prices", {
+      const r = await sendJson("/api/admin/ai-cost/prices", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ provider: provider.trim(), model: model.trim(), unit, usdPerUnit, effectiveFrom: from }),
       });
-      const j = (namingSignedOut(r.status, await r.json().catch(() => ({})))) as { error?: string };
+      // sendJson names a signed-out answer the same way, and a lost answer says the price may have been saved.
+      const j = r.j as { error?: string };
+      if (r.unknown) {
+        // Read the prices again so the admin can see whether the row is there before saving it twice.
+        setMsg(j.error ?? null);
+        await onSaved();
+        return;
+      }
       if (!r.ok) {
         setMsg(j.error ?? "Couldn't save the price.");
         return;

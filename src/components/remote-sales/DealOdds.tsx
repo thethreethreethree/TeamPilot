@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import type { RiskLevel } from "@/lib/coach/remote/dealRisk";
 import { oddsFor, oddsSentence, type OddsTable } from "@/lib/coach/remote/revenue/dealOdds";
+import LoadFailedLine from "@/components/ui/LoadFailedLine";
 
 /**
  * How deals like this one end (0480; Gong gap C-ENG-28): this team's closed deals at the deal's warning level, and how
@@ -27,14 +28,16 @@ export const resetDealOddsCache = () => {
 export function DealOdds({ level }: { level: RiskLevel }) {
   const [table, setTable] = useState<OddsTable | null>(null);
   const [failed, setFailed] = useState(false);
+  // Bumped by Try again: the read runs again.
+  const [attempt, setAttempt] = useState(0);
   useEffect(() => {
     let live = true;
     loadTable().then((t) => live && setTable(t), () => live && setFailed(true));
     return () => {
       live = false;
     };
-  }, []);
-  if (failed) return <p role="alert" className="text-[11px] text-muted">Couldn&apos;t read how your closed deals ended.</p>;
+  }, [attempt]);
+  if (failed) return <LoadFailedLine onRetry={() => { setFailed(false); setAttempt((n) => n + 1); }} className="text-[11px] text-muted">Couldn&apos;t read how your closed deals ended.</LoadFailedLine>;
   if (!table) return null;
   const o = oddsFor(table, level);
   return (

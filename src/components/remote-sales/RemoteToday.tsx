@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
+import LoadFailedLine from "@/components/ui/LoadFailedLine";
 import Link from "next/link";
 import { AlertCircle, CalendarClock, ChevronDown, ListChecks, Loader2, Mail, Phone, Target } from "lucide-react";
 import { outcomeLabel } from "@/lib/coach/v5/outcomeLabels";
@@ -12,6 +13,7 @@ import { useRemoteMacroMode } from "@/lib/hooks/useRemoteMacroMode";
 import { markTodaySeen } from "@/lib/coach/remote/todayShown";
 import { errorText } from "@/lib/http/errorText";
 import { useLatestOnly } from "@/lib/hooks/useLatestOnly";
+import { sendJson } from "@/lib/http/fetchJson";
 
 /**
  * Remote Sales → Today (Macro Mode, docs/rss/MACRO-MODE-SPEC.md, 0303) — the brain dump at the start of the day.
@@ -90,13 +92,14 @@ export function RemoteToday() {
     setBusy(true);
     setErr(null);
     try {
-      const r = await fetch("/api/coach/remote/day", {
+      const r = await sendJson("/api/coach/remote/day", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ day, dump: dump.trim(), tzOffsetMin: tz }),
       });
-      const j = (await r.json().catch(() => ({}))) as { error?: string; organized?: boolean };
-      if (!r.ok) throw new Error(j.error ?? "Couldn't save your plan.");
+      const j = r.j as { error?: string; organized?: boolean };
+      // No answer: the plan may have been saved. The day is read again, and the typed plan stays in the box.
+      if (!r.ok) { if (r.unknown) await load(); throw new Error(j.error ?? "Couldn't save your plan."); }
       if (!j.organized) setErr("Saved in your words — it couldn't be organized this time.");
       setEditing(false);
       await load();
@@ -145,7 +148,9 @@ export function RemoteToday() {
           </>
         ) : !plan ? (
           failed ? (
-            <p role="alert" className="mt-2 text-xs text-muted">Couldn&apos;t load your plan for today. Refresh to try again.</p>
+            <LoadFailedLine onRetry={() => load()} className="mt-2 text-xs text-muted">
+              Couldn&apos;t load your plan for today.
+            </LoadFailedLine>
           ) : (
             <p className="mt-2 flex items-center gap-2 text-xs text-muted">
               <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden /> Loading your day…
@@ -196,14 +201,23 @@ export function RemoteToday() {
       {/* "KEEP IT SIMPLE" (founder picker 2026-11-24): Today in Macro Mode is the brain dump and yesterday, nothing else. */}
       {!simple && <RepRoutine />}
 
-      {failed ? (
-        <p role="alert" className="rounded-xl border border-default bg-surface p-4 text-xs text-muted">Couldn&apos;t load today&apos;s calls and to-dos. Refresh to try again.</p>
+      {/* Only a failed FIRST load replaces the day. A refresh after saving the plan or adding a to-do that fails keeps
+          what was loaded, under a notice, instead of wiping the calls and to-dos already on screen (2026-12-24). */}
+      {failed && !d ? (
+        <LoadFailedLine onRetry={() => load()} className="rounded-xl border border-default bg-surface p-4 text-xs text-muted">
+          Couldn&apos;t load today&apos;s calls and to-dos.
+        </LoadFailedLine>
       ) : !d ? (
         <p className="flex items-center gap-2 p-4 text-xs text-muted">
           <Loader2 className="h-4 w-4 animate-spin" aria-hidden /> Loading…
         </p>
       ) : (
         <>
+          {failed && (
+            <LoadFailedLine onRetry={() => load()} className="text-xs text-amber-700 dark:text-amber-300">
+              The last refresh of today did not finish. What is shown is from the last load and may be out of date.
+            </LoadFailedLine>
+          )}
           <section className="rounded-xl border border-default bg-surface p-4">
             <h3 className="mb-2 text-sm font-semibold text-primary">From your pipeline</h3>
             {d.today.pipelineFailed ? (

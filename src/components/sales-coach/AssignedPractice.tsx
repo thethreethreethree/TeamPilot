@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import LoadFailedLine from "@/components/ui/LoadFailedLine";
 import Link from "next/link";
 import { Award, ClipboardList } from "lucide-react";
 import { LEVEL_WORD, certificationsOf } from "@/lib/coach/remote/certifications";
@@ -35,6 +36,7 @@ export function AssignedPractice() {
   // A failed read is said (2026-11-23). With nothing assigned the panel stays hidden; a failed read used to hide it the
   // same way, so a rep with OVERDUE practice saw nothing at all.
   const [failed, setFailed] = useState(false);
+  const [attempt, setAttempt] = useState(0);
   useEffect(() => {
     let live = true;
     fetch("/api/coach/remote/assignments")
@@ -46,12 +48,18 @@ export function AssignedPractice() {
     return () => {
       live = false;
     };
-  }, []);
+  }, [attempt]);
   if (failed) {
     return (
-      <p role="alert" className="rounded-2xl border border-default bg-surface p-4 text-xs text-muted" aria-label="Assigned to you">
-        Couldn&apos;t load the practice assigned to you. Refresh to try again.
-      </p>
+      <LoadFailedLine
+        onRetry={() => {
+          setFailed(false);
+          setAttempt((n) => n + 1);
+        }}
+        className="rounded-2xl border border-default bg-surface p-4 text-xs text-muted"
+      >
+        Couldn&apos;t load the practice assigned to you.
+      </LoadFailedLine>
     );
   }
   if (!items || items.length === 0) return null;

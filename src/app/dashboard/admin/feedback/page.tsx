@@ -15,12 +15,13 @@ import {
 import TopBar from "@/components/layout/TopBar";
 import { LearningHint } from "@/components/learning/LearningHint";
 import { useToast } from "@/components/ui/toast";
+import LoadFailedLine from "@/components/ui/LoadFailedLine";
 import { MentionText } from "@/components/ui/MentionText";
 import { CoachPanelV5 } from "@/components/chats/CoachPanelV5";
 import { AskCoachButton } from "@/components/chats/AskCoachButton";
 import type { CoachContextPayload } from "@/lib/coach/v5/types";
 import { useCoachEnabled } from "@/lib/coach/useCoachEnabled";
-import { sendJson } from "@/lib/http/fetchJson";
+import { sendJson, UNSURE_TITLE } from "@/lib/http/fetchJson";
 
 /**
  * /dashboard/admin/feedback
@@ -100,18 +101,22 @@ export default function AdminFeedbackPage() {
   const [kindFilter, setKindFilter] = useState<FeedbackKind | "all">("all");
   const [expanded, setExpanded] = useState<string | null>(null);
 
+  // A failed read is said where the list goes, with Try again (2026-12-24). Before, a failure showed "No feedback
+  // matching your filter", or the last filter's rows under the new filter, and no answer said nothing at all.
+  const [loadFailed, setLoadFailed] = useState(false);
   const load = async () => {
     setLoading(true);
     try {
       const params = new URLSearchParams();
       if (statusFilter !== "all") params.set("status", statusFilter);
       if (kindFilter !== "all") params.set("kind", kindFilter);
-      const res = await fetch(`/api/feedback?${params.toString()}`);
-      if (!res.ok) {
-        toast.error("Couldn't load feedback");
+      const res = await fetch(`/api/feedback?${params.toString()}`).catch(() => null);
+      const data = res && res.ok ? ((await res.json().catch(() => null)) as { feedback?: FeedbackRow[] } | null) : null;
+      if (!data || !Array.isArray(data.feedback)) {
+        setLoadFailed(true);
         return;
       }
-      const data = (await res.json()) as { feedback: FeedbackRow[] };
+      setLoadFailed(false);
       setRows(data.feedback);
     } finally {
       setLoading(false);
@@ -147,8 +152,9 @@ export default function AdminFeedbackPage() {
       body: JSON.stringify({ status: next, resolution_note }),
     });
     if (!res.ok) {
+      if (res.unknown) void load();
       const data = res.j;
-      toast.error("Triage failed", data.error ?? `HTTP ${res.status}`);
+      toast.error(res.unknown ? UNSURE_TITLE : "Triage failed", data.error ?? `HTTP ${res.status}`);
       return;
     }
     toast.success(`Marked ${next.replace("_", " ")}`);
@@ -229,6 +235,12 @@ export default function AdminFeedbackPage() {
         {loading ? (
           <div className="flex items-center justify-center gap-2 text-xs text-muted py-10">
             <Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden /> Loading…
+          </div>
+        ) : loadFailed ? (
+          <div className="glass-card p-6">
+            <LoadFailedLine onRetry={load} className="justify-center text-xs text-muted">
+              Couldn&apos;t load feedback for this filter.
+            </LoadFailedLine>
           </div>
         ) : rows.length === 0 ? (
           <div className="glass-card p-6 text-center">

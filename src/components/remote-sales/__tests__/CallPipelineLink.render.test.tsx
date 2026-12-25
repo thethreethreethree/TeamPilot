@@ -54,4 +54,16 @@ describe("CallPipelineLink linked deal (C-CI-14)", () => {
     expect(won.textContent).toContain("Closed won");
     expect(won.textContent).not.toContain("closes");
   });
+  it("a check that fails says so with Try again, and a good second read shows the deal", async () => {
+    let reads = 0;
+    vi.stubGlobal("fetch", vi.fn(async () => {
+      reads += 1;
+      if (reads === 1) return new Response("{}", { status: 500 });
+      return new Response(JSON.stringify({ remote: true, live: false, isOwner: true, prospect: { id: "p1", name: "Acme", status: "open", stage: "Demo", amount: 2500, closeDate: null } }));
+    }));
+    render(<CallPipelineLink sessionId="s1" />);
+    expect(await screen.findByText(/Couldn.t check which prospect this call belongs to/)).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+    expect((await screen.findByRole("link")).textContent).toContain("Acme");
+  });
 });

@@ -9,6 +9,8 @@ import { PasswordInput } from "@/components/ui/PasswordInput";
 import { authErrorText } from "@/lib/auth/authErrorText";
 import { clearPendingRedeem, rememberPendingRedeem } from "@/lib/team/pendingInvite";
 import { browserTimeZone } from "@/lib/datetime/browserTimeZone";
+import { fetchLanding } from "@/lib/nav/landing";
+import { answerMayHaveLanded } from "@/lib/http/fetchJson";
 
 /**
  * /redeem — pilot access-code redemption (self-serve pilot onboarding).
@@ -21,6 +23,10 @@ import { browserTimeZone } from "@/lib/datetime/browserTimeZone";
  * The code is only consumed at step 2 (redeem_pilot_code). Mirrors /invite/[code]
  * but creates a NEW company provisioned for the code's module.
  */
+
+// What the page says when the redeem answer never arrived and the account could not be confirmed as made.
+const REDEEM_NO_ANSWER =
+  "The server did not answer, so your key may have been used. Press Create account again: if your company was made, this page takes you to it.";
 
 const MODULE_LABEL: Record<string, string> = {
   elostate: "ELOSTATE — Complete System",
@@ -55,6 +61,9 @@ function RedeemInner() {
   // a render too late, so a double-click would fire a second signUp (erroring
   // "already registered" on the user's own click) or a second redeem POST.
   const creatingRef = useRef(false);
+  // A redeem whose answer never arrived (2026-12-24): the key may have been used, and the next press is refused as
+  // "already been used" while the new company exists. Set when an answer was lost, so a later refusal checks first.
+  const maybeMadeRef = useRef(false);
   const [notice, setNotice] = useState("");
 
   // Prefill (only) a code passed in the URL (?code=XXXXXXX) so a /redeem?code=…
@@ -101,6 +110,34 @@ function RedeemInner() {
     }
   };
 
+  // The person's own company, read through their own session (the own-profile read policy). null when there is none,
+  // undefined when it could not be read.
+  const ownCompany = async (userId: string): Promise<string | null | undefined> => {
+    try {
+      const { data, error: readErr } = await createClient()
+        .from("profiles")
+        .select("company_id")
+        .eq("id", userId)
+        .maybeSingle();
+      if (readErr) return undefined;
+      return (data?.company_id as string | null | undefined) ?? null;
+    } catch {
+      return undefined;
+    }
+  };
+
+  // After a lost answer: if the person now has a company, the key went through, so finish instead of leaving them on
+  // a refusal. Only for someone who had no company before this press.
+  const finishIfMade = async (userId: string): Promise<boolean> => {
+    if (!(await ownCompany(userId))) return false;
+    clearPendingRedeem();
+    maybeMadeRef.current = false;
+    setPhase("done");
+    const landing = await fetchLanding();
+    setTimeout(() => router.push(landing), 1400);
+    return true;
+  };
+
   const createAccount = async (e: React.FormEvent) => {
     e.preventDefault();
     if (creatingRef.current) return;
@@ -118,6 +155,12 @@ function RedeemInner() {
       // Calling signUp again on an existing email would fail "already registered" and
       // dead-end the flow.
       const { data: existing } = await supabase.auth.getUser();
+      let userId = existing.user?.id ?? null;
+      // Someone who already had a company is refused by the server ("already belongs to a company"); a lost answer
+      // for them must never read as done. A company that could not be read counts as had, so nothing is assumed.
+      // After a lost answer the earlier press already found no company: re-reading now would see the one it made.
+      let hadCompany = false;
+      if (existing.user && !maybeMadeRef.current) hadCompany = (await ownCompany(existing.user.id)) !== null;
       if (!existing.user) {
         // 8, as recovery, first-login set-password and team passwords require (audit 2026-12-15: this page took 6).
         if (password.length < 8) throw new Error("Password must be at least 8 characters.");
@@ -146,15 +189,34 @@ function RedeemInner() {
           setBusy(false);
           return;
         }
+        userId = signUpData.session.user.id;
       }
-      const res = await fetch("/api/pilot/redeem", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        // The owner's own time zone, so the new company's "today" is theirs, not UTC (2026-12-24).
-        body: JSON.stringify({ code, companyName, fullName: fullName || null, timezone: browserTimeZone() }),
-      });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error ?? "Redemption failed.");
+      const canFinish = !hadCompany && userId !== null;
+      let res: Response;
+      try {
+        res = await fetch("/api/pilot/redeem", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          // The owner's own time zone, so the new company's "today" is theirs, not UTC (2026-12-24).
+          body: JSON.stringify({ code, companyName, fullName: fullName || null, timezone: browserTimeZone() }),
+        });
+      } catch {
+        if (canFinish && (await finishIfMade(userId!))) return;
+        maybeMadeRef.current = canFinish;
+        throw new Error(REDEEM_NO_ANSWER);
+      }
+      const data = (await res.json().catch(() => null)) as { error?: string; timezone?: unknown; landing?: string } | null;
+      if (!res.ok || !data) {
+        // No sentence (a gateway page, or a body cut off) is as unknown as no answer; a refusal after a lost answer may
+        // be this person's own earlier press.
+        const unknown = !data || answerMayHaveLanded(res.status, data);
+        if (canFinish && (unknown || maybeMadeRef.current) && (await finishIfMade(userId!))) return;
+        if (unknown) {
+          maybeMadeRef.current = canFinish;
+          throw new Error(REDEEM_NO_ANSWER);
+        }
+        throw new Error(data!.error ?? "Redemption failed.");
+      }
       clearPendingRedeem();
       const zone = typeof data.timezone === "string" && data.timezone ? data.timezone : null;
       setSavedZone(zone);

@@ -131,4 +131,30 @@ describe("ApiKeysPanel", () => {
     expect(await screen.findByText("els_ONE")).toBeTruthy();
     expect(posts).toBe(1);
   });
+
+  it("a failed first read offers Try again, which shows the keys when it reads (2026-12-24 sweep)", async () => {
+    let reads = 0;
+    vi.stubGlobal("fetch", vi.fn(async (u: string) => {
+      if (String(u).endsWith("/usage")) return new Response(JSON.stringify({ days: 7, lines: [], partial: false }));
+      return ++reads === 1 ? new Response("{}", { status: 500 }) : new Response(JSON.stringify({ keys: [KEY] }));
+    }));
+    render(<ApiKeysPanel />);
+    await screen.findByText(/Couldn.t load API keys/);
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+    expect(await screen.findByText("Warehouse")).toBeTruthy();
+  });
+  it("a refresh after making a key that fails keeps the keys and says they may be out of date (2026-12-24 sweep)", async () => {
+    let reads = 0;
+    vi.stubGlobal("fetch", vi.fn(async (u: string, init?: RequestInit) => {
+      if (String(u).endsWith("/usage")) return new Response(JSON.stringify({ days: 7, lines: [], partial: false }));
+      if (init?.method === "POST") return new Response(JSON.stringify({ key: "els_THE_SECRET_KEY_SHOWN_ONCE" }));
+      return ++reads === 1 ? new Response(JSON.stringify({ keys: [KEY] })) : new Response("{}", { status: 500 });
+    }));
+    render(<ApiKeysPanel />);
+    await screen.findByText("Warehouse");
+    fireEvent.change(screen.getByLabelText(/name/i), { target: { value: "Dialer" } });
+    fireEvent.click(screen.getByRole("button", { name: "Make a key" }));
+    expect(await screen.findByText(/Couldn.t refresh the API keys\. What is shown is from the last load/)).toBeTruthy();
+    expect(screen.getByText("Warehouse")).toBeTruthy();
+  });
 });

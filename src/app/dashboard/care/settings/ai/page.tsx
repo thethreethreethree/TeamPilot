@@ -95,21 +95,32 @@ export default function CareAiSettingsPage() {
         }),
       });
       if (res.ok) {
-        const data = await res.json();
-        const c = data.config ?? {};
-        const next: AiDraft = {
-          ai_name: c.ai_name ?? draft.ai_name,
-          ai_product_context: c.ai_product_context ?? null,
-          ai_tone: (c.ai_tone as AiDraft["ai_tone"]) ?? draft.ai_tone,
-          ai_response_length:
-            (c.ai_response_length as AiDraft["ai_response_length"]) ?? draft.ai_response_length,
-        };
+        // Saved. A body cut off on the way back still saved: what was sent is what is kept.
+        const data = (await res.json().catch(() => null)) as { config?: Record<string, unknown> } | null;
+        const c = data?.config;
+        const str = (v: unknown) => (typeof v === "string" ? v : null);
+        // No config came back (a body cut off): what was sent is what is kept, the product context included.
+        const next: AiDraft = c
+          ? {
+              ai_name: str(c.ai_name) ?? draft.ai_name,
+              ai_product_context: str(c.ai_product_context),
+              ai_tone: (str(c.ai_tone) as AiDraft["ai_tone"] | null) ?? draft.ai_tone,
+              ai_response_length:
+                (str(c.ai_response_length) as AiDraft["ai_response_length"] | null) ?? draft.ai_response_length,
+            }
+          : { ...draft };
         setDraft(next);
         setSaved(next);
         toast.success("Saved", "AI personality updated.");
       } else {
-        toast.error("Couldn't save.");
+        // The route's own sentence when it gives one (a signed-out session, a refused value), not a bare "Couldn't save".
+        const said = ((await res.json().catch(() => null)) as { error?: unknown } | null)?.error;
+        toast.error(typeof said === "string" ? `Couldn't save — ${said}` : "Couldn't save.");
       }
+    } catch {
+      // No answer had no catch: an unhandled rejection that said nothing. The edits stay in the form; saving the same
+      // settings again is safe.
+      toast.error("The server could not be reached, so the settings may not have saved. Your edits are still here: save again.");
     } finally {
       setSaving(false);
     }

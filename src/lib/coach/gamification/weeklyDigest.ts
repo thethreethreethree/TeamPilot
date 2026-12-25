@@ -8,6 +8,7 @@ import { isAdminRole } from "@/lib/roles";
 import { competitionRanks } from "./competitionRank";
 import { contextsOf } from "@/lib/coach/sessionContext";
 import { fetchAllPaged, fetchAllPagedIn, fetchAllPagedResult, fetchAllPagedInResult } from "@/lib/supabase/paginate";
+import { claimOnce, releaseOnce } from "@/lib/coach/remote/onceClaims";
 
 /**
  * Weekly manager digest (founder 2026-09-04) — a once-a-week email to each manager summarizing their team's last
@@ -370,6 +371,8 @@ export interface RepDigestRunResult {
   skippedNoActivity: number;
   skippedNoEmail: number;
   sendFailures: number;
+  /** Already sent this week: a rerun of the job finds the rep's claim and sends nothing more. */
+  skippedAlreadySent: number;
   /** The rep's sign-in address could not be read (a failed auth lookup, not a rep with no email). */
   emailReadFailures: number;
   emailConfigured: boolean;
@@ -394,6 +397,7 @@ export async function runWeeklyRepDigest(deps?: {
     skippedNoActivity: 0,
     skippedNoEmail: 0,
     sendFailures: 0,
+    skippedAlreadySent: 0,
     emailReadFailures: 0,
     emailConfigured: emailConfigured(),
   };
@@ -446,11 +450,15 @@ export async function runWeeklyRepDigest(deps?: {
   for (const id of dealsByAgent.keys()) if (!byAgent.has(id)) byAgent.set(id, []);
 
   const agentIds = [...byAgent.keys()];
-  const profs = await fetchAllPagedIn<{ id: string; full_name: string | null; status: string | null }>(
+  const profs = await fetchAllPagedIn<{ id: string; full_name: string | null; status: string | null; company_id?: string | null }>(
     agentIds,
-    (chunk, from, to) => admin.from("profiles").select("id, full_name, status").in("id", chunk).order("id").range(from, to),
+    (chunk, from, to) => admin.from("profiles").select("id, full_name, status, company_id").in("id", chunk).order("id").range(from, to),
     { label: "digest names" },
   );
+  const companyById = new Map(profs.map((p) => [String(p.id), p.company_id ?? null]));
+  // One email per rep per week, whatever reruns the job (0591 once_claims scope rep_digest): the week is named by its
+  // UTC Monday, so a rerun the same week finds the claim and sends nothing (open issue since 16 December).
+  const weekKey = weekStartUtc(now);
   const nameById = new Map(profs.map((p) => [String((p as { id: string }).id), (p as { full_name: string | null }).full_name]));
   // A removed rep gets no digest (review 2026-12-14): they are off the team, so the arena links lead nowhere.
   const removed = new Set(profs.filter((p) => p.status === "removed").map((p) => String(p.id)));
@@ -483,9 +491,40 @@ export async function runWeeklyRepDigest(deps?: {
       arenaUrl: `${base}/dashboard/sales-coach/my-progress`,
       sessionBaseUrl: `${base}/dashboard/sales-coach`,
     });
+    const companyId = companyById.get(agentId) ?? null;
+    const claim = { scope: "rep_digest" as const, key: `${agentId}:${weekKey}`, companyId: companyId ?? "" };
+    if (companyId) {
+      let won: Awaited<ReturnType<typeof claimOnce>>;
+      try {
+        won = await claimOnce(admin, claim);
+      } catch (e) {
+        // The claim could not be read either way: no email, rather than risk a second one; counted so the run fails.
+        result.sendFailures += 1;
+        console.error(`[weeklyDigest] rep digest claim failed agent=${agentId}: ${e instanceof Error ? e.message : String(e)}`);
+        continue;
+      }
+      if (won === "taken") {
+        result.skippedAlreadySent += 1;
+        continue;
+      }
+    } else {
+      // A rep with no company on their profile cannot be claimed (the claim names a company); sent as before, and said.
+      console.warn(`[weeklyDigest] rep ${agentId} has no company: digest sent unclaimed`);
+    }
     const sent = await send({ to, subject: email.subject, htmlBody: email.htmlBody, textBody: email.textBody, fromName: "ELOSTATE Sales Coach" });
     if (sent.ok) result.repsEmailed += 1;
-    else result.sendFailures += 1;
+    else {
+      result.sendFailures += 1;
+      // Nothing went out, so the claim is given back and a rerun this week tries this rep again.
+      if (companyId) await releaseOnce(admin, claim);
+    }
   }
   return result;
+}
+
+/** The UTC date (YYYY-MM-DD) of the Monday that starts the week holding `now`. */
+export function weekStartUtc(now: number): string {
+  const d = new Date(now);
+  const back = (d.getUTCDay() + 6) % 7;
+  return new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate() - back)).toISOString().slice(0, 10);
 }

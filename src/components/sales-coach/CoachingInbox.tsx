@@ -3,6 +3,7 @@
 import { coachingInsights } from "@/lib/coach/remote/coachingInsight";
 import { withTeam } from "@/lib/coach/remote/teamQuery";
 import { useEffect, useMemo, useState } from "react";
+import LoadFailedLine from "@/components/ui/LoadFailedLine";
 import Link from "next/link";
 import { Inbox, Loader2 } from "lucide-react";
 import type { RepCoaching } from "@/lib/coach/remote/feedback";
@@ -133,6 +134,8 @@ export function CoachingInbox({ team }: { team?: string } = {}) {
   // period loads or after it fails (review 2026-11-26: clearing the numbers used to take the buttons with them).
   const [metricsDecided, setMetricsDecided] = useState(false);
   const [metricsFailed, setMetricsFailed] = useState(false);
+  // Try again re-runs the inbox read for the same team (the effect clears the failure and shows Loading first).
+  const [attempt, setAttempt] = useState(0);
 
   useEffect(() => {
     let live = true;
@@ -158,7 +161,7 @@ export function CoachingInbox({ team }: { team?: string } = {}) {
     return () => {
       live = false;
     };
-  }, [team]);
+  }, [team, attempt]);
 
   // The metrics follow the team AND the period. Cleared first, so a slow or failed load never shows the last team's
   // or period's numbers under the new heading; `live` drops an answer that arrives after a newer choice.
@@ -191,7 +194,12 @@ export function CoachingInbox({ team }: { team?: string } = {}) {
       </p>
     );
   }
-  if (failed) return <p role="alert" className="text-xs text-amber-700 dark:text-amber-300">The coaching inbox couldn&apos;t be loaded. Reload to try again.</p>;
+  if (failed)
+    return (
+      <LoadFailedLine onRetry={() => setAttempt((n) => n + 1)} className="text-xs text-amber-700 dark:text-amber-300">
+        The coaching inbox couldn&apos;t be loaded.
+      </LoadFailedLine>
+    );
   if (!wire) return null;
   if (!wire.available) return <p className="text-xs text-muted">{wire.reason}</p>;
 

@@ -51,7 +51,7 @@ export default function Modal({
     <div
       className={`fixed inset-0 bg-black/60 backdrop-blur-sm flex items-center justify-center ${layerClass} p-4`}
       onClick={(e) => {
-        if (closeOnBackdrop && e.target === e.currentTarget) onClose();
+        if (closeOnBackdrop && e.target === e.currentTarget) dialogRef.requestClose();
       }}
       role="presentation"
     >

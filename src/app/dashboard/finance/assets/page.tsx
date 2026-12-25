@@ -134,7 +134,7 @@ export default function AssetsPage() {
       }),
     });
     const j = res.j;
-    if (!res.ok) return toast.error(j.error ?? "Could not register the asset.");
+    if (!res.ok) { if (res.unknown) void load().catch(loadFailure); return toast.error(j.error ?? "Could not register the asset."); }
     setName("");
     setCost("");
     setSalvage("");
@@ -143,8 +143,12 @@ export default function AssetsPage() {
     void load().catch(loadFailure);
   }
 
-  async function act(id: string, action: "depreciate" | "dispose", proceeds?: number) {
-    if (!openPeriod) return toast.error("No open period", "Depreciation and disposal post to the ledger, so they need one — open or create a period in Finance → Periods, then try again.");
+  // true when posted, false when refused, "unsure" when there was no answer (it may be posted).
+  async function act(id: string, action: "depreciate" | "dispose", proceeds?: number): Promise<boolean | "unsure"> {
+    if (!openPeriod) {
+      toast.error("No open period", "Depreciation and disposal post to the ledger, so they need one — open or create a period in Finance → Periods, then try again.");
+      return false;
+    }
     setBusy(id);
     try {
       const res = await sendJson("/api/finance/assets", {
@@ -159,9 +163,11 @@ export default function AssetsPage() {
       });
       const j = res.j;
       if (!res.ok) {
+        if (res.unknown) void load().catch(loadFailure);
         // The database's message is the useful one — "fully depreciated" tells the user the asset's life
         // is over, which is a fact. Replacing it with generic wording would read as a bug.
-        return toast.error(j.error ?? "Could not complete that.");
+        toast.error(j.error ?? "Could not complete that.");
+        return res.unknown ? "unsure" : false;
       }
       toast.success(
         action === "depreciate" ? "Depreciation posted" : "Asset disposed",
@@ -170,6 +176,7 @@ export default function AssetsPage() {
           : "Cost and accumulated depreciation removed; gain or loss booked.",
       );
       void load().catch(loadFailure);
+      return true;
     } finally {
       setBusy(null);
     }
@@ -309,8 +316,10 @@ export default function AssetsPage() {
                           )}
                           <button
                             onClick={async () => {
-                              const r = await ask({
+                              // Posted from inside the dialog, so a refusal keeps the proceeds typed (cross-exam round 30).
+                              await ask({
                                 title: `Dispose ${a.name}`,
+                                key: `dispose:${a.id}`,
                                 submitLabel: "Dispose",
                                 fields: [
                                   {
@@ -325,9 +334,8 @@ export default function AssetsPage() {
                                     },
                                   },
                                 ],
+                                submit: (r) => act(a.id, "dispose", parseMoneyInput(r.proceeds ?? "0")),
                               });
-                              if (!r) return;
-                              void act(a.id, "dispose", parseMoneyInput(r.proceeds ?? "0"));
                             }}
                             disabled={busy === a.id || !openPeriod}
                             className="rounded-md border border-neutral-300 px-2.5 py-1 text-xs disabled:opacity-40"

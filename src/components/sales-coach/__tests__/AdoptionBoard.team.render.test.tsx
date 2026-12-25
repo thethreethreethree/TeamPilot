@@ -57,4 +57,14 @@ describe("AdoptionBoard — by rep (C-ENAB-31)", () => {
     expect(grid.textContent).toContain("25%1/4");
     expect(grid.textContent).toContain("their own calls");
   });
+
+  it("a board that failed to build offers Try again, which builds it again (2026-12-24 sweep)", async () => {
+    const f = vi.fn(async () => new Response("{}", { status: 500 }));
+    vi.stubGlobal("fetch", f);
+    render(<AdoptionBoard onOpen={() => {}} canManage />);
+    await screen.findByText(/Couldn.t build the board/);
+    const before = f.mock.calls.length;
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+    await waitFor(() => expect(f.mock.calls.length).toBeGreaterThan(before));
+  });
 });

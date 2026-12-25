@@ -8,6 +8,7 @@ import LoadFailedLine from "@/components/ui/LoadFailedLine";
 import { useLatestOnly, SUPERSEDED } from "@/lib/hooks/useLatestOnly";
 import { getJson, ServerSaid } from "@/lib/finance/getJson";
 import { loadErrorSuffix } from "@/lib/finance/loadErrorText";
+import { sendJson } from "@/lib/http/fetchJson";
 
 /**
  * Topic groups on Market (2026-11-23, 0319; founder picker "AI suggests, manager OKs"). Managers see the groups in use
@@ -92,9 +93,10 @@ export function TopicGroups({ module, onChanged }: { module: "remote_sales" | "s
     const members = d.members.filter((_, k) => d.keep[k]);
     setDrafts((all) => all!.map((x, k) => (k === i ? { ...x, saving: true, error: undefined } : x)));
     try {
-      const r = await fetch("/api/coach/remote/market/topic-groups", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ module, name: d.name, members, source: "ai_suggested" }) });
-      const j = (await r.json()) as { error?: string };
-      if (!r.ok) throw new Error(j.error ?? "Couldn't save the group.");
+      const r = await sendJson("/api/coach/remote/market/topic-groups", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ module, name: d.name, members, source: "ai_suggested" }) });
+      const j = r.j as { error?: string };
+      // No answer: the group may have been saved, so the list is read again before the draft says so (2026-12-24 sweep).
+      if (!r.ok) { if (r.unknown) await load(); throw new Error(j.error ?? "Couldn't save the group."); }
       setDrafts((all) => all!.filter((_, k) => k !== i));
       await load();
       onChanged();
@@ -128,13 +130,13 @@ export function TopicGroups({ module, onChanged }: { module: "remote_sales" | "s
     if (!form) return;
     setForm({ ...form, saving: true, error: undefined });
     try {
-      const r = await fetch("/api/coach/remote/market/topic-groups", {
+      const r = await sendJson("/api/coach/remote/market/topic-groups", {
         method: "POST",
         headers: { "content-type": "application/json" },
         body: JSON.stringify({ module, name: form.name.trim(), members: [...form.picked], source: "manager", ...(form.editing ? { replaces: form.editing } : {}) }),
       });
-      const j = (await r.json()) as { error?: string };
-      if (!r.ok) throw new Error(j.error ?? "Couldn't save the group.");
+      const j = r.j as { error?: string };
+      if (!r.ok) { if (r.unknown) await load(); throw new Error(j.error ?? "Couldn't save the group."); }
       setForm(null);
       await load();
       onChanged();
@@ -144,8 +146,12 @@ export function TopicGroups({ module, onChanged }: { module: "remote_sales" | "s
   };
 
   const ungroup = async (id: string) => {
-    const r = await fetch(`/api/coach/remote/market/topic-groups?id=${encodeURIComponent(id)}`, { method: "DELETE" }).catch(() => null);
-    if (!r || !r.ok) return setNote("Couldn't ungroup. Try again.");
+    const r = await sendJson(`/api/coach/remote/market/topic-groups?id=${encodeURIComponent(id)}`, { method: "DELETE" });
+    if (r.unknown) {
+      await load();
+      return setNote("The server did not answer, so the group may have been ungrouped. The list is read again: check it before trying again.");
+    }
+    if (!r.ok) return setNote((r.j as { error?: string }).error ?? "Couldn't ungroup. Try again.");
     await load();
     onChanged();
   };

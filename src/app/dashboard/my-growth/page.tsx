@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import {
   BookOpen,
   Hourglass,
@@ -11,7 +11,8 @@ import {
 } from "lucide-react";
 import TopBar from "@/components/layout/TopBar";
 import { LearningHint } from "@/components/learning/LearningHint";
-import { errorText } from "@/lib/http/errorText";
+import LoadFailedLine from "@/components/ui/LoadFailedLine";
+import { isSignedOut, SIGNED_OUT } from "@/lib/http/signedOut";
 
 /**
  * /dashboard/my-growth — §3.6 make-learning-visible surface.
@@ -59,22 +60,29 @@ type Snapshot = {
 export default function MyGrowthPage() {
   const [snap, setSnap] = useState<Snapshot | null>(null);
   const [loading, setLoading] = useState(true);
-  const [error, setError] = useState("");
-
-  useEffect(() => {
-    void (async () => {
-      try {
-        const res = await fetch("/api/me/coach-memory");
-        if (!res.ok) throw new Error("Couldn't load");
-        const data = (await res.json()) as { snapshot: Snapshot };
-        setSnap(data.snapshot);
-      } catch (e) {
-        setError(errorText(e));
-      } finally {
-        setLoading(false);
+  // A failed read says what did not load and offers Try again (2026-12-24 sweep): it used to read only "Couldn't
+  // load", with nothing to press but a reload. A signed-out read carries the shared sentence, so the line offers Sign in.
+  const [failed, setFailed] = useState<string | null>(null);
+  const load = useCallback(async () => {
+    try {
+      const res = await fetch("/api/me/coach-memory");
+      if (!res.ok) {
+        const body = await res.json().catch(() => null);
+        setFailed(isSignedOut(res.status, body) ? ` ${SIGNED_OUT}` : "");
+        return;
       }
-    })();
+      const data = (await res.json()) as { snapshot: Snapshot };
+      setSnap(data.snapshot);
+      setFailed(null);
+    } catch {
+      setFailed("");
+    } finally {
+      setLoading(false);
+    }
   }, []);
+  useEffect(() => {
+    void load();
+  }, [load]);
 
   return (
     <div className="min-h-screen bg-base">
@@ -115,7 +123,11 @@ export default function MyGrowthPage() {
             Loading what we&apos;ve noticed…
           </div>
         )}
-        {error && <p role="alert" className="text-xs text-red-400">{error}</p>}
+        {failed !== null && (
+          <LoadFailedLine onRetry={() => load()} className="text-xs text-red-400">
+            Couldn&apos;t load what the System has noticed about your messages.{failed}
+          </LoadFailedLine>
+        )}
 
         {snap && (
           <>

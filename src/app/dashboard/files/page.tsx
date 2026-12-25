@@ -20,7 +20,7 @@ import { FolderTree } from "@/components/files/FolderTree";
 import { useToast } from "@/components/ui/toast";
 import { Loader2, Search } from "lucide-react";
 import { LearningHint } from "@/components/learning/LearningHint";
-import { sendJson } from "@/lib/http/fetchJson";
+import { sendJson, UNSURE_TITLE } from "@/lib/http/fetchJson";
 import { useLatestOnly } from "@/lib/hooks/useLatestOnly";
 
 type ApiFile = {
@@ -168,12 +168,14 @@ export default function FilesLibraryPage() {
   // never counts against (or is blocked by) the 3/day casual cap.
   // Throws on failure so the modal surfaces the error inline.
   // One file → signed-URL upload (3 steps). Throws on any failure.
+  // Returns "unsure" when the last step (the file record) had no answer: the file may be saved, and saving it again
+  // made a second copy (round 30 sweep). The callers say so and read the list again rather than failing the modal.
   const uploadOneFile = async (
     supabase: ReturnType<typeof createClient>,
     file: File,
     draft: ClassificationDraft,
     opts: { title: string; archive?: boolean }
-  ) => {
+  ): Promise<"saved" | "unsure"> => {
     const urlRes = await fetch("/api/files/upload-url", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -193,7 +195,7 @@ export default function FilesLibraryPage() {
       .from(bucket)
       .uploadToSignedUrl(storagePath, token, file);
     if (upErr) throw new Error(`storage: ${upErr.message}`);
-    const metaRes = await fetch("/api/files", {
+    const metaRes = await sendJson("/api/files", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
@@ -210,10 +212,11 @@ export default function FilesLibraryPage() {
         archive: opts.archive || undefined,
       }),
     });
+    if (metaRes.unknown) return "unsure";
     if (!metaRes.ok) {
-      const d = await metaRes.json().catch(() => null);
-      throw new Error(d?.error ?? "save failed");
+      throw new Error((metaRes.j as { error?: string }).error ?? "save failed");
     }
+    return "saved";
   };
 
   const uploadDraft = async (draft: ClassificationDraft) => {
@@ -233,10 +236,16 @@ export default function FilesLibraryPage() {
       const zipped = zipSync(entries); // Uint8Array — structure preserved
       const name = `${(draft.title || folderName).trim()}.zip`;
       const zipFile = new File([zipped], name, { type: "application/zip" });
-      await uploadOneFile(supabase, zipFile, draft, {
+      const got = await uploadOneFile(supabase, zipFile, draft, {
         title: (draft.title || folderName).trim(),
         archive: true, // scoped folder-zip allowance
       });
+      if (got === "unsure") {
+        toast.error(UNSURE_TITLE, "The server did not answer, so the folder may have been uploaded. The list was read again: check it before uploading it again.");
+        void loadLists();
+        await refresh();
+        return;
+      }
       const classified =
         draft.departmentIds.length > 0 &&
         draft.taskIds.length > 0 &&
@@ -254,14 +263,16 @@ export default function FilesLibraryPage() {
     // LOOSE files → each its own asset (resilient batch: skip + report).
     const batch = pendingItems.length > 1;
     let uploaded = 0;
+    let unsure = 0;
     const skipped: { name: string; reason: string }[] = [];
     for (const { file } of pendingItems) {
       if (file.size <= 0) continue;
       try {
-        await uploadOneFile(supabase, file, draft, {
+        const got = await uploadOneFile(supabase, file, draft, {
           title: batch ? file.name : draft.title || file.name,
         });
-        uploaded += 1;
+        if (got === "unsure") unsure += 1;
+        else uploaded += 1;
       } catch (e) {
         skipped.push({
           name: file.name,
@@ -272,6 +283,17 @@ export default function FilesLibraryPage() {
     if (skipped.length) {
       // eslint-disable-next-line no-console
       console.warn("[files] skipped in batch:", skipped);
+    }
+    if (unsure > 0) {
+      toast.error(
+        UNSURE_TITLE,
+        `The server did not answer, so ${unsure === 1 ? "a file" : `${unsure} files`} may have been saved. The list was read again: check it before uploading ${unsure === 1 ? "it" : "them"} again.`
+      );
+      if (uploaded === 0) {
+        void loadLists();
+        await refresh();
+        return;
+      }
     }
     if (uploaded === 0) {
       const first = skipped[0];
@@ -330,14 +352,19 @@ export default function FilesLibraryPage() {
   const openFile = async (id: string) => {
     // Audit Finding D: surface failures instead of silently returning
     // (same silent-failure class as the delete bug).
-    const res = await fetch(`/api/files/${id}`);
+    // No answer, or a body cut off (2026-12-24): said, not an unhandled rejection and a click that did nothing.
+    const res = await fetch(`/api/files/${id}`).catch(() => null);
+    if (!res) {
+      toast.error("Couldn't open file", "Couldn't reach the server. Try again.");
+      return;
+    }
     if (!res.ok) {
       const data = await res.json().catch(() => null);
       toast.error("Couldn't open file", data?.error ?? "Please try again.");
       return;
     }
-    const data = await res.json();
-    if (data.downloadUrl) {
+    const data = (await res.json().catch(() => null)) as { downloadUrl?: string | null } | null;
+    if (data?.downloadUrl) {
       window.open(data.downloadUrl, "_blank", "noopener");
     } else {
       toast.error("Couldn't open file", "No download link was returned.");
@@ -354,8 +381,9 @@ export default function FilesLibraryPage() {
     // nothing. Surface the real error now.
     const res = await sendJson(`/api/files/${id}`, { method: "DELETE" });
     if (!res.ok) {
+      if (res.unknown) await refresh();
       const data = res.j;
-      toast.error("Couldn't delete", data?.error ?? "Please try again.");
+      toast.error(res.unknown ? UNSURE_TITLE : "Couldn't delete", data?.error ?? "Please try again.");
       return;
     }
     toast.success("Deleted", "File deprecated and removed from the library.");

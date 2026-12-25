@@ -453,7 +453,7 @@ export function DealBoard({
       {aiFailed && <LoadFailedLine onRetry={loadAiFields} className="text-xs text-amber-700 dark:text-amber-300">Couldn&apos;t load the AI fields; the board is shown without them.</LoadFailedLine>}
       {activityFailed && <LoadFailedLine onRetry={loadActivity} className="text-xs text-amber-700 dark:text-amber-300">Couldn&apos;t load the deals&apos; activity; the board is shown without it.</LoadFailedLine>}
       {trackersFailed && <LoadFailedLine onRetry={loadHeard} className="text-xs text-amber-700 dark:text-amber-300">Couldn&apos;t load which trackers were heard; the board is shown without them.</LoadFailedLine>}
-      {editLimits && canEditStages && <WarningLimitsEditor onSaved={() => { setEditLimits(false); window.location.reload(); }} />}
+      {editLimits && canEditStages && <WarningLimitsEditor onSaved={() => setEditLimits(false)} />}
       {/* C-DEAL-28: beside the limits, how each warning turned out on closed deals. */}
       {editLimits && canEditStages && <WarningOutcomes />}
       {editCategories && canEditStages && <CategoriesEditor categories={categories} onSaved={() => { setEditCategories(false); window.dispatchEvent(new Event(CATEGORIES_CHANGED)); }} />}

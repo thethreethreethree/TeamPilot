@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { Loader2, Save, Target } from "lucide-react";
 import { useToast } from "@/components/ui/toast";
+import LoadFailedLine from "@/components/ui/LoadFailedLine";
 
 /**
  * Manager-set monthly deals-won target (KPI Quota Attainment source). Company-wide; a manager sets it here,
@@ -16,19 +17,25 @@ export function QuotaTargetPanel() {
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [degraded, setDegraded] = useState(false);
+  // The target could not be read: said, with Try again, never shown as an empty box that reads as "no target set"
+  // (2026-12-24).
+  const [loadFailed, setLoadFailed] = useState(false);
 
   const load = useCallback(async () => {
     setLoading(true);
     try {
       const res = await fetch("/api/coach/sales-session/quota");
-      if (res.ok) {
-        const d = await res.json();
-        setSaved(d.target ?? null);
-        setValue(d.target != null ? String(d.target) : "");
-        setDegraded(!!d.degraded);
+      const d = res.ok ? ((await res.json().catch(() => null)) as { target?: number | null; degraded?: boolean } | null) : null;
+      if (!d) {
+        setLoadFailed(true);
+        return;
       }
+      setLoadFailed(false);
+      setSaved(d.target ?? null);
+      setValue(d.target != null ? String(d.target) : "");
+      setDegraded(!!d.degraded);
     } catch {
-      /* offline — the save will surface the error */
+      setLoadFailed(true);
     } finally {
       setLoading(false);
     }
@@ -62,6 +69,9 @@ export function QuotaTargetPanel() {
         target === null ? "Quota target cleared" : "Quota target saved",
         target === null ? "Quota attainment will read 'building' until a target is set." : "Each rep's Quota Attainment now measures against this."
       );
+    } catch {
+      // No answer had no catch: the button stopped spinning and nothing was said. Saving the same target again is safe.
+      toast.error("Couldn't save", "The server could not be reached, so the target may not have saved. Save again.");
     } finally {
       setSaving(false);
     }
@@ -84,6 +94,8 @@ export function QuotaTargetPanel() {
         <div className="flex items-center gap-2 text-xs text-muted py-2">
           <Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden /> Loading…
         </div>
+      ) : loadFailed ? (
+        <LoadFailedLine onRetry={load}>Couldn&apos;t load the current target.</LoadFailedLine>
       ) : (
         <>
           <div className="flex items-end gap-2">

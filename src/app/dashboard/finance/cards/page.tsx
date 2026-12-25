@@ -97,7 +97,7 @@ export default function CardsPage() {
       body: JSON.stringify({ label: label.trim(), last4: last4.trim() || undefined }),
     });
     const j = res.j;
-    if (!res.ok) return toast.error(j.error ?? "Could not register the card.");
+    if (!res.ok) { if (res.unknown) void load().catch(loadFailure); return toast.error(j.error ?? "Could not register the card."); }
     setLabel("");
     setLast4("");
     toast.success("Card registered");
@@ -114,7 +114,7 @@ export default function CardsPage() {
         body: JSON.stringify({ csv }),
       });
       const j = res.j;
-      if (!res.ok) return toast.error(j.error ?? "Import failed.");
+      if (!res.ok) { if (res.unknown) void load().catch(loadFailure); return toast.error(j.error ?? "Import failed."); }
 
       // Every row is accounted for out loud. A statement import that quietly loses charges is the exact
       // failure this control exists to prevent, so skipped/duplicate counts are reported, never hidden
@@ -136,7 +136,7 @@ export default function CardsPage() {
     try {
       const res = await sendJson(`/api/finance/cards/${cardId}/automatch`, { method: "POST" });
       const j = res.j;
-      if (!res.ok) return toast.error(j.error ?? "Could not reconcile.");
+      if (!res.ok) { if (res.unknown) void load().catch(loadFailure); return toast.error(j.error ?? "Could not reconcile."); }
       if (j.matched === 0) {
         // A real answer, not a fault. Auto-match refuses to guess between two possible claims — saying
         // so prevents the user hunting a bug that does not exist.

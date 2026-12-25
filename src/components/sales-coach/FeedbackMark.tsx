@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import LoadFailedLine from "@/components/ui/LoadFailedLine";
 import { Handshake, Loader2 } from "lucide-react";
 import { errorText } from "@/lib/http/errorText";
 
@@ -21,6 +22,7 @@ export function FeedbackMark({ sessionId }: { sessionId: string }) {
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
   const [readFailed, setReadFailed] = useState(false);
+  const [attempt, setAttempt] = useState(0);
   const url = `/api/coach/remote/${encodeURIComponent(sessionId)}/feedback-mark`;
 
   useEffect(() => {
@@ -37,9 +39,19 @@ export function FeedbackMark({ sessionId }: { sessionId: string }) {
     return () => {
       live = false;
     };
-  }, [url]);
+  }, [url, attempt]);
 
-  if (!wire) return readFailed ? <p role="alert" className="text-xs text-muted">Couldn&apos;t load in-person feedback for this call. Reload to try again.</p> : null;
+  if (!wire)
+    return readFailed ? (
+      <LoadFailedLine
+        onRetry={() => {
+          setReadFailed(false);
+          setAttempt((n) => n + 1);
+        }}
+      >
+        Couldn&apos;t load in-person feedback for this call.
+      </LoadFailedLine>
+    ) : null;
   if (!wire.available) return null;
   const myMark = wire.marks.find((m) => m.managerId === wire.viewerId) ?? null;
   if (!wire.canMark && !(wire.mine && wire.marks.length)) return null;

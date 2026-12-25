@@ -56,6 +56,10 @@ describe("RemoteAssistant", () => {
     serve(200, { available: false });
     render(<RemoteAssistant />);
     expect(await screen.findByText(/Couldn.t load your saved questions/)).toBeTruthy();
+    // Try again reads the list again (2026-12-24 sweep).
+    serve(200, { available: true, chats: [] });
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+    expect(await screen.findByText(/None yet/)).toBeTruthy();
   });
   it("C-AI-32: typing searches your saved questions and answers; no match is said", async () => {
     const urls: string[] = [];

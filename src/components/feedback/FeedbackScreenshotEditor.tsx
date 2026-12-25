@@ -15,6 +15,7 @@ import {
   X,
 } from "lucide-react";
 import { LearningHint } from "@/components/learning/LearningHint";
+import { useDialogLayer } from "@/components/ui/useDialog";
 
 /**
  * FeedbackScreenshotEditor — opens after the tester captures a screenshot,
@@ -109,6 +110,10 @@ export function FeedbackScreenshotEditor({
   const [editingTextId, setEditingTextId] = useState<string | null>(null);
   const [naturalSize, setNaturalSize] = useState<{ w: number; h: number } | null>(null);
   const [saving, setSaving] = useState(false);
+  // The first Escape with marks on the picture is held, as typed text is (supervisor round 30): one stray key threw
+  // every mark and label away. A new mark asks again; Cancel still closes at once.
+  const [escapeHeld, setEscapeHeld] = useState(false);
+  useEffect(() => setEscapeHeld(false), [annotations]);
   const imgRef = useRef<HTMLImageElement | null>(null);
 
   // Resolve the image's true dimensions so SVG viewBox and canvas bake
@@ -131,10 +136,20 @@ export function FeedbackScreenshotEditor({
   // textarea own its own key handling and skip both shortcuts.
   // The parent FeedbackPanel skips its own Esc handler while editing
   // (see FeedbackPanel.tsx).
+  // The editor is a layer: an Escape that closes a Learning Mode hint on its toolbar is the hint's, not the editor's
+  // (cross-exam round 31). The layer check also skips the Escape that ends an input method's composition.
+  const escapeIsMine = useDialogLayer(true);
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (editingTextId) return;
       if (e.key === "Escape") {
+        if (e.defaultPrevented || !escapeIsMine(e)) return;
+        // A held-down Escape repeats; only a fresh press is the second one.
+        if (e.repeat) return;
+        if (annotations.length > 0 && !escapeHeld) {
+          setEscapeHeld(true);
+          return;
+        }
         onCancel();
         return;
       }
@@ -152,7 +167,7 @@ export function FeedbackScreenshotEditor({
     };
     document.addEventListener("keydown", onKey);
     return () => document.removeEventListener("keydown", onKey);
-  }, [onCancel, editingTextId]);
+  }, [onCancel, editingTextId, annotations.length, escapeHeld, escapeIsMine]);
 
   const toImageCoords = (clientX: number, clientY: number) => {
     if (!imgRef.current || !naturalSize) return null;
@@ -311,6 +326,11 @@ export function FeedbackScreenshotEditor({
       aria-label="Annotate screenshot"
       data-feedback-ignore
     >
+      {escapeHeld && (
+        <p role="status" className="bg-amber-500/15 px-4 py-2 text-sm text-primary">
+          Kept open so you don&apos;t lose your marks. Press Escape again to close without them.
+        </p>
+      )}
       {/* Toolbar */}
       <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-3 border-b border-default bg-base">
         <LearningHint

@@ -5,6 +5,7 @@ import { Copy, KeyRound } from "lucide-react";
 import { API_REFERENCE, API_RULES } from "@/lib/api/apiReference";
 import { sendJson } from "@/lib/http/fetchJson";
 import { useBusyLatch } from "@/lib/hooks/useSubmitLatch";
+import LoadFailedLine from "@/components/ui/LoadFailedLine";
 
 /**
  * Protection → API keys (Engage plan E3, 0378; Gong M31). Company admins make read-only keys for outside tools (and, with
@@ -62,7 +63,7 @@ export function ApiKeysPanel() {
     setMsg(null);
     const r = await sendJson("/api/coach/remote/settings/api-keys", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
     const j = r.j as { error?: string; key?: string };
-    if (!r.ok) return setMsg(j.error ?? "Couldn't save that.");
+    if (!r.ok) { if (r.unknown) await load(); return setMsg(j.error ?? "Couldn't save that."); }
     if (j.key) setShown(j.key);
     setName("");
     setMcp(false);
@@ -140,7 +141,10 @@ export function ApiKeysPanel() {
       </div>
       <input value={ips} onChange={(e) => setIps(e.currentTarget.value)} maxLength={600} placeholder="Only from these addresses (optional): 203.0.113.7, 198.51.100.0/24" aria-label="Trusted addresses" className="mt-1 w-full rounded-lg border border-default bg-base px-2 py-1 text-xs text-primary" />
       {msg && <p role="status" className="mt-1 text-amber-700 dark:text-amber-300">{msg}</p>}
-      {state === "failed" ? <p role="alert" className="mt-2 text-secondary">Couldn&apos;t load API keys. Refresh to try again.</p> : keys && keys.length > 0 && (
+      {state === "failed" && keys !== null && (
+        <LoadFailedLine onRetry={() => load()} className="mt-2 text-secondary">Couldn&apos;t refresh the API keys. What is shown is from the last load and may be out of date.</LoadFailedLine>
+      )}
+      {state === "failed" && keys === null ? <LoadFailedLine onRetry={() => load()} className="mt-2 text-secondary">Couldn&apos;t load API keys.</LoadFailedLine> : keys && keys.length > 0 && (
         <ul className="mt-2 space-y-1">
           {keys.map((k) => (
             <li key={k.id} className="flex flex-wrap items-center gap-2 rounded-lg border border-default p-2">
@@ -162,7 +166,7 @@ export function ApiKeysPanel() {
           ))}
         </ul>
       )}
-      {usage === "failed" ? <p role="alert" className="mt-2 text-secondary">Couldn&apos;t load API usage. Refresh to try again.</p> : usage && keys && keys.length > 0 && (
+      {usage === "failed" ? <LoadFailedLine onRetry={() => load()} className="mt-2 text-secondary">Couldn&apos;t load API usage.</LoadFailedLine> : usage && keys && keys.length > 0 && (
         <div className="mt-3">
           <h4 className="font-semibold text-primary">Usage, last 7 days</h4>
           {usage.lines.length === 0 ? <p className="mt-1 text-secondary">No requests in the last 7 days.</p> : (

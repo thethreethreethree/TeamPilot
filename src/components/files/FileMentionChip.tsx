@@ -38,12 +38,15 @@ export function FileMentionChip({
         );
         return;
       }
-      const data = await res.json();
+      const data = (await res.json()) as { downloadUrl?: string | null };
       if (data.downloadUrl) {
         window.open(data.downloadUrl, "_blank", "noopener");
       } else {
         toast.error("Can't open file", "The download link is unavailable.");
       }
+    } catch {
+      // No answer, or a body cut off (2026-12-24): before, an unhandled rejection and a click that did nothing.
+      toast.error("Can't open file", "Couldn't reach the server. Try again.");
     } finally {
       setLoading(false);
     }

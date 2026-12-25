@@ -11,7 +11,7 @@ import { Plus, Send, CheckCircle2, DollarSign } from "lucide-react";
 import { accountsFrom } from "@/lib/finance/accountsFrom";
 import FinanceLoadFailed from "@/components/finance/FinanceLoadFailed";
 import { getJson } from "@/lib/finance/getJson";
-import { sendJson } from "@/lib/http/fetchJson";
+import { sendJson, UNSURE_TITLE } from "@/lib/http/fetchJson";
 import { useLoadFailure } from "@/lib/finance/useLoadFailure";
 import FinanceStaleNotice from "@/components/finance/FinanceStaleNotice";
 import { useLatestOnly, SUPERSEDED } from "@/lib/hooks/useLatestOnly";
@@ -116,7 +116,7 @@ export default function ExpensesPage() {
       setItems([{ accountId: "", category: "", amount: "", taxAmount: "", description: "", costCenterId: "", projectId: "", problemId: "" }]);
       toast.success("Draft report created");
       void load();
-    } else toast.error("Couldn't create report", j?.error ?? "");
+    } else { if (res.unknown) void load(); toast.error(res.unknown ? UNSURE_TITLE : "Couldn't create report", j?.error ?? ""); }
   });
 
   const act = (id: string, action: "submit" | "approve" | "reimburse") => runLatched(async () => {
@@ -133,7 +133,7 @@ export default function ExpensesPage() {
         action === "submit" ? "Submitted" : action === "approve" ? "Approved & posted" : "Reimbursed"
       );
       void load();
-    } else toast.error(`Couldn't ${action}`, j?.error ?? "");
+    } else { if (res.unknown) void load(); toast.error(res.unknown ? UNSURE_TITLE : `Couldn't ${action}`, j?.error ?? ""); }
   });
 
   if (loadFailed) return <FinanceLoadFailed feature="Expenses" reason={staleNote} />;

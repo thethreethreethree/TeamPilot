@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import type { VoicePhase } from "./VoiceSurface";
 import { detectBrowser, getRecoverySteps } from "./micPermission";
 import { reportCaptureDiag, buildCaptureDiag } from "@/lib/coach/captureDiag";
+import { sendVoiceTurn } from "./sendVoiceTurn";
 
 /**
  * Voice call hook — Phase 9, rewritten to "phone call" shape
@@ -99,6 +100,11 @@ export function useVoiceMode(args: {
   onMessagesReturned: (messages: ReturnedMessage[]) => void;
   onRemoveOptimistic: (tempId: string) => void;
   onError: (msg: string) => void;
+  /** How many copies of these words the thread held before this turn, or null when the thread was never read (the text
+   *  send's count, sendReadBack.ts). Read at the moment of the turn, so it must read refs, not a render's state. */
+  copiesBefore?: (conversationId: string, body: string) => number | null;
+  /** A turn whose words were kept but whose reply never came: said as a status, not an error. */
+  onNotice?: (msg: string) => void;
   /** Fired when a turn's /messages response shows the AI has handed off to a human
    *  (aiResponding=false). The voice loop stops re-arming; the consumer should end the
    *  call and surface the text/handoff-card path so the customer can reach the human.
@@ -581,58 +587,32 @@ export function useVoiceMode(args: {
 
       setVoiceTranscript(transcript);
       const tempId = `temp-voice-${Date.now()}`;
+      // Counted before the optimistic copy lands, as the text send does.
+      const copiesBefore = args.copiesBefore ? args.copiesBefore(active.conversationId, transcript) : null;
       args.onCustomerMessageOptimistic({ tempId, body: transcript });
-
-      // 2. Send to /messages — Jeff's brain runs unchanged.
-      let aiReplyText = "";
-      // Handoff state from the response: handedOff = the AI has ceded the thread to a
-      // human (aiResponding=false); freshHandoff = it ceded ON THIS turn (so the newest
-      // AI message IS the real handoff line, worth speaking once before we hang up).
-      let handedOff = false;
-      let freshHandoff = false;
-      try {
-        const msgRes = await fetch(
-          `/api/care/conversations/${active.conversationId}/messages`,
-          {
-            method: "POST",
-            headers: {
-              "Content-Type": "application/json",
-              "x-care-session": active.sessionToken,
-            },
-            body: JSON.stringify({ body: transcript, medium: "voice" }),
-          }
-        );
-        if (!msgRes.ok) {
-          args.onError("Couldn't send to Jeff. Try again.");
-          args.onRemoveOptimistic(tempId);
-          releaseAndRearm();
-          return;
-        }
-        const data = await msgRes.json();
-        const updated = (data.messages ?? []) as ReturnedMessage[];
-        args.onMessagesReturned(updated);
-        const lastAi = [...updated]
-          .reverse()
-          .find((m) => m.authorType === "ai");
-        aiReplyText = lastAi?.body ?? "";
-        handedOff = data.aiResponding === false;
-        freshHandoff = data.handoff === true;
-        // Diagnostic — if the user reports Jeff responding to
-        // the previous question rather than the current one,
-        // this log + the STT log above let us see whether the
-        // /messages response truly contains the new reply, or
-        // whether we're picking a stale AI message from the
-        // returned array.
-        voiceDebug(
-          `[care/voice][${turnId}] /messages returned ${updated.length} msgs, ` +
-            `lastAi="${(lastAi?.body ?? "<none>").slice(0, 80)}..."`
-        );
-      } catch {
-        args.onError("Couldn't reach the server.");
-        args.onRemoveOptimistic(tempId);
+      // 2. Send to /messages — Jeff's brain runs unchanged; no answer is settled by reading the thread back.
+      const turn = await sendVoiceTurn({
+        conversationId: active.conversationId,
+        sessionToken: active.sessionToken,
+        transcript,
+        tempId,
+        copiesBefore,
+        onMessagesReturned: args.onMessagesReturned,
+        onRemoveOptimistic: args.onRemoveOptimistic,
+        onError: args.onError,
+        onNotice: args.onNotice,
+      });
+      if (!turn.replied) {
         releaseAndRearm();
         return;
       }
+      // Handoff state from the response: handedOff = the AI has ceded the thread to a
+      // human (aiResponding=false); freshHandoff = it ceded ON THIS turn (so the newest
+      // AI message IS the real handoff line, worth speaking once before we hang up).
+      const { aiReplyText, handedOff, freshHandoff } = turn;
+      // Diagnostic — if the user reports Jeff responding to the previous question rather than the current one, this log
+      // and the STT log above show whether the /messages response truly contains the new reply.
+      voiceDebug(`[care/voice][${turnId}] /messages returned ${turn.messages.length} msgs, lastAi="${(aiReplyText || "<none>").slice(0, 80)}..."`);
 
       // 3. Play Jeff's reply — but NEVER replay a stale AI line on a turn where the AI has
       // already handed off (handedOff && !freshHandoff). On the turn it hands off

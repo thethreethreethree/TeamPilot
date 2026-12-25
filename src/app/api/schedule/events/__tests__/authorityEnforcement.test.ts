@@ -72,6 +72,7 @@ describe("POST /api/schedule/events — authority enforcement on assignment writ
   it("REJECTS a phantom shift id with 409 (no write) — a stale/foreign id can't inflate coverage", async () => {
     const res = await POST(req({ type: "EMPLOYEE_ASSIGNED", payload: { shiftId: PHANTOM, employeeId: E3 } }));
     expect(res.status).toBe(409);
+    expect(await res.clone().json()).toEqual({ error: "That shift no longer exists. The schedule changed since this page loaded.", gone: true });
     expect(appended).toBe(false);
   });
 

@@ -1,5 +1,6 @@
 "use client";
 
+import { sendJson } from "@/lib/http/fetchJson";
 import { useEffect, useState } from "react";
 
 /**
@@ -70,18 +71,33 @@ export function LibraryComments({ itemId, clip = null, clipOnly = false }: { ite
     if (!text || text.length > MAX || saving) return;
     setSaving(true);
     setSaveError(null);
-    const r = await fetch(`/api/coach/remote/library/${itemId}/comments`, {
+    const r = await sendJson(`/api/coach/remote/library/${itemId}/comments`, {
       method: "POST",
       headers: { "content-type": "application/json" },
       body: JSON.stringify(atMs === null ? { body: text } : { body: text, atMs }),
-    }).catch(() => null);
-    const w = r ? ((await r.json().catch(() => null)) as { comment?: Comment; error?: string } | null) : null;
+    });
+    const w = r.j as { comment?: Comment; error?: string };
+    // No answer, or a saved comment whose answer was cut off: it may be in the list, and sending again posted it twice
+    // (round 30 sweep). The comments are read again and the words kept, so the person checks before sending again.
+    if (r.unknown || (r.ok && !w?.comment)) {
+      const fresh = await fetch(`/api/coach/remote/library/${itemId}/comments`)
+        .then(async (x) => (x.ok ? ((await x.json()) as { comments?: unknown }).comments : null))
+        .catch(() => null);
+      setSaving(false);
+      if (Array.isArray(fresh)) setList(fresh as Comment[]);
+      setSaveError(
+        Array.isArray(fresh)
+          ? "The server did not answer, so the comment may have been saved. The comments were read again: check them before sending it again."
+          : "The server did not answer, so the comment may have been saved. Reload the page to check the comments before sending it again.",
+      );
+      return;
+    }
     setSaving(false);
-    if (!r?.ok || !w?.comment) {
+    if (!r.ok) {
       setSaveError(w?.error ?? "The comment couldn't be saved.");
       return;
     }
-    const added = w.comment;
+    const added = w.comment as Comment;
     setList((l) => [...(l ?? []), added]);
     setDraft("");
     setAtMs(null);

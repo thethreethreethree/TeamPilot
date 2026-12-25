@@ -13,6 +13,7 @@ import type { SalesContext } from "@/lib/coach/sessionContext";
 import { REMOTE_RUBRIC_VERSION } from "@/lib/coach/pitchScore/rubricRemote";
 import { RUBRIC_VERSION } from "@/lib/coach/pitchScore/rubric";
 import { VISIBILITY_BADGE, VISIBILITY_LABEL, type ScoreVisibility } from "@/lib/coach/pitchScore/scoreVisibility";
+import { sendJson } from "@/lib/http/fetchJson";
 
 /**
  * The Pitch Score, on the session it came from.
@@ -357,6 +358,10 @@ function RescoreControl({ sessionId, onDone }: { sessionId: string; onDone: () =
  * A rep who believes complaining re-scores the pitch will file more of them and trust the number
  * less, and the manager gets a queue instead of a signal.
  */
+/** A dispute whose answer never came. Module-private: this file is a component, not a page, but nothing else needs it. */
+const DISPUTE_MAY_HAVE_GONE =
+  "The server did not answer, so this dispute may have reached your manager. You can't see your disputes here to check, so please don't send it again: ask your manager whether it arrived, and send it again only if it did not.";
+
 function DisputeSheet({
   pitchId,
   item,
@@ -368,21 +373,23 @@ function DisputeSheet({
 }) {
   const [note, setNote] = useState("");
   const [sending, setSending] = useState(false);
-  const [result, setResult] = useState<"sent" | "failed" | null>(null);
+  const [result, setResult] = useState<"sent" | "failed" | "unsure" | null>(null);
   const dialogRef = useDialog(onClose);
 
   const send = async () => {
     if (!note.trim() || sending) return;
     setSending(true);
     try {
-      const res = await fetch(`${ENDPOINT}/dispute`, {
+      const res = await sendJson(`${ENDPOINT}/dispute`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ pitchId, note: note.trim(), ...item }),
       });
       // Only a confirmed 200 says "sent". Telling a rep their dispute was filed when it was not
       // is worse than an error they can retry — they stop asking and the grade stands unchallenged.
-      setResult(res.ok ? "sent" : "failed");
+      // No answer at all is neither: the dispute may have reached the manager, so "Nothing was recorded" would be untrue
+      // and a second send would file it twice.
+      setResult(res.ok ? "sent" : res.unknown ? "unsure" : "failed");
     } catch {
       setResult("failed");
     } finally {
@@ -391,7 +398,7 @@ function DisputeSheet({
   };
 
   return (
-    <div className="fixed inset-0 z-[80] flex items-end sm:items-center sm:justify-center bg-black/60" onClick={onClose}>
+    <div className="fixed inset-0 z-[80] flex items-end sm:items-center sm:justify-center bg-black/60" onClick={() => dialogRef.requestClose()}>
       <div
         ref={dialogRef}
         role="dialog"
@@ -428,6 +435,13 @@ function DisputeSheet({
             {result === "failed" && (
               <p role="alert" className="mt-2 text-[11px] text-amber-700 dark:text-amber-400">
                 That didn&apos;t send. Nothing was recorded — please try again.
+              </p>
+            )}
+            {result === "unsure" && (
+              // Not "check before trying again" (supervisor B2): a rep has no screen listing their disputes, so there is
+              // nothing to check. The line says what to do instead, and promises nothing the code does not keep.
+              <p role="alert" className="mt-2 text-[11px] text-amber-700 dark:text-amber-400">
+                {DISPUTE_MAY_HAVE_GONE}
               </p>
             )}
             <div className="mt-3 flex gap-2">

@@ -1,6 +1,7 @@
 "use client";
 
 import { Suspense, useCallback, useEffect, useState } from "react";
+import LoadFailedLine from "@/components/ui/LoadFailedLine";
 import { useSearchParams } from "next/navigation";
 import { Loader2, CalendarDays, Printer, User } from "lucide-react";
 import { ScheduleNav } from "@/components/schedule/ScheduleNav";
@@ -32,6 +33,7 @@ function PersonalInner() {
   const [employeeId, setEmployeeId] = useState(params.get("employeeId") ?? "");
   const [roster, setRoster] = useState<Employee[]>([]);
   const [rosterFailed, setRosterFailed] = useState(false);
+  const [rosterAttempt, setRosterAttempt] = useState(0);
   const [data, setData] = useState<Data | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -44,7 +46,7 @@ function PersonalInner() {
         else setRosterFailed(true);
       } catch { setRosterFailed(true); /* a passed employeeId still loads */ }
     })();
-  }, []);
+  }, [rosterAttempt]);
 
   const load = useCallback(async (id: string) => {
     if (!id) { setData(null); setError(null); return; }
@@ -91,7 +93,15 @@ function PersonalInner() {
           )}
         </div>
         {rosterFailed && (
-          <p role="alert" className="text-sm text-red-300 -mt-3 mb-4">Couldn&apos;t load your staff list, so the picker is empty. Reload the page to try again.</p>
+          <LoadFailedLine
+            onRetry={() => {
+              setRosterFailed(false);
+              setRosterAttempt((n) => n + 1);
+            }}
+            className="-mt-3 mb-4 text-sm text-red-300"
+          >
+            Couldn&apos;t load your staff list, so the picker is empty.
+          </LoadFailedLine>
         )}
       </div>
 

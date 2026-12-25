@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { Tag } from "lucide-react";
+import LoadFailedLine from "@/components/ui/LoadFailedLine";
 
 /**
  * A call's category on its page (2026-11-26, F10.10; migration 0367). The call's own rep picks one from the company's
@@ -15,6 +16,8 @@ export function CallCategoryPicker({ sessionId }: { sessionId: string }) {
   const [current, setCurrent] = useState<{ id: string; name: string | null } | null>(null);
   const [canPick, setCanPick] = useState(false);
   const [failed, setFailed] = useState(false);
+  // Bumped by Try again: the read runs again.
+  const [attempt, setAttempt] = useState(0);
   const [msg, setMsg] = useState<string | null>(null);
   // One save at a time (review 2026-12-15): two quick picks could land out of order and show a category other than the
   // one saved.
@@ -36,9 +39,9 @@ export function CallCategoryPicker({ sessionId }: { sessionId: string }) {
     return () => {
       live = false;
     };
-  }, [sessionId]);
+  }, [sessionId, attempt]);
 
-  if (failed) return <p role="alert" className="text-xs text-muted">Couldn&apos;t load this call&apos;s category.</p>;
+  if (failed) return <LoadFailedLine onRetry={() => { setFailed(false); setAttempt((n) => n + 1); }}>Couldn&apos;t load this call&apos;s category.</LoadFailedLine>;
   if (!list) return null;
   if (list.length === 0 && !current) return null;
   const pick = async (categoryId: string | null) => {

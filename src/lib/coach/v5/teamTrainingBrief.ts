@@ -274,9 +274,13 @@ export async function getLatestTeamBrief(companyId: string): Promise<CachedTeamB
 // Overnight pre-generation (cron): generate + cache the WEEK brief for every company with coaching activity in the
 // window. SEQUENTIAL + capped so the burst of LLM calls stays bounded under maxDuration; a larger backlog just drains
 // over nightly runs. Best-effort per company (one failure never stops the sweep).
+/** A company whose brief is younger than this is not briefed again by the job: the brief covers the last days, so a
+ *  rerun hours later would pay for the same answer. Under a day, so the next nightly run still reaches it. */
+export const BRIEFED_RECENTLY_MS = 20 * 60 * 60 * 1000;
+
 export async function runTeamBriefPregeneration(
   cap = 10
-): Promise<{ companies: number; generated: number; failed: number; bounded: boolean; lookupFailed?: true }> {
+): Promise<{ companies: number; generated: number; failed: number; bounded: boolean; skippedRecent: number; lookupFailed?: true }> {
   const admin = createAdminClient();
   const cutoff = new Date(Date.now() - PERIOD_DAYS * 86_400_000).toISOString();
 
@@ -313,8 +317,10 @@ export async function runTeamBriefPregeneration(
   // companies were briefed each run and the rest never were. Companies with no brief come first, then the stalest,
   // the id as the tie-break, so every active company is reached within ceil(companies / cap) runs. An unreadable
   // history falls back to the id order and is logged.
+  // The same history also keeps a rerun from paying twice (2026-12-24): a company briefed within BRIEFED_RECENTLY_MS
+  // (a manual run, a retry, the nightly run after a morning one) is skipped, so the history is now read on every run.
   const lastBrief = new Map<string, string>();
-  if (candidates.length > cap) {
+  if (candidates.length > 0) {
     try {
       const since = new Date(Date.now() - 30 * 86_400_000).toISOString();
       const briefs = await fetchAllPagedIn<{ id: string; company_id: string; created_at: string }>(
@@ -331,7 +337,9 @@ export async function runTeamBriefPregeneration(
       console.error(`[teamTrainingBrief] last-brief read failed, using id order: ${err instanceof Error ? err.message : "unknown"}`);
     }
   }
-  const companyIds = candidates
+  const recentCut = new Date(Date.now() - BRIEFED_RECENTLY_MS).toISOString();
+  const fresh = candidates.filter((id) => (lastBrief.get(id) ?? "") < recentCut);
+  const companyIds = fresh
     .sort((a, b) => {
       const la = lastBrief.get(a) ?? "";
       const lb = lastBrief.get(b) ?? "";
@@ -359,7 +367,8 @@ export async function runTeamBriefPregeneration(
     companies: companyIds.length,
     generated,
     failed,
-    bounded: candidates.length > cap,
+    bounded: fresh.length > cap,
+    skippedRecent: candidates.length - fresh.length,
     ...(lookupFailed ? { lookupFailed: true as const } : {}),
   };
 }

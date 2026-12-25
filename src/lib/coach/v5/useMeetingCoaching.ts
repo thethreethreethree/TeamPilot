@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { CALL_CAP_MESSAGE, msUntilCap } from "@/lib/coach/v5/callCap";
+import { errorText } from "@/lib/http/errorText";
 import type { CueMode } from "@/lib/data/salesCoach";
 import { persistRecording } from "@/lib/coach/v5/persistRecording";
 import { reportCaptureDiag, buildCaptureDiag } from "@/lib/coach/captureDiag";
@@ -512,7 +513,9 @@ export function useMeetingCoaching(sessionId: string, kind: "meeting" | "huddle"
           }
         };
       } catch (err) {
-        setError(err instanceof Error ? err.message : "Couldn't start meeting coaching.");
+        // The browser's own words ("Failed to fetch", a JSON parse error from an answer cut off) are not a sentence
+        // a person can act on (2026-12-24); errorText keeps a real sentence and says the rest plainly.
+        setError(errorText(err, "Couldn't start meeting coaching. Try again."));
         setStatus("error");
         teardown();
       }

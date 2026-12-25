@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { Loader2 } from "lucide-react";
+import LoadFailedLine from "@/components/ui/LoadFailedLine";
 import { sendJson } from "@/lib/http/fetchJson";
 
 /**
@@ -42,6 +43,7 @@ export function SubjectNotes({ subject, id }: { subject: "deal" | "contact" | "a
       const r = await sendJson("/api/coach/remote/notes", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload) });
       const j = r.j as { error?: string };
       if (!r.ok) {
+        if (r.unknown) await load();
         setErr(j.error ?? "Couldn't save that.");
         return false;
       }
@@ -80,8 +82,11 @@ export function SubjectNotes({ subject, id }: { subject: "deal" | "contact" | "a
         </div>
         {err && <p role="alert" className="text-[11px] text-amber-700 dark:text-amber-300">{err}</p>}
       </form>
-      {failed ? (
-        <p role="alert" className="text-secondary">Couldn&apos;t load the notes. <button type="button" onClick={() => void load()} className="underline">Try again</button></p>
+      {failed && notes !== null && (
+        <LoadFailedLine onRetry={() => load()} className="text-amber-700 dark:text-amber-300">The last refresh did not finish. What is shown is from the last load and may be out of date.</LoadFailedLine>
+      )}
+      {failed && notes === null ? (
+        <LoadFailedLine onRetry={() => load()} className="text-secondary">Couldn&apos;t load the notes.</LoadFailedLine>
       ) : notes === null ? (
         <p className="flex items-center gap-2 text-muted"><Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden /> Loading notes…</p>
       ) : notes.length === 0 ? (

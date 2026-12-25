@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { HidePhrasesPanel } from "@/components/remote-sales/HidePhrasesPanel";
 import { CallCategoriesPanel } from "@/components/remote-sales/CallCategoriesPanel";
 import { ApiKeysPanel } from "@/components/remote-sales/ApiKeysPanel";
@@ -11,6 +11,7 @@ import { CustomRedactionPanel } from "@/components/remote-sales/CustomRedactionP
 import { ScoreVisibilityPanel } from "@/components/sales-coach/ScoreVisibilityPanel";
 import Link from "next/link";
 import { Loader2 } from "lucide-react";
+import { sendJson } from "@/lib/http/fetchJson";
 import { VocabularySettings } from "@/components/remote-sales/VocabularySettings";
 
 /**
@@ -111,8 +112,9 @@ export function ProtectionSettings() {
 
   const loadRetention = useCallback(async () => {
     const r = await fetch("/api/coach/remote/settings/retention").catch(() => null);
-    if (r?.ok) {
-      const j = (await r.json()) as Retention;
+    // A body cut off is a failed read too (2026-12-24): before, it threw and the section said Loading… for good.
+    const j = r?.ok ? ((await r.json().catch(() => null)) as Retention | null) : null;
+    if (j) {
       setRet(j);
       setRetFailed(false);
       setKeep(String(j.keepLastPerRep ?? j.defaultKeep));
@@ -709,11 +711,20 @@ function WebhooksPanel() {
   const [msg, setMsg] = useState<string | null>(null);
   const [secret, setSecret] = useState<{ id: string; value: string } | null>(null);
   const [confirmOff, setConfirmOff] = useState<string | null>(null);
+  // The first read failed: said with Try again, never a spinner for good (2026-12-24).
+  const [loadFailed, setLoadFailed] = useState(false);
+  const hasData = useRef(false);
 
   const load = useCallback(async () => {
     const r = await fetch("/api/coach/remote/webhooks").catch(() => null);
-    if (r?.ok) setData(await r.json());
-    else setMsg("Couldn't load webhooks.");
+    // A body cut off is a failed read too (2026-12-24), said like the others.
+    const d = r?.ok ? await r.json().catch(() => null) : null;
+    if (d) {
+      hasData.current = true;
+      setData(d);
+      setLoadFailed(false);
+    } else if (!hasData.current) setLoadFailed(true);
+    else setMsg("Couldn't refresh webhooks. What is shown is from the last load.");
   }, []);
   useEffect(() => {
     void load();
@@ -723,18 +734,21 @@ function WebhooksPanel() {
     setBusy(key);
     setMsg(null);
     try {
-      const r = await fetch("/api/coach/remote/webhooks", { method, headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
-      const j = (await r.json().catch(() => ({}))) as Record<string, unknown>;
-      return { ok: r.ok, j };
-    } catch {
-      return { ok: false, j: { error: "Couldn't reach the server." } as Record<string, unknown> };
+      const r = await sendJson("/api/coach/remote/webhooks", { method, headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+      return { ok: r.ok, unknown: r.unknown, j: (r.j ?? {}) as Record<string, unknown> };
     } finally {
       setBusy(null);
     }
   };
 
   const add = async () => {
-    const { ok, j } = await send("POST", { action: "add", url, events: [...events] }, "add");
+    const { ok, unknown, j } = await send("POST", { action: "add", url, events: [...events] }, "add");
+    // No answer: the address may be added already, and a second add makes a second endpoint, so every event would
+    // reach the receiver twice (supervisor round 28). Read the list again and say so; the address stays in the box.
+    if (unknown) {
+      setMsg("The server did not answer, so the address may have been added. Check the list below before adding it again.");
+      return void load();
+    }
     if (!ok) return setMsg(String(j.error ?? "Couldn't add it."));
     setUrl("");
     setMsg("Added. Send a test to check your receiver, then use its secret to verify signatures.");
@@ -747,13 +761,18 @@ function WebhooksPanel() {
     await load();
   };
   const reveal = async (id: string) => {
-    const { ok, j } = await send("POST", { action: "secret", endpointId: id }, `secret:${id}`);
+    const { ok, unknown, j } = await send("POST", { action: "secret", endpointId: id }, `secret:${id}`);
+    if (unknown) return setMsg("The server did not answer, so the secret could not be shown. Try again.");
     if (!ok) return setMsg(String(j.error ?? "Couldn't show the secret."));
     setSecret({ id, value: String(j.secret) });
   };
   const off = async (id: string) => {
-    const { ok, j } = await send("PATCH", { endpointId: id }, `off:${id}`);
+    const { ok, unknown, j } = await send("PATCH", { endpointId: id }, `off:${id}`);
     setConfirmOff(null);
+    if (unknown) {
+      setMsg("The server did not answer, so it may have been turned off. The list below was read again.");
+      return void load();
+    }
     if (!ok) return setMsg(String(j.error ?? "Couldn't turn it off."));
     setMsg("Turned off. Nothing more is sent to it, including retries.");
     await load();
@@ -766,7 +785,12 @@ function WebhooksPanel() {
         Tell your own systems when a call is scored, ends, or closes a deal. We send ids, times, outcome, deal value and
         score, never what was said or the customer&apos;s name. Each request is signed so you can check it came from us.
       </p>
-      {!data ? (
+      {!data && loadFailed ? (
+        <p role="alert" className="mt-3 text-xs text-muted">
+          Couldn&apos;t load webhooks.{" "}
+          <button type="button" onClick={() => { setLoadFailed(false); void load(); }} className="underline">Try again</button>
+        </p>
+      ) : !data ? (
         <p className="mt-3 flex items-center gap-2 text-xs text-muted"><Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden /> Loading…</p>
       ) : data.notReady ? (
         <p className="mt-3 text-xs text-muted">{data.notReady}</p>

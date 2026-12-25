@@ -6,6 +6,7 @@ import { Collapsible } from "@/components/ui/Collapsible";
 import { ConsentCheck, confirmRecordingConsent } from "@/components/remote-sales/RecordingConsent";
 import { createClient } from "@/lib/supabase/client";
 import { errorText } from "@/lib/http/errorText";
+import { answerMayHaveLanded } from "@/lib/http/fetchJson";
 import {
   MAX_IMPORT_FILES,
   RECORDING_ACCEPT,
@@ -37,7 +38,35 @@ type Row = {
   step?: string;
   callId?: string;
   error?: string;
+  /** The create got no answer and no matching call was found: a press of Import must not make it again unasked. */
+  maybeMade?: boolean;
 };
+
+const CREATE_NO_ANSWER =
+  "The server did not answer, so this call may have been made. Look for it in your calls before importing this file again, or press Import it anyway.";
+
+/**
+ * After a create that got no answer: the rep's own calls, looking for the one just made (same title, same date, still
+ * open, not already a row here). An id when found, null when the list read cleanly without it, undefined when the list
+ * could not be read. A call without a claimed date gets the server's clock, so it is matched within ten minutes.
+ */
+async function findMadeCall(label: string, startedAt: string | null, taken: Set<string>): Promise<string | null | undefined> {
+  try {
+    const res = await fetch("/api/coach/sales-session");
+    if (!res.ok) return undefined;
+    const d = (await res.json().catch(() => null)) as { sessions?: { id: string; clientLabel: string | null; status: string; startedAt: string }[] } | null;
+    if (!Array.isArray(d?.sessions)) return undefined;
+    const want = startedAt ? Date.parse(startedAt) : null;
+    const hit = d.sessions.find((s) => {
+      if (taken.has(s.id) || s.status !== "active" || s.clientLabel !== label) return false;
+      const at = Date.parse(s.startedAt);
+      return want !== null ? at === want : Math.abs(Date.now() - at) < 10 * 60_000;
+    });
+    return hit ? hit.id : null;
+  } catch {
+    return undefined;
+  }
+}
 
 async function failText(res: Response, fallback: string): Promise<string> {
   const d = (await res.json().catch(() => null)) as { error?: string } | null;
@@ -55,6 +84,8 @@ export function BulkRecordingImport() {
   const [noRubric, setNoRubric] = useState(false);
   const [running, setRunning] = useState(false);
   const runningRef = useRef(false);
+  // Every call this page made or adopted, so a lost answer is never matched to another row's call.
+  const madeRef = useRef(new Set<string>());
   const fileRef = useRef<HTMLInputElement>(null);
 
   // Leaving the page mid-run stops the files not yet sent; the browser asks first.
@@ -97,15 +128,29 @@ export function BulkRecordingImport() {
   const importOne = async (row: Row) => {
     let callId: string | undefined;
     try {
-      patch(row.key, { state: "working", step: "Creating the call", error: undefined });
+      patch(row.key, { state: "working", step: "Creating the call", error: undefined, maybeMade: false });
+      const label = row.title.trim() || "Imported call";
       const created = await fetch("/api/coach/sales-session", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ context, clientLabel: row.title.trim() || "Imported call", startedAt: row.startedAt ?? undefined, ...(noRubric ? { rubric: false } : {}) }),
-      });
-      if (!created.ok) throw new Error(await failText(created, "Couldn't create the call."));
-      const { session } = (await created.json()) as { session: { id: string } };
-      callId = session.id;
+        body: JSON.stringify({ context, clientLabel: label, startedAt: row.startedAt ?? undefined, ...(noRubric ? { rubric: false } : {}) }),
+      }).catch(() => null);
+      // No answer at all, a gateway page or a 5xx with no sentence, or a 200 whose body was cut off: the call may exist.
+      // A sentence (the route's own "Couldn't start the session.") means nothing was made; a 408 with no sentence is as
+      // unknown as a gateway page. The one rule is answerMayHaveLanded (CLAUDE.md §2.2), never re-derived here.
+      const data = created ? ((await created.clone().json().catch(() => null)) as { session?: { id?: string }; error?: string } | null) : null;
+      if (created && !created.ok && !answerMayHaveLanded(created.status, data)) throw new Error(data?.error ?? "Couldn't create the call.");
+      callId = created?.ok ? data?.session?.id : undefined;
+      if (!callId) {
+        patch(row.key, { step: "Checking whether the call was made" });
+        const found = await findMadeCall(label, row.startedAt, madeRef.current);
+        if (!found) {
+          patch(row.key, { state: "failed", step: undefined, error: CREATE_NO_ANSWER, maybeMade: true });
+          return;
+        }
+        callId = found;
+      }
+      madeRef.current.add(callId);
       patch(row.key, { callId });
 
       await confirmRecordingConsent(callId, "upload");
@@ -151,6 +196,7 @@ export function BulkRecordingImport() {
       for (const row of rows) {
         if (row.state === "saved" || row.state === "working") continue;
         if (row.state === "failed" && row.callId) continue; // its call exists; retrying here would make a second one
+        if (row.state === "failed" && row.maybeMade) continue; // its call may exist; only Import it anyway sends it again
         await importOne(row);
       }
     } finally {
@@ -159,7 +205,7 @@ export function BulkRecordingImport() {
     }
   };
 
-  const pending = rows.filter((r) => r.state === "waiting" || (r.state === "failed" && !r.callId)).length;
+  const pending = rows.filter((r) => r.state === "waiting" || (r.state === "failed" && !r.callId && !r.maybeMade)).length;
   const savedCount = rows.filter((r) => r.state === "saved").length;
 
   return (
@@ -233,6 +279,14 @@ export function BulkRecordingImport() {
                     {r.state === "failed" && (
                       <span role="alert" className="text-red-700 dark:text-red-300">
                         {r.error}
+                        {r.maybeMade && !running && (
+                          <>
+                            {" "}
+                            <button type="button" onClick={() => patch(r.key, { state: "waiting", error: undefined, maybeMade: false })} className="underline">
+                              Import it anyway
+                            </button>
+                          </>
+                        )}
                         {r.callId && (
                           <>
                             {" "}

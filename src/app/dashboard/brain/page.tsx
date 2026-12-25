@@ -23,6 +23,7 @@ import { useEffect, useRef, useState } from "react";
 import { formatInTimeZone } from "@/lib/datetime/format";
 import { errorText } from "@/lib/http/errorText";
 import { CONTROL_WINDOW_SCOPE } from "@/lib/brain/controlWindowCopy";
+import { sendJson, MAY_HAVE_GONE_THROUGH } from "@/lib/http/fetchJson";
 
 interface BrainState {
   brain: {
@@ -89,21 +90,16 @@ export default function BrainPage() {
     setLearning(true);
     setLearnMessage("");
     try {
-      const res = await fetch("/api/brain/learn", { method: "POST" });
-      let data: { summary?: string; error?: string } = {};
-      try {
-        data = await res.json();
-      } catch {
-        // JSON parse failure means the route returned non-JSON
-        // (HTML error page, empty body, etc.). Distinguish from
-        // a structured server-side rejection.
-        if (!res.ok) {
-          setLearnMessage(
-            `Learning cycle failed — server returned ${res.status}.`
-          );
-          return;
-        }
+      const res = await sendJson("/api/brain/learn", { method: "POST" });
+      // A dropped connection or a page with no sentence (a gateway timeout) is no answer: the cycle may have run and
+      // logged its changes. "Learning cycle failed" invited a second paid cycle and a second append, so say so and read
+      // the brain again instead.
+      if (res.unknown) {
+        setLearnMessage(MAY_HAVE_GONE_THROUGH);
+        await refresh();
+        return;
       }
+      const data = res.j as { summary?: string; error?: string };
       if (!res.ok) {
         setLearnMessage(
           data.error ?? "Learning cycle failed."

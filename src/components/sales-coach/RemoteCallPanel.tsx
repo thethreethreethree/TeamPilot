@@ -11,6 +11,8 @@ import { downloadFile } from "@/lib/http/downloadFile";
 import { useIsSalesCoachManager } from "@/lib/hooks/useCurrentUserRole";
 import { useCallMediaSession } from "@/lib/hooks/useCallMediaSession";
 import { NEW_TAB_TITLE, SIGNED_OUT } from "@/lib/http/signedOut";
+import LoadFailedLine from "@/components/ui/LoadFailedLine";
+import { answerMayHaveLanded } from "@/lib/http/fetchJson";
 
 /**
  * The phone/video call panel on the session page (RSS Phase 2; docs/rss/docs/06-UI-SPEC.md §2-4; Gong F9.2,
@@ -77,6 +79,11 @@ type Wire =
 const SPEEDS = [1, 1.25, 1.5, 2] as const;
 const LANE_LABEL = { rep: "You", customer: "Customer", unknown: "Unclear" } as const;
 const LANE_FILL = { rep: "bg-ember-400", customer: "bg-emerald-500", unknown: "bg-sky-500" } as const;
+/** A clip save with no answer (supervisor round 28): each save makes a new clip, so pressing again could make two. */
+const CLIP_NO_ANSWER =
+  "The server did not answer, so the clip may have been saved. Check the library before saving it again, so it is not saved twice.";
+/** A whole call is kept once per folder (the route reuses it), so saving it again is harmless. */
+const CALL_NO_ANSWER = "The server did not answer, so the call may have been saved. Saving it again keeps one copy, not two.";
 // The playback-speed chip's two states. The selected chip is a brand-red fill with dark ink; an unselected chip has
 // no fill and takes text-primary only on hover — the two never sit on one element (theme-audit's red + text-primary
 // rule), so they are kept as separate classes rather than one template the audit reads as a single element.
@@ -132,6 +139,8 @@ export function RemoteCallPanel({
   const [clipEnd, setClipEnd] = useState<number | null>(null);
   const [clipTitle, setClipTitle] = useState("");
   const [saveNote, setSaveNote] = useState<string | null>(null);
+  // A save that failed or may not have gone through is announced as an alert; a saved one as a status.
+  const [saveNoteAlert, setSaveNoteAlert] = useState(false);
   const [saving, setSaving] = useState(false);
   // Library save (F12.6 / F9.16): an optional folder name and note; folder names already in use are suggested.
   const [folder, setFolder] = useState("");
@@ -142,6 +151,8 @@ export function RemoteCallPanel({
   // Trims are a privacy promise (download/route.ts) and the file still holds the cut sections, so the player stays off
   // until the trims are known: never playable while loading, and a failed read says so instead of playing everything.
   const [trimsKnown, setTrimsKnown] = useState<"loading" | "ok" | "failed">("loading");
+  // Try again checks the cut sections again (2026-12-24 sweep: the line said only to refresh the page).
+  const [trimsAttempt, setTrimsAttempt] = useState(0);
   const [trimNote, setTrimNote] = useState<string | null>(null);
   const [trimBusy, setTrimBusy] = useState(false);
   const [confirmTrim, setConfirmTrim] = useState(false);
@@ -162,6 +173,14 @@ export function RemoteCallPanel({
     }
     audioRefreshedAt.current = now;
     resumeAt.current = el.currentTime || lastAt.current || null;
+    setStatsRead((n) => n + 1);
+  };
+  // Try again on that line asks for a fresh link at once, past the two-minute limit, and resumes where the rep was
+  // (2026-12-24 sweep: the line said to refresh the page, which also lost the rep's place).
+  const retryAudio = () => {
+    audioRefreshedAt.current = Date.now();
+    resumeAt.current = audio.current?.currentTime || lastAt.current || 0;
+    setAudioFailed(false);
     setStatsRead((n) => n + 1);
   };
 
@@ -214,6 +233,21 @@ export function RemoteCallPanel({
       live = false;
     };
   }, [sessionId, simple]);
+
+  // After a clip save with no answer: is this clip (same call, stretch and title) in that library now? False when it
+  // isn't listed or the library could not be read, so only a clip actually seen is said to be saved.
+  const clipInLibrary = async (scope: "mine" | "company", clip: { startMs: number; endMs: number; title: string }) => {
+    try {
+      const r = await fetch(`/api/coach/remote/library?scope=${scope}`, { cache: "no-store" });
+      if (!r.ok) return false;
+      const d = (await r.json()) as { items?: Array<{ sessionId?: string; clip?: { startMs: number; endMs: number; title: string } | null }> };
+      return (d.items ?? []).some(
+        (i) => i.sessionId === sessionId && !!i.clip && i.clip.startMs === clip.startMs && i.clip.endMs === clip.endMs && i.clip.title === clip.title,
+      );
+    } catch {
+      return false;
+    }
+  };
 
   // Folder names already in use (yours, and the company's) for the save row's suggestions. Not in Macro Mode's player.
   useEffect(() => {
@@ -298,6 +332,18 @@ export function RemoteCallPanel({
         if (mounted.current) setCopyState("failed");
       });
   }, [preparing, copyState, sessionId]);
+  // The cut-sections check could not run on the first read: ask again from here, rather than "Refresh to try again",
+  // which reloaded the whole page (2026-12-24 sweep). The answer replaces the panel's read only while this panel is up.
+  const recheckAudio = async () => {
+    try {
+      const r = await fetch(`/api/coach/remote/${encodeURIComponent(sessionId)}/stats`);
+      if (!r.ok) return;
+      const w = (await r.json()) as Wire;
+      if (mounted.current) setWire(w);
+    } catch {
+      // The line stays and says the check still did not run.
+    }
+  };
   // The stats read after a made copy has landed: if it still says preparing, the next ask may go (capped above).
   useEffect(() => {
     setCopyState((c) => (c === "made" ? "idle" : c));
@@ -351,7 +397,7 @@ export function RemoteCallPanel({
     return () => {
       live = false;
     };
-  }, [sessionId]);
+  }, [sessionId, trimsAttempt]);
 
   const trimRanges = trims.map((t) => ({ start_ms: t.startMs, end_ms: t.endMs }));
   useEffect(() => {
@@ -505,11 +551,13 @@ export function RemoteCallPanel({
         <p role="status" className="rounded-lg border border-default bg-surface px-3 py-2 text-xs text-secondary">
           This recording has cut sections and is stored outside EloState, so it can&apos;t be played here without them. The transcript below is unaffected.
         </p>
-      ) : wire.audioPreparing || wire.audioUnchecked ? (
+      ) : wire.audioUnchecked ? (
+        <LoadFailedLine onRetry={recheckAudio} className="rounded-lg border border-default bg-surface px-3 py-2 text-xs text-secondary">
+          Couldn&apos;t check this recording for cut sections, so it won&apos;t play until it can. The transcript below is unaffected.
+        </LoadFailedLine>
+      ) : wire.audioPreparing ? (
         <p role="status" className="rounded-lg border border-default bg-surface px-3 py-2 text-xs text-secondary">
-          {wire.audioUnchecked
-            ? "Couldn't check this recording for cut sections, so it won't play until it can. Refresh to try again — the transcript below is unaffected."
-            : copyState === "failed"
+          {copyState === "failed"
               ? (
                 <>
                   Couldn&apos;t prepare the recording without its cut sections.{" "}
@@ -518,9 +566,13 @@ export function RemoteCallPanel({
               )
               : "Preparing the recording without its cut sections — this takes a moment for a long call."}
         </p>
+      ) : wire.audioUrl && trimsKnown === "failed" ? (
+        <LoadFailedLine onRetry={() => { setTrimsKnown("loading"); setTrimsAttempt((n) => n + 1); }} className="rounded-lg border border-default bg-surface px-3 py-2 text-xs text-secondary">
+          Couldn&apos;t check this recording for cut sections, so it won&apos;t play until it can. The transcript below is unaffected.
+        </LoadFailedLine>
       ) : wire.audioUrl && trimsKnown !== "ok" ? (
         <p role="status" className="rounded-lg border border-default bg-surface px-3 py-2 text-xs text-secondary">
-          {trimsKnown === "loading" ? "Loading the recording…" : "Couldn't check this recording for cut sections, so it won't play until it can. Refresh to try again — the transcript below is unaffected."}
+          Loading the recording…
         </p>
       ) : wire.audioUrl ? (
         <div>
@@ -562,7 +614,7 @@ export function RemoteCallPanel({
               }
             }}
           />
-          {audioFailed && <p role="alert" className="mt-1 text-xs text-secondary">Couldn&apos;t play the recording. Refresh the page to try again — the transcript below is unaffected.</p>}
+          {audioFailed && <LoadFailedLine onRetry={retryAudio} className="mt-1 text-xs text-secondary">Couldn&apos;t play the recording. The transcript below is unaffected.</LoadFailedLine>}
           <div className="flex flex-wrap items-center gap-2">
             <button type="button" onClick={() => seek(at - skip)} aria-label={`Back ${skip} seconds`} className="rounded-lg border border-default p-2 text-muted hover:text-primary">
               <RotateCcw className="h-4 w-4" aria-hidden />
@@ -705,6 +757,7 @@ export function RemoteCallPanel({
               onClick={async () => {
                 setSaving(true);
                 setSaveNote(null);
+                setSaveNoteAlert(false);
                 try {
                   const r = await fetch("/api/coach/remote/library", {
                     method: "POST",
@@ -713,9 +766,12 @@ export function RemoteCallPanel({
                   });
                   const j = (await r.json().catch(() => ({}))) as { error?: string; restored?: boolean; alreadySaved?: boolean };
                   setSaveNote(r.ok ? `${j.alreadySaved ? "Already in" : "Added to"} “Listen later” in your library.${j.restored ? " That folder was archived — it's back in your library now." : ""}` : j.error ?? "Couldn't save it.");
+                  setSaveNoteAlert(!r.ok);
                   if (r.ok) setSaveNoteText("");
                 } catch {
+                  // "Listen later" keeps one copy of a call (the route reuses it), so trying again is harmless.
                   setSaveNote("Couldn't reach the server. Try again.");
+                  setSaveNoteAlert(true);
                 } finally {
                   setSaving(false);
                 }
@@ -731,6 +787,7 @@ export function RemoteCallPanel({
                   onClick={async () => {
                     setSaving(true);
                     setSaveNote(null);
+                    setSaveNoteAlert(false);
                     try {
                       const clip = clipStart !== null && clipEnd !== null
                         ? { startMs: Math.round(clipStart * 1000), endMs: Math.round(clipEnd * 1000), title: clipTitle.trim() }
@@ -739,9 +796,24 @@ export function RemoteCallPanel({
                         method: "POST",
                         headers: { "Content-Type": "application/json" },
                         body: JSON.stringify({ action: "add", scope, sessionId, clip, folderName: folder.trim() || undefined, note: saveNoteText.trim() || undefined }),
-                      });
-                      const j = (await r.json().catch(() => ({}))) as { error?: string; needsApproval?: boolean; pitchId?: string | null; notRubric?: boolean; teamCantHear?: boolean; restored?: boolean };
-                      if (!r.ok) { setSaveNote(j.error ?? "Couldn't save it."); return; }
+                      }).catch(() => null);
+                      const j = ((r ? await r.json().catch(() => null) : null) ?? {}) as { error?: string; needsApproval?: boolean; pitchId?: string | null; notRubric?: boolean; teamCantHear?: boolean; restored?: boolean };
+                      if (!r || answerMayHaveLanded(r.status, j)) {
+                        // No answer, or a gateway page with no sentence: the save may have landed. A clip is looked for in
+                        // the library; found, it is said saved and the marks clear. Otherwise the clip, title, folder and
+                        // note stay and the line says to check, never "try again" (a second clip would be a copy).
+                        setSaveNoteAlert(true);
+                        if (!clip) { setSaveNote(CALL_NO_ANSWER); return; }
+                        if (await clipInLibrary(scope, clip)) {
+                          setSaveNoteAlert(false);
+                          setSaveNote(`The server did not answer, but the clip is in ${scope === "company" ? "the company library" : "your library"}, so it was saved.`);
+                          setClipStart(null); setClipEnd(null); setClipTitle(""); setSaveNoteText("");
+                        } else {
+                          setSaveNote(CLIP_NO_ANSWER);
+                        }
+                        return;
+                      }
+                      if (!r.ok) { setSaveNote(j.error ?? "Couldn't save it."); setSaveNoteAlert(true); return; }
                       let msg = `Saved to ${folder.trim() ? `“${folder.trim()}” in ` : ""}${scope === "company" ? "the company library" : "your library"}.`;
                       if (j.restored) msg += " That folder was archived — it's back in the list now.";
                       if (j.teamCantHear) {
@@ -759,8 +831,6 @@ export function RemoteCallPanel({
                       }
                       setSaveNote(msg);
                       setClipStart(null); setClipEnd(null); setClipTitle(""); setSaveNoteText("");
-                    } catch {
-                      setSaveNote("Couldn't reach the server. Try again.");
                     } finally {
                       setSaving(false);
                     }
@@ -785,7 +855,7 @@ export function RemoteCallPanel({
             );
           })()}
           {saveNote && (
-            <p className="mt-1 text-[11px] text-secondary" role="status">
+            <p className="mt-1 text-[11px] text-secondary" role={saveNoteAlert ? "alert" : "status"}>
               {saveNote}{" "}
               <Link href="/dashboard/remote-sales/library" className="text-brand hover:underline">Open the library</Link>
             </p>

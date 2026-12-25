@@ -10,7 +10,7 @@ import { Plus, Play, Power } from "lucide-react";
 import { accountsFrom } from "@/lib/finance/accountsFrom";
 import FinanceLoadFailed from "@/components/finance/FinanceLoadFailed";
 import { getJson } from "@/lib/finance/getJson";
-import { sendJson } from "@/lib/http/fetchJson";
+import { sendJson, UNSURE_TITLE } from "@/lib/http/fetchJson";
 import { useLoadFailure } from "@/lib/finance/useLoadFailure";
 import FinanceStaleNotice from "@/components/finance/FinanceStaleNotice";
 import { useLatestOnly, SUPERSEDED } from "@/lib/hooks/useLatestOnly";
@@ -98,7 +98,7 @@ export default function RecurringPage() {
       setAmount("");
       toast.success("Recurring template created");
       void load();
-    } else toast.error("Couldn't create template", j?.error ?? "");
+    } else { if (res.unknown) void load(); toast.error(res.unknown ? UNSURE_TITLE : "Couldn't create template", j?.error ?? ""); }
   };
 
   const act = async (t: Template, action: "generate" | "toggle") => {
@@ -113,7 +113,7 @@ export default function RecurringPage() {
     if (res.ok) {
       toast.success(action === "generate" ? "Draft bill generated (approve it on Payable)" : t.is_active ? "Paused" : "Resumed");
       void load();
-    } else toast.error(`Couldn't ${action}`, j?.error ?? "");
+    } else { if (res.unknown) void load(); toast.error(res.unknown ? UNSURE_TITLE : `Couldn't ${action}`, j?.error ?? ""); }
   };
 
   if (loadFailed) return <FinanceLoadFailed feature="Recurring Bills" reason={staleNote} />;

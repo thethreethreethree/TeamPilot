@@ -73,11 +73,13 @@ export function TeamPasswordsDialog({ open, onClose }: { open: boolean; onClose:
     if (!check.ok) { setError(check.error); return; }
     setBusy(true); setError(null);
     try {
-      const res = await fetch("/api/team/passwords", {
+      const res = await sendJson("/api/team/passwords", {
         method: "POST", headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ title: title.trim(), secret }),
       });
-      if (!res.ok) { const j = await res.json().catch(() => null); setError(j?.error ?? "Couldn't create it."); return; }
+      // No answer: it may have been created. Say so, keep what was typed, and read the list so the admin can see.
+      if (res.unknown) { setError(res.j.error ?? null); void load(); return; }
+      if (!res.ok) { setError(res.j.error ?? "Couldn't create it."); return; }
       setTitle(""); setSecret("");
       await load();
     } catch { setError("Couldn't reach the server."); }
@@ -129,7 +131,7 @@ export function TeamPasswordsDialog({ open, onClose }: { open: boolean; onClose:
   };
 
   return (
-    <div className="fixed inset-0 z-[80] flex items-center justify-center p-4 bg-black/60" onClick={onClose}>
+    <div className="fixed inset-0 z-[80] flex items-center justify-center p-4 bg-black/60" onClick={() => dialogRef.requestClose()}>
       <div ref={dialogRef} role="dialog" aria-modal="true" aria-label="Team passwords" className="w-full max-w-lg rounded-2xl border border-default bg-surface p-5" onClick={(e) => e.stopPropagation()}>
         <div className="flex items-center justify-between mb-1">
           <div className="flex items-center gap-2">

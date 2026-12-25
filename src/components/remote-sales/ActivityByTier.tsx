@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { perAccount, type TierRow } from "@/lib/coach/remote/revenue/activityByTier";
+import LoadFailedLine from "@/components/ui/LoadFailedLine";
 
 /**
  * Activity by account tier (Gong gap C-DASH-16): calls, emails or messages, and meetings in the last 90 days, by tier,
@@ -17,6 +18,8 @@ const BARS: Array<{ key: "calls" | "emails" | "meetings"; label: string; tone: s
 export function ActivityByTier({ scope }: { scope: "mine" | "team" }) {
   const [d, setD] = useState<{ days: number; tiers: TierRow[] } | null>(null);
   const [failed, setFailed] = useState(false);
+  // Bumped by Try again: the read runs again.
+  const [attempt, setAttempt] = useState(0);
   useEffect(() => {
     let live = true;
     setFailed(false);
@@ -33,8 +36,8 @@ export function ActivityByTier({ scope }: { scope: "mine" | "team" }) {
     return () => {
       live = false;
     };
-  }, [scope]);
-  if (failed) return <p role="alert" className="text-[11px] text-muted">Couldn&apos;t read activity by account tier.</p>;
+  }, [scope, attempt]);
+  if (failed) return <LoadFailedLine onRetry={() => { setFailed(false); setAttempt((n) => n + 1); }} className="text-[11px] text-muted">Couldn&apos;t read activity by account tier.</LoadFailedLine>;
   if (!d || d.tiers.every((t) => t.accounts === 0)) return null;
   const top = Math.max(1, ...d.tiers.flatMap((t) => BARS.map((b) => perAccount(t[b.key], t.accounts))));
   return (

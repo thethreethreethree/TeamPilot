@@ -30,6 +30,7 @@ import TaskRefinementPanel from "@/components/tasks/TaskRefinementPanel";
 import type { SpawnContextPayload } from "@/lib/taskSpawn/types";
 import { formatInTimeZone } from "@/lib/datetime/format";
 import { errorText } from "@/lib/http/errorText";
+import { sendJson } from "@/lib/http/fetchJson";
 import { storedDecisionDialogue } from "@/lib/llm/decisionDialogue";
 
 interface DialogueResponse {
@@ -98,6 +99,7 @@ export default function DecisionsPage() {
   const [decision, setDecision] = useState<Decision | null>(null);
   const [persisting, setPersisting] = useState(false);
   const [persistMsg, setPersistMsg] = useState("");
+  const [persistedCutOff, setPersistedCutOff] = useState(false);
   const [decisions, setDecisions] = useState<DecisionRecord[]>([]);
   const [decisionsAreMock, setDecisionsAreMock] = useState(true);
   // Coach is a growth-aware participant in the user's own thinking
@@ -237,15 +239,28 @@ export default function DecisionsPage() {
     setPersistMsg("");
     setRestoredFrom(null);
     setPersistedDecisionId(null);
+    setPersistedCutOff(false);
     setSpawnPanelOpen(false);
     clearDialogue("decision");
+  };
+
+  // Decision Memory read again after a write. A failed refresh leaves the list as it was: it never turns a recorded
+  // decision into "Not persisted".
+  const refreshMemory = async () => {
+    try {
+      const refreshed = await fetchDecisions();
+      setDecisions(refreshed.decisions);
+      setDecisionsAreMock(refreshed.isMock);
+    } catch {
+      /* the list keeps its last load */
+    }
   };
 
   const persistDecision = async () => {
     if (!decision || !response) return;
     // Already persisted this dialogue → a second click (the button re-enables after success) must not write a
     // DUPLICATE immutable decision + dialogue. This is the no-race trigger; the ref below covers the double-click.
-    if (persistedDecisionId) return;
+    if (persistedDecisionId || persistedCutOff) return;
     if (persistingRef.current) return;
     persistingRef.current = true;
     setPersisting(true);
@@ -258,7 +273,7 @@ export default function DecisionsPage() {
         situation.split("\n")[0]?.trim() ||
         "Decision"
       ).slice(0, 80);
-      const res = await fetch("/api/decisions", {
+      const res = await sendJson("/api/decisions", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -275,9 +290,23 @@ export default function DecisionsPage() {
               : decision.note,
         }),
       });
-      const data = await res.json();
+      // A decision is an immutable record, so an answer that never came must not invite a second one: Decision Memory is
+      // read again and the line says to check it first (CLAUDE.md §2.2: sendJson decides what an answer means).
+      const data = res.j as { decisionId?: unknown; error?: string };
+      if (res.unknown) {
+        setPersistMsg("The server did not answer, so the decision may have been recorded. Check Decision Memory below before persisting it again.");
+        await refreshMemory();
+        return;
+      }
       if (!res.ok) throw new Error(data.error ?? "Could not persist.");
-      setPersistMsg(`Persisted (id ${String(data.decisionId).slice(0, 8)}…).`);
+      if (typeof data.decisionId !== "string") {
+        // Recorded, but the id was cut off on the way back: the button stays spent, and the record is in the list.
+        setPersistedCutOff(true);
+        setPersistMsg("Persisted, but the answer was cut off on the way back. It's in Decision Memory below.");
+        await refreshMemory();
+        return;
+      }
+      setPersistMsg(`Persisted (id ${data.decisionId.slice(0, 8)}…).`);
       if (typeof data.decisionId === "string") {
         setPersistedDecisionId(data.decisionId);
         // Scroll the user's eye to the now-visible Spawn task
@@ -290,9 +319,7 @@ export default function DecisionsPage() {
           });
         });
       }
-      const refreshed = await fetchDecisions();
-      setDecisions(refreshed.decisions);
-      setDecisionsAreMock(refreshed.isMock);
+      await refreshMemory();
     } catch (err) {
       setPersistMsg(
         err instanceof Error ? `Not persisted: ${errorText(err, "please try again.")}` : "Not persisted."
@@ -669,6 +696,7 @@ export default function DecisionsPage() {
                       disabled={
                         persisting ||
                         !!persistedDecisionId ||
+                        persistedCutOff ||
                         !supabaseEnabled ||
                         (decision.kind === "hybrid" && !decision.note.trim())
                       }

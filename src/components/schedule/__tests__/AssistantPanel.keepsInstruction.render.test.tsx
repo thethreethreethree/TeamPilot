@@ -53,3 +53,58 @@ describe("the schedule assistant keeps an unanswered instruction", () => {
     expect(screen.getByText("Done thinking")).toBeTruthy();
   });
 });
+
+// Batch G: an answer cut off on the way back was told as "Couldn't reach the server"; applying a change whose answer
+// was lost said "Couldn't apply", though the step may have been recorded.
+describe("the schedule assistant says what happened when an answer is cut off or lost", () => {
+  it("a reply cut off on the way back says so and puts the instruction back", async () => {
+    await sendWith(async () => new Response('{"reply":"Cancel', { status: 200 }));
+    expect((screen.getByPlaceholderText(PH) as HTMLTextAreaElement).value).toBe("Cancel the shift on 2026-08-24");
+    expect(screen.getByText(/answer was cut off on the way back/)).toBeTruthy();
+    expect(screen.queryByText(/Couldn't reach the server/)).toBeNull();
+  });
+
+  it("a reply with no text is treated as cut off, not shown as an empty bubble", async () => {
+    await sendWith(async () => new Response(JSON.stringify({ proposals: [] }), { status: 200 }));
+    expect(screen.getByText(/answer was cut off on the way back/)).toBeTruthy();
+  });
+
+  const proposal = { summary: "Cancel the 24th", events: [{ kind: "shift_cancelled" }, { kind: "shift_cancelled" }], impact: [] };
+  async function applyWith(eventAnswer: () => Promise<Response>) {
+    let n = 0;
+    vi.stubGlobal("fetch", vi.fn(async (u: string) => {
+      if (String(u).endsWith("/api/schedule/assistant")) return new Response(JSON.stringify({ reply: "Here is the change.", proposals: [proposal] }), { status: 200 });
+      n++;
+      return n === 1 ? new Response(JSON.stringify({ ok: true }), { status: 200 }) : eventAnswer();
+    }));
+    render(<AssistantPanel />);
+    fireEvent.change(screen.getByPlaceholderText(PH), { target: { value: "Cancel the shift on 2026-08-24" } });
+    fireEvent.keyDown(screen.getByPlaceholderText(PH), { key: "Enter" });
+    await settle();
+    fireEvent.click(await screen.findByRole("button", { name: /^apply$/i }));
+    await settle();
+  }
+
+  it("a step with no answer says the change may be partly made", async () => {
+    await applyWith(async () => { throw new TypeError("Failed to fetch"); });
+    expect(screen.getByText(/part of this change may have been made\. Check the schedule before applying again\. Retry/)).toBeTruthy();
+    expect(screen.queryByText(/Couldn't apply/)).toBeNull();
+  });
+
+  it("a server failure with no sentence says the same", async () => {
+    await applyWith(async () => new Response("<html>Bad gateway</html>", { status: 502 }));
+    expect(screen.getByText(/part of this change may have been made/)).toBeTruthy();
+  });
+
+  // The panel kept its own copy of the rule, which left out a timeout (408); it now uses the shared one.
+  it("a timeout with no sentence says the change may be partly made", async () => {
+    await applyWith(async () => new Response("", { status: 408 }));
+    expect(screen.getByText(/part of this change may have been made/)).toBeTruthy();
+    expect(screen.queryByText(/Couldn't apply/)).toBeNull();
+  });
+
+  it("a refusal says why, once, with one full stop", async () => {
+    await applyWith(async () => new Response(JSON.stringify({ error: "Sam is on leave that day." }), { status: 409 }));
+    expect(screen.getByText("Couldn't apply: Sam is on leave that day. Retry")).toBeTruthy();
+  });
+});

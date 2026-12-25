@@ -70,6 +70,20 @@ export async function POST(req: NextRequest) {
     // accept_invitation's own refusals (raise exception → P0001: not found, expired, wrong email, only admin) and the
     // keep-an-admin rule (0533, P0410) are written for the person. Anything else is a database failure whose text is
     // not for a visitor (review 2026-12-14): logged, and a plain retry message.
+    // A press whose answer was lost, pressed again (2026-12-24): the first one went through, and this one is refused
+    // as "already accepted" while the person is in the team. Read through their own session: row-level security shows
+    // the invitation only to its company, so a row accepted by them means they are in. Then it is a success.
+    if (error.code === "P0001" && /already accepted/i.test(error.message)) {
+      const { data: mine } = await supabase
+        .from("team_invitations")
+        .select("company_id, accepted_by")
+        .eq("code", code)
+        .maybeSingle();
+      const row = mine as { company_id?: string; accepted_by?: string | null } | null;
+      if (row?.company_id && row.accepted_by === auth.user.id) {
+        return NextResponse.json({ companyId: row.company_id, alreadyAccepted: true });
+      }
+    }
     if (error.code === "P0001") return NextResponse.json({ error: error.message }, { status: 422 });
     if (error.code === "P0410") return NextResponse.json({ error: error.message }, { status: 409 });
     console.error(`[team/accept] accept failed: ${error.message}`);

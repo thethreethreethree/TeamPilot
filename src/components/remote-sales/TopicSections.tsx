@@ -3,6 +3,8 @@
 import { useEffect, useState } from "react";
 import { Loader2, Rows3 } from "lucide-react";
 import { errorText } from "@/lib/http/errorText";
+import LoadFailedLine from "@/components/ui/LoadFailedLine";
+import { sendJson } from "@/lib/http/fetchJson";
 
 /**
  * Topic sections on the call page (Gong F11.11; founder picker 2026-11-27 "On request per call"; topicSections.ts).
@@ -24,6 +26,10 @@ export function TopicSections({ sessionId, onSeek }: { sessionId: string; onSeek
   const [titlesFailed, setTitlesFailed] = useState(false);
   const [editing, setEditing] = useState<{ aiLabel: string; title: string } | null>(null);
   const [reload, setReload] = useState(0);
+  // A re-read that failed over a panel already on screen (cross-exam round 27). After a split with no answer the connection
+  // is often still down; replacing the panel with "Couldn't load" hid the "may have been split already" line, inviting a
+  // second, billed split. Only a failed FIRST read replaces the panel; a failed re-read keeps it, with a notice.
+  const [refreshFailed, setRefreshFailed] = useState(false);
 
   useEffect(() => {
     let live = true;
@@ -35,8 +41,13 @@ export function TopicSections({ sessionId, onSeek }: { sessionId: string; onSeek
         setState({ sections: Array.isArray(j.sections) ? j.sections : null, lines: j.lines ?? null, of: j.of ?? null, hasTranscript: j.hasTranscript !== false });
         setCanRename(j.canRename === true);
         setTitlesFailed(j.titlesFailed === true);
+        setRefreshFailed(false);
       })
-      .catch(() => live && setState("failed"));
+      .catch(() => {
+        if (!live) return;
+        setState((prev) => (typeof prev === "object" ? prev : "failed"));
+        setRefreshFailed(true);
+      });
     return () => {
       live = false;
     };
@@ -62,8 +73,13 @@ export function TopicSections({ sessionId, onSeek }: { sessionId: string; onSeek
     setBusy(true);
     setMsg(null);
     try {
-      const r = await fetch(`/api/coach/remote/${sessionId}/topic-sections`, { method: "POST" });
-      const j = (await r.json().catch(() => ({}))) as { error?: string; sections?: Section[]; lines?: number; of?: number };
+      const r = await sendJson(`/api/coach/remote/${sessionId}/topic-sections`, { method: "POST" });
+      const j = r.j as { error?: string; sections?: Section[]; lines?: number; of?: number };
+      // No answer: the split may have run (it is billed), so the saved sections are read again before asking twice.
+      if (r.unknown) {
+        setReload((n) => n + 1);
+        throw new Error("The server did not answer, so this call may have been split already. Its sections are read again: check them before splitting it again.");
+      }
       if (!r.ok || !Array.isArray(j.sections)) throw new Error(j.error ?? "Couldn't split this call into topics.");
       setState({ sections: j.sections, lines: j.lines ?? null, of: j.of ?? null, hasTranscript: true });
     } catch (e) {
@@ -74,7 +90,7 @@ export function TopicSections({ sessionId, onSeek }: { sessionId: string; onSeek
   };
 
   if (state === "loading") return null;
-  if (state === "failed") return <p role="alert" className="text-xs text-muted">Couldn&apos;t load this call&apos;s topic sections.</p>;
+  if (state === "failed") return <LoadFailedLine onRetry={() => { setState("loading"); setReload((n) => n + 1); }}>Couldn&apos;t load this call&apos;s topic sections.</LoadFailedLine>;
   if (!state.hasTranscript) return null;
   const s = state.sections;
   return (
@@ -134,6 +150,7 @@ export function TopicSections({ sessionId, onSeek }: { sessionId: string; onSeek
         </>
       )}
       {msg && <p role="status" className="text-xs text-amber-700 dark:text-amber-300">{msg}</p>}
+      {refreshFailed && <LoadFailedLine onRetry={() => setReload((n) => n + 1)} className="text-xs text-amber-700 dark:text-amber-300">The last refresh of the topic sections did not finish. What is shown is from the last load and may be out of date.</LoadFailedLine>}
     </section>
   );
 }

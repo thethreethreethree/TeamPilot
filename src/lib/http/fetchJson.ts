@@ -162,19 +162,50 @@ export async function jsonNamingRefusal(res: Response): Promise<any> {
 export interface SendJsonResult {
   ok: boolean;
   status: number;
+  /**
+   * A write whose outcome nobody knows: no answer came back, or the platform answered with a failure that has no
+   * sentence (a gateway page, a timeout). The server may have done it. The caller must not say it failed, and should
+   * read its list again so the person sees whether it went through before pressing again (a second press is a second
+   * bill, invoice or payment). Always false for a read.
+   */
+  unknown: boolean;
   // The routes' bodies are untyped JSON; callers read the fields they know, exactly as they did from res.json().
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   j: any;
 }
 
 export const UNREACHABLE = "Could not reach the server. Check your connection and try again.";
+/** What a write with no known outcome says (see SendJsonResult.unknown). */
+export const MAY_HAVE_GONE_THROUGH =
+  "The server did not answer, so this may have gone through. Check before trying again, so it is not done twice.";
+/** The title a caller shows over MAY_HAVE_GONE_THROUGH, in place of its own "Couldn't …". */
+export const UNSURE_TITLE = "Not sure it went through";
+
+function isWrite(init?: RequestInit): boolean {
+  const m = (init?.method ?? "GET").toUpperCase();
+  return m !== "GET" && m !== "HEAD";
+}
+
+/**
+ * Whether a write's failed answer says nothing about its outcome: a gateway page or a timeout (5xx or 408) with no error
+ * sentence can come after the write was saved. The one rule sendJson applies, for writes that read the answer
+ * themselves (supervisor round 27: the schedule pages and the chat widget called such an answer a refusal).
+ */
+export function answerMayHaveLanded(status: number, body: unknown): boolean {
+  if (status >= 200 && status < 300) return false;
+  return (status >= 500 || status === 408) && !extractErrorMessage(body);
+}
 
 export async function sendJson(input: RequestInfo | URL, init?: RequestInit): Promise<SendJsonResult> {
+  const write = isWrite(init);
   let res: Response;
   try {
     res = await fetch(input, init);
   } catch {
-    return { ok: false, status: 0, j: { error: UNREACHABLE } };
+    // No answer: a read simply failed, but a write may have reached the server before the connection dropped.
+    return write
+      ? { ok: false, status: 0, unknown: true, j: { error: MAY_HAVE_GONE_THROUGH } }
+      : { ok: false, status: 0, unknown: false, j: { error: UNREACHABLE } };
   }
   let j: unknown = {};
   try {
@@ -184,6 +215,10 @@ export async function sendJson(input: RequestInfo | URL, init?: RequestInit): Pr
     j = {};
   }
   if (!j || typeof j !== "object") j = {};
+  // A failure the platform answered without a sentence (a gateway page, a timeout) says nothing about a write's outcome.
+  // A route that names its error ("Couldn't save the bill.") has answered: that is a refusal, said in its words.
+  const unknown = write && answerMayHaveLanded(res.status, j);
+  if (unknown) return { ok: false, status: res.status, unknown: true, j: { ...(j as object), error: MAY_HAVE_GONE_THROUGH } };
   // A signed-out answer says so in the one sentence every finance read uses; the MFA 401 keeps its own words.
-  return { ok: res.ok, status: res.status, j: namingSignedOut(res.status, j) };
+  return { ok: res.ok, status: res.status, unknown: false, j: namingSignedOut(res.status, j) };
 }

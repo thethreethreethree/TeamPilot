@@ -147,6 +147,29 @@ describe("Engage → Today · do not contact (0465, C-ENG-23)", () => {
     expect(await screen.findByText(/Couldn.t check whether Dana Smith asked not to be contacted, so sending and calling are held back/)).toBeTruthy();
     expect(screen.queryByText("Open in email")).toBeNull();
   });
+  it("couldn't be checked: Try again asks again, and a check that now works lets the step go ahead (2026-12-24 sweep)", async () => {
+    let checked: boolean | null = null;
+    vi.stubGlobal("fetch", vi.fn(async (url: string) => {
+      if (String(url).includes("/enrolments")) return new Response(JSON.stringify({ items: [item({ doNotContact: checked })], outcomes, viewerId: "me" }));
+      if (String(url).includes("/templates")) return new Response(JSON.stringify({ templates: [] }));
+      return new Response(JSON.stringify({ flows: [] }));
+    }));
+    render(<RemoteEngage />);
+    await screen.findByText(/Couldn.t check whether Dana Smith asked not to be contacted/);
+    expect(screen.queryByText(/Reload/)).toBeNull();
+    checked = false;
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+    expect(await screen.findByText("Open in email")).toBeTruthy();
+    expect(screen.queryByText(/Couldn.t check whether/)).toBeNull();
+  });
+  it("couldn't be checked twice: the line says the second check failed too", async () => {
+    serve([item({ doNotContact: null })]);
+    render(<RemoteEngage />);
+    await screen.findByText(/Couldn.t check whether Dana Smith/);
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+    expect(await screen.findByText(/It still did not load/)).toBeTruthy();
+    expect(screen.queryByText("Open in email")).toBeNull();
+  });
 });
 
 describe("Engage → Today · templates (C-ENG-17/18)", () => {

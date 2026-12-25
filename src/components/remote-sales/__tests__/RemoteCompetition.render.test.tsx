@@ -89,7 +89,7 @@ describe("Competition", () => {
   });
   it("shows the server's reason when setting one up is refused", async () => {
     const fn = vi.fn(async (_u: string, i?: RequestInit) => i?.method === "POST"
-      ? { ok: false, json: async () => ({ error: "Each side needs at least one rep." }) }
+      ? { ok: false, status: 400, json: async () => ({ error: "Each side needs at least one rep." }), text: async () => JSON.stringify({ error: "Each side needs at least one rep." }) }
       : { ok: true, json: async () => ({ competitions: [], isManager: true, names: {}, people: [], meId: "mgr" }) });
     vi.stubGlobal("fetch", fn);
     render(<RemoteCompetition />);

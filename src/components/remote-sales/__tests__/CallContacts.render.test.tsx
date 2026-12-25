@@ -40,6 +40,25 @@ describe("CallContacts", () => {
   });
 });
 
+describe("CallContacts — a reload that fails (2026-12-24)", () => {
+  it("after taking someone off, a failed reload keeps who is shown and says it may be out of date", async () => {
+    let reads = 0;
+    vi.stubGlobal("fetch", vi.fn(async (_u: string, init?: RequestInit) => {
+      if (init?.method === "POST") return new Response(JSON.stringify({ ok: true }));
+      reads += 1;
+      return reads === 1 ? new Response(JSON.stringify({ contacts: [{ id: "c1", name: "Dana Smith", title: "VP" }], accountId: "a1" })) : new Response("{}", { status: 500 });
+    }));
+    render(<CallContacts sessionId="s1" />);
+    expect(await screen.findByText("Dana Smith")).toBeTruthy();
+    fireEvent.click(screen.getByLabelText("Dana Smith wasn't on this call"));
+    expect(await screen.findByText(/The last refresh did not finish/)).toBeTruthy();
+    expect(screen.getByText("Dana Smith")).toBeTruthy();
+    expect(screen.queryByText(/Couldn.t load who was on this call/)).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+    expect(await screen.findByText(/It still did not load/)).toBeTruthy();
+  });
+});
+
 describe("CallContacts — suggestion from the customer's name (E33)", () => {
   const serveS = () => {
     const posts: unknown[] = [];

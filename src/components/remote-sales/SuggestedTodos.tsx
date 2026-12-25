@@ -5,6 +5,7 @@ import Link from "next/link";
 import { Lightbulb } from "lucide-react";
 import type { Suggestion } from "@/lib/coach/remote/revenue/suggestedTodos";
 import { errorText } from "@/lib/http/errorText";
+import { answerMayHaveLanded } from "@/lib/http/fetchJson";
 
 /**
  * C-ENG-09: suggested to-dos on Today — Gong's "No next meeting" / "Follow up" cards. Each says why it is there and when
@@ -27,6 +28,8 @@ function readHidden(today: string): Hidden {
 
 const shortDay = (iso: string) => new Date(`${iso}T12:00:00`).toLocaleDateString(undefined, { month: "short", day: "numeric" });
 
+const TODO_NO_ANSWER = "The server did not answer, so the to-do may have been added. Check the deal's to-dos before adding it again.";
+
 export function SuggestedTodos({ suggestions, today, onAdded }: { suggestions: Suggestion[]; today: string; onAdded: () => void }) {
   const [hidden, setHidden] = useState<Hidden>({});
   const [busy, setBusy] = useState<string | null>(null);
@@ -47,9 +50,19 @@ export function SuggestedTodos({ suggestions, today, onAdded }: { suggestions: S
     setBusy(s.key);
     setErr(null);
     try {
-      const r = await fetch(`/api/coach/remote/prospects/${encodeURIComponent(s.prospectId)}`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "todo", title: s.title, due: today }) });
-      const j = (await r.json().catch(() => ({}))) as { error?: string };
+      const r = await fetch(`/api/coach/remote/prospects/${encodeURIComponent(s.prospectId)}`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "todo", title: s.title, due: today }) }).catch(() => null);
+      const j = (r ? await r.json().catch(() => ({})) : {}) as { error?: string };
+      // No answer, or a gateway page or 5xx with no sentence: the to-do may exist. The list is read again and this card
+      // stays, so a second press is a choice made after looking at the deal.
+      if (!r || answerMayHaveLanded(r.status, j)) {
+        setErr(TODO_NO_ANSWER);
+        onAdded();
+        return;
+      }
       if (!r.ok) throw new Error(j.error ?? "Couldn't add that to-do — try again.");
+      // Accepted: the card goes. "Book the next meeting" stays true of the deal until a call is booked, so without this
+      // it stayed on screen after the to-do was made and a second press made a second one.
+      hide(s);
       onAdded();
     } catch (e) {
       setErr(errorText(e, "Couldn't add that to-do — try again."));

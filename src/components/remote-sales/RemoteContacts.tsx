@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { ArrowLeft, Loader2, Search, Users } from "lucide-react";
+import LoadFailedLine from "@/components/ui/LoadFailedLine";
 
 /**
  * The contacts list (Gong Engage "Contacts"; gap C-ENG-25): everyone at every account the reader can see, with their
@@ -18,6 +19,8 @@ export function RemoteContacts() {
   const [matched, setMatched] = useState(0);
   const [scanCapped, setScanCapped] = useState(false);
   const [failed, setFailed] = useState(false);
+  // Try again bumps this to read the same search again.
+  const [attempt, setAttempt] = useState(0);
   useEffect(() => {
     let live = true;
     const t = setTimeout(() => {
@@ -37,7 +40,7 @@ export function RemoteContacts() {
       live = false;
       clearTimeout(t);
     };
-  }, [q]);
+  }, [q, attempt]);
   const day = (iso: string) => new Date(iso).toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" });
   return (
     <section aria-label="Contacts" className="space-y-3">
@@ -55,7 +58,7 @@ export function RemoteContacts() {
         </label>
       </div>
       {failed ? (
-        <p role="alert" className="text-xs text-secondary">Couldn&apos;t load contacts. Refresh to try again.</p>
+        <LoadFailedLine onRetry={() => setAttempt((n) => n + 1)} className="text-xs text-secondary">Couldn&apos;t load contacts.</LoadFailedLine>
       ) : rows === null ? (
         <p className="flex items-center gap-2 text-xs text-muted"><Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden /> Loading contacts…</p>
       ) : rows.length === 0 ? (

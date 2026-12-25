@@ -252,8 +252,12 @@ export function DoorLog() {
           signRes = await signOnce();
         }
         if (signRes?.ok) {
-          const { storagePath: sp, token } = await signRes.json();
-          if (await uploadCb(AUDIO_BUCKET, sp, token, audio.blob)) storagePath = sp;
+          // A sign answer cut off mid-body (2026-12-24) is a failed sign, not a throw: before, it threw past the knock
+          // fallback below, so the sale was never logged and nothing said so (the rep was already at the next door).
+          const signed = (await signRes.json().catch(() => null)) as { storagePath?: unknown; token?: unknown } | null;
+          const sp = typeof signed?.storagePath === "string" ? signed.storagePath : "";
+          const token = typeof signed?.token === "string" ? signed.token : "";
+          if (sp && token && (await uploadCb(AUDIO_BUCKET, sp, token, audio.blob))) storagePath = sp;
         }
       }
       if (!storagePath) {
@@ -504,6 +508,9 @@ export function DoorLog() {
         chunksUploaded: recorded?.chunksUploaded ?? 0,
         seq0Uploaded: recorded?.seq0Uploaded ?? false,
       }
+    ).catch(
+      // Anything sendPitch did not expect still says the pitch did not save, never silence (2026-12-24).
+      (): { ok: boolean; failReason: SaveFailReason; audioDropped: boolean; dropReason?: DropReason } => ({ ok: false, failReason: "server", audioDropped: false }),
     ).then((r) => {
       if (!r.ok) setSendError(saveFailMessage("Your last pitch", r.failReason));
       else if (r.audioDropped) setNotice(audioDroppedMessage(r.dropReason ?? "no_capture"));

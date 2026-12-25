@@ -7,6 +7,7 @@ import type { BestTimes as BestTimesData } from "@/lib/coach/remote/engage/bestT
 import { groupByAccount, groupByDeal, priorityReasons, rankSteps, REPLY_DAYS } from "@/lib/coach/remote/engage/priority";
 import { TONES, TONE_WORDS, type Tone } from "@/lib/coach/remote/engage/rephrase";
 import { useCallback, useEffect, useMemo, useState } from "react";
+import LoadFailedLine from "@/components/ui/LoadFailedLine";
 import Link from "next/link";
 import { Check, Copy, ExternalLink, ListChecks, Loader2, Mail, MessageSquare, Pause, Phone, Play, Plus, SkipForward, Trash2, X } from "lucide-react";
 import { useIsSalesCoachManager } from "@/lib/hooks/useCurrentUserRole";
@@ -57,15 +58,20 @@ type Item = {
 type Flow = { id: string; name: string; isCompany: boolean; steps: Step[]; mine: boolean; ownerId?: string; sharedWith?: string[] };
 
 /** The company's active members (id → name), for labels and the share picker; undefined while loading, null if it failed. */
-function useTeamMembers() {
+/** The team, and a retry for a failed read (2026-12-24 sweep: the failure lines said only to refresh the page). */
+function useTeamMembers(): [Array<{ id: string; name: string }> | null | undefined, () => void] {
   const [members, setMembers] = useState<Array<{ id: string; name: string }> | null | undefined>(undefined);
+  const [attempt, setAttempt] = useState(0);
   useEffect(() => {
+    let live = true;
+    setMembers(undefined);
     fetch("/api/team", { cache: "no-store" })
       .then((r) => (r.ok ? r.json() : Promise.reject(new Error(String(r.status)))))
-      .then((d: { members?: Array<{ id: string; full_name?: string | null }> }) => setMembers((d.members ?? []).map((m) => ({ id: m.id, name: m.full_name ?? "A teammate" }))))
-      .catch(() => setMembers(null));
-  }, []);
-  return members;
+      .then((d: { members?: Array<{ id: string; full_name?: string | null }> }) => { if (live) setMembers((d.members ?? []).map((m) => ({ id: m.id, name: m.full_name ?? "A teammate" }))); })
+      .catch(() => { if (live) setMembers(null); });
+    return () => { live = false; };
+  }, [attempt]);
+  return [members, useCallback(() => setAttempt((n) => n + 1), [])];
 }
 
 const when = (iso: string | null) => (iso ? new Date(iso).toLocaleString(undefined, { weekday: "short", month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }) : "—");
@@ -139,10 +145,12 @@ function Today() {
   // C-ENG-11: the due list by due time (as before) or most important first (rules on screen; priority.ts).
   const due = order === "important" ? rankSteps(dueByTime, Date.now()) : dueByTime;
   const later = live.filter((i) => !dueByTime.includes(i));
-  if (failed) return <p role="alert" className="text-xs text-secondary">Couldn&apos;t load your steps. Refresh to try again.</p>;
+  // Only a failed FIRST load replaces the panel; a refresh after an action that fails keeps it under a notice (2026-12-24).
+  if (failed && !data) return <LoadFailedLine onRetry={() => load()} className="text-xs text-secondary">Couldn&apos;t load your steps.</LoadFailedLine>;
   if (!data) return <p className="flex items-center gap-2 text-xs text-muted"><Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden /> Loading…</p>;
   return (
     <div className="space-y-3">
+      {failed && <LoadFailedLine onRetry={() => load()} className="text-xs text-amber-700 dark:text-amber-300">The last refresh did not finish. What is shown is from the last load and may be out of date.</LoadFailedLine>}
       {isManager && (
         <div role="group" aria-label="Whose steps" className="inline-flex overflow-hidden rounded-lg border border-default">
           {(["mine", "team"] as const).map((s) => (
@@ -213,7 +221,7 @@ function Today() {
   );
 }
 
-function StepCard({ item, outcomes, onDone, templates = [], reasons }: { item: Item; outcomes: Outcome[]; onDone: () => void; templates?: Template[]; reasons?: string[] }) {
+function StepCard({ item, outcomes, onDone, templates = [], reasons }: { item: Item; outcomes: Outcome[]; onDone: () => void | Promise<unknown>; templates?: Template[]; reasons?: string[] }) {
   // C-ENG-17: the subject as sent — the step's, or a picked template's (filled for this person).
   const [subject, setSubject] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -357,7 +365,8 @@ function StepCard({ item, outcomes, onDone, templates = [], reasons }: { item: I
         </p>
       )}
       {item.doNotContact === null && (item.state === "active" || item.state === "paused") && (
-        <p role="alert" className="mt-2 text-[11px] text-muted">Couldn&apos;t check whether {item.contactName ?? "this person"} asked not to be contacted, so sending and calling are held back. Reload to check again.</p>
+        // A check that failed once is asked again from here: "Reload to check again" sent the rep away from the list (2026-12-24 sweep).
+        <LoadFailedLine onRetry={onDone} className="mt-2 text-[11px] text-muted">Couldn&apos;t check whether {item.contactName ?? "this person"} asked not to be contacted, so sending and calling are held back.</LoadFailedLine>
       )}
       <div className={showBrief && s?.kind === "email" ? "grid items-start gap-x-2 md:grid-cols-[1fr_16rem]" : ""}>
       {draft !== null ? (
@@ -502,7 +511,7 @@ function StepCard({ item, outcomes, onDone, templates = [], reasons }: { item: I
 
 function Flows() {
   const isManager = useIsSalesCoachManager();
-  const members = useTeamMembers();
+  const [members, retryMembers] = useTeamMembers();
   const nameOf = (id?: string) => members?.find((m) => m.id === id)?.name ?? "a teammate";
   const [sharing, setSharing] = useState<string | null>(null);
   const [shareErr, setShareErr] = useState<string | null>(null);
@@ -540,11 +549,13 @@ function Flows() {
     if (!r.ok) setShareErr((r.j as { error?: string }).error ?? "Couldn't change who can use that flow.");
     void load();
   };
-  if (failed) return <p role="alert" className="text-xs text-secondary">Couldn&apos;t load flows. Refresh to try again.</p>;
+  // Only a failed FIRST load replaces the panel; a refresh after an action that fails keeps it under a notice (2026-12-24).
+  if (failed && !flows) return <LoadFailedLine onRetry={() => load()} className="text-xs text-secondary">Couldn&apos;t load flows.</LoadFailedLine>;
   if (!flows) return <p className="flex items-center gap-2 text-xs text-muted"><Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden /> Loading…</p>;
   return (
     <div className="space-y-3">
-      {editing ? <FlowEditor canCompany={isManager} onSaved={() => { setEditing(false); void load(); }} onCancel={() => setEditing(false)} /> : (
+      {failed && <LoadFailedLine onRetry={() => load()} className="text-xs text-amber-700 dark:text-amber-300">The last refresh did not finish. What is shown is from the last load and may be out of date.</LoadFailedLine>}
+      {editing ? <FlowEditor canCompany={isManager} onSaved={() => { setEditing(false); void load(); }} onMaybeSaved={() => void load()} onCancel={() => setEditing(false)} /> : (
         <button type="button" onClick={() => setEditing(true)} className="inline-flex items-center gap-1 rounded-lg bg-brand px-3 py-1.5 text-xs font-semibold text-black"><Plus className="h-3.5 w-3.5" aria-hidden /> New flow</button>
       )}
       {flows.length === 0 ? <p className="text-xs text-secondary">No flows yet.</p> : (
@@ -563,7 +574,7 @@ function Flows() {
               {sharing === f.id && (
                 <fieldset className="mt-2 rounded-lg border border-default p-2">
                   <legend className="px-1 text-[11px] text-secondary">Teammates who can see this flow and put their own deals&apos; people through it</legend>
-                  {members === undefined ? <p className="text-muted">Loading your team…</p> : members === null ? <p role="alert" className="text-muted">Couldn&apos;t load your team. Refresh to try again.</p> : members.filter((m) => m.id !== f.ownerId).length === 0 ? <p className="text-muted">Nobody else on your team yet.</p> : (
+                  {members === undefined ? <p className="text-muted">Loading your team…</p> : members === null ? <LoadFailedLine onRetry={retryMembers} className="text-muted">Couldn&apos;t load your team.</LoadFailedLine> : members.filter((m) => m.id !== f.ownerId).length === 0 ? <p className="text-muted">Nobody else on your team yet.</p> : (
                     <ul className="grid gap-1 sm:grid-cols-2">
                       {members.filter((m) => m.id !== f.ownerId).map((m) => {
                         const on = f.sharedWith?.includes(m.id) ?? false;
@@ -586,7 +597,11 @@ function Flows() {
   );
 }
 
-function FlowEditor({ canCompany, onSaved, onCancel }: { canCompany: boolean; onSaved: () => void; onCancel: () => void }) {
+/** A flow or agent save with no answer may have created it; the list under the editor is read again to check. */
+export const FLOW_NO_ANSWER = "The server did not answer, so the flow may have been saved. Check the flows listed below before saving again.";
+export const AGENT_NO_ANSWER = "The server did not answer, so the agent may have been saved. Check the agents listed below before saving again.";
+
+function FlowEditor({ canCompany, onSaved, onMaybeSaved, onCancel }: { canCompany: boolean; onSaved: () => void; onMaybeSaved?: () => void; onCancel: () => void }) {
   const [name, setName] = useState("");
   const [isCompany, setIsCompany] = useState(false);
   const [steps, setSteps] = useState<Step[]>([{ kind: "email", delay: { amount: 0, unit: "business_days" }, title: "Following up on our call, {first_name}", body: "Hi {first_name},\n\n" }]);
@@ -617,16 +632,17 @@ function FlowEditor({ canCompany, onSaved, onCancel }: { canCompany: boolean; on
   const save = async () => {
     setBusy(true);
     setErr(null);
-    try {
-      const r = await fetch("/api/coach/remote/engage/flows", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ name: name.trim(), isCompany, steps }) });
-      const j = (await r.json().catch(() => ({}))) as { error?: string };
-      if (!r.ok) throw new Error(j.error ?? "Couldn't save the flow.");
-      onSaved();
-    } catch (e) {
-      setErr(errorText(e, "Couldn't save the flow."));
-    } finally {
-      setBusy(false);
+    // Saving creates a flow, so an answer that never came may hide a saved one: the list below is read again and the
+    // editor keeps its steps, rather than inviting a second Save that would make two (CLAUDE.md §2.2: sendJson decides).
+    const r = await sendJson("/api/coach/remote/engage/flows", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ name: name.trim(), isCompany, steps }) });
+    setBusy(false);
+    if (r.unknown) {
+      setErr(FLOW_NO_ANSWER);
+      onMaybeSaved?.();
+      return;
     }
+    if (!r.ok) return setErr((r.j as { error?: string }).error ?? "Couldn't save the flow.");
+    onSaved();
   };
   return (
     <div className="space-y-2 rounded-xl border border-default bg-surface p-3 text-xs">
@@ -703,8 +719,10 @@ type StepStatRow = {
 function FlowSteps({ flowId, days }: { flowId: string; days: 30 | 90 }) {
   const [data, setData] = useState<{ flow: { name: string }; steps: StepStatRow[] } | "failed" | null>(null);
   const [drill, setDrill] = useState<{ step: number; measure: (typeof MEASURES)[number]["key"] } | null>(null);
+  const [attempt, setAttempt] = useState(0);
   useEffect(() => {
     let live = true;
+    setData(null);
     fetch(`/api/coach/remote/engage/stats/steps?flowId=${flowId}&days=${days}`, { cache: "no-store" })
       .then(async (r) => {
         if (!r.ok) throw new Error(String(r.status));
@@ -715,8 +733,8 @@ function FlowSteps({ flowId, days }: { flowId: string; days: 30 | 90 }) {
     return () => {
       live = false;
     };
-  }, [flowId, days]);
-  if (data === "failed") return <p role="alert" className="text-xs text-secondary">Couldn&apos;t load this flow&apos;s steps. Refresh to try again.</p>;
+  }, [flowId, days, attempt]);
+  if (data === "failed") return <LoadFailedLine onRetry={() => setAttempt((n) => n + 1)} className="text-xs text-secondary">Couldn&apos;t load this flow&apos;s steps.</LoadFailedLine>;
   if (!data) return <p className="flex items-center gap-2 text-xs text-muted"><Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden /> Loading steps…</p>;
   const count = (r: StepStatRow, m: (typeof MEASURES)[number]["key"]) =>
     m === "done" ? r.done : m === "skipped" ? r.skipped : m === "connected" ? r.connected : m === "meetings" ? r.meetings : m === "replied" ? r.replied : r.optedOut;
@@ -786,6 +804,7 @@ function Analytics() {
   const [failed, setFailed] = useState(false);
   const [names, setNames] = useState<Map<string, string>>(new Map());
   const [openFlow, setOpenFlow] = useState<string | null>(null);
+  const [attempt, setAttempt] = useState(0);
   useEffect(() => {
     let live = true;
     setData(null);
@@ -800,7 +819,7 @@ function Analytics() {
     return () => {
       live = false;
     };
-  }, [days]);
+  }, [days, attempt]);
   useEffect(() => {
     fetch("/api/team")
       .then((r) => (r.ok ? r.json() : Promise.reject(new Error(String(r.status)))))
@@ -856,7 +875,7 @@ function Analytics() {
           <button key={d} type="button" aria-pressed={days === d} onClick={() => setDays(d)} className={`px-2.5 py-1 text-xs ${days === d ? "bg-brand/15 font-semibold text-primary" : "text-secondary hover:text-primary"}`}>{d} days</button>
         ))}
       </div>
-      {failed ? <p role="alert" className="text-xs text-secondary">Couldn&apos;t load Engage analytics. Refresh to try again.</p> : !data ? (
+      {failed ? <LoadFailedLine onRetry={() => setAttempt((n) => n + 1)} className="text-xs text-secondary">Couldn&apos;t load Engage analytics.</LoadFailedLine> : !data ? (
         <p className="flex items-center gap-2 text-xs text-muted"><Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden /> Loading…</p>
       ) : data.byFlow.length === 0 ? (
         <p className="text-xs text-secondary">No one was enrolled in a flow or worked a step in the last {days} days.</p>
@@ -961,17 +980,19 @@ function useTrackers() {
  * 0507 (C-AI-24): the company's live on-demand agents, for an agent's "run an on-demand agent" action. null when they
  * couldn't be read, so the form says so (as the tracker and flow pickers do) instead of hiding the action.
  */
-function useOnDemandList() {
+function useOnDemandList(): [Array<{ id: string; name: string }> | null, () => void] {
   const [list, setList] = useState<Array<{ id: string; name: string }> | null>([]);
+  const [attempt, setAttempt] = useState(0);
   useEffect(() => {
     let live = true;
+    setList([]);
     fetch("/api/coach/remote/on-demand-agents", { cache: "no-store" })
       .then(async (r) => (r.ok ? ((await r.json()) as { agents?: Array<{ id: string; name: string }> }) : null))
       .then((j) => { if (live) setList(Array.isArray(j?.agents) ? j.agents.map((a) => ({ id: a.id, name: a.name })) : null); })
       .catch(() => live && setList(null));
     return () => { live = false; };
-  }, []);
-  return list;
+  }, [attempt]);
+  return [list, useCallback(() => setAttempt((n) => n + 1), [])];
 }
 function useOpenStageNames() {
   // undefined while loading (never "no stages set up yet" before the answer), null when they couldn't be read.
@@ -1006,7 +1027,7 @@ function Agents() {
   const companyFields = useCompanyFields();
   const fieldWord = (t: AgentTrigger) =>
     t.field === "amount" ? "amount" : t.field === "close_date" ? "close date" : customFieldWord(companyFields, t.field_id);
-  const members = useTeamMembers();
+  const [members] = useTeamMembers();
   const memberName = (id: string) => members?.find((m) => m.id === id)?.name ?? "a teammate";
   const [data, setData] = useState<{ agents: AgentRow[]; runs: RunRow[]; decisions?: Decision[]; viewerId?: string } | null>(null);
   const [failed, setFailed] = useState(false);
@@ -1073,11 +1094,13 @@ function Agents() {
     if ("decide" in body) setMsg(body.decision === "decline" ? "Declined — the agent did nothing on that deal." : j.skipped ? `Approved: ${j.skipped}` : `Approved: ${(j.results ?? []).map((x) => x.detail).join(" ")}`);
     void load();
   };
-  if (failed) return <p role="alert" className="text-xs text-secondary">Couldn&apos;t load agents. Refresh to try again.</p>;
+  // Only a failed FIRST load replaces the panel; a refresh after an action that fails keeps it under a notice (2026-12-24).
+  if (failed && !data) return <LoadFailedLine onRetry={() => load()} className="text-xs text-secondary">Couldn&apos;t load agents.</LoadFailedLine>;
   if (!data) return <p className="flex items-center gap-2 text-xs text-muted"><Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden /> Loading…</p>;
   return (
     <div className="space-y-3 text-xs">
-      {editing ? <AgentEditor key={start?.key ?? "blank"} start={start} onSaved={() => { setEditing(false); setStart(null); void load(); }} onCancel={() => { setEditing(false); setStart(null); }} /> : (
+      {failed && <LoadFailedLine onRetry={() => load()} className="text-xs text-amber-700 dark:text-amber-300">The last refresh did not finish. What is shown is from the last load and may be out of date.</LoadFailedLine>}
+      {editing ? <AgentEditor key={start?.key ?? "blank"} start={start} onSaved={() => { setEditing(false); setStart(null); void load(); }} onMaybeSaved={() => void load()} onCancel={() => { setEditing(false); setStart(null); }} /> : (
         <div className="space-y-1.5">
           <button type="button" onClick={() => setEditing(true)} className="inline-flex items-center gap-1 rounded-lg bg-brand px-3 py-1.5 font-semibold text-black"><Plus className="h-3.5 w-3.5" aria-hidden /> New agent</button>
           {/* Engage plan E8 (Gong F27.9): a template only fills the editor; nothing is saved until Save. */}
@@ -1164,13 +1187,23 @@ function OnDemandAgents({ onAutomate }: { onAutomate?: (a: { id: string; name: s
   const [docText, setDocText] = useState("");
   const [msg, setMsg] = useState<string | null>(null);
   const [confirmRetire, setConfirmRetire] = useState<string | null>(null);
+  // A re-read that failed over agents already listed (cross-exam round 27): after an add with no answer the connection is
+  // often still down, and swapping the list for "Couldn't load" left nothing to check the "may have gone through" line
+  // against. Only a failed FIRST read replaces the list; a failed re-read keeps it, with a notice.
+  const [refreshFailed, setRefreshFailed] = useState(false);
   const load = useCallback(async () => {
+    const failed = () => {
+      setList((prev) => (Array.isArray(prev) ? prev : "failed"));
+      setRefreshFailed(true);
+    };
     try {
       const r = await fetch("/api/coach/remote/on-demand-agents", { cache: "no-store" });
       const j = r.ok ? ((await r.json()) as { agents?: unknown }) : null;
-      setList(j && Array.isArray(j.agents) ? (j.agents as Array<{ id: string; name: string; instruction: string; reference?: { name: string; chars: number } | null }>) : "failed");
+      if (!j || !Array.isArray(j.agents)) return failed();
+      setList(j.agents as Array<{ id: string; name: string; instruction: string; reference?: { name: string; chars: number } | null }>);
+      setRefreshFailed(false);
     } catch {
-      setList("failed");
+      failed();
     }
   }, []);
   useEffect(() => {
@@ -1180,7 +1213,7 @@ function OnDemandAgents({ onAutomate }: { onAutomate?: (a: { id: string; name: s
     setMsg(null);
     const r = await sendJson("/api/coach/remote/on-demand-agents", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
     const j = r.j as { error?: string };
-    if (!r.ok) return setMsg(j.error ?? "Couldn't save that.");
+    if (!r.ok) { if (r.unknown) await load(); return setMsg(j.error ?? "Couldn't save that."); }
     // A retire keeps a half-typed new agent (review 2026-11-27); only an add clears the form.
     if ("name" in body) {
       setName("");
@@ -1226,7 +1259,8 @@ function OnDemandAgents({ onAutomate }: { onAutomate?: (a: { id: string; name: s
       {docHalf && <p className="text-amber-700 dark:text-amber-300">{docName.trim() ? "Add the document's text (at least 20 characters), or clear its name." : "Give the document a name, or clear its text."}</p>}
       <button type="button" disabled={!name.trim() || instruction.trim().length < 10 || docHalf} onClick={() => void post({ name: name.trim(), instruction: instruction.trim(), ...(docName.trim() && docText.trim() ? { reference: { name: docName.trim(), text: docText.trim() } } : {}) })} className="rounded-lg bg-brand px-3 py-1 font-semibold text-black disabled:opacity-50">Add on-demand agent</button>
       {msg && <p role="status" className="text-amber-700 dark:text-amber-300">{msg}</p>}
-      {list === "failed" ? <p role="alert" className="text-secondary">Couldn&apos;t load on-demand agents. Refresh to try again.</p> : list && list.length > 0 && (
+      {refreshFailed && Array.isArray(list) && <LoadFailedLine onRetry={() => load()} className="text-amber-700 dark:text-amber-300">The last refresh of the on-demand agents did not finish. What is shown is from the last load and may be out of date.</LoadFailedLine>}
+      {list === "failed" ? <LoadFailedLine onRetry={() => load()} className="text-secondary">Couldn&apos;t load on-demand agents.</LoadFailedLine> : list && list.length > 0 && (
         <ul className="space-y-1">
           {list.map((a) => (
             <li key={a.id} className="flex flex-wrap items-start gap-2 rounded-lg border border-default p-2">
@@ -1252,7 +1286,7 @@ function OnDemandAgents({ onAutomate }: { onAutomate?: (a: { id: string; name: s
   );
 }
 
-function AgentEditor({ start, onSaved, onCancel }: { start?: AgentTemplate | null; onSaved: () => void; onCancel: () => void }) {
+function AgentEditor({ start, onSaved, onMaybeSaved, onCancel }: { start?: AgentTemplate | null; onSaved: () => void; onMaybeSaved?: () => void; onCancel: () => void }) {
   const trackers = useTrackers();
   // A template (E8) only sets where the editor starts; every field stays the manager's to change.
   const t = start?.trigger;
@@ -1273,7 +1307,7 @@ function AgentEditor({ start, onSaved, onCancel }: { start?: AgentTemplate | nul
   // 0472 (C-ENG-04): the outcomes a "call ends with an outcome" agent runs on.
   const [outcomes, setOutcomes] = useState<string[]>(t?.kind === "call_outcome" ? (t.outcomes ?? []) : []);
   // 0469 (C-AI-18): conditions on any trigger — a minimum amount, and/or only some reps' deals.
-  const members = useTeamMembers();
+  const [members, retryMembers] = useTeamMembers();
   const [minAmount, setMinAmount] = useState(t?.when?.min_amount !== undefined ? String(t.when.min_amount) : "");
   const [repIds, setRepIds] = useState<string[]>(t?.when?.reps ?? []);
   // 0506 (C-DEAL-57): only when the deal is at one of these stages — the company's open stages to tick.
@@ -1296,7 +1330,7 @@ function AgentEditor({ start, onSaved, onCancel }: { start?: AgentTemplate | nul
   const [fillFields, setFillFields] = useState(start ? !!has("fields") : false);
   // 0508 (C-AI-26): each run waits for the owner's approval before it acts.
   const [needsApproval, setNeedsApproval] = useState(false);
-  const onDemandList = useOnDemandList();
+  const [onDemandList, retryOnDemand] = useOnDemandList();
   const startOnDemand = has("on_demand") as Extract<AgentAction, { kind: "on_demand" }> | undefined;
   const [onDemandId, setOnDemandId] = useState(startOnDemand?.agent_id ?? "");
   const flows = useUsableFlows();
@@ -1323,7 +1357,13 @@ function AgentEditor({ start, onSaved, onCancel }: { start?: AgentTemplate | nul
     setErr(null);
     const r = await sendJson("/api/coach/remote/agents", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ name: name.trim(), trigger: { ...(when === "tag" ? { kind: "comment_tagged", tag: tagClean } : when === "new" ? { kind: "deal_created" } : when === "outcome" ? { kind: "call_outcome", outcomes } : when === "contact" ? { kind: "contact_added", ...(contactRole ? { role: contactRole } : {}) } : when === "field" ? (fieldName.startsWith("custom:") ? { kind: "field_changed", field: "custom", field_id: fieldName.slice(7) } : { kind: "field_changed", field: fieldName }) : when === "call" ? { kind: "call_linked" } : when === "prep" ? { kind: "next_call_tomorrow" } : when === "quiet" ? { kind: "deal_gone_quiet" } : when === "close" ? { kind: "close_date_near", days: closeDays } : when === "tracker" ? { kind: "tracker_heard", tracker_id: trackerId } : { kind: "deal_stage", ...(status ? { status } : {}), ...(label.trim() ? { label: label.trim() } : {}) }), ...whenBody }, actions, ...(needsApproval ? { needs_approval: true } : {}) }) });
     const j = r.j as { error?: string };
-    if (!r.ok) return setErr(j.error ?? "Couldn't save the agent.");
+    // Saving creates an agent: with no answer the list is read again and the editor stays filled in (as for a flow).
+    if (r.unknown) {
+      setErr(AGENT_NO_ANSWER);
+      onMaybeSaved?.();
+      return;
+    }
+    if (!r.ok) { return setErr(j.error ?? "Couldn't save the agent."); }
     onSaved();
   };
   return (
@@ -1437,7 +1477,7 @@ function AgentEditor({ start, onSaved, onCancel }: { start?: AgentTemplate | nul
         {minBad && <p className="text-amber-700 dark:text-amber-300">Enter an amount of 0 or more, or leave it empty.</p>}
         <div className="flex flex-wrap items-center gap-2">
           <span>the deal&apos;s rep is</span>
-          {members === undefined ? <span className="text-muted">loading your team…</span> : members === null ? <span className="text-muted">couldn&apos;t load your team</span> : members.length === 0 ? <span className="text-muted">no teammates yet</span> : members.map((m) => (
+          {members === undefined ? <span className="text-muted">loading your team…</span> : members === null ? <LoadFailedLine onRetry={retryMembers} className="text-muted">Couldn&apos;t load your team.</LoadFailedLine> : members.length === 0 ? <span className="text-muted">no teammates yet</span> : members.map((m) => (
             <label key={m.id} className="flex items-center gap-1"><input type="checkbox" checked={repIds.includes(m.id)} disabled={!repIds.includes(m.id) && repIds.length >= 50} onChange={(e) => { const on = e.currentTarget.checked; setRepIds((r) => (on ? [...r, m.id] : r.filter((x) => x !== m.id))); }} /> {m.name}</label>
           ))}
           {repIds.length === 0 && members?.length ? <span className="text-[11px] text-muted">(none ticked: any rep)</span> : null}
@@ -1456,7 +1496,7 @@ function AgentEditor({ start, onSaved, onCancel }: { start?: AgentTemplate | nul
         <label className="flex items-center gap-1"><input type="checkbox" checked={playbook} onChange={(e) => setPlaybook(e.currentTarget.checked)} /> Read the playbook from the deal&apos;s calls (the AI&apos;s evidence for each element; the rep validates it)</label>
         <label className="flex items-center gap-1"><input type="checkbox" checked={fillFields} onChange={(e) => setFillFields(e.currentTarget.checked)} /> Fill the AI fields from the deal&apos;s calls (each answer cites its lines; never over a value the team set)</label>
         <label className="flex items-center gap-1"><input type="checkbox" checked={needsApproval} onChange={(e) => setNeedsApproval(e.currentTarget.checked)} /> Ask me to approve each run before it acts (it says what it would do, and does it only when you approve)</label>
-        {onDemandList === null && !onDemandId && <p role="alert" className="text-[11px] text-muted">Couldn&apos;t load your on-demand agents, so running one isn&apos;t offered. Refresh to try again.</p>}
+        {onDemandList === null && !onDemandId && <LoadFailedLine onRetry={retryOnDemand} className="text-[11px] text-muted">Couldn&apos;t load your on-demand agents, so running one isn&apos;t offered.</LoadFailedLine>}
         {((onDemandList?.length ?? 0) > 0 || onDemandId) && (
           <label className="flex flex-wrap items-center gap-1">
             Run the on-demand agent

@@ -24,6 +24,11 @@ import { useDialog } from "@/components/ui/useDialog";
  * one.
  */
 
+// Said when the server did not answer, or failed without a sentence: the record may exist (resolutions are permanent).
+// The standard no-answer words, as sendJson's MAY_HAVE_GONE_THROUGH (supervisor I5): one sentence everywhere.
+const MAY_HAVE_SAVED =
+  "The server did not answer, so this resolution may have been saved. Close this and check the conversation before capturing it again, so it is not saved twice.";
+
 export function ResolutionCaptureModal({
   conversationId,
   open,
@@ -72,8 +77,10 @@ export function ResolutionCaptureModal({
         }
       );
       if (!res.ok) {
-        const data = await res.json().catch(() => ({}));
-        setError(data.error ?? "Couldn't capture.");
+        const data = (await res.json().catch(() => null)) as { error?: unknown } | null;
+        // A failure with no sentence (a gateway timeout) can come after the record was written, and a resolution is
+        // permanent: it says to check rather than inviting a second capture (2026-12-24).
+        setError(typeof data?.error === "string" ? data.error : MAY_HAVE_SAVED);
         return;
       }
       const data = await res.json().catch(() => null);
@@ -82,6 +89,9 @@ export function ResolutionCaptureModal({
       setIssueSummary("");
       setWhatWorked("");
       setCategory("");
+    } catch {
+      // No answer had no catch: the button stopped and nothing was said. What was written stays in the form.
+      setError(MAY_HAVE_SAVED);
     } finally {
       submittingRef.current = false;
       setSubmitting(false);

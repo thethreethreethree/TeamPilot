@@ -1,10 +1,10 @@
 // @vitest-environment jsdom
 import { describe, it, expect, vi, afterEach } from "vitest";
-import { render, screen, cleanup, fireEvent } from "@testing-library/react";
+import { render, screen, cleanup, fireEvent, waitFor } from "@testing-library/react";
 import { SessionTranscript } from "../SessionTranscript";
 
 /** Editable transcripts (0311) on screen: who gets the pencil, what a save sends, and the "edited" mark. */
-const json = (body: unknown, status = 200) => Promise.resolve({ ok: status < 400, status, json: () => Promise.resolve(body) });
+const json = (body: unknown, status = 200) => Promise.resolve({ ok: status < 400, status, json: () => Promise.resolve(body), text: () => Promise.resolve(JSON.stringify(body)) });
 afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
@@ -105,5 +105,29 @@ describe("SessionTranscript editing", () => {
     fireEvent.click(screen.getByRole("button", { name: /Full transcript/ }));
     expect(await screen.findByRole("button", { name: /Refresh the AI notes/ })).toBeTruthy();
   });
-});
 
+  it("a correction whose re-read fails keeps the transcript on screen, says it may be out of date, and is never a spinner", async () => {
+    let reads = 0;
+    let release: () => void = () => {};
+    vi.stubGlobal("fetch", vi.fn((url: string, init?: { method?: string }) => {
+      if (url.includes("transcript-edit") && init?.method === "POST") return json({ ok: true, changed: true, version: 2 });
+      if (url.includes("transcript-edit")) return json({ canEdit: true, edits: [] });
+      reads += 1;
+      if (reads === 1) return json({ segments: SEGS });
+      return new Promise((r) => { release = () => r({ ok: false, status: 500, json: () => Promise.resolve({}) }); });
+    }));
+    render(<SessionTranscript sessionId="s1" />);
+    fireEvent.click(screen.getByRole("button", { name: /Full transcript/ }));
+    expect(await screen.findByText("we can do fifteen a month")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Correct this line" }));
+    fireEvent.change(screen.getByLabelText("Corrected words for this line"), { target: { value: "we can do sixteen a month" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save correction" }));
+    await waitFor(() => expect(reads).toBe(2));
+    expect(screen.queryByText(/Loading the transcript/)).toBeNull();
+    expect(screen.getByText("we can do fifteen a month")).toBeTruthy();
+    release();
+    expect(await screen.findByText(/The last refresh did not finish/)).toBeTruthy();
+    expect(screen.getByText("we can do fifteen a month")).toBeTruthy();
+    expect(screen.queryByText(/Couldn.t load the transcript/)).toBeNull();
+  });
+});

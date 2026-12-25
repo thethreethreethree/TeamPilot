@@ -52,8 +52,11 @@ describe("AskCalls", () => {
     render(<AskCalls title="Ask" calls={calls.slice(0, 1)} onDemand />);
     await waitFor(() => expect(urls).toEqual(["/api/coach/remote/on-demand-agents"]));
     expect(screen.queryByRole("group", { name: "On-demand agents" })).toBeNull();
-    expect(await screen.findByText("Couldn't load your team's agents. Refresh to try again.")).toBeTruthy();
+    expect(await screen.findByText("Couldn't load your team's agents.")).toBeTruthy();
     expect(screen.getByRole("button", { name: "Ask" })).toBeTruthy();
+    // Try again reads the list again (2026-12-24 sweep: the line said only to refresh the page).
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+    await waitFor(() => expect(urls).toEqual(["/api/coach/remote/on-demand-agents", "/api/coach/remote/on-demand-agents"]));
   });
   it("past 10 calls, deep asks up to 50 of them in one question (E18); off by default", async () => {
     const many = Array.from({ length: 23 }, (_, i) => ({ sessionId: `m${i}`, label: `Call ${i}` }));

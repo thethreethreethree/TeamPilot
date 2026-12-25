@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { useConfirmDialog } from "@/components/ui/usePromptDialog";
 import { Tag } from "lucide-react";
+import LoadFailedLine from "@/components/ui/LoadFailedLine";
 
 /**
  * The company's call categories, for company admins (2026-11-26, F10.10; migration 0367). Add one, or retire one (calls
@@ -34,7 +35,7 @@ export function CallCategoriesPanel() {
   useEffect(() => {
     void load();
   }, [load]);
-  if (failed && !list) return <p role="alert" className="rounded-2xl border border-default bg-surface p-4 text-xs text-muted">Couldn&apos;t load call categories.</p>;
+  if (failed && !list) return <LoadFailedLine onRetry={() => load()} className="rounded-2xl border border-default bg-surface p-4 text-xs text-muted">Couldn&apos;t load call categories.</LoadFailedLine>;
   if (!list || !canManage) return null;
   const send = async (method: string, body: unknown, ok: string) => {
     setBusy(true);

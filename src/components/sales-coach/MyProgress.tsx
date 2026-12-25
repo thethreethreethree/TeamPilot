@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import LoadFailedLine from "@/components/ui/LoadFailedLine";
 import Link from "next/link";
 
 /**
@@ -44,6 +45,7 @@ function Trend({ rows }: { rows: Row[] }) {
 export function MyProgress({ module = "sales_coach" }: { module?: "sales_coach" | "remote_sales" } = {}) {
   const [data, setData] = useState<Resp | null>(null);
   const [failed, setFailed] = useState(false);
+  const [attempt, setAttempt] = useState(0);
 
   useEffect(() => {
     let alive = true;
@@ -55,9 +57,20 @@ export function MyProgress({ module = "sales_coach" }: { module?: "sales_coach" 
     return () => {
       alive = false;
     };
-  }, [module]);
+  }, [module, attempt]);
 
-  if (failed) return <p role="alert" className="rounded-xl border border-default bg-surface p-4 text-xs text-muted">Couldn&apos;t load your progress. Refresh to try again.</p>;
+  if (failed)
+    return (
+      <LoadFailedLine
+        onRetry={() => {
+          setFailed(false);
+          setAttempt((n) => n + 1);
+        }}
+        className="rounded-xl border border-default bg-surface p-4 text-xs text-muted"
+      >
+        Couldn&apos;t load your progress.
+      </LoadFailedLine>
+    );
   if (!data || data.sessions === 0) return null; // no points yet → the board's own empty-state copy covers it
 
   const recent = [...data.rows].reverse().slice(0, 6);

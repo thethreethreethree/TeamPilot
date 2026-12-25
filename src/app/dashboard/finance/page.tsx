@@ -14,7 +14,7 @@ import {
   Loader2,
   Landmark,
 } from "lucide-react";
-import { sendJson } from "@/lib/http/fetchJson";
+import { sendJson, UNSURE_TITLE } from "@/lib/http/fetchJson";
 import { formatLedgerDifference, formatMoney, formatMoneyCompact } from "@/lib/finance/format";
 
 // Money arrives already-aggregated from SQL (decision #3 — no JS money math). We only FORMAT here.
@@ -79,7 +79,8 @@ export default function FinancePage() {
         toast.success("Finance initialized", "Standard chart of accounts created.");
         await load();
       } else {
-        toast.error("Couldn't initialize finance", j?.error ?? "");
+        if (res.unknown) await load();
+        toast.error(res.unknown ? UNSURE_TITLE : "Couldn't initialize finance", j?.error ?? "");
       }
     } finally {
       setInitializing(false);
@@ -113,7 +114,7 @@ export default function FinancePage() {
             </h2>
             <p className="text-sm text-secondary leading-relaxed">
               This is a load error, not an empty ledger — your books are safe.
-              Retry, or refresh the page.
+              Retry below.
             </p>
             <button
               onClick={() => void load()}

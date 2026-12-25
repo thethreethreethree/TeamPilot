@@ -6,7 +6,7 @@ import FinanceNav from "@/components/finance/FinanceNav";
 import { useToast } from "@/components/ui/toast";
 import { Plus, Lock, LockOpen, CheckCircle2 } from "lucide-react";
 import { getJson } from "@/lib/finance/getJson";
-import { sendJson } from "@/lib/http/fetchJson";
+import { sendJson, UNSURE_TITLE } from "@/lib/http/fetchJson";
 import { useLoadFailure } from "@/lib/finance/useLoadFailure";
 import FinanceStaleNotice from "@/components/finance/FinanceStaleNotice";
 import { loadErrorSuffix } from "@/lib/finance/loadErrorText";
@@ -73,7 +73,7 @@ export default function PeriodsPage() {
       setEnd("");
       toast.success("Period created");
       void load();
-    } else toast.error("Couldn't create period", j?.error ?? "");
+    } else { if (res.unknown) void load(); toast.error(res.unknown ? UNSURE_TITLE : "Couldn't create period", j?.error ?? ""); }
   };
 
   const act = async (id: string, action: "close" | "reopen" | "lock") => {
@@ -88,7 +88,7 @@ export default function PeriodsPage() {
     if (res.ok) {
       toast.success(`Period ${action}d`);
       void load();
-    } else toast.error(`Couldn't ${action}`, j?.error ?? "");
+    } else { if (res.unknown) void load(); toast.error(res.unknown ? UNSURE_TITLE : `Couldn't ${action}`, j?.error ?? ""); }
   };
 
   return (

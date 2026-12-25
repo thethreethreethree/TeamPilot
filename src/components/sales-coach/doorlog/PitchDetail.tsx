@@ -5,6 +5,7 @@ import Link from "next/link";
 import { SCORE_LABEL } from "@/lib/coach/doorlog/scoreLabels";
 import { mmss, speakerLetters, type DoorConversation, type FieldStats, type PitchLine } from "@/lib/coach/doorlog/pitchLines";
 import { ArrowLeft, CheckCircle2, AlertTriangle, Drama } from "lucide-react";
+import LoadFailedLine from "@/components/ui/LoadFailedLine";
 
 /**
  * Per-pitch detail (Macro Mode Report Card drill-down): transcript + per-pitch analysis (summary,
@@ -42,8 +43,11 @@ export function PitchDetail({ pitchId }: { pitchId: string }) {
   const [loadError, setLoadError] = useState(false);
   const audioRef = useRef<HTMLAudioElement | null>(null);
   // A recording this browser can't play (e.g. a WebM file on an older iPhone) or a link that expired says so,
-  // instead of a player that silently does nothing. Reloading the page fetches a fresh link.
+  // instead of a player that silently does nothing. Try again fetches a fresh link in place (2026-12-24 sweep: it
+  // said to reload the page, which also lost the rep's place in the transcript).
   const [audioFailed, setAudioFailed] = useState(false);
+  const mountedRef = useRef(true);
+  useEffect(() => () => { mountedRef.current = false; }, []);
   // Jump the player to a line and play from there (door player, 2026-12-06).
   const playAt = useCallback((ms: number) => {
     const a = audioRef.current;
@@ -77,6 +81,21 @@ export function PitchDetail({ pitchId }: { pitchId: string }) {
   useEffect(() => {
     void load();
   }, [load]);
+
+  // A fresh recording link without the page going back to its loading state. A read that fails leaves the line up,
+  // and the line then says it still did not load.
+  const freshAudio = useCallback(async () => {
+    try {
+      const r = await fetch(`/api/coach/sales-session/report-card/${pitchId}`);
+      if (!r.ok) return;
+      const next = (await r.json()) as Detail;
+      if (!mountedRef.current) return;
+      setDetail(next);
+      setAudioFailed(false);
+    } catch {
+      /* the line stays and says it still did not load */
+    }
+  }, [pitchId]);
 
   return (
     <div className="flex-1 min-h-0 overflow-y-auto bg-base px-4 pt-[max(1rem,env(safe-area-inset-top))] pb-6 max-w-2xl mx-auto w-full">
@@ -216,14 +235,14 @@ export function PitchDetail({ pitchId }: { pitchId: string }) {
             </div>
           )}
 
-          {/* The recording (door player, 2026-12-06). The link lasts 15 minutes; reloading the page gets a new one. */}
+          {/* The recording (door player, 2026-12-06). The link lasts 15 minutes; Try again gets a new one. */}
           {detail.audioUrl && (
             <div className="glass-card p-4 mb-5">
               <h2 className="text-xs font-semibold uppercase tracking-wide text-secondary mb-2">Recording</h2>
               {audioFailed ? (
-                <p className="text-sm text-secondary" role="status">
-                  This recording won&apos;t play in this browser. Reload the page to try again, or open it on a computer.
-                </p>
+                <LoadFailedLine onRetry={freshAudio} className="text-sm text-secondary">
+                  This recording won&apos;t play in this browser. You can also open it on a computer.
+                </LoadFailedLine>
               ) : (
                 <audio ref={audioRef} controls preload="metadata" src={detail.audioUrl} onError={() => setAudioFailed(true)} className="w-full" />
               )}

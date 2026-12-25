@@ -82,7 +82,7 @@ export async function createInvitation(
   if (existingInvite) {
     if (new Date(existingInvite.expires_at) > new Date()) {
       // A LIVE pending invite exists → reject (unchanged behaviour).
-      return { ok: false, error: "A pending invitation already exists for this email. Revoke it first if you want to reissue.", status: 409 };
+      return { ok: false, error: "A pending invitation already exists for this email. Copy its link under Pending invitations on the Team page, or revoke it there to send a new one.", status: 409 };
     }
     // F3 (audit 2026-07-10): the existing invite is EXPIRED but still occupies the
     // (company_id, lower(email)) partial-unique slot — 0098's index predicate is

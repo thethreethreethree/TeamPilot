@@ -5,6 +5,7 @@ import Link from "next/link";
 import { Activity, ChevronDown, Loader2 } from "lucide-react";
 import { useIsSalesCoachManager } from "@/lib/hooks/useCurrentUserRole";
 import type { FeedItem } from "@/lib/coach/remote/activityFeed";
+import LoadFailedLine from "@/components/ui/LoadFailedLine";
 
 /**
  * Today → Activity (gap C-CI-88; Gong's team activity view): calls started, deals worked and Engage steps done, newest
@@ -19,6 +20,8 @@ export function TeamActivity() {
   const [scope, setScope] = useState<"mine" | "team">("mine");
   const [res, setRes] = useState<{ items: FeedItem[]; capped: boolean } | null>(null);
   const [failed, setFailed] = useState(false);
+  // Try again runs the read again (2026-12-24 sweep: this line said only to refresh the page).
+  const [attempt, setAttempt] = useState(0);
   const [names, setNames] = useState<Map<string, string>>(new Map());
   // Action Mode edits (2026-12-15): folded away by default; the feed is read the first time it is opened.
   const [opened, setOpened] = useState(false);
@@ -38,7 +41,7 @@ export function TeamActivity() {
     return () => {
       live = false;
     };
-  }, [scope, opened]);
+  }, [scope, opened, attempt]);
   useEffect(() => {
     if (!opened || scope !== "team") return;
     let live = true;
@@ -88,7 +91,7 @@ export function TeamActivity() {
         )}
       </div>
       {failed ? (
-        <p role="alert" className="text-xs text-secondary">Couldn&apos;t load the activity. Refresh to try again.</p>
+        <LoadFailedLine onRetry={() => setAttempt((n) => n + 1)} className="text-xs text-secondary">Couldn&apos;t load the activity.</LoadFailedLine>
       ) : !res ? (
         <p className="flex items-center gap-2 text-xs text-muted"><Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden /> Loading…</p>
       ) : res.items.length === 0 ? (

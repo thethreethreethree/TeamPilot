@@ -6,6 +6,7 @@ import { useToast } from "@/components/ui/toast";
 import { LearningHint } from "@/components/learning/LearningHint";
 import { createClient } from "@/lib/supabase/client";
 import { errorText } from "@/lib/http/errorText";
+import { answerMayHaveLanded } from "@/lib/http/fetchJson";
 
 /**
  * Asset System v1 — drag/drop + click-to-pick zone.
@@ -27,7 +28,15 @@ export type UploadResult = {
     [key: string]: unknown;
   };
   error?: string;
+  /** No answer, or a gateway page with no sentence, to the upload that files the file: it may be in the library. A caller
+   *  that lists what was uploaded should read it again; nobody should be invited to upload the same file twice. */
+  unknown?: boolean;
 };
+
+/** What a person reads when the upload that files the file got no clear answer. */
+export function uploadMayHaveLanded(filename: string): string {
+  return `The server did not answer, so “${filename}” may have been uploaded. Check before uploading it again, so it is not added twice.`;
+}
 
 // Folder DRAG support: dataTransfer.files does NOT expand directories — a
 // dragged folder arrives as a single 0-byte entry. These walk the dropped
@@ -147,6 +156,15 @@ export function FileDropzone({
       setError(null);
       setUploading(true);
       setProgress(10);
+      // Set once the request that files the file is sent: from then on a lost answer means it may be in the library.
+      let finalizing = false;
+      const mayHaveLanded = () => {
+        const msg = uploadMayHaveLanded(file.name);
+        setError(msg);
+        onUploadComplete?.({ ok: false, unknown: true, error: msg });
+        setUploading(false);
+        setProgress(0);
+      };
       try {
         // Direct-to-storage path (opt-in): sign → upload bytes straight to Storage →
         // finalize with only { storagePath }. This is the ONLY path that gets a real
@@ -183,6 +201,7 @@ export function FileDropzone({
             return;
           }
           setProgress(80);
+          finalizing = true;
           res = await fetch(endpoint ?? "/api/files", {
             method: "POST",
             headers: { "Content-Type": "application/json" },
@@ -202,17 +221,33 @@ export function FileDropzone({
           if (linkedConversationId)
             form.append("linked_conversation_id", linkedConversationId);
           if (linkedTaskId) form.append("linked_task_id", linkedTaskId);
+          finalizing = true;
           res = await fetch(endpoint ?? "/api/files", {
             method: "POST",
             body: form,
           });
         }
         setProgress(90);
-        const data = await res.json();
+        const data = await res.json().catch(() => null);
+        // A failure with no sentence (a gateway page, a timeout) says nothing about whether the file was filed
+        // (answerMayHaveLanded is the one rule, CLAUDE.md §2.2).
+        if (answerMayHaveLanded(res.status, data)) {
+          mayHaveLanded();
+          return;
+        }
         if (!res.ok) {
           setError(data?.error ?? "Upload failed.");
           onUploadComplete?.({ ok: false, error: data?.error });
           setUploading(false);
+          return;
+        }
+        if (!data) {
+          // Filed (a 2xx), but the answer was cut off: the file is there, so the caller reads its list again.
+          const msg = `“${file.name}” was uploaded, but the answer was cut off. Find it in the library.`;
+          setError(msg);
+          onUploadComplete?.({ ok: false, unknown: true, error: msg });
+          setUploading(false);
+          setProgress(0);
           return;
         }
         setProgress(100);
@@ -237,6 +272,12 @@ export function FileDropzone({
           setProgress(0);
         }, 250);
       } catch (e) {
+        // No answer to the upload that files the file: it may have been filed. Earlier steps (sign, the bytes to
+        // storage) file nothing, so trying them again is harmless and they keep their own message.
+        if (finalizing) {
+          mayHaveLanded();
+          return;
+        }
         const msg = errorText(e, "Network error.");
         setError(msg);
         onUploadComplete?.({ ok: false, error: msg });

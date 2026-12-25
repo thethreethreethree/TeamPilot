@@ -14,6 +14,11 @@ import { LearningHint } from "@/components/learning/LearningHint";
 import { inviteRoleGroups, type AssignableOrgRole } from "@/lib/roles";
 import { siteUrl } from "@/lib/siteUrl";
 import { errorText } from "@/lib/http/errorText";
+import { answerMayHaveLanded } from "@/lib/http/fetchJson";
+
+// What the dialog says when the invite answer never arrived (2026-12-24).
+const INVITE_NO_ANSWER =
+  "The server did not answer, so the invitation may have been made. Check Pending invitations on the Team page before sending it again: its link can be copied there.";
 
 /**
  * InviteMemberDialog — shared invite modal mounted in-place wherever
@@ -91,15 +96,27 @@ export function InviteMemberDialog({
     setSubmitting(true);
     setError("");
     try {
-      const res = await fetch("/api/team", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ email: email.trim().toLowerCase(), role }),
-      });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error ?? "Invite failed.");
+      let res: Response;
+      try {
+        res = await fetch("/api/team", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ email: email.trim().toLowerCase(), role }),
+        });
+      } catch {
+        onInvited?.();
+        throw new Error(INVITE_NO_ANSWER);
+      }
+      const data = (await res.json().catch(() => null)) as { error?: string; code?: string } | null;
+      // No sentence on a failure (a gateway page, a body cut off), or a success with no link in it: the invitation may
+      // have been made, and sending again is refused as "already exists" with the link never shown (2026-12-24).
+      if (answerMayHaveLanded(res.status, data) || (res.ok && !data?.code)) {
+        onInvited?.();
+        throw new Error(INVITE_NO_ANSWER);
+      }
+      if (!res.ok) throw new Error(data?.error ?? "Invite failed.");
       // Canonical origin, not window.location.origin (origin-drift class, audit 2026-08-16 #6).
-      const url = `${siteUrl()}/invite/${data.code}`;
+      const url = `${siteUrl()}/invite/${data!.code}`;
       setInviteUrl(url);
       onInvited?.();
     } catch (err) {

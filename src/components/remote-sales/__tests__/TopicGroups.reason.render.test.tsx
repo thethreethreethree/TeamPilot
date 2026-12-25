@@ -4,7 +4,7 @@ import { render, screen, cleanup, fireEvent } from "@testing-library/react";
 import { TopicGroups } from "../TopicGroups";
 
 /** A refused topic-groups read says the route's own sentence (supervisor round 5: the lines never said why). */
-const json = (body: unknown, status = 200) => Promise.resolve({ ok: status < 400, status, json: () => Promise.resolve(body) });
+const json = (body: unknown, status = 200) => Promise.resolve({ ok: status < 400, status, json: () => Promise.resolve(body), text: () => Promise.resolve(JSON.stringify(body)) });
 const GROUPS = [{ id: "g1", name: "price", members: ["pricing", "monthly price"], source: "manager" }, { id: "g2", name: "tv", members: ["hbo", "hbo add-on"], source: "manager" }];
 afterEach(() => {
   cleanup();

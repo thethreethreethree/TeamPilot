@@ -4,6 +4,9 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Loader2, Settings as SettingsIcon, Check, Trash2, AlertTriangle } from "lucide-react";
 import { ScheduleNav } from "@/components/schedule/ScheduleNav";
 import { DEFAULT_SCHEDULE_SETTINGS, type ScheduleSettings } from "@/lib/schedule/settings";
+import LoadFailedLine from "@/components/ui/LoadFailedLine";
+import { isSignedOut, SIGNED_OUT } from "@/lib/http/signedOut";
+import { sendJson } from "@/lib/http/fetchJson";
 
 /**
  * Schedule Management System — company schedule settings (RQ4 / RQ7): timezone + workweek-start.
@@ -18,6 +21,9 @@ export default function ScheduleSettingsPage() {
   const [settings, setSettings] = useState<ScheduleSettings>(DEFAULT_SCHEDULE_SETTINGS);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  // The settings could not be read: the form is not shown (2026-12-24 sweep). It used to show the defaults (UTC, a
+  // Monday week, no name) under a small error line with Save enabled, so one Save wrote them over the real settings.
+  const [loadFailed, setLoadFailed] = useState<string | null>(null);
   const [saved, setSaved] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
   const savingRef = useRef(false);
@@ -33,20 +39,19 @@ export default function ScheduleSettingsPage() {
     clearingRef.current = true;
     setClearing(true);
     setClearMsg(null);
-    try {
-      const res = await fetch("/api/schedule/clear", { method: "POST" });
-      if (res.ok) {
-        const { cleared } = await res.json();
-        setClearMsg(cleared > 0 ? `Cleared ${cleared} shift${cleared === 1 ? "" : "s"}. The schedule is now empty; your staff are unchanged.` : "The schedule was already empty.");
-        setConfirmClear(false);
-      } else {
-        setClearMsg(res.status === 403 ? "Only a manager can clear the schedule." : "Couldn't clear the schedule. Nothing was changed.");
-      }
-    } catch {
-      setClearMsg("Couldn't reach the server.");
-    } finally {
-      clearingRef.current = false;
-      setClearing(false);
+    // "Nothing was changed" is said only when the route answered with a refusal; a gateway page or no answer at all
+    // can come after the shifts were cleared (CLAUDE.md §2.2: sendJson decides what an answer means).
+    const res = await sendJson("/api/schedule/clear", { method: "POST" });
+    clearingRef.current = false;
+    setClearing(false);
+    const cleared = (res.j as { cleared?: unknown }).cleared;
+    if (res.unknown) {
+      setClearMsg("The server did not answer, so the schedule may have been cleared. Open the schedule to check before clearing it again.");
+    } else if (res.ok) {
+      setClearMsg(typeof cleared !== "number" ? "The schedule was cleared. Your staff are unchanged." : cleared > 0 ? `Cleared ${cleared} shift${cleared === 1 ? "" : "s"}. The schedule is now empty; your staff are unchanged.` : "The schedule was already empty.");
+      setConfirmClear(false);
+    } else {
+      setClearMsg(res.status === 403 ? "Only a manager can clear the schedule." : (res.j as { error?: string }).error ?? "Couldn't clear the schedule. Nothing was changed.");
     }
   };
 
@@ -65,10 +70,15 @@ export default function ScheduleSettingsPage() {
     setError(null);
     try {
       const res = await fetch("/api/schedule/settings");
-      if (!res.ok) { setError("Couldn't load settings."); return; }
+      if (!res.ok) {
+        const body = await res.json().catch(() => null);
+        setLoadFailed(isSignedOut(res.status, body) ? ` ${SIGNED_OUT}` : "");
+        return;
+      }
       setSettings(await res.json());
+      setLoadFailed(null);
     } catch {
-      setError("Couldn't load settings.");
+      setLoadFailed("");
     } finally {
       setLoading(false);
     }
@@ -113,6 +123,10 @@ export default function ScheduleSettingsPage() {
         <div className="flex items-center gap-2 text-xs text-muted py-12 justify-center">
           <Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden /> Loading settings…
         </div>
+      ) : loadFailed !== null ? (
+        <LoadFailedLine onRetry={() => load()} className="text-sm text-amber-700 dark:text-amber-300">
+          Couldn&apos;t load the schedule settings, so they are not shown here.{loadFailed}
+        </LoadFailedLine>
       ) : (
         <div className="glass-card p-4 space-y-4 max-w-md">
           <div>

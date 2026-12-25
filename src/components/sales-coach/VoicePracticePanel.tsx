@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { Mic } from "lucide-react";
 import { errorText } from "@/lib/http/errorText";
+import LoadFailedLine from "@/components/ui/LoadFailedLine";
 
 /**
  * Voice practice minutes (0538; D9, founder picker 2026-12-15 "Build, capped"). Company admins set how many minutes a
@@ -64,17 +65,14 @@ export function VoicePracticePanel() {
         Reps can practice role-plays out loud: they speak their lines and the prospect answers in a voice. Each minute is
         paid for, so voice is off until you set a monthly limit. Typed practice is never limited.
       </p>
-      {failed ? (
-        <p role="alert" className="text-xs text-secondary">
-          Couldn&apos;t check this month&apos;s voice practice minutes.{" "}
-          <button type="button" className="underline" onClick={() => void load()}>
-            Try again
-          </button>
-        </p>
+      {failed && !d ? (
+        <LoadFailedLine onRetry={() => load()} className="text-xs text-secondary">Couldn&apos;t check this month&apos;s voice practice minutes.</LoadFailedLine>
       ) : !d ? (
         <p className="text-xs text-muted">Loading…</p>
       ) : (
         <>
+          {/* The re-read after a save that fails keeps the panel and its "Saved." line, so a limit that landed is not hidden. */}
+          {failed && <LoadFailedLine onRetry={() => load()} className="text-xs text-amber-700 dark:text-amber-300">The last refresh did not finish. What is shown is from the last load and may be out of date.</LoadFailedLine>}
           {d.notReady && <p className="text-xs text-amber-700 dark:text-amber-300">{d.notReady}</p>}
           <p className="text-xs text-primary" aria-label="Voice practice this month">
             {d.capMinutes == null

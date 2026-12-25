@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { POINTS_SCALE_MAX } from "@/lib/coach/gamification/bands";
 import { deriveArena } from "@/lib/coach/gamification/arenaSummary";
+import LoadFailedLine from "@/components/ui/LoadFailedLine";
 
 /**
  * RepArena — the signed-in rep's OWN gamification dashboard ("My Arena"). A record-keeping progress screen modeled
@@ -179,6 +180,8 @@ export function RepArena() {
   const [loaded, setLoaded] = useState(false);
   // A failed points read is said (2026-11-23) — it used to fall into "No coached pitches yet", untrue for a rep with points.
   const [failed, setFailed] = useState(false);
+  // Try again reads the points again (2026-12-24 sweep: the panel said only to refresh the page).
+  const [attempt, setAttempt] = useState(0);
 
   useEffect(() => {
     let alive = true;
@@ -206,7 +209,7 @@ export function RepArena() {
     return () => {
       alive = false;
     };
-  }, []);
+  }, [attempt]);
 
   if (!loaded) {
     return (
@@ -219,8 +222,9 @@ export function RepArena() {
   if (failed) {
     return (
       <div className="ra-wrap ra-empty">
-        <p role="alert" className="ra-empty__h">Couldn&apos;t load your points</p>
-        <p className="ra-empty__p">Refresh to try again.</p>
+        <LoadFailedLine onRetry={() => { setFailed(false); setLoaded(false); setAttempt((n) => n + 1); }} className="ra-empty__h justify-center">
+          Couldn&apos;t load your points.
+        </LoadFailedLine>
         <ArenaStyles />
       </div>
     );

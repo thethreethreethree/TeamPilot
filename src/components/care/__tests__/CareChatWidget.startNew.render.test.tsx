@@ -54,4 +54,19 @@ describe("Care chat widget — start a new conversation", () => {
     });
     expect(localStorage.getItem(KEY)).toBeNull();
   });
+
+  it("what the visitor typed and has not sent stays in the box through Start new (supervisor round 30)", async () => {
+    localStorage.setItem(KEY, JSON.stringify({ conversationId: "c1", sessionToken: "t1" }));
+    vi.stubGlobal("fetch", vi.fn(() => json({ messages: [] })));
+    render(<CareChatWidget />);
+    fireEvent.click(screen.getByLabelText("Open support chat"));
+    const box = (await screen.findByLabelText("Type your message")) as HTMLTextAreaElement;
+    fireEvent.change(box, { target: { value: "A new question" } });
+    fireEvent.click(screen.getByLabelText("Start a new conversation"));
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Start new" }));
+    });
+    expect(localStorage.getItem(KEY)).toBeNull();
+    expect((screen.getByLabelText("Type your message") as HTMLTextAreaElement).value).toBe("A new question");
+  });
 });

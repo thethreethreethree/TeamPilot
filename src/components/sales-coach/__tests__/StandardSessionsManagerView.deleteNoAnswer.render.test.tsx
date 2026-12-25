@@ -1,0 +1,61 @@
+// @vitest-environment jsdom
+import { describe, it, expect, vi, afterEach } from "vitest";
+import { render, screen, waitFor, cleanup, fireEvent } from "@testing-library/react";
+import { StandardSessionsManagerView, DELETE_NO_ANSWER } from "../StandardSessionsManagerView";
+
+/**
+ * Deleting a recording with no answer, or behind a gateway page with no sentence: the audio may be gone, so the screen
+ * never says "Nothing was changed"; it reads the list again and the row shows whether the recording is still there.
+ */
+const MEMBERS = [{ id: "rep-a", fullName: "Knute Knudtson", companyRole: "staff", salesCoachRole: "staff" }];
+const SESSION = { id: "s1", clientLabel: "Mrs Patel, 14 Oak Road", startedAt: "2026-09-01T10:00:00.000Z", status: "reviewed", hasAudio: true, saved: false };
+
+function serve(del: "throw" | { status: number; body: unknown }, audioAfter: boolean) {
+  const st = { activityReads: 0 };
+  vi.stubGlobal("fetch", vi.fn(async (url: string) => {
+    const u = String(url);
+    if (u.includes("delete-recording")) {
+      if (del === "throw") throw new TypeError("Failed to fetch");
+      return { ok: false, status: del.status, json: async () => del.body };
+    }
+    if (u.includes("rep-activity")) {
+      st.activityReads++;
+      const hasAudio = st.activityReads === 1 ? true : audioAfter;
+      return { ok: true, status: 200, json: async () => ({ sessions: [{ ...SESSION, hasAudio }], savingAvailable: true, windowDays: 30 }) };
+    }
+    if (u.includes("team-activity")) return { ok: true, status: 200, json: async () => ({ byAgent: {}, windowDays: 30 }) };
+    return { ok: true, status: 200, json: async () => ({ members: MEMBERS, isManager: true }) };
+  }));
+  return st;
+}
+async function deleteIt() {
+  render(<StandardSessionsManagerView fallback={<div>rep self-view</div>} />);
+  fireEvent.click(await waitFor(() => screen.getByText(/Knute Knudtson/)));
+  await waitFor(() => screen.getByText(/Mrs Patel/));
+  fireEvent.click(screen.getByLabelText(/Delete the recording of Mrs Patel/i));
+  fireEvent.click(screen.getByText("Delete"));
+}
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+});
+
+describe("deleting a recording with no answer", () => {
+  it.each([["a dropped connection", "throw" as const], ["a gateway page", { status: 504, body: {} }]])("%s: never says nothing changed, and reads the list again", async (_l, answer) => {
+    const st = serve(answer, true);
+    await deleteIt();
+    expect(await screen.findByText(DELETE_NO_ANSWER)).toBeTruthy();
+    expect(screen.queryByText(/Nothing was changed/)).toBeNull();
+    await waitFor(() => expect(st.activityReads).toBeGreaterThanOrEqual(2));
+  });
+  it("a delete that did land shows the row without its recording after the re-read", async () => {
+    serve("throw", false);
+    await deleteIt();
+    await waitFor(() => expect(screen.getByText(/no recording/)).toBeTruthy());
+  });
+  it("a refusal with the route's own sentence keeps it", async () => {
+    serve({ status: 409, body: { error: "This recording's location couldn't be read. Ask support to look at it." } }, true);
+    await deleteIt();
+    expect(await screen.findByText(/location couldn't be read/)).toBeTruthy();
+  });
+});

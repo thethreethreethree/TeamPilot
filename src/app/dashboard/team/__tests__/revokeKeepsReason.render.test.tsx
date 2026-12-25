@@ -1,0 +1,52 @@
+// @vitest-environment jsdom
+import { describe, it, expect, vi, afterEach } from "vitest";
+import { render, screen, cleanup, fireEvent, waitFor } from "@testing-library/react";
+
+/** Cross-exam round 30 (D3): the revoke dialog closed before the request, so a refusal lost the reason typed. It now
+ *  revokes from inside the dialog: a refusal keeps it open with the reason; no answer closes it and the reason comes
+ *  back the next time, said to be from a try that may have gone through. */
+vi.mock("@/lib/data/team", () => ({
+  fetchTeam: vi.fn(async () => ({
+    members: [],
+    invitations: [{ id: "inv1", email: "sam@acme.test", role: "member", code: "c", invitedAt: "2026-12-01T00:00:00Z", expiresAt: "2099-01-01T00:00:00Z", acceptedAt: null, revokedAt: null }],
+    mode: "live-data",
+  })),
+}));
+vi.mock("@/lib/supabase/client", () => ({ supabaseEnabled: true, createClient: () => ({}) }));
+vi.mock("@/components/layout/TopBar", () => ({ default: () => null }));
+vi.mock("@/components/learning/LearningHint", () => ({ LearningHint: ({ children }: { children?: React.ReactNode }) => <>{children}</> }));
+vi.mock("@/lib/hooks/useCompany", () => ({ useCompanyName: () => "Acme" }));
+vi.mock("@/lib/hooks/useCurrentUserRole", () => ({ useCurrentUserRole: () => "admin" }));
+vi.mock("@/components/team/InviteMemberDialog", () => ({ InviteMemberDialog: () => null }));
+vi.mock("@/components/team/TeamCsvImport", () => ({ TeamCsvImport: () => null }));
+vi.mock("next/navigation", () => ({ useSearchParams: () => new URLSearchParams(), useRouter: () => ({ push: vi.fn(), replace: vi.fn() }), usePathname: () => "/dashboard/team" }));
+const toast = vi.hoisted(() => ({ success: vi.fn(), error: vi.fn(), info: vi.fn() }));
+vi.mock("@/components/ui/toast", () => ({ useToast: () => toast }));
+import TeamPage from "../page";
+
+afterEach(() => { cleanup(); vi.unstubAllGlobals(); toast.error.mockReset(); });
+
+async function revokeWith(answer: () => Promise<Response>) {
+  vi.stubGlobal("fetch", vi.fn(async (u: string, init?: RequestInit) => (init?.method === "DELETE" ? answer() : new Response("{}", { status: 200 }))));
+  render(<TeamPage />);
+  fireEvent.click(await screen.findByRole("button", { name: "Revoke invitation for sam@acme.test" }));
+  fireEvent.change(await screen.findByLabelText("Reason"), { target: { value: "Hired someone else for the role" } });
+  fireEvent.click(screen.getByRole("button", { name: "Revoke" }));
+}
+const reason = () => screen.queryByLabelText("Reason") as HTMLInputElement | null;
+
+describe("Team page: revoking an invitation keeps the reason typed", () => {
+  it("a refusal keeps the dialog open with the reason", async () => {
+    await revokeWith(async () => new Response(JSON.stringify({ error: "Admins only." }), { status: 403 }));
+    await waitFor(() => expect(toast.error).toHaveBeenCalledWith("Couldn't revoke the invitation", "Admins only."));
+    expect(reason()?.value).toBe("Hired someone else for the role");
+  });
+
+  it("no answer closes it, and the reason comes back next time with a note", async () => {
+    await revokeWith(async () => { throw new TypeError("Failed to fetch"); });
+    await waitFor(() => expect(reason()).toBeNull());
+    fireEvent.click(screen.getByRole("button", { name: "Revoke invitation for sam@acme.test" }));
+    expect((await screen.findByLabelText("Reason") as HTMLInputElement).value).toBe("Hired someone else for the role");
+    expect(screen.getByText(/may have gone through/)).toBeTruthy();
+  });
+});

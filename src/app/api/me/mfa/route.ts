@@ -90,7 +90,9 @@ export async function DELETE(req: NextRequest) {
   // verified authenticator might remain. The flag stays on; the person tries again.
   if (leftErr) {
     console.error(`[mfa] list factors after removal failed user=${user.id}: ${leftErr.message}`);
-    return NextResponse.json({ error: "The authenticator was removed, but we couldn't confirm what is left. Refresh to see your authenticators." }, { status: 502 });
+    // `removed` tells the panel the removal happened, so it reads the list again itself (2026-12-24 sweep: this said to
+    // refresh the page).
+    return NextResponse.json({ error: "The authenticator was removed, but we couldn't confirm what is left, so signing in still asks for a code.", removed: true }, { status: 502 });
   }
   const stillOn = (left?.totp ?? []).some((f) => f.status === "verified");
   const admin = createAdminClient();

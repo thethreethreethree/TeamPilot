@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
+import LoadFailedLine from "@/components/ui/LoadFailedLine";
 import { TrackerAdoption } from "./TrackerAdoption";
 import { TrackerReview } from "./TrackerReview";
 import { AdoptionBoard } from "./AdoptionBoard";
@@ -8,6 +9,7 @@ import { similarTrackers } from "@/lib/coach/remote/trackerSimilarity";
 import { errorText } from "@/lib/http/errorText";
 import { countOf } from "@/lib/format/countOf";
 import { localDayOf } from "@/lib/datetime/dayOf";
+import { answerMayHaveLanded } from "@/lib/http/fetchJson";
 
 /**
  * Keyword trackers — the manager screen (RSS Phase 3 step 3, Gong F11.1). In Settings → Coaching.
@@ -148,12 +150,17 @@ export function KeywordTrackers() {
     void load();
   }, [load]);
 
-  const send = async (method: "POST" | "PATCH", body: unknown) => {
-    const r = await fetch(API, { method, headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
-    const j = (await r.json().catch(() => ({}))) as { error?: string; scanned?: number; hits?: number; backfilling?: number };
-    return { ok: r.ok, j };
+  // Never throws: a dropped connection used to reject here, past every caller's try/finally, and the press showed
+  // nothing at all. No answer, or a gateway page or 5xx with no sentence, may still have done it, so the caller's
+  // `unsure` sentence says so in place of an error, and `unknown` tells a caller to read the list again.
+  const send = async (method: "POST" | "PATCH", body: unknown, unsure: string) => {
+    const r = await fetch(API, { method, headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) }).catch(() => null);
+    const j = (r ? await r.json().catch(() => ({})) : {}) as { error?: string; scanned?: number; hits?: number; backfilling?: number };
+    const unknown = !r || answerMayHaveLanded(r.status, j);
+    return { ok: !!r?.ok, unknown, j: unknown ? { ...j, error: unsure } : j };
   };
 
+  const SAVE_UNSURE = "The server did not answer, so the tracker may have been saved. The list has been read again: check it before saving again.";
   const create = async (draft = false) => {
     // A question tracker is one question: the whole box, as one line (0426).
     const list = kind === "question" ? [phrases.replace(/\s+/g, " ").trim()].filter(Boolean) : phrases.split("\n").map((p) => p.trim()).filter(Boolean);
@@ -177,8 +184,13 @@ export function KeywordTrackers() {
     setBusy(true);
     setMsg(null);
     try {
-      const { ok, j } = await send("POST", { name: name.trim(), phrases: list, side, ...(kind === "question" ? { kind: "smart", mode: "question" } : { kind }), ...w, startsOn: startsOn || null, endsOn: endsOn || null, channels: channelsBody(channels), ...(draft ? { draft: true } : {}) });
-      if (!ok) return setMsg(j.error ?? "Couldn't save the tracker.");
+      const { ok, unknown, j } = await send("POST", { name: name.trim(), phrases: list, side, ...(kind === "question" ? { kind: "smart", mode: "question" } : { kind }), ...w, startsOn: startsOn || null, endsOn: endsOn || null, channels: channelsBody(channels), ...(draft ? { draft: true } : {}) }, SAVE_UNSURE);
+      if (!ok) {
+        setMsg(j.error ?? "Couldn't save the tracker.");
+        // The form keeps what was typed either way; after no answer the list shows whether it was saved.
+        if (unknown) await load();
+        return;
+      }
       setName("");
       setPhrases("");
       setSide("any");
@@ -208,7 +220,7 @@ export function KeywordTrackers() {
     setBusy(true);
     setMsg("Checking recent calls…");
     try {
-      const { ok, j } = await send("POST", { action: "scan" });
+      const { ok, j } = await send("POST", { action: "scan" }, "The server did not answer, so the check may still be running. Mentions it finds show on those calls.");
       setMsg(ok ? `Checked ${j.scanned ?? 0} recent calls; ${j.hits ?? 0} new mentions found.` : j.error ?? "Couldn't check recent calls.");
     } finally {
       setBusy(false);
@@ -219,7 +231,7 @@ export function KeywordTrackers() {
   const goLive = async (t: Tracker) => {
     setBusy(true);
     try {
-      const { ok, j } = await send("PATCH", { id: t.id, action: "publish" });
+      const { ok, j } = await send("PATCH", { id: t.id, action: "publish" }, "The server did not answer, so it may be live now. The list has been read again.");
       setMsg(
         !ok
           ? j.error ?? "Couldn't put it live."
@@ -255,7 +267,7 @@ export function KeywordTrackers() {
   const switchOff = async (t: Tracker) => {
     setBusy(true);
     try {
-      const { ok, j } = await send("PATCH", { id: t.id });
+      const { ok, j } = await send("PATCH", { id: t.id }, "The server did not answer, so it may be switched off. The list has been read again.");
       setMsg(ok ? `"${t.name}" switched off. Its past mentions stay on the record.` : j.error ?? "Couldn't switch it off.");
       await load();
     } finally {
@@ -267,7 +279,7 @@ export function KeywordTrackers() {
   const packOn = async (key: string, name: string) => {
     setBusy(true);
     try {
-      const { ok, j } = await send("POST", { builtinKey: key });
+      const { ok, j } = await send("POST", { builtinKey: key }, "The server did not answer, so it may be on now. The list has been read again.");
       setMsg(ok ? `"${name}" is on. New phone and video calls are checked for it — Check recent calls to look back at the last 50.` : j.error ?? "Couldn't switch it on.");
       await load();
     } finally {
@@ -288,7 +300,14 @@ export function KeywordTrackers() {
         Each call shows where they were said. Reps see this list too.
       </p>
       {!read && loadFailed ? (
-        <p role="alert" className="text-sm text-amber-700 dark:text-amber-300">Trackers couldn&apos;t be loaded. Reload to try again.</p>
+        <LoadFailedLine
+          onRetry={() => {
+            setLoadFailed(false);
+            void load();
+          }}
+          className="text-sm text-amber-700 dark:text-amber-300">
+          Trackers couldn&apos;t be loaded.
+        </LoadFailedLine>
       ) : !read ? (
         <p className="text-sm text-muted">Loading…</p>
       ) : !read.available ? (

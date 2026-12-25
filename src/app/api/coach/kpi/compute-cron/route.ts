@@ -152,6 +152,7 @@ export async function GET(req: NextRequest) {
   let computed = 0;
   let snapshots = 0;
   let snapshotErrors = 0;
+  let olderKept = 0;
   for (const key of batchKeys) {
     const { companyId, agentId } = pairByKey.get(key)!;
     const rows = rowsByAgent.get(key) ?? [];
@@ -168,9 +169,14 @@ export async function GET(req: NextRequest) {
      * snapshots went missing each day (70 'current' rows for 12 agents x 6 metrics = 72).
      *
      * Same semantics, now per agent: clear exactly this agent's {metrics} x {current, this month} (never a frozen
-     * past month — Data-as-Asset), then insert all 12 fresh rows (even a gated value:null, so "building" is a
-     * recorded state). A failed delete skips the insert, so a retry can never duplicate rows; either failure is
-     * counted and logged, never silent.
+     * past month — Data-as-Asset) and insert all 12 fresh rows (even a gated value:null, so "building" is a
+     * recorded state).
+     *
+     * Insert first, then clear the older rows (2026-12-24 rerun sweep). Clearing first left a window with no row
+     * for this agent, and a failed insert after the clear left none at all until the next run. Now a failed insert
+     * keeps the previous rows, and the clear removes every older row of these metrics and periods except the ones
+     * just written. A failed clear leaves a duplicate, which the reader drops (trajectory keeps the newest per
+     * metric and month); the next run's clear removes it. Both failures are counted and logged, never silent.
      */
     const metrics = toWrite.map((w) => w.metric);
     // Each row carries the pair's company_id (kpi_agent_pairs, from the sessions themselves); the job is
@@ -187,25 +193,37 @@ export async function GET(req: NextRequest) {
         source_session_ids: w.res.sourceSessionIds,
       }))
     );
-    const { error: delErr } = await admin
-      .from("kpi_snapshot")
-      .delete()
-      .eq("company_id", companyId)
-      .eq("agent_id", agentId)
-      .in("metric", metrics)
-      .in("period", periods);
-    if (delErr) {
+    const { data: written, error: insErr } = await admin.from("kpi_snapshot").insert(fresh).select("id, computed_at");
+    if (insErr) {
       snapshotErrors += fresh.length;
-      console.error(`[coach/kpi/compute-cron] snapshot clear failed for agent=${agentId}; kept the previous rows:`, delErr);
+      console.error(`[coach/kpi/compute-cron] snapshot insert failed for agent=${agentId}; kept the previous rows:`, insErr);
     } else {
-      const { error: insErr } = await admin.from("kpi_snapshot").insert(fresh);
-      // The clear already ran, so a failed insert leaves this agent with NO current/month snapshot until the
-      // next run. Self-healing, but never invisible (§3.4): counted and logged.
-      if (!insErr) {
-        snapshots += fresh.length;
+      snapshots += fresh.length;
+      const rows = (written ?? []) as { id: string; computed_at: string | null }[];
+      const ids = rows.map((r) => r.id).filter((id) => typeof id === "string" && id.length > 0);
+      const stamps = rows.map((r) => r.computed_at).filter((t): t is string => typeof t === "string" && !Number.isNaN(Date.parse(t)));
+      // Only rows OLDER than the ones just written are cleared (cross-exam round 27). Clearing "everything but my ids"
+      // let two overlapping runs each delete the other's rows and leave the agent with none; by age, the newer run's
+      // rows always survive and the older run clears nothing of them.
+      const earliest = stamps.length ? stamps.reduce((a, b) => (Date.parse(a) <= Date.parse(b) ? a : b)) : null;
+      if (ids.length !== fresh.length || stamps.length !== fresh.length || !earliest) {
+        // Without every new id and time the clear could remove what was just written: keep the older rows instead.
+        olderKept += 1;
+        console.error(`[coach/kpi/compute-cron] snapshot insert for agent=${agentId} returned ${ids.length} of ${fresh.length} ids; older rows kept`);
       } else {
-        snapshotErrors += fresh.length;
-        console.error(`[coach/kpi/compute-cron] snapshot insert failed for agent=${agentId}:`, insErr);
+        const { error: delErr } = await admin
+          .from("kpi_snapshot")
+          .delete()
+          .eq("company_id", companyId)
+          .eq("agent_id", agentId)
+          .in("metric", metrics)
+          .in("period", periods)
+          .lt("computed_at", earliest)
+          .not("id", "in", `(${ids.join(",")})`);
+        if (delErr) {
+          olderKept += 1;
+          console.error(`[coach/kpi/compute-cron] clearing older snapshots failed for agent=${agentId}; the newest is read first:`, delErr);
+        }
       }
     }
     computed += 1;
@@ -214,7 +232,8 @@ export async function GET(req: NextRequest) {
   return NextResponse.json({
     computed,
     snapshots,
-    snapshotErrors, // non-zero = some KPI snapshots were dropped this run (self-heals next run); never silent
+    snapshotErrors, // non-zero = some KPI snapshots were not written this run; the previous rows stay (never silent)
+    olderKept, // agents whose older rows stay beside the new ones this run (the reader keeps the newest; next run clears)
     scannedAgents: pairByKey.size,
     bounded: pairByKey.size > BATCH_AGENTS, // true = more agents remain than this run covered
   }, { status: snapshotErrors > 0 ? 500 : 200 }); // dropped snapshots show as a failed run, not a quiet one

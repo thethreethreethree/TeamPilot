@@ -169,8 +169,10 @@ export default function ResolutionsPage() {
             <p role="alert" className="text-sm text-primary mb-2">Couldn&apos;t load your resolutions.</p>
             <p className="text-xs text-muted max-w-md mx-auto leading-relaxed">
               This is a load error, not an empty list — your resolutions are safe.
-              Refresh to try again.
             </p>
+            <button type="button" onClick={() => void refresh()} className="mt-3 rounded-lg border border-default px-3 py-1 text-xs text-primary hover:bg-surface-raised">
+              Try again
+            </button>
           </div>
         )}
 

@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { describe, it, expect, vi, afterEach } from "vitest";
-import { render, screen, cleanup, fireEvent } from "@testing-library/react";
+import { render, screen, cleanup, fireEvent, waitFor } from "@testing-library/react";
 import { RemoteCalendar } from "../RemoteCalendar";
 import { MarketView } from "../MarketView";
 import { AdoptionBoard } from "../../sales-coach/AdoptionBoard";
@@ -9,7 +9,7 @@ import { AdoptionBoard } from "../../sales-coach/AdoptionBoard";
  * Read-only views built 2026-11-23. On screen they can mislead by showing a failed load as an empty week / market /
  * board, by hiding how to act on an entry, or by implying a win rate the data can't support.
  */
-const json = (body: unknown, status = 200) => Promise.resolve({ ok: status < 400, status, json: () => Promise.resolve(body) });
+const json = (body: unknown, status = 200) => Promise.resolve({ ok: status < 400, status, json: () => Promise.resolve(body), text: () => Promise.resolve(JSON.stringify(body)) });
 afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
@@ -54,9 +54,15 @@ describe("MarketView", () => {
     expect(bundle.getAttribute("title")).toBe("Also said as: bundled internet and tv, tv and internet bundle");
   });
   it("a failed load says so", async () => {
-    vi.stubGlobal("fetch", vi.fn(() => json({ error: "x" }, 500)));
+    const f = vi.fn((u: string) => (u.includes("topic-groups") ? json({ canManage: false, groups: [] }) : json({ error: "x" }, 500)));
+    vi.stubGlobal("fetch", f);
     render(<MarketView module="remote_sales" />);
     expect(await screen.findByText(/Couldn.t build the market view/)).toBeTruthy();
+    // Try again builds it again (2026-12-24 sweep).
+    const market = () => f.mock.calls.filter(([u]) => !String(u).includes("topic-groups")).length;
+    const before = market();
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+    await waitFor(() => expect(market()).toBe(before + 1));
   });
 });
 

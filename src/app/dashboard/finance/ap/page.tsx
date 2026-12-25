@@ -12,7 +12,7 @@ import { Plus, CheckCircle2, DollarSign, CalendarClock } from "lucide-react";
 import { accountsFrom } from "@/lib/finance/accountsFrom";
 import FinanceLoadFailed from "@/components/finance/FinanceLoadFailed";
 import { getJson } from "@/lib/finance/getJson";
-import { sendJson } from "@/lib/http/fetchJson";
+import { sendJson, UNSURE_TITLE } from "@/lib/http/fetchJson";
 import { useLoadFailure } from "@/lib/finance/useLoadFailure";
 import FinanceStaleNotice from "@/components/finance/FinanceStaleNotice";
 import { useLatestOnly, SUPERSEDED } from "@/lib/hooks/useLatestOnly";
@@ -135,7 +135,7 @@ export default function ApPage() {
       setVName("");
       toast.success("Vendor added");
       void load();
-    } else toast.error("Couldn't add vendor", j?.error ?? "");
+    } else { if (res.unknown) void load(); toast.error(res.unknown ? UNSURE_TITLE : "Couldn't add vendor", j?.error ?? ""); }
   });
 
   // new bill (single line, minimal). A bill line is normally an expense; capital purchases hit a
@@ -194,7 +194,7 @@ export default function ApPage() {
       setBLines([{ accountId: "", amount: "", taxAmount: "", description: "", costCenterId: "", projectId: "", taxCodeId: "", problemId: "" }]);
       toast.success("Draft bill created");
       void load();
-    } else toast.error("Couldn't create bill", j?.error ?? "");
+    } else { if (res.unknown) void load(); toast.error(res.unknown ? UNSURE_TITLE : "Couldn't create bill", j?.error ?? ""); }
   });
 
   const act = (billId: string, action: "approve" | "pay", amount?: number) => runLatched(async () => {
@@ -213,7 +213,7 @@ export default function ApPage() {
     if (res.ok) {
       toast.success(action === "approve" ? "Approved & posted to the ledger" : "Paid");
       void load();
-    } else toast.error(`Couldn't ${action}`, j?.error ?? "");
+    } else { if (res.unknown) void load(); toast.error(res.unknown ? UNSURE_TITLE : `Couldn't ${action}`, j?.error ?? ""); }
   });
 
   // Schedule a payment for LATER, instead of paying now. Different endpoint from act() — scheduling is an
@@ -237,7 +237,7 @@ export default function ApPage() {
       // bill after what's already paid + already scheduled). Don't overwrite it with generic wording.
       toast.success("Payment scheduled", "It's on the Schedules worklist. Nothing has moved yet — execute it there when it's due.");
       void load();
-    } else toast.error("Couldn't schedule", j?.error ?? "");
+    } else { if (res.unknown) void load(); toast.error(res.unknown ? UNSURE_TITLE : "Couldn't schedule", j?.error ?? ""); }
   });
 
   return (

@@ -8,6 +8,8 @@ import { AddAgentDialog } from "@/components/team/AddAgentDialog";
 import { TeamPasswordsDialog } from "@/components/team/TeamPasswordsDialog";
 import { LearningHint } from "@/components/learning/LearningHint";
 import { errorText } from "@/lib/http/errorText";
+import LoadFailedLine from "@/components/ui/LoadFailedLine";
+import { sendJson, UNSURE_TITLE, MAY_HAVE_GONE_THROUGH } from "@/lib/http/fetchJson";
 
 /**
  * Sales Coach → Team (Phase 3). A manager assigns company members as
@@ -58,8 +60,10 @@ export function SalesTeamAccess({
     setLoadError(false);
     try {
       const res = await fetch("/api/coach/sales-session/team").catch(() => null);
-      if (res && res.ok) {
-        const d = await res.json();
+      // A body cut off mid-answer is a failed read too (2026-12-24): before, it threw past this check, so the page fell
+      // through to the admin-only gate as if the person were not a manager.
+      const d = res && res.ok ? await res.json().catch(() => null) : null;
+      if (d && typeof d === "object") {
         setIsManager(!!d.isManager);
         setMembers(d.members ?? []);
         setPendingInvites(d.pendingInvites ?? []);
@@ -83,15 +87,19 @@ export function SalesTeamAccess({
       (ms ?? []).map((x) => (x.id === m.id ? { ...x, salesCoachRole: next } : x))
     );
     try {
-      const res = await fetch("/api/coach/sales-session/team", {
+      const res = await sendJson("/api/coach/sales-session/team", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ id: m.id, salesCoachRole: next }),
       });
-      if (!res.ok) {
-        const b = await res.json().catch(() => null);
-        throw new Error(b?.error ?? "failed");
+      if (res.unknown) {
+        // No answer: the change may have landed. Putting the old role back would then show something untrue, so read the
+        // team again and say the change may have gone through.
+        toast.error(UNSURE_TITLE, MAY_HAVE_GONE_THROUGH);
+        void load();
+        return;
       }
+      if (!res.ok) throw new Error(res.j.error ?? "failed");
       toast.success(
         next ? `${m.fullName ?? "Member"} → ${next}` : `${m.fullName ?? "Member"} removed`
       );
@@ -103,9 +111,11 @@ export function SalesTeamAccess({
     }
   };
 
-  const revokeInvite = async (inv: { id: string; email: string }) => {
-    // Cancel a pending invite (wrong email, changed mind). Optimistic drop; on failure, reload the true state.
+  const revokeInvite = async (inv: { id: string; email: string; invitedAt: string }) => {
+    // Cancel a pending invite (wrong email, changed mind). Optimistic drop; on failure the invite goes back in its
+    // place at once (so it never looks canceled if the reload fails too), then the true state is reloaded.
     // Uses the shared /api/team DELETE revoke path (which asserts a row was actually revoked).
+    const at = pendingInvites.findIndex((p) => p.id === inv.id);
     setPendingInvites((ps) => ps.filter((p) => p.id !== inv.id));
     try {
       const res = await fetch(`/api/team?invitationId=${encodeURIComponent(inv.id)}`, {
@@ -117,7 +127,13 @@ export function SalesTeamAccess({
       }
       toast.success("Invite canceled", `The invite to ${inv.email} was canceled.`);
     } catch (e) {
-      void load(); // restore the real list — the revoke didn't land
+      setPendingInvites((ps) => {
+        if (ps.some((p) => p.id === inv.id)) return ps;
+        const next = [...ps];
+        next.splice(at < 0 ? next.length : Math.min(at, next.length), 0, inv);
+        return next;
+      });
+      void load(); // then the real list — the revoke didn't land
       toast.error("Couldn't cancel the invite", errorText(e, "Please try again."));
     }
   };
@@ -135,17 +151,20 @@ export function SalesTeamAccess({
         <TopBar title={title} subtitle={subtitle} />
       )}
       <div className="flex-1 overflow-y-auto px-4 md:px-8 py-6 max-w-4xl mx-auto w-full space-y-4 bg-base">
+        {/* A refresh after adding someone or canceling an invite that fails keeps the team on screen and says so. */}
+        {!loading && loadError && members !== null && (
+          <LoadFailedLine onRetry={() => load()} className="text-xs text-amber-700 dark:text-amber-300">The last refresh of your team did not finish. What is shown is from the last load and may be out of date.</LoadFailedLine>
+        )}
         {loading ? (
           <div className="flex items-center gap-2 text-xs text-muted py-12 justify-center">
             <Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden />
             Loading…
           </div>
-        ) : loadError ? (
-          <div role="alert" className="rounded-2xl border border-amber-400/30 bg-amber-400/5 p-5">
-            <p className="text-xs text-amber-700 dark:text-amber-300 leading-relaxed">
-              Couldn&apos;t load your team right now — this is an error, not an
-              empty team, and it doesn&apos;t change your access. Try again shortly.
-            </p>
+        ) : loadError && members === null ? (
+          <div className="rounded-2xl border border-amber-400/30 bg-amber-400/5 p-5">
+            <LoadFailedLine onRetry={() => load()} className="text-xs text-amber-700 dark:text-amber-300 leading-relaxed">
+              Couldn&apos;t load your team right now — this is an error, not an empty team, and it doesn&apos;t change your access.
+            </LoadFailedLine>
           </div>
         ) : !isManager ? (
           <LearningHint
@@ -387,6 +406,7 @@ export function SalesTeamAccess({
                 toast.success("Added to team", msg);
                 void load();
               }}
+              onMaybeAdded={() => void load()}
             />
             <TeamPasswordsDialog open={pwOpen} onClose={() => setPwOpen(false)} />
           </>

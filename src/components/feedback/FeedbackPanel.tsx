@@ -17,6 +17,7 @@ import {
 } from "lucide-react";
 import { captureScreenshot } from "@/lib/feedback/screenshot";
 import { useToast } from "@/components/ui/toast";
+import { useKeepTyped } from "@/components/ui/useDialog";
 import { FeedbackScreenshotEditor } from "./FeedbackScreenshotEditor";
 import { MentionInput, type MentionMember } from "@/components/ui/MentionInput";
 import { fetchTeam } from "@/lib/data/team";
@@ -26,6 +27,7 @@ import { useCoachEnabled } from "@/lib/coach/useCoachEnabled";
 import type { CoachContextPayload } from "@/lib/coach/v5/types";
 import { LearningHint } from "@/components/learning/LearningHint";
 import { errorText } from "@/lib/http/errorText";
+import { sendJson, UNSURE_TITLE } from "@/lib/http/fetchJson";
 
 /**
  * FeedbackPanel — slide-out form for submitting feedback.
@@ -118,7 +120,8 @@ export function FeedbackPanel({ onClose }: { onClose: () => void }) {
   const [editingScreenshot, setEditingScreenshot] = useState(false);
   const [members, setMembers] = useState<MentionMember[]>([]);
   const { enabled: coachEnabled } = useCoachEnabled();
-  const dialogRef = useRef<HTMLDivElement | null>(null);
+  // A stray Escape or backdrop click no longer throws away a half-written report (2026-12-25, useKeepTyped).
+  const dialogRef = useKeepTyped<HTMLDivElement>(onClose);
 
   // Pull the company roster once on open so @-autocomplete has the
   // candidate list ready before the tester starts typing.
@@ -160,11 +163,11 @@ export function FeedbackPanel({ onClose }: { onClose: () => void }) {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (editingScreenshot) return;
-      if (e.key === "Escape") onClose();
+      if (dialogRef.escapeIsMine(e)) dialogRef.requestClose();
     };
     document.addEventListener("keydown", onKey);
     return () => document.removeEventListener("keydown", onKey);
-  }, [onClose, editingScreenshot]);
+  }, [dialogRef, editingScreenshot]);
 
   // Clipboard paste handler — Ctrl+V (Windows/Linux) or Cmd+V (macOS)
   // anywhere in the panel pulls an image off the clipboard and sets it
@@ -256,7 +259,7 @@ export function FeedbackPanel({ onClose }: { onClose: () => void }) {
       const sourceContext = pathname.startsWith("/dashboard/smoke-test")
         ? "smoke_test"
         : "floating_button";
-      const res = await fetch("/api/feedback", {
+      const res = await sendJson("/api/feedback", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -268,15 +271,21 @@ export function FeedbackPanel({ onClose }: { onClose: () => void }) {
           payload: { ...payload, source_context: sourceContext },
         }),
       });
+      // No answer, or a gateway page with no sentence: the feedback may be on the record, and sending again would file it
+      // twice. What was written stays, and the person's own list is where to check (supervisor round 27 sweep).
+      if (res.unknown) {
+        toast.error(UNSURE_TITLE, "Your feedback may have been received. Check My feedback before sending it again.");
+        return;
+      }
       if (!res.ok) {
-        const data = await res.json().catch(() => ({}));
-        toast.error("Couldn't submit", data.error ?? `HTTP ${res.status}`);
+        // The route's own sentence, never a status code.
+        toast.error("Couldn't submit", (res.j as { error?: string }).error ?? "Try again.");
         return;
       }
       // Coach v2 (mirror, A11) — log per-heuristic observations on the
       // final feedback body. Subject is the feedback id when the API
       // returns it; otherwise stays generic. Async, non-blocking.
-      const submitted = (await res.json().catch(() => ({}))) as {
+      const submitted = res.j as {
         id?: string;
       };
       const fbSubject = submitted.id
@@ -310,7 +319,7 @@ export function FeedbackPanel({ onClose }: { onClose: () => void }) {
       <button
         type="button"
         aria-label="Dismiss feedback"
-        onClick={onClose}
+        onClick={() => dialogRef.requestClose()}
         className="flex-1 bg-black/40 backdrop-blur-sm"
       />
       {/* Panel — h-dvh + flex column keeps the iOS keyboard from

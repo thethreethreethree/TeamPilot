@@ -1,10 +1,10 @@
 // @vitest-environment jsdom
 import { describe, it, expect, vi, afterEach } from "vitest";
-import { render, screen, cleanup, fireEvent } from "@testing-library/react";
+import { render, screen, cleanup, fireEvent, waitFor } from "@testing-library/react";
 import { MeetingDebrief } from "../MeetingDebrief";
 
 /** Action Mode edits (2026-12-15): the rep writes how the meeting went, presses Enter, and reads the coach's feedback. */
-const json = (body: unknown, status = 200) => Promise.resolve({ ok: status < 400, status, json: () => Promise.resolve(body) });
+const json = (body: unknown, status = 200) => Promise.resolve({ ok: status < 400, status, json: () => Promise.resolve(body), text: () => Promise.resolve(JSON.stringify(body)) });
 afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
@@ -64,10 +64,15 @@ describe("MeetingDebrief", () => {
     await new Promise((r) => setTimeout(r, 0));
     expect(container.textContent).toBe("");
     cleanup();
-    vi.stubGlobal("fetch", vi.fn(() => json({ error: "boom" }, 500)));
+    const f = vi.fn(() => json({ error: "boom" }, 500));
+    vi.stubGlobal("fetch", f);
     render(<MeetingDebrief sessionId="s1" />);
     fireEvent.click(screen.getByRole("button", { name: "Expand Meeting Debrief" }));
     expect((await screen.findByRole("alert")).textContent).toMatch(/Couldn.t load the debrief/);
+    // Try again reads the debrief again (2026-12-24 sweep).
+    const before = f.mock.calls.length;
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+    await waitFor(() => expect(f.mock.calls.length).toBe(before + 1));
   });
 
   it("starts minimized with its title and an expand button at the top right; minimizes again", async () => {

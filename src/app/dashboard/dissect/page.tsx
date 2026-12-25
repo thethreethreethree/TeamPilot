@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import LoadFailedLine from "@/components/ui/LoadFailedLine";
 import {
   Stethoscope,
   Loader2,
@@ -20,6 +21,7 @@ import { MAX_SOURCE_CHARS } from "@/lib/dissect/constants";
 // Data-contract types from the shared, framework-agnostic module so the client and
 // the server engine can't drift (§A13/§A14).
 import type { ConversationDissect, CoachTurn } from "@/lib/dissect/types";
+import { sendJson, MAY_HAVE_GONE_THROUGH } from "@/lib/http/fetchJson";
 
 /**
  * Dissect a Conversation (founder 2026-07-07).
@@ -178,7 +180,7 @@ export default function DissectPage() {
     setSaving(true);
     setSaveErr(null);
     try {
-      const res = await fetch("/api/dissect/topics", {
+      const res = await sendJson("/api/dissect/topics", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -189,14 +191,21 @@ export default function DissectPage() {
         }),
       });
       if (seq !== requestSeq.current) return; // superseded — don't flip a fresh workspace to "Saved"
+      if (res.unknown) {
+        // No answer: the topic may be saved already. Say so and read the saved list, so a second press does not make a
+        // second copy of the same topic.
+        setSaveErr(MAY_HAVE_GONE_THROUGH);
+        void loadSavedList();
+        return;
+      }
       if (!res.ok) {
         // §3.4: a failed save must be VISIBLE, not silent — otherwise the user
         // can't tell "save failed" from "haven't saved yet" and loses the work.
         setSaveErr("Couldn't save the topic. Please try again.");
         return;
       }
-      const d = await res.json();
-      setSavedId(d.id as string);
+      const d = res.j as { id: string };
+      setSavedId(d.id);
       void loadSavedList();
     } catch {
       setSaveErr("Couldn't save the topic. Please try again.");
@@ -632,9 +641,9 @@ export default function DissectPage() {
             <History className="w-3.5 h-3.5" aria-hidden /> Saved dissections
           </h2>
           {savedFailed && saved.length === 0 ? (
-            <p role="alert" className="text-[12px] text-amber-700 dark:text-amber-300">
-              Couldn&apos;t load your saved dissections. Refresh the page to try again.
-            </p>
+            <LoadFailedLine onRetry={() => loadSavedList()} className="text-[12px] text-amber-700 dark:text-amber-300">
+              Couldn&apos;t load your saved dissections.
+            </LoadFailedLine>
           ) : saved.length === 0 ? (
             <p className="text-[12px] text-muted">
               Nothing saved yet. Dissect a conversation, then Save the topic to keep

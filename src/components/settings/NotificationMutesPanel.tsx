@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import LoadFailedLine from "@/components/ui/LoadFailedLine";
 import { Bell } from "lucide-react";
 import { MUTABLE_NOTIFICATION_TYPES, MUTE_LABELS, type MutableNotificationType } from "@/lib/notifications/mutes";
 
@@ -14,6 +15,7 @@ export function NotificationMutesPanel() {
   const [state, setState] = useState<"loading" | "failed" | "ok">("loading");
   const [busy, setBusy] = useState<MutableNotificationType | null>(null);
   const [err, setErr] = useState<string | null>(null);
+  const [attempt, setAttempt] = useState(0);
 
   useEffect(() => {
     let live = true;
@@ -28,7 +30,7 @@ export function NotificationMutesPanel() {
     return () => {
       live = false;
     };
-  }, []);
+  }, [attempt]);
 
   /** `on` = the notice is currently on; clicking turns it off (mutes it), or back on. */
   const toggle = async (type: MutableNotificationType, on: boolean) => {
@@ -61,7 +63,15 @@ export function NotificationMutesPanel() {
       {state === "loading" ? (
         <p className="mt-3 text-xs text-muted">Loading…</p>
       ) : state === "failed" ? (
-        <p role="alert" className="mt-3 text-xs text-muted">Couldn&apos;t load your notification settings. Refresh to try again.</p>
+        <LoadFailedLine
+          onRetry={() => {
+            setState("loading");
+            setAttempt((n) => n + 1);
+          }}
+          className="mt-3 text-xs text-muted"
+        >
+          Couldn&apos;t load your notification settings.
+        </LoadFailedLine>
       ) : (
         <ul className="mt-3 space-y-2">
           {MUTABLE_NOTIFICATION_TYPES.map((t) => {

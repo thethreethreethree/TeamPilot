@@ -41,6 +41,7 @@ describe("DELETE /api/me/mfa — the list of what is left", () => {
     const res = await DELETE(del());
     expect(res.status).toBe(502);
     expect(st.flagCalls).toEqual([]);
+    expect(await res.json()).toEqual({ error: "The authenticator was removed, but we couldn't confirm what is left, so signing in still asks for a code.", removed: true });
   });
   it("an empty list switches it off", async () => {
     const res = await DELETE(del());

@@ -22,7 +22,7 @@ const setAuth = (v: unknown) =>
   (getCurrentAuthContext as unknown as ReturnType<typeof vi.fn>).mockResolvedValue(v);
 
 /** Records the filters applied so the test can assert the self-scope + monthly-only reads. */
-const filters: { eq: Array<[string, unknown]>; neq: Array<[string, unknown]> } = { eq: [], neq: [] };
+const filters: { eq: Array<[string, unknown]>; neq: Array<[string, unknown]>; order: Array<[string, unknown]> } = { eq: [], neq: [], order: [] };
 
 const setRows = (rows: unknown[]) =>
   (createClient as unknown as ReturnType<typeof vi.fn>).mockResolvedValue({
@@ -37,7 +37,10 @@ const setRows = (rows: unknown[]) =>
         filters.neq.push([col, val]);
         return chain;
       };
-      chain.order = () => chain;
+      chain.order = (col: string, opts: unknown) => {
+        filters.order.push([col, opts]);
+        return chain;
+      };
       chain.then = (resolve: (v: unknown) => unknown) => resolve({ data: rows, error: null });
       return chain;
     },
@@ -55,6 +58,7 @@ beforeEach(() => {
   vi.clearAllMocks();
   filters.eq = [];
   filters.neq = [];
+  filters.order = [];
 });
 
 describe("GET /api/coach/kpi/trajectory", () => {
@@ -70,6 +74,19 @@ describe("GET /api/coach/kpi/trajectory", () => {
     await GET(req());
     expect(filters.eq).toContainEqual(["agent_id", "u1"]);
     expect(filters.neq).toContainEqual(["period", "current"]);
+  });
+
+  // 2026-12-24: the compute-cron writes a month's new rows before clearing the older ones, so a month can briefly hold
+  // two rows (or keep two after a failed clear). buildTrajectory keeps the first per metric and month, so the read
+  // must put the newest first within each month.
+  it("reads months in order and the newest computation first within a month", async () => {
+    setAuth({ userId: "u1", companyId: "co1", isAdmin: false });
+    setRows([]);
+    await GET(req());
+    expect(filters.order).toEqual([
+      ["period", { ascending: true }],
+      ["computed_at", { ascending: false }],
+    ]);
   });
 
   it("builds the month-over-month series through buildTrajectory (2 months → not building + a delta)", async () => {

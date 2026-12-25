@@ -10,7 +10,7 @@ import { Plus, CheckCircle2 } from "lucide-react";
 import { accountsFrom } from "@/lib/finance/accountsFrom";
 import FinanceLoadFailed from "@/components/finance/FinanceLoadFailed";
 import { getJson } from "@/lib/finance/getJson";
-import { sendJson } from "@/lib/http/fetchJson";
+import { sendJson, UNSURE_TITLE } from "@/lib/http/fetchJson";
 import { useLoadFailure } from "@/lib/finance/useLoadFailure";
 import FinanceStaleNotice from "@/components/finance/FinanceStaleNotice";
 import { useLatestOnly, SUPERSEDED } from "@/lib/hooks/useLatestOnly";
@@ -109,7 +109,7 @@ export default function CreditNotesPage() {
       setCReason("");
       toast.success("Draft credit note created");
       void load();
-    } else toast.error("Couldn't create credit note", j?.error ?? "");
+    } else { if (res.unknown) void load(); toast.error(res.unknown ? UNSURE_TITLE : "Couldn't create credit note", j?.error ?? ""); }
   };
 
   const issue = async (id: string) => {
@@ -120,7 +120,7 @@ export default function CreditNotesPage() {
     if (res.ok) {
       toast.success("Credit note issued & posted", "Dr Sales Returns / Cr Accounts Receivable");
       void load();
-    } else toast.error("Couldn't issue", j?.error ?? "");
+    } else { if (res.unknown) void load(); toast.error(res.unknown ? UNSURE_TITLE : "Couldn't issue", j?.error ?? ""); }
   };
 
   if (loadFailed) return <FinanceLoadFailed feature="Credit Notes" reason={staleNote} />;

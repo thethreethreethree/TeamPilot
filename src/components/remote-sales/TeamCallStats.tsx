@@ -6,6 +6,7 @@ import Link from "next/link";
 import { BarChart3, Loader2 } from "lucide-react";
 import { gapTo, teamStatsCsv, type Averages, type RepStats, type StatKey, type WeekStats } from "@/lib/coach/remote/teamStats";
 import { localDayOf } from "@/lib/datetime/dayOf";
+import LoadFailedLine from "@/components/ui/LoadFailedLine";
 
 /**
  * Remote Sales → Coaching → Team call stats (2026-11-25; ledger F10.9). For managers: the interaction stats every call
@@ -68,6 +69,8 @@ export function TeamCallStats({ team }: { team?: string } = {}) {
   const [days, setDays] = useState<7 | 30 | 90>(30);
   const [data, setData] = useState<Resp | null>(null);
   const [state, setState] = useState<"loading" | "hidden" | "failed" | "ok">("loading");
+  // Try again runs the read again (2026-12-24 sweep: this line said only to refresh the page).
+  const [attempt, setAttempt] = useState(0);
   // F10.9 (0367): narrow to one call category, when the company has a list.
   const [category, setCategory] = useState("");
   const [categories, setCategories] = useState<Array<{ id: string; name: string }>>([]);
@@ -105,7 +108,7 @@ export function TeamCallStats({ team }: { team?: string } = {}) {
     return () => {
       live = false;
     };
-  }, [days, team, category, bench]);
+  }, [days, team, category, bench, attempt]);
 
   if (state === "hidden") return null;
   const benchOn = bench.kind !== "none";
@@ -152,7 +155,7 @@ export function TeamCallStats({ team }: { team?: string } = {}) {
           <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden /> Loading…
         </p>
       ) : state === "failed" || !data ? (
-        <p role="alert" className="mt-3 text-xs text-muted">Couldn&apos;t load team call stats. Refresh to try again.</p>
+        <LoadFailedLine onRetry={() => setAttempt((n) => n + 1)} className="mt-3 text-xs text-muted">Couldn&apos;t load team call stats.</LoadFailedLine>
       ) : data.reps.length === 0 ? (
         <p className="mt-3 text-xs text-secondary">No measured phone or video calls in the last {data.days} days.</p>
       ) : (

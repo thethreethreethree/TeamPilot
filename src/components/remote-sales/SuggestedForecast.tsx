@@ -8,6 +8,7 @@ import type { FDeal } from "@/lib/coach/remote/revenue/forecast";
 import { suggestedForecast } from "@/lib/coach/remote/revenue/suggestedForecast";
 import { loadTable } from "./DealOdds";
 import { wholeDollars } from "@/lib/format/wholeDollars";
+import LoadFailedLine from "@/components/ui/LoadFailedLine";
 
 /**
  * Suggested forecast (Gong gap C-FCST-21), under the forecast board: closed won plus each open deal closing this quarter
@@ -19,14 +20,16 @@ const money = wholeDollars;
 export function SuggestedForecast({ deals, categories, period, judge, who }: { deals: FDeal[]; categories: Record<string, string>; period: string; judge: (d: FDeal) => RiskLevel; who: Array<{ label: string; userId?: string }> }) {
   const [table, setTable] = useState<OddsTable | null>(null);
   const [failed, setFailed] = useState(false);
+  // Bumped by Try again: the read runs again.
+  const [attempt, setAttempt] = useState(0);
   useEffect(() => {
     let live = true;
     loadTable().then((t) => live && setTable(t), () => live && setFailed(true));
     return () => {
       live = false;
     };
-  }, []);
-  if (failed) return <p role="alert" className="text-[11px] text-muted">Couldn&apos;t read how your closed deals ended, so there&apos;s no suggested forecast.</p>;
+  }, [attempt]);
+  if (failed) return <LoadFailedLine onRetry={() => { setFailed(false); setAttempt((n) => n + 1); }} className="text-[11px] text-muted">Couldn&apos;t read how your closed deals ended, so there&apos;s no suggested forecast.</LoadFailedLine>;
   if (!table || !who.length) return null;
   return (
     <section aria-label="Suggested forecast" className="space-y-1 rounded-lg border border-default bg-base/40 p-2 text-xs">

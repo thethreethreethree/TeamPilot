@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
+import LoadFailedLine from "@/components/ui/LoadFailedLine";
 import { OutcomeBadge } from "@/components/sales-coach/OutcomeBadge";
 import Link from "next/link";
 import {
@@ -170,8 +171,9 @@ export default function SalesCoachSessionsPage() {
         `/api/coach/sales-session/list?${qs.toString()}`
       ).catch(() => null);
       if (res && res.ok) {
-        const d = await res.json();
-        if (d.degraded) setDegraded(true);
+        // A body cut off on the way back is a failed read, said as one, not a throw that leaves the page blank (2026-12-24).
+        const d = await res.json().catch(() => null);
+        if (!d || d.degraded) setDegraded(true);
         else {
           setDegraded(false);
           setSessions(d.sessions ?? []);
@@ -217,6 +219,7 @@ export default function SalesCoachSessionsPage() {
   const [series, setSeries] = useState<ProgressPoint[]>([]);
   // The cue-reliance read failed (series: null from the route) — said, never "not enough sessions yet".
   const [seriesFailed, setSeriesFailed] = useState(false);
+  const [attempt, setAttempt] = useState(0);
   const [patternsState, setPatternsState] = useState<{
     stored: WhyPatternSet | null;
     whysAvailable: number;
@@ -234,18 +237,22 @@ export default function SalesCoachSessionsPage() {
         fetch("/api/coach/sales-session/why-patterns").catch(() => null),
       ]);
       if (!alive) return;
-      if (dRes && dRes.ok) {
-        const d = await dRes.json();
+      // No answer, a refusal, or a body cut off all say the read failed, with Try again (2026-12-24). Before, any of them
+      // left the card saying nothing, and a cut-off body threw out of this effect.
+      const d = dRes && dRes.ok ? await dRes.json().catch(() => null) : null;
+      if (!alive) return;
+      if (d && typeof d === "object") {
         setStats(d.stats ?? null);
         setSeries(d.series ?? []);
         setSeriesFailed(d.series === null);
-      }
-      if (pRes && pRes.ok) setPatternsState(await pRes.json());
+      } else setSeriesFailed(true);
+      const p = pRes && pRes.ok ? await pRes.json().catch(() => null) : null;
+      if (alive && p && typeof p === "object") setPatternsState(p);
     })();
     return () => {
       alive = false;
     };
-  }, []);
+  }, [attempt]);
 
   const refreshPatterns = async () => {
     setPatternsBusy(true);
@@ -357,9 +364,9 @@ export default function SalesCoachSessionsPage() {
             )}
           </div>
           {seriesFailed ? (
-            <p role="alert" className="text-xs text-amber-700 dark:text-amber-300 leading-relaxed">
-              Couldn&apos;t load your cue reliance. Refresh the page to try again.
-            </p>
+            <LoadFailedLine onRetry={() => setAttempt((n) => n + 1)} className="text-xs text-amber-700 dark:text-amber-300 leading-relaxed">
+              Couldn&apos;t load your cue reliance.
+            </LoadFailedLine>
           ) : trend ? (
             <p className="text-xs text-secondary leading-relaxed">
               Across your sessions, live cues went from{" "}
@@ -660,10 +667,11 @@ export default function SalesCoachSessionsPage() {
             principle="When the data can't load, say so — don't render silence as absence."
           >
             <div className="rounded-xl border border-amber-400/30 bg-amber-400/5 p-4">
-              <p role="alert" className="text-xs text-amber-700 dark:text-amber-300">
+              {/* Try again reads the list once more (2026-12-24: the line only said to try again shortly). */}
+              <LoadFailedLine onRetry={load} className="text-xs text-amber-700 dark:text-amber-300">
                 Couldn&apos;t load your sessions right now — this is an error, not
-                an empty history. Try again shortly.
-              </p>
+                an empty history.
+              </LoadFailedLine>
             </div>
           </LearningHint>
         ) : filtered.length === 0 ? (

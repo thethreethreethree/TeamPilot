@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Loader2, Upload, FileText, RotateCcw, CheckCircle2 } from "lucide-react";
+import { sendJson } from "@/lib/http/fetchJson";
 
 /**
  * Adaptive Customer Management System (ACMS) — client knowledge upload panel.
@@ -124,7 +125,7 @@ export function AdaptiveKnowledgePanel() {
     setBusy(true);
     setError(null);
     try {
-      const res = await fetch("/api/care/agent/acms/documents", {
+      const res = await sendJson("/api/care/agent/acms/documents", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -133,9 +134,15 @@ export function AdaptiveKnowledgePanel() {
           content: staged.content,
         }),
       });
-      const b = await res.json().catch(() => null);
+      if (res.unknown) {
+        // No answer: the new version may be live already. Say so, keep the file staged, and read the list so the
+        // admin can see whether it landed before uploading it again.
+        setError(res.j.error ?? null);
+        await load();
+        return;
+      }
       if (!res.ok) {
-        setError(b?.error ?? "Upload failed.");
+        setError(res.j.error ?? "Upload failed.");
         return;
       }
       setStaged(null);

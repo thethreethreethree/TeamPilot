@@ -86,6 +86,9 @@ import type { SpawnContextPayload } from "@/lib/taskSpawn/types";
 import { ListChecks, ListPlus, MessageSquarePlus } from "lucide-react";
 import { FeedbackPanel } from "@/components/feedback/FeedbackPanel";
 import { errorText } from "@/lib/http/errorText";
+import { UNSURE_TITLE } from "@/lib/http/fetchJson";
+import { restoreUnsent } from "@/lib/care/sendReadBack";
+import { authoredCopies, readBackPost } from "@/lib/chats/postReadBack";
 
 export default function TeamChatTopicPage() {
   const params = useParams<{ id: string }>();
@@ -137,6 +140,9 @@ export default function TeamChatTopicPage() {
   const [debrief, setDebrief] = useState<CoachDebrief | null>(null);
   const [debriefLoading, setDebriefLoading] = useState(false);
   const [aiAssisted, setAiAssisted] = useState(false);
+  // Words whose post got no answer and may be in the thread: sending exactly them again waits until they are changed,
+  // so one press never posts the same message twice (supervisor round 31).
+  const [postHeld, setPostHeld] = useState<string | null>(null);
   const [addingParticipants, setAddingParticipants] = useState(false);
   // Reply state — when set, the composer shows a "Replying to X" pill
   // above the textarea and the next post carries reply_to_id.
@@ -171,6 +177,8 @@ export default function TeamChatTopicPage() {
   }, [topicId]);
 
   const scrollRef = useRef<HTMLDivElement | null>(null);
+  // The summary whose post got no answer, and my copies of it before, so the modal can read the thread again for it.
+  const summaryUnsureRef = useRef<{ text: string; before: number } | null>(null);
   const inputRef = useRef<HTMLTextAreaElement | null>(null);
   // Smart-scroll state: track whether the user is reading near the
   // bottom so new messages auto-scroll, but reading-history is never
@@ -526,6 +534,52 @@ export default function TeamChatTopicPage() {
   // R2 finding motivated this; the §1.4 root cause was "always refetch"
   // being a habit, not a requirement — postMessage already returns the
   // canonical row with the correct author name resolved.
+  // A posted message tells the others (push) and is graded, whether the answer said so or the read-back found it: the
+  // found one skipped both (supervisor round 30).
+  const announce = (msg: { id: string; authorName?: string | null }, trimmed: string, replyToSnapshot: typeof replyTo) => {
+    // PWA Phase 2.2 — fire the push-notification fan-out for this
+    // new message. Fire-and-forget; if it fails the message has
+    // already landed and nothing breaks.
+    void fetch("/api/notifications/notify-message", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        topicId,
+        messageId: msg.id,
+        bodyPreview: trimmed.slice(0, 120),
+        authorName: msg.authorName ?? "Someone",
+        topicTitle: topic?.title ?? "Team Chat",
+      }),
+    }).catch(() => {
+      // Push fan-out is non-blocking. Errors swallow silently here;
+      // server-side logs surface the actual cause.
+    });
+    // Coach v5 — fire the Encouragement System grader. Non-blocking;
+    // updates messageGrades when the grade comes back. The message
+    // already landed — the grade just drives the indicator next to
+    // it (🙌 / Review-with-Coach / nothing).
+    void gradeSentMessage({
+      sentMessage: trimmed,
+      contextType: replyToSnapshot ? "chat_reply" : "chat_message",
+      subject: `chat_topic:${topicId}`,
+      messageId: msg.id,
+      recentThread: coachV5ContextPayload.recentThread,
+      parentMessage: replyToSnapshot
+        ? {
+            author: replyToSnapshot.authorName ?? "Unknown",
+            body: replyToSnapshot.body ?? "",
+          }
+        : undefined,
+      onGraded: (grade) => {
+        setMessageGrades((prev) => {
+          const next = new Map(prev);
+          next.set(msg.id, grade);
+          return next;
+        });
+      },
+    });
+  };
+
   const post = async (body: string, opts?: { aiAssisted?: boolean }) => {
     const trimmed = body.trim();
     // Gate on the ref, not `submitting` state / the optimistic setDraft("") —
@@ -533,11 +587,13 @@ export default function TeamChatTopicPage() {
     // postMessage appends a chat_messages row. sendingRef is set synchronously
     // so the second click bails before the first await. (The effect above keeps
     // it mirrored for the polling tick; here it doubles as the re-entrancy latch.)
-    if (!trimmed || submittingRef.current) return;
+    if (!trimmed || submittingRef.current || trimmed === postHeld) return;
     submittingRef.current = true;
     setSubmitting(true);
     const aiFlag = opts?.aiAssisted ?? aiAssisted;
     const replyToSnapshot = replyTo;
+    // How many times I had already posted these exact words, so a read-back after a failure can tell a new copy.
+    const copiesBefore = authoredCopies(messages, currentUserId, trimmed);
     // Optimistic UI: clear the input now so the user can keep typing.
     setDraft("");
     setAiAssisted(false);
@@ -550,56 +606,26 @@ export default function TeamChatTopicPage() {
         replyToId: replyToSnapshot?.id ?? null,
       });
       setMessages((prev) => [...prev, msg]);
-      // PWA Phase 2.2 — fire the push-notification fan-out for this
-      // new message. Fire-and-forget; if it fails the message has
-      // already landed and nothing breaks.
-      void fetch("/api/notifications/notify-message", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          topicId,
-          messageId: msg.id,
-          bodyPreview: trimmed.slice(0, 120),
-          authorName: msg.authorName ?? "Someone",
-          topicTitle: topic?.title ?? "Team Chat",
-        }),
-      }).catch(() => {
-        // Push fan-out is non-blocking. Errors swallow silently here;
-        // server-side logs surface the actual cause.
-      });
-      // Coach v5 — fire the Encouragement System grader. Non-blocking;
-      // updates messageGrades when the grade comes back. The message
-      // already landed — the grade just drives the indicator next to
-      // it (🙌 / Review-with-Coach / nothing).
-      void gradeSentMessage({
-        sentMessage: trimmed,
-        contextType: replyToSnapshot ? "chat_reply" : "chat_message",
-        subject: `chat_topic:${topicId}`,
-        messageId: msg.id,
-        recentThread: coachV5ContextPayload.recentThread,
-        parentMessage: replyToSnapshot
-          ? {
-              author: replyToSnapshot.authorName ?? "Unknown",
-              body: replyToSnapshot.body ?? "",
-            }
-          : undefined,
-        onGraded: (grade) => {
-          setMessageGrades((prev) => {
-            const next = new Map(prev);
-            next.set(msg.id, grade);
-            return next;
-          });
-        },
-      });
+      announce(msg, trimmed, replyToSnapshot);
     } catch (err) {
-      // Rollback the input so the user can retry without re-typing.
-      setDraft(trimmed);
+      // The insert may have landed before the connection dropped, so the thread is read back before anything is put
+      // back (supervisor round 29, as the C.A.R.E widgets do, A21): a posted message is never offered for a second send.
+      const { landed, messages: fresh } = await readBackPost(() => fetchMessages(topicId), currentUserId, trimmed, copiesBefore);
+      if (landed && fresh) {
+        setMessages(fresh);
+        const mine = [...fresh].reverse().find((m) => m.authorId === currentUserId && m.body === trimmed);
+        if (mine) announce(mine, trimmed, replyToSnapshot);
+        return;
+      }
+      // Not posted, or not known: the words come back above anything typed since Send, never in place of it.
+      setDraft((d) => restoreUnsent(d, trimmed));
       setAiAssisted(aiFlag);
-      setReplyTo(replyToSnapshot);
-      toast.error(
-        "Couldn't post",
-        errorText(err)
-      );
+      setReplyTo((r) => r ?? replyToSnapshot);
+      if (landed === false) toast.error("Couldn't post", errorText(err));
+      else {
+        setPostHeld(trimmed);
+        toast.error(UNSURE_TITLE, "The message may have posted. Check the thread before sending it again.");
+      }
     } finally {
       submittingRef.current = false;
       setSubmitting(false);
@@ -1541,6 +1567,11 @@ export default function TeamChatTopicPage() {
                 className="w-full min-w-0 bg-transparent text-base md:text-sm text-primary placeholder:text-muted px-4 py-3 focus:outline-none resize-none"
               />
               </div>
+              {postHeld !== null && draft.trim() === postHeld && (
+                <p role="status" className="px-4 pb-1 text-xs text-amber-700 dark:text-amber-300">
+                  This message may have posted. Check the thread above, then change it to send it again.
+                </p>
+              )}
               {/* Composer footer — three lanes:
                     LEFT: horizontally-scrollable secondary tools
                           (Guide my response, Help me formulate).
@@ -1627,9 +1658,9 @@ export default function TeamChatTopicPage() {
                 >
                   <button
                     type="submit"
-                    disabled={!draft.trim() || submitting}
+                    disabled={!draft.trim() || submitting || draft.trim() === postHeld}
                     onPointerDown={() => {
-                      if (draft.trim() && !submitting) hapticSend();
+                      if (draft.trim() && !submitting && draft.trim() !== postHeld) hapticSend();
                     }}
                     className="flex items-center gap-1.5 bg-ember-400 hover:bg-ember-500 active:scale-95 disabled:opacity-40 disabled:active:scale-100 text-[#09090B] font-semibold px-3 py-1.5 rounded-lg transition-all duration-150 text-xs flex-shrink-0"
                   >
@@ -1761,6 +1792,8 @@ export default function TeamChatTopicPage() {
           messages={messages}
           onClose={() => setSummarizeOpen(false)}
           onPost={async (text) => {
+            // How many copies of this summary I had posted, so a read-back after a failure can tell a new one.
+            const copiesBefore = authoredCopies(messages, currentUserId, text);
             try {
               const msg = await postMessage({
                 topicId: topic.id,
@@ -1774,11 +1807,40 @@ export default function TeamChatTopicPage() {
                 "It's on the record — confirm or correct in-thread."
               );
             } catch (err) {
-              toast.error(
-                "Couldn't post summary",
-                errorText(err)
-              );
+              // The insert may have landed before the answer was lost: the thread is read back, as for a message, so a
+              // second press never posts the summary twice (cross-exam round 30, A21).
+              const { landed, messages: fresh } = await readBackPost(() => fetchMessages(topic.id), currentUserId, text, copiesBefore);
+              if (landed && fresh) {
+                setMessages(fresh);
+                setSummarizeOpen(false);
+                toast.success("Summary posted", "It's on the record — confirm or correct in-thread.");
+                return;
+              }
+              if (landed === false) {
+                toast.error("Couldn't post summary", errorText(err));
+                return;
+              }
+              toast.error(UNSURE_TITLE, "The summary may have posted. Check the thread before posting it again.");
+              summaryUnsureRef.current = { text, before: copiesBefore };
+              return "unsure";
             }
+          }}
+          onCheck={async () => {
+            const asked = summaryUnsureRef.current;
+            if (!asked) return "unsure";
+            const { landed, messages: fresh } = await readBackPost(() => fetchMessages(topic.id), currentUserId, asked.text, asked.before);
+            if (fresh) setMessages(fresh);
+            if (landed && fresh) {
+              summaryUnsureRef.current = null;
+              setSummarizeOpen(false);
+              toast.success("Summary posted", "It's on the record — confirm or correct in-thread.");
+              return "posted";
+            }
+            if (landed === false) {
+              summaryUnsureRef.current = null;
+              return "not-posted";
+            }
+            return "unsure";
           }}
         />
       )}

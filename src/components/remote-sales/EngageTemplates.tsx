@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { Loader2, Plus } from "lucide-react";
 import { EngageBookingLink } from "./EngageBookingLink";
 import { sendJson } from "@/lib/http/fetchJson";
+import LoadFailedLine from "@/components/ui/LoadFailedLine";
 
 /**
  * Engage → Templates (0466; Gong gap C-ENG-18): the email templates and snippets a rep reuses, their own and the
@@ -20,9 +21,15 @@ export const MERGE_FIELDS = [
   ["{first_name}", "First name"], ["{name}", "Full name"], ["{company}", "Company"], ["{deal}", "Deal"], ["{my_name}", "My name"], ["{my_manager}", "My manager"], ["{my_booking_link}", "My booking link"],
 ] as const;
 
-/** The library, read once per screen; null while loading, "failed" when it couldn't be read. */
-export function useTemplates(): { templates: Template[] | null | "failed"; reload: () => Promise<void> } {
+/**
+ * The library, read once per screen; null while loading, "failed" when the FIRST read couldn't be read. A later read
+ * that fails keeps the library already shown and sets refreshFailed (cross-exam round 27): after a save with no answer
+ * the connection is often still down, and turning the whole editor into "Couldn't load the templates" hid the open draft
+ * and the "may have gone through" line, so the person was invited to save it again.
+ */
+export function useTemplates(): { templates: Template[] | null | "failed"; reload: () => Promise<void>; refreshFailed: boolean } {
   const [templates, setTemplates] = useState<Template[] | null | "failed">(null);
+  const [refreshFailed, setRefreshFailed] = useState(false);
   const reload = useCallback(async () => {
     try {
       const r = await fetch("/api/coach/remote/engage/templates", { cache: "no-store" });
@@ -30,14 +37,16 @@ export function useTemplates(): { templates: Template[] | null | "failed"; reloa
       const j = (await r.json()) as { templates?: unknown };
       if (!Array.isArray(j.templates)) throw new Error("shape");
       setTemplates(j.templates as Template[]);
+      setRefreshFailed(false);
     } catch {
-      setTemplates("failed");
+      setTemplates((prev) => (Array.isArray(prev) ? prev : "failed"));
+      setRefreshFailed(true);
     }
   }, []);
   useEffect(() => {
     void reload();
   }, [reload]);
-  return { templates, reload };
+  return { templates, reload, refreshFailed };
 }
 
 const field = "rounded-lg border border-default bg-base px-2 py-1 text-xs text-primary";
@@ -50,7 +59,7 @@ const KIND_WORDS: Record<Kind, { one: string; many: string }> = {
 const blank = (kind: Kind): Draft => ({ kind, name: "", subject: "", persona: "", body: "", isCompany: false });
 
 export function EngageTemplates({ isManager }: { isManager: boolean }) {
-  const { templates, reload } = useTemplates();
+  const { templates, reload, refreshFailed } = useTemplates();
   const [editing, setEditing] = useState<Draft | null>(null);
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<string | null>(null);
@@ -64,6 +73,7 @@ export function EngageTemplates({ isManager }: { isManager: boolean }) {
       const r = await sendJson("/api/coach/remote/engage/templates", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload) });
       const j = r.j as { error?: string };
       if (!r.ok) {
+        if (r.unknown) await reload();
         setMsg(j.error ?? "Couldn't save the template.");
         return false;
       }
@@ -130,6 +140,7 @@ export function EngageTemplates({ isManager }: { isManager: boolean }) {
         </div>
       )}
       {msg && <p role="alert" className="text-xs text-amber-700 dark:text-amber-300">{msg}</p>}
+      {refreshFailed && <LoadFailedLine onRetry={() => reload()} className="text-xs text-amber-700 dark:text-amber-300">The last refresh of the templates did not finish. What is shown is from the last load and may be out of date.</LoadFailedLine>}
       {templates.length === 0 ? (
         <p className="rounded-xl border border-default bg-surface p-4 text-xs text-secondary">No templates yet. Make one for the email you write most, or a call script for the people you call most.</p>
       ) : (

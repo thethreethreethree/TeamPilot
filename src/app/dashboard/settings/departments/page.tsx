@@ -7,7 +7,7 @@ import TopBar from "@/components/layout/TopBar";
 import { useCompanyName } from "@/lib/hooks/useCompany";
 import { Archive, Building2, Loader2, Plus, RotateCcw } from "lucide-react";
 import { LearningHint } from "@/components/learning/LearningHint";
-import { sendJson } from "@/lib/http/fetchJson";
+import { answerMayHaveLanded, sendJson } from "@/lib/http/fetchJson";
 
 type Dept = {
   id: string;
@@ -71,7 +71,18 @@ export default function DepartmentsSettingsPage() {
       body: JSON.stringify({ name: newName, description: newDescription }),
     });
     if (!res.ok) {
-      setError(res.j.error ?? (res.status ? "Create failed" : "Could not reach the server. Check your connection and try again."));
+      const said = (res.j as { error?: unknown }).error;
+      // sendJson's verdict alone decides "may have landed" (CLAUDE.md §2.2): a refusal with no sentence (a platform 429 or
+      // 413 page) was refused, not created (cross-exam round 29).
+      if (res.unknown) {
+        // No answer, or a gateway failure with no sentence: the department may have been created, and pressing again
+        // made a second one. The list is read again, the form keeps its values, and the line says to check
+        // (2026-12-24 sweep).
+        setError(`The server did not answer, so “${newName.trim()}” may have been created. Check the list below before creating it again.`);
+        void refresh();
+      } else {
+        setError(typeof said === "string" ? said : "Couldn't create the department. Try again.");
+      }
       setCreating(false);
       return;
     }
@@ -87,6 +98,12 @@ export default function DepartmentsSettingsPage() {
   // it was after refresh.
   const setArchivedState = async (id: string, action: "archive" | "unarchive") => {
     setError(null);
+    // No answer: the change may have been made (supervisor round 28: it said it couldn't reach the server). The list is
+    // read again so it shows where the department now stands; pressing again is harmless.
+    const noAnswer = () => {
+      setError(`The server did not answer, so the department may have been ${action}d. The list below was read again: check it.`);
+      void refresh();
+    };
     try {
       const res = await fetch("/api/departments", {
         method: "PATCH",
@@ -95,11 +112,13 @@ export default function DepartmentsSettingsPage() {
       });
       if (!res.ok) {
         const data = await res.json().catch(() => null);
-        setError(data?.error ?? `Couldn't ${action} the department.`);
+        // A gateway page or a timeout with no sentence can come after the change was saved (answerMayHaveLanded).
+        if (answerMayHaveLanded(res.status, data)) noAnswer();
+        else setError(data?.error ?? `Couldn't ${action} the department.`);
         return;
       }
     } catch {
-      setError(`Couldn't reach the server to ${action} the department.`);
+      noAnswer();
       return;
     }
     void refresh();

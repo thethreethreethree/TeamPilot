@@ -32,7 +32,7 @@ function stubFetch(posts: unknown[], prepLinked = true) {
   vi.stubGlobal("fetch", vi.fn(async (url: string, init?: { method?: string; body?: string }) => {
     if (url === "/api/coach/meeting-session" && init?.method === "POST") {
       posts.push(JSON.parse(init.body!));
-      return { ok: true, json: async () => ({ session: { id: `s${posts.length}` }, prepLinked }) };
+      return { ok: true, status: 200, json: async () => ({ session: { id: `s${posts.length}` }, prepLinked }), text: async () => JSON.stringify({ session: { id: `s${posts.length}` }, prepLinked }) };
     }
     return { ok: true, json: async () => ({}) };
   }));

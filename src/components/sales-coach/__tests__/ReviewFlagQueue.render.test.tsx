@@ -153,6 +153,37 @@ describe("the two answers", () => {
     expect(onReviewed).not.toHaveBeenCalled();
   });
 
+  // 2026-12-24 sweep: the route writes the correction before notify and audit, and the log is append-only. A dropped
+  // answer or a crash said "Could not reach the server" and left the row up, inviting a second override on the item.
+  it("no answer says the review may have been recorded and reads the list again", async () => {
+    fetchMock.mockImplementation(async () => {
+      throw new TypeError("Failed to fetch");
+    });
+    open();
+    fireEvent.click(screen.getByRole("button", { name: /Remove the flag/i }));
+    expect(await screen.findByText(/The server did not answer, so this review may have been recorded/i)).toBeTruthy();
+    expect(onReviewed).toHaveBeenCalled();
+    expect(screen.queryByText(/reach the server/i)).toBeNull();
+    // The reason box closes: the row is answered again only on purpose, after checking.
+    expect(screen.queryByPlaceholderText(/the rep reads this/i)).toBeNull();
+  });
+
+  it("a crash with no sentence is unconfirmed too, not a refusal", async () => {
+    fetchMock.mockImplementation(async () => ({ ok: false, status: 500, json: async () => { throw new SyntaxError("Unexpected token <"); } }));
+    open();
+    fireEvent.click(screen.getByRole("button", { name: /Confirm it stands/i }));
+    expect(await screen.findByText(/The server did not answer, so this review may have been recorded/i)).toBeTruthy();
+    expect(onReviewed).toHaveBeenCalled();
+  });
+
+  it("a recorded review whose body cannot be read still says it was recorded", async () => {
+    fetchMock.mockImplementation(async () => ({ ok: true, json: async () => { throw new SyntaxError("Unexpected end of JSON input"); } }));
+    open();
+    fireEvent.click(screen.getByRole("button", { name: /Remove the flag/i }));
+    expect(await screen.findByText(/Removed\. The pitch was rescored/)).toBeTruthy();
+    expect(onReviewed).toHaveBeenCalled();
+  });
+
   it("can be cancelled without writing anything", () => {
     open();
     fireEvent.click(screen.getByRole("button", { name: /Cancel/i }));

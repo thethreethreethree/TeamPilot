@@ -7,6 +7,8 @@ import { ScheduleNav } from "@/components/schedule/ScheduleNav";
 import { AssistantPanel } from "@/components/schedule/AssistantPanel";
 import { to24h, normalizeCodeMap, autoTimeRangeCodeMap } from "@/lib/schedule/importTime";
 import { oversizeMessage } from "@/lib/schedule/uploadLimits";
+import { namingSignedOut } from "@/lib/http/signedOut";
+import { answerMayHaveLanded } from "@/lib/http/fetchJson";
 
 /**
  * Schedule Management System — file-import screen (Phase 5, S3 + the VA presence-grid follow-up).
@@ -59,7 +61,15 @@ function ConflictList({ conflicts }: { conflicts?: ImportConflictRow[] | null })
 
 type Preview = { staff: string[]; shifts: number; off: number; unknownCodes: string[]; willReplace?: number | null; replaceFrom?: string | null; replaceTo?: string | null; conflicts?: ImportConflictRow[] | null; readyToCommit: boolean };
 type VaPreview = { staff: string[]; entryCount: number; unparsedBlocks: string[]; willReplace?: number | null; replaceFrom?: string | null; replaceTo?: string | null; conflicts?: ImportConflictRow[] | null; readyToCommit: boolean };
-type Done = { staffCreated: number; shiftsCreated: number; assignmentsCreated: number; shiftsSuperseded?: number };
+type Done = { staffCreated: number; shiftsCreated: number; assignmentsCreated: number; shiftsSuperseded?: number; cutOff?: boolean };
+
+/** A 201 proves the import landed. If its counts were cut off on the way back, it is still done: say so and point to
+ *  the schedule, never "may have gone through" (cross-exam round 28). */
+async function readDone(res: Response): Promise<Done> {
+  const j = (await res.json().catch(() => null)) as Partial<Done> | null;
+  if (j && typeof j.shiftsCreated === "number") return j as Done;
+  return { staffCreated: 0, shiftsCreated: 0, assignmentsCreated: 0, cutOff: true };
+}
 
 /** Read a File → base64 (no data: prefix). FileReader avoids the stack overflow of String.fromCharCode(...big). */
 function fileToBase64(file: File): Promise<string> {
@@ -73,6 +83,21 @@ function fileToBase64(file: File): Promise<string> {
 
 // Pre-flight the raw file against the shared limit so a too-big upload gets a CLEAR message instead of the
 // platform's opaque 413 (§1.5.1 layer-2 — the advertised capacity must be the real one). See uploadLimits.ts.
+
+/**
+ * An import whose answer never came back (2026-12-24 sweep: it said "Couldn't reach the server.", as if nothing had
+ * happened). The import is one transaction that replaces the week (commitImport), so it either landed whole or not at
+ * all, and importing the same file again replaces it rather than adding it twice.
+ */
+const IMPORT_UNANSWERED =
+  "The server did not answer, so the import may have gone through. Check the schedule before importing again: importing the same file again replaces that week, it does not add it twice.";
+
+/** A refused import in the route's words; a gateway page or a timeout with no sentence may have committed (supervisor
+ *  round 27), so it is the no-answer line, never "Nothing was changed". */
+function importRefusal(status: number, body: unknown): string {
+  if (answerMayHaveLanded(status, body)) return IMPORT_UNANSWERED;
+  return namingSignedOut(status, body)?.error ?? "Couldn't import. Nothing was changed.";
+}
 
 export default function ScheduleImportPage() {
   const [mode, setMode] = useState<"csv" | "va">("csv");
@@ -243,11 +268,11 @@ export default function ScheduleImportPage() {
         method: "POST", headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ csv, headerDates: headerDates(), codeMap: normalizeCodeMap(map) }),
       });
-      if (res.status === 201) setDone(await res.json());
+      if (res.status === 201) setDone(await readDone(res));
       else if (res.status === 403) setError("Only a manager can import a schedule.");
       // The server's reason (two staff with one name, an update not applied), as the VA import already does.
-      else setError((await res.json().catch(() => null))?.error ?? "Couldn't import. Nothing was changed.");
-    } catch { setError("Couldn't reach the server."); }
+      else setError(importRefusal(res.status, await res.json().catch(() => null)));
+    } catch { setError(IMPORT_UNANSWERED); }
     finally { setBusy(null); committingRef.current = false; }
   };
 
@@ -298,10 +323,10 @@ export default function ScheduleImportPage() {
       const res = await fetch("/api/schedule/upload/va/commit", {
         method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(await vaBody()),
       });
-      if (res.status === 201) setDone(await res.json());
+      if (res.status === 201) setDone(await readDone(res));
       else if (res.status === 403) setError("Only a manager can import a schedule.");
-      else setError((await res.json().catch(() => null))?.error ?? "Couldn't import. Nothing was changed.");
-    } catch { setError("Couldn't reach the server."); }
+      else setError(importRefusal(res.status, await res.json().catch(() => null)));
+    } catch { setError(IMPORT_UNANSWERED); }
     finally { setBusy(null); committingRef.current = false; }
   };
 
@@ -339,10 +364,14 @@ export default function ScheduleImportPage() {
             <div className="flex items-center gap-2 text-emerald-400 font-semibold mb-1">
               <CheckCircle2 className="w-5 h-5" aria-hidden /> Imported
             </div>
-            <p className="text-sm text-secondary">
-              {done.staffCreated} new staff, {done.shiftsCreated} shifts, {done.assignmentsCreated} assignments
-              {done.shiftsSuperseded ? `, replaced ${done.shiftsSuperseded} existing shift${done.shiftsSuperseded === 1 ? "" : "s"}` : ""}.
-            </p>
+            {done.cutOff ? (
+              <p className="text-sm text-secondary">The import went through, but its counts were cut off on the way back. View the schedule to see it.</p>
+            ) : (
+              <p className="text-sm text-secondary">
+                {done.staffCreated} new staff, {done.shiftsCreated} shifts, {done.assignmentsCreated} assignments
+                {done.shiftsSuperseded ? `, replaced ${done.shiftsSuperseded} existing shift${done.shiftsSuperseded === 1 ? "" : "s"}` : ""}.
+              </p>
+            )}
           </div>
           {/* Workflow continuity (1.5.1 layer 3): after importing, the next action is to SEE it or to TELL the
               AI to adjust it (the founder's flow: upload a file, then command the AI). */}

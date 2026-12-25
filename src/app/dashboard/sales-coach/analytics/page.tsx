@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
+import LoadFailedLine from "@/components/ui/LoadFailedLine";
 import {
   Loader2,
   TrendingDown,
@@ -98,6 +99,8 @@ export default function SalesCoachAnalyticsPage() {
   // Skills fetch failed — distinct from skills===null (loading) so SkillScores shows an honest error instead of
   // spinning "Reading your recent calls…" forever on a swallowed failure (INV22, error-as-no-data).
   const [skillsError, setSkillsError] = useState(false);
+  // Try again on the skills line reads them once more (2026-12-24: it said "Try again shortly" with nothing to press).
+  const [skillsAttempt, setSkillsAttempt] = useState(0);
 
   useEffect(() => {
     if (!isStandard) return;
@@ -120,17 +123,19 @@ export default function SalesCoachAnalyticsPage() {
     return () => {
       cancelled = true;
     };
-  }, [isStandard]);
+  }, [isStandard, skillsAttempt]);
 
   const load = useCallback(async () => {
     setOwnError(false);
+    setTeamDegraded(false);
     try {
       const [ownRes, teamRes] = await Promise.all([
         fetch("/api/coach/sales-session/dashboard").catch(() => null),
         fetch("/api/coach/sales-session/team-analytics").catch(() => null),
       ]);
-      if (ownRes && ownRes.ok) {
-        const d = await ownRes.json();
+      // A body cut off on the way back is a failed read, said as one (2026-12-24), not a throw that leaves the page blank.
+      const d = ownRes && ownRes.ok ? await ownRes.json().catch(() => null) : null;
+      if (d) {
         setStats(d.stats ?? null);
         setSeries(d.series ?? []);
         setSeriesFailed(d.series === null);
@@ -140,13 +145,17 @@ export default function SalesCoachAnalyticsPage() {
         setOwnError(true);
       }
       if (teamRes && teamRes.ok) {
-        const t = await teamRes.json();
-        if (t.degraded) {
+        const t = await teamRes.json().catch(() => null);
+        if (!t || t.degraded) {
           setTeamDegraded(true);
         } else {
           setTeam(t.team ?? null);
           setTeamSeries(t.series ?? []);
         }
+      } else if (teamRes && teamRes.status >= 500) {
+        // A server failure for a manager left the team section out with nothing said (2026-12-24). A 403 is a rep, and
+        // stays silent.
+        setTeamDegraded(true);
       }
     } finally {
       setLoading(false);
@@ -185,7 +194,7 @@ export default function SalesCoachAnalyticsPage() {
             (team endpoint's isManager). The Expert branch below is untouched. */}
         {isStandard && (
           <StandardAnalyticsManagerView
-            fallback={<SkillScores skills={skills} sampleSessions={skillSessions} error={skillsError} />}
+            fallback={<SkillScores skills={skills} sampleSessions={skillSessions} error={skillsError} onRetry={() => setSkillsAttempt((n) => n + 1)} />}
           />
         )}
 
@@ -268,10 +277,10 @@ export default function SalesCoachAnalyticsPage() {
                 removed there even for a manager (they still have it in Expert). */}
             {!isStandard && teamDegraded && (
               <section className="rounded-xl border border-amber-400/30 bg-amber-400/5 p-4">
-                <p role="alert" className="text-xs text-amber-300">
+                <LoadFailedLine onRetry={load} className="text-xs text-amber-300">
                   Couldn&apos;t load team analytics right now — this is an
-                  error, not an empty team. Try again shortly.
-                </p>
+                  error, not an empty team.
+                </LoadFailedLine>
               </section>
             )}
             {!isStandard && team && (
@@ -353,10 +362,10 @@ export default function SalesCoachAnalyticsPage() {
 
             {ownError ? (
               <section className="rounded-xl border border-amber-400/30 bg-amber-400/5 p-4">
-                <p role="alert" className="text-xs text-amber-300">
+                <LoadFailedLine onRetry={load} className="text-xs text-amber-300">
                   Couldn&apos;t load your analytics right now — this is an error,
-                  not zero activity. Try again shortly.
-                </p>
+                  not zero activity.
+                </LoadFailedLine>
               </section>
             ) : (
               <>
@@ -410,9 +419,9 @@ export default function SalesCoachAnalyticsPage() {
                 </h2>
               </div>
               {seriesFailed ? (
-                <p role="alert" className="text-xs text-amber-700 dark:text-amber-300">
-                  Couldn&apos;t load your cue reliance. Refresh the page to try again.
-                </p>
+                <LoadFailedLine onRetry={() => void load()} className="text-xs text-amber-700 dark:text-amber-300">
+                  Couldn&apos;t load your cue reliance.
+                </LoadFailedLine>
               ) : series.length === 0 ? (
                 <p className="text-xs text-muted">
                   No completed sessions yet. This fills in as you finish
@@ -532,18 +541,20 @@ function SkillScores({
   skills,
   sampleSessions,
   error,
+  onRetry,
 }: {
   skills: SkillRow[] | null;
   sampleSessions: number;
   error: boolean;
+  onRetry: () => void;
 }) {
   if (error && skills === null) {
     return (
       <section className="rounded-2xl border border-amber-400/30 bg-amber-400/5 p-5 text-center">
-        <p role="alert" className="text-xs text-amber-300">
+        <LoadFailedLine onRetry={onRetry} className="justify-center text-xs text-amber-300">
           Couldn&apos;t read your recent calls right now — this is an error, not
-          an empty history. Try again shortly.
-        </p>
+          an empty history.
+        </LoadFailedLine>
       </section>
     );
   }

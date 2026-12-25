@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import Link from "next/link";
 import { CalendarClock } from "lucide-react";
 import { addDays, weekStart, type Booked, type CalendarDay } from "@/lib/coach/remote/calendar";
+import LoadFailedLine from "@/components/ui/LoadFailedLine";
 
 /**
  * Upcoming calls on Recordings (Gong calls page "recorded, on-air and upcoming"; gap C-CI-87): the booked calls from
@@ -22,6 +23,8 @@ type Row = Booked & { day: string };
 export function UpcomingCalls({ team }: { team: boolean }) {
   const [rows, setRows] = useState<Row[] | null>(null);
   const [failed, setFailed] = useState(false);
+  // Try again runs the read again (2026-12-24 sweep: this line said only to refresh the page).
+  const [attempt, setAttempt] = useState(0);
   const [names, setNames] = useState<Map<string, string>>(new Map());
 
   useEffect(() => {
@@ -54,7 +57,7 @@ export function UpcomingCalls({ team }: { team: boolean }) {
     return () => {
       live = false;
     };
-  }, [team]);
+  }, [team, attempt]);
 
   return (
     <section aria-label="Upcoming calls" className="rounded-xl border border-default bg-surface p-4">
@@ -62,7 +65,7 @@ export function UpcomingCalls({ team }: { team: boolean }) {
         <CalendarClock className="h-4 w-4 text-brand" aria-hidden /> Upcoming calls
       </h2>
       {failed ? (
-        <p role="alert" className="text-xs text-muted">Couldn&apos;t load the booked calls. Refresh to try again.</p>
+        <LoadFailedLine onRetry={() => { setFailed(false); setAttempt((n) => n + 1); }} className="text-xs text-muted">Couldn&apos;t load the booked calls.</LoadFailedLine>
       ) : rows === null ? (
         <p className="text-xs text-muted">Loading…</p>
       ) : rows.length === 0 ? (

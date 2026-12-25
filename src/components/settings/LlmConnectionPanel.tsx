@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import {
   AlertTriangle,
   CheckCircle2,
@@ -12,6 +12,7 @@ import {
 } from "lucide-react";
 import { LearningHint } from "@/components/learning/LearningHint";
 import { errorText } from "@/lib/http/errorText";
+import LoadFailedLine from "@/components/ui/LoadFailedLine";
 
 /**
  * LLM connection status panel.
@@ -77,16 +78,24 @@ export function LlmConnectionPanel() {
     | { state: "fail"; data: PingFail }
   >({ state: "idle" });
 
-  useEffect(() => {
-    // Pull provider-key presence from /api/health (cheap — no token cost).
-    fetch("/api/health")
-      .then((r) => r.json())
-      .then((j) => {
-        if (!j?.capabilities) throw new Error("no capabilities in /api/health");
-        setCaps(j.capabilities);
-      })
-      .catch(() => setCapsFailed(true));
-  }, []);
+  const mountedRef = useRef(true);
+  useEffect(() => () => { mountedRef.current = false; }, []);
+  // Pull provider-key presence from /api/health (cheap — no token cost). Callable so a failed read offers Try again
+  // instead of telling the admin to reload the page (2026-12-24).
+  const readCaps = useCallback(
+    () =>
+      fetch("/api/health")
+        .then((r) => r.json())
+        .then((j) => {
+          if (!j?.capabilities) throw new Error("no capabilities in /api/health");
+          if (!mountedRef.current) return;
+          setCaps(j.capabilities);
+          setCapsFailed(false);
+        })
+        .catch(() => { if (mountedRef.current) setCapsFailed(true); }),
+    [],
+  );
+  useEffect(() => { void readCaps(); }, [readCaps]);
 
   const runTest = async () => {
     if (status.state === "loading") return;
@@ -133,10 +142,11 @@ export function LlmConnectionPanel() {
         how="A green dot means the key is present; the 'Active' tag marks the provider requests will use. If a tile you expect reads 'Not configured', add its key to the environment and restart."
         principle="Show the real configuration, not the one you wish were loaded.">
         {capsFailed && (
-          <p className="mb-3 text-xs text-amber-700 dark:text-amber-300" role="status">
-            Couldn&apos;t read which providers are configured, so the tiles below may say &ldquo;Not configured&rdquo; when a key is set.
-            Refresh to check again, or run the test below.
-          </p>
+          <div className="mb-3">
+            <LoadFailedLine onRetry={readCaps}>
+              Couldn&apos;t read which providers are configured, so the tiles below may say &ldquo;Not configured&rdquo; when a key is set.
+            </LoadFailedLine>
+          </div>
         )}
         <div className="grid grid-cols-2 gap-3 mb-5">
           <ProviderTile

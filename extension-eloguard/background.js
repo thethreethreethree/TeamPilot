@@ -1841,6 +1841,7 @@ ${clean}`);
 
   // src/extension/background.ts
   var MAX_LOCAL_ALERTS = 200;
+  var CONSOLE_TIMEOUT_MS = 15e3;
   var queue = Promise.resolve();
   function serial(fn) {
     const run = queue.then(fn);
@@ -1973,6 +1974,8 @@ ${clean}`);
     for (const a of list.filter((x) => !x.synced)) {
       const res = await fetch(`${m.consoleUrl}/rest/v1/rpc/report_alert`, {
         method: "POST",
+        // A console that never answers must not hold the serial queue (and every write behind it) forever.
+        signal: AbortSignal.timeout(CONSOLE_TIMEOUT_MS),
         headers: { "content-type": "application/json", apikey: m.consoleAnonKey, authorization: `Bearer ${m.consoleAnonKey}` },
         body: JSON.stringify({
           p_token: m.deviceToken,
@@ -1994,6 +1997,7 @@ ${clean}`);
     if (!m.consoleUrl || !m.consoleAnonKey || !m.deviceToken) return;
     const res = await fetch(`${m.consoleUrl}/rest/v1/rpc/device_policy`, {
       method: "POST",
+      signal: AbortSignal.timeout(CONSOLE_TIMEOUT_MS),
       headers: { "content-type": "application/json", apikey: m.consoleAnonKey, authorization: `Bearer ${m.consoleAnonKey}` },
       body: JSON.stringify({ p_token: m.deviceToken })
     }).catch(() => null);
@@ -2218,10 +2222,25 @@ ${clean}`);
           return reply(true);
         }
         case "leave":
-          if (sender.tab?.id !== void 0) await takePending(sender.tab.id);
-          await record(msg.alert);
-          if (sender.tab?.id) await chrome.tabs.update(sender.tab.id, { url: "chrome://newtab" });
-          return reply(true);
+          // Leave first. Taking the pending alert and recording the choice both wait in the serial queue, behind any
+          // console sync still running; someone leaving a page flagged as dangerous must not wait on the network.
+          // The page is answered as soon as its tab has moved, before the writes: an answer held until after the page has
+          // gone reads to it as no answer, and its about:blank fallback would race the new tab page.
+          // A tab that cannot be moved (closed, or a page Chrome will not let us replace) answers false, so the page
+          // leaves on its own, and the choice is still recorded (cross-exam round 27: the throw skipped both).
+          {
+            let moved = true;
+            try {
+              if (sender.tab?.id) await chrome.tabs.update(sender.tab.id, { url: "chrome://newtab" });
+            } catch (e) {
+              moved = false;
+              console.warn("Eloguard could not move the tab", e);
+            }
+            reply(moved);
+            if (sender.tab?.id !== void 0) await takePending(sender.tab.id).catch(() => void 0);
+            await record(msg.alert);
+            return;
+          }
         case "aiAssess": {
           if (sender.id !== chrome.runtime.id || sender.tab?.id === void 0) return reply(null);
           if (typeof msg.text !== "string" || msg.local !== "none" && msg.local !== "caution") return reply(null);

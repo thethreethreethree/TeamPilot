@@ -31,6 +31,7 @@ import { LiveCoachingPanel } from "@/components/sales-coach/LiveCoachingPanel";
 import { LearningHint } from "@/components/learning/LearningHint";
 import { speakerName } from "@/lib/coach/v5/speakerName";
 import { isSalesCall } from "@/lib/coach/v5/salesOnly";
+import LoadFailedLine from "@/components/ui/LoadFailedLine";
 import { useLatestOnly } from "@/lib/hooks/useLatestOnly";
 import { useExperienceMode } from "@/components/experience/ExperienceModeProvider";
 import {
@@ -484,6 +485,33 @@ export function SessionDetailView({ module }: { module: SessionModule }) {
   // outcome buttons AND saveDealValue route through it), so the latch here guards all of them by construction.
   // Released in finally, so a deliberate later re-record (a real correction) still works.
   const outcomeSubmitRef = useRef(false);
+  // Try again on a part that failed reads that part alone (2026-12-24 sweep: each line said to refresh the page). Both
+  // routes are stored reads; neither runs the AI.
+  const reloadSummary = async () => {
+    try {
+      const r = await fetch(`/api/coach/sales-session/${id}/summarize`);
+      if (!r.ok) throw new Error(String(r.status));
+      const sj = await r.json();
+      setSummary(sj.summary ?? null);
+      setPivot((sj.pivot as PivotMoment | null) ?? null);
+      setMoments(Array.isArray(sj.moments) ? (sj.moments as SalesMoment[]) : []);
+      setIntel((sj.intel as SalesIntel | null) ?? null);
+      setPartFailed((p) => ({ ...p, summary: false }));
+    } catch {
+      setPartFailed((p) => ({ ...p, summary: true }));
+    }
+  };
+  const reloadReview = async () => {
+    try {
+      const r = await fetch(`/api/coach/sales-session/review?sessionId=${id}`);
+      if (!r.ok) throw new Error(String(r.status));
+      const rj = await r.json();
+      setReview(rj.review);
+      setPartFailed((p) => ({ ...p, review: false }));
+    } catch {
+      setPartFailed((p) => ({ ...p, review: true }));
+    }
+  };
   // Re-read the rep's and the coach's why for the call's current outcome (the route serves only reads for it).
   const reloadWhy = async () => {
     setRepHypothesis(null);
@@ -750,7 +778,7 @@ export function SessionDetailView({ module }: { module: SessionModule }) {
                   {plainBrief(summary)}
                 </p>
               )}
-              {!summary && partFailed.summary && <p role="alert" className="text-xs text-muted">Couldn&apos;t load the summary. Refresh to try again.</p>}
+              {!summary && partFailed.summary && <LoadFailedLine onRetry={reloadSummary} className="text-xs text-muted">Couldn&apos;t load the summary.</LoadFailedLine>}
               {/* Founder 2026-07-07: the Pivot Moment + private scores at the END
                   of the conversation summary — same shared component as the
                   Summarize panel (§A13/§A21). The pivot is manager-visible; the
@@ -933,7 +961,7 @@ export function SessionDetailView({ module }: { module: SessionModule }) {
                   pending={generating}
                   onClick={() => void generateReview()}
                   disabled={transcript.length === 0 || partFailed.review}
-                  title={partFailed.review ? "Couldn't check whether this call already has a review — refresh first." : undefined}
+                  title={partFailed.review ? "Couldn't check whether this call already has a review. Use Try again first." : undefined}
                   icon={<Sparkles className="w-3.5 h-3.5" aria-hidden />}
                   className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#09090B] bg-ember-400 hover:bg-ember-500 disabled:opacity-50 px-3 py-1.5 rounded-lg transition-colors"
                 >
@@ -942,7 +970,7 @@ export function SessionDetailView({ module }: { module: SessionModule }) {
               </LearningHint>
               )}
               {!isStandard && partFailed.review && (!session || isSalesCall(session.sessionKind)) && (
-                <span role="alert" className="self-center text-[11px] text-muted">Couldn&apos;t load this call&apos;s review — refresh before generating one.</span>
+                <LoadFailedLine onRetry={reloadReview} className="self-center text-[11px] text-muted">Couldn&apos;t load this call&apos;s review, so generating one waits until it loads.</LoadFailedLine>
               )}
               {/* After Pitch Summary — the rep's private "between doors" debrief
                   (timeline + private scores + one focus + Start Next Door). L3
@@ -1234,7 +1262,7 @@ export function SessionDetailView({ module }: { module: SessionModule }) {
                     </p>
                   </div>
                 ) : partFailed.why ? (
-                  <p role="alert" className="text-xs text-muted">Couldn&apos;t load your read of this call. Refresh to try again.</p>
+                  <LoadFailedLine onRetry={reloadWhy} className="text-xs text-muted">Couldn&apos;t load your read of this call.</LoadFailedLine>
                 ) : (
                   <div className="space-y-2">
                     <p className="text-xs text-secondary leading-relaxed">

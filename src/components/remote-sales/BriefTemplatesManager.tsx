@@ -4,6 +4,7 @@ import { useCallback, useEffect, useState } from "react";
 import { useConfirmDialog } from "@/components/ui/usePromptDialog";
 import { BriefTemplatePreview } from "./BriefTemplatePreview";
 import { ListChecks, Trash2 } from "lucide-react";
+import LoadFailedLine from "@/components/ui/LoadFailedLine";
 
 /**
  * Brief templates for managers (2026-11-26, Gong F13.2; migration 0364): write the questions a call should answer, each
@@ -60,7 +61,7 @@ export function BriefTemplatesManager() {
     };
   }, [editing, trackers.length, trackersFailed]);
 
-  if (failed && !templates) return <p role="alert" className="rounded-2xl border border-default bg-surface p-4 text-xs text-muted">Couldn&apos;t load brief templates.</p>;
+  if (failed && !templates) return <LoadFailedLine onRetry={() => load()} className="rounded-2xl border border-default bg-surface p-4 text-xs text-muted">Couldn&apos;t load brief templates.</LoadFailedLine>;
   if (!templates || !canManage) return null;
   const send = async (method: string, body: unknown, ok: string) => {
     setBusy(true);

@@ -1,7 +1,9 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import LoadFailedLine from "@/components/ui/LoadFailedLine";
 import { MessageSquarePlus } from "lucide-react";
+import { sendJson } from "@/lib/http/fetchJson";
 
 /**
  * "Request feedback" on a finished phone/video call (RSS Phase 4, Gong F16.1; docs/rss/docs/06-UI-SPEC.md).
@@ -30,6 +32,7 @@ export function FeedbackRequest({ sessionId }: { sessionId: string }) {
   const [sending, setSending] = useState(false);
   const [err, setErr] = useState<string | null>(null);
   const [readFailed, setReadFailed] = useState(false);
+  const [attempt, setAttempt] = useState(0);
 
   useEffect(() => {
     let live = true;
@@ -46,7 +49,7 @@ export function FeedbackRequest({ sessionId }: { sessionId: string }) {
     return () => {
       live = false;
     };
-  }, [sessionId]);
+  }, [sessionId, attempt]);
 
   // The rep is looking at an answer → record it (0321), so "Your coaching this week" stops listing it. Once per view of
   // the page; best-effort — a failure only leaves the answer listed.
@@ -56,7 +59,17 @@ export function FeedbackRequest({ sessionId }: { sessionId: string }) {
     fetch(`/api/coach/remote/${encodeURIComponent(sessionId)}/feedback-seen`, { method: "POST" }).catch(() => {});
   }, [answeredShown, sessionId]);
 
-  if (!wire) return readFailed ? <p role="alert" className="text-xs text-muted">Couldn&apos;t load feedback requests for this call. Reload to try again.</p> : null;
+  if (!wire)
+    return readFailed ? (
+      <LoadFailedLine
+        onRetry={() => {
+          setReadFailed(false);
+          setAttempt((n) => n + 1);
+        }}
+      >
+        Couldn&apos;t load feedback requests for this call.
+      </LoadFailedLine>
+    ) : null;
   if (!wire.available || !wire.mine) return null;
   const latest = wire.requests[wire.requests.length - 1] ?? null;
   const askable = wire.askable ?? [];
@@ -67,14 +80,15 @@ export function FeedbackRequest({ sessionId }: { sessionId: string }) {
     setSending(true);
     setErr(null);
     try {
-      const r = await fetch(`/api/coach/remote/${encodeURIComponent(sessionId)}/feedback-request`, {
+      const r = await sendJson(`/api/coach/remote/${encodeURIComponent(sessionId)}/feedback-request`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ message: note.trim() || undefined, recipientId: to || undefined }),
       });
-      const j = (await r.json().catch(() => ({}))) as { request?: Req; error?: string };
+      const j = r.j as { request?: Req; error?: string };
       if (!r.ok || !j.request) {
-        setErr(j.error ?? "Couldn't send the request.");
+        // No answer: the request may have been sent. Asking again would send the manager a second one.
+        setErr(r.unknown ? "The server did not answer, so the request may have been sent. Check with them before asking again." : (j.error ?? "Couldn't send the request."));
         return;
       }
       setWire({ ...wire, requests: [...wire.requests, j.request] });

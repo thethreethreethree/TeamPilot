@@ -1,0 +1,91 @@
+// @vitest-environment jsdom
+import { describe, it, expect, vi, afterEach } from "vitest";
+import { render, screen, cleanup, fireEvent, waitFor } from "@testing-library/react";
+
+vi.mock("next/navigation", () => ({
+  useSearchParams: () => new URLSearchParams(""),
+  usePathname: () => "/dashboard/schedule",
+  useRouter: () => ({ push: vi.fn(), replace: vi.fn(), refresh: vi.fn() }),
+}));
+
+import RosterPage from "../page";
+
+afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
+
+const roster = (names: string[]) =>
+  new Response(JSON.stringify({ employees: names.map((n, i) => ({ id: `e${i}`, name: n, role: null, skills: [], maxHoursWeek: null, status: "active" })) }), { status: 200 });
+
+/** GETs answer the roster in turn; the POST answers with `post`. */
+function stub(post: () => Promise<Response>, rosters: string[][]) {
+  let reads = 0;
+  const fetchMock = vi.fn(async (_url: string, init?: RequestInit) => {
+    if (init?.method === "POST") return post();
+    return roster(rosters[Math.min(reads++, rosters.length - 1)]!);
+  });
+  vi.stubGlobal("fetch", fetchMock);
+  return fetchMock;
+}
+
+async function add(name: string) {
+  render(<RosterPage />);
+  await waitFor(() => expect(screen.queryByText(/Couldn't load the roster/)).toBeNull());
+  fireEvent.change(screen.getByLabelText("Name"), { target: { value: name } });
+  fireEvent.click(screen.getByRole("button", { name: /Add staff/ }));
+}
+
+// 2026-12-24 sweep: adding a person whose answer never came back said "Couldn't reach the server. Please try again."
+// and did not read the roster, so trying again added the same person twice.
+describe("adding a staff member", () => {
+  it("no answer, and the roster read again shows the new person: the add went in and the form clears", async () => {
+    const fetchMock = stub(async () => { throw new TypeError("Failed to fetch"); }, [[], ["Ana Lopez"]]);
+    await add("Ana Lopez");
+    expect(await screen.findByText("Ana Lopez")).toBeTruthy();
+    // Read once on mount and once after the unanswered add.
+    expect(fetchMock.mock.calls.filter(([, init]) => !init || !(init as RequestInit).method).length).toBe(2);
+    await waitFor(() => expect((screen.getByLabelText("Name") as HTMLInputElement).value).toBe(""));
+    expect(screen.queryByText(/may have been added|Please try again/)).toBeNull();
+  });
+
+  it("no answer and no new copy of the name: says they may have been added, keeps the form, and holds Add until it changes", async () => {
+    const fetchMock = stub(async () => { throw new TypeError("Failed to fetch"); }, [["Ana Lopez"], ["Ana Lopez"]]);
+    await add("Ana Lopez");
+    expect(await screen.findByText(/The server did not answer, so Ana Lopez may have been added\. Check the list below; change the form/)).toBeTruthy();
+    expect((screen.getByLabelText("Name") as HTMLInputElement).value).toBe("Ana Lopez");
+    const addBtn = screen.getByRole("button", { name: /Add staff/ }) as HTMLButtonElement;
+    expect(addBtn.disabled).toBe(true);
+    fireEvent.submit(addBtn.closest("form")!);
+    const posts = () => fetchMock.mock.calls.filter(([, init]) => (init as RequestInit | undefined)?.method === "POST").length;
+    expect(posts()).toBe(1);
+    fireEvent.change(screen.getByLabelText("Name"), { target: { value: "Ana Lopez B" } });
+    expect(addBtn.disabled).toBe(false);
+    fireEvent.click(addBtn);
+    await waitFor(() => expect(posts()).toBe(2));
+  });
+
+  it("a signed-out refusal says the sign-in has ended", async () => {
+    stub(async () => new Response(JSON.stringify({ error: "Not authenticated." }), { status: 401 }), [[]]);
+    await add("Ana Lopez");
+    expect(await screen.findByText("Your sign-in has ended. Sign in again.")).toBeTruthy();
+    expect(screen.queryByText(/Not authenticated/)).toBeNull();
+  });
+
+  it("a refusal shows the route's own sentence", async () => {
+    stub(async () => new Response(JSON.stringify({ error: "Only a manager can add staff." }), { status: 403 }), [[]]);
+    await add("Ana Lopez");
+    expect(await screen.findByText("Only a manager can add staff.")).toBeTruthy();
+  });
+
+  // Supervisor round 27: a gateway page can come after the person was added, so it is read as no answer.
+  it("a gateway page with no sentence says they may have been added, not to try again", async () => {
+    stub(async () => new Response("<html>", { status: 502 }), [[]]);
+    await add("Ana Lopez");
+    expect(await screen.findByText(/The server did not answer, so Ana Lopez may have been added/)).toBeTruthy();
+    expect(screen.queryByText(/Please try again/)).toBeNull();
+  });
+
+  it("a refusal with no sentence keeps the general line", async () => {
+    stub(async () => new Response("<html>", { status: 400 }), [[]]);
+    await add("Ana Lopez");
+    expect(await screen.findByText("Couldn't add the staff member. Please try again.")).toBeTruthy();
+  });
+});

@@ -146,7 +146,7 @@ export default function ReportsPage() {
       }),
     });
     const j = res.j;
-    if (!res.ok) return toast.error(j.error ?? "Could not save the report.");
+    if (!res.ok) { if (res.unknown) void load().catch(loadFailure); return toast.error(j.error ?? "Could not save the report."); }
     setName("");
     toast.success("Report saved", "It stays up to date — the period is worked out each time you open it.");
     void load().catch(loadFailure);
@@ -159,7 +159,7 @@ export default function ReportsPage() {
       body: JSON.stringify({ action: "delete", id }),
     });
     const j = res.j;
-    if (!res.ok) return toast.error(j.error ?? "Could not delete the report.");
+    if (!res.ok) { if (res.unknown) void load().catch(loadFailure); return toast.error(j.error ?? "Could not delete the report."); }
     if (active?.id === id) {
       setActive(null);
       setRows(null);

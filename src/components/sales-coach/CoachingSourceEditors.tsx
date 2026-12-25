@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { Loader2, BookOpen, CheckCircle2, Save, Package } from "lucide-react";
 import { useToast } from "@/components/ui/toast";
+import LoadFailedLine from "@/components/ui/LoadFailedLine";
 import { LearningHint } from "@/components/learning/LearningHint";
 import { LoadingButton } from "@/components/sales-coach/ui/LoadingButton";
 import { DocUploadButton } from "@/components/sales-coach/DocUploadButton";
@@ -42,17 +43,21 @@ export function CorpusEditor() {
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
 
+  // The saved text could not be read (2026-12-24). The editor stays hidden until it is: an empty box that looked like
+  // "nothing saved yet" invited typing afresh, and Save then replaced what was saved without it ever being seen.
+  const [loadFailed, setLoadFailed] = useState(false);
   const load = useCallback(async () => {
     setLoading(true);
     try {
       const res = await fetch("/api/coach/sales-session/corpus").catch(
         () => null
       );
-      if (res && res.ok) {
-        const d: CorpusData = await res.json();
+      const d = res && res.ok ? ((await res.json().catch(() => null)) as CorpusData | null) : null;
+      if (d) {
         setData(d);
         setText(d.content ?? "");
       }
+      setLoadFailed(!d);
     } finally {
       setLoading(false);
     }
@@ -120,6 +125,10 @@ export function CorpusEditor() {
           <Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden />
           Loading…
         </div>
+      ) : loadFailed && !data ? (
+        <LoadFailedLine onRetry={load} className="text-xs text-muted py-2">
+          Couldn&apos;t load the saved methodology, so it can&apos;t be edited yet.
+        </LoadFailedLine>
       ) : (
         <>
           <LearningHint
@@ -231,17 +240,21 @@ export function ProductEditor() {
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
 
+  // The saved text could not be read (2026-12-24). The editor stays hidden until it is: an empty box that looked like
+  // "nothing saved yet" invited typing afresh, and Save then replaced what was saved without it ever being seen.
+  const [loadFailed, setLoadFailed] = useState(false);
   const load = useCallback(async () => {
     setLoading(true);
     try {
       const res = await fetch("/api/coach/sales-session/product").catch(
         () => null
       );
-      if (res && res.ok) {
-        const d: ProductData = await res.json();
+      const d = res && res.ok ? ((await res.json().catch(() => null)) as ProductData | null) : null;
+      if (d) {
         setData(d);
         setText(d.content ?? "");
       }
+      setLoadFailed(!d);
     } finally {
       setLoading(false);
     }
@@ -302,6 +315,10 @@ export function ProductEditor() {
           <Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden />
           Loading…
         </div>
+      ) : loadFailed && !data ? (
+        <LoadFailedLine onRetry={load} className="text-xs text-muted py-2">
+          Couldn&apos;t load the saved product details, so it can&apos;t be edited yet.
+        </LoadFailedLine>
       ) : (
         <>
           <p className="text-xs text-secondary leading-relaxed">

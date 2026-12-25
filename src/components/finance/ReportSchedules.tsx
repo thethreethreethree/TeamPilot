@@ -91,6 +91,7 @@ export default function ReportSchedules({ reports, reportsLoaded = true }: { rep
       body: JSON.stringify(body),
     });
     if (!res.ok) {
+      if (res.unknown) void load();
       toast.error(res.j.error ?? "That didn't work.");
       return false;
     }

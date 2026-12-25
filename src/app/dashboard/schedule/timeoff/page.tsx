@@ -4,6 +4,9 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { Loader2, CalendarClock, CheckCircle2, XCircle, Sparkles } from "lucide-react";
 import type { Employee } from "@/lib/schedule/types";
 import { ScheduleNav } from "@/components/schedule/ScheduleNav";
+import LoadFailedLine from "@/components/ui/LoadFailedLine";
+import { namingSignedOut } from "@/lib/http/signedOut";
+import { answerMayHaveLanded } from "@/lib/http/fetchJson";
 
 /**
  * Schedule Management System — time-off review (Phase 5/6). A manager records a staff time-off request,
@@ -18,6 +21,8 @@ type Evaluation = {
   resolutionsByShift: { shiftId: string; candidates: Candidate[] }[];
   proposal: string | null;
 };
+
+const TIMEOFF_NO_ANSWER = "The server did not answer, so this may have been recorded. Check Recorded time off below before deciding again.";
 
 export default function TimeOffReviewPage() {
   const [roster, setRoster] = useState<Employee[]>([]);
@@ -81,7 +86,12 @@ export default function TimeOffReviewPage() {
         method: "POST", headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ type: "EMPLOYEE_ASSIGNED", payload: { shiftId, employeeId: c.employeeId } }),
       });
-      if (!res.ok) { setError(`Couldn't assign ${c.name} to cover. Try again.`); return; }
+      if (!res.ok) {
+        const body = ((await res.json().catch(() => null)) ?? {}) as { gone?: boolean };
+        // A shift deleted since the plan was made: Try again cannot work, so say what happened (2026-12-24 sweep).
+        setError(body.gone ? `That shift no longer exists, so ${c.name} was not assigned. Press Evaluate impact again for an up-to-date plan.` : `Couldn't assign ${c.name} to cover. Try again.`);
+        return;
+      }
       setCovered((s) => new Set(s).add(`${shiftId}:${c.employeeId}`));
     } catch {
       setError(`Couldn't assign ${c.name} to cover. Try again.`);
@@ -94,6 +104,11 @@ export default function TimeOffReviewPage() {
   // Synchronous double-submit latch for the decision write (a busy-STATE guard can double-fire before the
   // re-render disables the button).
   const decidingRef = useRef(false);
+  // A request the server stored without its decision (207): the next Approve or Deny records the decision on THAT
+  // request through the events route. Pressing again re-filed the whole request, so it was recorded twice and the first
+  // stayed pending (2026-12-24 sweep). Forgotten when the person, type or dates change.
+  const undecidedRef = useRef<string | null>(null);
+  useEffect(() => { undecidedRef.current = null; }, [employeeId, type, start, end]);
 
   const evaluate = async () => {
     if (!canEval) return;
@@ -116,15 +131,43 @@ export default function TimeOffReviewPage() {
     decidingRef.current = true;
     setBusy("decide");
     setError(null);
+    const undecided = undecidedRef.current;
     try {
-      const res = await fetch("/api/schedule/timeoff", {
-        method: "POST", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ employeeId, type, start, end, decision }),
-      });
-      if (res.status === 201) { setDone(decision === "approve" ? "Approved" : "Denied"); setEvaluation(null); void loadTimeOff(); }
-      else if (res.status === 403) { setError("Only a manager can record time off."); }
-      else { setError("Couldn't record the decision. Try again."); }
-    } catch { setError("Couldn't reach the server."); }
+      const res = undecided
+        ? await fetch("/api/schedule/events", {
+            method: "POST", headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ type: decision === "approve" ? "TIMEOFF_APPROVED" : "TIMEOFF_DENIED", payload: { timeOffId: undecided } }),
+          })
+        : await fetch("/api/schedule/timeoff", {
+            method: "POST", headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ employeeId, type, start, end, decision }),
+          });
+      const j = ((await res.json().catch(() => null)) ?? {}) as { error?: string; timeOffId?: string };
+      if (res.status === 201) {
+        undecidedRef.current = null;
+        setDone(decision === "approve" ? "Approved" : "Denied"); setEvaluation(null); void loadTimeOff();
+      } else if (res.status === 207 && j.timeOffId) {
+        undecidedRef.current = j.timeOffId;
+        setError("The request was recorded, but the decision was not. Press Approve or Deny again to record it: it will not file a second request.");
+        void loadTimeOff();
+      } else if (res.status === 207) {
+        // Stored, but the answer naming it was cut off: pressing again would file it a second time (cross-exam round 28).
+        setError("The request was recorded, but the decision was not, and the answer was cut off. Check Recorded time off below before deciding again.");
+        void loadTimeOff();
+      } else if (answerMayHaveLanded(res.status, j)) {
+        // A gateway page or a timeout can come after the request was filed: the same as no answer (supervisor round 27).
+        setError(TIMEOFF_NO_ANSWER);
+        void loadTimeOff();
+      } else {
+        // The route's own sentence ("Only a manager can record time off."), and the shared one when signed out.
+        setError(namingSignedOut(res.status, j).error ?? "Couldn't record the decision. Try again.");
+      }
+    } catch {
+      // No answer: the request (and its decision) may have been recorded, and pressing again filed it twice. The list
+      // is read again and the line says to check it (2026-12-24 sweep).
+      setError(TIMEOFF_NO_ANSWER);
+      void loadTimeOff();
+    }
     finally { setBusy(null); decidingRef.current = false; }
   };
 
@@ -247,7 +290,9 @@ export default function TimeOffReviewPage() {
 
       {/* Recorded time off — who is off / pending, so a manager has the picture without evaluating each one. */}
       {timeOffFailed && (
-        <p role="alert" className="mt-6 text-xs text-amber-700 dark:text-amber-300">Recorded time off couldn&apos;t be loaded. Reload to see who is off or pending.</p>
+        <LoadFailedLine onRetry={() => loadTimeOff()} className="mt-6 text-xs text-amber-700 dark:text-amber-300">
+          Recorded time off couldn&apos;t be loaded, so who is off or pending is not shown.
+        </LoadFailedLine>
       )}
       {timeOff.length > 0 && (
         <div className="mt-6">

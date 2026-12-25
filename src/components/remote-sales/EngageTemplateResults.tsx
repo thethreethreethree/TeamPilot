@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { Loader2 } from "lucide-react";
+import LoadFailedLine from "@/components/ui/LoadFailedLine";
 
 /**
  * Engage → Analytics: email templates by result (0553; Gong gap C-ENG-05). Per template: emails sent from it, the
@@ -14,6 +15,8 @@ type Answer = { available: boolean; days: number; templates: Row[] };
 export function EngageTemplateResults({ days }: { days: 30 | 90 }) {
   const [data, setData] = useState<Answer | null>(null);
   const [failed, setFailed] = useState(false);
+  // Try again runs the read again (2026-12-24 sweep: this line said only to refresh the page).
+  const [attempt, setAttempt] = useState(0);
   useEffect(() => {
     let live = true;
     setData(null);
@@ -28,13 +31,13 @@ export function EngageTemplateResults({ days }: { days: 30 | 90 }) {
     return () => {
       live = false;
     };
-  }, [days]);
+  }, [days, attempt]);
 
   return (
     <section aria-label="Templates by result" className="space-y-1.5">
       <h3 className="text-xs font-semibold text-primary">Templates</h3>
       {failed ? (
-        <p role="alert" className="text-xs text-secondary">Couldn&apos;t load the template results. Refresh to try again.</p>
+        <LoadFailedLine onRetry={() => setAttempt((n) => n + 1)} className="text-xs text-secondary">Couldn&apos;t load the template results.</LoadFailedLine>
       ) : !data ? (
         <p className="flex items-center gap-2 text-xs text-muted"><Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden /> Loading templates…</p>
       ) : !data.available ? (

@@ -7,7 +7,7 @@ const role = vi.hoisted(() => ({ manager: true }));
 vi.mock("@/lib/hooks/useCurrentUserRole", () => ({ useIsSalesCoachManager: () => role.manager }));
 import { MarketView } from "../MarketView";
 
-const json = (body: unknown, status = 200) => Promise.resolve({ ok: status < 400, status, json: () => Promise.resolve(body) });
+const json = (body: unknown, status = 200) => Promise.resolve({ ok: status < 400, status, json: () => Promise.resolve(body), text: () => Promise.resolve(JSON.stringify(body)) });
 const MARKET = { calls: 10, withIntel: 9, closed: 0, winRate: null, competitors: [], topics: [{ name: "internet speed", calls: 7, variants: ["internet speeds"] }] };
 afterEach(() => {
   cleanup();

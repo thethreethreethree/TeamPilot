@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import LoadFailedLine from "@/components/ui/LoadFailedLine";
 import Link from "next/link";
 import { formatInTimeZone } from "@/lib/datetime/format";
 
@@ -17,6 +18,7 @@ export function MeetingHistoryList() {
   const [rows, setRows] = useState<MeetingRow[] | null>(null);
   // A failed read used to hide the list, so someone with meetings saw none and no reason (review 2026-12-15).
   const [failed, setFailed] = useState(false);
+  const [attempt, setAttempt] = useState(0);
 
   useEffect(() => {
     let cancelled = false;
@@ -33,9 +35,19 @@ export function MeetingHistoryList() {
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [attempt]);
 
-  if (failed) return <p role="alert" className="text-xs text-muted">Couldn&apos;t load your meetings. Refresh to try again.</p>;
+  if (failed)
+    return (
+      <LoadFailedLine
+        onRetry={() => {
+          setFailed(false);
+          setAttempt((n) => n + 1);
+        }}
+      >
+        Couldn&apos;t load your meetings.
+      </LoadFailedLine>
+    );
   if (!rows || rows.length === 0) return null;
 
   return (

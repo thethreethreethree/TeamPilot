@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { Share2 } from "lucide-react";
 import type { ShareState } from "@/lib/coach/recordings/shareState";
+import { sendJson, MAY_HAVE_GONE_THROUGH } from "@/lib/http/fetchJson";
 
 /**
  * The rep's answer to "may the team hear this one?" — guide Step 4, item 7, from the other side.
@@ -49,14 +50,18 @@ export function ShareRequestPrompt({ pitchId }: { pitchId: string }) {
     setBusy(true);
     setSaid(null);
     try {
-      const res = await fetch("/api/coach/sales-session/pitch-recordings/share", {
+      const res = await sendJson("/api/coach/sales-session/pitch-recordings/share", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ pitchId, kind }),
       });
-      if (!res.ok) {
-        const d = (await res.json()) as { error?: string };
-        setSaid(d.error ?? "That did not go through.");
+      if (res.unknown) {
+        // No answer (a dropped connection or a gateway page, which used to read as "Could not reach the server"): the
+        // answer may have been recorded. Read the log again so what is shown is the server's, and say so.
+        await load();
+        setSaid(MAY_HAVE_GONE_THROUGH);
+      } else if (!res.ok) {
+        setSaid((res.j as { error?: string }).error ?? "That did not go through.");
       } else {
         // Re-read rather than guess. `shareState` is the authority on what the log now means, and
         // a client that patches its own copy is the second place the verdict gets decided (2.2).

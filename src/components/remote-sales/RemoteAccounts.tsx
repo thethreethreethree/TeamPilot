@@ -6,7 +6,8 @@ import { isChurnRisk } from "@/lib/coach/remote/revenue/churnRisk";
 import { isTarget, targetReasons } from "@/lib/coach/remote/revenue/targetAccounts";
 import { accountPriority, byPriority } from "@/lib/coach/remote/revenue/accountPriority";
 import type { HealthVerdict } from "@/lib/coach/remote/revenue/accountBrief";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { SUPERSEDED } from "@/lib/hooks/useLatestOnly";
 import Link from "next/link";
 import { Building2, Loader2, Search } from "lucide-react";
 import { useIsSalesCoachManager } from "@/lib/hooks/useCurrentUserRole";
@@ -17,6 +18,7 @@ import { AccountCoverage } from "./AccountCoverage";
 import { OnboardingStepsEditor } from "./OnboardingStepsEditor";
 import { sendJson } from "@/lib/http/fetchJson";
 import { useBusyLatch } from "@/lib/hooks/useSubmitLatch";
+import LoadFailedLine from "@/components/ui/LoadFailedLine";
 
 /**
  * Remote Sales → Accounts (revenue Phase 1, 0370; Gong F21.1 account boards). Every account the caller can see: their
@@ -70,20 +72,32 @@ export function RemoteAccounts() {
   // Bumped to re-read the list (new onboarding steps change every customer's n/total).
   const [reload, setReload] = useState(0);
   const [state, setState] = useState<"loading" | "ok" | "failed">("loading");
+  // A reload that failed over accounts on screen: the notice stays up while Try again runs, and goes only when a read
+  // lands. Before, Try again set the state to loading, so the notice vanished at the click and came back with no
+  // sign it was a second failure (2026-12-24 record).
+  const [stale, setStale] = useState(false);
+  // Try again's promise, claimed by the load it starts: settled when that load ends, or SUPERSEDED when a newer
+  // search replaces it, so the line says Trying… and then It still did not load, or goes back to Try again.
+  const retryDone = useRef<((v?: unknown) => void) | null>(null);
+  const retry = () => new Promise<unknown>((res) => { retryDone.current = res; setReload((n) => n + 1); });
   const [f, setF] = useState<Filters>({});
   // C-ACCT-14: the list as the server orders it, or work-first (accountPriority's stated points).
   const [sort, setSort] = useState<"recent" | "priority">("recent");
   const [views, setViews] = useState<Array<{ name: string; filters: Filters }> | null>(null);
   const [viewName, setViewName] = useState("");
   const [viewMsg, setViewMsg] = useState<string | null>(null);
-  const loadViews = useCallback(async () => {
+  // Answers whether the read landed. A failed re-read keeps the tabs already shown (cross-exam round 27): after a save with
+  // no answer the connection is often still down, and emptying the tabs left nothing to check the "may have gone
+  // through" line against, so the tab was saved twice.
+  const loadViews = useCallback(async (): Promise<boolean> => {
     try {
       const r = await fetch("/api/coach/remote/account-views", { cache: "no-store" });
       if (!r.ok) throw new Error();
       setViews(((await r.json()) as { views: Array<{ name: string; filters: Filters }> }).views);
+      return true;
     } catch {
-      setViews(null);
       setViewMsg("Couldn't load your saved tabs.");
+      return false;
     }
   }, []);
   useEffect(() => {
@@ -95,7 +109,12 @@ export function RemoteAccounts() {
   const saveViewNow = async (body: Record<string, unknown>) => {
     setViewMsg(null);
     const r = await sendJson("/api/coach/remote/account-views", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
-    if (!r.ok) return setViewMsg(r.j.error ?? "Couldn't save that tab.");
+    if (!r.ok) {
+      // No answer: the tab may have been saved. The tabs are read again; if that read fails too, the line says the tabs
+      // shown may be out of date, so "check" never points at a list that could not be read.
+      if (r.unknown && !(await loadViews())) return setViewMsg(`${r.j.error} Your saved tabs could not be read again just now, so the tabs shown may be out of date.`);
+      return setViewMsg(r.j.error ?? "Couldn't save that tab.");
+    }
     setViewName("");
     await loadViews();
   };
@@ -106,12 +125,15 @@ export function RemoteAccounts() {
 
   useEffect(() => {
     let live = true;
+    let mine = retryDone.current;
+    retryDone.current = null;
+    const settle = (v?: unknown) => { mine?.(v); mine = null; };
     setState("loading");
     const t = setTimeout(() => {
       fetch(`/api/coach/remote/accounts?scope=${scope}${q.trim() ? `&q=${encodeURIComponent(q.trim())}` : ""}`, { cache: "no-store" })
         .then(async (r) => {
           if (!live) return;
-          if (!r.ok) return setState("failed");
+          if (!r.ok) { setState("failed"); setStale(true); settle(); return; }
           const j = (await r.json()) as { accounts: Row[]; capped: boolean; healthFailed?: boolean; onboardingFailed?: boolean };
           // The search changed while this answer was being read: the newer search's answer is the one shown.
           if (!live) return;
@@ -120,12 +142,20 @@ export function RemoteAccounts() {
           setHealthFailed(!!j.healthFailed);
           setOnboardingFailed(!!j.onboardingFailed);
           setState("ok");
+          setStale(false);
+          settle();
         })
-        .catch(() => live && setState("failed"));
+        .catch(() => {
+          if (!live) return;
+          setState("failed");
+          setStale(true);
+          settle();
+        });
     }, 200);
     return () => {
       live = false;
       clearTimeout(t);
+      settle(SUPERSEDED);
     };
   }, [scope, q, reload]);
 
@@ -223,20 +253,24 @@ export function RemoteAccounts() {
         return kept.length > 0 ? <AskAccounts scope={scope} ids={kept.length < rows.length || q.trim() ? kept.map((a) => a.id) : undefined} waiting={state === "loading"} /> : null;
       })()}
 
+      {/* A reload (after a search, or saving the onboarding steps) that fails keeps the accounts shown and says so. */}
+      {stale && rows && (
+        <LoadFailedLine onRetry={retry} className="text-xs text-amber-700 dark:text-amber-300">The last refresh did not finish. What is shown is from the last load and may be out of date.</LoadFailedLine>
+      )}
       {state === "loading" && !rows ? (
         <p className="flex items-center gap-2 text-xs text-muted"><Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden /> Loading…</p>
-      ) : state === "failed" ? (
-        <p role="alert" className="text-xs text-secondary">Couldn&apos;t load accounts. Refresh to try again.</p>
+      ) : state === "failed" && !rows ? (
+        <LoadFailedLine onRetry={retry} className="text-xs text-secondary">Couldn&apos;t load accounts.</LoadFailedLine>
       ) : rows && rows.length > 0 && onboardingFailed && (f.onboarding || f.stalled) ? (
         // A filter on something that couldn't be read is "couldn't tell", whether or not rows survive it (Accounts review
         // 2026-12-21): with health unread, "Not assessed" kept every account and "Ready for a deal" kept At-risk ones.
-        <p role="alert" className="rounded-xl border border-default bg-surface p-4 text-xs text-amber-700 dark:text-amber-300">
-          Couldn&apos;t read onboarding just now, so the onboarding filters can&apos;t be applied. Refresh to try again.
-        </p>
+        <LoadFailedLine onRetry={retry} className="rounded-xl border border-default bg-surface p-4 text-xs text-amber-700 dark:text-amber-300">
+          Couldn&apos;t read onboarding just now, so the onboarding filters can&apos;t be applied.
+        </LoadFailedLine>
       ) : rows && rows.length > 0 && healthFailed && (f.health || f.expansion || f.churn || f.target) ? (
-        <p role="alert" className="rounded-xl border border-default bg-surface p-4 text-xs text-amber-700 dark:text-amber-300">
-          Couldn&apos;t read account health just now, so the health filters can&apos;t be applied. Refresh to try again.
-        </p>
+        <LoadFailedLine onRetry={retry} className="rounded-xl border border-default bg-surface p-4 text-xs text-amber-700 dark:text-amber-300">
+          Couldn&apos;t read account health just now, so the health filters can&apos;t be applied.
+        </LoadFailedLine>
       ) : rows && rows.length > 0 && applyAccountFilters(rows, f).length === 0 ? (
         <div className="rounded-xl border border-default bg-surface p-4 text-xs text-secondary">No account matches these filters.</div>
       ) : rows && rows.length === 0 ? (
@@ -368,8 +402,8 @@ export function RemoteAccounts() {
               ))}
             </tbody>
           </table>
-          {healthFailed && <p role="alert" className="border-t border-default px-3 py-2 text-[11px] text-amber-700 dark:text-amber-300">Couldn&apos;t read account health just now — the Health column is blank. Refresh to try again.</p>}
-          {onboardingFailed && <p role="alert" className="border-t border-default px-3 py-2 text-[11px] text-amber-700 dark:text-amber-300">Couldn&apos;t read onboarding just now — onboarding progress is hidden. Refresh to try again.</p>}
+          {healthFailed && <LoadFailedLine onRetry={retry} className="border-t border-default px-3 py-2 text-[11px] text-amber-700 dark:text-amber-300">Couldn&apos;t read account health just now — the Health column is blank.</LoadFailedLine>}
+          {onboardingFailed && <LoadFailedLine onRetry={retry} className="border-t border-default px-3 py-2 text-[11px] text-amber-700 dark:text-amber-300">Couldn&apos;t read onboarding just now — onboarding progress is hidden.</LoadFailedLine>}
           {capped && <p className="border-t border-default px-3 py-2 text-[11px] text-muted">Showing the most recent 1,000. Search to find older accounts.</p>}
         </div>
         </>

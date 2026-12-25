@@ -1,6 +1,8 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
+import LoadFailedLine from "@/components/ui/LoadFailedLine";
+import { namingSignedOut } from "@/lib/http/signedOut";
 import { Target } from "lucide-react";
 import type { Progress, Side } from "@/lib/coach/remote/coachingPlans";
 import { formatInTimeZone } from "@/lib/datetime/format";
@@ -63,29 +65,42 @@ export function CoachingPlans({ manager }: { manager: boolean }) {
     }
   }, []);
 
+  const loadPicks = useCallback(() => {
+    if (!manager) return;
+    setPickFailed(false);
+    // A failed read is said, never an empty picker (noFailedReadAsEmpty).
+    const ok = (r: Response) => (r.ok ? r.json() : Promise.reject(new Error(String(r.status))));
+    fetch("/api/coach/remote/assignable-reps").then(ok).then((j: { members?: Member[] }) => setMembers(j?.members ?? [])).catch(() => setPickFailed(true));
+    // The rubric items to pick from (managers only); a plan's own label comes with the plan.
+    fetch("/api/coach/remote/scenarios/elements").then(ok).then((j: { items?: Array<{ id: string; label: string }> }) => setItems(j?.items ?? [])).catch(() => setPickFailed(true));
+  }, [manager]);
+
   useEffect(() => {
     void load();
-    if (manager) {
-      // A failed read is said, never an empty picker (noFailedReadAsEmpty).
-      const ok = (r: Response) => (r.ok ? r.json() : Promise.reject(new Error(String(r.status))));
-      fetch("/api/coach/remote/assignable-reps").then(ok).then((j: { members?: Member[] }) => setMembers(j?.members ?? [])).catch(() => setPickFailed(true));
-      // The rubric items to pick from (managers only); a plan's own label comes with the plan.
-      fetch("/api/coach/remote/scenarios/elements").then(ok).then((j: { items?: Array<{ id: string; label: string }> }) => setItems(j?.items ?? [])).catch(() => setPickFailed(true));
-    }
-  }, [load, manager]);
+    loadPicks();
+  }, [load, loadPicks]);
 
-  const post = async (body: unknown, done: string) => {
+  // `unanswered` is what the manager reads when no answer came back (or a gateway failed without a sentence): the
+  // plan may have been saved or ended, and saving again made a second plan for the rep, so the list is read again
+  // and the form keeps its values (2026-12-24 sweep).
+  const post = async (body: unknown, done: string, unanswered: string) => {
     setBusy(true);
     setMsg(null);
     try {
       const r = await fetch("/api/coach/remote/coaching-plans", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
-      const j = (await r.json().catch(() => ({}))) as { error?: string };
-      if (!r.ok) return setMsg(j.error ?? "Couldn't save that. Try again.");
+      const j = namingSignedOut(r.status, await r.json().catch(() => ({}))) as { error?: unknown };
+      if (!r.ok) {
+        if (typeof j.error === "string") return setMsg(j.error);
+        setMsg(unanswered);
+        void load();
+        return;
+      }
       setMsg(done);
       await load();
       return true;
     } catch {
-      setMsg("Couldn't reach the server. Try again.");
+      setMsg(unanswered);
+      void load();
     } finally {
       setBusy(false);
     }
@@ -102,7 +117,7 @@ export function CoachingPlans({ manager }: { manager: boolean }) {
         <span className="text-primary">{p.goal}</span>
         <span className="text-muted">· due {p.dueOn}{p.endedAt ? ` · ended ${formatInTimeZone(p.endedAt, undefined, "date")}` : ""}{!manager && p.authorName ? ` · from ${p.authorName}` : ""}</span>
         {manager && !p.endedAt && (
-          <button type="button" disabled={busy} onClick={() => void post({ end: p.id }, `Ended the plan for ${p.repName ?? "the rep"}.`)} className="ml-auto text-[11px] text-muted hover:text-primary disabled:opacity-50">
+          <button type="button" disabled={busy} onClick={() => void post({ end: p.id }, `Ended the plan for ${p.repName ?? "the rep"}.`, `The server did not answer, so the plan for ${p.repName ?? "the rep"} may have been ended. Check the plans above before ending it again.`)} className="ml-auto text-[11px] text-muted hover:text-primary disabled:opacity-50">
             End plan
           </button>
         )}
@@ -115,7 +130,15 @@ export function CoachingPlans({ manager }: { manager: boolean }) {
     <section className="rounded-2xl border border-default bg-surface p-4 space-y-2" aria-label="Coaching plans">
       <h2 className="flex items-center gap-1.5 text-sm font-semibold text-primary"><Target className="h-4 w-4" aria-hidden /> {manager ? "Coaching plans" : "Your coaching plan"}</h2>
       {notReady ? <p className="text-xs text-muted">{notReady}</p> : failed ? (
-        <p role="alert" className="text-xs text-amber-700 dark:text-amber-300">Couldn&apos;t load coaching plans. Reload to try again.</p>
+        <LoadFailedLine
+          onRetry={() => {
+            setFailed(false);
+            void load();
+          }}
+          className="text-xs text-amber-700 dark:text-amber-300"
+        >
+          Couldn&apos;t load coaching plans.
+        </LoadFailedLine>
       ) : plans === null ? <p className="text-xs text-muted">Loading…</p> : (
         <>
           {open.length === 0 ? <p className="text-xs text-muted">{manager ? "No open plans on your team." : "No open plan."}</p> : <ul className="space-y-1.5">{open.map(row)}</ul>}
@@ -133,7 +156,7 @@ export function CoachingPlans({ manager }: { manager: boolean }) {
           className="grid gap-2 border-t border-default pt-2 sm:grid-cols-2"
           onSubmit={(e) => {
             e.preventDefault();
-            void post({ repId: form.repId, goal: form.goal, elementId: form.elementId || null, dueOn: form.dueOn }, "Plan saved — the rep sees it on their Training page.").then((ok) => { if (ok) setForm({ repId: "", goal: "", elementId: "", dueOn: "" }); });
+            void post({ repId: form.repId, goal: form.goal, elementId: form.elementId || null, dueOn: form.dueOn }, "Plan saved — the rep sees it on their Training page.", "The server did not answer, so the plan may have been saved. Check the plans above before saving it again.").then((ok) => { if (ok) setForm({ repId: "", goal: "", elementId: "", dueOn: "" }); });
           }}
         >
           <select aria-label="Rep for the plan" value={form.repId} onChange={(e) => setForm({ ...form, repId: e.target.value })} className={input}>
@@ -147,7 +170,11 @@ export function CoachingPlans({ manager }: { manager: boolean }) {
           <textarea aria-label="Plan goal" maxLength={500} rows={2} placeholder="The goal, in your words — what to do differently and how" value={form.goal} onChange={(e) => setForm({ ...form, goal: e.target.value })} className={`${input} sm:col-span-2`} />
           <input type="date" aria-label="Plan due day" value={form.dueOn} onChange={(e) => setForm({ ...form, dueOn: e.target.value })} className={input} />
           <button type="submit" disabled={busy || !form.repId || !form.goal.trim() || !form.dueOn} className="rounded-lg bg-ember-400 px-3 py-1.5 text-xs font-semibold text-ink-950 disabled:opacity-60">Save plan</button>
-          {pickFailed && <p role="alert" className="text-xs text-amber-700 dark:text-amber-300 sm:col-span-2">Couldn&apos;t load your team or the rubric items, so the lists may be empty. Reload to try again.</p>}
+          {pickFailed && (
+            <LoadFailedLine onRetry={loadPicks} className="text-xs text-amber-700 dark:text-amber-300 sm:col-span-2">
+              Couldn&apos;t load your team or the rubric items, so the lists may be empty.
+            </LoadFailedLine>
+          )}
           <p className="text-[11px] text-muted sm:col-span-2">With a rubric item, the plan shows how often the rep missed it on their scored phone and video calls before it started and since — what the calls show, not a checkbox.</p>
         </form>
       )}

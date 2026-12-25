@@ -64,4 +64,21 @@ describe("DealAiFields", () => {
     const { container } = render(<DealAiFields dealId="d1" />);
     await waitFor(() => expect(container.textContent).toBe(""));
   });
+  it("a write refused because the field changed reads the fields again and says so, never to refresh the page", async () => {
+    let reads = 0;
+    vi.stubGlobal("fetch", vi.fn(async (_u: string, init?: RequestInit) => {
+      if (init?.method === "POST") return new Response(JSON.stringify({ error: "That field changed since you opened it.", changed: true }), { status: 403 });
+      reads += 1;
+      const seats = reads === 1 ? { number: 40 } : { number: 70 };
+      return new Response(JSON.stringify({ available: true, canValidate: true, fields: FIELDS, values: [{ fieldId: "seats", state: "noted", value: seats, ai: null, validatedBy: null, at: "x" }] }));
+    }));
+    render(<DealAiFields dealId="d1" />);
+    fireEvent.click(await screen.findByRole("button", { name: /Seats/ }));
+    fireEvent.change(screen.getByLabelText("Value for Seats"), { target: { value: "55" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save value" }));
+    expect(await screen.findByText("That field changed since you opened it. What it holds now is shown.")).toBeTruthy();
+    expect(await screen.findByText("70")).toBeTruthy();
+    expect(reads).toBe(2);
+    expect(screen.queryByText(/refresh/i)).toBeNull();
+  });
 });

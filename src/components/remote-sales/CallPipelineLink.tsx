@@ -1,8 +1,10 @@
 "use client";
 
+import { sendJson } from "@/lib/http/fetchJson";
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { Plus } from "lucide-react";
+import LoadFailedLine from "@/components/ui/LoadFailedLine";
 import { errorText } from "@/lib/http/errorText";
 import { wholeDollars } from "@/lib/format/wholeDollars";
 
@@ -26,7 +28,8 @@ export function CallPipelineLink({ sessionId, onLinked }: { sessionId: string; o
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
 
-  const load = useCallback(async () => {
+  // Resolves to what was read, or null when the read failed, so a write with no answer can tell whether it landed.
+  const load = useCallback(async (): Promise<Res | null> => {
     setFailed(false);
     try {
       // tz: the rep's day, for "the deal's next call was booked for this day" (C-PLAT-17).
@@ -36,15 +39,17 @@ export function CallPipelineLink({ sessionId, onLinked }: { sessionId: string; o
       setRes(j);
       // A suggestion is pre-selected, never added: the rep still presses Add (§3.3).
       setChoice(j.suggested && j.options?.some((o) => o.id === j.suggested!.id) ? j.suggested.id : j.options?.[0] ? "" : "new");
+      return j;
     } catch {
       setFailed(true);
+      return null;
     }
   }, [sessionId]);
   useEffect(() => {
     void load();
   }, [load]);
 
-  if (failed) return <p role="alert" className="rounded-lg border border-default px-3 py-2 text-xs text-muted">Couldn&apos;t check which prospect this call belongs to.</p>;
+  if (failed) return <LoadFailedLine onRetry={() => void load()} className="rounded-lg border border-default px-3 py-2 text-xs text-muted">Couldn&apos;t check which prospect this call belongs to.</LoadFailedLine>;
   if (!res || !res.remote || res.live) return null;
   if (res.prospect) {
     return (
@@ -71,10 +76,17 @@ export function CallPipelineLink({ sessionId, onLinked }: { sessionId: string; o
     try {
       const existing = choice && choice !== "new";
       const r = existing
-        ? await fetch(`/api/coach/remote/prospects/${choice}`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "link", sessionId }) })
-        : await fetch("/api/coach/remote/prospects", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ name: (res.label ?? "New prospect").slice(0, 120), sessionId }) });
-      const d = (await r.json().catch(() => ({}))) as { error?: string };
-      if (!r.ok) throw new Error(d.error ?? "Couldn't add the call to your pipeline.");
+        ? await sendJson(`/api/coach/remote/prospects/${choice}`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "link", sessionId }) })
+        : await sendJson("/api/coach/remote/prospects", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ name: (res.label ?? "New prospect").slice(0, 120), sessionId }) });
+      // No answer: a new prospect may have been made, and pressing Add again made a second one (cross-exam round 30
+      // sweep). Read the link again: if it landed, the panel shows the prospect; only a read showing no link says try.
+      if (r.unknown) {
+        const fresh = await load();
+        if (fresh && !fresh.prospect) setErr("The server did not answer, and the call is not in your pipeline yet. Try again.");
+        if (fresh?.prospect) onLinked?.();
+        return;
+      }
+      if (!r.ok) throw new Error((r.j as { error?: string }).error ?? "Couldn't add the call to your pipeline.");
       await load();
       // Views that read the prospect elsewhere (Macro Mode's next-call date) refresh too.
       onLinked?.();

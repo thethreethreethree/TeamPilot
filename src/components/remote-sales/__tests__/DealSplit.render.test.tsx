@@ -53,4 +53,16 @@ describe("DealSplit", () => {
     expect(await screen.findByText("A former teammate · 50%")).toBeTruthy();
     expect(screen.queryByRole("button", { name: "Change" })).toBeNull();
   });
+
+  it("a team list that failed offers Try again, which reads it again (2026-12-24 sweep)", async () => {
+    let reads = 0;
+    vi.stubGlobal("fetch", vi.fn(async () => (++reads === 1 ? new Response("{}", { status: 500 }) : new Response(JSON.stringify({ members: [{ id: "a", full_name: "Ana" }] })))));
+    render(<DealSplit repId="a" split={null} busy={false} post={vi.fn()} />);
+    const edit = await screen.findByRole("button", { name: /split/i });
+    fireEvent.click(edit);
+    await screen.findByText(/Couldn.t load your team, so owners can.t be picked/);
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+    await waitFor(() => expect(screen.queryByText(/Couldn.t load your team/)).toBeNull());
+    expect(reads).toBe(2);
+  });
 });

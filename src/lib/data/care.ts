@@ -841,7 +841,9 @@ export async function fetchAgentConversation(
  * Another agent changed who holds the conversation between the read this action was decided on and its write
  * (2026-12-21). Thrown instead of overwriting them, so two agents are never both told they own one customer.
  */
-export const CONVERSATION_TAKEN_MESSAGE = "Someone else just took this conversation. Refresh to see who has it.";
+// Says what happened and that nothing was saved (2026-12-24). "Refresh to see who has it" asked for a step the inbox
+// already takes: it reads the conversation again on this answer, so the new owner is on screen.
+export const CONVERSATION_TAKEN_MESSAGE = "Someone else just took this conversation, so nothing was saved.";
 export class ConversationTakenError extends Error {
   constructor() {
     super(CONVERSATION_TAKEN_MESSAGE);

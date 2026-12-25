@@ -6,7 +6,7 @@ vi.mock("next/link", () => ({ default: ({ children, href }: { children: React.Re
 import { ThemeSpotter } from "../ThemeSpotter";
 
 /** Theme Spotter (0424, F14.1): an analysis opens to its themes, each line linking its call; a failed tracker read says so. */
-const json = (body: unknown, status = 200) => Promise.resolve({ ok: status < 400, status, json: () => Promise.resolve(body) });
+const json = (body: unknown, status = 200) => Promise.resolve({ ok: status < 400, status, json: () => Promise.resolve(body), text: () => Promise.resolve(JSON.stringify(body)) });
 afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
@@ -81,5 +81,21 @@ describe("ThemeSpotter", () => {
     fireEvent.click(screen.getByText("Start tracking"));
     expect(await screen.findByText(/10 smart trackers on/)).toBeTruthy();
     expect(screen.getByText("Start tracking")).toBeTruthy();
+  });
+  it("a refresh that fails after starting a run keeps the list on screen and says it may be out of date", async () => {
+    let reads = 0;
+    vi.stubGlobal("fetch", vi.fn((url: string, init?: { method?: string }) => {
+      if (url.includes("/trackers")) return json({ trackers: [] });
+      if (init?.method === "POST") return json({ id: "a3", calls: 7 });
+      reads += 1;
+      return reads === 1 ? json(LIST) : json({}, 500);
+    }));
+    render(<ThemeSpotter />);
+    expect(await screen.findByText("Why do they hesitate?")).toBeTruthy();
+    fireEvent.change(screen.getByLabelText("Question"), { target: { value: "What stalls deals?" } });
+    fireEvent.click(screen.getByRole("button", { name: "Find themes" }));
+    expect(await screen.findByText(/The last refresh did not finish/)).toBeTruthy();
+    expect(screen.getByText("Why do they hesitate?")).toBeTruthy();
+    expect(screen.queryByText(/Couldn.t load Theme Spotter/)).toBeNull();
   });
 });

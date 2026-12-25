@@ -8,6 +8,7 @@ import { StageChips } from "@/components/sales-coach/StageChips";
 import { conversationDurationSeconds } from "@/lib/coach/conversationDuration";
 import { UpcomingCalls } from "./UpcomingCalls";
 import { Collapsible } from "@/components/ui/Collapsible";
+import LoadFailedLine from "@/components/ui/LoadFailedLine";
 import { localWeekStartMs } from "@/lib/coach/remote/calendar";
 
 /**
@@ -47,6 +48,8 @@ export function RemoteCallsList({ heading = "Calls", onRows, tiles = false, upco
   // The list route returns the newest 300 and says when more exist (review 2026-12-15): the counts and the list say so
   // rather than read 300 as the total.
   const [truncated, setTruncated] = useState(false);
+  // Try again bumps this to read the list again.
+  const [attempt, setAttempt] = useState(0);
 
   useEffect(() => {
     let live = true;
@@ -65,9 +68,9 @@ export function RemoteCallsList({ heading = "Calls", onRows, tiles = false, upco
     return () => {
       live = false;
     };
-    // onRows is a callback from the parent; the list loads once.
+    // onRows is a callback from the parent; the list loads once, and again on Try again.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  }, [attempt]);
 
   // The at-a-glance counts (founder edits 2026-12-01 M1: with the list on Recordings), from the same rows.
   // "This week" is the calendar week from Monday, as the pipeline's "What changed this week" (review 2026-12-15: it was the
@@ -105,9 +108,9 @@ export function RemoteCallsList({ heading = "Calls", onRows, tiles = false, upco
       <section aria-label="Remote calls">
         <h2 className="mb-2 text-sm font-semibold text-primary">{heading}</h2>
         {failed ? (
-          <p role="alert" className="rounded-xl border border-default bg-surface p-6 text-center text-xs text-muted">
-            Couldn&apos;t load your calls. Refresh to try again.
-          </p>
+          <LoadFailedLine onRetry={() => { setFailed(false); setAttempt((n) => n + 1); }} className="justify-center rounded-xl border border-default bg-surface p-6 text-xs text-muted">
+            Couldn&apos;t load your calls.
+          </LoadFailedLine>
         ) : rows === null ? (
           <p className="flex items-center justify-center gap-2 p-6 text-xs text-muted">
             <Loader2 className="h-4 w-4 animate-spin" aria-hidden /> Loading calls…

@@ -16,6 +16,8 @@ import { useVoiceMode } from "./voice/useVoiceMode";
 import { LearningHint } from "@/components/learning/LearningHint";
 import { HandoffCard, type HandoffCardPayload } from "./HandoffCard";
 import { DEFAULT_BUSINESS_TYPE, type BusinessType } from "@/lib/care/handoverTopics";
+import { answerMayHaveLanded } from "@/lib/http/fetchJson";
+import { copiesOf, readBackSent, unsentLine, switchedUnsentLine, restoreUnsent, KEPT_NO_REPLY, saidSaved } from "@/lib/care/sendReadBack";
 
 /**
  * Route prefixes where the customer-facing Care widget MUST NOT
@@ -126,6 +128,8 @@ export function CareChatWidget() {
   const [aiThinking, setAiThinking] = useState(false);
   const [conversationClosed, setConversationClosed] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // A send whose words were kept but whose reply never came: said, not an error (KEPT_NO_REPLY).
+  const [notice, setNotice] = useState<string | null>(null);
   // Handover capture (0188): the card that appears when Jeff hands off to a human.
   const [handoffNeeded, setHandoffNeeded] = useState(false);
   const [handoffDismissed, setHandoffDismissed] = useState(false);
@@ -189,6 +193,17 @@ export function CareChatWidget() {
   }, [messages.length, aiThinking]);
 
   // Load message history when a session exists and the panel opens.
+  // The conversation whose thread this widget has read at least once. Until then the on-screen list is not the thread,
+  // so a send's read-back cannot tell an earlier copy of the same words from this one (sendReadBack.ts).
+  const threadReadFor = useRef<string | null>(null);
+  // Bumped when the visitor starts a new conversation: a send that settles after that belongs to the old thread and
+  // must not put it back on screen (cross-exam round 29).
+  const sessionGen = useRef(0);
+  // The thread as last rendered, for the voice turn's count (useVoiceMode copiesBefore).
+  const messagesRef = useRef<Message[]>([]);
+  useEffect(() => {
+    messagesRef.current = messages;
+  }, [messages]);
   const loadMessages = useCallback(async () => {
     if (!session) return;
     try {
@@ -209,6 +224,7 @@ export function CareChatWidget() {
       }
       const data = await res.json();
       setMessages(data.messages ?? []);
+      if (Array.isArray(data.messages)) threadReadFor.current = session.conversationId;
       if (data.conversation?.status === "closed") {
         setConversationClosed(true);
       }
@@ -325,6 +341,9 @@ export function CareChatWidget() {
       setMessages((prev) => prev.filter((m) => m.id !== tempId));
     },
     onError: setError,
+    onNotice: setNotice,
+    // Read from refs: the voice turn runs inside a recorder callback armed on an earlier render.
+    copiesBefore: (conversationId, body) => (threadReadFor.current === conversationId ? copiesOf(messagesRef.current, body) : null),
     // Voice handoff: the hook already ended the call (a voice channel can't route to the
     // human); surface the capture card in the text view the customer drops back into.
     onHandoff: () => {
@@ -342,10 +361,12 @@ export function CareChatWidget() {
     if (voiceMode) endCall();
     clearSession();
     setSession(null);
+    sessionGen.current += 1;
     setMessages([]);
     setConversationClosed(false);
     setError(null);
-    setDraft("");
+    setNotice(null);
+    // What the visitor typed and has not sent stays in the box for the fresh thread (supervisor round 30).
     // A fresh conversation is AI-first again — clear any handoff-card state.
     setHandoffNeeded(false);
     setHandoffDismissed(false);
@@ -378,7 +399,10 @@ export function CareChatWidget() {
     if (!body || sendingRef.current) return;
     sendingRef.current = true;
     setError(null);
+    setNotice(null);
 
+    // No session yet: this send starts the conversation, so its thread is known to be empty.
+    const startsConversation = session === null;
     const active = await ensureSession();
     if (!active) {
       sendingRef.current = false;
@@ -392,6 +416,38 @@ export function CareChatWidget() {
     // Optimistic: drop the customer's message into the list
     // immediately so they see it land before the AI returns.
     const tempId = `temp-${Date.now()}`;
+    const gen = sessionGen.current;
+    const stale = () => sessionGen.current !== gen;
+    // How many times these exact words were already in the thread, so a read-back can tell a new copy from an old one.
+    const sameBefore = startsConversation || threadReadFor.current === active.conversationId ? copiesOf(messages, body) : null;
+    // No answer, or a gateway page with no sentence: the message may have been saved before the reply ran out of time
+    // (supervisor round 27: a 504 put the words back and invited a second send). The thread is read with the session
+    // this send used; the words go back in the box only when the thread shows they were not kept.
+    // The stale-session retry settles the same way, with the fresh session it sent on and no earlier copies (a new thread).
+    // saved: the route said the words were saved (saidSaved), which holds even when the thread cannot be read back.
+    const settleUnanswered = async (sent: StoredSession = active, before: number | null = sameBefore, saved = false) => {
+      const { kept, messages: list } = await readBackSent<Message>(sent.conversationId, sent.sessionToken, body, before);
+      if (stale()) {
+        // A new conversation was started meanwhile: the old thread stays off screen, but words not known to be kept
+        // come back in the box for the new one.
+        if (!kept && !saved) {
+          setDraft((d) => restoreUnsent(d, body));
+          setError(switchedUnsentLine(kept));
+        }
+        return;
+      }
+      if (list) threadReadFor.current = sent.conversationId;
+      if (kept || saved) {
+        if (list) setMessages(list);
+        setNotice(KEPT_NO_REPLY);
+        return;
+      }
+      // Not known to be kept: the thread as read (when it could be) replaces the optimistic copy, and the words go back.
+      if (list) setMessages(list);
+      else setMessages((prev) => prev.filter((m) => m.id !== tempId));
+      setDraft((d) => restoreUnsent(d, body));
+      setError(unsentLine(kept));
+    };
     setMessages((prev) => [
       ...prev,
       {
@@ -414,6 +470,19 @@ export function CareChatWidget() {
           body: JSON.stringify({ body }),
         }
       );
+      if (stale()) {
+        // Answered after a new conversation was started: a refusal puts the words back for the new one, and an answer
+        // that may have landed is read back first (never dropped, supervisor round 31).
+        if (!res.ok) {
+          const j = await res.clone().json().catch(() => null);
+          if (answerMayHaveLanded(res.status, j)) await settleUnanswered(active, sameBefore, saidSaved(j));
+          else {
+            setDraft((d) => restoreUnsent(d, body));
+            setError(switchedUnsentLine(false));
+          }
+        }
+        return;
+      }
       if (!res.ok) {
         // Log the actual status + body so the founder can see
         // WHY Jeff failed when triaging from the DevTools console
@@ -444,8 +513,10 @@ export function CareChatWidget() {
         let initialErrorString = `HTTP ${res.status}`;
         // What the visitor reads: the route's own sentence, never a status code or a `detail` (review 2026-12-15).
         let customerError = "Couldn't send. Please try again.";
+        let errBodyJson: unknown = null;
         try {
           const errJson = await res.clone().json();
+          errBodyJson = errJson;
           const e = errJson?.error ?? null;
           const d = errJson?.detail ?? null;
           if (typeof e === "string" || typeof d === "string") {
@@ -455,11 +526,25 @@ export function CareChatWidget() {
         } catch {
           /* response wasn't JSON */
         }
+        if (answerMayHaveLanded(res.status, errBodyJson)) {
+          // eslint-disable-next-line no-console
+          console.error(`[care-widget] send unanswered: ${initialErrorString}`);
+          await settleUnanswered(active, sameBefore, saidSaved(errBodyJson));
+          return;
+        }
         // Stale-session recovery: a 401 (token rejected) or 404
         // (conversation gone) means the localStorage session
         // points at something the server no longer recognises.
         let recoveryError: string | null = null;
+        // The fresh conversation the retry is sent on, once there is one: a retry with no answer is settled against it.
+        let fresh: StoredSession | null = null;
         if (res.status === 401 || res.status === 404) {
+          // The first sentence was about the old conversation, which is now replaced: the banner says what happened to
+          // the retry instead, or the plain line (cross-exam round 29).
+          customerError = "Couldn't send. Please try again.";
+          const said = (j: { error?: unknown } | null) => {
+            if (typeof j?.error === "string" && j.error.trim()) customerError = j.error.trim().slice(0, 200);
+          };
           clearSession();
           setSession(null);
           setMessages((prev) => prev.filter((m) => m.id !== tempId));
@@ -470,36 +555,47 @@ export function CareChatWidget() {
               body: JSON.stringify({}),
             });
             if (sessRes.ok) {
-              const fresh = (await sessRes.json()) as StoredSession;
-              saveSession(fresh);
-              setSession(fresh);
+              const started = (await sessRes.json()) as StoredSession;
+              fresh = started;
+              saveSession(started);
+              setSession(started);
               const retry = await fetch(
-                `/api/care/conversations/${fresh.conversationId}/messages`,
+                `/api/care/conversations/${started.conversationId}/messages`,
                 {
                   method: "POST",
                   headers: {
                     "Content-Type": "application/json",
-                    "x-care-session": fresh.sessionToken,
+                    "x-care-session": started.sessionToken,
                   },
                   body: JSON.stringify({ body }),
                 }
               );
               if (retry.ok) {
-                const data = await retry.json();
-                applySent(data, tempId);
+                // Saved, even if the answer was cut off: the message stays on screen and the next poll brings the
+                // reply (2026-12-24). Before, a cut-off answer read as "Couldn't reach the server" and put the
+                // words back, so the customer sent them twice.
+                const data = await retry.json().catch(() => null);
+                if (stale()) return;
+                if (data && typeof data === "object") applySent(data, tempId);
                 return;
               }
               // Recovery's retry also failed — capture its
               // status + body so we surface the real cause.
-              try {
-                const retryJson = await retry.clone().json();
-                recoveryError = `recovery POST /messages → ${retry.status} ${[retryJson?.error, retryJson?.detail].filter(Boolean).join(" — ").slice(0, 220)}`;
-              } catch {
-                recoveryError = `recovery POST /messages → ${retry.status}`;
+              const retryJson = (await retry.clone().json().catch(() => null)) as { error?: unknown; detail?: unknown } | null;
+              // A gateway page or a timeout with no sentence can come after the words were saved: the same rule as the
+              // first send (CLAUDE.md §2.2), settled by reading the fresh thread, never by putting the words back blind.
+              if (answerMayHaveLanded(retry.status, retryJson)) {
+                // eslint-disable-next-line no-console
+                console.error(`[care-widget] send failed: ${initialErrorString} · recovery POST /messages → ${retry.status} unanswered`);
+                await settleUnanswered(started, 0, saidSaved(retryJson));
+                return;
               }
+              said(retryJson);
+              recoveryError = `recovery POST /messages → ${retry.status} ${[retryJson?.error, retryJson?.detail].filter(Boolean).join(" — ").slice(0, 220)}`.trim();
             } else {
               try {
                 const sessJson = await sessRes.clone().json();
+                said(sessJson);
                 recoveryError = `recovery POST /conversations → ${sessRes.status} ${[sessJson?.error, sessJson?.detail].filter(Boolean).join(" — ").slice(0, 220)}`;
               } catch {
                 recoveryError = `recovery POST /conversations → ${sessRes.status}`;
@@ -507,6 +603,13 @@ export function CareChatWidget() {
             }
           } catch (err) {
             recoveryError = `recovery threw: ${err instanceof Error ? err.message : String(err)}`;
+            // No answer to the retry itself: the words may be in the fresh thread. Read it before putting them back.
+            if (fresh) {
+              // eslint-disable-next-line no-console
+              console.error(`[care-widget] send failed: ${initialErrorString} · ${recoveryError}`);
+              await settleUnanswered(fresh, 0);
+              return;
+            }
           }
         }
         if (res.status === 410) {
@@ -521,11 +624,20 @@ export function CareChatWidget() {
         // Remove the optimistic message AND restore the draft so the customer
         // can retry without re-typing — losing a member of the public's message
         // on a transient failure is a real support-experience gap.
-        setDraft(body);
+        setDraft((d) => restoreUnsent(d, body));
         setMessages((prev) => prev.filter((m) => m.id !== tempId));
         return;
       }
-      const data = await res.json();
+      // The message was saved (2026-12-24): an answer cut off on the way back reads the conversation again instead of
+      // saying the server could not be reached and putting the words back for a second send.
+      const data = await res.json().catch(() => null);
+      // A send that settles after "Start new conversation" leaves the new thread alone, as the embedded widget does: the
+      // cut-off branch read the OLD session back onto the new conversation (cross-exam round 30, A21).
+      if (stale()) return;
+      if (!data || typeof data !== "object") {
+        void loadMessages();
+        return;
+      }
       // Replace optimistic + AI reply with the server's canonical list.
       applySent(data, tempId);
       if (data.businessType) setBusinessType(data.businessType as BusinessType);
@@ -538,10 +650,7 @@ export function CareChatWidget() {
     } catch (err) {
       // eslint-disable-next-line no-console
       console.error("[care-widget] send failed:", err);
-      setError("Couldn't reach the server.");
-      // Restore the draft so the customer can retry without re-typing.
-      setDraft(body);
-      setMessages((prev) => prev.filter((m) => m.id !== tempId));
+      await settleUnanswered();
     } finally {
       sendingRef.current = false;
       setSending(false);
@@ -732,6 +841,11 @@ export function CareChatWidget() {
 
           {/* Error banner — role=alert so a screen-reader customer HEARS why a
               send failed (the message container's role=log is separate). */}
+          {notice && !error && (
+            <div role="status" className="px-4 py-2 text-[11px] text-secondary border-t border-default bg-surface/40">
+              {notice}
+            </div>
+          )}
           {error && (
             <div
               role="alert"
@@ -788,6 +902,7 @@ export function CareChatWidget() {
                 onClick={() => {
                   clearSession();
                   setSession(null);
+                  sessionGen.current += 1;
                   setMessages([]);
                   setConversationClosed(false);
                 }}
@@ -945,6 +1060,10 @@ function CustomerAttachmentBubble({
   const [title, setTitle] = useState<string>(message.body);
   const [mimeType, setMimeType] = useState<string>(message.mediaType ?? "");
   const [loading, setLoading] = useState(true);
+  // The file's link could not be fetched: said, with Try again (2026-12-24). Before, the customer saw only the file's
+  // name, with no download and no word, and no answer was an unhandled rejection.
+  const [failed, setFailed] = useState(false);
+  const [attempt, setAttempt] = useState(0);
 
   useEffect(() => {
     if (!fileId || !sessionToken || !conversationId) {
@@ -952,21 +1071,27 @@ function CustomerAttachmentBubble({
       return;
     }
     let cancelled = false;
+    setFailed(false);
+    setLoading(true);
     void (async () => {
       try {
         const res = await fetch(
           `/api/care/conversations/${conversationId}/file/${fileId}`,
           { headers: { "x-care-session": sessionToken } }
         );
-        if (!res.ok) {
-          if (!cancelled) setLoading(false);
+        const data = res.ok
+          ? ((await res.json().catch(() => null)) as { downloadUrl?: string | null; title?: string; mimeType?: string } | null)
+          : null;
+        if (cancelled) return;
+        if (!data || !data.downloadUrl) {
+          setFailed(true);
           return;
         }
-        const data = await res.json();
-        if (cancelled) return;
-        setDownloadUrl(data.downloadUrl ?? null);
+        setDownloadUrl(data.downloadUrl);
         if (data.title) setTitle(data.title);
         if (data.mimeType) setMimeType(data.mimeType);
+      } catch {
+        if (!cancelled) setFailed(true);
       } finally {
         if (!cancelled) setLoading(false);
       }
@@ -974,7 +1099,7 @@ function CustomerAttachmentBubble({
     return () => {
       cancelled = true;
     };
-  }, [fileId, sessionToken, conversationId]);
+  }, [fileId, sessionToken, conversationId, attempt]);
 
   const isImage = mimeType.startsWith("image/");
 
@@ -1018,6 +1143,14 @@ function CustomerAttachmentBubble({
           Download
         </a>
       )}
+      {!loading && failed && !downloadUrl && (
+        <p role="status" className="text-[11px] opacity-80">
+          Couldn&apos;t open this file.{" "}
+          <button type="button" onClick={() => setAttempt((n) => n + 1)} className="underline">
+            Try again
+          </button>
+        </p>
+      )}
     </div>
   );
 }
@@ -1037,6 +1170,9 @@ function messageWasSeen(m: Message, lastViewedAt: number): boolean {
  * 10 MB cap, images + PDF only enforced server-side in
  * /api/care/conversations/[id]/upload.
  */
+/** A file whose finalize got no answer may already be in the thread; the thread is read again so the visitor can see. */
+const UPLOAD_MAY_HAVE_POSTED = "The server did not answer, so your file may have been added. Check the conversation before sending it again.";
+
 function CustomerUploadButton({
   sessionToken,
   conversationId,
@@ -1070,6 +1206,7 @@ function CustomerUploadButton({
     uploadingRef.current = true;
     setErr(null);
     setUploading(true);
+    let finalizing = false;
     try {
       // 1. Mint a signed upload target — the server validates the conversation,
       //    size, and type up front. The bytes never pass through this request, so a
@@ -1109,7 +1246,8 @@ function CustomerUploadButton({
         return;
       }
       // 3. Finalize: the server re-reads the REAL stored object (untrusted client
-      //    size/type) and attaches it to the conversation.
+      //    size/type) and attaches it to the conversation. From here a lost answer may hide a posted file.
+      finalizing = true;
       const res = await fetch(
         `/api/care/conversations/${conversationId}/upload`,
         {
@@ -1123,6 +1261,13 @@ function CustomerUploadButton({
       );
       if (!res.ok) {
         const data = await res.json().catch(() => null);
+        // A gateway page with no sentence can come after the file was posted to the thread: the thread is read again
+        // and the line says to check, as the agent's uploader does (cross-exam round 29, A21; CLAUDE.md §2.2).
+        if (answerMayHaveLanded(res.status, data)) {
+          setErr(UPLOAD_MAY_HAVE_POSTED);
+          onUploaded();
+          return;
+        }
         setErr(data?.error ?? "Upload failed — please try again.");
         return;
       }
@@ -1131,7 +1276,10 @@ function CustomerUploadButton({
       // A visitor reads this: a plain sentence, the cause to the console (review 2026-12-15).
       // eslint-disable-next-line no-console
       console.error("[care-widget] upload failed:", e);
-      setErr("Couldn't reach the server. Please try again.");
+      if (finalizing) {
+        setErr(UPLOAD_MAY_HAVE_POSTED);
+        onUploaded();
+      } else setErr("Couldn't reach the server. Please try again.");
     } finally {
       uploadingRef.current = false;
       setUploading(false);

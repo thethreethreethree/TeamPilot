@@ -12,6 +12,7 @@ import { signInViaServer } from "@/lib/auth/signInViaServer";
 import { INVITE_STATUS_MESSAGE } from "@/lib/team/inviteStatus";
 import { authErrorText } from "@/lib/auth/authErrorText";
 import { clearPendingInvite, rememberPendingInvite } from "@/lib/team/pendingInvite";
+import { answerMayHaveLanded } from "@/lib/http/fetchJson";
 
 /**
  * /invite/[code] — accept-invitation surface.
@@ -21,6 +22,11 @@ import { clearPendingInvite, rememberPendingInvite } from "@/lib/team/pendingInv
  *  - Authenticated user: prompt to accept; on accept, redirect to /dashboard.
  *  - Demo mode: explain that invitations require live mode.
  */
+
+// What the page says when the accept answer never arrived.
+const ACCEPT_NO_ANSWER =
+  "The server did not answer, so the invitation may have been accepted. Press Accept invitation again: if it went through, this page takes you in.";
+
 export default function InviteAcceptPage() {
   const router = useRouter();
   const { code } = useParams<{ code: string }>();
@@ -113,13 +119,24 @@ export default function InviteAcceptPage() {
     setBusy(true);
     setError("");
     try {
-      const res = await fetch("/api/team/accept", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ code, fullName: fullName || null }),
-      });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error ?? "Accept failed.");
+      let res: Response;
+      try {
+        res = await fetch("/api/team/accept", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ code, fullName: fullName || null }),
+        });
+      } catch {
+        throw new Error(ACCEPT_NO_ANSWER);
+      }
+      const data = (await res.json().catch(() => null)) as { error?: string } | null;
+      // A success needs nothing from its body, so one cut off is still a success. A failure with no sentence (a gateway
+      // page, a body cut off) is as unknown as no answer: the invitation may have been accepted, and pressing again is
+      // safe because the server answers a repeat by the same person as a success (2026-12-24).
+      if (!res.ok) {
+        if (answerMayHaveLanded(res.status, data)) throw new Error(ACCEPT_NO_ANSWER);
+        throw new Error(data?.error ?? "Accept failed.");
+      }
       clearPendingInvite();
       setPhase("done");
       // Land the new team member in the company's module (not the hub), same rule as login.

@@ -4,6 +4,7 @@ import { useCallback, useEffect, useState } from "react";
 import { Copy, Link2 } from "lucide-react";
 import { sendJson } from "@/lib/http/fetchJson";
 import { useBusyLatch } from "@/lib/hooks/useSubmitLatch";
+import LoadFailedLine from "@/components/ui/LoadFailedLine";
 
 /**
  * Share a call with a customer (RSS Phase 10, 0399; Gong F9.11, F9.12): a link to the whole call or a clip, an expiry,
@@ -31,14 +32,23 @@ export function ShareWithCustomer({ sessionId }: { sessionId: string }) {
   const [kind, setKind] = useState<"link" | "player">("link");
   const [embedCode, setEmbedCode] = useState<string | null>(null);
   const [msg, setMsg] = useState<string | null>(null);
+  // A re-read that failed over links already on screen (cross-exam round 27): after a write with no answer the connection
+  // is often still down, and replacing the panel with "Couldn't load" hid the "may have gone through" line, so the person
+  // was invited to make the link again. Only a failed FIRST read replaces the panel; a failed re-read keeps it, with a notice.
+  const [refreshFailed, setRefreshFailed] = useState(false);
   const load = useCallback(async () => {
+    const failed = () => {
+      setState((prev) => (prev !== null && typeof prev === "object" ? prev : "failed"));
+      setRefreshFailed(true);
+    };
     try {
       const r = await fetch(`/api/coach/remote/${sessionId}/share-links`, { cache: "no-store" });
       if (r.status === 404) return setState("hidden");
-      if (!r.ok) return setState("failed");
+      if (!r.ok) return failed();
       setState((await r.json()) as { enabled: boolean; offMessage: string | null; origin?: string; links: Link[] });
+      setRefreshFailed(false);
     } catch {
-      setState("failed");
+      failed();
     }
   }, [sessionId]);
   useEffect(() => {
@@ -51,7 +61,7 @@ export function ShareWithCustomer({ sessionId }: { sessionId: string }) {
     setMsg(null);
     const r = await sendJson(`/api/coach/remote/${sessionId}/share-links`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
     const j = r.j as { error?: string; url?: string; embedCode?: string };
-    if (!r.ok) return setMsg(j.error ?? "Couldn't do that.");
+    if (!r.ok) { if (r.unknown) await load(); return setMsg(j.error ?? "Couldn't do that."); }
     // Only a new link replaces what's shown (review 2026-11-30: a revoke cleared the embed code, shown once).
     if (j.url) {
       setMade(j.url);
@@ -60,7 +70,7 @@ export function ShareWithCustomer({ sessionId }: { sessionId: string }) {
     void load();
   };
   if (state === null || state === "hidden") return null;
-  if (state === "failed") return <p role="alert" className="text-xs text-secondary">Couldn&apos;t load this call&apos;s share links.</p>;
+  if (state === "failed") return <LoadFailedLine onRetry={() => void load()} className="text-xs text-secondary">Couldn&apos;t load this call&apos;s share links.</LoadFailedLine>;
   const clip = kind === "player" ? null : from.trim() || to.trim() ? { startMs: toMs(from), endMs: toMs(to) } : null;
   const internalEmbed = `<iframe src="${state.origin ?? ""}/embed/call/${sessionId}" width="100%" height="420" style="border:0" title="Call"></iframe>`;
   const clipBad = clip !== null && (clip.startMs === null || clip.endMs === null || clip.endMs <= clip.startMs);
@@ -109,6 +119,7 @@ export function ShareWithCustomer({ sessionId }: { sessionId: string }) {
         </details>
       )}
       {msg && <p role="status" className="mt-1 text-amber-700 dark:text-amber-300">{msg}</p>}
+      {refreshFailed && <LoadFailedLine onRetry={() => load()} className="mt-1 text-amber-700 dark:text-amber-300">The last refresh of the links did not finish. What is shown is from the last load and may be out of date.</LoadFailedLine>}
       {state.links.length > 0 && (
         <ul className="mt-2 space-y-1">
           {state.links.map((l) => {

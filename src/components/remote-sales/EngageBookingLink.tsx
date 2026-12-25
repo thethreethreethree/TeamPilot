@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { CalendarClock } from "lucide-react";
+import LoadFailedLine from "@/components/ui/LoadFailedLine";
 
 /**
  * Your booking link (0489; Gong gap C-ENG-52): the link to your own scheduling page (Calendly, Chili Piper, a calendar's
@@ -10,6 +11,8 @@ import { CalendarClock } from "lucide-react";
 export function EngageBookingLink() {
   const [saved, setSaved] = useState<string | null | undefined>(undefined);
   const [failed, setFailed] = useState(false);
+  // Bumped by Try again: the read runs again.
+  const [attempt, setAttempt] = useState(0);
   const [value, setValue] = useState("");
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
@@ -29,7 +32,7 @@ export function EngageBookingLink() {
     return () => {
       live = false;
     };
-  }, []);
+  }, [attempt]);
   const save = async (url: string | null) => {
     setBusy(true);
     setMsg(null);
@@ -46,7 +49,7 @@ export function EngageBookingLink() {
       setBusy(false);
     }
   };
-  if (failed) return <p role="alert" className="text-xs text-secondary">Couldn&apos;t read your booking link.</p>;
+  if (failed) return <LoadFailedLine onRetry={() => { setFailed(false); setAttempt((n) => n + 1); }} className="text-xs text-secondary">Couldn&apos;t read your booking link.</LoadFailedLine>;
   if (saved === undefined) return null;
   const changed = value.trim() !== (saved ?? "");
   return (

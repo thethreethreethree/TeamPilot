@@ -404,7 +404,7 @@ function OperationsInner() {
               <SkeletonRow />
             </div>
           ) : filtered.length === 0 ? (
-            <EmptyState mode={mode} hasFilter={activeFilter !== "All"} />
+            <EmptyState mode={mode} hasFilter={activeFilter !== "All"} onRetry={() => void refresh()} />
           ) : (
             <div className="overflow-x-auto -mx-5 px-5">
             <table className="w-full min-w-[680px]">
@@ -676,17 +676,19 @@ function ModeBanner(_: { mode: FetchTasksMode }): React.ReactElement | null {
   return null;
 }
 
-function EmptyState({ mode, hasFilter }: { mode: FetchTasksMode; hasFilter: boolean }) {
+function EmptyState({ mode, hasFilter, onRetry }: { mode: FetchTasksMode; hasFilter: boolean; onRetry: () => void }) {
   // A LOAD FAILURE must not read as "no tasks" — fetchTasks returns mode
   // "live-error" distinctly, but this render only handled "live-empty", so a
   // failed load fell through to the bare "No tasks." fallback (fake-empty). Show
   // the error first, regardless of any active filter.
   if (mode === "live-error") {
     return (
-      <p role="alert" className="text-center text-xs text-muted py-10">
-        Couldn&apos;t load tasks — this is a load error, not an empty list. Your
-        tasks are safe; refresh to try again.
-      </p>
+      <div role="alert" className="py-10 text-center text-xs text-muted">
+        <p>Couldn&apos;t load tasks — this is a load error, not an empty list. Your tasks are safe.</p>
+        <button type="button" onClick={onRetry} className="mt-3 rounded-lg border border-default px-3 py-1 text-xs text-primary hover:bg-surface-raised">
+          Try again
+        </button>
+      </div>
     );
   }
   if (hasFilter) {

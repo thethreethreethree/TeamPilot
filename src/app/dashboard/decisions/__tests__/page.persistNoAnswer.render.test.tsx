@@ -1,0 +1,104 @@
+// @vitest-environment jsdom
+import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
+import { render, screen, fireEvent, cleanup, waitFor } from "@testing-library/react";
+
+/**
+ * Persisting a decision writes an immutable record. With no answer it may have been recorded, so the line says to check
+ * Decision Memory, which is read again; an answer cut off after the save spends the button; a refusal says the route's
+ * words; a failed refresh after a save never says "Not persisted".
+ */
+const draft = { current: null as unknown };
+vi.mock("@/lib/dialogues/persistence", () => ({
+  loadDialogue: () => (draft.current ? { state: draft.current, savedAt: "2026-12-14T10:00:00Z" } : null),
+  saveDialogue: vi.fn(),
+  clearDialogue: vi.fn(),
+}));
+vi.mock("@/components/layout/TopBar", () => ({ default: () => null }));
+vi.mock("@/components/chats/CoachPanelV5", () => ({ CoachPanelV5: () => null }));
+vi.mock("@/components/chats/AskCoachButton", () => ({ AskCoachButton: () => null }));
+vi.mock("@/components/learning/LearningHint", () => ({ LearningHint: ({ children }: { children: React.ReactNode }) => children }));
+vi.mock("@/components/tasks/TaskRefinementPanel", () => ({ default: () => null }));
+vi.mock("@/lib/hooks/useCompany", () => ({ useCompanyName: () => "Acme" }));
+vi.mock("@/lib/coach/useCoachEnabled", () => ({ useCoachEnabled: () => false }));
+// jsdom has no scrollIntoView; the page scrolls its next-action button into view a frame after a save.
+Element.prototype.scrollIntoView = vi.fn();
+const memory = { reads: 0, fail: false };
+vi.mock("@/lib/data/decisions", () => ({
+  fetchDecisions: async () => {
+    memory.reads++;
+    if (memory.fail && memory.reads > 1) throw new Error("read failed");
+    return { decisions: [], isMock: false };
+  },
+}));
+vi.mock("@/lib/supabase/client", () => ({ supabaseEnabled: true, createClient: vi.fn() }));
+
+import DecisionsPage from "../page";
+
+const NO_ANSWER = "The server did not answer, so the decision may have been recorded. Check Decision Memory below before persisting it again.";
+const state = {
+  situation: "Two tasks are blocked.",
+  userDiagnosis: "One owner holds both.",
+  userProposal: "Split the owners.",
+  phase: "decide",
+  response: { engagement: "e", addedPerspective: "p", suggestion: { action: "Pair them for a week.", why: "w" }, comparison: "c" },
+  decision: { kind: "user", note: "Split the owners." },
+};
+
+beforeEach(() => {
+  draft.current = state;
+  memory.reads = 0;
+  memory.fail = false;
+});
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+});
+
+function serve(answer: "throw" | { status: number; body: unknown }) {
+  const posts = { n: 0 };
+  vi.stubGlobal("fetch", vi.fn(async (u: string, init?: RequestInit) => {
+    if (String(u) === "/api/decisions" && init?.method === "POST") {
+      posts.n++;
+      if (answer === "throw") throw new TypeError("Failed to fetch");
+      return new Response(typeof answer.body === "string" ? answer.body : JSON.stringify(answer.body), { status: answer.status });
+    }
+    return new Response("{}", { status: 200 });
+  }));
+  return posts;
+}
+const persistButton = () => screen.getByRole("button", { name: /Persist dialogue|Persisting/ }) as HTMLButtonElement;
+
+describe("Decision Dialogue — persisting with no answer", () => {
+  it.each([["a dropped connection", "throw" as const], ["a gateway page", { status: 504, body: "<html>Gateway Timeout</html>" }]])("%s: says it may be recorded and reads Decision Memory again", async (_l, answer) => {
+    serve(answer);
+    render(<DecisionsPage />);
+    fireEvent.click(persistButton());
+    expect(await screen.findByText(NO_ANSWER)).toBeTruthy();
+    await waitFor(() => expect(memory.reads).toBeGreaterThanOrEqual(2));
+    expect(screen.queryByText(/Not persisted/)).toBeNull();
+  });
+  it("a cut-off success spends the button and points to Decision Memory", async () => {
+    serve({ status: 200, body: {} });
+    render(<DecisionsPage />);
+    fireEvent.click(persistButton());
+    expect(await screen.findByText(/Persisted, but the answer was cut off/)).toBeTruthy();
+    expect(persistButton().disabled).toBe(true);
+    await waitFor(() => expect(memory.reads).toBeGreaterThanOrEqual(2));
+  });
+  it("a refusal says the route's words", async () => {
+    serve({ status: 400, body: { error: "A decision needs a situation." } });
+    render(<DecisionsPage />);
+    fireEvent.click(persistButton());
+    expect(await screen.findByText("Not persisted: A decision needs a situation.")).toBeTruthy();
+    expect(persistButton().disabled).toBe(false);
+  });
+  it("a refresh that fails after a save still says it was persisted", async () => {
+    memory.fail = true;
+    serve({ status: 200, body: { decisionId: "0123456789abcdef" } });
+    render(<DecisionsPage />);
+    fireEvent.click(persistButton());
+    expect(await screen.findByText("Persisted (id 01234567…).")).toBeTruthy();
+    await waitFor(() => expect(memory.reads).toBeGreaterThanOrEqual(2));
+    expect(screen.queryByText(/Not persisted/)).toBeNull();
+  });
+});

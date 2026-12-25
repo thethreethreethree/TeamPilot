@@ -77,4 +77,22 @@ describe("RemoteCallPanel — silenced copy", () => {
     expect(await screen.findByText(/Couldn't check this recording for cut sections/)).toBeTruthy();
     expect(container.querySelector("audio")).toBeNull();
   });
+
+  it("a cut-sections check that fails offers Try again, which checks again; nothing plays meanwhile (2026-12-24 sweep)", async () => {
+    let trimReads = 0;
+    vi.stubGlobal("fetch", vi.fn((url: string) => {
+      if (url.endsWith("/stats")) return Promise.resolve({ ok: true, json: () => Promise.resolve({ ...WIRE, audioUrl: "https://example.test/a.mp3", audioPreparing: false, audioUnchecked: false }) });
+      if (url.includes("/trim")) {
+        trimReads += 1;
+        return Promise.resolve(trimReads === 1 ? { ok: false, status: 500, json: () => Promise.resolve({}) } : { ok: true, json: () => Promise.resolve({ trims: [] }) });
+      }
+      return Promise.resolve({ ok: true, json: () => Promise.resolve({}) });
+    }));
+    const { container } = render(<RemoteCallPanel sessionId="s1" />);
+    await screen.findByText(/Couldn.t check this recording for cut sections/);
+    expect(container.querySelector("audio")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+    await waitFor(() => expect(container.querySelector("audio")).not.toBeNull());
+    expect(trimReads).toBe(2);
+  });
 });

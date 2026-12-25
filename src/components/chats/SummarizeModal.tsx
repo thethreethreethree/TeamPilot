@@ -24,18 +24,42 @@ export function SummarizeModal({
   messages,
   onClose,
   onPost,
+  onCheck,
 }: {
   topic: ChatTopic;
   messages: ChatMessage[];
   onClose: () => void;
-  onPost: (text: string) => void | Promise<void>;
+  // "unsure": it may have posted (no answer, and the thread could not be read). Post stays off so it is not posted twice.
+  onPost: (text: string) => void | "unsure" | Promise<void | "unsure">;
+  // Reads the thread again after an "unsure" post, from inside the modal, so checking never throws the summary away
+  // (cross-exam round 31: closing to look discarded it, and getting it back meant a new AI run). "posted" closes it.
+  onCheck?: () => Promise<"posted" | "not-posted" | "unsure">;
 }) {
   const { status, run, abort } = useSseStream();
   // The Post button disables only on !ready (content-based), which does not
   // flip on click — so without a latch a double-click posts TWO summary
   // messages. Gate synchronously; keep a `posting` state for the button.
   const [posting, setPosting] = useState(false);
+  const [mayHavePosted, setMayHavePosted] = useState(false);
   const postingRef = useRef(false);
+  const [checking, setChecking] = useState(false);
+  const [checkNote, setCheckNote] = useState<string | null>(null);
+  const handleCheck = async () => {
+    if (!onCheck || checking) return;
+    setChecking(true);
+    setCheckNote(null);
+    try {
+      const found = await onCheck();
+      if (found === "not-posted") {
+        setMayHavePosted(false);
+        setCheckNote("It is not in the thread, so it was not posted. Post it when you are ready.");
+      } else if (found === "unsure") {
+        setCheckNote("The thread still could not be read. Try again in a moment.");
+      }
+    } finally {
+      setChecking(false);
+    }
+  };
   const handlePost = async () => {
     if (postingRef.current) return;
     postingRef.current = true;
@@ -44,7 +68,8 @@ export function SummarizeModal({
       // The parent handles its own success/error (closes on success, keeps
       // the modal open + toasts on failure); awaiting lets us re-enable for
       // a retry if it stayed open.
-      await onPost(status.text.trim());
+      setCheckNote(null);
+      if ((await onPost(status.text.trim())) === "unsure") setMayHavePosted(true);
     } finally {
       postingRef.current = false;
       setPosting(false);
@@ -101,6 +126,28 @@ export function SummarizeModal({
             {"error" in status ? status.error : "Stream failed."}
           </p>
         )}
+        {mayHavePosted && (
+          <div className="flex flex-wrap items-center gap-2">
+            <p role="status" className="text-xs text-amber-700 dark:text-amber-400">
+              The server did not answer, so the summary may have posted. Check the thread before posting it again.
+            </p>
+            {onCheck && (
+              <button
+                type="button"
+                onClick={() => void handleCheck()}
+                disabled={checking}
+                className="text-xs font-medium text-arc-400 hover:underline disabled:opacity-50"
+              >
+                {checking ? "Checking…" : "Check the thread again"}
+              </button>
+            )}
+          </div>
+        )}
+        {checkNote && (
+          <p role="status" className="text-xs text-secondary">
+            {checkNote}
+          </p>
+        )}
         <div className="flex items-center justify-between pt-2">
           <p className="text-[10px] text-secondary italic">
             Streamed via DeepSeek through the brain layer.
@@ -114,7 +161,7 @@ export function SummarizeModal({
             </button>
             <button
               onClick={() => void handlePost()}
-              disabled={!ready || posting}
+              disabled={!ready || posting || mayHavePosted}
               className="flex items-center gap-2 bg-arc-400 hover:bg-arc-500 disabled:opacity-40 disabled:cursor-not-allowed text-navy-900 font-semibold px-4 py-2 rounded-lg transition-colors text-xs"
             >
               <Send className="w-3.5 h-3.5" aria-hidden="true" />

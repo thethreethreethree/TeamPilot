@@ -11,7 +11,7 @@ import { accountsFrom } from "@/lib/finance/accountsFrom";
 import FinanceLoadFailed from "@/components/finance/FinanceLoadFailed";
 import { getJson, ServerSaid } from "@/lib/finance/getJson";
 import { loadErrorSuffix } from "@/lib/finance/loadErrorText";
-import { sendJson } from "@/lib/http/fetchJson";
+import { sendJson, UNSURE_TITLE } from "@/lib/http/fetchJson";
 import { useLoadFailure } from "@/lib/finance/useLoadFailure";
 import FinanceStaleNotice from "@/components/finance/FinanceStaleNotice";
 import LoadFailedLine from "@/components/ui/LoadFailedLine";
@@ -137,6 +137,14 @@ export default function BudgetsPage() {
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ varianceAlertPct: pct }),
     });
+    if (res.unknown) {
+      // No answer: the threshold may have changed. "It's still N%" would be a guess, so the saved value is read again
+      // and shown, with the lines whose badges depend on it.
+      await load();
+      if (sel) void loadLines(sel);
+      setPctError("The server did not answer, so the threshold may have been saved. What is shown is the saved value, read again.");
+      return;
+    }
     if (!res.ok) {
       setPctDraft(String(alertPct));
       setPctError(`Couldn't save the threshold${res.j?.error ? ` (${res.j.error})` : ""}. It's still ${alertPct}%.`);
@@ -164,7 +172,7 @@ export default function BudgetsPage() {
     const j = res.j;
     setBusy(false);
     if (res.ok) { setBName(""); toast.success("Budget created"); await load(); setSel(j.id); }
-    else toast.error("Couldn't create budget", j?.error ?? "");
+    else { if (res.unknown) await load(); toast.error(res.unknown ? UNSURE_TITLE : "Couldn't create budget", j?.error ?? ""); }
   };
 
   const [lAcct, setLAcct] = useState("");
@@ -181,7 +189,7 @@ export default function BudgetsPage() {
     const j = res.j;
     setBusy(false);
     if (res.ok) { setLAmt(""); toast.success("Budget line saved"); void loadLines(sel); }
-    else toast.error("Couldn't save line", j?.error ?? "");
+    else { if (res.unknown) void loadLines(sel); toast.error(res.unknown ? UNSURE_TITLE : "Couldn't save line", j?.error ?? ""); }
   };
 
   if (loadFailed) return <FinanceLoadFailed feature="Budgeting" reason={staleNote} />;

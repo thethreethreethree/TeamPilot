@@ -240,12 +240,22 @@ function BriefPanel({ url: baseUrl, addTodo, stepsUrl: baseStepsUrl, words, extr
     }
   };
 
+  // A newer brief replaced the one on screen (another tab, or a teammate wrote one): read it here and say so, rather than
+  // telling the rep to reload the page (2026-12-24 sweep).
+  const showReplaced = async () => {
+    await load();
+    setMsg("A newer brief replaced this one and is shown now. Its steps are below.");
+  };
   // R20a: record a decision on step i of the current brief; the server answers with every step's state.
-  const decide = async (i: number, body: Record<string, unknown>): Promise<boolean> => {
+  const decide = async (i: number, body: Record<string, unknown>): Promise<boolean | "replaced"> => {
     if (!stepsUrl || data?.briefId == null) return false;
     try {
       const r = await fetch(stepsUrl, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ briefId: data.briefId, step: i, ...body }) });
-      const j = (namingSignedOut(r.status, await r.json().catch(() => ({})))) as { error?: string; steps?: Steps };
+      const j = (namingSignedOut(r.status, await r.json().catch(() => ({})))) as { error?: string; steps?: Steps; replaced?: boolean };
+      if (j.replaced) {
+        await showReplaced();
+        return "replaced";
+      }
       if (j.steps !== undefined) setData((d) => (d ? { ...d, steps: j.steps ?? null } : d));
       if (!r.ok) throw new Error(j.error ?? "Couldn't record that.");
       return true;
@@ -263,7 +273,11 @@ function BriefPanel({ url: baseUrl, addTodo, stepsUrl: baseStepsUrl, words, extr
       // first would leave a duplicate the decision then refuses.
       if (stepsUrl && data?.briefId != null) {
         const r = await fetch(`${stepsUrl}${q ? "&" : "?"}briefId=${data.briefId}`, { cache: "no-store" });
-        const j = (namingSignedOut(r.status, await r.json().catch(() => ({})))) as { error?: string; steps?: Steps };
+        const j = (namingSignedOut(r.status, await r.json().catch(() => ({})))) as { error?: string; steps?: Steps; replaced?: boolean };
+        if (j.replaced) {
+          await showReplaced();
+          return;
+        }
         if (!r.ok || !j.steps) {
           setMsg(j.error ?? "Couldn't check that step — try again.");
           return;
@@ -277,7 +291,9 @@ function BriefPanel({ url: baseUrl, addTodo, stepsUrl: baseStepsUrl, words, extr
       }
       const taskId = await addTodo(text.slice(0, 200));
       if (!taskId) return; // the deal panel already said why
-      if (!(await decide(i, { decision: "added", taskId }))) setMsg("The to-do was added, but this step couldn't be marked as done — it may offer “Add” again.");
+      const marked = await decide(i, { decision: "added", taskId });
+      if (marked === "replaced") setMsg("The to-do was added. A newer brief replaced this one and is shown now, so its steps may offer it again.");
+      else if (!marked) setMsg("The to-do was added, but this step couldn't be marked as done — it may offer “Add” again.");
     } finally {
       setStepBusy(null);
     }

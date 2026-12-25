@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import LoadFailedLine from "@/components/ui/LoadFailedLine";
 import { OutcomeBadge } from "@/components/sales-coach/OutcomeBadge";
 import Link from "next/link";
 import TopBar from "@/components/layout/TopBar";
@@ -47,6 +48,8 @@ type Data = {
 export default function SalesCoachStrategyPage() {
   const [data, setData] = useState<Data | null>(null);
   const [loading, setLoading] = useState(true);
+  // Try again on a part that failed re-reads the library; the parts that loaded stay on screen until it answers.
+  const [attempt, setAttempt] = useState(0);
   const [error, setError] = useState<string | null>(null);
   // Founder decision 2026-08-01 (C): full rename to "One Liners" (previously a Standard-only relabel on
   // 2026-07-28, with Expert keeping "Strategy Library"). The nav item is now "One Liners" in both modes, so
@@ -65,7 +68,7 @@ export default function SalesCoachStrategyPage() {
         setLoading(false);
       }
     })();
-  }, []);
+  }, [attempt]);
 
   return (
     <>
@@ -159,9 +162,9 @@ export default function SalesCoachStrategyPage() {
                       {data.methodology}
                     </p>
                   ) : data.methodologyFailed ? (
-                    <p role="alert" className="text-xs text-amber-700 dark:text-amber-300 leading-relaxed">
-                      Couldn&apos;t load your team&apos;s playbook. Refresh the page to try again.
-                    </p>
+                    <LoadFailedLine onRetry={() => setAttempt((n) => n + 1)} className="text-xs text-amber-700 dark:text-amber-300 leading-relaxed">
+                      Couldn&apos;t load your team&apos;s playbook.
+                    </LoadFailedLine>
                   ) : (
                     <p className="text-xs text-muted leading-relaxed">
                       Your team hasn&apos;t added a custom playbook yet.
@@ -186,9 +189,9 @@ export default function SalesCoachStrategyPage() {
 
             {/* ── Product knowledge (product corpus, 0078) — if present ─ */}
             {data.productFailed && !data.product && (
-              <p role="alert" className="text-[11px] text-amber-700 dark:text-amber-300">
-                Couldn&apos;t load your product knowledge. Refresh the page to try again.
-              </p>
+              <LoadFailedLine onRetry={() => setAttempt((n) => n + 1)} className="text-[11px] text-amber-700 dark:text-amber-300">
+                Couldn&apos;t load your product knowledge.
+              </LoadFailedLine>
             )}
             {data.product && (
               <section className="space-y-2.5">

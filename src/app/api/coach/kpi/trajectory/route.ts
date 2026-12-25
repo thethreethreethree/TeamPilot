@@ -39,7 +39,10 @@ export async function GET(req: Request) {
     .select("metric, layer, value, period, sample_size")
     .eq("agent_id", ctx.userId)
     .neq("period", "current")
-    .order("period", { ascending: true });
+    .order("period", { ascending: true })
+    // Newest first within a month: buildTrajectory keeps the first row per metric and month, and the compute-cron
+    // writes the new rows before it clears the older ones, so for a moment (or after a failed clear) both exist.
+    .order("computed_at", { ascending: false });
 
   if (error) {
     return NextResponse.json({ error: "Couldn't load your trajectory." }, { status: 500 });

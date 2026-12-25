@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { KeyRound } from "lucide-react";
+import LoadFailedLine from "@/components/ui/LoadFailedLine";
 import { isCompanyAdminRole, useCurrentUserRole } from "@/lib/hooks/useCurrentUserRole";
 
 /**
@@ -52,6 +53,12 @@ export function CallAccessGrants({ sessionId }: { sessionId: string }) {
       setWho("");
       setReason("");
       await load();
+    } catch {
+      // No answer had no catch: the button stopped and nothing was said (2026-12-24). Access may have changed, so the
+      // list is read again to show where it stands; the person and reason chosen stay.
+      // The standard no-answer words, as sendJson's MAY_HAVE_GONE_THROUGH (supervisor I5): one sentence everywhere.
+      setMsg("The server did not answer, so this access change may have been saved. The list below is read again: check it before trying again, so it is not done twice.");
+      await load();
     } finally {
       setBusy(false);
     }
@@ -66,8 +73,11 @@ export function CallAccessGrants({ sessionId }: { sessionId: string }) {
         Besides the rep and their managers. Give one teammate read-only access, with a reason. The rep and the teammate are
         told, and every open is logged.
       </p>
-      {failed ? (
-        <p role="alert" className="mt-2 text-xs text-muted">Couldn&apos;t load who has access. Refresh to try again.</p>
+      {failed && grants && (
+        <LoadFailedLine onRetry={() => load()} className="mt-2 text-xs text-amber-700 dark:text-amber-300">The last refresh did not finish. What is shown is from the last load and may be out of date.</LoadFailedLine>
+      )}
+      {failed && !grants ? (
+        <LoadFailedLine onRetry={() => load()} className="mt-2 text-xs text-muted">Couldn&apos;t load who has access.</LoadFailedLine>
       ) : active.length > 0 ? (
         <ul className="mt-2 space-y-1 text-xs">
           {active.map((g) => (
