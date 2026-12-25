@@ -23,6 +23,7 @@ vi.mock("next/navigation", () => ({ useSearchParams: () => new URLSearchParams()
 const toast = vi.hoisted(() => ({ success: vi.fn(), error: vi.fn(), info: vi.fn() }));
 vi.mock("@/components/ui/toast", () => ({ useToast: () => toast }));
 import TeamPage from "../page";
+import { fetchTeam } from "@/lib/data/team";
 
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); toast.error.mockReset(); });
 
@@ -48,5 +49,14 @@ describe("Team page: revoking an invitation keeps the reason typed", () => {
     fireEvent.click(screen.getByRole("button", { name: "Revoke invitation for sam@acme.test" }));
     expect((await screen.findByLabelText("Reason") as HTMLInputElement).value).toBe("Hired someone else for the role");
     expect(screen.getByText(/may have gone through/)).toBeTruthy();
+  });
+
+  // Supervisor round 31, improve 9: no answer read nothing back, so the invitation stayed listed as pending.
+  it("no answer reads the list again and says the invitation may have been revoked", async () => {
+    vi.mocked(fetchTeam).mockClear();
+    await revokeWith(async () => { throw new TypeError("Failed to fetch"); });
+    await waitFor(() => expect(toast.error).toHaveBeenCalledWith("Not sure it went through", expect.stringMatching(/may have been revoked\. The list was read again/)));
+    await waitFor(() => expect(vi.mocked(fetchTeam).mock.calls.length).toBeGreaterThanOrEqual(2));
+    expect(toast.error).not.toHaveBeenCalledWith(expect.anything(), "Something went wrong — try again.");
   });
 });

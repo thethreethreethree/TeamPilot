@@ -46,6 +46,9 @@ export function ResolutionCaptureModal({
   const [category, setCategory] = useState("");
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // What was sent when the answer never came: the record may exist, so Capture stays off until the words change
+  // (2026-12-25: the sentence said to check first, but the button still invited the second, permanent copy).
+  const [unsure, setUnsure] = useState<string | null>(null);
   // Synchronous latch: a double-click fires both onClicks before React
   // re-renders the button to disabled — the `submitting` state guard is
   // applied a render too late. Without this, one capture writes TWO
@@ -57,8 +60,12 @@ export function ResolutionCaptureModal({
 
   if (!open) return null;
 
+  const sentKey = `${issueSummary.trim()}|${whatWorked.trim()}`;
+  const held = unsure !== null && unsure === sentKey;
+
   const submit = async (alsoResolve: boolean) => {
-    if (submittingRef.current) return;
+    if (submittingRef.current || held) return;
+    const sent = sentKey;
     submittingRef.current = true;
     setSubmitting(true);
     setError(null);
@@ -80,10 +87,12 @@ export function ResolutionCaptureModal({
         const data = (await res.json().catch(() => null)) as { error?: unknown } | null;
         // A failure with no sentence (a gateway timeout) can come after the record was written, and a resolution is
         // permanent: it says to check rather than inviting a second capture (2026-12-24).
-        setError(typeof data?.error === "string" ? data.error : MAY_HAVE_SAVED);
+        if (typeof data?.error === "string") setError(data.error);
+        else { setError(MAY_HAVE_SAVED); setUnsure(sent); }
         return;
       }
       const data = await res.json().catch(() => null);
+      setUnsure(null);
       onCaptured(data?.markedResolved !== false);
       onClose();
       setIssueSummary("");
@@ -92,6 +101,7 @@ export function ResolutionCaptureModal({
     } catch {
       // No answer had no catch: the button stopped and nothing was said. What was written stays in the form.
       setError(MAY_HAVE_SAVED);
+      setUnsure(sent);
     } finally {
       submittingRef.current = false;
       setSubmitting(false);
@@ -233,7 +243,7 @@ export function ResolutionCaptureModal({
             <button
               type="button"
               onClick={() => void submit(true)}
-              disabled={!canSubmit || submitting}
+              disabled={!canSubmit || submitting || held}
               className="inline-flex items-center gap-1.5 text-xs font-semibold bg-emerald-500/15 border border-emerald-500/40 hover:border-emerald-500/70 text-emerald-700 dark:text-emerald-300 disabled:opacity-40 px-3 py-1.5 rounded-md"
             >
               {submitting ? (

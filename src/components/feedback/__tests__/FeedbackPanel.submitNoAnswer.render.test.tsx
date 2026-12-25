@@ -80,4 +80,20 @@ describe("Feedback: a report with no clear answer", () => {
     await waitFor(() => expect(toasts.success.length).toBe(1));
     expect(toasts.success[0]![0]).toBe("Feedback received");
   });
+
+  it("after no clear answer Submit stays off with a note until the title changes, then sends again", async () => {
+    const seen = serve(async () => new Response("<html>Gateway timeout</html>", { status: 504 }));
+    const title = await submit();
+    await waitFor(() => expect(toasts.error).toContainEqual(UNSURE));
+    const button = screen.getByRole("button", { name: /^Submit$/ }) as HTMLButtonElement;
+    expect(button.disabled).toBe(true);
+    expect(screen.getByRole("status").textContent).toMatch(/may have been received already\. Check My feedback, then change the title or the words/);
+    fireEvent.click(button);
+    expect(seen.posts).toBe(1);
+    fireEvent.change(title, { target: { value: `${TITLE} on the AP page` } });
+    expect(button.disabled).toBe(false);
+    expect(screen.queryByText(/may have been received already/)).toBeNull();
+    fireEvent.click(button);
+    await waitFor(() => expect(seen.posts).toBe(2));
+  });
 });

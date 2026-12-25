@@ -33,6 +33,9 @@ export function FeedbackRequest({ sessionId }: { sessionId: string }) {
   const [err, setErr] = useState<string | null>(null);
   const [readFailed, setReadFailed] = useState(false);
   const [attempt, setAttempt] = useState(0);
+  // A request whose send got no answer and is not in the list read again: Send waits until the note or the manager
+  // changes, so the manager is never asked twice by one stray press (supervisor round 31).
+  const [unsure, setUnsure] = useState<string | null>(null);
 
   useEffect(() => {
     let live = true;
@@ -76,7 +79,12 @@ export function FeedbackRequest({ sessionId }: { sessionId: string }) {
   const nameOf = (id: string | null | undefined) => (id ? (askable.find((p) => p.id === id)?.name ?? null) : null);
   const waitingOn = latest ? (nameOf(latest.recipientId) ?? (latest.toNamedManager ? "your manager" : "your managers")) : "";
 
+  const sentKey = `${to}|${note.trim()}`;
+  const held = unsure === sentKey;
   const send = async () => {
+    if (held || sending) return;
+    const key = sentKey;
+    const before = wire.requests.length;
     setSending(true);
     setErr(null);
     try {
@@ -86,12 +94,32 @@ export function FeedbackRequest({ sessionId }: { sessionId: string }) {
         body: JSON.stringify({ message: note.trim() || undefined, recipientId: to || undefined }),
       });
       const j = r.j as { request?: Req; error?: string };
-      if (!r.ok || !j.request) {
-        // No answer: the request may have been sent. Asking again would send the manager a second one.
-        setErr(r.unknown ? "The server did not answer, so the request may have been sent. Check with them before asking again." : (j.error ?? "Couldn't send the request."));
+      if (r.unknown || (r.ok && !j.request)) {
+        // No answer: the request may have been sent. The requests are read again; a new one there means it went in.
+        const fresh = await fetch(`/api/coach/remote/${encodeURIComponent(sessionId)}/feedback-request`)
+          .then(async (x) => (x.ok ? ((await x.json()) as Wire) : null))
+          .catch(() => null);
+        if (fresh && fresh.available && fresh.requests.length > before) {
+          setWire(fresh);
+          setUnsure(null);
+          setWriting(false);
+          setNote("");
+          return;
+        }
+        setUnsure(key);
+        setErr(
+          fresh
+            ? "The server did not answer, and the request is not in the list yet. Change the note or the manager to send it again."
+            : "The server did not answer, so the request may have been sent, and the list could not be read again. Change the note or the manager to send it again.",
+        );
         return;
       }
-      setWire({ ...wire, requests: [...wire.requests, j.request] });
+      if (!r.ok) {
+        setErr(j.error ?? "Couldn't send the request.");
+        return;
+      }
+      setWire({ ...wire, requests: [...wire.requests, j.request!] });
+      setUnsure(null);
       setWriting(false);
       setNote("");
     } catch {
@@ -154,7 +182,7 @@ export function FeedbackRequest({ sessionId }: { sessionId: string }) {
               <div className="flex gap-2">
                 <button
                   type="button"
-                  disabled={sending}
+                  disabled={sending || held}
                   onClick={send}
                   className="rounded-lg bg-ember-400 px-3 py-1.5 text-xs font-semibold text-ink-950 disabled:opacity-60"
                 >

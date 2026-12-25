@@ -831,11 +831,15 @@ function InviteRow({
     // in the list, exactly the false-ok-in-the-UI class the member-remove fix
     // closed. Surface the route's honest error.
     const data = res.j;
-    toast.error(
-      res.unknown ? UNSURE_TITLE : "Couldn't revoke the invitation",
-      data?.error ?? "Something went wrong — try again."
-    );
-    return res.unknown ? "unsure" : false;
+    if (res.unknown) {
+      // No answer: it may be revoked. The list is read again, so a revoked invitation moves to the revoked list and a
+      // second press finds nothing left to revoke (supervisor round 31).
+      onRevoked();
+      toast.error(UNSURE_TITLE, "The server did not answer, so the invitation may have been revoked. The list was read again: check it before revoking again.");
+      return "unsure";
+    }
+    toast.error("Couldn't revoke the invitation", data?.error ?? "Something went wrong — try again.");
+    return false;
   };
 
   return (

@@ -454,6 +454,8 @@ export default function SalesCoachRoleplayPage() {
     setError(null);
     try {
       const { reply, seal } = await post("turn", next);
+      // A 200 whose body was cut off reads as {}: never an empty prospect turn (cross-exam round 33, D1).
+      if (typeof reply !== "string" || !reply.trim()) throw new Error("The coach's reply was cut off. Send your line again.");
       // An assigned practice's reply comes sealed; the seal goes back with it at the review.
       setMessages((m) => [...m, { role: "prospect", text: reply as string, ...(typeof seal === "string" ? { seal } : {}) }]);
       if (voiceOn) void speak(reply as string);
@@ -493,6 +495,10 @@ export default function SalesCoachRoleplayPage() {
     setError(null);
     try {
       const { review: rev, scorecard: sc, attempt: at } = await post("review", messages);
+      // A cut-off answer left the review undefined, the page blank and the practice's saved copy deleted (cross-exam
+      // round 33, D1). The copy is dropped only once a whole review is here.
+      const whole = rev as Partial<Review> | undefined;
+      if (!whole || typeof whole !== "object" || typeof whole.summary !== "string") throw new Error(REVIEW_NO_ANSWER);
       setReview(rev as Review);
       setScorecard((sc as Scorecard | undefined) ?? null);
       setAttempt((at as { passed: boolean | null; passScore: number | null } | undefined) ?? null);

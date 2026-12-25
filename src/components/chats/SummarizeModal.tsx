@@ -44,8 +44,16 @@ export function SummarizeModal({
   const postingRef = useRef(false);
   const [checking, setChecking] = useState(false);
   const [checkNote, setCheckNote] = useState<string | null>(null);
+  // Escape, the backdrop and Discard wait while the post or the check is out: closing then threw the summary away, and a
+  // failed post had nothing left to post again but a new AI run (2026-12-25).
+  const checkingRef = useRef(false);
+  const close = () => {
+    if (postingRef.current || checkingRef.current) return;
+    onClose();
+  };
   const handleCheck = async () => {
-    if (!onCheck || checking) return;
+    if (!onCheck || checkingRef.current) return;
+    checkingRef.current = true;
     setChecking(true);
     setCheckNote(null);
     try {
@@ -57,6 +65,7 @@ export function SummarizeModal({
         setCheckNote("The thread still could not be read. Try again in a moment.");
       }
     } finally {
+      checkingRef.current = false;
       setChecking(false);
     }
   };
@@ -103,7 +112,7 @@ export function SummarizeModal({
   const ready = status.state === "done" && status.text.trim().length > 0;
 
   return (
-    <Modal open onClose={onClose} title="Summarize the conversation" size="xl">
+    <Modal open onClose={close} title="Summarize the conversation" size="xl">
       <div className="space-y-3">
         <p className="text-xs text-muted leading-relaxed">
           What follows is the System&apos;s read — confirm, correct, or
@@ -154,8 +163,9 @@ export function SummarizeModal({
           </p>
           <div className="flex items-center gap-2">
             <button
-              onClick={onClose}
-              className="text-xs text-muted hover:text-primary px-3 py-2"
+              onClick={close}
+              disabled={posting || checking}
+              className="text-xs text-muted hover:text-primary px-3 py-2 disabled:opacity-40"
             >
               Discard
             </button>

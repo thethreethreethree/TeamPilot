@@ -298,6 +298,9 @@ const REPLY_KEPT_EVENT = "care:reply-kept";
 // How long Send waits for the thread to be read again after a reply got no answer (cross-exam round 18).
 const REREAD_GIVE_UP_MS = 8000;
 
+/** What a Co-pilot draft replaced (or, with `ai`, the Co-pilot draft the agent's words replaced), offered back. */
+type Replaced = { text: string; note: boolean; ai?: { original: string; reasoning: string | null } };
+
 export function ConversationsApp({
   initialId,
 }: {
@@ -461,7 +464,19 @@ export function ConversationsApp({
   // and never stored as the reply: only the composer's text is.
   // The agent's words a Co-pilot draft replaced, with whether they were an internal note: putting them back restores
   // the note mode too, so a note is never sent to the customer as a reply (supervisor round 31).
-  const [replacedByAi, setReplacedByAi] = useState<{ text: string; note: boolean } | null>(null);
+  // With `ai`, the offer is the other way round: the agent put their words back over a Co-pilot draft (possibly edited),
+  // and the draft, with where it came from, can come back in turn, so neither side is ever lost (2026-12-25).
+  const [replacedByAi, setReplacedByAi] = useState<Replaced | null>(null);
+  // Each conversation keeps its own offer, so opening another one and coming back still offers the words (2026-12-25:
+  // the switch reset dropped them, and the reply kept for that conversation came back as the draft alone).
+  const replacedForRef = useRef(new Map<string, Replaced>());
+  const putReplaced = (id: string | null | undefined, v: Replaced | null) => {
+    if (id) {
+      if (v) replacedForRef.current.set(id, v);
+      else replacedForRef.current.delete(id);
+    }
+    setReplacedByAi(v);
+  };
   const [resolveModalOpen, setResolveModalOpen] = useState(false);
   // End-of-conversation Coach debrief (§3.6). On C.A.R.E the resolve
   // action auto-advances to the next conversation, so the debrief
@@ -1084,7 +1099,7 @@ export function ConversationsApp({
     // reply is kept for its own conversation and put back when that one is opened again, below: never in another.)
     setDraft("");
     setAiOriginalDraft(null);
-    setReplacedByAi(null);
+    setReplacedByAi(selectedId ? replacedForRef.current.get(selectedId) ?? null : null);
     setAiReasoning(null);
     setAiPrecedents([]);
     setIsInternalNote(false);
@@ -1681,7 +1696,7 @@ export function ConversationsApp({
       draftRef.current = "";
       setDraft("");
       setAiOriginalDraft(null);
-      setReplacedByAi(null);
+      putReplaced(sentTo, null);
       setAiReasoning(null);
       toast.success(sentNote ? "The note was saved: it shows in the conversation." : "Your reply was sent: it shows in the conversation.");
     };
@@ -1717,7 +1732,7 @@ export function ConversationsApp({
           // Clear the Co-Pilot context once sent so the next reply
           // captures fresh. (Opening another conversation already cleared both.)
           setAiOriginalDraft(null);
-          setReplacedByAi(null);
+          putReplaced(sentTo, null);
           setAiReasoning(null);
           // An earlier reply to this conversation that was refused while this one was out is still kept: it was not sent,
           // and the composer is free now, so it comes back rather than waiting unseen for the next visit (cross-exam
@@ -1865,7 +1880,7 @@ export function ConversationsApp({
         // The agent's own words (typed before or during the draft) are kept to put back: the draft replaced them with
         // no way back (supervisor round 30).
         const mine = draftRef.current;
-        setReplacedByAi(mine.trim() && mine !== draftText ? { text: mine, note: noteRef.current } : null);
+        putReplaced(reqId, mine.trim() && mine !== draftText ? { text: mine, note: noteRef.current } : null);
         // Mirrored at once, not on the next render: a send answering in the same batch reads draftRef to decide whether
         // the composer still holds the sent reply, and would clear this draft (cross-exam round 16).
         draftRef.current = draftText;
@@ -2358,16 +2373,24 @@ export function ConversationsApp({
                   aiReasoning={aiReasoning}
                   aiPrecedents={aiPrecedents}
                   replacedByAi={replacedByAi?.text ?? null}
+                  replacedIsDraft={Boolean(replacedByAi?.ai)}
                   onRestoreMine={() => {
-                    if (replacedByAi === null) return;
-                    // Back to what the agent wrote: the Co-Pilot draft is set aside, so it is no longer the reply's origin.
-                    draftRef.current = replacedByAi.text;
-                    setDraft(replacedByAi.text);
-                    setIsInternalNote(replacedByAi.note);
-                    setAiOriginalDraft(null);
-                    setAiReasoning(null);
+                    const back = replacedByAi;
+                    if (back === null) return;
+                    // What is in the box now is offered back in turn: an edited Co-pilot draft was lost when the agent's
+                    // words came back over it (2026-12-25). Back to what the agent wrote, the draft is no longer the
+                    // reply's origin; back to the draft, it is again.
+                    const now = draftRef.current;
+                    const offer: Replaced | null = now.trim() && now !== back.text
+                      ? { text: now, note: isInternalNote, ...(aiOriginalDraft ? { ai: { original: aiOriginalDraft, reasoning: aiReasoning } } : {}) }
+                      : null;
+                    draftRef.current = back.text;
+                    setDraft(back.text);
+                    setIsInternalNote(back.note);
+                    setAiOriginalDraft(back.ai?.original ?? null);
+                    setAiReasoning(back.ai?.reasoning ?? null);
                     setAiPrecedents([]);
-                    setReplacedByAi(null);
+                    putReplaced(selected.id, offer);
                     composerRef.current?.focus();
                   }}
                   composerRef={composerRef}
@@ -3693,6 +3716,7 @@ function Composer({
   aiReasoning,
   aiPrecedents,
   replacedByAi,
+  replacedIsDraft,
   onRestoreMine,
   composerRef,
   conversationId,
@@ -3720,6 +3744,8 @@ function Composer({
     whatWorked: string;
   }>;
   replacedByAi?: string | null;
+  /** The offer is a Co-pilot draft the agent's own words replaced, not the other way round. */
+  replacedIsDraft?: boolean;
   onRestoreMine?: () => void;
   composerRef: React.RefObject<HTMLTextAreaElement | null>;
   conversationId: string;
@@ -3956,9 +3982,9 @@ function Composer({
       )}
       {replacedByAi && onRestoreMine && (
         <p role="status" className="mb-2 flex flex-wrap items-center gap-2 text-[11px] text-secondary">
-          The Co-pilot draft replaced what you typed.
+          {replacedIsDraft ? "Your words replaced the Co-pilot draft." : "The Co-pilot draft replaced what you typed."}
           <button type="button" onClick={onRestoreMine} className="font-semibold text-brand underline">
-            Put back what you typed
+            {replacedIsDraft ? "Put back the Co-pilot draft" : "Put back what you typed"}
           </button>
         </p>
       )}

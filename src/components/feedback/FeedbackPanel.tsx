@@ -116,6 +116,11 @@ export function FeedbackPanel({ onClose }: { onClose: () => void }) {
   // synchronously, so the second click short-circuits before its first await. See
   // reference_append_only_double_write_react_flag_guard.
   const submittingRef = useRef(false);
+  // What was sent when no answer came: it may be on the record, so Submit stays off until the title or the words change
+  // (2026-12-25: the toast said to check first, but the button still filed a second copy on the next press).
+  const [unsure, setUnsure] = useState<string | null>(null);
+  const sentKey = `${title.trim()}|${body.trim()}`;
+  const held = unsure !== null && unsure === sentKey;
   const [done, setDone] = useState(false);
   const [editingScreenshot, setEditingScreenshot] = useState(false);
   const [members, setMembers] = useState<MentionMember[]>([]);
@@ -229,7 +234,8 @@ export function FeedbackPanel({ onClose }: { onClose: () => void }) {
   };
 
   const submit = async () => {
-    if (submittingRef.current || !title.trim()) return;
+    if (submittingRef.current || !title.trim() || held) return;
+    const sent = sentKey;
     submittingRef.current = true;
     setSubmitting(true);
     try {
@@ -275,6 +281,7 @@ export function FeedbackPanel({ onClose }: { onClose: () => void }) {
       // twice. What was written stays, and the person's own list is where to check (supervisor round 27 sweep).
       if (res.unknown) {
         toast.error(UNSURE_TITLE, "Your feedback may have been received. Check My feedback before sending it again.");
+        setUnsure(sent);
         return;
       }
       if (!res.ok) {
@@ -294,6 +301,7 @@ export function FeedbackPanel({ onClose }: { onClose: () => void }) {
       void import("@/lib/coach/observe").then(({ observePatterns }) =>
         observePatterns({ subject: fbSubject, bodyText: body.trim() })
       );
+      setUnsure(null);
       setDone(true);
       toast.success("Feedback received", "Thanks — it's now on the record.");
     } catch (err) {
@@ -605,6 +613,11 @@ export function FeedbackPanel({ onClose }: { onClose: () => void }) {
               />
             )}
 
+            {held && (
+              <p role="status" className="text-xs text-amber-700 dark:text-amber-300">
+                This may have been received already. Check My feedback, then change the title or the words to send it again.
+              </p>
+            )}
             {/* Submit */}
             <div className="flex items-center justify-end gap-2 pt-2 border-t border-default">
               <button
@@ -624,7 +637,7 @@ export function FeedbackPanel({ onClose }: { onClose: () => void }) {
               >
               <button
                 onClick={submit}
-                disabled={submitting || !title.trim()}
+                disabled={submitting || !title.trim() || held}
                 className="flex items-center gap-2 bg-ember-400 hover:bg-ember-500 disabled:opacity-40 disabled:cursor-not-allowed text-[#09090B] text-xs font-semibold px-4 py-2 rounded-lg transition-colors"
               >
                 {submitting ? (

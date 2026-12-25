@@ -1,0 +1,49 @@
+// @vitest-environment jsdom
+import { describe, it, expect, vi, afterEach } from "vitest";
+import { render, screen, cleanup, fireEvent, act } from "@testing-library/react";
+
+/**
+ * 2026-12-25: Escape, the backdrop or Discard while the summary was posting (or the thread was being checked) closed the
+ * modal and threw the summary away; a post that then failed had nothing to post again but a new AI run. They wait now.
+ */
+vi.mock("@/lib/hooks/useSseStream", () => ({
+  useSseStream: () => ({ status: { state: "done", text: "Ship on Friday; Ana owns QA." }, run: vi.fn(), abort: vi.fn() }),
+}));
+import { SummarizeModal } from "../SummarizeModal";
+import type { ChatTopic } from "@/lib/data/chats";
+
+afterEach(cleanup);
+const topic = { id: "t1", title: "Launch", description: null } as unknown as ChatTopic;
+
+describe("closing the summary while it is out", () => {
+  it("Escape and Discard do nothing while the post is out, and work again once it is back", async () => {
+    let finish: (v: "unsure" | void) => void = () => {};
+    const onPost = vi.fn(() => new Promise<"unsure" | void>((r) => { finish = r; }));
+    const onClose = vi.fn();
+    render(<SummarizeModal topic={topic} messages={[]} onClose={onClose} onPost={onPost} />);
+    await act(async () => { fireEvent.click(screen.getByRole("button", { name: /Post to conversation/ })); });
+    fireEvent.keyDown(document, { key: "Escape" });
+    const discard = screen.getByRole("button", { name: "Discard" }) as HTMLButtonElement;
+    expect(discard.disabled).toBe(true);
+    fireEvent.click(discard);
+    expect(onClose).not.toHaveBeenCalled();
+    await act(async () => { finish(undefined); });
+    expect(discard.disabled).toBe(false);
+    fireEvent.click(discard);
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it("Escape does nothing while the thread is being checked", async () => {
+    let found: (v: "not-posted") => void = () => {};
+    const onCheck = vi.fn(() => new Promise<"not-posted">((r) => { found = r; }));
+    const onClose = vi.fn();
+    render(<SummarizeModal topic={topic} messages={[]} onClose={onClose} onPost={async () => "unsure" as const} onCheck={onCheck} />);
+    await act(async () => { fireEvent.click(screen.getByRole("button", { name: /Post to conversation/ })); });
+    await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Check the thread again" })); });
+    fireEvent.keyDown(document, { key: "Escape" });
+    expect(onClose).not.toHaveBeenCalled();
+    await act(async () => { found("not-posted"); });
+    fireEvent.keyDown(document, { key: "Escape" });
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+});

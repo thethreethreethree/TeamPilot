@@ -63,10 +63,25 @@ describe("Transcript writes with no clear answer", () => {
     window.addEventListener(CALL_COMMENTS_CHANGED, heard);
     await open();
     comment();
-    expect((await screen.findByText(COMMENT_NO_ANSWER)).getAttribute("role")).toBe("alert");
+    expect((await screen.findByText(`${COMMENT_NO_ANSWER} Change the words to save it again.`)).getAttribute("role")).toBe("alert");
     expect(heard).toHaveBeenCalledTimes(1);
     expect((screen.getByLabelText("Comment for the rep") as HTMLTextAreaElement).value).toBe("Slow down");
     window.removeEventListener(CALL_COMMENTS_CHANGED, heard);
+  });
+
+  it("a comment with no answer holds Send until the words change, then a second send goes", async () => {
+    const seen = stub(() => Promise.reject(new TypeError("Failed to fetch")));
+    await open();
+    comment();
+    await screen.findByText(`${COMMENT_NO_ANSWER} Change the words to save it again.`);
+    const send = screen.getByRole("button", { name: "Send to the rep" }) as HTMLButtonElement;
+    expect(send.disabled).toBe(true);
+    fireEvent.click(send);
+    expect(seen.posts).toBe(1);
+    fireEvent.change(screen.getByLabelText("Comment for the rep"), { target: { value: "Slow down a little" } });
+    expect(send.disabled).toBe(false);
+    fireEvent.click(send);
+    await vi.waitFor(() => expect(seen.posts).toBe(2));
   });
 
   it("a comment whose answer was cut off says saved, without claiming the rep was or was not told", async () => {

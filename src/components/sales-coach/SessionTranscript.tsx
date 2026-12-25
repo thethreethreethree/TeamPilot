@@ -76,21 +76,27 @@ export function SessionTranscript({
   const [commenting, setCommenting] = useState<number | null>(null);
   const [comment, setComment] = useState("");
   const [commentBusy, setCommentBusy] = useState(false);
+  // A line comment whose save got no answer: Send waits on that line until the words change, so the rep is never told
+  // twice by one stray press (supervisor round 31, as the call's comments panel does).
+  const [commentUnsure, setCommentUnsure] = useState<{ seq: number; text: string } | null>(null);
+  const commentHeld = (seq: number) => commentUnsure !== null && commentUnsure.seq === seq && comment.trim() === commentUnsure.text;
   const [commented, setCommented] = useState<{ seq: number; ok: boolean; text: string } | null>(null);
   const sendComment = async (seq: number, atS: number) => {
-    if (!comment.trim() || commentBusy) return;
+    if (!comment.trim() || commentBusy || commentHeld(seq)) return;
+    const sent = comment.trim();
     setCommentBusy(true);
     try {
       const r = await sendJson("/api/coach/sales-session/pitch-recordings/comment", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ sessionId, timestampS: Math.floor(atS), body: comment.trim(), sendToRep: true, visibility: "everyone", mentions: [] }),
+        body: JSON.stringify({ sessionId, timestampS: Math.floor(atS), body: sent, sendToRep: true, visibility: "everyone", mentions: [] }),
       });
       const j = (r.j ?? {}) as { error?: string; notified?: boolean };
       // No answer: the comment may be saved and the rep told, so sending again posted it twice (supervisor round 28).
       // Same words and re-read as the call's own comments panel (A21); the words stay so they can check first.
       if (r.unknown) {
-        setCommented({ seq, ok: false, text: COMMENT_NO_ANSWER });
+        setCommentUnsure({ seq, text: sent });
+        setCommented({ seq, ok: false, text: `${COMMENT_NO_ANSWER} Change the words to save it again.` });
         window.dispatchEvent(new Event(CALL_COMMENTS_CHANGED));
         return;
       }
@@ -105,6 +111,7 @@ export function SessionTranscript({
         ok: true,
         text: told === true ? "Sent to the rep. It's in the call's comments." : told === false ? "Saved and visible to the rep, but the notification didn't go out." : "Saved. It's in the call's comments.",
       });
+      setCommentUnsure(null);
       setCommenting(null);
       setComment("");
       window.dispatchEvent(new Event(CALL_COMMENTS_CHANGED));
@@ -435,7 +442,7 @@ export function SessionTranscript({
                             className="w-full rounded-lg border border-default bg-base px-2 py-1 text-sm text-primary"
                           />
                           <span className="flex flex-wrap items-center gap-2">
-                            <button type="button" disabled={commentBusy || !comment.trim()} onClick={() => void sendComment(s.seq, secondsOf(s)!)} className="rounded-lg bg-emerald-600 px-2.5 py-1 text-xs font-semibold text-white disabled:opacity-50">
+                            <button type="button" disabled={commentBusy || commentHeld(s.seq) || !comment.trim()} onClick={() => void sendComment(s.seq, secondsOf(s)!)} className="rounded-lg bg-emerald-600 px-2.5 py-1 text-xs font-semibold text-white disabled:opacity-50">
                               {commentBusy ? "Sending…" : "Send to the rep"}
                             </button>
                             <button type="button" disabled={commentBusy} onClick={() => setCommenting(null)} className="text-xs text-muted hover:text-primary">Cancel</button>

@@ -22,7 +22,7 @@ afterEach(() => {
   window.history.replaceState(null, "", "/");
 });
 
-function serve(review: "drop" | "refuse", turn: "ok" | "drop" = "ok") {
+function serve(review: "drop" | "refuse" | "cut", turn: "ok" | "drop" | "cut" = "ok") {
   window.history.replaceState(null, "", `/dashboard/sales-coach/roleplay?deal=${DEAL}`);
   vi.stubGlobal("fetch", vi.fn(async (u: string, init?: RequestInit) => {
     if (String(u).includes("/dry-run")) return new Response(JSON.stringify(RUN));
@@ -30,9 +30,11 @@ function serve(review: "drop" | "refuse", turn: "ok" | "drop" = "ok") {
       const phase = (JSON.parse(String(init.body)) as { phase: string }).phase;
       if (phase === "turn") {
         if (turn === "drop") throw new TypeError("Failed to fetch");
+        if (turn === "cut") return new Response('{"reply":"What do', { status: 200 });
         return new Response(JSON.stringify({ reply: "What does it cost?" }));
       }
       if (review === "drop") throw new TypeError("Failed to fetch");
+      if (review === "cut") return new Response('{"review":{"summ', { status: 200 });
       return new Response(JSON.stringify({ error: "This practice was already scored. Start it again for a new attempt.", already: true }), { status: 409 });
     }
     return new Response(JSON.stringify({}));
@@ -68,5 +70,24 @@ describe("roleplay review and turn failures", () => {
     serve("drop", "drop");
     await talk();
     expect(await screen.findByText(/Couldn.t reach the coach/, undefined, { timeout: 5000 })).toBeTruthy();
+  });
+
+  // Cross-exam round 33, D1: a 200 whose body was cut off blanked the page and deleted the practice's saved copy.
+  it("a review whose answer was cut off keeps the practice on screen and says it may have been made", async () => {
+    serve("cut");
+    await talk();
+    await screen.findByText("What does it cost?", undefined, { timeout: 5000 });
+    fireEvent.click(screen.getByRole("button", { name: /End & review/ }));
+    expect(await screen.findByText(/review may have been made/)).toBeTruthy();
+    expect(screen.getByRole("button", { name: /End & review/ })).toBeTruthy();
+    expect(screen.getByText("What does it cost?")).toBeTruthy();
+    // (A practice from a deal keeps no saved copy, so the copy's survival is the ordering in endReview, not asserted here.)
+  });
+
+  it("a turn whose answer was cut off adds no empty prospect turn and puts the line back", async () => {
+    serve("drop", "cut");
+    await talk();
+    expect(await screen.findByText("The coach's reply was cut off. Send your line again.", undefined, { timeout: 5000 })).toBeTruthy();
+    expect((screen.getByLabelText("Your line to the prospect") as HTMLInputElement).value).toBe("Hi there");
   });
 });

@@ -41,5 +41,23 @@ describe("Capture & resolve", () => {
   it("a refusal with a sentence says the sentence", async () => {
     await captureWith(async () => new Response(JSON.stringify({ error: "This conversation is already resolved." }), { status: 409 }));
     expect(screen.getByText("This conversation is already resolved.")).toBeTruthy();
+    expect((screen.getByRole("button", { name: /Capture & resolve/ }) as HTMLButtonElement).disabled).toBe(false);
+  });
+
+  it.each([
+    ["no answer", async () => { throw new TypeError("Failed to fetch"); }],
+    ["a gateway page", async () => new Response("<html>504</html>", { status: 504 })],
+  ] as Array<[string, () => Promise<Response>]>)("after %s, Capture stays off until the words change, so a second press cannot save it twice", async (_l, post) => {
+    await captureWith(post);
+    const button = screen.getByRole("button", { name: /Capture & resolve/ }) as HTMLButtonElement;
+    expect(button.disabled).toBe(true);
+    fireEvent.click(button);
+    await settle();
+    expect(vi.mocked(fetch)).toHaveBeenCalledTimes(1);
+    fireEvent.change(screen.getByLabelText("What worked?"), { target: { value: "Escalated to the billing lead" } });
+    expect(button.disabled).toBe(false);
+    fireEvent.click(button);
+    await settle();
+    expect(vi.mocked(fetch)).toHaveBeenCalledTimes(2);
   });
 });
