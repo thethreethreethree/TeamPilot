@@ -6,14 +6,15 @@ import { readBody } from "@/lib/api/validate";
 import { resolveApiAuth } from "@/lib/api/resolveApiAuth";
 import { recordAudit } from "@/lib/audit/recordAudit";
 import { fetchAllPagedResult } from "@/lib/supabase/paginate";
-import { activeHidePhrases, hiddenCallsForCompany, scanCallForHidePhrases } from "@/lib/coach/remote/hidePhrases";
+import { activeHidePhrases, hiddenCallsForCompany, sameHidePhrase, scanCallForHidePhrases } from "@/lib/coach/remote/hidePhrases";
 
 /**
  * /api/coach/remote/hide-phrases — a company admin's phrases that hide calls (0337, F33.8). Admins only.
  *   GET    → the phrases (active ones), each with how many calls it currently hides, and the hidden calls themselves
  *            (any phrase, retired or not; label, date, rep name) so an admin can open and unhide one.
  *   POST   { phrase } → added; the company's phone/video calls from the last 90 days are checked for it in the
- *          background (that phrase only). Audited.
+ *          background (that phrase only). Audited. An active phrase that matches the same calls answers 200 with its own
+ *          row ({ existing: true }) and adds nothing.
  *   DELETE { phraseId } → retired: no new hides; calls it already hid stay hidden until an admin unhides them. Audited.
  * Service role, every statement pinned to the admin's company.
  */
@@ -80,6 +81,18 @@ export async function POST(req: NextRequest) {
   if ("res" in g) return g.res;
   const body = await readBody(req, Post);
   if (body instanceof NextResponse) return body;
+  // The table has no unique key on a phrase, so an add whose answer was lost and was pressed again made the phrase twice.
+  // An active phrase that matches the same calls is answered with its own row, and nothing new is written (sweep
+  // 2026-12-25). A failed read refuses in words, so the page knows nothing was added.
+  let active: Array<{ id: string; phrase: string }>;
+  try {
+    active = await activeHidePhrases(g.admin, g.ctx.companyId);
+  } catch (e) {
+    console.error(`[hide-phrases] duplicate check failed company=${g.ctx.companyId}: ${e instanceof Error ? e.message : String(e)}`);
+    return NextResponse.json({ error: "Couldn't add the phrase. Try again in a moment." }, { status: 500 });
+  }
+  const existing = active.find((p) => sameHidePhrase(p.phrase, body.phrase));
+  if (existing) return NextResponse.json({ ok: true, phraseId: existing.id, existing: true, checking: 0 });
   const { data: row, error } = await g.admin.from("hide_phrases").insert({ company_id: g.ctx.companyId, phrase: body.phrase, created_by: g.ctx.userId }).select("id").maybeSingle();
   if (error || !row) {
     console.error(`[hide-phrases] insert failed company=${g.ctx.companyId}: ${error?.message ?? "no row"}`);

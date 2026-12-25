@@ -535,6 +535,10 @@ const PROSPECT_NO_ANSWER =
   "The server did not answer, so the prospect may have been added. The list has been read again and it is not there yet: check it in a moment, then change the name to add it again.";
 const PROSPECT_NO_ANSWER_NEWER =
   "The server did not answer, so the prospect may have been added. Check the list, then change the name to add it again.";
+// The list on screen when Add was pressed had never been read (its first read failed), so a prospect by this name in the
+// list read again may be an older one: it is not taken as proof (cross-exam round 38, D4).
+const PROSPECT_NO_ANSWER_SAME_NAME =
+  "The server did not answer, so the prospect may have been added. The list has been read again and shows a prospect by this name, but the list from before could not be read, so check whether it is the one just added, then change the name to add it again.";
 // The same, when the list could not be read again: the list on screen is the old one, so "if it is not there" would
 // send the person to add it a second time.
 const PROSPECT_NO_ANSWER_UNREAD =
@@ -565,7 +569,8 @@ function NewProspect({ onDone, onUnsure, org0 = "", known = null }: { onDone: (i
     if (savingRef.current || held) return;
     savingRef.current = true;
     const sent = name.trim();
-    const before = new Set((known ?? []).map((x) => x.id));
+    // null when the list on screen was never read: then no prospect the read finds can be told apart as new.
+    const before = known ? new Set(known.map((x) => x.id)) : null;
     setBusy(true);
     setErr(null);
     try {
@@ -586,9 +591,16 @@ function NewProspect({ onDone, onUnsure, org0 = "", known = null }: { onDone: (i
       if (!r || (r.ok && !d.id) || (!r.ok && !d.id && answerMayHaveLanded(r.status, d))) {
         const read = await onUnsure?.();
         // A new deal by this name in the list read again is the one just added: the form closes on it.
-        const found = Array.isArray(read) ? read.find((x) => !before.has(x.id) && (x.name ?? "").trim() === sent) : undefined;
+        const named = Array.isArray(read) ? read.filter((x) => (x.name ?? "").trim() === sent) : [];
+        const found = before ? named.find((x) => !before.has(x.id)) : undefined;
         if (found) return onDone(found.id, `The server did not answer, but “${sent}” was added.`);
-        const line = Array.isArray(read) ? PROSPECT_NO_ANSWER : read === SUPERSEDED ? PROSPECT_NO_ANSWER_NEWER : PROSPECT_NO_ANSWER_UNREAD;
+        const line = Array.isArray(read)
+          ? !before && named.length > 0
+            ? PROSPECT_NO_ANSWER_SAME_NAME
+            : PROSPECT_NO_ANSWER
+          : read === SUPERSEDED
+            ? PROSPECT_NO_ANSWER_NEWER
+            : PROSPECT_NO_ANSWER_UNREAD;
         setUnsure(sent);
         setHeldSaid(line);
         setErr(line);

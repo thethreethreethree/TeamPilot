@@ -95,7 +95,7 @@ describe("dispute reply with no answer", () => {
     readFails = how;
     await open();
     fireEvent.click(screen.getByRole("button", { name: /^Reply$/ }));
-    expect(await screen.findByText("The server did not answer, so the reply may have been saved, and the queue could not be read again. Reload the page in a moment and check it before replying again.")).toBeTruthy();
+    expect(await screen.findByText("The server did not answer, so the reply may have been saved, and the queue could not be read again. Try again to read it before replying again.")).toBeTruthy();
     await waitFor(() => expect(reads).toBe(2));
     expect(screen.queryByText(/could not be loaded/)).toBeNull();
     expect(screen.queryByText(/was read again/)).toBeNull();
@@ -135,7 +135,7 @@ describe("correction with no answer", () => {
     readFails = "lost";
     await open();
     correct();
-    expect(await screen.findByText("The server did not answer, so the score may have been corrected, and the queue could not be read again. Reload the page in a moment and check the call's score before correcting it again.")).toBeTruthy();
+    expect(await screen.findByText("The server did not answer, so the score may have been corrected, and the queue could not be read again. Try again to read it, and check the call's score before correcting it again.")).toBeTruthy();
     expect(posts).toEqual([OVERRIDE]);
     expect(screen.getByText("Tone and certainty")).toBeTruthy();
     expect(screen.queryByText("Pace and pausing")).toBeNull();
@@ -174,7 +174,7 @@ describe("correction with no answer", () => {
     readFails = "500";
     await open();
     correct();
-    expect(await screen.findByText(/so it may have\s+been saved, and the queue could not be read again\. Reload the page in a moment and check it before\s+replying, and don't correct it again\./)).toBeTruthy();
+    expect(await screen.findByText(/so it may have\s+been saved, and the queue could not be read again\. Try again to read it before replying, and\s+don't correct it again\./)).toBeTruthy();
     expect(screen.queryByText(/was read again/)).toBeNull();
     expect(screen.getByText("Tone and certainty")).toBeTruthy();
   });

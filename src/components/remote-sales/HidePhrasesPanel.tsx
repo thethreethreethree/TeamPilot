@@ -1,9 +1,10 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { countOf } from "@/lib/format/countOf";
 import LoadFailedLine from "@/components/ui/LoadFailedLine";
-import { answerMayHaveLanded } from "@/lib/http/fetchJson";
+import { sendJson } from "@/lib/http/fetchJson";
+import { sameHidePhrase } from "@/lib/coach/remote/hidePhraseText";
 
 /**
  * Remote Sales → Protection → Hide calls by phrase (0337, F33.8; company admins). A call whose transcript contains a
@@ -21,61 +22,112 @@ export function HidePhrasesPanel() {
   const [text, setText] = useState("");
   const [msg, setMsg] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-  // Resolves to whether the phrases were read, so a line after a lost answer says "read again" only when it was. A failed
-  // read keeps the phrases on screen under a notice.
-  const load = useCallback(async (): Promise<boolean> => {
+  // An add whose answer was lost and that the list read again does not show: Add phrase waits until the phrase changes,
+  // so one more press cannot add it twice; "Add it again anyway" is offered only when a read worked and showed it is not
+  // there (sweep 2026-12-25). `read`: whether that read worked. A ref latch stops a double click before the re-render.
+  const [unsure, setUnsure] = useState<{ phrase: string; read: boolean } | null>(null);
+  const held = unsure !== null && text.trim() === unsure.phrase;
+  const [heldSaid, setHeldSaid] = useState<string | null>(null);
+  const addingRef = useRef(false);
+  // A line whose re-read failed: it offers Try again, which reads the list again and keeps the box as it is.
+  const [retry, setRetry] = useState<null | (() => Promise<unknown>)>(null);
+  // Resolves to the phrases read, or null when the read failed, so a line after a lost answer says "read again" only
+  // when it was. A failed read keeps the phrases on screen under a notice.
+  const load = useCallback(async (): Promise<P[] | null> => {
     try {
       const r = await fetch("/api/coach/remote/hide-phrases", { cache: "no-store" });
       if (r.status === 403) {
         setState("hidden");
-        return false;
+        return null;
       }
       if (!r.ok) {
         setState("failed");
-        return false;
+        return null;
       }
       const j = (await r.json()) as { phrases?: unknown; hiddenCalls?: H[] };
       if (!Array.isArray(j.phrases)) throw new Error("bad shape");
       setPhrases(j.phrases as P[]);
       setCalls(j.hiddenCalls ?? []);
       setState("ok");
-      return true;
+      return j.phrases as P[];
     } catch {
       setState("failed");
-      return false;
+      return null;
     }
   }, []);
   useEffect(() => {
     void load();
   }, [load]);
   if (state === "hidden") return null;
-  // `sent`: the phrase an Add posted. Only a box still holding it is cleared when it answers, so words typed while it
-  // saved (or anything typed before a Retire) stay (supervisor round 36).
-  const send = async (method: "POST" | "DELETE", body: unknown, done: (j: { checking?: number | null }) => string, sent?: string) => {
+  const say = (line: string, again: null | (() => Promise<unknown>) = null) => {
+    setMsg(line || null);
+    setRetry(() => again);
+  };
+  // The held line goes once the phrase changes: it is about the phrase sent, not the one in the box now.
+  const shown = msg !== null && !(msg === heldSaid && !held) ? msg : null;
+  // After an add with no answer, from what the list read again shows (null: the read failed). The box is cleared only
+  // when it still holds the phrase sent and the list shows it; otherwise the phrase stays and Add phrase waits.
+  const settleAdd = (sent: string, read: P[] | null): void => {
+    if (read && read.some((p) => sameHidePhrase(p.phrase, sent))) {
+      setUnsure(null);
+      setText((t) => (t.trim() === sent ? "" : t));
+      return say(`The server did not answer, but "${sent}" is on the list above.`);
+    }
+    setUnsure({ phrase: sent, read: read !== null });
+    const line = read
+      ? `The server did not answer, so "${sent}" may have been saved. The list above was read again and does not show it yet: check it in a moment, or add it again anyway.`
+      : `The server did not answer, so "${sent}" may have been saved, and the list could not be read again. Try again to read it before adding the phrase again.`;
+    setHeldSaid(line);
+    say(line, read ? null : async () => settleAdd(sent, await load()));
+  };
+  // After a Retire with no answer: the list is read again, and the line says whether that read worked. A second Retire
+  // is harmless (the route takes a repeat), so nothing waits on it.
+  const settleRetire = (read: P[] | null): void =>
+    read
+      ? say("The server did not answer, so the phrase may have been retired. The list above was read again: check it.")
+      : say("The server did not answer, so the phrase may have been retired, and the list could not be read again. Try again to read it.", async () => settleRetire(await load()));
+  const send = async (method: "POST" | "DELETE", body: unknown, done: (j: { checking?: number | null; existing?: boolean }) => string, sent?: string) => {
     setBusy(true);
-    setMsg(null);
-    // No answer had no catch: the button stopped and nothing was said (2026-12-24). The change may have been made, so
-    // the list is read again to show where it stands; the phrase typed stays in the box. The line says whether that read
-    // worked: a failed one leaves the list as it was, and "check it" would point at an old list.
-    const unanswered = async () =>
-      setMsg(
-        (await load())
-          ? "The server did not answer, so this may have been saved. The list below was read again: check it before trying again, so it is not done twice."
-          : "The server did not answer, so this may have been saved, and the list could not be read again. Reload the page in a moment and check it before trying again, so it is not done twice.",
-      );
+    say("");
     try {
-      const r = await fetch("/api/coach/remote/hide-phrases", { method, headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
-      const j = (await r.json().catch(() => null)) as { error?: string; checking?: number | null } | null;
-      // A gateway page or a timeout with no sentence can come after the change was made: as unknown as no answer.
-      if (answerMayHaveLanded(r.status, j)) return await unanswered();
-      if (!r.ok) return setMsg(j?.error ?? "That didn't work.");
-      setMsg(done(j ?? {}));
-      if (sent !== undefined) setText((t) => (t.trim() === sent ? "" : t));
+      // sendJson never throws: no answer, or a gateway page or a timeout with no sentence, comes back `unknown`.
+      const r = await sendJson("/api/coach/remote/hide-phrases", { method, headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+      const j = r.j as { error?: string; checking?: number | null; existing?: boolean };
+      if (r.unknown) {
+        const read = await load();
+        return sent !== undefined ? settleAdd(sent, read) : settleRetire(read);
+      }
+      if (!r.ok) return say(j.error ?? "That didn't work.");
+      say(done(j));
+      if (sent !== undefined) {
+        setUnsure(null);
+        // `sent`: only a box still holding the phrase posted is cleared, so words typed while it saved (or anything typed
+        // before a Retire) stay (supervisor round 36).
+        setText((t) => (t.trim() === sent ? "" : t));
+      }
       await load();
-    } catch {
-      await unanswered();
     } finally {
       setBusy(false);
+    }
+  };
+  const add = async (anyway = false) => {
+    const sent = text.trim();
+    if (sent.length < 3 || addingRef.current || (held && !anyway)) return;
+    addingRef.current = true;
+    try {
+      await send(
+        "POST",
+        { phrase: sent },
+        (j) =>
+          j.existing
+            ? `"${sent}" is already on the list above.`
+            : j.checking == null
+              ? "Added. New calls are checked as they come in, but recent calls couldn't be checked."
+              : `Added. Checking the last ${countOf(j.checking, "call")} for it now; new calls are checked as they come in.`,
+        sent,
+      );
+    } finally {
+      addingRef.current = false;
     }
   };
   return (
@@ -133,11 +185,26 @@ export function HidePhrasesPanel() {
       )}
       <div className="mt-3 flex flex-wrap gap-2">
         <input value={text} onChange={(e) => setText(e.currentTarget.value)} maxLength={120} placeholder="e.g. this is a personal call" aria-label="Phrase" className="min-w-0 flex-1 rounded-lg border border-default bg-base px-2 py-1 text-xs text-primary" />
-        <button type="button" disabled={busy || text.trim().length < 3} onClick={() => void send("POST", { phrase: text.trim() }, (j) => j.checking == null ? "Added. New calls are checked as they come in, but recent calls couldn't be checked." : `Added. Checking the last ${countOf(j.checking, "call")} for it now; new calls are checked as they come in.`, text.trim())} className="rounded-lg bg-brand px-2.5 py-1 text-xs font-semibold text-black disabled:opacity-50">
+        <button type="button" disabled={busy || held || text.trim().length < 3} onClick={() => void add()} className="rounded-lg bg-brand px-2.5 py-1 text-xs font-semibold text-black disabled:opacity-50">
           Add phrase
         </button>
+        {/* Offered only after a read that worked and did not show it: the route answers a repeat with the phrase it has. */}
+        {held && unsure?.read && (
+          <button type="button" disabled={busy} onClick={() => void add(true)} className="rounded-lg border border-default px-2.5 py-1 text-xs text-primary disabled:opacity-50">
+            Add it again anyway
+          </button>
+        )}
       </div>
-      {msg && <p role="status" className="mt-2 text-xs text-secondary">{msg}</p>}
+      {shown && retry ? (
+        <LoadFailedLine onRetry={retry} className="mt-2 text-xs text-secondary">{shown}</LoadFailedLine>
+      ) : shown ? (
+        <p role="status" className="mt-2 text-xs text-secondary">{shown}</p>
+      ) : null}
+      {held && msg !== heldSaid && (
+        <p role="status" className="mt-2 text-xs text-amber-700 dark:text-amber-300">
+          This phrase may have been saved already. Check the list above, or change the phrase to add it again.
+        </p>
+      )}
     </section>
   );
 }

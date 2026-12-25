@@ -49,7 +49,7 @@ describe("CallAccessGrants", () => {
     fireEvent.change(screen.getByLabelText("Teammate"), { target: { value: "u2" } });
     fireEvent.change(screen.getByLabelText("Reason"), { target: { value: "Shadowing" } });
     fireEvent.click(screen.getByRole("button", { name: "Give access" }));
-    expect(await screen.findByText("The server did not answer, so this access change may have been saved. The list below was read again: check it before trying again, so it is not done twice.")).toBeTruthy();
+    expect(await screen.findByText("The server did not answer, so this access change may have been saved. The list above was read again: check it before trying again, so it is not done twice.")).toBeTruthy();
     await waitFor(() => expect(reads).toBe(2));
     expect(screen.getByText(/Shadowing · by Max/)).toBeTruthy();
     expect((screen.getByLabelText("Reason") as HTMLInputElement).value).toBe("Shadowing");
@@ -83,7 +83,7 @@ describe("CallAccessGrants", () => {
     render(<CallAccessGrants sessionId="s1" />);
     expect(await screen.findByText("Sam Rep")).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Take back" }));
-    expect(await screen.findByText(/may have been saved\. The list below was read again/)).toBeTruthy();
+    expect(await screen.findByText(/may have been saved\. The list above was read again/)).toBeTruthy();
     expect(screen.queryByText("That didn't work.")).toBeNull();
     expect(reads).toBe(2);
   });

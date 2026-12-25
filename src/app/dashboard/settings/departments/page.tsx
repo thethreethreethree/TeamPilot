@@ -8,6 +8,7 @@ import { useCompanyName } from "@/lib/hooks/useCompany";
 import { Archive, Building2, Loader2, Plus, RotateCcw } from "lucide-react";
 import { LearningHint } from "@/components/learning/LearningHint";
 import { answerMayHaveLanded, sendJson } from "@/lib/http/fetchJson";
+import LoadFailedLine from "@/components/ui/LoadFailedLine";
 
 type Dept = {
   id: string;
@@ -34,8 +35,21 @@ export default function DepartmentsSettingsPage() {
   const held = unsure !== null && newName.trim().toLowerCase() === unsure;
   // The line the hold was set with, in both forms: a later read that works turns "could not be read again" into the
   // form that says it was, so the line never keeps claiming a failed read (cross-exam round 36, D5).
+  // The same for any line about a read after a write (a create, an archive, a made department not yet shown): a later
+  // read that works turns it into the form that says it was (supervisor round 38).
   const heldLines = useRef<{ said: string; whenRead: string } | null>(null);
   const [heldSaid, setHeldSaid] = useState<string | null>(null);
+  // The line on screen whose read failed: it offers Try again, which reads the list again and keeps the form as typed.
+  // Reloading the page, which the line used to advise, threw away what was typed (supervisor round 38).
+  const [failedLine, setFailedLine] = useState<string | null>(null);
+  // Whether the list on screen was ever read: after a failed first load `items` is empty, and a department the read
+  // after a lost create finds cannot be told apart as new (cross-exam round 38, D4).
+  const everRead = useRef(false);
+  // A line set after a write whose read failed, with the form it takes once a read works.
+  const sayRead = (said: string, whenRead: string) => {
+    heldLines.current = { said, whenRead };
+    setFailedLine(said === whenRead ? null : said);
+  };
 
   const [loadFailed, setLoadFailed] = useState(false);
   const beginLoad = useLatestOnly();
@@ -57,11 +71,14 @@ export default function DepartmentsSettingsPage() {
       if (!Array.isArray(data.departments)) throw new Error("bad shape");
       if (!isLatest()) return SUPERSEDED;
       setItems(data.departments as Dept[]);
+      everRead.current = true;
       setLoadFailed(false);
       const h = heldLines.current;
       if (h && h.said !== h.whenRead) {
         setError((e) => (e === h.said ? h.whenRead : e));
+        setNotice((n) => (n === h.said ? h.whenRead : n));
         setHeldSaid((x) => (x === h.said ? h.whenRead : x));
+        setFailedLine((f) => (f === h.said ? null : f));
         heldLines.current = { said: h.whenRead, whenRead: h.whenRead };
       }
       return data.departments as Dept[];
@@ -93,7 +110,9 @@ export default function DepartmentsSettingsPage() {
     setCreating(true);
     setError(null);
     setNotice(null);
-    const before = new Set(items.map((d) => d.id));
+    setFailedLine(null);
+    // null when the list on screen was never read: then no department the read finds is proof of this create.
+    const before = everRead.current ? new Set(items.map((d) => d.id)) : null;
     // Only fields still holding what was sent are cleared: words typed while it saved stay (supervisor round 36).
     const clearSent = () => {
       setUnsure(null);
@@ -115,17 +134,21 @@ export default function DepartmentsSettingsPage() {
         // clears and says so; otherwise the form keeps its values and Create waits until the name changes (2026-12-24
         // sweep; cross-exam round 36, D3).
         const read = await refresh(true);
-        if (Array.isArray(read) && read.some((d) => !before.has(d.id) && sameName(d, name))) {
+        if (before && Array.isArray(read) && read.some((d) => !before.has(d.id) && sameName(d, name))) {
           clearSent();
           setNotice(`The server did not answer, but “${name}” was created. It is in the list below.`);
         } else {
-          const whenRead = `The server did not answer, so “${name}” may have been created. The list below was read again: check it, then change the name to create it again.`;
+          const whenRead =
+            !before && Array.isArray(read) && read.some((d) => sameName(d, name))
+              ? `The server did not answer, so “${name}” may have been created. The list below was read again and shows a department by this name, but the list from before could not be read: check whether it is the one just created, then change the name to create it again.`
+              : `The server did not answer, so “${name}” may have been created. The list below was read again: check it, then change the name to create it again.`;
           const line = Array.isArray(read)
             ? whenRead
             : read === SUPERSEDED
               ? `The server did not answer, so “${name}” may have been created. Check the list below, then change the name to create it again.`
-              : `The server did not answer, so “${name}” may have been created, and the list could not be read again. Reload the page in a moment and check it before creating it again.`;
-          heldLines.current = { said: line, whenRead: read === SUPERSEDED ? line : whenRead };
+              : `The server did not answer, so “${name}” may have been created, and the list could not be read again. Try again to read it before creating it again.`;
+          // Only the line whose read failed has another form: once a read works it says the list was read again.
+          sayRead(line, read === null ? `The server did not answer, so “${name}” may have been created. The list below was read again: check it, then change the name to create it again.` : line);
           setUnsure(name.toLowerCase());
           setHeldSaid(line);
           setError(line);
@@ -150,7 +173,9 @@ export default function DepartmentsSettingsPage() {
     setCreating(false);
     // Read quietly: the department was made, and a failed read must not read as a failed create (supervisor round 36).
     if ((await refresh(true)) === null) {
-      setNotice(`“${name}” was created, but the list could not be read again. Reload in a moment to see it.`);
+      const said = `“${name}” was created, but the list could not be read again. Try again to see it.`;
+      sayRead(said, `“${name}” was created. It is in the list below.`);
+      setNotice(said);
     }
   });
 
@@ -161,17 +186,19 @@ export default function DepartmentsSettingsPage() {
   const setArchivedState = async (id: string, action: "archive" | "unarchive") => {
     setError(null);
     setNotice(null);
+    setFailedLine(null);
     // No answer: the change may have been made (supervisor round 28: it said it couldn't reach the server). The list is
     // read again so it shows where the department now stands; the line says whether that read worked.
     const noAnswer = async () => {
       const read = await refresh(true);
-      setError(
-        Array.isArray(read)
-          ? `The server did not answer, so the department may have been ${action}d. The list below was read again: check it.`
-          : read === SUPERSEDED
-            ? `The server did not answer, so the department may have been ${action}d. Check the list below.`
-            : `The server did not answer, so the department may have been ${action}d, and the list could not be read again. Reload the page in a moment and check it.`,
-      );
+      const whenRead = `The server did not answer, so the department may have been ${action}d. The list below was read again: check it.`;
+      const line = Array.isArray(read)
+        ? whenRead
+        : read === SUPERSEDED
+          ? `The server did not answer, so the department may have been ${action}d. Check the list below.`
+          : `The server did not answer, so the department may have been ${action}d, and the list could not be read again. Try again to read it.`;
+      sayRead(line, read === null ? whenRead : line);
+      setError(line);
     };
     try {
       const res = await fetch("/api/departments", {
@@ -232,10 +259,21 @@ export default function DepartmentsSettingsPage() {
                 placeholder="Short description (optional — helps AI classification)"
                 className="w-full bg-surface border border-default rounded-md px-3 py-2 text-sm text-primary placeholder:text-muted focus:outline-none focus:border-ember-400/50 resize-none"
               />
-              {error && (
-                <p role="alert" className="text-xs text-red-300">{error}</p>
+              {/* A held line is about the name sent: it goes once the name changes (supervisor round 38). */}
+              {error && !(error === heldSaid && !held) && (
+                error === failedLine ? (
+                  <LoadFailedLine onRetry={() => refresh(true)} className="text-xs text-red-300">{error}</LoadFailedLine>
+                ) : (
+                  <p role="alert" className="text-xs text-red-300">{error}</p>
+                )
               )}
-              {notice && <p role="status" className="text-xs text-secondary">{notice}</p>}
+              {notice && (
+                notice === failedLine ? (
+                  <LoadFailedLine onRetry={() => refresh(true)} className="text-xs text-secondary">{notice}</LoadFailedLine>
+                ) : (
+                  <p role="status" className="text-xs text-secondary">{notice}</p>
+                )
+              )}
               {held && error !== heldSaid && (
                 <p role="status" className="text-xs text-amber-300">
                   This department may have been created already. Check the list below, then change the name to create it again.

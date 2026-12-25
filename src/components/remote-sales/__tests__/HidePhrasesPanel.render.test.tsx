@@ -36,7 +36,8 @@ describe("HidePhrasesPanel", () => {
     await waitFor(() => expect(reads).toBe(2));
   });
 
-  it("adding a phrase with no answer says it may have been saved, reads the list again, and keeps the phrase", async () => {
+  // Sweep 2026-12-25: a list read again that shows the phrase settles it; the box clears, since it still holds the phrase.
+  it("adding a phrase with no answer reads the list again, and a list that shows it settles the add", async () => {
     let reads = 0;
     vi.stubGlobal("fetch", vi.fn(async (_u: string, init?: RequestInit) => {
       if (init?.method === "POST") throw new TypeError("Failed to fetch");
@@ -47,10 +48,10 @@ describe("HidePhrasesPanel", () => {
     await screen.findByText(/personal call/);
     fireEvent.change(screen.getByLabelText("Phrase"), { target: { value: "doctor appointment" } });
     fireEvent.click(screen.getByRole("button", { name: "Add phrase" }));
-    expect(await screen.findByText("The server did not answer, so this may have been saved. The list below was read again: check it before trying again, so it is not done twice.")).toBeTruthy();
+    expect(await screen.findByText('The server did not answer, but "doctor appointment" is on the list above.')).toBeTruthy();
     await waitFor(() => expect(reads).toBe(2));
     expect(await screen.findByText(/doctor appointment/, { selector: "span" })).toBeTruthy();
-    expect((screen.getByLabelText("Phrase") as HTMLInputElement).value).toBe("doctor appointment");
+    expect((screen.getByLabelText("Phrase") as HTMLInputElement).value).toBe("");
   });
 
   it("adding a phrase with no answer and a re-read that fails says the list could not be read, and keeps the list", async () => {
@@ -64,7 +65,7 @@ describe("HidePhrasesPanel", () => {
     await screen.findByText(/personal call/);
     fireEvent.change(screen.getByLabelText("Phrase"), { target: { value: "doctor appointment" } });
     fireEvent.click(screen.getByRole("button", { name: "Add phrase" }));
-    expect(await screen.findByText("The server did not answer, so this may have been saved, and the list could not be read again. Reload the page in a moment and check it before trying again, so it is not done twice.")).toBeTruthy();
+    expect(await screen.findByText('The server did not answer, so "doctor appointment" may have been saved, and the list could not be read again. Try again to read it before adding the phrase again.')).toBeTruthy();
     expect(screen.queryByText(/was read again/)).toBeNull();
     expect(screen.getByText(/personal call/)).toBeTruthy();
     expect((screen.getByLabelText("Phrase") as HTMLInputElement).value).toBe("doctor appointment");
@@ -81,7 +82,7 @@ describe("HidePhrasesPanel", () => {
     await screen.findByText(/personal call/);
     fireEvent.change(screen.getByLabelText("Phrase"), { target: { value: "doctor appointment" } });
     fireEvent.click(screen.getByRole("button", { name: "Add phrase" }));
-    expect(await screen.findByText(/may have been saved\. The list below was read again/)).toBeTruthy();
+    expect(await screen.findByText(/may have been saved\. The list above was read again and does not show it yet/)).toBeTruthy();
     expect(screen.queryByText("That didn't work.")).toBeNull();
     expect(reads).toBe(2);
   });

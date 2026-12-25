@@ -68,8 +68,9 @@ describe("Departments: archiving one", () => {
     }));
     render(<DepartmentsSettingsPage />);
     fireEvent.click(await screen.findByRole("button", { name: "Archive" }));
+    // Supervisor round 38: the line offers Try again (a read that keeps the form), not "Reload the page".
     expect((await screen.findByRole("alert")).textContent).toBe(
-      "The server did not answer, so the department may have been archived, and the list could not be read again. Reload the page in a moment and check it.",
+      "The server did not answer, so the department may have been archived, and the list could not be read again. Try again to read it.Try again",
     );
     expect(reads).toBe(2);
     expect(screen.getByText("Field Sales")).toBeTruthy();

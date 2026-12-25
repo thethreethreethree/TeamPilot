@@ -60,7 +60,7 @@ export function CallAccessGrants({ sessionId }: { sessionId: string }) {
     const unanswered = async () =>
       setMsg(
         (await load())
-          ? "The server did not answer, so this access change may have been saved. The list below was read again: check it before trying again, so it is not done twice."
+          ? "The server did not answer, so this access change may have been saved. The list above was read again: check it before trying again, so it is not done twice."
           : "The server did not answer, so this access change may have been saved, and the list could not be read again. Reload the page in a moment and check it before trying again, so it is not done twice.",
       );
     try {

@@ -61,7 +61,7 @@ describe("Departments: creating one", () => {
       return new Response(JSON.stringify({ departments: [{ id: "d0", name: "Support", description: null, archivedAt: null, createdAt: "2026-12-01T00:00:00Z" }] }));
     }));
     await createOne();
-    expect(await screen.findByText("The server did not answer, so “Field Sales” may have been created, and the list could not be read again. Reload the page in a moment and check it before creating it again.")).toBeTruthy();
+    expect(await screen.findByText("The server did not answer, so “Field Sales” may have been created, and the list could not be read again. Try again to read it before creating it again.")).toBeTruthy();
     expect(screen.getByText("Support")).toBeTruthy();
     expect(screen.queryByText(/Couldn.t load your departments/)).toBeNull();
     expect((screen.getByLabelText("Name") as HTMLInputElement).value).toBe("Field Sales");

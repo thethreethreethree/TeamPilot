@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
-import { render, screen, cleanup, fireEvent } from "@testing-library/react";
+import { render, screen, cleanup, fireEvent, within } from "@testing-library/react";
 
 vi.mock("next/link", () => ({ default: ({ children, href }: { children: React.ReactNode; href: string }) => <a href={href}>{children}</a> }));
 
@@ -43,8 +43,8 @@ async function addOne() {
   fireEvent.click(screen.getByRole("button", { name: /Add webhook/ }));
   return box;
 }
-const MAY = /may have been added\. The list below was read again: check it, then change the address to add it again\./;
-const LANDED = "The server did not answer, but the address was added. It is in the list below.";
+const MAY = /may have been added\. The list above was read again: check it, then change the address to add it again\./;
+const LANDED = "The server did not answer, but the address was added. It is in the list above.";
 
 describe("Adding a webhook with no clear answer", () => {
   // Supervisor round 36: a new endpoint at this address in the list read again was added: the box clears and says so.
@@ -88,11 +88,45 @@ describe("Adding a webhook with no clear answer", () => {
       return res(200, {});
     });
     const box = await addOne();
-    expect(await screen.findByText("The server did not answer, so the address may have been added, and the list could not be read again. Reload the page in a moment and check it before adding it again.")).toBeTruthy();
+    expect(await screen.findByText(/^The server did not answer, so the address may have been added, and the list could not be read again\. Press Try again to read it, and check it before adding it again\./)).toBeTruthy();
     expect(screen.getByText(OLD.url)).toBeTruthy();
     expect(screen.queryByText(/Couldn.t refresh webhooks/)).toBeNull();
     expect(box.value).toBe(ENDPOINT.url);
   });
+
+  // Sweep 2026-12-25: reloading the page threw away the address kept in the box; Try again reads the list in place.
+  for (const [name, shows] of [["shows the address", true], ["does not show it", false]] as const) {
+    it(`no answer, a failed re-read, then Try again whose read ${name}`, async () => {
+      let lists = 0;
+      fetchMock.mockImplementation(async (url: string, init?: RequestInit) => {
+        const u = String(url);
+        if (u.includes("/webhooks") && init?.method === "POST") throw new TypeError("Failed to fetch");
+        if (u.includes("/webhooks")) {
+          lists += 1;
+          if (lists === 2) throw new TypeError("Failed to fetch");
+          return res(200, { configured: true, endpoints: lists > 2 && shows ? [ENDPOINT] : [] });
+        }
+        if (u.includes("/settings/retention")) return res(200, { isDefault: true, defaultKeep: 20, defaultDays: 90, min: 1, max: 1000, canManage: true, keepLastPerRep: null });
+        if (u.includes("/audit")) return res(200, { rows: [], more: false });
+        if (u.includes("/vocabulary")) return res(200, { terms: [], canManage: false });
+        if (u.includes("/erasure")) return res(200, { unfinished: [] });
+        return res(200, {});
+      });
+      const box = await addOne();
+      await screen.findByText(/Press Try again to read it/);
+      fireEvent.click(within(screen.getByRole("region", { name: "Webhooks" })).getByRole("button", { name: "Try again" }));
+      if (shows) {
+        expect(await screen.findByText(LANDED)).toBeTruthy();
+        expect(box.value).toBe("");
+      } else {
+        expect(await screen.findByText(MAY)).toBeTruthy();
+        expect(box.value).toBe(ENDPOINT.url);
+        expect((screen.getByRole("button", { name: /Add webhook/ }) as HTMLButtonElement).disabled).toBe(true);
+      }
+      expect(within(screen.getByRole("region", { name: "Webhooks" })).queryByRole("button", { name: "Try again" })).toBeNull();
+      expect(lists).toBe(3);
+    });
+  }
 
   it("a refusal with a sentence shows it", async () => {
     serve(async () => res(400, { error: "Use an https address." }));
@@ -128,15 +162,39 @@ describe("Turning a webhook off with no answer", () => {
   it("a re-read that works says the list was read again", async () => {
     serveOff("works");
     await turnOff();
-    expect(await screen.findByText("The server did not answer, so it may have been turned off. The list below was read again.")).toBeTruthy();
+    expect(await screen.findByText("The server did not answer, so it may have been turned off. The list above was read again.")).toBeTruthy();
     expect(screen.queryByRole("button", { name: "Turn off…" })).toBeNull();
   });
 
   it("a re-read that fails says the list could not be read, and keeps the list as it was", async () => {
     serveOff("fails");
     await turnOff();
-    expect(await screen.findByText("The server did not answer, so it may have been turned off, and the list could not be read again. Reload the page in a moment and check it.")).toBeTruthy();
+    expect(await screen.findByText(/^The server did not answer, so it may have been turned off, and the list could not be read again\. Press Try again to read it, and check it\./)).toBeTruthy();
     expect(screen.getByText(ENDPOINT.url)).toBeTruthy();
     expect(screen.getByRole("button", { name: "Turn off…" })).toBeTruthy();
+  });
+
+  it("Try again after that reads the list and says it was read (sweep 2026-12-25)", async () => {
+    let lists = 0;
+    fetchMock.mockImplementation(async (url: string, init?: RequestInit) => {
+      const u = String(url);
+      if (u.includes("/webhooks") && init?.method === "PATCH") throw new TypeError("Failed to fetch");
+      if (u.includes("/webhooks")) {
+        lists += 1;
+        if (lists === 2) throw new TypeError("Failed to fetch");
+        return res(200, { configured: true, endpoints: [{ ...ENDPOINT, active: lists === 1 }] });
+      }
+      if (u.includes("/settings/retention")) return res(200, { isDefault: true, defaultKeep: 20, defaultDays: 90, min: 1, max: 1000, canManage: true, keepLastPerRep: null });
+      if (u.includes("/audit")) return res(200, { rows: [], more: false });
+      if (u.includes("/vocabulary")) return res(200, { terms: [], canManage: false });
+      if (u.includes("/erasure")) return res(200, { unfinished: [] });
+      return res(200, {});
+    });
+    await turnOff();
+    await screen.findByText(/Press Try again to read it/);
+    fireEvent.click(within(screen.getByRole("region", { name: "Webhooks" })).getByRole("button", { name: "Try again" }));
+    expect(await screen.findByText("The server did not answer, so it may have been turned off. The list above was read again.")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Turn off…" })).toBeNull();
+    expect(within(screen.getByRole("region", { name: "Webhooks" })).queryByRole("button", { name: "Try again" })).toBeNull();
   });
 });

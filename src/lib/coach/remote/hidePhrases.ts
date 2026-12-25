@@ -1,6 +1,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { fetchAllPagedResult } from "@/lib/supabase/paginate";
+import { normHidePhrase, sameHidePhrase } from "./hidePhraseText";
 
 /**
  * Review 2026-11-26: every read here is paged (PostgREST returns at most 1000 rows — an unpaged read silently drops the
@@ -20,7 +21,9 @@ const chunks = <T,>(xs: T[]) => Array.from({ length: Math.ceil(xs.length / CHUNK
  * the database refuses it (restrictive policies, rss_call_hidden_from_me). This file decides WHICH phrases match
  * (pure) and records the hide (call_hides: the phrase, never the customer's words). Nothing is deleted.
  */
-const norm = (s: string) => s.toLowerCase().replace(/[’']/g, "'").replace(/\s+/g, " ").trim();
+// The normalizing lives in a file with no server imports, so the panel compares phrases the same way (sweep 2026-12-25).
+const norm = normHidePhrase;
+export { sameHidePhrase };
 
 /** Phrases (id + text) found in the transcript text: case-insensitive, whitespace-insensitive, whole-phrase. Pure. */
 export function matchHidePhrases(transcript: string, phrases: Array<{ id: string; phrase: string }>): Array<{ id: string; phrase: string }> {

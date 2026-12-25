@@ -53,7 +53,7 @@ describe("Departments: creating one (round 36)", () => {
     await screen.findByText("Support");
     fireEvent.change(nameBox(), { target: { value: "Field Sales" } });
     fireEvent.click(createBtn());
-    expect((await screen.findByText("“Field Sales” was created, but the list could not be read again. Reload in a moment to see it.")).getAttribute("role")).toBe("status");
+    expect((await screen.findByText("“Field Sales” was created, but the list could not be read again. Try again to see it.")).closest("[role]")?.getAttribute("role")).toBe("alert");
     expect(screen.getByText("Support")).toBeTruthy();
     expect(screen.queryByText(/Couldn.t load your departments/)).toBeNull();
   });

@@ -137,6 +137,10 @@ export function KeywordTrackers() {
 
   // Resolves to what was read, or null when the read failed, so a line after a lost answer never says it was read when
   // it was not.
+  // A line after a lost answer whose read failed, with the form it takes once a read works: Try again on that line reads
+  // the list and keeps the form as typed, where "Reload the page" threw it away (supervisor round 38).
+  const readLines = useRef<{ said: string; whenRead: string } | null>(null);
+  const [failedLine, setFailedLine] = useState<string | null>(null);
   const load = useCallback(async (): Promise<Read | null> => {
     try {
       const r = await fetch(API);
@@ -144,6 +148,13 @@ export function KeywordTrackers() {
         const got = (await r.json()) as Read;
         setRead(got);
         setLoadFailed(false);
+        const h = readLines.current;
+        if (h) {
+          readLines.current = null;
+          setMsg((m) => (m === h.said ? h.whenRead : m));
+          setHeldSaid((x) => (x === h.said ? h.whenRead : x));
+          setFailedLine((f) => (f === h.said ? null : f));
+        }
         return got;
       }
       setLoadFailed(true);
@@ -175,10 +186,17 @@ export function KeywordTrackers() {
   };
   // After no answer the list is read again, and the line says whether that read worked: a failed one leaves the list
   // as it was, and "it has been read again" would send the person to check an old list and press again.
-  const readAgainLine = async (mayHave: string, before: string) =>
-    (await load())
-      ? `The server did not answer, so ${mayHave}. The list has been read again: check it${before}.`
-      : `The server did not answer, so ${mayHave}, and the list could not be read again. Reload the page in a moment and check it${before}.`;
+  const readAgainLine = async (mayHave: string, before: string) => {
+    const whenRead = `The server did not answer, so ${mayHave}. The list has been read again: check it${before}.`;
+    if (await load()) return whenRead;
+    return failedRead(`The server did not answer, so ${mayHave}, and the list could not be read again. Try again to read it${before}.`, whenRead);
+  };
+  // Marks a line whose read failed, so it shows with Try again and turns into `whenRead` once a read works.
+  const failedRead = (said: string, whenRead: string) => {
+    readLines.current = { said, whenRead };
+    setFailedLine(said);
+    return said;
+  };
 
   const SAVE_UNSURE = "The server did not answer, so the tracker may have been saved.";
   const create = async (draft = false) => {
@@ -234,9 +252,10 @@ export function KeywordTrackers() {
           clearSent();
           return setMsg(`The server did not answer, but "${sent.name.trim()}" was saved. It is in the list above.`);
         }
+        const whenRead = "The server did not answer, so the tracker may have been saved. The list has been read again: check it, then change the name or the words to save it again.";
         const line = got
-          ? "The server did not answer, so the tracker may have been saved. The list has been read again: check it, then change the name or the words to save it again."
-          : "The server did not answer, so the tracker may have been saved, and the list could not be read again. Reload the page in a moment and check it before saving again.";
+          ? whenRead
+          : failedRead("The server did not answer, so the tracker may have been saved, and the list could not be read again. Try again to read it before saving again.", whenRead);
         setUnsure(key);
         setHeldSaid(line);
         return setMsg(line);
@@ -682,10 +701,15 @@ export function KeywordTrackers() {
           )}
         </>
       )}
-      {msg && (
-        <p className="mt-2 text-xs text-muted" role="status">
-          {msg}
-        </p>
+      {/* The held line is about the name and words sent: it goes once they change (supervisor round 38). */}
+      {msg && !(msg === heldSaid && !held) && (
+        msg === failedLine ? (
+          <LoadFailedLine onRetry={() => load()} className="mt-2 text-xs text-muted">{msg}</LoadFailedLine>
+        ) : (
+          <p className="mt-2 text-xs text-muted" role="status">
+            {msg}
+          </p>
+        )
       )}
       {held && msg !== heldSaid && (
         <p className="mt-2 text-xs text-amber-700 dark:text-amber-300" role="status">

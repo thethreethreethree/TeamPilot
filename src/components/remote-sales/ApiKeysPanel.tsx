@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useState, useSyncExternalStore } from "react";
 import { Copy, KeyRound } from "lucide-react";
 import { API_REFERENCE, API_RULES } from "@/lib/api/apiReference";
 import { sendJson } from "@/lib/http/fetchJson";
@@ -14,7 +14,14 @@ import LoadFailedLine from "@/components/ui/LoadFailedLine";
 type UsageLine = { keyId: string; route: string; requests: number; errors: number; limited: number };
 type Key = { id: string; name: string; prefix: string; scopes: string[]; createdAt: string; revokedAt: string | null; requests24h: number; lastUsedAt: string | null; allowedIps?: string[] | null; makerLeft?: boolean };
 
+// The page's origin, for the MCP address. The server has none, so its render and the browser's first (hydrating) render
+// both use "", and the browser then fills it in; reading window during render made the two differ (supervisor round 38).
+const noSubscribe = () => () => {};
+const browserOrigin = () => window.location.origin;
+const serverOrigin = () => "";
+
 export function ApiKeysPanel() {
+  const origin = useSyncExternalStore(noSubscribe, browserOrigin, serverOrigin);
   const [keys, setKeys] = useState<Key[] | null>(null);
   const [state, setState] = useState<"loading" | "ok" | "hidden" | "failed">("loading");
   const [name, setName] = useState("");
@@ -120,7 +127,7 @@ export function ApiKeysPanel() {
         <code>POST /api/v1/activities</code> — what happened and when, never its subject or words. Revoke any key you no longer use.
       </p>
       <p className="mt-1 text-secondary">
-        AI assistants (Claude, ChatGPT, Copilot): add EloState as an MCP server at <code>{typeof window === "undefined" ? "" : window.location.origin}/api/mcp</code> with
+        AI assistants (Claude, ChatGPT, Copilot): add EloState as an MCP server at <code>{origin}/api/mcp</code> with
         a key that has “Also for AI assistants”. They can list deals, read a deal or account, find calls, ask about a deal
         or account from its calls, and write a deal&rsquo;s brief (saved on the deal, as yours). Nothing else is changed.
       </p>

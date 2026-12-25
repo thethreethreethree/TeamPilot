@@ -738,6 +738,19 @@ function WebhooksPanel() {
   const [heldSaid, setHeldSaid] = useState<string | null>(null);
   const held = unsure !== null && url.trim() === unsure;
   const addingRef = useRef(false);
+  // After a change whose follow-up read failed: Try again reads the list and settles the line, where reloading the page
+  // would throw away the address in the box (sweep 2026-12-25).
+  const [retry, setRetry] = useState<null | (() => Promise<void>)>(null);
+  const [retrying, setRetrying] = useState(false);
+  const runRetry = async () => {
+    if (!retry || retrying) return;
+    setRetrying(true);
+    try {
+      await retry();
+    } finally {
+      setRetrying(false);
+    }
+  };
   useEffect(() => {
     void load();
   }, [load]);
@@ -747,6 +760,7 @@ function WebhooksPanel() {
   const send = async (method: "POST" | "PATCH", body: Record<string, unknown>, key: string, keepBusy = false) => {
     setBusy(key);
     setMsg(null);
+    setRetry(null);
     try {
       const r = await sendJson("/api/coach/remote/webhooks", { method, headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
       return { ok: r.ok, unknown: r.unknown, j: (r.j ?? {}) as Record<string, unknown> };
@@ -779,23 +793,40 @@ function WebhooksPanel() {
         const read = await load(true);
         if (read?.some(isNew)) {
           clearSent();
-          return setMsg("The server did not answer, but the address was added. It is in the list below.");
+          return setMsg("The server did not answer, but the address was added. It is in the list above.");
         }
-        const line = read
-          ? "The server did not answer, so the address may have been added. The list below was read again: check it, then change the address to add it again."
-          : "The server did not answer, so the address may have been added, and the list could not be read again. Reload the page in a moment and check it before adding it again.";
+        const readLine = "The server did not answer, so the address may have been added. The list above was read again: check it, then change the address to add it again.";
+        const failedLine = "The server did not answer, so the address may have been added, and the list could not be read again. Press Try again to read it, and check it before adding it again.";
+        const line = read ? readLine : failedLine;
         setUnsure(sent);
         setHeldSaid(line);
+        if (!read) {
+          setRetry(() => async () => {
+            const again = await load(true);
+            if (!again) return setMsg(failedLine);
+            setRetry(null);
+            if (again.some(isNew)) {
+              clearSent();
+              return setMsg("The server did not answer, but the address was added. It is in the list above.");
+            }
+            setHeldSaid(readLine);
+            setMsg(readLine);
+          });
+        }
         return setMsg(line);
       }
       if (!ok) return setMsg(String(j.error ?? "Couldn't add it."));
       clearSent();
       // Read quietly: the address was added, and a failed read must not replace that (supervisor round 36).
-      setMsg(
-        (await load(true))
-          ? "Added. Send a test to check your receiver, then use its secret to verify signatures."
-          : "Added. The list could not be read again, so the new address is not shown yet. Reload in a moment to see it, then send a test.",
-      );
+      const addedLine = "Added. Send a test to check your receiver, then use its secret to verify signatures.";
+      const addedFailed = "Added. The list could not be read again, so the new address is not shown yet. Press Try again to read it, then send a test.";
+      if (await load(true)) return setMsg(addedLine);
+      setMsg(addedFailed);
+      setRetry(() => async () => {
+        if (!(await load(true))) return setMsg(addedFailed);
+        setRetry(null);
+        setMsg(addedLine);
+      });
     } finally {
       setBusy(null);
       addingRef.current = false;
@@ -818,19 +849,27 @@ function WebhooksPanel() {
   const off = async (id: string) => {
     const { ok, unknown, j } = await send("PATCH", { endpointId: id }, `off:${id}`);
     setConfirmOff(null);
+    // A failed read leaves Try again on the line, which settles it once a read works (sweep 2026-12-25).
+    const settle = async (readLine: string, failedLine: string) => {
+      if (await load(true)) return setMsg(readLine);
+      setMsg(failedLine);
+      setRetry(() => async () => {
+        if (!(await load(true))) return setMsg(failedLine);
+        setRetry(null);
+        setMsg(readLine);
+      });
+    };
     if (unknown) {
-      return setMsg(
-        (await load(true))
-          ? "The server did not answer, so it may have been turned off. The list below was read again."
-          : "The server did not answer, so it may have been turned off, and the list could not be read again. Reload the page in a moment and check it.",
+      return settle(
+        "The server did not answer, so it may have been turned off. The list above was read again.",
+        "The server did not answer, so it may have been turned off, and the list could not be read again. Press Try again to read it, and check it.",
       );
     }
     if (!ok) return setMsg(String(j.error ?? "Couldn't turn it off."));
     // A failed read after it was turned off still says it was (supervisor round 36).
-    setMsg(
-      (await load(true))
-        ? "Turned off. Nothing more is sent to it, including retries."
-        : "Turned off. Nothing more is sent to it, including retries. The list could not be read again, so it may still show as on. Reload in a moment.",
+    await settle(
+      "Turned off. Nothing more is sent to it, including retries.",
+      "Turned off. Nothing more is sent to it, including retries. The list could not be read again, so it may still show as on. Press Try again to read it.",
     );
   };
 
@@ -932,7 +971,19 @@ function WebhooksPanel() {
           </form>
         </div>
       )}
-      {msg && <p className="mt-2 text-xs text-secondary" role="status">{msg}</p>}
+      {msg && (
+        <p className="mt-2 text-xs text-secondary" role="status">
+          {msg}
+          {retry && (
+            <>
+              {" "}
+              <button type="button" onClick={() => void runRetry()} disabled={retrying} className="underline disabled:opacity-50">
+                {retrying ? "Reading…" : "Try again"}
+              </button>
+            </>
+          )}
+        </p>
+      )}
     </section>
   );
 }

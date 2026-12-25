@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
-import { render, screen, cleanup, fireEvent, act, waitFor } from "@testing-library/react";
+import { render, screen, cleanup, fireEvent, act, waitFor, within } from "@testing-library/react";
 
 vi.mock("next/link", () => ({ default: ({ children, href }: { children: React.ReactNode; href: string }) => <a href={href}>{children}</a> }));
 
@@ -55,13 +55,16 @@ describe("Webhooks (round 36)", () => {
   });
 
   it("an add that worked, then a failed list read, still says it was added", async () => {
-    serve({ post: async () => res(200, { ok: true }), list: async (n) => (n === 1 ? res(200, { configured: true, endpoints: [] }) : res(500, {})) });
+    serve({ post: async () => res(200, { ok: true }), list: async (n) => (n === 2 ? res(500, {}) : res(200, { configured: true, endpoints: n === 1 ? [] : [EP] })) });
     render(<ProtectionSettings />);
     await screen.findByLabelText("Add an address");
     fireEvent.change(box(), { target: { value: EP.url } });
     fireEvent.click(addBtn());
-    expect(await screen.findByText("Added. The list could not be read again, so the new address is not shown yet. Reload in a moment to see it, then send a test.")).toBeTruthy();
+    expect(await screen.findByText(/^Added\. The list could not be read again, so the new address is not shown yet\. Press Try again to read it, then send a test\./)).toBeTruthy();
     expect(screen.queryByText(/Couldn.t refresh webhooks/)).toBeNull();
+    // Sweep 2026-12-25: Try again reads the list in place and the line becomes the plain "Added".
+    fireEvent.click(within(screen.getByRole("region", { name: "Webhooks" })).getByRole("button", { name: "Try again" }));
+    expect(await screen.findByText(/^Added\. Send a test to check your receiver/)).toBeTruthy();
   });
 
   it("Turn off that worked, then a failed list read, still says it was turned off", async () => {

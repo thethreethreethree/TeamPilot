@@ -6,6 +6,7 @@ import type { DisputeRow } from "@/lib/coach/pitchScore/readDisputes";
 import { itemKindInAnyRubric } from "@/lib/coach/pitchScore/rubricRegistry";
 import { namingSignedOut } from "@/lib/http/signedOut";
 import { SUPERSEDED } from "@/lib/hooks/useLatestOnly";
+import LoadFailedLine from "@/components/ui/LoadFailedLine";
 
 /**
  * The manager's side of a dispute.
@@ -52,11 +53,12 @@ const REPLY_NEWER =
 const CORRECT_NEWER =
   "The server did not answer, so the score may have been corrected. Check the call's score, then change the note or the grade to correct it again.";
 // The same, when the queue could not be read again either: the list on screen is the old one, so it is not offered as
-// the thing to check.
+// the thing to check. The line offers Try again, which reads the queue and keeps the note; reloading the page, which it
+// used to advise, threw the note away (supervisor round 38).
 const REPLY_UNREAD =
-  "The server did not answer, so the reply may have been saved, and the queue could not be read again. Reload the page in a moment and check it before replying again.";
+  "The server did not answer, so the reply may have been saved, and the queue could not be read again. Try again to read it before replying again.";
 const CORRECT_UNREAD =
-  "The server did not answer, so the score may have been corrected, and the queue could not be read again. Reload the page in a moment and check the call's score before correcting it again.";
+  "The server did not answer, so the score may have been corrected, and the queue could not be read again. Try again to read it, and check the call's score before correcting it again.";
 
 /**
  * What a refused answer says. null when it says nothing (a gateway page, a body cut off, a 5xx with no sentence): that
@@ -270,8 +272,9 @@ function DisputeCard({
    * save" here would invite them to do it twice, and the second one is a second logged override on
    * a score that was already correct.
    */
-  // "unread": the reply's answer was lost and the queue could not be read again either.
-  const [correctedButUnreplied, setCorrectedButUnreplied] = useState<false | "refused" | "unknown" | "unread">(false);
+  // "unread": the reply's answer was lost and the queue could not be read again either. "newer": a newer read of the
+  // queue replaced the one after the reply, which is neither a read that worked nor one that failed (supervisor round 38).
+  const [correctedButUnreplied, setCorrectedButUnreplied] = useState<false | "refused" | "unknown" | "unread" | "newer">(false);
 
   const kind = itemKindOf(dispute.itemId);
 
@@ -395,7 +398,8 @@ function DisputeCard({
       else {
         // The reply may have been saved too: Reply waits until the note changes.
         setHeldReply(sent);
-        setCorrectedButUnreplied((await onCheck()) === false ? "unread" : "unknown");
+        const read = await onCheck();
+        setCorrectedButUnreplied(read === false ? "unread" : read === SUPERSEDED ? "newer" : "unknown");
       }
     } finally {
       setSending(false);
@@ -404,6 +408,22 @@ function DisputeCard({
   };
 
   const who = repName?.(dispute.repId) ?? "A rep";
+  // Try again on a line whose read failed: reads the queue again, keeping the note, and says what that read found.
+  const retryHeld = async () => {
+    const read = await onCheck();
+    const reply = failed === REPLY_UNREAD;
+    if (read === true) holdWith(reply ? REPLY_UNKNOWN : CORRECT_UNKNOWN);
+    else if (read === SUPERSEDED) holdWith(reply ? REPLY_NEWER : CORRECT_NEWER);
+    return read;
+  };
+  const retryCorrected = async () => {
+    const read = await onCheck();
+    if (read === true) setCorrectedButUnreplied("unknown");
+    else if (read === SUPERSEDED) setCorrectedButUnreplied("newer");
+    return read;
+  };
+  // A held line is about the words sent: it goes once the note (or the grade) changes (supervisor round 38).
+  const shownFailed = failed !== null && !(failed === heldSaid && !replyHeld && !correctHeld) ? failed : null;
 
   return (
     // The anchor the bell's "#dispute-<pitchId>" and "Adjust score" links land on.
@@ -451,11 +471,15 @@ function DisputeCard({
             placeholder="What did you find when you listened back?"
             className="w-full rounded-lg border border-default bg-base p-2.5 text-[12px] text-primary"
           />
-          {failed && (
+          {shownFailed && (shownFailed === REPLY_UNREAD || shownFailed === CORRECT_UNREAD) ? (
+            <LoadFailedLine onRetry={retryHeld} className="mt-1 text-[11px] text-amber-700 dark:text-amber-400">
+              {shownFailed}
+            </LoadFailedLine>
+          ) : shownFailed ? (
             <p role="alert" className="mt-1 text-[11px] text-amber-700 dark:text-amber-400">
-              {failed}
+              {shownFailed}
             </p>
-          )}
+          ) : null}
 
           {/*
             The correction control. Present only when the dispute names an item the CURRENT rubric
@@ -516,18 +540,24 @@ function DisputeCard({
             </p>
           )}
 
-          {correctedButUnreplied && (
+          {correctedButUnreplied === "unread" && (
+            <LoadFailedLine onRetry={retryCorrected} className="mt-2 text-[11px] text-amber-700 dark:text-amber-400">
+              The score was corrected and {who} will see it. The server did not answer the reply, so it may have been saved,
+              and the queue could not be read again. Try again to read it before replying, and don&apos;t correct it again.
+            </LoadFailedLine>
+          )}
+
+          {correctedButUnreplied && correctedButUnreplied !== "unread" && (
             <p role="status" className="mt-2 text-[11px] text-amber-700 dark:text-amber-400">
               {correctedButUnreplied === "unknown" ? (
                 <>
                   The score was corrected and {who} will see it. The server did not answer the reply, so it may have
                   been saved: the queue was read again. Check it before replying, and don&apos;t correct it again.
                 </>
-              ) : correctedButUnreplied === "unread" ? (
+              ) : correctedButUnreplied === "newer" ? (
                 <>
                   The score was corrected and {who} will see it. The server did not answer the reply, so it may have
-                  been saved, and the queue could not be read again. Reload the page in a moment and check it before
-                  replying, and don&apos;t correct it again.
+                  been saved. Check the queue before replying, and don&apos;t correct it again.
                 </>
               ) : (
                 <>

@@ -100,7 +100,7 @@ describe("KeywordTrackers when a write gets no answer", () => {
     render(<KeywordTrackers />);
     await fillForm();
     fireEvent.click(screen.getByRole("button", { name: "Save as draft" }));
-    expect(await screen.findByText("The server did not answer, so the tracker may have been saved, and the list could not be read again. Reload the page in a moment and check it before saving again.")).toBeTruthy();
+    expect(await screen.findByText("The server did not answer, so the tracker may have been saved, and the list could not be read again. Try again to read it before saving again.")).toBeTruthy();
     expect(reads).toBe(2);
     expect(screen.getByText("Disclosure")).toBeTruthy();
     expect((screen.getByPlaceholderText("e.g. Competitors") as HTMLInputElement).value).toBe("Price");
@@ -116,7 +116,7 @@ describe("KeywordTrackers when a write gets no answer", () => {
     }));
     render(<KeywordTrackers />);
     fireEvent.click(await screen.findByRole("button", { name: "Go live" }));
-    expect(await screen.findByText("The server did not answer, so it may be live now, and the list could not be read again. Reload the page in a moment and check it before pressing again.")).toBeTruthy();
+    expect(await screen.findByText("The server did not answer, so it may be live now, and the list could not be read again. Try again to read it before pressing again.")).toBeTruthy();
     expect(screen.getByText("Disclosure")).toBeTruthy();
   });
 

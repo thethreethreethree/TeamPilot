@@ -15,12 +15,17 @@ const st = vi.hoisted(() => ({
   failScan: "" as string,
   open: 0,
   maxOpen: 0,
+  activeFails: false,
 }));
 vi.mock("next/server", async (orig) => ({ ...(await orig<typeof import("next/server")>()), after: (fn: () => Promise<void>) => st.afters.push(fn) }));
 vi.mock("@/lib/audit/recordAudit", () => ({ recordAudit: vi.fn(async (_a: unknown, e: unknown) => (st.audits.push(e), true)) }));
-vi.mock("@/lib/coach/remote/hidePhrases", () => ({
+vi.mock("@/lib/coach/remote/hidePhrases", async (orig) => ({
+  sameHidePhrase: (await orig<typeof import("@/lib/coach/remote/hidePhrases")>()).sameHidePhrase,
   hiddenCallsForCompany: vi.fn(async () => [{ sessionId: "s9", label: "Acme", startedAt: "2026-11-20T10:00:00Z", repId: "rep1", phrases: ["retired phrase"] }]),
-  activeHidePhrases: vi.fn(async () => [{ id: "p1", phrase: "personal call" }]),
+  activeHidePhrases: vi.fn(async () => {
+    if (st.activeFails) throw new Error("hide phrases read failed: boom");
+    return [{ id: "p1", phrase: "personal call" }];
+  }),
   scanCallForHidePhrases: vi.fn(async (_a: unknown, id: string, only: unknown) => {
     st.scans.push([id, only]);
     st.open++;
@@ -59,7 +64,7 @@ const req = (method: string, body?: unknown) => new Request("http://x", { method
 const P1 = "11111111-1111-4111-8111-111111111111";
 beforeEach(() => {
   who.ctx = { userId: "adm", companyId: "co1", isAdmin: true };
-  Object.assign(st, { inserts: [], audits: [], eqs: [], afters: [], scans: [], recentErr: null, phrase: { id: P1 }, recent: null, failScan: "", open: 0, maxOpen: 0 });
+  Object.assign(st, { inserts: [], audits: [], eqs: [], afters: [], scans: [], recentErr: null, phrase: { id: P1 }, recent: null, failScan: "", open: 0, maxOpen: 0, activeFails: false });
 });
 
 describe("hide phrases (0337)", () => {
@@ -79,22 +84,22 @@ describe("hide phrases (0337)", () => {
     expect(j.hiddenCalls).toEqual([{ sessionId: "s9", label: "Acme", startedAt: "2026-11-20T10:00:00Z", rep: "Ana", phrases: ["retired phrase"] }]);
   });
   it("POST adds for the admin's company, audits, and checks recent calls for that phrase only, after the response", async () => {
-    const r = (await POST(req("POST", { phrase: "  personal call " }))) as Response;
+    const r = (await POST(req("POST", { phrase: "  private matter " }))) as Response;
     expect(r.status).toBe(201);
     expect(await r.json()).toMatchObject({ checking: 2 });
-    expect(st.inserts[0]).toEqual({ t: "hide_phrases", row: { company_id: "co1", phrase: "personal call", created_by: "adm" } });
+    expect(st.inserts[0]).toEqual({ t: "hide_phrases", row: { company_id: "co1", phrase: "private matter", created_by: "adm" } });
     expect(st.audits).toEqual([expect.objectContaining({ action: "call.hide_phrase_add" })]);
     expect(st.eqs).toContainEqual(["coaching_sessions", "company_id", "co1"]);
     expect(st.scans).toEqual([]);
     for (const f of st.afters) await f();
-    expect(st.scans).toEqual([["s1", [{ id: "p-new", phrase: "personal call" }]], ["s2", [{ id: "p-new", phrase: "personal call" }]]]);
+    expect(st.scans).toEqual([["s1", [{ id: "p-new", phrase: "private matter" }]], ["s2", [{ id: "p-new", phrase: "private matter" }]]]);
   });
   it("checks recent calls five at a time, every one of them, and logs the ones it couldn't check (review 2026-12-20)", async () => {
     st.recent = Array.from({ length: 12 }, (_, i) => `s${i}`);
     st.failScan = "s4";
     const spy = vi.spyOn(console, "error").mockImplementation(() => {});
     try {
-      await POST(req("POST", { phrase: "personal call" }));
+      await POST(req("POST", { phrase: "private matter" }));
       for (const f of st.afters) await f();
       expect(st.scans.map((x) => x[0]).sort()).toEqual([...st.recent].sort());
       expect(st.maxOpen).toBeLessThanOrEqual(5);
@@ -106,7 +111,28 @@ describe("hide phrases (0337)", () => {
   });
   it("a failed recent-calls read says so (checking: null), not 'no calls'", async () => {
     st.recentErr = { message: "boom" };
-    expect(await ((await POST(req("POST", { phrase: "personal call" }))) as Response).json()).toMatchObject({ checking: null });
+    expect(await ((await POST(req("POST", { phrase: "private matter" }))) as Response).json()).toMatchObject({ checking: null });
+  });
+  // Sweep 2026-12-25: hide_phrases has no unique key, so an add pressed again after a lost answer made the phrase twice.
+  it("an add of a phrase already active answers with its row and writes nothing, however it is spaced or cased", async () => {
+    const r = (await POST(req("POST", { phrase: "  Personal   CALL " }))) as Response;
+    expect(r.status).toBe(200);
+    expect(await r.json()).toEqual({ ok: true, phraseId: "p1", existing: true, checking: 0 });
+    expect(st.inserts).toEqual([]);
+    expect(st.audits).toEqual([]);
+    expect(st.afters).toEqual([]);
+  });
+  it("a failed read of the active phrases refuses in words and adds nothing", async () => {
+    st.activeFails = true;
+    const spy = vi.spyOn(console, "error").mockImplementation(() => {});
+    try {
+      const r = (await POST(req("POST", { phrase: "private matter" }))) as Response;
+      expect(r.status).toBe(500);
+      expect(await r.json()).toEqual({ error: "Couldn't add the phrase. Try again in a moment." });
+      expect(st.inserts).toEqual([]);
+    } finally {
+      spy.mockRestore();
+    }
   });
   it("a too-short phrase → 400", async () => {
     expect(((await POST(req("POST", { phrase: "ab" }))) as Response).status).toBe(400);
