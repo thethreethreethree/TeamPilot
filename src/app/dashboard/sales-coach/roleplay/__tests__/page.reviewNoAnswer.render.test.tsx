@@ -22,7 +22,7 @@ afterEach(() => {
   window.history.replaceState(null, "", "/");
 });
 
-function serve(review: "drop" | "refuse" | "cut", turn: "ok" | "drop" | "cut" = "ok") {
+function serve(review: "drop" | "refuse" | "cut" | "empty", turn: "ok" | "drop" | "cut" = "ok") {
   window.history.replaceState(null, "", `/dashboard/sales-coach/roleplay?deal=${DEAL}`);
   vi.stubGlobal("fetch", vi.fn(async (u: string, init?: RequestInit) => {
     if (String(u).includes("/dry-run")) return new Response(JSON.stringify(RUN));
@@ -35,6 +35,7 @@ function serve(review: "drop" | "refuse" | "cut", turn: "ok" | "drop" | "cut" = 
       }
       if (review === "drop") throw new TypeError("Failed to fetch");
       if (review === "cut") return new Response('{"review":{"summ', { status: 200 });
+      if (review === "empty") return new Response(JSON.stringify({ review: {} }), { status: 200 });
       return new Response(JSON.stringify({ error: "This practice was already scored. Start it again for a new attempt.", already: true }), { status: 409 });
     }
     return new Response(JSON.stringify({}));
@@ -49,6 +50,32 @@ async function talk() {
   fireEvent.click(screen.getByRole("button", { name: "Send" }));
 }
 
+describe("an assigned practice whose review got no answer", () => {
+  // Supervisor round 34: pressing again is refused as already scored, so the sentence says where the score shows.
+  it("says where its score shows instead of inviting a second review", async () => {
+    window.history.replaceState(null, "", "/dashboard/sales-coach/roleplay?assignment=as1");
+    const scenario = { title: "Handle the price objection", persona: "A buyer.", situation: "Budget is tight.", focus: "Hold the price", channel: "phone", pass_score: 70 };
+    vi.stubGlobal("fetch", vi.fn(async (u: string, init?: RequestInit) => {
+      if (String(u).includes("/api/coach/remote/assignments")) return new Response(JSON.stringify({ assignments: [{ id: "as1", scenario }] }));
+      if (String(u).includes("/roleplay") && init?.body) {
+        const phase = (JSON.parse(String(init.body)) as { phase: string }).phase;
+        if (phase === "turn") return new Response(JSON.stringify({ reply: "What does it cost?" }));
+        throw new TypeError("Failed to fetch");
+      }
+      return new Response(JSON.stringify({}));
+    }));
+    render(<RoleplayPage />);
+    await screen.findAllByText(scenario.title);
+    fireEvent.click(screen.getByRole("button", { name: /Start roleplay/ }));
+    fireEvent.change(screen.getByLabelText("Your line to the prospect"), { target: { value: "Hi there" } });
+    fireEvent.click(screen.getByRole("button", { name: "Send" }));
+    await screen.findByText("What does it cost?", undefined, { timeout: 5000 });
+    fireEvent.click(screen.getByRole("button", { name: /End & review/ }));
+    expect(await screen.findByText("The server did not answer, so this practice may have been scored. Its score shows with the assignment in Remote Sales, Training: check there before reviewing it again.")).toBeTruthy();
+    expect(screen.queryByText(/Pressing End & review again makes a new one/)).toBeNull();
+  });
+});
+
 describe("roleplay review and turn failures", () => {
   it("a review with no answer says it may have been made and that pressing again makes a new one", async () => {
     serve("drop");
@@ -56,6 +83,12 @@ describe("roleplay review and turn failures", () => {
     await screen.findByText("What does it cost?", undefined, { timeout: 5000 });
     fireEvent.click(screen.getByRole("button", { name: /End & review/ }));
     expect(await screen.findByText("The server did not answer, so the review may have been made. Pressing End & review again makes a new one.")).toBeTruthy();
+    // Risk sweep after supervisor round 34: a second review is a deliberate press until another line is added.
+    expect(screen.getByRole("button", { name: /Review again anyway/ })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: /End & review/ })).toBeNull();
+    fireEvent.change(screen.getByLabelText("Your line to the prospect"), { target: { value: "One more thing" } });
+    fireEvent.click(screen.getByRole("button", { name: "Send" }));
+    expect(await screen.findByRole("button", { name: /End & review/ }, { timeout: 5000 })).toBeTruthy();
   });
 
   it("a refused review shows the route's sentence", async () => {
@@ -79,9 +112,20 @@ describe("roleplay review and turn failures", () => {
     await screen.findByText("What does it cost?", undefined, { timeout: 5000 });
     fireEvent.click(screen.getByRole("button", { name: /End & review/ }));
     expect(await screen.findByText(/review may have been made/)).toBeTruthy();
-    expect(screen.getByRole("button", { name: /End & review/ })).toBeTruthy();
+    // The practice stays, and reviewing it again is a deliberate press (risk sweep after supervisor round 34).
+    expect(screen.getByRole("button", { name: /Review again anyway/ })).toBeTruthy();
     expect(screen.getByText("What does it cost?")).toBeTruthy();
     // (A practice from a deal keeps no saved copy, so the copy's survival is the ordering in endReview, not asserted here.)
+  });
+
+  // Cross-exam round 34 survivor: only a missing review was tested; a review with no summary is as incomplete.
+  it("a 200 whose review has no summary keeps the practice on screen and says it may have been made", async () => {
+    serve("empty");
+    await talk();
+    await screen.findByText("What does it cost?", undefined, { timeout: 5000 });
+    fireEvent.click(screen.getByRole("button", { name: /End & review/ }));
+    expect(await screen.findByText(/review may have been made/)).toBeTruthy();
+    expect(screen.getByText("What does it cost?")).toBeTruthy();
   });
 
   it("a turn whose answer was cut off adds no empty prospect turn and puts the line back", async () => {

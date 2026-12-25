@@ -148,6 +148,16 @@ export function SessionWatch({ userId, signedInAt = null }: { userId: string | n
       if (window.fetch === watched) window.fetch = original;
     };
   }, [userId, leave]);
+  // While the banner shows, the page is marked so the toasts move down below it rather than covering its sign-in link
+  // (supervisor round 34: the toasts, a layer above this banner, sat over it).
+  useEffect(() => {
+    if (!held || typeof document === "undefined") return;
+    const root = document.documentElement;
+    root.dataset.sessionEnded = "1";
+    return () => {
+      delete root.dataset.sessionEnded;
+    };
+  }, [held]);
   if (!held) return null;
   return (
     <div role="alert" className="fixed inset-x-0 top-0 z-[100] border-b-2 border-amber-500 bg-surface-raised px-4 py-2 text-center text-sm text-primary shadow-sm">

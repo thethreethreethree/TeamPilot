@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { describe, it, expect, vi, afterEach } from "vitest";
-import { render, screen, cleanup, fireEvent } from "@testing-library/react";
+import { render, screen, cleanup, fireEvent, act } from "@testing-library/react";
 
 /**
  * Supervisor round 28: a manager's line comment, or a feature request, with no answer said "Couldn't reach the server."
@@ -82,6 +82,18 @@ describe("Transcript writes with no clear answer", () => {
     expect(send.disabled).toBe(false);
     fireEvent.click(send);
     await vi.waitFor(() => expect(seen.posts).toBe(2));
+  });
+
+  // Supervisor round 33, broken 3: words typed while the comment saved were wiped when it answered.
+  it("words changed while the comment saved stay in the box when it answers", async () => {
+    let release: () => void = () => {};
+    stub(() => new Promise<Response>((r) => { release = () => r(new Response(JSON.stringify({ ok: true, notified: true }), { status: 200 })); }));
+    await open();
+    comment();
+    fireEvent.change(screen.getByLabelText("Comment for the rep"), { target: { value: "Slow down at the price" } });
+    await act(async () => { release(); });
+    expect(await screen.findByText("Sent to the rep. It's in the call's comments.")).toBeTruthy();
+    expect((screen.getByLabelText("Comment for the rep") as HTMLTextAreaElement).value).toBe("Slow down at the price");
   });
 
   it("a comment whose answer was cut off says saved, without claiming the rep was or was not told", async () => {

@@ -288,7 +288,7 @@ export default function FilesLibraryPage() {
       // The refused ones are said too: with nothing else uploaded, this toast is the batch's only report (supervisor
       // round 31).
       const refused = skipped[0]
-        ? ` ${skipped.length === 1 ? "One file was" : `${skipped.length} files were`} not uploaded, e.g. ${skipped[0].name}: ${skipped[0].reason}.`
+        ? ` ${skipped.length === 1 ? `${skipped[0].name} was not uploaded` : `${skipped.length} files were not uploaded, for example ${skipped[0].name}`}: ${skipped[0].reason.replace(/[.\s]+$/, "")}.`
         : "";
       toast.error(
         UNSURE_TITLE,

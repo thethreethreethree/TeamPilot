@@ -59,4 +59,19 @@ describe("Team page: revoking an invitation keeps the reason typed", () => {
     await waitFor(() => expect(vi.mocked(fetchTeam).mock.calls.length).toBeGreaterThanOrEqual(2));
     expect(toast.error).not.toHaveBeenCalledWith(expect.anything(), "Something went wrong — try again.");
   });
+
+  // Supervisor round 34: the read after no answer failed too, yet the toast said it was read again, the list went
+  // blank and the line blamed the database.
+  it("no answer and a failed read: says so, keeps the list on screen and never blames the database", async () => {
+    vi.mocked(fetchTeam).mockClear();
+    await revokeWith(async () => {
+      vi.mocked(fetchTeam).mockResolvedValueOnce({ members: [], invitations: [], mode: "live-error", unreachable: true });
+      throw new TypeError("Failed to fetch");
+    });
+    await waitFor(() => expect(toast.error).toHaveBeenCalledWith("Not sure it went through", expect.stringMatching(/and the list could not be read again\. Reload the page in a moment/)));
+    expect(toast.error).not.toHaveBeenCalledWith(expect.anything(), expect.stringMatching(/The list was read again/));
+    expect(await screen.findByText(/Couldn't reach the server to read the team again, so the list below is from before\./)).toBeTruthy();
+    expect(screen.queryByText(/database rejected/)).toBeNull();
+    expect(screen.getByRole("button", { name: "Revoke invitation for sam@acme.test" })).toBeTruthy();
+  });
 });

@@ -17,7 +17,7 @@ import { LearningHint } from "@/components/learning/LearningHint";
 import { HandoffCard, type HandoffCardPayload } from "./HandoffCard";
 import { DEFAULT_BUSINESS_TYPE, type BusinessType } from "@/lib/care/handoverTopics";
 import { answerMayHaveLanded } from "@/lib/http/fetchJson";
-import { copiesOf, readBackSent, unsentLine, switchedUnsentLine, restoreUnsent, KEPT_NO_REPLY, saidSaved, heldIn } from "@/lib/care/sendReadBack";
+import { copiesOf, readBackSent, unsentLine, switchedUnsentLine, restoreUnsent, KEPT_NO_REPLY, saidSaved, heldIn, heldNote } from "@/lib/care/sendReadBack";
 
 /**
  * Route prefixes where the customer-facing Care widget MUST NOT
@@ -370,7 +370,9 @@ export function CareChatWidget() {
     setConversationClosed(false);
     setError(null);
     setNotice(null);
-    // What the visitor typed and has not sent stays in the box for the fresh thread (supervisor round 30).
+    // What the visitor typed and has not sent stays in the box for the fresh thread (supervisor round 30), and Send is
+    // free for it: the new conversation does not hold those words (supervisor round 34: Send stayed off, unexplained).
+    setUnsureBody(null);
     // A fresh conversation is AI-first again — clear any handoff-card state.
     setHandoffNeeded(false);
     setHandoffDismissed(false);
@@ -437,7 +439,7 @@ export function CareChatWidget() {
         // come back in the box for the new one.
         if (!kept && !saved) {
           setDraft((d) => restoreUnsent(d, body));
-          if (kept === null) setUnsureBody(body);
+          // Not held: the new conversation does not hold these words, so sending them there cannot repeat them in it.
           setError(switchedUnsentLine(kept));
         }
         return;
@@ -859,6 +861,13 @@ export function CareChatWidget() {
               className="px-4 py-2 text-[11px] text-red-700 dark:text-red-400 border-t border-red-500/30 bg-red-500/5"
             >
               {error}
+            </div>
+          )}
+          {/* Whenever Send is held a line says why, as the team chat does: the first part held, or the words alone once
+              the error line has gone (supervisor rounds 33 and 34: Send stayed off with nothing saying why). */}
+          {held && (heldIn(draft, unsureBody) === "start" || !error) && (
+            <div role="status" className="px-4 py-2 text-[11px] text-secondary border-t border-default bg-surface/40">
+              {heldNote(heldIn(draft, unsureBody)!, "message", "the conversation")}
             </div>
           )}
 

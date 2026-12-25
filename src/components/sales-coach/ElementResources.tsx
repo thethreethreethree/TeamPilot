@@ -107,8 +107,14 @@ export function ElementResourceManager() {
   const [msg, setMsg] = useState<string | null>(null);
   // An attach with no answer whose resource is not yet in the list: Attach waits until the title or link changes, so
   // the same link is never one stray press from being attached twice (round 31).
-  const [attachHeld, setAttachHeld] = useState(false);
-  useEffect(() => setAttachHeld(false), [title, url, elementId]);
+  // The values sent, not a flag reset by an effect: a flag set after the re-read landed on the next resource typed while
+  // it ran, which was never sent (supervisor round 33).
+  const [heldKey, setHeldKey] = useState<string | null>(null);
+  const attachHeld = heldKey !== null && heldKey === `${elementId}|${title.trim()}|${url.trim()}`;
+  // What the boxes hold now, read after the await: only boxes still holding what was sent are cleared, so the next
+  // resource typed while this one attached stays (supervisor round 33, cross-exam D5).
+  const boxesRef = useRef({ title: "", url: "" });
+  useEffect(() => { boxesRef.current = { title, url }; }, [title, url]);
   // On from the press until the list read after no answer is in: send() ends its own busy before that read, which left
   // Attach live for a moment with nothing holding it (cross-exam round 32, D2).
   const [attaching, setAttaching] = useState(false);
@@ -152,22 +158,28 @@ export function ElementResourceManager() {
     try {
       const t = title.trim();
       const u = url.trim();
+      const sentKey = `${elementId}|${t}|${u}`;
+      const clearSent = () => {
+        setHeldKey(null);
+        const now = boxesRef.current;
+        if (now.title.trim() !== t || now.url.trim() !== u) return;
+        setTitle("");
+        setUrl("");
+      };
       const before = copiesOf(wire.resources, elementId, t, u);
       const done = await send({ kind: "add", rubric, elementId, title, url });
       if (done === true) {
-        setTitle("");
-        setUrl("");
+        clearSent();
         return;
       }
       if (done !== "unsure") return;
       // A fresh copy in the list read again means it went in: the form clears. Otherwise it may still be on its way.
       const read = await reload();
       if (read && copiesOf(read.resources, elementId, t, u) > before) {
-        setTitle("");
-        setUrl("");
+        clearSent();
         return;
       }
-      setAttachHeld(true);
+      setHeldKey(sentKey);
       setMsg(
         read
           ? "The server did not answer, so this may have been attached. Check the list below; change the title or link to attach it again."

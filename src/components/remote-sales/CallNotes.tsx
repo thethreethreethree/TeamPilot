@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Loader2, StickyNote } from "lucide-react";
 import { errorText } from "@/lib/http/errorText";
 import LoadFailedLine from "@/components/ui/LoadFailedLine";
@@ -26,7 +26,7 @@ export function CallNotes({ sessionId, onSeek }: { sessionId: string; onSeek?: (
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
 
-  const load = useCallback(async () => {
+  const load = useCallback(async (): Promise<Note[] | null> => {
     setFailed(false);
     try {
       const r = await fetch(`/api/coach/sales-session/${sessionId}/notes`, { cache: "no-store" });
@@ -35,30 +35,57 @@ export function CallNotes({ sessionId, onSeek }: { sessionId: string; onSeek?: (
       setNotes(j.notes);
       setCanWrite(j.canWrite);
       setNotReady(j.notReady ?? null);
+      return j.notes;
     } catch {
       setFailed(true);
+      return null;
     }
   }, [sessionId]);
+  // A note whose save got no answer and is not in the list read again: Add note waits until the words change, so one
+  // more press cannot save it twice (supervisor round 33). A ref latch stops a double click before the re-render.
+  const [unsure, setUnsure] = useState<string | null>(null);
+  const held = unsure !== null && draft.trim() === unsure;
+  const savingRef = useRef(false);
   useEffect(() => {
     void load();
   }, [load]);
 
   const save = async () => {
     const body = draft.trim();
-    if (!body) return;
+    if (!body || held || savingRef.current) return;
+    savingRef.current = true;
+    const before = (notes ?? []).filter((n) => n.body.trim() === body).length;
+    // Only a box still holding the note sent is cleared: a second note typed while this one saved stays (supervisor
+    // round 33).
+    const clearSent = () => {
+      setUnsure(null);
+      setDraft((d) => (d.trim() === body ? "" : d));
+    };
     setBusy(true);
     setErr(null);
     try {
       const r = await sendJson(`/api/coach/sales-session/${sessionId}/notes`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ body }) });
       const j = r.j as { error?: string };
-      // No answer: the note may have been saved. The notes are read again and the draft stays, so it is not posted twice
-      // without a look (2026-12-24 sweep).
-      if (!r.ok) { if (r.unknown) await load(); throw new Error(j.error ?? "Couldn't save the note."); }
-      setDraft("");
+      // No answer: the note may have been saved. The notes are read again: a new copy means it was, and the box clears;
+      // otherwise the words stay and are held until they change.
+      if (r.unknown) {
+        const read = await load();
+        if (read && read.filter((n) => n.body.trim() === body).length > before) return clearSent();
+        setUnsure(body);
+        setErr(
+          read
+            ? "The server did not answer, so this note may have gone through. Check the notes above, then change the words to save it again."
+            : "The server did not answer, so this note may have gone through, and the notes could not be read again. Change the words to save it again.",
+        );
+        return;
+      }
+      if (!r.ok) throw new Error(j.error ?? "Couldn't save the note.");
+      clearSent();
       await load();
     } catch (e) {
       setErr(errorText(e, "Couldn't save the note."));
     } finally {
+      savingRef.current = false;
       setBusy(false);
     }
   };
@@ -116,7 +143,7 @@ export function CallNotes({ sessionId, onSeek }: { sessionId: string; onSeek?: (
             className="w-full rounded-lg border border-default bg-base px-2 py-1.5 text-sm text-primary"
           />
           <div className="flex flex-wrap items-center gap-2">
-            <button type="button" disabled={busy || !draft.trim()} onClick={() => void save()} className="inline-flex items-center gap-1 rounded-lg bg-ember-400 px-3 py-1 text-xs font-semibold text-ink-950 disabled:opacity-50">
+            <button type="button" disabled={busy || held || !draft.trim()} onClick={() => void save()} className="inline-flex items-center gap-1 rounded-lg bg-ember-400 px-3 py-1 text-xs font-semibold text-ink-950 disabled:opacity-50">
               {busy && <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden />} Add note
             </button>
             <span className="text-[11px] text-muted">Your managers can read your notes on this call. Long numbers are removed.</span>

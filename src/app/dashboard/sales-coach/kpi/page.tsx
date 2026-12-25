@@ -857,7 +857,7 @@ export default function KpiAnalyticsPage() {
                 </button>
                 {quotaEscHeld && (
                   <span role="status" className="w-full text-[10px] text-muted">
-                    Kept your change. Press Escape again to cancel it.
+                    Not saved yet: press Save to keep it, or Escape again to cancel it.
                   </span>
                 )}
                 {quotaError && <span role="alert" className="w-full text-[10px] text-red-400">{quotaError}</span>}

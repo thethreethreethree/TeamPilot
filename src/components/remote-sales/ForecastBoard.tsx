@@ -51,6 +51,8 @@ export function ForecastBoard({ deals, people, isManager, nameOf, today, timeZon
   // "team_target" (0386, revenue phase 7): the viewer's own team's quarterly revenue target.
   const [editing, setEditing] = useState<{ userId: string; col: "commit" | "best_case" | "target" | "team_target" } | null>(null);
   const [amount, setAmount] = useState("");
+  const amountRef = useRef("");
+  useEffect(() => { amountRef.current = amount; }, [amount]);
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<string | null>(null);
   // 0434 (F22.3): an optional split of a Commit / Best case across the quarter's three months; null = not split.
@@ -97,10 +99,15 @@ export function ForecastBoard({ deals, people, isManager, nameOf, today, timeZon
   const savingRef = useRef(false);
   // A save with no answer may have appended the submission: Save waits until the amount or a month is changed, so
   // the same forecast is never one stray press from being sent twice (round 31).
-  const [saveHeld, setSaveHeld] = useState(false);
-  useEffect(() => setSaveHeld(false), [amount, split, editing]);
+  // The values that were sent, not a flag reset by an effect: a flag set after the re-read landed on an amount typed
+  // while it saved, and held a correction that was never sent (supervisor round 33).
+  const formKey = JSON.stringify([editing, amount.trim(), split]);
+  const [heldKey, setHeldKey] = useState<string | null>(null);
+  const saveHeld = heldKey !== null && heldKey === formKey;
   const save = async () => {
     if (!editing || !data || saveHeld) return;
+    const sentKey = formKey;
+    const sentAmount = amount;
     // "abc" read as 0 and submitted a forecast of $0 (2026-12-15): text that is no amount is said, nothing sent.
     const v = typedAmount(amount);
     if (v === "empty") return setMsg("Enter an amount.");
@@ -125,7 +132,7 @@ export function ForecastBoard({ deals, people, isManager, nameOf, today, timeZon
       const res = await sendJson("/api/coach/remote/forecast", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
       if (res.unknown) {
         const read = await load(true);
-        setSaveHeld(true);
+        setHeldKey(sentKey);
         setMsg(
           read
             ? "The server did not answer, so this may have been saved. The forecast was read again: check it, and change the amount to save again."
@@ -134,9 +141,17 @@ export function ForecastBoard({ deals, people, isManager, nameOf, today, timeZon
         return;
       }
       if (!res.ok) throw new Error((res.j as { error?: string }).error ?? "Couldn't save that.");
-      setEditing(null);
-      setAmount("");
-      if (!(await load(true))) setMsg("Saved. The forecast could not be read again: reload to see the change.");
+      setHeldKey(null);
+      // The editor closes only while it still holds what was sent: an amount changed during the save stays, with a line
+      // saying the first one was saved (supervisor round 33: the correction was wiped and the typo kept).
+      const changed = amountRef.current !== sentAmount;
+      if (!changed) {
+        setEditing(null);
+        setAmount("");
+      }
+      const read = await load(true);
+      if (changed) setMsg(`Saved ${money(v)}. You changed the amount while it saved: press Save to send the new one.`);
+      else if (!read) setMsg("Saved. The forecast could not be read again: reload to see the change.");
     } catch (e) {
       setMsg(errorText(e, "Couldn't save that."));
     } finally {
@@ -506,9 +521,10 @@ export function ForecastBoard({ deals, people, isManager, nameOf, today, timeZon
           ) : (
             <button type="button" onClick={() => setEditing(null)} className="text-muted hover:text-primary">Close</button>
           )}
-          {msg && <p role="status" className="text-amber-700 dark:text-amber-300">{msg}</p>}
         </div>
       )}
+      {/* Outside the editor: a save that closes it can still say what happened after (cross-exam round 33, D2). */}
+      {msg && <p role="status" className="text-xs text-amber-700 dark:text-amber-300">{msg}</p>}
       {/* C-FCST-17: renewals and retention for the quarter, once deals are typed as renewals (0476). */}
       <RenewalForecastPanel deals={deals} period={period} today={today} />
       <p className="text-[11px] text-muted">

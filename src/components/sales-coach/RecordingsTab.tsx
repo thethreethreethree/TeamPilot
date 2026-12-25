@@ -712,8 +712,11 @@ function Actions({ wire, at, module, onSaved }: { wire: Wire; at: number; module
   const [text, setText] = useState("");
   // A comment whose save got no answer may be on the call: both Save buttons wait until the words change, so one press
   // never posts it twice and tells the rep twice (cross-exam round 32, D6, as the chat composer does).
-  const [unsure, setUnsure] = useState<string | null>(null);
-  const held = heldIn(text, unsure) !== null;
+  // Held by the words and the moment together: the same note at another moment of the call is a new comment
+  // (supervisor round 34). These boxes never put words back above newer typing, so only the very words sent are held:
+  // an added line frees it (supervisor round 33).
+  const [unsure, setUnsure] = useState<{ body: string; at: number; line: string } | null>(null);
+  const held = !!unsure && unsure.at === Math.round(at) && heldIn(text, unsure.body) === "whole";
   const [busy, setBusy] = useState(false);
   const [said, setSaid] = useState<string | null>(null);
   const [share, setShare] = useState<ShareState>(wire.share);
@@ -793,13 +796,12 @@ function Actions({ wire, at, module, onSaved }: { wire: Wire; at: number; module
     } catch {
       // The comment may have been saved (and the rep told): saving again would post it twice. Read the call again and
       // keep the words, so the person checks the strip first (round 30 sweep).
-      setUnsure(sent);
       const fresh = await onSaved?.();
-      setSaid(
-        fresh
-          ? "The server did not answer, so the comment may have been saved. The call was read again: check its comments, then change the words to save it again."
-          : "The server did not answer, so the comment may have been saved, and the call could not be read again. Check its comments in a moment, then change the words to save it again.",
-      );
+      const line = fresh
+        ? "The server did not answer, so the comment may have been saved. The call was read again: check its comments, then change the words to save it again."
+        : "The server did not answer, so the comment may have been saved, and the call could not be read again. Check its comments in a moment, then change the words to save it again.";
+      setUnsure({ body: sent, at: Math.round(at), line });
+      setSaid(line);
     } finally {
       setBusy(false);
     }
@@ -931,6 +933,13 @@ function Actions({ wire, at, module, onSaved }: { wire: Wire; at: number; module
       </div>
 
       {said && <p role="status" className="mt-2 text-xs text-muted">{said}</p>}
+      {/* Another message (asking to share, say) can take the line's place while the box is still held: the reason stays
+          on screen whenever the Save buttons are off for it (supervisor round 34). */}
+      {held && said !== unsure?.line && (
+        <p role="status" className="mt-2 text-xs text-muted">
+          This comment may have been saved already. Check the call&apos;s comments, then change the words to save it again.
+        </p>
+      )}
     </div>
   );
 }

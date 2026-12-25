@@ -11,7 +11,7 @@ import { errorText } from "@/lib/http/errorText";
 import { answerMayHaveLanded } from "@/lib/http/fetchJson";
 
 const TRANSCRIBE_NO_ANSWER =
-  "The recording is saved, but transcribing it got no answer, so the transcript may still arrive. Reload in a minute to check before transcribing it again: each transcription is charged.";
+  "The recording is saved, but transcribing it got no answer, so the transcript may still arrive. Check for it before transcribing again: each transcription is charged.";
 
 
 /**
@@ -79,17 +79,35 @@ export function SessionRecordingUpload({
   // Transcribing with no answer: the audio is in storage and the transcript may still arrive, and each transcription is
   // a new charge, so the sentence says to check before transcribing again, never to upload again (2026-12-25 sweep).
   const [savedHere, setSavedHere] = useState(false);
+  // After that no-answer, re-transcribing waits until a read shows no transcript (supervisor round 33: the button was
+  // live at once beside a line saying the transcript may still arrive, and one press paid for a second transcription).
+  const [transcriptCheck, setTranscriptCheck] = useState<null | "checking" | "none" | "arrived" | "failed">(null);
+  const retranscribeHeld = savedHere && transcriptCheck !== "none";
+  const checkForTranscript = async () => {
+    if (transcriptCheck === "checking") return;
+    setTranscriptCheck("checking");
+    try {
+      const r = await fetch(`/api/coach/sales-session/${sessionId}/segments`);
+      const j = (await r.json().catch(() => null)) as { segments?: unknown[] } | null;
+      if (!r.ok || !j || !Array.isArray(j.segments)) setTranscriptCheck("failed");
+      else setTranscriptCheck(j.segments.length > 0 ? "arrived" : "none");
+    } catch {
+      setTranscriptCheck("failed");
+    }
+  };
   const transcribeAnswer = async (call: () => Promise<Response>): Promise<Response> => {
     let res: Response;
     try {
       res = await call();
     } catch {
       setSavedHere(true);
+      setTranscriptCheck(null);
       throw new Error(TRANSCRIBE_NO_ANSWER);
     }
     const said = await res.clone().json().catch(() => null);
     if (answerMayHaveLanded(res.status, said)) {
       setSavedHere(true);
+      setTranscriptCheck(null);
       throw new Error(TRANSCRIBE_NO_ANSWER);
     }
     return res;
@@ -176,7 +194,7 @@ export function SessionRecordingUpload({
     // Synchronous latch (same class as label() / uploadBlob, which are already ref-guarded): the phase-based
     // button disable lands a render too late to stop a fast double-click, and it doesn't stop the auto-fire
     // racing a manual click. A second /retranscribe is a whole extra batch diarization — a duplicate STT charge.
-    if (retranscribingRef.current) return;
+    if (retranscribingRef.current || retranscribeHeld) return;
     retranscribingRef.current = true;
     setPhase("uploading");
     setStage("transcribing"); // no upload here — the audio is already in storage.
@@ -359,12 +377,36 @@ export function SessionRecordingUpload({
       </div>
       {(hasSavedRecording || savedHere) && (
         <div className="mt-3 pt-3 border-t border-default/60">
-          <p className="text-[11px] text-muted mb-2">
-            This call&apos;s recording is saved, without a transcript yet. You can
-            build it straight from the saved recording — no need to find the file.
-          </p>
+          {savedHere ? (
+            <p role="status" className="text-[11px] text-muted mb-2">
+              {transcriptCheck === "arrived"
+                ? "The transcript arrived. Reload the page to see it."
+                : transcriptCheck === "none"
+                  ? "No transcript yet. You can build it from the saved recording, with no need to find the file."
+                  : transcriptCheck === "failed"
+                    ? "The call could not be read just now, so the transcript may still be on its way. Check again in a moment."
+                    : "This call's recording is saved, and its transcript may still be on its way. Check for it before transcribing again."}
+            </p>
+          ) : (
+            <p className="text-[11px] text-muted mb-2">
+              This call&apos;s recording is saved, without a transcript yet. You can
+              build it straight from the saved recording — no need to find the file.
+            </p>
+          )}
+          {retranscribeHeld && transcriptCheck !== "arrived" && (
+            <button
+              type="button"
+              disabled={transcriptCheck === "checking"}
+              onClick={() => void checkForTranscript()}
+              className="mb-2 mr-2 inline-flex items-center gap-1.5 text-xs font-semibold text-primary border border-strong hover:bg-surface-raised disabled:opacity-60 px-3 py-2 rounded-lg transition-colors"
+            >
+              {transcriptCheck === "checking" ? "Checking…" : "Check for the transcript"}
+            </button>
+          )}
+          {transcriptCheck !== "arrived" && (
           <LoadingButton
             pending={phase === "uploading"}
+            disabled={retranscribeHeld}
             onClick={() => void retranscribe()}
             icon={<Loader2 className="w-3.5 h-3.5" aria-hidden />}
             pendingLabel="Re-transcribing…"
@@ -372,6 +414,7 @@ export function SessionRecordingUpload({
           >
             Re-transcribe from saved recording
           </LoadingButton>
+          )}
         </div>
       )}
       {phase === "uploading" && (

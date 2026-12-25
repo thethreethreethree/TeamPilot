@@ -110,4 +110,15 @@ describe("ClassificationModal: creating a department", () => {
     expect(chip.className).toMatch(/bg-ember-400/);
     expect(input.value).toBe("");
   });
+
+  // Supervisor round 33, broken 3: a next name typed while the department was created was wiped when it answered.
+  it("a name typed while the department was created stays in the box", async () => {
+    let release: () => void = () => {};
+    serve(() => new Promise<Response>((r) => { release = () => r(new Response(JSON.stringify({ department: { id: "d1", name: "Finance" } }), { status: 201 })); }), []);
+    const input = create("Finance");
+    fireEvent.change(input, { target: { value: "Legal" } });
+    release();
+    await waitFor(() => expect(screen.getByText("Finance")).toBeTruthy());
+    expect(input.value).toBe("Legal");
+  });
 });

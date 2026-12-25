@@ -59,7 +59,7 @@ export function unsentLine(kept: boolean | null): string {
 export function switchedUnsentLine(kept: boolean | null): string {
   return kept === false
     ? "Your last message wasn't sent before you started a new conversation. It is back in the box."
-    : "Your last message may already be with our team, from before you started a new conversation. It is back in the box in case it did not arrive.";
+    : "Your last message may already be with our team, in the conversation before this one. It is back in the box: send it here if it did not arrive.";
 }
 
 /**

@@ -28,13 +28,21 @@ const ok = (body: unknown) => new Response(JSON.stringify(body), { status: 200 }
 const AI = "Co-Pilot reply for Alpha";
 const BOX = "Type your reply… (Cmd/Ctrl+Enter to send)";
 let posted: Array<Record<string, unknown>> = [];
+let holdPost: ((r: Response) => void) | null = null;
+let pendPost = false;
 
 beforeEach(() => {
   window.sessionStorage.clear();
   posted = [];
+  holdPost = null;
+  pendPost = false;
   vi.stubGlobal("fetch", vi.fn(async (u: string, init?: RequestInit) => {
     const url = String(u);
-    if (init?.method === "POST" && url.endsWith("/messages")) { posted.push(JSON.parse(String(init.body))); return ok({ ok: true }); }
+    if (init?.method === "POST" && url.endsWith("/messages")) {
+      posted.push(JSON.parse(String(init.body)));
+      if (pendPost) return new Promise<Response>((r) => { holdPost = r; });
+      return ok({ ok: true });
+    }
     if (init?.method === "POST" && url.endsWith("/co-pilot")) return ok({ draft: AI, reasoning: "They asked twice" });
     if (url.startsWith("/api/me/identity")) return ok({ userId: "u1", role: "admin" });
     if (url.startsWith("/api/care/agent/inbox")) return ok({ conversations: [convo("a", "Order for Alpha"), convo("b", "Order for Bravo")] });
@@ -81,5 +89,22 @@ describe("Care inbox: putting back around a Co-pilot draft", () => {
     await waitFor(() => expect(posted).toHaveLength(1));
     expect(posted[0]!.body).toBe(`${AI}, edited`);
     expect(posted[0]!.aiDraft).toBe(AI);
+    expect(posted[0]!.aiReasoning).toBe("They asked twice");
+  });
+
+  // Cross-exam round 34, D8: a Co-pilot reply sent while the agent was in another conversation left its offer behind.
+  it("a reply that is sent while another conversation is open leaves no offer to put stale words back", async () => {
+    pendPost = true;
+    const { rerender } = render(<ConversationsApp initialId="a" />);
+    await draftOver("Mine for Alpha");
+    fireEvent.keyDown(box(), { key: "Enter", metaKey: true });
+    await waitFor(() => expect(posted).toHaveLength(1));
+    rerender(<ConversationsApp initialId="b" />);
+    await screen.findByText("Message from customer Bravo");
+    await act(async () => { holdPost?.(ok({ ok: true })); });
+    rerender(<ConversationsApp initialId="a" />);
+    await screen.findByText("Message from customer Alpha");
+    expect(screen.queryByRole("button", { name: "Put back what you typed" })).toBeNull();
+    expect(screen.queryByText("The Co-pilot draft replaced what you typed.")).toBeNull();
   });
 });

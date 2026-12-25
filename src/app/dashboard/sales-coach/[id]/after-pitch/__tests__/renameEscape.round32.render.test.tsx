@@ -57,7 +57,7 @@ describe("After Pitch rename and Escape", () => {
     fireEvent.change(box, { target: { value: "Angry customer" } });
     fireEvent.keyDown(box, { key: "Escape" });
     expect((screen.getByLabelText("Name this call") as HTMLInputElement).value).toBe("Angry customer");
-    expect(screen.getByRole("status").textContent).toMatch(/Kept your change\. Press Escape again to cancel it\./);
+    expect(screen.getByRole("status").textContent).toMatch(/Not saved yet: press Save to keep it, or Escape again to cancel it\./);
     fireEvent.keyDown(box, { key: "Escape" });
     expect(screen.queryByLabelText("Name this call")).toBeNull();
   });

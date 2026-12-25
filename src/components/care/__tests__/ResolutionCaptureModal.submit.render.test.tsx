@@ -25,6 +25,29 @@ async function captureWith(post: () => Promise<Response>) {
   return onCaptured;
 }
 
+describe("Capture & resolve while it saves", () => {
+  // Cross-exam round 34, D9: the header X and Escape closed it mid-save (Skip was already off).
+  it("the X and Escape do not close it until the save is back, and the key that did nothing is explained", async () => {
+    let answer: (r: Response) => void = () => {};
+    vi.stubGlobal("fetch", vi.fn(() => new Promise<Response>((r) => { answer = r; })));
+    const onClose = vi.fn();
+    render(<ResolutionCaptureModal conversationId="c1" open onClose={onClose} onCaptured={vi.fn()} />);
+    fireEvent.change(screen.getByLabelText("What was the actual issue?"), { target: { value: "Refund was stuck in review" } });
+    fireEvent.change(screen.getByLabelText("What worked?"), { target: { value: "Escalated to billing lead" } });
+    fireEvent.click(screen.getByRole("button", { name: /Capture & resolve/ }));
+    const x = screen.getByRole("button", { name: "Close" }) as HTMLButtonElement;
+    expect(x.disabled).toBe(true);
+    fireEvent.keyDown(document, { key: "Escape" });
+    expect(onClose).not.toHaveBeenCalled();
+    expect(screen.getByText("Saving the capture. It can be closed once that is done.").getAttribute("role")).toBe("status");
+    await act(async () => { answer(new Response(JSON.stringify({ error: "This conversation is already resolved." }), { status: 409 })); });
+    await settle();
+    expect(screen.queryByText(/It can be closed once that is done/)).toBeNull();
+    fireEvent.keyDown(document, { key: "Escape" });
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+});
+
 describe("Capture & resolve", () => {
   it("no answer says the resolution may have been saved, and keeps what was written", async () => {
     const onCaptured = await captureWith(async () => { throw new TypeError("Failed to fetch"); });

@@ -6,10 +6,23 @@ vi.mock("@/lib/api/resolveApiAuth", () => ({ resolveApiAuth: vi.fn(async () => (
 vi.mock("@/lib/api/callerScopedDb", () => ({ callerScopedDb: () => ({}) }));
 vi.mock("@/lib/audit/recordAudit", () => ({ recordAudit: vi.fn(async () => true) }));
 vi.mock("@/lib/data/salesCoach", () => ({ getSession: vi.fn() }));
-const st = vi.hoisted(() => ({ rpc: vi.fn() }));
-vi.mock("@/lib/supabase/admin", () => ({ createAdminClient: () => ({ rpc: st.rpc }) }));
+const st = vi.hoisted(() => ({ rpc: vi.fn(), filters: [] as Array<[string, unknown]>, count: { count: 2 as number | null, error: null as { message: string } | null } }));
+vi.mock("@/lib/supabase/admin", () => ({
+  createAdminClient: () => ({
+    rpc: st.rpc,
+    from: (table: string) => {
+      st.filters.push(["from", table]);
+      const q = {
+        select: () => q,
+        eq: (k: string, v: unknown) => { st.filters.push([k, v]); return q; },
+        then: (res: (v: unknown) => unknown) => Promise.resolve(st.count).then(res),
+      };
+      return q;
+    },
+  }),
+}));
 import { getSession } from "@/lib/data/salesCoach";
-import { POST } from "../route";
+import { GET, POST } from "../route";
 
 const call = () => POST(new Request("http://x", { method: "POST" }) as never, { params: Promise.resolve({ id: "s1" }) });
 const S = { id: "s1", companyId: "co1", context: "phone", sessionKind: "sales", status: "ended" };
@@ -46,5 +59,29 @@ describe("send-to-crm", () => {
     vi.mocked(getSession).mockResolvedValueOnce({ ...S, status: "active" } as never);
     expect((await call()).status).toBe(409);
     expect(st.rpc).not.toHaveBeenCalled();
+  });
+});
+
+describe("send-to-crm read-back (supervisor round 34 risk sweep)", () => {
+  const read = () => GET(new Request("http://x") as never, { params: Promise.resolve({ id: "s1" }) });
+  it("counts only this call's CRM deliveries in the caller's company", async () => {
+    st.filters = [];
+    st.count = { count: 2, error: null };
+    expect(await (await read()).json()).toEqual({ deliveries: 2 });
+    expect(st.filters).toEqual([["from", "webhook_deliveries"], ["company_id", "co1"], ["event", "call.to_crm"], ["payload->>sessionId", "s1"]]);
+  });
+  it("a call the caller can't open is 404, and nothing is counted", async () => {
+    st.filters = [];
+    vi.mocked(getSession).mockResolvedValueOnce(null);
+    expect((await read()).status).toBe(404);
+    expect(st.filters).toEqual([]);
+  });
+  it("a failed count is a 500 with a sentence, never zero", async () => {
+    st.count = { count: null, error: { message: "boom" } };
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    const r = await read();
+    expect(r.status).toBe(500);
+    expect((await r.json()).error).toBe("Couldn't read whether it was sent.");
+    st.count = { count: 2, error: null };
   });
 });

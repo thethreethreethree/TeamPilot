@@ -137,7 +137,7 @@ function Composer({ pitchId, sessionId, repId, viewerId, onSaved }: { pitchId: s
   // Words whose save got no answer: both Save buttons wait until they change, so one press never posts them twice and
   // tells the rep twice (cross-exam round 32, as the chat composer does).
   const [unsure, setUnsure] = useState<string | null>(null);
-  const held = heldIn(text, unsure) !== null;
+  const held = heldIn(text, unsure) === "whole"; // These boxes never put words back above newer typing, so only the very words sent are held: an added line frees it (supervisor round 33).
 
   useEffect(() => {
     let live = true;
@@ -327,7 +327,7 @@ function ReplyBox({ commentId, onSaved }: { commentId: string; onSaved: () => vo
   const [err, setErr] = useState<string | null>(null);
   // A reply whose send got no answer waits until its words change (cross-exam round 32).
   const [unsure, setUnsure] = useState<string | null>(null);
-  const held = heldIn(text, unsure) !== null;
+  const held = heldIn(text, unsure) === "whole"; // These boxes never put words back above newer typing, so only the very words sent are held: an added line frees it (supervisor round 33).
   // What the box holds now, read when a send ends (the box stays editable while it sends).
   const textRef = useRef("");
   if (!open) {
@@ -376,6 +376,8 @@ function ReplyBox({ commentId, onSaved }: { commentId: string; onSaved: () => vo
         </button>
       </div>
       {err && <p role="alert" className="text-[11px] text-amber-700 dark:text-amber-300">{err}</p>}
+      {/* After Cancel the line above is gone, but the reply may still have been sent: the hold says why (supervisor round 33). */}
+      {held && !err && <p role="status" className="text-[11px] text-amber-700 dark:text-amber-300">This reply may have been sent already. Check the replies, then change the words to send it again.</p>}
     </div>
   );
 }

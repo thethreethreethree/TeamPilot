@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Loader2 } from "lucide-react";
 import LoadFailedLine from "@/components/ui/LoadFailedLine";
 import { sendJson } from "@/lib/http/fetchJson";
@@ -18,7 +18,7 @@ export function SubjectNotes({ subject, id }: { subject: "deal" | "contact" | "a
   const [draft, setDraft] = useState("");
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
-  const load = useCallback(async () => {
+  const load = useCallback(async (): Promise<Note[] | null> => {
     setFailed(false);
     try {
       const r = await fetch(`/api/coach/remote/notes?subject=${subject}&id=${id}`, { cache: "no-store" });
@@ -26,16 +26,23 @@ export function SubjectNotes({ subject, id }: { subject: "deal" | "contact" | "a
       const j = (await r.json()) as { notes?: unknown };
       if (!Array.isArray(j.notes)) throw new Error("shape");
       setNotes(j.notes as Note[]);
+      return j.notes as Note[];
     } catch {
       setFailed(true);
+      return null;
     }
   }, [subject, id]);
+  // A note whose save got no answer and is not in the list read again: Add note waits until the words change, so one
+  // more press cannot add it twice (supervisor round 33). A ref latch stops a double click before the re-render.
+  const [unsure, setUnsure] = useState<string | null>(null);
+  const held = unsure !== null && draft.trim() === unsure;
+  const writingRef = useRef(false);
   useEffect(() => {
     setNotes(null);
     void load();
   }, [load]);
 
-  const send = async (payload: Record<string, unknown>) => {
+  const send = async (payload: Record<string, unknown>): Promise<{ ok: boolean; unknown: boolean; read: Note[] | null }> => {
     setBusy(true);
     setErr(null);
     try {
@@ -43,14 +50,41 @@ export function SubjectNotes({ subject, id }: { subject: "deal" | "contact" | "a
       const r = await sendJson("/api/coach/remote/notes", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload) });
       const j = r.j as { error?: string };
       if (!r.ok) {
-        if (r.unknown) await load();
+        const read = r.unknown ? await load() : null;
         setErr(j.error ?? "Couldn't save that.");
-        return false;
+        return { ok: false, unknown: r.unknown, read };
       }
-      await load();
-      return true;
+      return { ok: true, unknown: false, read: await load() };
     } finally {
       setBusy(false);
+    }
+  };
+  const write = async (body: string) => {
+    if (held || writingRef.current) return;
+    writingRef.current = true;
+    const mine = (list: Note[] | null) => (list ?? []).filter((n) => n.mine && n.body.trim() === body).length;
+    const before = mine(notes);
+    // Only a box still holding the note sent is cleared: words typed while it saved stay (supervisor round 33).
+    const clearSent = () => {
+      setUnsure(null);
+      setDraft((d) => (d.trim() === body ? "" : d));
+    };
+    try {
+      const r = await send({ action: "write", subject, id, body });
+      if (r.ok) return clearSent();
+      if (!r.unknown) return;
+      if (r.read && mine(r.read) > before) {
+        setErr(null);
+        return clearSent();
+      }
+      setUnsure(body);
+      setErr(
+        r.read
+          ? "The server did not answer, so this note may have gone through. Check the notes below, then change the words to add it again."
+          : "The server did not answer, so this note may have gone through, and the notes could not be read again. Change the words to add it again.",
+      );
+    } finally {
+      writingRef.current = false;
     }
   };
   const who = subject === "deal" ? "this deal" : subject === "account" ? "this account" : "this contact";
@@ -61,7 +95,7 @@ export function SubjectNotes({ subject, id }: { subject: "deal" | "contact" | "a
         onSubmit={(e) => {
           e.preventDefault();
           const body = draft.trim();
-          if (body) void send({ action: "write", subject, id, body }).then((ok) => ok && setDraft(""));
+          if (body) void write(body);
         }}
         className="space-y-1"
       >
@@ -76,7 +110,7 @@ export function SubjectNotes({ subject, id }: { subject: "deal" | "contact" | "a
         />
         <div className="flex items-center justify-between gap-2">
           <p className="text-[10px] text-muted">Everyone who can see {who} reads its notes. A customer&apos;s erasure blanks notes that name them.</p>
-          <button type="submit" disabled={busy || !draft.trim()} className="rounded-lg bg-brand px-2 py-1 text-[11px] font-semibold text-white disabled:opacity-50">
+          <button type="submit" disabled={busy || held || !draft.trim()} className="rounded-lg bg-brand px-2 py-1 text-[11px] font-semibold text-white disabled:opacity-50">
             {busy ? "Saving…" : "Add note"}
           </button>
         </div>

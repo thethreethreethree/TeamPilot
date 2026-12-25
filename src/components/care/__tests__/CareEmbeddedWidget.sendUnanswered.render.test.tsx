@@ -96,4 +96,17 @@ describe("Embedded C.A.R.E widget: a send with no clear answer", () => {
     expect(await screen.findByText("This conversation is closed.")).toBeTruthy();
     expect(box.value).toBe(WORDS);
   });
+
+  // Supervisor round 33, broken 6: a second message typed during the send came back under the held one, and Send
+  // stayed off with no line saying to change the first part.
+  it("held words with more typed under them show the line to change the first part", async () => {
+    let fail: () => void = () => {};
+    serve(() => new Promise<Response>((_r, rej) => { fail = () => rej(new TypeError("Failed to fetch")); }), "fail");
+    const box = await send();
+    fireEvent.change(box, { target: { value: "And on holidays?" } });
+    fail();
+    await waitFor(() => expect(box.value).toBe(`${WORDS}\n\nAnd on holidays?`));
+    expect(screen.getByText(/The first part may have posted already\. Check the conversation, then remove or change it before sending/)).toBeTruthy();
+    expect((screen.getByLabelText("Send") as HTMLButtonElement).disabled).toBe(true);
+  });
 });

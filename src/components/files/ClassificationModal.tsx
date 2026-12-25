@@ -243,7 +243,8 @@ export function ClassificationModal({
       const dep = (res.j as { department?: { id?: unknown; name?: unknown } }).department;
       if (!dep || typeof dep.id !== "string") {
         // Created, but the answer was cut off on the way back: find it in a fresh read and select it, never create again.
-        setNewDeptName("");
+        // Only a box still holding the name sent is cleared: a next name typed while it saved stays (supervisor round 33).
+        setNewDeptName((v) => (v.trim() === name ? "" : v));
         const found = (await rereadDepts())?.find((d) => sameName(d.name, name));
         if (found) setDepartmentIds((arr) => (arr.includes(found.id) ? arr : [...arr, found.id]));
         else {
@@ -255,7 +256,7 @@ export function ClassificationModal({
       const made = { id: dep.id, name: typeof dep.name === "string" ? dep.name : name };
       setLocalDepts((arr) => [...arr, made]);
       setDepartmentIds((arr) => [...arr, made.id]); // auto-select it
-      setNewDeptName("");
+      setNewDeptName((v) => (v.trim() === name ? "" : v));
     } finally {
       setCreatingDept(false);
     }

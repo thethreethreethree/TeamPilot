@@ -33,7 +33,7 @@ describe("KPI quota and Escape", () => {
     fireEvent.change(box, { target: { value: "12" } });
     fireEvent.keyDown(box, { key: "Escape" });
     expect((screen.getByLabelText(/Monthly deals-won target per rep/) as HTMLInputElement).value).toBe("12");
-    expect(screen.getByText("Kept your change. Press Escape again to cancel it.").getAttribute("role")).toBe("status");
+    expect(screen.getByText("Not saved yet: press Save to keep it, or Escape again to cancel it.").getAttribute("role")).toBe("status");
     fireEvent.keyDown(box, { key: "Escape" });
     expect(screen.queryByLabelText(/Monthly deals-won target per rep/)).toBeNull();
   });

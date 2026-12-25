@@ -131,6 +131,29 @@ describe("RecordingsTab: a comment with no answer", () => {
     expect(priv.disabled).toBe(false);
   });
 
+  // Supervisor round 33: these boxes hold only the very words sent, so a line added below frees the Save buttons.
+  it("no answer: a line added below the held words frees Save", async () => {
+    post = () => Promise.reject(new TypeError("Failed to fetch"));
+    const box = await typeComment();
+    fireEvent.click(screen.getByRole("button", { name: "Save privately" }));
+    await waitFor(() => expect(line()).toMatch(/change the words to save it again/));
+    fireEvent.change(box, { target: { value: "Slow down here\nAnd breathe" } });
+    expect((screen.getByRole("button", { name: "Save privately" }) as HTMLButtonElement).disabled).toBe(false);
+  });
+
+  // Supervisor round 34: asking the rep replaced the line, and the Save buttons stayed off with nothing saying why.
+  it("no answer, then another message: the reason the Save buttons are off stays on screen", async () => {
+    post = () => Promise.reject(new TypeError("Failed to fetch"));
+    await typeComment();
+    fireEvent.click(screen.getByRole("button", { name: "Save privately" }));
+    await waitFor(() => expect(line()).toMatch(/change the words to save it again/));
+    fireEvent.click(screen.getByRole("button", { name: /Save as team example/i }));
+    await waitFor(() => expect(screen.getAllByRole("status").map((p) => p.textContent).join(" ")).toMatch(/may have been asked/));
+    const lines = screen.getAllByRole("status").map((p) => p.textContent).join(" ");
+    expect(lines).toMatch(/may have been saved already\. Check the call's comments, then change the words to save it again\./);
+    expect((screen.getByRole("button", { name: "Save privately" }) as HTMLButtonElement).disabled).toBe(true);
+  });
+
   it("a save that answers keeps words typed while it was saving", async () => {
     let release: (r: Response) => void = () => {};
     post = () => new Promise<Response>((r) => { release = r; });

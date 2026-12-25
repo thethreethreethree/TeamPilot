@@ -58,4 +58,19 @@ describe("text typed while Draft again runs", () => {
     fireEvent.click(screen.getByRole("button", { name: "Put back your changes" }));
     expect(box.value).toBe("My words");
   });
+
+  // Supervisor round 33, broken 8: Put back wiped a line added to the new draft, with no way back.
+  it("Put back offers the edited new draft back in turn", async () => {
+    const box = await firstDraft();
+    fireEvent.change(box, { target: { value: "Mine" } });
+    fetchMock.mockResolvedValueOnce(ok({ draft: "Second draft" }));
+    fireEvent.click(screen.getByRole("button", { name: /Draft again/ }));
+    await waitFor(() => expect(box.value).toBe("Second draft"));
+    fireEvent.change(box, { target: { value: "Second draft\nHi Dana, I added the pricing table." } });
+    fireEvent.click(screen.getByRole("button", { name: "Put back your changes" }));
+    expect(box.value).toBe("Mine");
+    expect(screen.getByText("Your changes replaced the new draft.")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Put back the new draft" }));
+    expect(box.value).toBe("Second draft\nHi Dana, I added the pricing table.");
+  });
 });

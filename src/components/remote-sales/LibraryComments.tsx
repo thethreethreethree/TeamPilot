@@ -53,7 +53,7 @@ export function LibraryComments({ itemId, clip = null, clipOnly = false }: { ite
   // Words whose post got no answer and are not in the comments read again: Post waits until they change, so one press
   // never posts them twice (cross-exam round 32, as the chat composer does).
   const [unsure, setUnsure] = useState<string | null>(null);
-  const held = heldIn(draft, unsure) !== null;
+  const held = heldIn(draft, unsure) === "whole"; // These boxes never put words back above newer typing, so only the very words sent are held: an added line frees it (supervisor round 33).
 
   useEffect(() => {
     if (!open || list) return;

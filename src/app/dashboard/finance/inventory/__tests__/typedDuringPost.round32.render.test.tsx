@@ -78,4 +78,56 @@ describe("inventory: what a finished posting clears", () => {
     expect(add.disabled).toBe(false);
     expect(screen.queryByText(/this item may have been added/)).toBeNull();
   });
+
+  // Cross-exam round 34 survivors: the cost, SKU and name compares were pinned by no test.
+  it("a cost typed while a Receive was out is kept; the quantity that was sent is cleared", async () => {
+    render(<InventoryPage />);
+    await screen.findByText("Widget");
+    let release: () => void = () => {};
+    st.gate = new Promise<void>((r) => { release = r; });
+    fireEvent.change(input("Quantity"), { target: { value: "5" } });
+    fireEvent.change(input("Unit cost"), { target: { value: "2.50" } });
+    fireEvent.click(row().getByRole("button", { name: "Receive" }));
+    await waitFor(() => expect(st.posts).toHaveLength(1));
+    fireEvent.change(input("Unit cost"), { target: { value: "3.10" } });
+    await act(async () => { release(); });
+    await waitFor(() => expect(input("Quantity").value).toBe(""));
+    expect(input("Unit cost").value).toBe("3.10");
+  });
+
+  it.each([["SKU", "G-2"], ["Name", "Gadget Pro"]])("a %s typed while Add item was out is kept", async (label, typed) => {
+    render(<InventoryPage />);
+    await screen.findByText("Widget");
+    let release: () => void = () => {};
+    st.gate = new Promise<void>((r) => { release = r; });
+    fireEvent.change(screen.getByLabelText("SKU"), { target: { value: "G-1" } });
+    fireEvent.change(screen.getByLabelText("Name"), { target: { value: "Gadget" } });
+    fireEvent.click(screen.getByRole("button", { name: /Add item/ }));
+    await waitFor(() => expect(st.posts).toHaveLength(1));
+    fireEvent.change(screen.getByLabelText(label), { target: { value: typed } });
+    await act(async () => { release(); });
+    const other = label === "SKU" ? "Name" : "SKU";
+    await waitFor(() => expect((screen.getByLabelText(other) as HTMLInputElement).value).toBe(""));
+    expect((screen.getByLabelText(label) as HTMLInputElement).value).toBe(typed);
+  });
+
+  // Supervisor round 33, broken 7: a Receive with no answer held the quantity typed while it was out, never sent.
+  it("a Receive with no answer holds only the numbers sent, not a quantity typed while it was out", async () => {
+    st.post = "drop";
+    render(<InventoryPage />);
+    await screen.findByText("Widget");
+    let release: () => void = () => {};
+    st.gate = new Promise<void>((r) => { release = r; });
+    fireEvent.change(input("Quantity"), { target: { value: "5" } });
+    fireEvent.change(input("Unit cost"), { target: { value: "2.50" } });
+    fireEvent.click(row().getByRole("button", { name: "Receive" }));
+    await waitFor(() => expect(st.posts).toHaveLength(1));
+    fireEvent.change(input("Quantity"), { target: { value: "12" } });
+    await act(async () => { release(); });
+    await new Promise((r) => setTimeout(r, 20));
+    const receive = row().getByRole("button", { name: "Receive" }) as HTMLButtonElement;
+    expect(receive.disabled).toBe(false);
+    fireEvent.change(input("Quantity"), { target: { value: "5" } });
+    expect(receive.disabled).toBe(true);
+  });
 });

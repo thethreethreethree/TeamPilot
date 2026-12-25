@@ -2,7 +2,7 @@
 
 import { SpeakerNamesForm } from "@/components/sales-coach/SpeakerNamesForm";
 import type { SpeakerNames } from "@/lib/coach/remote/speakerNames";
-import { useCallback, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { notesPredateCorrections } from "@/lib/coach/transcriptEdits";
 import { ChevronDown, Loader2, FileText, MessageSquarePlus, Pencil, Search } from "lucide-react";
 import { isCompanyAdminRole, useCurrentUserRole, useIsSalesCoachManager } from "@/lib/hooks/useCurrentUserRole";
@@ -75,6 +75,9 @@ export function SessionTranscript({
   // The line a manager is commenting on, their words, and the result.
   const [commenting, setCommenting] = useState<number | null>(null);
   const [comment, setComment] = useState("");
+  // What the box holds now, read after the save: it closes only while it still holds what was sent (supervisor round 33).
+  const commentRef = useRef("");
+  useEffect(() => { commentRef.current = comment; }, [comment]);
   const [commentBusy, setCommentBusy] = useState(false);
   // A line comment whose save got no answer: Send waits on that line until the words change, so the rep is never told
   // twice by one stray press (supervisor round 31, as the call's comments panel does).
@@ -112,8 +115,10 @@ export function SessionTranscript({
         text: told === true ? "Sent to the rep. It's in the call's comments." : told === false ? "Saved and visible to the rep, but the notification didn't go out." : "Saved. It's in the call's comments.",
       });
       setCommentUnsure(null);
-      setCommenting(null);
-      setComment("");
+      if (commentRef.current.trim() === sent) {
+        setCommenting(null);
+        setComment("");
+      }
       window.dispatchEvent(new Event(CALL_COMMENTS_CHANGED));
     } catch {
       setCommented({ seq, ok: false, text: "Couldn't reach the server." });

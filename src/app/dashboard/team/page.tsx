@@ -65,13 +65,17 @@ function TeamInner() {
   const [invitations, setInvitations] = useState<TeamInvitation[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
+  // The team has been read once: a later failed read keeps that list on screen, said as from before, rather than
+  // blanking it (supervisor round 34: a failed read after a revoke emptied the page).
+  const [loaded, setLoaded] = useState(false);
   const [inviting, setInviting] = useState(false);
 
-  const refresh = async () => {
+  // Says whether the team was read, so a caller never claims "read again" when it was not (supervisor round 34).
+  const refresh = async (): Promise<boolean> => {
     setLoading(true);
     setError("");
     const snap = await fetchTeam();
-    setMembers(snap.members);
+    if (snap.mode !== "live-error") setMembers(snap.members);
     // Best-effort and independent: a failure here costs the department control, not the roster.
     void (async () => {
       try {
@@ -106,16 +110,24 @@ function TeamInner() {
         setManagerByMember(null);
       }
     })();
-    setInvitations(snap.invitations);
     // §3.4 / A14: a failed load must NOT render as the "onboarding hasn't
     // completed" empty state. fetchTeam now flags a query failure as
     // "live-error" (distinct from "live-empty"); show it honestly.
     if (snap.mode === "live-error") {
       setError(
-        "Couldn't load the team — the database rejected the request. If it keeps failing, it is likely an access-policy issue."
+        snap.unreachable
+          ? loaded
+            ? "Couldn't reach the server to read the team again, so the list below is from before."
+            : "Couldn't reach the server to load the team. Check the connection, then try again."
+          : "Couldn't load the team — the database rejected the request. If it keeps failing, it is likely an access-policy issue."
       );
+      setLoading(false);
+      return false;
     }
+    setInvitations(snap.invitations);
+    setLoaded(true);
     setLoading(false);
+    return true;
   };
 
   useEffect(() => {
@@ -232,7 +244,7 @@ function TeamInner() {
             </div>
 
             {/* RSS Phase 9 (Gong F2.8): bulk add with managers. Admins only; the route checks again. */}
-            {amAdmin && <TeamCsvImport onDone={refresh} />}
+            {amAdmin && <TeamCsvImport onDone={() => void refresh()} />}
 
             {loading && (
               <div className="flex items-center justify-center gap-2 text-xs text-muted py-10">
@@ -245,7 +257,7 @@ function TeamInner() {
               <LoadFailedLine onRetry={() => void refresh()} className="text-xs text-red-400">{error}</LoadFailedLine>
             )}
 
-            {!loading && !error && (
+            {!loading && (!error || loaded) && (
               <>
                 <Section title={`Members (${members.length})`}>
                   {members.length === 0 ? (
@@ -772,7 +784,7 @@ function InviteRow({
   onRevoked,
 }: {
   invitation: TeamInvitation;
-  onRevoked: () => void;
+  onRevoked: () => Promise<boolean> | void;
 }) {
   const [busy, setBusy] = useState(false);
   const [copied, setCopied] = useState(false);
@@ -834,8 +846,13 @@ function InviteRow({
     if (res.unknown) {
       // No answer: it may be revoked. The list is read again, so a revoked invitation moves to the revoked list and a
       // second press finds nothing left to revoke (supervisor round 31).
-      onRevoked();
-      toast.error(UNSURE_TITLE, "The server did not answer, so the invitation may have been revoked. The list was read again: check it before revoking again.");
+      const fresh = await onRevoked();
+      toast.error(
+        UNSURE_TITLE,
+        fresh
+          ? "The server did not answer, so the invitation may have been revoked. The list was read again: check it before revoking again."
+          : "The server did not answer, so the invitation may have been revoked, and the list could not be read again. Reload the page in a moment and check it before revoking again.",
+      );
       return "unsure";
     }
     toast.error("Couldn't revoke the invitation", data?.error ?? "Something went wrong — try again.");

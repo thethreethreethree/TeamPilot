@@ -173,7 +173,9 @@ function ToastViewport({
       // z-[120] (supervisor round 32): a refusal toasted from inside a raised dialog (the question box at z-[110], the
       // screenshot editor at z-[90]) sat under its blurred backdrop and could not be read. Toasts now sit above every
       // dialog, below only the keep-what-you-typed note (z-[1000]).
-      className="fixed top-[calc(1rem+env(safe-area-inset-top))] right-4 z-[120] flex flex-col gap-2 max-w-sm pointer-events-none"
+      // While the "Your sign-in has ended" banner shows (SessionWatch marks the page), toasts start below it, so its
+      // sign-in link is never covered (supervisor round 34). 6.5rem clears the banner wrapped to three lines on a phone.
+      className="fixed top-[calc(1rem+env(safe-area-inset-top))] [html[data-session-ended]_&]:top-[calc(6.5rem+env(safe-area-inset-top))] right-4 z-[120] flex flex-col gap-2 max-w-sm pointer-events-none"
     >
       {toasts.map((t) => {
         const Icon = ICON_MAP[t.kind];

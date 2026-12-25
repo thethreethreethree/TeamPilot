@@ -73,21 +73,29 @@ export default function InventoryPage() {
   // The rows whose Receive or Sell got no answer and may be posted: their buttons wait until that row's quantity or cost
   // is changed, so the same posting is never one stray press from going in twice (cross-exam round 30). Each row is held
   // on its own: a second unsure row never frees the first (cross-exam round 31).
-  const [unsureRows, setUnsureRows] = useState<ReadonlySet<string>>(() => new Set());
-  const holdRow = (id: string) => setUnsureRows((s) => new Set(s).add(id));
+  // Each row remembers the numbers it sent, and is held only while its boxes still hold them: a flag set after the
+  // answer landed on numbers typed while it posted, which were never sent (supervisor round 33).
+  const [unsureRows, setUnsureRows] = useState<ReadonlyMap<string, { qty: string; cost?: string }>>(() => new Map());
+  const holdRow = (id: string, sent: { qty: string; cost?: string }) => setUnsureRows((s) => new Map(s).set(id, sent));
   const releaseRow = (id: string) =>
     setUnsureRows((s) => {
       if (!s.has(id)) return s;
-      const next = new Set(s);
+      const next = new Map(s);
       next.delete(id);
       return next;
     });
+  const rowHeld = (id: string) => {
+    const sent = unsureRows.get(id);
+    if (!sent) return false;
+    return (qty[id] ?? "") === sent.qty && (sent.cost === undefined || (cost[id] ?? "") === sent.cost);
+  };
   // A posting that went in clears its row, so the same numbers are not left one press from going in again. Only a box
   // still holding what was sent is cleared: the row stays editable while it posts, and a number typed meanwhile is the
   // person's next one (cross-exam round 32, D5). A Sell sends no cost, so it leaves the cost box alone.
   const settleRow = (id: string, r: boolean | "unsure", sentQty: string, sentCost?: string) => {
-    if (r === "unsure") holdRow(id);
+    if (r === "unsure") holdRow(id, { qty: sentQty, ...(sentCost !== undefined ? { cost: sentCost } : {}) });
     if (r !== true) return;
+    releaseRow(id);
     setQty((q) => (q[id] === sentQty ? { ...q, [id]: "" } : q));
     if (sentCost !== undefined) setCost((c) => (c[id] === sentCost ? { ...c, [id]: "" } : c));
   };
@@ -422,7 +430,6 @@ export default function InventoryPage() {
                         value={qty[i.id] ?? ""}
                         onChange={(e) => {
                           setQty({ ...qty, [i.id]: e.target.value });
-                          releaseRow(i.id);
                         }}
                         placeholder="qty"
                         inputMode="decimal"
@@ -432,7 +439,6 @@ export default function InventoryPage() {
                         value={cost[i.id] ?? ""}
                         onChange={(e) => {
                           setCost({ ...cost, [i.id]: e.target.value });
-                          releaseRow(i.id);
                         }}
                         placeholder="unit cost"
                         inputMode="decimal"
@@ -448,7 +454,7 @@ export default function InventoryPage() {
                           if (!Number.isFinite(c)) return toast.error("Enter the unit cost you paid.");
                           void post({ action: "receive", itemId: i.id, qty: q, unitCost: c }, "Stock received").then((r) => settleRow(i.id, r, rawQ, rawC));
                         }}
-                        disabled={busy || unsureRows.has(i.id)}
+                        disabled={busy || rowHeld(i.id)}
                         className="rounded-md border border-neutral-300 px-2 py-1 text-xs disabled:opacity-40"
                       >
                         Receive
@@ -460,7 +466,7 @@ export default function InventoryPage() {
                           if (!Number.isFinite(q) || q <= 0) return toast.error("Enter a quantity.");
                           void post({ action: "sell", itemId: i.id, qty: q }, "Sale posted — COGS recorded").then((r) => settleRow(i.id, r, rawQ));
                         }}
-                        disabled={busy || unsureRows.has(i.id)}
+                        disabled={busy || rowHeld(i.id)}
                         className="rounded-md bg-neutral-900 px-2 py-1 text-xs text-white disabled:opacity-40"
                       >
                         Sell
@@ -473,7 +479,7 @@ export default function InventoryPage() {
                         Adjust
                       </button>
                     </div>
-                    {unsureRows.has(i.id) && (
+                    {rowHeld(i.id) && (
                       <p role="status" className="mt-1 text-xs text-amber-700">
                         This may have been posted. Check the stock on hand, then change the quantity to post again.
                       </p>

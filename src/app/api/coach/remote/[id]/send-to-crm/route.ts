@@ -18,6 +18,33 @@ import { webhooksConfigured } from "@/lib/coach/remote/webhooks";
  * the call's id; the send job assembles the brief, next steps, follow-up and prospect at send time (crmExport.ts).
  *   → { queued: N } · 409 when the company has no endpoint for it (an admin adds one in Protection → Webhooks).
  */
+/**
+ * GET /api/coach/remote/:id/send-to-crm — how many CRM deliveries are queued for this call, read-only. Every press of
+ * Send to CRM queues another, so after a press with no answer the panel compares this count with the one read before
+ * it: a new delivery means it went, the same count means it did not (A21, as the notes and comments read back).
+ *   → { deliveries: N }. The same checks as POST decide who may ask.
+ */
+export async function GET(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
+  const limited = rateLimit(req, { id: "send-to-crm-read", windowMs: 60_000, max: 30 });
+  if (limited) return limited;
+  const ctx = await resolveApiAuth(req);
+  if (!ctx) return NextResponse.json({ error: "Not authenticated." }, { status: 401 });
+  const { id } = await params;
+  const session = await getSession(id, callerScopedDb(req) ?? (await createClient()));
+  if (!session || session.companyId !== ctx.companyId) return NextResponse.json({ error: "Call not found." }, { status: 404 });
+  const { count, error } = await createAdminClient()
+    .from("webhook_deliveries")
+    .select("id", { count: "exact", head: true })
+    .eq("company_id", ctx.companyId)
+    .eq("event", "call.to_crm")
+    .eq("payload->>sessionId", id);
+  if (error) {
+    console.error(`[send-to-crm] delivery count failed session=${id}: ${error.message}`);
+    return NextResponse.json({ error: "Couldn't read whether it was sent." }, { status: 500 });
+  }
+  return NextResponse.json({ deliveries: count ?? 0 });
+}
+
 export async function POST(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   const limited = rateLimit(req, { id: "send-to-crm", windowMs: 60_000, max: 10 });
   if (limited) return limited;

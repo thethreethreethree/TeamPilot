@@ -47,6 +47,10 @@ import { sendJson } from "@/lib/http/fetchJson";
 // A review with no answer may have been made (and counted as a practice); another press makes a new one.
 const REVIEW_NO_ANSWER =
   "The server did not answer, so the review may have been made. Pressing End & review again makes a new one.";
+// An assigned practice is scored once, and its score shows with the assignment in Training: the sentence says where to
+// look, since pressing again is refused as already scored (supervisor round 34).
+const ASSIGNED_REVIEW_NO_ANSWER =
+  "The server did not answer, so this practice may have been scored. Its score shows with the assignment in Remote Sales, Training: check there before reviewing it again.";
 
 type Msg = { role: "rep" | "prospect"; text: string; seal?: string };
 type Review = {
@@ -102,6 +106,10 @@ export default function SalesCoachRoleplayPage() {
   const [input, setInput] = useState("");
   const [sending, setSending] = useState(false);
   const [reviewing, setReviewing] = useState(false);
+  // A review with no answer may have been made, and counted: until another line is added, the button says that a press
+  // makes a second one (risk sweep after supervisor round 34, as Send to CRM does). Keyed on the lines reviewed.
+  const [reviewMaybeAt, setReviewMaybeAt] = useState<number | null>(null);
+  const reviewingRef = useRef(false);
   const [review, setReview] = useState<Review | null>(null);
   const [scorecard, setScorecard] = useState<Scorecard | null>(null);
   // The skill the rep is drilling, carried from the Training tab via ?focus=. When set, the prospect creates moments
@@ -437,7 +445,7 @@ export default function SalesCoachRoleplayPage() {
       }),
     });
     if (!res.ok) {
-      if (res.unknown) throw new Error(phaseArg === "review" ? REVIEW_NO_ANSWER : "Couldn't reach the coach");
+      if (res.unknown) throw new Error(phaseArg === "review" ? (assignment ? ASSIGNED_REVIEW_NO_ANSWER : REVIEW_NO_ANSWER) : "Couldn't reach the coach");
       const said = (res.j as { error?: unknown }).error;
       throw new Error(typeof said === "string" && said.trim() ? said : "Couldn't reach the coach");
     }
@@ -490,7 +498,9 @@ export default function SalesCoachRoleplayPage() {
   const ptt = usePushToTalk((a) => void hear(a));
 
   const endReview = async () => {
-    if (reviewing) return;
+    if (reviewing || reviewingRef.current) return;
+    reviewingRef.current = true;
+    const lines = messages.length;
     setReviewing(true);
     setError(null);
     try {
@@ -498,7 +508,7 @@ export default function SalesCoachRoleplayPage() {
       // A cut-off answer left the review undefined, the page blank and the practice's saved copy deleted (cross-exam
       // round 33, D1). The copy is dropped only once a whole review is here.
       const whole = rev as Partial<Review> | undefined;
-      if (!whole || typeof whole !== "object" || typeof whole.summary !== "string") throw new Error(REVIEW_NO_ANSWER);
+      if (!whole || typeof whole !== "object" || typeof whole.summary !== "string") throw new Error(assignment ? ASSIGNED_REVIEW_NO_ANSWER : REVIEW_NO_ANSWER);
       setReview(rev as Review);
       setScorecard((sc as Scorecard | undefined) ?? null);
       setAttempt((at as { passed: boolean | null; passScore: number | null } | undefined) ?? null);
@@ -510,8 +520,11 @@ export default function SalesCoachRoleplayPage() {
         /* ignore */
       }
     } catch (e) {
-      setError(errorText(e));
+      const said = errorText(e);
+      if (said === REVIEW_NO_ANSWER || said === ASSIGNED_REVIEW_NO_ANSWER) setReviewMaybeAt(lines);
+      setError(said);
     } finally {
+      reviewingRef.current = false;
       setReviewing(false);
     }
   };
@@ -825,7 +838,7 @@ export default function SalesCoachRoleplayPage() {
                   className="text-[11px] text-muted hover:text-ember-400 disabled:opacity-40 shrink-0 whitespace-nowrap px-1"
                   title="End the roleplay and get a review"
                 >
-                  {reviewing ? "Reviewing…" : "End & review"}
+                  {reviewing ? "Reviewing…" : reviewMaybeAt === messages.length ? "Review again anyway" : "End & review"}
                 </button>
                 {voiceAllowed && (
                   <button

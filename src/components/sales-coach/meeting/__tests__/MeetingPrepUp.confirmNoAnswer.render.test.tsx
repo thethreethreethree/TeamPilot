@@ -99,4 +99,42 @@ describe("a prep document save with no answer", () => {
     expect((await screen.findByRole("alert")).textContent).toBe("Uploaded file not found.");
     expect(screen.queryByRole("button", { name: "Check again" })).toBeNull();
   });
+
+  // Supervisor round 33, broken 2 (cross-exam D4).
+  it("the same PDF picked again while its save may have gone in is not sent again", async () => {
+    serve();
+    await pick(pdf());
+    await screen.findByRole("alert");
+    fireEvent.change(document.querySelector('input[type="file"]') as HTMLInputElement, { target: { files: [pdf()] } });
+    expect((await screen.findByRole("alert")).textContent).toMatch(/may already be added\. Press Check again/);
+    expect(st.confirms).toBe(1);
+  });
+
+  // Cross-exam round 34, D3: Check again finding one image wiped a different image picked meanwhile, and its note.
+  it("Check again that finds one image keeps a different image picked meanwhile, with its note", async () => {
+    serve();
+    await pick(new File(["x"], "a.png", { type: "image/png" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Add image" }));
+    await screen.findByRole("alert");
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    fireEvent.change(document.querySelector('input[type="file"]') as HTMLInputElement, { target: { files: [new File(["y"], "b.png", { type: "image/png" })] } });
+    const note = (await screen.findByLabelText(/Add a note describing what this image shows/)) as HTMLTextAreaElement;
+    fireEvent.change(note, { target: { value: "Whiteboard from Tuesday" } });
+    st.docs = [doc("d1", "a.png", "image")];
+    fireEvent.click(screen.getByRole("button", { name: "Check again" }));
+    await waitFor(() => expect(screen.queryByRole("button", { name: "Check again" })).toBeNull());
+    expect((screen.getByLabelText(/Add a note describing what this image shows/) as HTMLTextAreaElement).value).toBe("Whiteboard from Tuesday");
+    expect(screen.getByText("b.png")).toBeTruthy();
+  });
+
+  it("Check again that reads the list without the file says it was not added and frees it to add again", async () => {
+    serve();
+    await pick(pdf());
+    await screen.findByRole("alert");
+    fireEvent.click(screen.getByRole("button", { name: "Check again" }));
+    expect(await screen.findByText(/is not in the list, so it was not added\. You can add it again/)).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Check again" })).toBeNull();
+    fireEvent.change(document.querySelector('input[type="file"]') as HTMLInputElement, { target: { files: [pdf()] } });
+    await waitFor(() => expect(st.confirms).toBe(2));
+  });
 });

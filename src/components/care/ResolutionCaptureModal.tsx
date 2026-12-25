@@ -55,8 +55,19 @@ export function ResolutionCaptureModal({
   // immutable resolution records (and can double the mark-resolved
   // transition). See the append-only double-write class.
   const submittingRef = useRef(false);
+  // Escape and the header X wait while the capture is saving, as Skip does: closing then hid the sentence about a save
+  // with no answer, and a capture that landed afterwards moved the agent on (cross-exam round 34, D9). The key that did
+  // nothing is explained.
+  const [waitNote, setWaitNote] = useState(false);
+  const close = () => {
+    if (submittingRef.current) {
+      setWaitNote(true);
+      return;
+    }
+    onClose();
+  };
   // Escape closes, Tab stays inside, focus moves in and back (audit 2026-12-15: this one had none of it).
-  const dialogRef = useDialog(onClose, open);
+  const dialogRef = useDialog(close, open);
 
   if (!open) return null;
 
@@ -128,7 +139,8 @@ export function ResolutionCaptureModal({
           </div>
           <button
             type="button"
-            onClick={onClose}
+            onClick={close}
+            disabled={submitting}
             aria-label="Close"
             className="text-muted hover:text-primary"
           >
@@ -210,6 +222,9 @@ export function ResolutionCaptureModal({
           </div>
           </LearningHint>
 
+          {waitNote && submitting && (
+            <p role="status" className="text-xs text-secondary">Saving the capture. It can be closed once that is done.</p>
+          )}
           {error && (
             <div role="alert" className="bg-red-500/5 border border-red-500/30 rounded-md p-2 text-xs text-red-700 dark:text-red-300">
               {error}

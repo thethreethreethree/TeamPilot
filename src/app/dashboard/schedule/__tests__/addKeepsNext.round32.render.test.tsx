@@ -40,4 +40,28 @@ describe("adding staff while the form changes", () => {
     fireEvent.click(screen.getByRole("button", { name: /Add staff/ }));
     await waitFor(() => expect((screen.getByLabelText("Name") as HTMLInputElement).value).toBe(""));
   });
+
+  // Supervisor round 33, broken 7: with no answer, the hold landed on the name typed while it saved.
+  it("with no answer, only the person sent is held, never the next one typed", async () => {
+    let release: () => void = () => {};
+    vi.stubGlobal("fetch", vi.fn(async (_url: string, init?: RequestInit) => {
+      if (init?.method === "POST") {
+        await new Promise<void>((r) => { release = r; });
+        throw new TypeError("Failed to fetch");
+      }
+      return new Response(JSON.stringify({ employees: [] }), { status: 200 });
+    }));
+    render(<RosterPage />);
+    const name = (await screen.findByLabelText("Name")) as HTMLInputElement;
+    fireEvent.change(name, { target: { value: "Ana Lopez" } });
+    fireEvent.click(screen.getByRole("button", { name: /Add staff/ }));
+    fireEvent.change(name, { target: { value: "Ben Ito" } });
+    await act(async () => { release(); });
+    await new Promise((r) => setTimeout(r, 20));
+    const add = screen.getByRole("button", { name: /Add staff/ }) as HTMLButtonElement;
+    expect(add.disabled).toBe(false);
+    fireEvent.change(name, { target: { value: "Ana Lopez" } });
+    expect(add.disabled).toBe(true);
+    expect(screen.getByText(/Ana Lopez may have been added/)).toBeTruthy();
+  });
 });

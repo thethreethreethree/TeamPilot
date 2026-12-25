@@ -23,6 +23,8 @@ describe("closing the summary while it is out", () => {
     render(<SummarizeModal topic={topic} messages={[]} onClose={onClose} onPost={onPost} />);
     await act(async () => { fireEvent.click(screen.getByRole("button", { name: /Post to conversation/ })); });
     fireEvent.keyDown(document, { key: "Escape" });
+    // Supervisor round 34: the key that did nothing is explained.
+    expect(screen.getByText("Posting the summary. It can be closed once that is done.").getAttribute("role")).toBe("status");
     const discard = screen.getByRole("button", { name: "Discard" }) as HTMLButtonElement;
     expect(discard.disabled).toBe(true);
     fireEvent.click(discard);
@@ -42,7 +44,9 @@ describe("closing the summary while it is out", () => {
     await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Check the thread again" })); });
     fireEvent.keyDown(document, { key: "Escape" });
     expect(onClose).not.toHaveBeenCalled();
+    expect(screen.getByText("Checking the thread. It can be closed once that is done.")).toBeTruthy();
     await act(async () => { found("not-posted"); });
+    expect(screen.queryByText(/It can be closed once that is done/)).toBeNull();
     fireEvent.keyDown(document, { key: "Escape" });
     expect(onClose).toHaveBeenCalledTimes(1);
   });

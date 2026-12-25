@@ -18,7 +18,9 @@ export function DealEmailDraft({ dealId, contacts, endpoint, words }: { dealId: 
   const [copied, setCopied] = useState(false);
   // The text the coach last wrote, so a new draft that lands over the rep's own changes keeps them one press away
   // (the Co-pilot draft keeps what an agent typed the same way, A21).
-  const [replaced, setReplaced] = useState<string | null>(null);
+  // What a new draft replaced, offered back. Putting it back offers what it replaced in turn ("draft"), so a line added
+  // to the new draft is never lost by Put back (supervisor round 33).
+  const [replaced, setReplaced] = useState<{ text: string; kind: "mine" | "draft" } | null>(null);
   // The box stays editable while the coach writes, so the text compared when a draft lands is what the box holds then,
   // not what it held when the button was pressed.
   const draftRef = useRef<string | null>(null);
@@ -45,7 +47,7 @@ export function DealEmailDraft({ dealId, contacts, endpoint, words }: { dealId: 
       const now = draftRef.current;
       // An unedited draft replaced by another keeps the earlier offer: the rep's changes stay one press away.
       const edited = now !== null && now.trim() !== "" && now !== writtenRef.current && now !== next;
-      setReplaced((prev) => (edited ? now : prev));
+      setReplaced((prev) => (edited ? { text: now, kind: "mine" } : prev && prev.kind === "mine" ? prev : null));
       writtenRef.current = next;
       showDraft(next);
     } catch (e) {
@@ -75,16 +77,17 @@ export function DealEmailDraft({ dealId, contacts, endpoint, words }: { dealId: 
       {note && <p role="status" className="text-xs text-amber-700 dark:text-amber-300">{note}</p>}
       {replaced !== null && (
         <p role="status" className="flex flex-wrap items-center gap-2 text-xs text-secondary">
-          The new draft replaced your changes.
+          {replaced.kind === "mine" ? "The new draft replaced your changes." : "Your changes replaced the new draft."}
           <button
             type="button"
             onClick={() => {
-              showDraft(replaced);
-              setReplaced(null);
+              const now = draftRef.current;
+              showDraft(replaced.text);
+              setReplaced(now !== null && now.trim() && now !== replaced.text ? { text: now, kind: replaced.kind === "mine" ? "draft" : "mine" } : null);
             }}
             className="font-semibold text-primary underline"
           >
-            Put back your changes
+            {replaced.kind === "mine" ? "Put back your changes" : "Put back the new draft"}
           </button>
         </p>
       )}

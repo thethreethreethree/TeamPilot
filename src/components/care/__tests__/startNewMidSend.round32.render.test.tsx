@@ -66,16 +66,36 @@ async function sendThenStartNew(w: Widget, st: { posted: number }) {
 }
 
 describe.each(WIDGETS)("$name: after Start new (round 32)", (w) => {
-  it("no answer and the old thread cannot be read: the words come back, said honestly, and Send waits for a change", async () => {
+  it("no answer and the old thread cannot be read: the words come back, said honestly, and can be sent in the new one", async () => {
+    // Supervisor round 34: the line invited sending them while Send stayed off. The new conversation does not hold them,
+    // so Send is free and the line says to send them here if they did not arrive.
     const st = serve(w, "fail");
     const box = await sendThenStartNew(w, st);
     st.answer(new TypeError("Failed to fetch"));
     await waitFor(() => expect(box().value).toBe(WORDS));
-    expect(screen.getByText(/may already be with our team, from before you started a new conversation/)).toBeTruthy();
-    const send = screen.getByLabelText(w.send) as HTMLButtonElement;
-    expect(send.disabled).toBe(true);
-    fireEvent.change(box(), { target: { value: WORDS + " Thanks" } });
-    expect(send.disabled).toBe(false);
+    expect(screen.getByRole("alert").textContent).toMatch(/in the conversation before this one\. It is back in the box: send it here if it did not arrive\.$/);
+    expect((screen.getByLabelText(w.send) as HTMLButtonElement).disabled).toBe(false);
+  });
+
+  it("words held in the old thread are freed by Start new, so Send is never off with nothing saying why", async () => {
+    // Supervisor round 34: after a no-answer hold, Start new cleared the line but not the hold.
+    const st = serve(w, "fail");
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    w.mount();
+    fireEvent.click(await screen.findByLabelText("Open support chat"));
+    const box = (await screen.findByLabelText("Type your message")) as HTMLTextAreaElement;
+    await screen.findByText("My old question");
+    fireEvent.change(box, { target: { value: WORDS } });
+    fireEvent.click(screen.getByLabelText(w.send));
+    await waitFor(() => expect(st.posted).toBe(1));
+    st.answer(new TypeError("Failed to fetch"));
+    await waitFor(() => expect(box.value).toBe(WORDS));
+    expect((screen.getByLabelText(w.send) as HTMLButtonElement).disabled).toBe(true);
+    fireEvent.click(screen.getByLabelText("Start a new conversation"));
+    fireEvent.click(await screen.findByRole("button", { name: "Start new" }));
+    await waitFor(() => expect(screen.queryByText("My old question")).toBeNull());
+    expect((screen.getByLabelText("Type your message") as HTMLTextAreaElement).value).toBe(WORDS);
+    expect((screen.getByLabelText(w.send) as HTMLButtonElement).disabled).toBe(false);
   });
 
   it("a 500 that says the words were saved, with the old thread unreadable: they never come back", async () => {

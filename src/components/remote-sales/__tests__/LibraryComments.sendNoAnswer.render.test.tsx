@@ -74,4 +74,30 @@ describe("LibraryComments: a post with no answer", () => {
     expect(fetchMock).toHaveBeenCalledTimes(2);
     expect(box().value).toBe("Nice close");
   });
+
+  // Supervisor round 33, broken 6 (cross-exam D6): adding a line under held words kept Post off, against its own line.
+  // Cross-exam round 34 survivor: the clear-only-what-was-sent compare had no test.
+  it("a post that answers keeps words typed while it was saving", async () => {
+    await openAndType();
+    let answer: (r: Response) => void = () => {};
+    fetchMock.mockImplementationOnce(() => new Promise<Response>((r) => { answer = r; }));
+    fireEvent.click(screen.getByRole("button", { name: "Post" }));
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(2));
+    fireEvent.change(box(), { target: { value: "And the follow-up too" } });
+    answer(new Response(JSON.stringify({ comment: saved }), { status: 200 }));
+    await screen.findByText("Nice close", { selector: "p, span, div" });
+    expect(box().value).toBe("And the follow-up too");
+  });
+
+  it("a line added under the held words frees Post, as the alert says", async () => {
+    await openAndType();
+    fetchMock.mockImplementationOnce(() => Promise.reject(new TypeError("Failed to fetch")));
+    fetchMock.mockImplementationOnce(() => json({ comments: [] }));
+    fireEvent.click(screen.getByRole("button", { name: "Post" }));
+    await waitFor(() => expect(screen.getByRole("alert")).toBeTruthy());
+    const post = screen.getByRole("button", { name: "Post" }) as HTMLButtonElement;
+    expect(post.disabled).toBe(true);
+    fireEvent.change(box(), { target: { value: "Nice close\nAlso the opener at 0:40 was strong" } });
+    expect(post.disabled).toBe(false);
+  });
 });

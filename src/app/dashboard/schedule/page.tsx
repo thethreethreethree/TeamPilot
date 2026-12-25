@@ -31,7 +31,9 @@ export default function ScheduleRosterPage() {
   // person is never one stray press from being added twice (cross-exam round 30). Holds the name, and its sentence is
   // drawn from it rather than from formError, which an edit or a status change clears (cross-exam round 31).
   const [addHeld, setAddHeld] = useState<string | null>(null);
-  useEffect(() => setAddHeld(null), [form]);
+  // Held while the form still names the person sent, not reset by an effect: a reset on every edit, then a hold set
+  // after the re-read, landed on the next person typed while it saved (supervisor round 33).
+  const addIsHeld = addHeld !== null && form.name.trim() === addHeld;
   const [togglingId, setTogglingId] = useState<string | null>(null);
   const togglingRef = useRef<Set<string>>(new Set()); // per-id double-submit latch (RQ13 class)
   const [editingId, setEditingId] = useState<string | null>(null);
@@ -79,7 +81,7 @@ export default function ScheduleRosterPage() {
     e.preventDefault();
     // savingRef is a synchronous latch — the `saving` state alone can double-fire (two fast clicks both
     // read saving === false before the re-render), creating a DUPLICATE staff record.
-    if (!form.name.trim() || saving || savingRef.current || addHeld !== null) return;
+    if (!form.name.trim() || saving || savingRef.current || addIsHeld) return;
     savingRef.current = true;
     setSaving(true);
     setFormError(null);
@@ -91,7 +93,10 @@ export default function ScheduleRosterPage() {
     const copiesBefore = copies(roster);
     // Only a form still holding the person who was added is cleared: the form stays editable while it saves, and a
     // name typed meanwhile is the next person (supervisor round 32).
-    const clearSent = () => setForm((f) => (f.name.trim() === name ? EMPTY : f));
+    const clearSent = () => {
+      setAddHeld(null);
+      setForm((f) => (f.name.trim() === name ? EMPTY : f));
+    };
     const noAnswer = async () => {
       const list = await load();
       if (list && copies(list) > copiesBefore) {
@@ -252,14 +257,14 @@ export default function ScheduleRosterPage() {
           />
         </div>
         {formError && <p role="alert" className="text-xs text-red-300">{formError}</p>}
-        {addHeld !== null && (
+        {addIsHeld && (
           <p role="status" className="text-xs text-amber-300">
             The server did not answer, so {addHeld} may have been added. Check the list below; change the form to add them again.
           </p>
         )}
         <button
           type="submit"
-          disabled={!form.name.trim() || saving || addHeld !== null}
+          disabled={!form.name.trim() || saving || addIsHeld}
           className="inline-flex items-center gap-2 rounded-lg bg-brand px-4 py-2 text-sm font-semibold text-black disabled:opacity-50"
         >
           {saving ? <Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden /> : <UserPlus className="w-3.5 h-3.5" aria-hidden />}

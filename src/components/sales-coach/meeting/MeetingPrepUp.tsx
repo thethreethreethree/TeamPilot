@@ -156,13 +156,22 @@ export function MeetingPrepUp({ onStart }: { onStart?: (prepId: string) => void 
 
   // A fresh copy of the file's name in the list means the save went in; otherwise it is held with a sentence.
   const settleAdd = useCallback(
-    async (filename: string, before: number) => {
+    async (filename: string, before: number, checked = false) => {
       const list = await rereadDocs();
       if (list) setDocuments(list);
       if (list && list.filter((d) => d.filename === filename).length > before) {
-        setPending(null);
+        // Only this file's pending image goes: a different image picked meanwhile, and its note, stay (cross-exam round 34, D3).
+        setPending((p) => (p?.file.name === filename ? null : p));
         setConfirmHeld(null);
         setUploadError(null);
+        return;
+      }
+      // Check again read the list and the file is still not there: it was not added, so it may be added again. The
+      // hold used to last until the file was renamed or the page reloaded, which starts an empty prep (supervisor
+      // round 33).
+      if (checked && list) {
+        setConfirmHeld(null);
+        setUploadError(`“${filename}” is not in the list, so it was not added. You can add it again.`);
         return;
       }
       setConfirmHeld({ filename, before });
@@ -179,7 +188,7 @@ export function MeetingPrepUp({ onStart }: { onStart?: (prepId: string) => void 
     if (!confirmHeld || checking) return;
     setChecking(true);
     try {
-      await settleAdd(confirmHeld.filename, confirmHeld.before);
+      await settleAdd(confirmHeld.filename, confirmHeld.before, true);
     } finally {
       setChecking(false);
     }
@@ -188,6 +197,12 @@ export function MeetingPrepUp({ onStart }: { onStart?: (prepId: string) => void 
   const uploadDoc = useCallback(
     async (file: File, note: string) => {
       if (!prepId) return;
+      // The same file picked again while its save may have gone in is held for documents too, not only images: a text
+      // or PDF went straight to a second save (supervisor round 33, cross-exam D4).
+      if (confirmHeld?.filename === file.name) {
+        setUploadError(`“${file.name}” may already be added. Press Check again before adding it again.`);
+        return;
+      }
       const before = documents.filter((d) => d.filename === file.name).length;
       setConfirmHeld(null);
       setUploading(true);
@@ -226,7 +241,7 @@ export function MeetingPrepUp({ onStart }: { onStart?: (prepId: string) => void 
         setUploading(false);
       }
     },
-    [prepId, supabase, documents, settleAdd]
+    [prepId, supabase, documents, settleAdd, confirmHeld]
   );
 
   const onPickFile = (file: File | null) => {

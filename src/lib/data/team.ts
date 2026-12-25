@@ -30,6 +30,9 @@ export type TeamSnapshot = {
   // masquerade as live-empty). Callers that only care about data can keep
   // ignoring `mode`; surfaces that show an empty state should branch on it.
   mode: "live-data" | "live-empty" | "live-error" | "demo-unavailable";
+  // With "live-error": the server could not be reached at all (the client answers status 0 for a dropped connection),
+  // so nothing was rejected. The page says that instead of blaming the database (supervisor round 34).
+  unreachable?: boolean;
 };
 
 export async function fetchTeam(): Promise<TeamSnapshot> {
@@ -81,5 +84,6 @@ export async function fetchTeam(): Promise<TeamSnapshot> {
       : members.length === 0 && invitations.length === 0
         ? "live-empty"
         : "live-data",
+    unreachable: (!!membersRes.error && membersRes.status === 0) || (!!invitesRes.error && invitesRes.status === 0),
   };
 }

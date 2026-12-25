@@ -1725,6 +1725,10 @@ export function ConversationsApp({
         // Sent: the sent reply is not kept, whatever changed while it was sending and wherever the agent is now. A reply
         // typed afresh in a remounted screen during the send is a new one and stays.
         if (readKeptReplyDraft(sentTo)?.text === sentText) keepReplyDraft(sentTo, "", false);
+        // The offer to put back what was typed before the Co-pilot draft is over once that reply is sent, also when the
+        // agent has opened another conversation meanwhile: it no longer offers stale words on coming back (cross-exam
+        // round 34, D8). The open conversation's offer is settled below with its composer.
+        if (selectedIdRef.current !== sentTo) replacedForRef.current.delete(sentTo);
         // The composer is cleared only while it still holds the sent reply: a Co-Pilot draft asked for during the send
         // is a new reply and stays (cross-exam round 14).
         if (mountedRef.current && selectedIdRef.current === sentTo && draftRef.current === sentText) {

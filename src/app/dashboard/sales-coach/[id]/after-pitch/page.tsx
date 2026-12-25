@@ -668,7 +668,7 @@ export default function AfterPitchPage() {
                 </button>
                 {renameEscHeld && (
                   <p role="status" className="basis-full text-[10px] text-muted">
-                    Kept your change. Press Escape again to cancel it.
+                    Not saved yet: press Save to keep it, or Escape again to cancel it.
                   </p>
                 )}
               </div>

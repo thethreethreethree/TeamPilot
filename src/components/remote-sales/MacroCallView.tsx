@@ -3,7 +3,7 @@
 import { CallContacts } from "./CallContacts";
 import { isSignedOut, SIGNED_OUT } from "@/lib/http/signedOut";
 import { CallPipelineLink } from "./CallPipelineLink";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { CalendarClock, Check, CheckCircle2, ClipboardCopy, Loader2, Mail, MessageSquareText, Sparkles } from "lucide-react";
 import { callSkillScores } from "@/lib/coach/remote/yesterdayMetrics";
@@ -324,17 +324,44 @@ function FollowUp({ sessionId }: { sessionId: string }) {
   const [err, setErr] = useState<string | null>(null);
   const [copied, setCopied] = useState<string | null>(null);
   // "Send to CRM" (0330; the PDF's "API integration (SalesForce/whatever platform the company uses)").
-  const [crm, setCrm] = useState<{ state: "idle" | "sending" | "sent" | "failed"; note?: string }>({ state: "idle" });
-  const sendToCrm = async () => {
-    setCrm({ state: "sending" });
-    const r = await sendJson(`/api/coach/remote/${sessionId}/send-to-crm`, { method: "POST" });
-    // No answer: the delivery may be queued already, and every press queues another, so "try again" sent the call to
-    // the company's CRM twice (supervisor round 28). Say it may have gone and let them check first.
-    if (r.unknown) {
-      return setCrm({ state: "failed", note: "The server did not answer, so it may have been sent. Check your CRM before sending again, or it arrives twice." });
+  // "unsure": no answer and the count could not tell, so the button turns into a deliberate "Send again anyway".
+  const [crm, setCrm] = useState<{ state: "idle" | "sending" | "sent" | "failed" | "unsure"; note?: string }>({ state: "idle" });
+  const crmSendingRef = useRef(false);
+  // How many deliveries are queued for this call, or null when that could not be read.
+  const crmCount = async (): Promise<number | null> => {
+    try {
+      const r = await fetch(`/api/coach/remote/${encodeURIComponent(sessionId)}/send-to-crm`, { cache: "no-store" });
+      const j = (await r.json().catch(() => null)) as { deliveries?: unknown } | null;
+      return r.ok && typeof j?.deliveries === "number" ? j.deliveries : null;
+    } catch {
+      return null;
     }
-    if (!r.ok) return setCrm({ state: "failed", note: (r.j as { error?: string } | null)?.error ?? "Couldn't send it. Try again." });
-    setCrm({ state: "sent", note: "Sent to your CRM — the brief, key points, next steps and follow-up go to your company's connection within a few minutes." });
+  };
+  const sendToCrm = async () => {
+    if (crmSendingRef.current) return;
+    crmSendingRef.current = true;
+    setCrm({ state: "sending" });
+    try {
+      const before = await crmCount();
+      const r = await sendJson(`/api/coach/remote/${sessionId}/send-to-crm`, { method: "POST" });
+      // No answer: the delivery may be queued already, and every press queues another, so "try again" sent the call to
+      // the company's CRM twice (supervisor round 28). The deliveries are counted again: one more means it went, the
+      // same number means it did not; when that cannot be told, sending again is a deliberate second press.
+      if (r.unknown) {
+        const after = before === null ? null : await crmCount();
+        if (before !== null && after !== null && after > before) {
+          return setCrm({ state: "sent", note: "Sent to your CRM: the server's answer was lost, but the delivery is queued. It reaches your company's connection within a few minutes." });
+        }
+        if (before !== null && after !== null) {
+          return setCrm({ state: "failed", note: "The server did not answer, and nothing was queued, so it was not sent. Try again." });
+        }
+        return setCrm({ state: "unsure", note: "The server did not answer, so it may have been sent, and that could not be checked. Look in your CRM first: sending again sends it twice if it went." });
+      }
+      if (!r.ok) return setCrm({ state: "failed", note: (r.j as { error?: string } | null)?.error ?? "Couldn't send it. Try again." });
+      setCrm({ state: "sent", note: "Sent to your CRM — the brief, key points, next steps and follow-up go to your company's connection within a few minutes." });
+    } finally {
+      crmSendingRef.current = false;
+    }
   };
   useEffect(() => {
     let live = true;
@@ -409,9 +436,9 @@ function FollowUp({ sessionId }: { sessionId: string }) {
           className="inline-flex items-center gap-1.5 rounded-lg border border-default px-3 py-1.5 text-xs text-primary hover:border-brand disabled:opacity-50"
         >
           {crm.state === "sending" ? <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden /> : null}
-          {crm.state === "sent" ? "Sent to CRM" : "Send to CRM"}
+          {crm.state === "sent" ? "Sent to CRM" : crm.state === "unsure" ? "Send again anyway" : "Send to CRM"}
         </button>
-        {crm.note && <p role="status" className={`text-[11px] ${crm.state === "failed" ? "text-amber-700 dark:text-amber-300" : "text-secondary"}`}>{crm.note}</p>}
+        {crm.note && <p role="status" className={`text-[11px] ${crm.state === "failed" || crm.state === "unsure" ? "text-amber-700 dark:text-amber-300" : "text-secondary"}`}>{crm.note}</p>}
       </div>
     </div>
   );

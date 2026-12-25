@@ -47,8 +47,13 @@ export function SummarizeModal({
   // Escape, the backdrop and Discard wait while the post or the check is out: closing then threw the summary away, and a
   // failed post had nothing left to post again but a new AI run (2026-12-25).
   const checkingRef = useRef(false);
+  // Said when closing is refused, so the key or click that did nothing is explained (supervisor round 34).
+  const [waitNote, setWaitNote] = useState(false);
   const close = () => {
-    if (postingRef.current || checkingRef.current) return;
+    if (postingRef.current || checkingRef.current) {
+      setWaitNote(true);
+      return;
+    }
     onClose();
   };
   const handleCheck = async () => {
@@ -151,6 +156,11 @@ export function SummarizeModal({
               </button>
             )}
           </div>
+        )}
+        {waitNote && (posting || checking) && (
+          <p role="status" className="text-xs text-secondary">
+            {posting ? "Posting the summary. It can be closed once that is done." : "Checking the thread. It can be closed once that is done."}
+          </p>
         )}
         {checkNote && (
           <p role="status" className="text-xs text-secondary">

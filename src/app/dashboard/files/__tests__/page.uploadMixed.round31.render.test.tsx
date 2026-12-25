@@ -73,6 +73,7 @@ describe("Files library: a batch with one unsure file and one refused", () => {
     fireEvent.click(await screen.findByText("save"));
     await waitFor(() => expect(toasts.error[0]?.[0]).toBe("Not sure it went through"));
     expect(toasts.error[0]?.[1]).toMatch(/a file may have been saved/);
-    expect(toasts.error[0]?.[1]).toMatch(/One file was not uploaded, e\.g\. notes\.pdf: Storage is full\./);
+    expect(toasts.error[0]?.[1]).toMatch(/notes\.pdf was not uploaded: Storage is full\.$/); // Supervisor round 33: no ".." and no "e.g." for one file.
+    expect(toasts.error[0]?.[1]).not.toMatch(/\.\.|e\.g\./);
   });
 });

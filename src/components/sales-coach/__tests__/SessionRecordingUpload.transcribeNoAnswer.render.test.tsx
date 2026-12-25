@@ -15,7 +15,7 @@ vi.mock("@/components/learning/LearningHint", () => ({ LearningHint: ({ children
 
 import { SessionRecordingUpload } from "../SessionRecordingUpload";
 
-const st = { finalize: "drop" as "drop" | "gateway" | "refuse", retrans: 0 };
+const st = { finalize: "drop" as "drop" | "gateway" | "refuse", retrans: 0, segments: "none" as "none" | "some" | "fail" };
 function serve() {
   vi.stubGlobal(
     "fetch",
@@ -30,6 +30,10 @@ function serve() {
         st.retrans += 1;
         throw new TypeError("Failed to fetch");
       }
+      if (url.endsWith("/segments")) {
+        if (st.segments === "fail") return new Response("{}", { status: 500 });
+        return new Response(JSON.stringify({ segments: st.segments === "some" ? [{ seq: 1, text: "hi" }] : [] }));
+      }
       return new Response("{}");
     }),
   );
@@ -40,6 +44,7 @@ afterEach(() => {
   vi.unstubAllGlobals();
   st.finalize = "drop";
   st.retrans = 0;
+  st.segments = "none";
 });
 
 function upload() {
@@ -56,7 +61,37 @@ describe("transcribing an uploaded recording with no answer", () => {
     upload();
     const alert = await screen.findByRole("alert");
     expect(alert.textContent).toMatch(/recording is saved.*may still arrive.*each transcription is charged/);
-    expect(screen.getByRole("button", { name: /Re-transcribe from saved recording/ })).toBeTruthy();
+    expect((screen.getByRole("button", { name: /Re-transcribe from saved recording/ }) as HTMLButtonElement).disabled).toBe(true);
+    expect(screen.getByText(/transcript may still be on its way\. Check for it before transcribing again/)).toBeTruthy();
+  });
+
+  // Supervisor round 33, broken 1: Re-transcribe was live at once and one press paid for a second transcription.
+  it("re-transcribing waits for a check; no transcript frees it, one that arrived says reload, a failed read keeps it held", async () => {
+    serve();
+    upload();
+    await screen.findByRole("alert");
+    const re = screen.getByRole("button", { name: /Re-transcribe from saved recording/ }) as HTMLButtonElement;
+    fireEvent.click(re);
+    expect(st.retrans).toBe(0);
+    st.segments = "fail";
+    fireEvent.click(screen.getByRole("button", { name: "Check for the transcript" }));
+    expect(await screen.findByText(/could not be read just now/)).toBeTruthy();
+    expect(re.disabled).toBe(true);
+    st.segments = "none";
+    fireEvent.click(screen.getByRole("button", { name: "Check for the transcript" }));
+    expect(await screen.findByText(/No transcript yet/)).toBeTruthy();
+    expect(re.disabled).toBe(false);
+    expect(screen.queryByRole("button", { name: "Check for the transcript" })).toBeNull();
+  });
+
+  it("a transcript that arrived says reload and offers no re-transcription", async () => {
+    st.segments = "some";
+    serve();
+    upload();
+    await screen.findByRole("alert");
+    fireEvent.click(screen.getByRole("button", { name: "Check for the transcript" }));
+    expect(await screen.findByText("The transcript arrived. Reload the page to see it.")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: /Re-transcribe from saved recording/ })).toBeNull();
   });
 
   it("a refusal keeps its own sentence and offers no saved-recording path", async () => {
