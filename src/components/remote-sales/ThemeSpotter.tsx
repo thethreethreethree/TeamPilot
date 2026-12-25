@@ -52,10 +52,16 @@ export function ThemeSpotter() {
       return null;
     }
   }, []);
-  // An analysis whose start got no answer and is not in the list read again: Find themes waits until the question or
-  // period changes, so one more press cannot start (and bill) it twice. A ref latch stops a double click (sweep 2026-12-25).
-  const [unsure, setUnsure] = useState<{ question: string; days: number; read: boolean } | null>(null);
-  const held = unsure !== null && question.trim() === unsure.question && days === unsure.days;
+  // An analysis whose start got no answer and is not in the list read again: while the question, period and tracker are
+  // the ones sent, Find themes reads "Find themes again anyway" when the list was read and does not show it, and waits
+  // with Try again when it could not be read, so one press cannot start (and bill) it twice by accident and the same
+  // question can still be asked (supervisor round 39, broken 2). A ref latch stops a double click. `before` is null when
+  // the list had never loaded, so an older analysis of the same question is never taken for this one (cross-exam round
+  // 39, D1). `read`: "absent" (read, not there), "unclear" (read, one is there but nothing to compare it with), "failed".
+  type Sent = { question: string; days: number; trackerId: string };
+  const [unsure, setUnsure] = useState<{ sent: Sent; read: "absent" | "unclear" | "failed"; before: number | null } | null>(null);
+  const canAgain = unsure !== null && unsure.read !== "failed";
+  const held = unsure !== null && question.trim() === unsure.sent.question && days === unsure.sent.days && trackerId === unsure.sent.trackerId;
   const runningRef = useRef(false);
   useEffect(() => {
     void load();
@@ -89,36 +95,43 @@ export function ThemeSpotter() {
     }
   };
 
+  const mineOf = (sent: Sent) => (items: Item[] | null | undefined) => (items ?? []).filter((a) => a.question === sent.question && a.days === sent.days).length;
+  // Only a box still holding the question asked is cleared: a follow-up typed while it started stays (sweep 2026-12-25).
+  const clearSentQuestion = (sent: Sent) => {
+    setUnsure(null);
+    setQuestion((q) => (q.trim() === sent.question ? "" : q));
+  };
+  // After no answer, and from Try again: the list is read again. One more analysis with this question and period means
+  // it started; otherwise it is held.
+  const settleRun = async (sent: Sent, before: number | null) => {
+    const read = await load();
+    const mine = read ? mineOf(sent)(read) : 0;
+    if (read && before !== null && mine > before) {
+      clearSentQuestion(sent);
+      return setMsg("The analysis started. The server was slow to answer, but it is in the list below.");
+    }
+    // The list from before never loaded: an analysis of this question may be an earlier one (cross-exam round 39, D1).
+    setUnsure({ sent, read: !read ? "failed" : before === null && mine > 0 ? "unclear" : "absent", before });
+  };
+
   const run = async () => {
     if (question.trim().length < 3) return setMsg("Ask a question of at least a few words.");
-    if (held || runningRef.current) return;
+    if ((held && !canAgain) || runningRef.current) return;
     runningRef.current = true;
-    const sent = { question: question.trim(), days };
-    const mine = (items: Item[] | null | undefined) => (items ?? []).filter((a) => a.question === sent.question && a.days === sent.days).length;
-    const before = mine(list?.analyses);
-    // Only a box still holding the question asked is cleared: a follow-up typed while it started stays (sweep 2026-12-25).
-    const clearSent = () => {
-      setUnsure(null);
-      setQuestion((q) => (q.trim() === sent.question ? "" : q));
-    };
+    const sent: Sent = { question: question.trim(), days, trackerId };
+    const before = list ? mineOf(sent)(list.analyses) : null;
+    const clearSent = () => clearSentQuestion(sent);
     setBusy(true);
     setMsg(null);
     try {
       const r = await sendJson("/api/coach/remote/themes", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ question: sent.question, days, ...(trackerId ? { trackerId } : {}) }),
+        body: JSON.stringify({ question: sent.question, days: sent.days, ...(sent.trackerId ? { trackerId: sent.trackerId } : {}) }),
       });
       const j = r.j as { id?: string; calls?: number; error?: string };
       // No answer: the analysis may have started (and is billed), so the list is read again before asking twice.
-      if (r.unknown) {
-        const read = await load();
-        if (read && mine(read) > before) {
-          clearSent();
-          return setMsg("The analysis started. The server was slow to answer, but it is in the list below.");
-        }
-        return setUnsure({ ...sent, read: read !== null });
-      }
+      if (r.unknown) return await settleRun(sent, before);
       if (!r.ok) return setMsg(j.error ?? "Couldn't start the analysis.");
       clearSent();
       setMsg(`Reading ${j.calls} ${j.calls === 1 ? "call" : "calls"} now — it shows below in a minute or two.`);
@@ -173,18 +186,24 @@ export function ThemeSpotter() {
             </option>
           ))}
         </select>
-        <button type="button" disabled={busy || held} onClick={() => void run()} className="rounded-lg bg-brand px-3 py-1.5 text-xs font-semibold text-black disabled:opacity-50">
-          {busy ? "Starting…" : "Find themes"}
+        <button type="button" disabled={busy || (held && !canAgain)} onClick={() => void run()} className="rounded-lg bg-brand px-3 py-1.5 text-xs font-semibold text-black disabled:opacity-50">
+          {busy ? "Starting…" : held && canAgain ? "Find themes again anyway" : "Find themes"}
         </button>
       </div>
       {msg && <p role="status" className="mt-2 text-xs text-secondary">{msg}</p>}
-      {held && (
+      {held && unsure && (unsure.read === "absent" ? (
         <p role="status" className="mt-2 text-xs text-amber-700 dark:text-amber-300">
-          {unsure?.read
-            ? "The server did not answer, so the analysis may have started. Check the list below, then change the question or period to start it again."
-            : "The server did not answer, so the analysis may have started, and the list could not be read again. Change the question or period to start it again."}
+          The server did not answer, and this analysis is not in the list read just now, so it probably did not start: pressing Find themes again anyway sends it once more.
         </p>
-      )}
+      ) : unsure.read === "unclear" ? (
+        <p role="status" className="mt-2 text-xs text-amber-700 dark:text-amber-300">
+          The server did not answer, and the list read just now shows an analysis of this question, but the list from before could not be read, so it may be an earlier one: check it below, and pressing Find themes again anyway starts and bills another.
+        </p>
+      ) : (
+        <LoadFailedLine onRetry={() => settleRun(unsure.sent, unsure.before)} className="mt-2 text-xs text-amber-700 dark:text-amber-300">
+          The server did not answer, so the analysis may have started, and the list could not be read again. Check in a moment: starting it again would run and bill it twice if the first one went.
+        </LoadFailedLine>
+      ))}
       {failed && !list ? (
         <LoadFailedLine onRetry={() => load()} className="mt-3 text-xs text-secondary">Couldn&apos;t load Theme Spotter.</LoadFailedLine>
       ) : !list ? (

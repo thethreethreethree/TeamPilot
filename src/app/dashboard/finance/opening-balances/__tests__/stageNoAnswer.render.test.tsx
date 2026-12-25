@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { describe, it, expect, vi, afterEach } from "vitest";
-import { render, screen, cleanup, fireEvent, act, waitFor } from "@testing-library/react";
+import { render, screen, cleanup, fireEvent, act, waitFor, within } from "@testing-library/react";
 
 /**
  * A trial balance whose staging got no answer: Stage waits until it changes, and lines typed while it staged are kept
@@ -68,27 +68,50 @@ describe("Opening balances stage", () => {
     expect(box().value).toBe(`${TB}\n1000, 5, 0`);
   });
 
-  it("no answer and not in the batches: Stage holds until the balances change", async () => {
-    const st = stub("drop");
+  // Supervisor round 39, broken 2: a record the list read again does not show could only be sent again by changing a box.
+  it("no answer and not in the list: Stage again anyway sends the same values once; editing brings back Stage for review", async () => {
+    const opts = { failReadsAfterPost: false };
+    const st = stub("drop", opts);
     await fill();
     fireEvent.click(stageBtn());
     await act(async () => { st.release(); });
-    expect((await screen.findByRole("status")).textContent).toMatch(/may have been staged\. Check the batches below/);
-    expect(stageBtn().disabled).toBe(true);
-    fireEvent.click(stageBtn());
-    expect(st.posts).toBe(1);
+    expect((await screen.findByRole("status")).textContent).toBe(
+      "The server did not answer, and this trial balance is not in the batches read just now, so it was probably not staged: pressing Stage again anyway sends it once more.",
+    );
+    const again = () => screen.getByRole("button", { name: "Stage again anyway" }) as HTMLButtonElement;
+    expect(again().disabled).toBe(false);
     expect(box().value).toBe(TB);
     fireEvent.change(box(), { target: { value: `${TB}\n` } });
-    expect(stageBtn().disabled).toBe(false);
+    expect(screen.getByRole("button", { name: "Stage for review" })).toBeTruthy();
+    fireEvent.change(box(), { target: { value: TB } });
+    const posts = () => vi.mocked(fetch).mock.calls.filter(([, i]) => (i as RequestInit | undefined)?.method === "POST");
+    const pressed = again();
+    fireEvent.click(pressed);
+    fireEvent.click(pressed);
+    await waitFor(() => expect(st.posts).toBe(2));
+    expect(posts()[1]![1]?.body).toBe(posts()[0]![1]?.body);
+    await act(async () => { st.release(); });
+    expect(st.posts).toBe(2);
   });
 
-  it("no answer and the batches could not be read: says so", async () => {
-    const st = stub("drop", { failReadsAfterPost: true });
+  it("no answer and the list could not be read: Stage for review waits, never says read again, and Try again settles it", async () => {
+    const opts = { failReadsAfterPost: false };
+    const st = stub("drop", opts);
     await fill();
     fireEvent.click(stageBtn());
+    opts.failReadsAfterPost = true;
     await act(async () => { st.release(); });
-    expect((await screen.findByRole("status")).textContent).toMatch(/the batches could not be read again/);
+    const line = await screen.findByText("The server did not answer, so this trial balance may have been staged, and the batches could not be read again. Check in a moment: staging it again would stage it twice if the first one went.");
+    expect(line.closest("[role]")?.getAttribute("role")).toBe("alert");
+    expect(screen.queryByText(/read just now/)).toBeNull();
+    expect(screen.queryByRole("button", { name: "Stage again anyway" })).toBeNull();
+    expect(stageBtn().disabled).toBe(true);
+    opts.failReadsAfterPost = false;
+    await act(async () => { fireEvent.click(within(line.closest("[role]") as HTMLElement).getByRole("button", { name: "Try again" })); });
+    expect(await screen.findByRole("button", { name: "Stage again anyway" })).toBeTruthy();
+    expect(st.posts).toBe(1);
   });
+
 
   it("no answer but the batch is below: the box clears", async () => {
     const st = stub("drop-landed");

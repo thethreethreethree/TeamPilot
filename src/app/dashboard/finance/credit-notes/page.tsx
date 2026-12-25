@@ -13,6 +13,7 @@ import { getJson } from "@/lib/finance/getJson";
 import { sendJson, UNSURE_TITLE, readAgainShows } from "@/lib/http/fetchJson";
 import { useLoadFailure } from "@/lib/finance/useLoadFailure";
 import FinanceStaleNotice from "@/components/finance/FinanceStaleNotice";
+import LoadFailedLine from "@/components/ui/LoadFailedLine";
 import { useLatestOnly, SUPERSEDED } from "@/lib/hooks/useLatestOnly";
 
 type Customer = { id: string; name: string };
@@ -83,10 +84,12 @@ export default function CreditNotesPage() {
   const [cDate, setCDate] = useState("");
   const [cReason, setCReason] = useState("");
   const [cAmount, setCAmount] = useState("");
-  // A credit note whose create got no answer and is not in the list read again: Create waits until a box changes, so
-  // one more press cannot create it twice. A ref latch stops a double click before the re-render (sweep 2026-12-25).
+  // A credit note whose create got no answer and is not in the list read again: while the boxes hold what was sent,
+  // Create turns into "Create again anyway" when the list was read and does not show it, and waits with Try again when it
+  // could not be read (supervisor round 39, broken 2). A ref latch stops a double click before the re-render. `read`:
+  // whether that read worked; `before`: matching notes before the press.
   type SentNote = { cust: string; inv: string; num: string; date: string; amount: string; reason: string };
-  const [held, setHeld] = useState<{ sent: SentNote; read: boolean } | null>(null);
+  const [held, setHeld] = useState<{ sent: SentNote; read: boolean; before: number } | null>(null);
   const isHeld =
     held !== null &&
     held.sent.cust === cCust &&
@@ -101,7 +104,7 @@ export default function CreditNotesPage() {
       toast.error("Fill customer, invoice, number, date, and amount");
       return;
     }
-    if (isHeld || creatingRef.current) return;
+    if ((isHeld && !held?.read) || creatingRef.current) return;
     creatingRef.current = true;
     try {
       await createSent({ cust: cCust, inv: cInv, num: cNum, date: cDate, amount: cAmount, reason: cReason });
@@ -109,16 +112,30 @@ export default function CreditNotesPage() {
       creatingRef.current = false;
     }
   };
+  // A note counts as this one when its number and invoice are the ones sent.
+  const sameNoteAs = (sent: SentNote) => (n: CreditNote) => n.credit_number === sent.num && n.invoice_id === sent.inv;
+  // Only boxes still holding what was sent are cleared: words typed while it saved stay (sweep 2026-12-25).
+  const clearSentNote = (sent: SentNote) => {
+    setHeld(null);
+    setCNum((v) => (v === sent.num ? "" : v));
+    setCAmount((v) => (v === sent.amount ? "" : v));
+    setCReason((v) => (v === sent.reason ? "" : v));
+  };
+  // After no answer, and from Try again: a new matching note in the list read again means it was created.
+  const settleNote = async (sent: SentNote, before: number): Promise<boolean> => {
+    const landed = await readAgainShows("/api/finance/ar/credit-notes", (b) => ((b.creditNotes ?? []) as CreditNote[]).filter(sameNoteAs(sent)).length > before);
+    void load();
+    if (landed) {
+      clearSentNote(sent);
+      toast.success("Draft credit note created", "The server was slow to answer, but the credit note is in the list.");
+      return true;
+    }
+    setHeld({ sent, read: landed === false, before });
+    return false;
+  };
   const createSent = async (sent: SentNote) => {
-    const sameNote = (n: CreditNote) => n.credit_number === sent.num && n.invoice_id === sent.inv;
-    const before = notes.filter(sameNote).length;
-    // Only boxes still holding what was sent are cleared: words typed while it saved stay (sweep 2026-12-25).
-    const clearSent = () => {
-      setHeld(null);
-      setCNum((v) => (v === sent.num ? "" : v));
-      setCAmount((v) => (v === sent.amount ? "" : v));
-      setCReason((v) => (v === sent.reason ? "" : v));
-    };
+    const before = notes.filter(sameNoteAs(sent)).length;
+    const clearSent = () => clearSentNote(sent);
     setBusy(true);
     const res = await sendJson("/api/finance/ar/credit-notes", {
       method: "POST",
@@ -139,15 +156,7 @@ export default function CreditNotesPage() {
       toast.success("Draft credit note created");
       void load();
     } else if (res.unknown) {
-      const landed = await readAgainShows("/api/finance/ar/credit-notes", (b) => ((b.creditNotes ?? []) as CreditNote[]).filter(sameNote).length > before);
-      void load();
-      if (landed) {
-        clearSent();
-        toast.success("Draft credit note created", "The server was slow to answer, but the credit note is in the list.");
-      } else {
-        setHeld({ sent, read: landed === false });
-        toast.error(UNSURE_TITLE, j?.error ?? "");
-      }
+      if (!(await settleNote(sent, before))) toast.error(UNSURE_TITLE, j?.error ?? "");
     } else toast.error("Couldn't create credit note", j?.error ?? "");
   };
 
@@ -221,16 +230,18 @@ export default function CreditNotesPage() {
             <input aria-label="Amount" value={cAmount} onChange={(e) => setCAmount(e.target.value)} inputMode="decimal" placeholder="Amount" className="bg-surface rounded-lg px-2 py-2 text-sm text-primary border border-default" />
             <input aria-label="Reason" value={cReason} onChange={(e) => setCReason(e.target.value)} placeholder="Reason (optional)" className="bg-surface rounded-lg px-2 py-2 text-sm text-primary border border-default" />
           </div>
-          <button onClick={create} disabled={busy || isHeld} className="mt-3 inline-flex items-center gap-1 px-3 py-2 rounded-lg bg-brand text-black text-sm font-medium disabled:opacity-60">
-            <Plus className="w-4 h-4" /> Create draft credit note
+          <button onClick={create} disabled={busy || (isHeld && !held?.read)} className="mt-3 inline-flex items-center gap-1 px-3 py-2 rounded-lg bg-brand text-black text-sm font-medium disabled:opacity-60">
+            <Plus className="w-4 h-4" /> {isHeld && held?.read ? "Create again anyway" : "Create draft credit note"}
           </button>
-          {isHeld && (
+          {isHeld && held && (held.read ? (
             <p role="status" className="text-[11px] text-amber-300 mt-2">
-              {held?.read
-                ? "The server did not answer, so this credit note may have been created. Check the list below, then change a box to create it again."
-                : "The server did not answer, so this credit note may have been created, and the list could not be read again. Change a box to create it again."}
+              The server did not answer, and this credit note is not in the list read just now, so it was probably not created: pressing Create again anyway sends it once more.
             </p>
-          )}
+          ) : (
+            <LoadFailedLine onRetry={() => settleNote(held.sent, held.before)} className="text-[11px] text-amber-300 mt-2">
+              The server did not answer, so this credit note may have been created, and the list could not be read again. Check in a moment before creating it again.
+            </LoadFailedLine>
+          ))}
           {creditableInvoices.length === 0 && (
             <p className="text-[11px] text-muted mt-2">No issued invoices yet — a credit note applies to an invoice that&apos;s been issued (sent).</p>
           )}

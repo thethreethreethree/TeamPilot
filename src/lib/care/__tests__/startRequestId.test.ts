@@ -19,6 +19,14 @@ describe("startIdFor", () => {
     expect(id).not.toBe("kept-id-123");
     expect(ref.current).toEqual({ id, at: 1000 + START_ID_KEEP_MS });
   });
+  // Supervisor round 39, improve 1: the first start never arrived, the retry at 8.9 minutes made the conversation and its
+  // answer was lost too; the press at 9.1 minutes must still send the same id.
+  it("counts the keep from the last send", () => {
+    const ref = { current: { id: "kept-id-123", at: 0 } };
+    expect(startIdFor(ref, 8.9 * 60_000)).toBe("kept-id-123");
+    expect(ref.current).toEqual({ id: "kept-id-123", at: 8.9 * 60_000 });
+    expect(startIdFor(ref, 9.1 * 60_000)).toBe("kept-id-123");
+  });
   it("keeps under the server's ten-minute window", () => {
     expect(START_ID_KEEP_MS).toBeLessThan(10 * 60_000);
   });

@@ -187,6 +187,55 @@ describe("C.A.R.E panel: a capture with no answer", () => {
     expect($("capDo")!.textContent).toBe("Capture again anyway");
   });
 
+  // Cross-exam round 39, D4: one held page only, matched on the whole address.
+  it("two tickets with no answer each stay held (cross-exam round 39, D4)", async () => {
+    store.careToken = jwt("person-a");
+    mount();
+    await flush();
+    history.pushState({}, "", "/ticket/a");
+    await capture({ status: 502, data: {} });
+    ($("capDo") as HTMLButtonElement).click();
+    await flush();
+    history.pushState({}, "", "/ticket/b");
+    await capture({ status: 502, data: {} });
+    ($("capDo") as HTMLButtonElement).click();
+    await flush();
+    history.pushState({}, "", "/ticket/a");
+    await capture({ status: 200, data: {} });
+    expect($("capDo")!.textContent).toBe("Capture again anyway");
+  });
+
+  it("a hash or query change on the same ticket keeps the hold (cross-exam round 39, D4)", async () => {
+    store.careToken = jwt("person-a");
+    mount();
+    await flush();
+    history.pushState({}, "", "/ticket/h");
+    await capture({ status: 502, data: {} });
+    ($("capDo") as HTMLButtonElement).click();
+    await flush();
+    history.pushState({}, "", "/ticket/h?tab=notes#reply");
+    await capture({ status: 200, data: {} });
+    expect($("capDo")!.textContent).toBe("Capture again anyway");
+  });
+
+  it("an answered capture on another ticket does not free this one (cross-exam round 39, survivor 1)", async () => {
+    store.careToken = jwt("person-a");
+    mount();
+    await flush();
+    history.pushState({}, "", "/ticket/s1");
+    await capture({ status: 502, data: {} });
+    ($("capDo") as HTMLButtonElement).click();
+    await flush();
+    history.pushState({}, "", "/ticket/s2");
+    await capture({ status: 200, data: { conversationId: "c2", uploads: [] } });
+    ($("capDo") as HTMLButtonElement).click();
+    await flush();
+    expect($("selInfo")!.textContent).toMatch(/^Captured 1 message\(s\)/);
+    history.pushState({}, "", "/ticket/s1");
+    await capture({ status: 200, data: {} });
+    expect($("capDo")!.textContent).toBe("Capture again anyway");
+  });
+
   it("a refusal says the server's sentence and keeps the plain label", async () => {
     store.careToken = jwt("person-a");
     mount();

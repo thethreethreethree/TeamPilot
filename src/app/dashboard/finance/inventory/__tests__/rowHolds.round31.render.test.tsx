@@ -50,7 +50,8 @@ async function sellNoAnswer(name: string) {
   fireEvent.change(input(name, "Quantity"), { target: { value: "1" } });
   fireEvent.click(btn(name, "Sell"));
   await waitFor(() => expect(st.posts.length).toBe(n + 1));
-  await waitFor(() => expect(btn(name, "Sell").disabled).toBe(true));
+  // The stock on hand read again has not moved, so the row offers the deliberate press (supervisor round 39, broken 2).
+  await waitFor(() => expect(btn(name, "Sell again anyway").disabled).toBe(false));
 }
 
 describe("inventory rows after a posting", () => {
@@ -59,26 +60,26 @@ describe("inventory rows after a posting", () => {
     await screen.findByText("Gadget");
     await sellNoAnswer("Widget");
     await sellNoAnswer("Gadget");
-    expect(btn("Widget", "Sell").disabled).toBe(true);
+    expect(btn("Widget", "Sell again anyway").disabled).toBe(false);
     expect(btn("Widget", "Receive").disabled).toBe(true);
-    fireEvent.click(btn("Widget", "Sell"));
-    expect(st.posts).toHaveLength(2);
-    expect(row("Widget").getByRole("status").textContent).toMatch(/may have been posted/);
+    expect(row("Widget").getByRole("status").textContent).toMatch(/has not changed, so it was probably not posted/);
     fireEvent.change(input("Gadget", "Quantity"), { target: { value: "2" } });
     expect(btn("Gadget", "Sell").disabled).toBe(false);
-    expect(btn("Widget", "Sell").disabled).toBe(true);
+    expect(btn("Widget", "Sell again anyway").disabled).toBe(false);
+    expect(btn("Widget", "Receive").disabled).toBe(true);
   });
 
-  it("a Receive with no answer holds both buttons, and changing the cost frees them", async () => {
+  it("a Receive with no answer holds Sell and offers Receive again anyway, and changing the cost frees them", async () => {
     render(<InventoryPage />);
     await screen.findByText("Widget");
     fireEvent.change(input("Widget", "Quantity"), { target: { value: "5" } });
     fireEvent.change(input("Widget", "Unit cost"), { target: { value: "2.50" } });
     fireEvent.click(btn("Widget", "Receive"));
-    await waitFor(() => expect(btn("Widget", "Receive").disabled).toBe(true));
+    await waitFor(() => expect(btn("Widget", "Receive again anyway").disabled).toBe(false));
     expect(btn("Widget", "Sell").disabled).toBe(true);
     fireEvent.change(input("Widget", "Unit cost"), { target: { value: "2.40" } });
     expect(btn("Widget", "Receive").disabled).toBe(false);
+    expect(btn("Widget", "Sell").disabled).toBe(false);
   });
 
   it("a Receive that went in clears that row's quantity and cost", async () => {

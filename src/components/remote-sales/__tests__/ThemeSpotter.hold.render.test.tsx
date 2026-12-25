@@ -1,11 +1,11 @@
 // @vitest-environment jsdom
 import { describe, it, expect, vi, afterEach } from "vitest";
-import { render, screen, cleanup, fireEvent, act, waitFor } from "@testing-library/react";
+import { render, screen, cleanup, fireEvent, act, waitFor, within } from "@testing-library/react";
 
 /**
  * Theme Spotter (sweep 2026-12-25): a follow-up question typed while an analysis starts is kept; a start with no answer
- * that is not in the list read again holds Find themes until the question changes (a second press is a second, billed
- * analysis); one the list shows says it started.
+ * that is not in the list read again holds Find themes (a second press is a second, billed analysis) and offers "Find
+ * themes again anyway" once a read shows it is not there; one the list shows says it started.
  */
 vi.mock("next/link", () => ({ default: ({ children, href }: { children: React.ReactNode; href: string }) => <a href={href}>{children}</a> }));
 import { ThemeSpotter } from "../ThemeSpotter";
@@ -57,18 +57,75 @@ describe("Theme Spotter: what was typed, and a start with no answer", () => {
     expect(st.posts).toBe(1);
   });
 
-  it("no answer and not in the list: Find themes holds until the question changes", async () => {
+  // Cross-exam round 39, D1: with the list never loaded, an older analysis of the same question was taken for this one.
+  it("list never loaded, no answer, and the read shows an older analysis of this question: not called started", async () => {
+    let firstListRead = true;
+    const st = mount("drop");
+    st.analyses.push({ id: "old", question: "Why do they hesitate?", days: 90, calls: 3, status: "done", createdAt: "2026-11-01" });
+    const inner = vi.mocked(fetch).getMockImplementation()!;
+    vi.mocked(fetch).mockImplementation(async (u, init) => {
+      if (firstListRead && !init?.method && String(u).includes("/themes")) { firstListRead = false; return new Response("{}", { status: 500 }); }
+      return inner(u as string, init);
+    });
+    cleanup();
+    render(<ThemeSpotter />);
+    await screen.findByText("Couldn't load Theme Spotter.");
+    fireEvent.change(q(), { target: { value: "Why do they hesitate?" } });
+    fireEvent.click(find());
+    await waitFor(() => expect(st.posts).toBe(1));
+    await act(async () => { st.release(); });
+    expect((await screen.findByText(/shows an analysis of this question/)).textContent).toBe(
+      "The server did not answer, and the list read just now shows an analysis of this question, but the list from before could not be read, so it may be an earlier one: check it below, and pressing Find themes again anyway starts and bills another.",
+    );
+    expect(screen.queryByText(/The analysis started/)).toBeNull();
+    expect(q().value).toBe("Why do they hesitate?");
+    expect((screen.getByRole("button", { name: "Find themes again anyway" }) as HTMLButtonElement).disabled).toBe(false);
+  });
+
+  // Supervisor round 39, broken 2: an analysis the list read again did not show could only be asked again in other words.
+  it("no answer and not in the list: Find themes again anyway sends the same question once; editing brings back Find themes", async () => {
     const st = mount("drop");
     await screen.findByText("No analyses yet.");
     fireEvent.change(q(), { target: { value: "Why do they hesitate?" } });
     fireEvent.click(find());
     await act(async () => { st.release(); });
-    expect(await screen.findByText(/the analysis may have started\. Check the list below, then change the question/)).toBeTruthy();
-    expect(find().disabled).toBe(true);
-    fireEvent.click(find());
-    expect(st.posts).toBe(1);
+    expect((await screen.findByText(/this analysis is not in the list read just now/)).textContent).toBe(
+      "The server did not answer, and this analysis is not in the list read just now, so it probably did not start: pressing Find themes again anyway sends it once more.",
+    );
     fireEvent.change(q(), { target: { value: "Why do they hesitate on price?" } });
-    expect(find().disabled).toBe(false);
+    expect(screen.getByRole("button", { name: "Find themes" })).toBeTruthy();
+    fireEvent.change(q(), { target: { value: "Why do they hesitate?" } });
+    const again = screen.getByRole("button", { name: "Find themes again anyway" }) as HTMLButtonElement;
+    expect(again.disabled).toBe(false);
+    fireEvent.click(again);
+    fireEvent.click(again);
+    await waitFor(() => expect(st.posts).toBe(2));
+    const posts = vi.mocked(fetch).mock.calls.filter(([, i]) => (i as RequestInit | undefined)?.method === "POST");
+    expect(posts[1]![1]?.body).toBe(posts[0]![1]?.body);
+    await act(async () => { st.release(); });
+    expect(st.posts).toBe(2);
+  });
+
+  it("no answer and the list could not be read: Find themes waits, claims no read, and Try again settles it", async () => {
+    const st = mount("drop");
+    await screen.findByText("No analyses yet.");
+    let listFails = true;
+    const inner = vi.mocked(fetch).getMockImplementation()!;
+    vi.mocked(fetch).mockImplementation(async (u, init) => {
+      if (st.posts > 0 && listFails && !init?.method && !String(u).includes("/trackers")) return new Response("{}", { status: 500 });
+      return inner(u as string, init);
+    });
+    fireEvent.change(q(), { target: { value: "Why do they hesitate?" } });
+    fireEvent.click(find());
+    await act(async () => { st.release(); });
+    const line = await screen.findByText(/and the list could not be read again\. Check in a moment: starting it again would run and bill it twice if the first one went\./);
+    expect(line.closest("[role]")?.getAttribute("role")).toBe("alert");
+    expect(screen.queryByText(/read just now/)).toBeNull();
+    expect(find().disabled).toBe(true);
+    listFails = false;
+    await act(async () => { fireEvent.click(within(line.closest("[role]") as HTMLElement).getByRole("button", { name: "Try again" })); });
+    expect(await screen.findByRole("button", { name: "Find themes again anyway" })).toBeTruthy();
+    expect(st.posts).toBe(1);
   });
 
   it("no answer but the list shows it: it says it started and clears", async () => {

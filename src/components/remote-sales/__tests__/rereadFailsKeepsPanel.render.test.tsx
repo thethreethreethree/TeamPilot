@@ -101,7 +101,8 @@ describe("a write with no answer whose re-read also fails", () => {
     fireEvent.change(screen.getByLabelText("What they asked for"), { target: { value: "Outlook sync" } });
     fireEvent.click(screen.getByRole("button", { name: "File" }));
     await waitFor(() => expect(listReads).toBe(2));
-    expect(await screen.findByText(/this request may have been filed\. Check the requests above/)).toBeTruthy();
+    // The suggestions read again still list the line, so it offers "File again anyway" (supervisor round 39, broken 2).
+    expect(await screen.findByText(/this line is still waiting in the suggestions read just now, so the request was probably not filed/)).toBeTruthy();
     expect((screen.getByLabelText("What they asked for") as HTMLInputElement).value).toBe("Outlook sync");
     expect(screen.getByText("Spanish menu")).toBeTruthy();
     expect(screen.queryByText(/Couldn.t load feature requests/)).toBeNull();

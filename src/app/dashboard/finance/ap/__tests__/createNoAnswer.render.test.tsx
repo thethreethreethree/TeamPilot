@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { describe, it, expect, vi, afterEach } from "vitest";
-import { render, screen, cleanup, fireEvent, act, waitFor } from "@testing-library/react";
+import { render, screen, cleanup, fireEvent, act, waitFor, within } from "@testing-library/react";
 
 /**
  * A vendor or bill whose create got no answer: Add / Create waits until the input changes, and words typed while it
@@ -76,19 +76,23 @@ describe("AP vendor add", () => {
     expect(vendorBox().value).toBe("Gamma");
   });
 
-  it("no answer and not in the list: Add holds until the name changes", async () => {
+  // Supervisor round 39, broken 2: the name is unique per company, so Add is never held; a second press is refused or adds it once.
+  it("no answer and not in the list: Add stays free and a second press sends the same name once", async () => {
     const st = stub("drop");
     await screen.findByRole("option", { name: "Acme" });
     fireEvent.change(vendorBox(), { target: { value: "Beta" } });
     fireEvent.click(addVendor());
     await act(async () => { st.release(); });
-    expect((await screen.findByRole("status")).textContent).toMatch(/may have been added\. Check the list below, then change the name/);
-    expect(addVendor().disabled).toBe(true);
-    fireEvent.click(addVendor());
-    expect(st.posts).toBe(1);
-    expect(vendorBox().value).toBe("Beta");
-    fireEvent.change(vendorBox(), { target: { value: "Beta Ltd" } });
+    expect((await screen.findByRole("status")).textContent).toMatch(/this vendor is not in the list read just now, so it was probably not added: pressing Add sends it once more/);
     expect(addVendor().disabled).toBe(false);
+    expect(vendorBox().value).toBe("Beta");
+    const posts = () => vi.mocked(fetch).mock.calls.filter(([, i]) => (i as RequestInit | undefined)?.method === "POST");
+    fireEvent.click(addVendor());
+    fireEvent.click(addVendor());
+    await waitFor(() => expect(st.posts).toBe(2));
+    expect(posts()[1]![1]?.body).toBe(posts()[0]![1]?.body);
+    await act(async () => { st.release(); });
+    expect(st.posts).toBe(2);
   });
 
   it("no answer and the list could not be read: says so, never that it was checked", async () => {
@@ -98,7 +102,9 @@ describe("AP vendor add", () => {
     fireEvent.click(addVendor());
     await act(async () => { st.release(); });
     expect((await screen.findByRole("status")).textContent).toMatch(/the list could not be read again/);
-    expect(addVendor().disabled).toBe(true);
+    expect(screen.queryByText(/read just now/)).toBeNull();
+    // A second press is allowed: a name already added is refused by the unique key (supervisor round 39, broken 2).
+    expect(addVendor().disabled).toBe(false);
   });
 
   it("no answer but the list shows the vendor: the box clears and Add is free", async () => {
@@ -124,17 +130,45 @@ describe("AP bill create", () => {
     expect(billNo().value).toBe("INV-10");
   });
 
-  it("no answer and not in the bills: Create holds until the bill changes", async () => {
+  // Supervisor round 39, broken 2: a bill the bills read again do not show could only be sent again by changing it.
+  it("no answer and not in the bills: Create again anyway sends the same bill once; a line touched and put back stays held", async () => {
     const st = stub("drop");
     await fillBill();
     fireEvent.click(createBill());
     await act(async () => { st.release(); });
-    expect((await screen.findByRole("status")).textContent).toMatch(/may have been created\. Check the bills below/);
-    expect(createBill().disabled).toBe(true);
+    expect((await screen.findByRole("status")).textContent).toBe(
+      "The server did not answer, and this bill is not in the bills read just now, so it was probably not created: pressing Create again anyway sends it once more.",
+    );
+    const again = () => screen.getByRole("button", { name: "Create again anyway" }) as HTMLButtonElement;
+    expect(again().disabled).toBe(false);
+    // Lines are compared by what they say: touching the amount and putting it back keeps the deliberate press.
+    fireEvent.change(screen.getByLabelText("Amount"), { target: { value: "11" } });
+    expect(screen.getByRole("button", { name: "Create draft bill" })).toBeTruthy();
+    fireEvent.change(screen.getByLabelText("Amount"), { target: { value: "10" } });
+    const posts = () => vi.mocked(fetch).mock.calls.filter(([, i]) => (i as RequestInit | undefined)?.method === "POST");
+    fireEvent.click(again());
+    fireEvent.click(again());
+    await waitFor(() => expect(st.posts).toBe(2));
+    expect(posts()[1]![1]?.body).toBe(posts()[0]![1]?.body);
+    await act(async () => { st.release(); });
+    expect(st.posts).toBe(2);
+  });
+
+  it("no answer and the bills could not be read: Create waits, never says read again, and Try again settles it", async () => {
+    const opts = { failReadsAfterPost: true };
+    const st = stub("drop", opts);
+    await fillBill();
     fireEvent.click(createBill());
+    await act(async () => { st.release(); });
+    const line = await screen.findByText("The server did not answer, so this bill may have been created, and the bills could not be read again. Check in a moment before creating it again.");
+    expect(line.closest("[role]")?.getAttribute("role")).toBe("alert");
+    expect(screen.queryByText(/read just now/)).toBeNull();
+    expect(screen.queryByRole("button", { name: "Create again anyway" })).toBeNull();
+    expect(createBill().disabled).toBe(true);
+    opts.failReadsAfterPost = false;
+    await act(async () => { fireEvent.click(within(line.closest("[role]") as HTMLElement).getByRole("button", { name: "Try again" })); });
+    expect(await screen.findByRole("button", { name: "Create again anyway" })).toBeTruthy();
     expect(st.posts).toBe(1);
-    fireEvent.change(billNo(), { target: { value: "INV-9B" } });
-    expect(createBill().disabled).toBe(false);
   });
 
   it("no answer but the bill is in the list: the number clears", async () => {

@@ -111,13 +111,32 @@ export default function OpeningBalancesPage() {
   const imbalance = tbImbalance(parsed.lines);
   const openPeriod = periods[0];
 
-  // A trial balance whose staging got no answer and is not in the batches read again: Stage waits until the balances,
-  // date or source change, so one more press cannot stage it twice. A ref latch stops a double click (sweep 2026-12-25).
-  const [stageHeld, setStageHeld] = useState<{ raw: string; asOf: string; source: string; reread: boolean } | null>(null);
+  // A trial balance whose staging got no answer and is not in the batches read again: while the balances, date and
+  // source are the ones sent, Stage turns into "Stage again anyway" when the batches were read and do not show it, and
+  // waits with Try again when they could not be read (supervisor round 39, broken 2). A ref latch stops a double click.
+  // `reread`: whether that read worked; `before`: matching batches before the press.
+  type SentStage = { raw: string; asOf: string; source: string; lineCount: number };
+  const [stageHeld, setStageHeld] = useState<(SentStage & { reread: boolean; before: number }) | null>(null);
   const stageIsHeld = stageHeld !== null && raw === stageHeld.raw && asOf === stageHeld.asOf && source === stageHeld.source;
   const stagingRef = useRef(false);
+  const sameStageAs = (sent: SentStage) => (list: Batch[]) =>
+    list.filter((b) => b.as_of === sent.asOf && (b.source ?? "") === sent.source.trim() && b.summary?.line_count === sent.lineCount).length;
+  // Only a box still holding the balances sent is cleared: lines typed while it staged stay.
+  const clearSentStage = (sent: SentStage) => { setStageHeld(null); setRaw((r) => (r === sent.raw ? "" : r)); };
+  // After no answer, and from Try again: a new matching batch in the batches read again means it was staged.
+  async function settleStage(sent: SentStage, before: number): Promise<boolean> {
+    const landed = await readAgainShows("/api/finance/opening-balances", (r) => sameStageAs(sent)(r.batches ?? []) > before);
+    void load().catch(loadFailure);
+    if (landed) {
+      clearSentStage(sent);
+      toast.success("Trial balance staged", "The server was slow to answer, but the batch is below. Review it, then post it to the ledger.");
+      return true;
+    }
+    setStageHeld({ raw: sent.raw, asOf: sent.asOf, source: sent.source, lineCount: sent.lineCount, reread: landed === false, before });
+    return false;
+  }
   async function stage() {
-    if (stageIsHeld || stagingRef.current) return;
+    if ((stageIsHeld && !stageHeld?.reread) || stagingRef.current) return;
     if (parsed.lines.length === 0) return toast.error("Nothing to import — paste a trial balance first.");
     if (parsed.bad.length > 0) {
       // We do NOT import a partial trial balance. An import missing an account still looks complete, and
@@ -127,12 +146,9 @@ export default function OpeningBalancesPage() {
         "We won't import a partial trial balance — the missing accounts would look like the old system's error, not ours. Fix or remove them first.",
       );
     }
-    const sent = { raw, asOf, source, lineCount: parsed.lines.length };
-    const same = (list: Batch[]) =>
-      list.filter((b) => b.as_of === sent.asOf && (b.source ?? "") === sent.source.trim() && b.summary?.line_count === sent.lineCount).length;
-    const before = same(batches);
-    // Only a box still holding the balances sent is cleared: lines typed while it staged stay.
-    const clearSent = () => { setStageHeld(null); setRaw((r) => (r === sent.raw ? "" : r)); };
+    const sent: SentStage = { raw, asOf, source, lineCount: parsed.lines.length };
+    const before = sameStageAs(sent)(batches);
+    const clearSent = () => clearSentStage(sent);
     stagingRef.current = true;
     setBusy(true);
     try {
@@ -148,13 +164,7 @@ export default function OpeningBalancesPage() {
       });
       const j = res.j;
       if (res.unknown) {
-        const landed = await readAgainShows("/api/finance/opening-balances", (r) => same(r.batches ?? []) > before);
-        void load().catch(loadFailure);
-        if (landed) {
-          clearSent();
-          return toast.success("Trial balance staged", "The server was slow to answer, but the batch is below. Review it, then post it to the ledger.");
-        }
-        setStageHeld({ raw: sent.raw, asOf: sent.asOf, source: sent.source, reread: landed === false });
+        if (await settleStage(sent, before)) return;
         return toast.error(j.error ?? "Could not stage the import.");
       }
       if (!res.ok) return toast.error(j.error ?? "Could not stage the import.");
@@ -327,18 +337,20 @@ export default function OpeningBalancesPage() {
 
           <button
             onClick={stage}
-            disabled={busy || stageIsHeld || parsed.lines.length === 0}
+            disabled={busy || (stageIsHeld && !stageHeld?.reread) || parsed.lines.length === 0}
             className="mt-3 rounded-md bg-neutral-900 px-3 py-1.5 text-sm text-white disabled:opacity-40"
           >
-            {busy ? "…" : "Stage for review"}
+            {busy ? "…" : stageIsHeld && stageHeld?.reread ? "Stage again anyway" : "Stage for review"}
           </button>
-          {stageIsHeld && (
+          {stageIsHeld && stageHeld && (stageHeld.reread ? (
             <p role="status" className="mt-2 text-xs text-amber-700">
-              {stageHeld?.reread
-                ? "The server did not answer, so this trial balance may have been staged. Check the batches below, then change it to stage it again."
-                : "The server did not answer, so this trial balance may have been staged, and the batches could not be read again. Change it to stage it again."}
+              The server did not answer, and this trial balance is not in the batches read just now, so it was probably not staged: pressing Stage again anyway sends it once more.
             </p>
-          )}
+          ) : (
+            <LoadFailedLine onRetry={() => settleStage(stageHeld, stageHeld.before)} className="mt-2 text-xs text-amber-700">
+              The server did not answer, so this trial balance may have been staged, and the batches could not be read again. Check in a moment: staging it again would stage it twice if the first one went.
+            </LoadFailedLine>
+          ))}
         </section>
 
         <section className="overflow-x-auto rounded-lg border border-neutral-200">

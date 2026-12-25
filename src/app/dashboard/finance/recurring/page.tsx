@@ -13,6 +13,7 @@ import { getJson } from "@/lib/finance/getJson";
 import { sendJson, UNSURE_TITLE, readAgainShows } from "@/lib/http/fetchJson";
 import { useLoadFailure } from "@/lib/finance/useLoadFailure";
 import FinanceStaleNotice from "@/components/finance/FinanceStaleNotice";
+import LoadFailedLine from "@/components/ui/LoadFailedLine";
 import { useLatestOnly, SUPERSEDED } from "@/lib/hooks/useLatestOnly";
 
 type Vendor = { id: string; name: string };
@@ -80,10 +81,12 @@ export default function RecurringPage() {
   const [freq, setFreq] = useState("monthly");
   const [nextDate, setNextDate] = useState("");
 
-  // A template whose create got no answer and is not in the list read again: Create waits until a box changes, so one
-  // more press cannot create it twice. A ref latch stops a double click before the re-render (sweep 2026-12-25).
+  // A template whose create got no answer and is not in the list read again: while the boxes hold what was sent, Create
+  // turns into "Create again anyway" when the list was read and does not show it, and waits with Try again when it could
+  // not be read (supervisor round 39, broken 2). A ref latch stops a double click before the re-render. `read`: whether
+  // that read worked; `before`: matching templates before the press.
   type SentTemplate = { vendor: string; desc: string; account: string; amount: string; freq: string; nextDate: string };
-  const [held, setHeld] = useState<{ sent: SentTemplate; read: boolean } | null>(null);
+  const [held, setHeld] = useState<{ sent: SentTemplate; read: boolean; before: number } | null>(null);
   const isHeld =
     held !== null &&
     held.sent.vendor === vendor &&
@@ -98,7 +101,7 @@ export default function RecurringPage() {
       toast.error("Fill vendor, description, account, amount, and next date");
       return;
     }
-    if (isHeld || creatingRef.current) return;
+    if ((isHeld && !held?.read) || creatingRef.current) return;
     creatingRef.current = true;
     try {
       await createSent({ vendor, desc, account, amount, freq, nextDate });
@@ -106,17 +109,33 @@ export default function RecurringPage() {
       creatingRef.current = false;
     }
   };
+  // A template counts as this one when its vendor, description and amount are the ones sent.
+  const sameTemplateAs = (sent: SentTemplate) => {
+    const amt = parseMoneyInput(sent.amount);
+    return (t: Template) => t.vendor_id === sent.vendor && t.description === sent.desc && Math.abs(Number(t.amount) - amt) < 0.005;
+  };
+  // Only boxes still holding what was sent are cleared: words typed while it saved stay (sweep 2026-12-25).
+  const clearSentTemplate = (sent: SentTemplate) => {
+    setHeld(null);
+    setDesc((v) => (v === sent.desc ? "" : v));
+    setAmount((v) => (v === sent.amount ? "" : v));
+  };
+  // After no answer, and from Try again: a new matching template in the list read again means it was created.
+  const settleTemplate = async (sent: SentTemplate, before: number): Promise<boolean> => {
+    const landed = await readAgainShows("/api/finance/ap/recurring", (b) => ((b.templates ?? []) as Template[]).filter(sameTemplateAs(sent)).length > before);
+    void load();
+    if (landed) {
+      clearSentTemplate(sent);
+      toast.success("Recurring template created", "The server was slow to answer, but the template is in the list.");
+      return true;
+    }
+    setHeld({ sent, read: landed === false, before });
+    return false;
+  };
   const createSent = async (sent: SentTemplate) => {
     const amt = parseMoneyInput(sent.amount);
-    const sameTemplate = (t: Template) =>
-      t.vendor_id === sent.vendor && t.description === sent.desc && Math.abs(Number(t.amount) - amt) < 0.005;
-    const before = templates.filter(sameTemplate).length;
-    // Only boxes still holding what was sent are cleared: words typed while it saved stay (sweep 2026-12-25).
-    const clearSent = () => {
-      setHeld(null);
-      setDesc((v) => (v === sent.desc ? "" : v));
-      setAmount((v) => (v === sent.amount ? "" : v));
-    };
+    const before = templates.filter(sameTemplateAs(sent)).length;
+    const clearSent = () => clearSentTemplate(sent);
     setBusy(true);
     const res = await sendJson("/api/finance/ap/recurring", {
       method: "POST",
@@ -130,15 +149,7 @@ export default function RecurringPage() {
       toast.success("Recurring template created");
       void load();
     } else if (res.unknown) {
-      const landed = await readAgainShows("/api/finance/ap/recurring", (b) => ((b.templates ?? []) as Template[]).filter(sameTemplate).length > before);
-      void load();
-      if (landed) {
-        clearSent();
-        toast.success("Recurring template created", "The server was slow to answer, but the template is in the list.");
-      } else {
-        setHeld({ sent, read: landed === false });
-        toast.error(UNSURE_TITLE, j?.error ?? "");
-      }
+      if (!(await settleTemplate(sent, before))) toast.error(UNSURE_TITLE, j?.error ?? "");
     } else toast.error("Couldn't create template", j?.error ?? "");
   };
 
@@ -211,17 +222,19 @@ export default function RecurringPage() {
           <div className="flex items-center gap-2 mt-2">
             <label className="text-xs text-muted">Next date</label>
             <input aria-label="Next date" type="date" value={nextDate} onChange={(e) => setNextDate(e.target.value)} className="bg-surface rounded-lg px-2 py-2 text-sm text-primary border border-default" />
-            <button onClick={create} disabled={busy || isHeld} className="inline-flex items-center gap-1 px-3 py-2 rounded-lg bg-brand text-black text-sm font-medium disabled:opacity-60">
-              <Plus className="w-4 h-4" /> Create
+            <button onClick={create} disabled={busy || (isHeld && !held?.read)} className="inline-flex items-center gap-1 px-3 py-2 rounded-lg bg-brand text-black text-sm font-medium disabled:opacity-60">
+              <Plus className="w-4 h-4" /> {isHeld && held?.read ? "Create again anyway" : "Create"}
             </button>
           </div>
-          {isHeld && (
+          {isHeld && held && (held.read ? (
             <p role="status" className="text-[11px] text-amber-300 mt-2">
-              {held?.read
-                ? "The server did not answer, so this template may have been created. Check the list below, then change a box to create it again."
-                : "The server did not answer, so this template may have been created, and the list could not be read again. Change a box to create it again."}
+              The server did not answer, and this template is not in the list read just now, so it was probably not created: pressing Create again anyway sends it once more.
             </p>
-          )}
+          ) : (
+            <LoadFailedLine onRetry={() => settleTemplate(held.sent, held.before)} className="text-[11px] text-amber-300 mt-2">
+              The server did not answer, so this template may have been created, and the list could not be read again. Check in a moment: creating it again would file it twice if the first one went.
+            </LoadFailedLine>
+          ))}
         </section>
 
         <section className="glass-card p-5">

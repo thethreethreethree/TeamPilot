@@ -370,7 +370,13 @@ export function QuizTake({ assignmentId, step, onPassed, onChanged }: {
     setNote("Checked. The answer was lost on the way back, but the try is counted above.");
   }
   const held = unsure !== null && JSON.stringify(picked) === unsure.key;
-  const anyway = held && unsure?.reread !== "pending";
+  // Only a read that worked and shows no new try offers the deliberate press; a failed read keeps Check answers waiting,
+  // with Try again (cross-exam round 39, D6).
+  const anyway = held && unsure?.reread === "same";
+  const rereadTries = async (key: string) => {
+    const read = await onChanged();
+    if (read !== undefined) setUnsure((u) => (u && u.key === key ? { ...u, reread: read === null ? "failed" : "same" } : u));
+  };
   const submit = async () => {
     if (submittingRef.current) return;
     if (held && !anyway) return;
@@ -390,10 +396,9 @@ export function QuizTake({ assignmentId, step, onPassed, onChanged }: {
         // No answer: the answers may have been graded and counted as a try. Hold them and read the course again, which
         // shows one more try if it landed.
         setUnsure({ key: JSON.stringify(sent), triesBefore, reread: "pending" });
-        const read = await onChanged();
         // The read's new try count reaches this screen as props and lifts the hold on the next render; otherwise the
         // same answers may be sent again, but only on purpose.
-        if (read !== undefined) setUnsure((u) => (u && u.key === JSON.stringify(sent) ? { ...u, reread: read === null ? "failed" : "same" } : u));
+        await rereadTries(JSON.stringify(sent));
         return;
       }
       setUnsure(null);
@@ -445,15 +450,17 @@ export function QuizTake({ assignmentId, step, onPassed, onChanged }: {
           {graded.passed ? "Passed." : `You need ${graded.pass}% to pass — change your answers and check again.`}
         </p>
       )}
-      {held && (
+      {held && unsure && (unsure.reread === "failed" ? (
+        <LoadFailedLine onRetry={() => rereadTries(unsure.key)} className="text-secondary">
+          The server did not answer, so your answers may have been checked and counted as a try, and your tries could not be read again. Check answers waits, because pressing it again would count a second try if it went.
+        </LoadFailedLine>
+      ) : (
         <p role="status" className="text-secondary">
-          {unsure?.reread === "same"
+          {unsure.reread === "same"
             ? "The server did not answer, and your tries above show no new try, so these answers were probably not checked. Press Check answers again anyway to check them."
-            : unsure?.reread === "failed"
-              ? "The server did not answer, so your answers may have been checked and counted as a try, and your tries could not be read again. Check answers again anyway only if your tries above did not go up."
-              : "The server did not answer, so your answers may have been checked and counted as a try. Check your tries above, then change an answer to check again."}
+            : "The server did not answer, so your answers may have been checked and counted as a try. Check your tries above, then change an answer to check again."}
         </p>
-      )}
+      ))}
       {note && <p role="status" className="text-secondary">{note}</p>}
       {err && <p role="alert" className="text-secondary">{err}</p>}
       {!graded?.passed && (

@@ -10,6 +10,7 @@ import { QuarterReview } from "./QuarterReview";
 import { commitPattern, patternWords, quarterCalls } from "@/lib/coach/remote/revenue/commitPattern";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Loader2 } from "lucide-react";
+import LoadFailedLine from "@/components/ui/LoadFailedLine";
 import type { CategoryDef } from "@/lib/coach/remote/revenue/dealCategory";
 import { accuracyBand, accuracyOverQuarter, attainment, heatBand, HEAT_BANDS, categoryTotal, coverage, latest, warnedDeals, metrics, monthsOf, movement, pace, periodOf, pipelineCreated, rollUp, scopeTarget, shiftPeriod, splitFromDeals, standingAtEnd, dealCategories, splitMatches, type FDeal, type Submission, WEEKDAYS } from "@/lib/coach/remote/revenue/forecast";
 import { toCsv } from "@/lib/export/toCsv";
@@ -107,10 +108,29 @@ export function ForecastBoard({ deals, people, isManager, nameOf, today, timeZon
   // Its reason is its own line under Save, and Save turns into a deliberate "Save again anyway" (cross-exam round 37,
   // BROKEN 1 and 2). A submission is a new row, so a re-read with one more row of this amount means it was saved.
   const formKey = JSON.stringify([editing, amount.trim(), split]);
-  const [held, setHeld] = useState<{ key: string; read: "absent" | "failed" | "target" } | null>(null);
+  type Sent = { key: string; sentAmount: string; sentSplit: string; v: number; col: string; isTarget: boolean; before: number; period: string };
+  const [held, setHeld] = useState<{ key: string; read: "absent" | "failed" | "target"; sent: Sent } | null>(null);
   const saveHeld = held !== null && held.key === formKey;
+  // A submission whose re-read failed keeps Save off, with Try again that reads in place; a target sets the same value
+  // again, so it never waits (cross-exam round 39, D6).
+  const saveShut = saveHeld && held?.read === "failed" && !held.sent.isTarget;
+  // Reads the forecast after a save with no answer, and says what it shows. Try again on a failed read runs it again.
+  const judgeUnknown = async (p: Sent) => {
+    const read = await load(true);
+    const rowsOf = (d: Data) => d.submissions.filter((x) => x.userId === d.viewerId && x.period === p.period && x.category === p.col && x.amount === p.v).length;
+    if (read && !p.isTarget && rowsOf(read) > p.before) {
+      setHeld(null);
+      if (amountRef.current === p.sentAmount && JSON.stringify(splitRef.current) === p.sentSplit) {
+        setEditing(null);
+        setAmount("");
+      }
+      setMsg(`Saved ${money(p.v)}. The answer was lost on the way back, but it is in the forecast.`);
+      return;
+    }
+    setHeld({ key: p.key, read: !read ? "failed" : p.isTarget ? "target" : "absent", sent: p });
+  };
   const save = async () => {
-    if (!editing || !data) return;
+    if (!editing || !data || saveShut) return;
     const sentKey = formKey;
     const sentAmount = amount;
     const sentSplit = JSON.stringify(split);
@@ -141,17 +161,7 @@ export function ForecastBoard({ deals, people, isManager, nameOf, today, timeZon
       const before = rowsOf(data);
       const res = await sendJson("/api/coach/remote/forecast", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
       if (res.unknown) {
-        const read = await load(true);
-        if (read && !isTarget && rowsOf(read) > before) {
-          setHeld(null);
-          if (amountRef.current === sentAmount && JSON.stringify(splitRef.current) === sentSplit) {
-            setEditing(null);
-            setAmount("");
-          }
-          setMsg(`Saved ${money(v)}. The answer was lost on the way back, but it is in the forecast.`);
-          return;
-        }
-        setHeld({ key: sentKey, read: !read ? "failed" : isTarget ? "target" : "absent" });
+        await judgeUnknown({ key: sentKey, sentAmount, sentSplit, v, col: sentCol, isTarget, before, period });
         return;
       }
       setHeld(null);
@@ -166,7 +176,7 @@ export function ForecastBoard({ deals, people, isManager, nameOf, today, timeZon
       }
       const read = await load(true);
       if (changed) setMsg(`Saved ${money(v)}. You changed it while it saved: press Save to send the new one.`);
-      else if (!read) setMsg("Saved. The forecast could not be read again: reload to see the change.");
+      else if (!read) setMsg("Saved. The forecast could not be read again, so the board does not show the change yet.");
     } catch (e) {
       setMsg(errorText(e, "Couldn't save that."));
     } finally {
@@ -513,7 +523,7 @@ export function ForecastBoard({ deals, people, isManager, nameOf, today, timeZon
           {(editing.col === "target" || editing.col === "team_target" ? isManager : editing.userId === data.viewerId) ? (
             <div className="flex flex-wrap gap-2">
               <input autoFocus value={amount} onChange={(e) => setAmount(e.currentTarget.value)} inputMode="decimal" aria-label="Amount" placeholder="Amount" className="w-32 rounded-lg border border-default bg-base px-2 py-1 text-xs text-primary" />
-              <button type="button" disabled={busy} onClick={() => void save()} className="rounded-lg bg-brand px-3 py-1 font-semibold text-black disabled:opacity-50">{busy ? "Saving…" : saveHeld ? "Save again anyway" : "Save"}</button>
+              <button type="button" disabled={busy || saveShut} onClick={() => void save()} className="rounded-lg bg-brand px-3 py-1 font-semibold text-black disabled:opacity-50">{busy ? "Saving…" : saveHeld && !saveShut ? "Save again anyway" : "Save"}</button>
               <button type="button" onClick={() => setEditing(null)} className="px-2 text-muted hover:text-primary">Cancel</button>
               {editing.col !== "target" && editing.col !== "team_target" && (
                 split ? (
@@ -536,13 +546,18 @@ export function ForecastBoard({ deals, people, isManager, nameOf, today, timeZon
           ) : (
             <button type="button" onClick={() => setEditing(null)} className="text-muted hover:text-primary">Close</button>
           )}
-          {saveHeld && held && (
+          {saveHeld && held && held.read === "failed" && (
+            <LoadFailedLine onRetry={() => judgeUnknown(held.sent)} className="w-full text-[11px] text-amber-700 dark:text-amber-300">
+              {held.sent.isTarget
+                ? "The server did not answer, so this target may have been saved, and the forecast could not be read again. Saving it again anyway sets the same target, so nothing is counted twice."
+                : "The server did not answer, so this may have been saved, and the forecast could not be read again. Save waits, because pressing it again would add this amount twice if it went."}
+            </LoadFailedLine>
+          )}
+          {saveHeld && held && held.read !== "failed" && (
             <p role="status" className="w-full text-[11px] text-amber-700 dark:text-amber-300">
               {held.read === "absent"
                 ? "The server did not answer, and this amount is not in the forecast read again, so it was probably not saved. Press Save again anyway to save it."
-                : held.read === "target"
-                  ? "The server did not answer, so this target may have been saved. The forecast was read again: check it. Saving it again anyway sets the same target, so nothing is counted twice."
-                  : "The server did not answer, so this may have been saved, and the forecast could not be read again. Reload in a moment to check it, or press Save again anyway to save it."}
+                : "The server did not answer, so this target may have been saved. The forecast was read again: check it. Saving it again anyway sets the same target, so nothing is counted twice."}
             </p>
           )}
         </div>

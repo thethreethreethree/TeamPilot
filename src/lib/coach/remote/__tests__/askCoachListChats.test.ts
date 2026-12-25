@@ -7,6 +7,7 @@ vi.mock("@/lib/claude", () => ({ askCoachTurn: vi.fn(), followThroughCoach: vi.f
 vi.mock("@/lib/data/salesCoach", () => ({ getSession: vi.fn() }));
 vi.mock("@/lib/coach/pitchScore/readPitchScore", () => ({ readPitchScore: vi.fn(async () => null) }));
 const hide = vi.hoisted(() => ({ ids: new Set<string>(), fail: false }));
+const turnsRead = vi.hoisted(() => ({ fail: false }));
 vi.mock("@/lib/coach/remote/hidePhrases", () => ({
   hiddenFrom: vi.fn(async (_a: unknown, ids: string[]) => {
     if (hide.fail) throw new Error("boom");
@@ -27,7 +28,7 @@ vi.mock("@/lib/supabase/admin", () => ({
                   { id: "c2", title: "This and a hidden one", session_ids: ["s1", "s9"], created_at: "2026-11-24T10:00:00Z" },
                 ]
               : [],
-          error: null,
+          error: table === "ask_coach_turns" && turnsRead.fail ? { message: "turns read failed" } : null,
         });
       return b;
     },
@@ -53,6 +54,19 @@ beforeEach(() => {
   open.ids = new Set(["s1", "s9"]);
   hide.ids = new Set();
   hide.fail = false;
+  turnsRead.fail = false;
+});
+
+describe("listChats when the turns can't be read (sweep 2026-12-25)", () => {
+  it("answers unavailable, not chats with empty turns", async () => {
+    turnsRead.fail = true;
+    expect(await listChats(db, "co1", "mgr", "s1")).toEqual({ available: false });
+  });
+  it("still lists the chats when the turns read works", async () => {
+    const all = (await listChats(db, "co1", "mgr", "s1")) as { available: boolean; chats: unknown[] };
+    expect(all.available).toBe(true);
+    expect(all.chats.length).toBeGreaterThan(0);
+  });
 });
 
 describe("listChats and hidden calls (0337)", () => {

@@ -14,6 +14,7 @@ import { getJson } from "@/lib/finance/getJson";
 import { readAgainShows, sendJson, UNSURE_TITLE } from "@/lib/http/fetchJson";
 import { useLoadFailure } from "@/lib/finance/useLoadFailure";
 import FinanceStaleNotice from "@/components/finance/FinanceStaleNotice";
+import LoadFailedLine from "@/components/ui/LoadFailedLine";
 import { useLatestOnly, SUPERSEDED } from "@/lib/hooks/useLatestOnly";
 
 type Account = { id: string; code: string; name: string; type: string };
@@ -86,12 +87,29 @@ export default function ExpensesPage() {
 
   const runLatched = useSubmitLatch();
 
-  // A report whose create got no answer and is not in the list read again: Create draft waits until the title or items
-  // change, so one more press cannot make a second report (sweep 2026-12-25).
-  const [held, setHeld] = useState<{ title: string; items: ExpItem[]; reread: boolean } | null>(null);
-  const isHeld = held !== null && title === held.title && items === held.items;
+  // A report whose create got no answer and is not in the list read again: while the title and items are the ones sent
+  // (items compared by what they say, so touching an item and putting it back does not release it), Create draft turns
+  // into "Create again anyway" when the reports were read and do not show it, and waits with Try again when they could
+  // not be read (supervisor round 39, broken 2). `reread`: whether that read worked; `before`: matching reports before.
+  type SentReport = { title: string; items: ExpItem[] };
+  const [held, setHeld] = useState<(SentReport & { reread: boolean; before: number }) | null>(null);
+  const isHeld = held !== null && title === held.title && JSON.stringify(items) === JSON.stringify(held.items);
+  const titledAs = (sent: SentReport) => (list: Report[]) => list.filter((r) => r.title === sent.title).length;
+  // Only boxes still holding what was sent are cleared: a title or items changed while it saved stay.
+  const clearSentReport = (sent: SentReport) => {
+    setHeld(null);
+    setTitle((t) => (t === sent.title ? "" : t));
+    setItems((xs) => (JSON.stringify(xs) === JSON.stringify(sent.items) ? [{ accountId: "", category: "", amount: "", taxAmount: "", description: "", costCenterId: "", projectId: "", problemId: "" }] : xs));
+  };
+  // After no answer, and from Try again: a new report with this title in the list read again means it was created.
+  const settleReport = async (sent: SentReport, before: number): Promise<void> => {
+    const landed = await readAgainShows("/api/finance/expenses/reports", (r) => titledAs(sent)(r.reports ?? []) > before);
+    void load();
+    if (landed) { clearSentReport(sent); toast.success("Draft report created", "The server was slow to answer, but the report is in the list."); return; }
+    setHeld({ title: sent.title, items: sent.items, reread: landed === false, before });
+  };
   const create = () => runLatched(async () => {
-    if (isHeld) return;
+    if (isHeld && !held?.reread) return;
     const valid = items
       .filter((x) => x.accountId && x.amount)
       .map((x) => ({
@@ -108,15 +126,9 @@ export default function ExpensesPage() {
       toast.error("Fill a title and at least one item (account + amount)");
       return;
     }
-    const sent = { title, items };
-    const titled = (list: Report[]) => list.filter((r) => r.title === sent.title).length;
-    const before = titled(reports);
-    // Only boxes still holding what was sent are cleared: a title or items changed while it saved stay.
-    const clearSent = () => {
-      setHeld(null);
-      setTitle((t) => (t === sent.title ? "" : t));
-      setItems((xs) => (xs === sent.items ? [{ accountId: "", category: "", amount: "", taxAmount: "", description: "", costCenterId: "", projectId: "", problemId: "" }] : xs));
-    };
+    const sent: SentReport = { title, items };
+    const before = titledAs(sent)(reports);
+    const clearSent = () => clearSentReport(sent);
     setBusy(true);
     const res = await sendJson("/api/finance/expenses/reports", {
       method: "POST",
@@ -132,11 +144,8 @@ export default function ExpensesPage() {
       return;
     }
     if (!res.unknown) { setBusy(false); toast.error("Couldn't create report", j?.error ?? ""); return; }
-    const landed = await readAgainShows("/api/finance/expenses/reports", (r) => titled(r.reports ?? []) > before);
+    await settleReport(sent, before);
     setBusy(false);
-    void load();
-    if (landed) { clearSent(); toast.success("Draft report created", "The server was slow to answer, but the report is in the list."); return; }
-    setHeld({ ...sent, reread: landed === false });
     toast.error(UNSURE_TITLE, j?.error ?? "");
   });
 
@@ -243,16 +252,18 @@ export default function ExpensesPage() {
             </button>
             <span className="text-xs text-muted">Total <span className="font-mono text-secondary">{money(itemsTotal)}</span></span>
           </div>
-          <button onClick={create} disabled={busy || isHeld} className="mt-3 inline-flex items-center gap-1 px-3 py-2 rounded-lg bg-brand text-black text-sm font-medium disabled:opacity-60">
-            <Plus className="w-4 h-4" /> Create draft
+          <button onClick={create} disabled={busy || (isHeld && !held?.reread)} className="mt-3 inline-flex items-center gap-1 px-3 py-2 rounded-lg bg-brand text-black text-sm font-medium disabled:opacity-60">
+            <Plus className="w-4 h-4" /> {isHeld && held?.reread ? "Create again anyway" : "Create draft"}
           </button>
-          {isHeld && (
+          {isHeld && held && (held.reread ? (
             <p role="status" className="mt-2 text-xs text-amber-300">
-              {held?.reread
-                ? "The server did not answer, so this report may have been created. Check the reports below, then change the report to create it again."
-                : "The server did not answer, so this report may have been created, and the reports could not be read again. Change the report to create it again."}
+              The server did not answer, and this report is not in the reports read just now, so it was probably not created: pressing Create again anyway sends it once more.
             </p>
-          )}
+          ) : (
+            <LoadFailedLine onRetry={() => settleReport(held, held.before)} className="mt-2 text-xs text-amber-300">
+              The server did not answer, so this report may have been created, and the reports could not be read again. Check in a moment: creating it again would file it twice if the first one went.
+            </LoadFailedLine>
+          ))}
         </section>
 
         <section className="glass-card p-5">

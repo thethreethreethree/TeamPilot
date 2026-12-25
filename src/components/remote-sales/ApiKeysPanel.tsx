@@ -68,11 +68,24 @@ export function ApiKeysPanel() {
   }, [load]);
   // One write at a time (audit 2026-12-15): a double click on Make a key made two keys and showed only the second.
   const { busy, run } = useBusyLatch();
-  // A key whose making got no answer and is not in the list read again: Make a key waits until the name or addresses
-  // change, so one more press cannot make it twice (sweep 2026-12-25).
-  const [unsure, setUnsure] = useState<{ name: string; ips: string; read: boolean } | null>(null);
-  const held = unsure !== null && name.trim() === unsure.name && ips.trim() === unsure.ips;
-  type Sent = { name: string; ips: string; mcp: boolean; upload: boolean };
+  // A key whose making got no answer and is not in the list read again: while the form holds what was sent, the button
+  // reads "Make a key again anyway" when the keys were read and do not show it, and waits with Try again when they could
+  // not be read, so one press cannot make it twice by accident and the same key can still be made (supervisor round 39,
+  // broken 2: the only way out was to change the name). `before`: keys with this name listed before the press, or null
+  // when the keys had never loaded, so an older key with the same name is never taken for this one (cross-exam round 39,
+  // D1). `read`: "absent" (read, not there), "unclear" (read, a key by this name is there but nothing to compare it with),
+  // "failed".
+  type Sent = { name: string; ips: string; mcp: boolean; upload: boolean; flows: boolean; meetings: boolean; activities: boolean };
+  const [unsure, setUnsure] = useState<{ sent: Sent; read: "absent" | "unclear" | "failed"; before: number | null } | null>(null);
+  const held =
+    unsure !== null &&
+    name.trim() === unsure.sent.name &&
+    ips.trim() === unsure.sent.ips &&
+    mcp === unsure.sent.mcp &&
+    upload === unsure.sent.upload &&
+    flows === unsure.sent.flows &&
+    meetings === unsure.sent.meetings &&
+    activities === unsure.sent.activities;
   // Only boxes still holding what was sent are cleared; a revoke leaves the form alone (sweep 2026-12-25).
   const clearSent = (sent: Sent) => {
     setUnsure(null);
@@ -84,18 +97,11 @@ export function ApiKeysPanel() {
   const post = (body: Record<string, unknown>, sent?: Sent) => run(() => postNow(body, sent));
   const postNow = async (body: Record<string, unknown>, sent?: Sent) => {
     setMsg(null);
-    const before = sent ? (keys ?? []).filter((k) => k.name === sent.name).length : 0;
+    const before = sent && keys !== null ? keys.filter((k) => k.name === sent.name).length : null;
     const r = await sendJson("/api/coach/remote/settings/api-keys", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
     const j = r.j as { error?: string; key?: string };
     if (!r.ok) {
-      if (r.unknown && sent) {
-        const read = await load();
-        if (read && read.filter((k) => k.name === sent.name).length > before) {
-          clearSent(sent);
-          return setMsg(`The key "${sent.name}" was made, but the server's answer with it was lost, so it can't be shown. Revoke it and make another.`);
-        }
-        return setUnsure({ name: sent.name, ips: sent.ips, read: read !== null });
-      }
+      if (r.unknown && sent) return settleMake(sent, before);
       if (r.unknown) await load();
       return setMsg(j.error ?? "Couldn't save that.");
     }
@@ -104,9 +110,21 @@ export function ApiKeysPanel() {
     setConfirmRevoke(null);
     void load();
   };
+  // After no answer, and from Try again: the keys are read again. One more with this name means it was made.
+  const settleMake = async (sent: Sent, before: number | null) => {
+    const read = await load();
+    const named = read ? read.filter((k) => k.name === sent.name).length : 0;
+    if (read && before !== null && named > before) {
+      clearSent(sent);
+      return setMsg(`The key "${sent.name}" was made, but the server's answer with it was lost, so it can't be shown. Revoke it and make another.`);
+    }
+    // The keys from before never loaded: a key by this name may be an earlier one, so nothing is called made (cross-exam round 39, D1).
+    setUnsure({ sent, read: !read ? "failed" : before === null && named > 0 ? "unclear" : "absent", before });
+  };
+  const canAgain = unsure !== null && unsure.read !== "failed";
   const make = () => {
-    if (held) return;
-    const sent: Sent = { name: name.trim(), ips: ips.trim(), mcp, upload };
+    if (held && !canAgain) return;
+    const sent: Sent = { name: name.trim(), ips: ips.trim(), mcp, upload, flows, meetings, activities };
     void post({ name: sent.name, scopes: ["read", ...(mcp ? ["mcp"] : []), ...(upload ? ["upload"] : []), ...(flows ? ["flows"] : []), ...(meetings ? ["meetings"] : []), ...(activities ? ["activities"] : [])], ...(sent.ips ? { allowedIps: sent.ips.split(/[\s,]+/).filter(Boolean) } : {}) }, sent);
   };
   if (state === "hidden") return null;
@@ -174,17 +192,23 @@ export function ApiKeysPanel() {
         <label className="flex items-center gap-1 text-secondary"><input type="checkbox" checked={flows} onChange={(e) => setFlows(e.currentTarget.checked)} /> Also adds people to flows</label>
         <label className="flex items-center gap-1 text-secondary"><input type="checkbox" checked={meetings} onChange={(e) => setMeetings(e.currentTarget.checked)} /> Also books next calls</label>
         <label className="flex items-center gap-1 text-secondary"><input type="checkbox" checked={activities} onChange={(e) => setActivities(e.currentTarget.checked)} /> Also logs emails and messages</label>
-        <button type="button" disabled={!name.trim() || busy || held} onClick={make} className="rounded-lg bg-brand px-3 py-1 font-semibold text-black disabled:opacity-50">Make a key</button>
+        <button type="button" disabled={!name.trim() || busy || (held && !canAgain)} onClick={make} className="rounded-lg bg-brand px-3 py-1 font-semibold text-black disabled:opacity-50">{held && canAgain ? "Make a key again anyway" : "Make a key"}</button>
       </div>
       <input value={ips} onChange={(e) => setIps(e.currentTarget.value)} maxLength={600} placeholder="Only from these addresses (optional): 203.0.113.7, 198.51.100.0/24" aria-label="Trusted addresses" className="mt-1 w-full rounded-lg border border-default bg-base px-2 py-1 text-xs text-primary" />
       {msg && <p role="status" className="mt-1 text-amber-700 dark:text-amber-300">{msg}</p>}
-      {held && (
+      {held && unsure && (unsure.read === "absent" ? (
         <p role="status" className="mt-1 text-amber-700 dark:text-amber-300">
-          {unsure?.read
-            ? "The server did not answer, so this key may have been made. Check the keys below, then change the name to make another."
-            : "The server did not answer, so this key may have been made, and the keys could not be read again. Change the name to make another."}
+          The server did not answer, and this key is not in the keys read just now, so it was probably not made: pressing Make a key again anyway sends it once more.
         </p>
-      )}
+      ) : unsure.read === "unclear" ? (
+        <p role="status" className="mt-1 text-amber-700 dark:text-amber-300">
+          The server did not answer, and the keys read just now include one named &ldquo;{unsure.sent.name}&rdquo;, but the keys from before could not be read, so it may be an earlier key: check it before revoking anything, and pressing Make a key again anyway makes another.
+        </p>
+      ) : (
+        <LoadFailedLine onRetry={() => settleMake(unsure.sent, unsure.before)} className="mt-1 text-amber-700 dark:text-amber-300">
+          The server did not answer, so this key may have been made, and the keys could not be read again. Check in a moment: making it again would make two if the first one went.
+        </LoadFailedLine>
+      ))}
       {state === "failed" && keys !== null && (
         <LoadFailedLine onRetry={() => load()} className="mt-2 text-secondary">Couldn&apos;t refresh the API keys. What is shown is from the last load and may be out of date.</LoadFailedLine>
       )}

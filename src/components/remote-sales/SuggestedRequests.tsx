@@ -6,6 +6,7 @@ import { REQUEST_CATEGORY_LABEL, type RequestCategory } from "@/lib/coach/remote
 import { TITLE_MAX } from "@/lib/coach/remote/featureRequests";
 import { errorText } from "@/lib/http/errorText";
 import { sendJson } from "@/lib/http/fetchJson";
+import LoadFailedLine from "@/components/ui/LoadFailedLine";
 
 /**
  * Possible feature requests (Gong gap C-CS-06), inside Feature requests from calls on Market: customer lines that read
@@ -72,41 +73,60 @@ export function SuggestedRequests({ days, onFiled }: { days: 90 | 365; onFiled: 
     };
   }, [days, attempt]);
 
-  // Requests whose filing got no answer and whose line is still listed (round 36), one per line: File waits while that
-  // line's box holds the words sent, so one more press cannot file it twice; changing the words frees it. Its reason
-  // has its own line, kept per line, so opening another line does not wipe it (cross-exam round 37, D13).
-  const [unsure, setUnsure] = useState<Record<string, { words: string; read: boolean }>>({});
+  // Requests whose filing got no answer and whose line is still listed (round 36), one per line, while that line's box
+  // holds the words sent. Its reason has its own line, kept per line, so opening another line does not wipe it
+  // (cross-exam round 37, D13). `read`: "absent" = the suggestions read again still list the line, so it was not filed,
+  // and File becomes "File again anyway"; "unclear" = read, but the list is only the newest lines and does not show it;
+  // "failed" = the read failed, File waits and the line offers Try again (supervisor round 39, broken 2: the only way out
+  // was to change the words).
+  const [unsure, setUnsure] = useState<Record<string, { words: string; read: "absent" | "unclear" | "failed" }>>({});
   const [notice, setNotice] = useState<string | null>(null);
   const heldOn = (k: string) => unsure[k] !== undefined && unsure[k]!.words === (titles[k] ?? "").trim();
   const held = filing !== null && heldOn(filing);
+  const heldWaits = held && unsure[filing!]!.read === "failed";
+
+  // Only a box still holding the words sent is cleared.
+  const closeSentFor = (k: string, words: string) => {
+    setUnsure((all) => {
+      if (!(k in all)) return all;
+      const next = { ...all };
+      delete next[k];
+      return next;
+    });
+    // Words typed while it filed are never wiped: the row stays open with them and says what was filed.
+    if ((titlesRef.current[k] ?? "").trim() !== words) {
+      setFiledAs((all) => ({ ...all, [k]: words }));
+      return;
+    }
+    setFiled((f) => new Set(f).add(k));
+    // Only this line closes: another line opened while it filed stays open with its words.
+    setFiling((f) => (f === k ? null : f));
+    setTitleFor(k, () => "");
+  };
+  // After no answer, and from Try again: the lists are read again. A filed line drops out of these suggestions, so its
+  // absence from a complete list means it was filed; otherwise the words are held.
+  const settleFile = async (k: string, words: string) => {
+    onFiled();
+    const read = await readSuggested(days);
+    const listed = read !== null && read.available && (read.suggestions ?? []).some((x) => keyOf(x) === k);
+    if (read && read.available && !read.more && !listed) {
+      closeSentFor(k, words);
+      setNotice("Filed. The answer was lost on the way back, but the line is no longer waiting here.");
+      return;
+    }
+    setUnsure((all) => ({ ...all, [k]: { words, read: read === null ? "failed" : listed ? "absent" : "unclear" } }));
+  };
 
   const file = async (s: Suggestion) => {
     const words = title.trim();
     if (!words) return setMsg("Write what they asked for.");
-    if (busyRef.current || held) return; // a double click must not file the same request twice (append-only)
+    if (busyRef.current || heldWaits) return; // a double click must not file the same request twice (append-only)
     busyRef.current = true;
     setBusy(true);
     setMsg(null);
     setNotice(null);
     const k = keyOf(s);
-    // Only a box still holding the words sent is cleared.
-    const closeSent = () => {
-      setUnsure((all) => {
-        if (!(k in all)) return all;
-        const next = { ...all };
-        delete next[k];
-        return next;
-      });
-      // Words typed while it filed are never wiped: the row stays open with them and says what was filed.
-      if ((titlesRef.current[k] ?? "").trim() !== words) {
-        setFiledAs((all) => ({ ...all, [k]: words }));
-        return;
-      }
-      setFiled((f) => new Set(f).add(k));
-      // Only this line closes: another line opened while it filed stays open with its words.
-      setFiling((f) => (f === k ? null : f));
-      setTitleFor(k, () => "");
-    };
+    const closeSent = () => closeSentFor(k, words);
     try {
       const r = await sendJson(`/api/coach/remote/${s.sessionId}/feature-requests`, {
         method: "POST",
@@ -114,20 +134,8 @@ export function SuggestedRequests({ days, onFiled }: { days: 90 | 365; onFiled: 
         body: JSON.stringify({ seq: s.seq, atMs: s.t === null ? null : s.t * 1000, title: words }),
       });
       const j = r.j as { error?: string };
-      // No answer: the request may have been filed. The lists are read again. A filed line drops out of these
-      // suggestions, so its absence from a complete list means it was filed; otherwise the words are held until they
-      // change.
-      if (r.unknown) {
-        onFiled();
-        const read = await readSuggested(days);
-        if (read && read.available && !read.more && !(read.suggestions ?? []).some((x) => keyOf(x) === k)) {
-          closeSent();
-          setNotice("Filed. The answer was lost on the way back, but the line is no longer waiting here.");
-          return;
-        }
-        setUnsure((all) => ({ ...all, [k]: { words, read: read !== null } }));
-        return;
-      }
+      // No answer: the request may have been filed. The lists are read again.
+      if (r.unknown) return await settleFile(k, words);
       if (!r.ok) throw new Error(j.error ?? "Couldn't save the feature request.");
       closeSent();
       onFiled();
@@ -187,8 +195,8 @@ export function SuggestedRequests({ days, onFiled }: { days: 90 | 365; onFiled: 
                       placeholder="What they asked for, e.g. Outlook calendar sync"
                       className="min-w-0 flex-1 rounded border border-default bg-base px-2 py-1 text-primary"
                     />
-                    <button type="button" disabled={busy || held} onClick={() => void file(s)} className="rounded-lg bg-brand/15 px-2 py-1 font-semibold text-primary disabled:opacity-60">
-                      {busy ? "Filing…" : "File"}
+                    <button type="button" disabled={busy || heldWaits} onClick={() => void file(s)} className="rounded-lg bg-brand/15 px-2 py-1 font-semibold text-primary disabled:opacity-60">
+                      {busy ? "Filing…" : held ? "File again anyway" : "File"}
                     </button>
                     <button type="button" onClick={() => setFiling(null)} className="text-secondary hover:text-primary">Cancel</button>
                     {msg && <p role="alert" className="w-full text-[11px] text-amber-700 dark:text-amber-300">{msg}</p>}
@@ -199,13 +207,17 @@ export function SuggestedRequests({ days, onFiled }: { days: 90 | 365; onFiled: 
                     Filed as &ldquo;{filedAs[k]}&rdquo;. What you typed since is kept: press File only to file it as another request.
                   </p>
                 )}
-                {heldOn(k) && (
+                {heldOn(k) && (unsure[k]!.read === "failed" ? (
+                  <LoadFailedLine onRetry={() => settleFile(k, unsure[k]!.words)} className="mt-1 text-[11px] text-amber-700 dark:text-amber-300">
+                    The server did not answer, so this request may have been filed, and the list could not be read again. Check in a moment: filing it again would file it twice if the first one went.
+                  </LoadFailedLine>
+                ) : (
                   <p role="status" className="mt-1 text-[11px] text-amber-700 dark:text-amber-300">
-                    {unsure[k]!.read
-                      ? "The server did not answer, so this request may have been filed. Check the requests above, then change the words to file it again."
-                      : "The server did not answer, so this request may have been filed, and the list could not be read again. Change the words to file it again."}
+                    {unsure[k]!.read === "absent"
+                      ? "The server did not answer, and this line is still waiting in the suggestions read just now, so the request was probably not filed: pressing File again anyway sends it once more."
+                      : "The server did not answer, so this request may have been filed, and the suggestions read just now show only the newest lines: check the requests above, since pressing File again anyway files it twice if it went."}
                   </p>
-                )}
+                ))}
               </li>
             );
           })}

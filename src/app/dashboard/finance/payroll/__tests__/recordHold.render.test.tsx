@@ -1,10 +1,11 @@
 // @vitest-environment jsdom
 import { describe, it, expect, vi, afterEach } from "vitest";
-import { render, screen, cleanup, fireEvent, act, waitFor } from "@testing-library/react";
+import { render, screen, cleanup, fireEvent, act, waitFor, within } from "@testing-library/react";
 
 /**
  * Recording a payroll run (sweep 2026-12-25): figures typed while it saved are kept when it answers, and a run whose
- * record got no answer holds Record until a figure changes, unless the runs read again show it landed.
+ * record got no answer holds Record, unless the runs read again show it landed; a read that shows nothing offers
+ * "Record again anyway" (supervisor round 39, broken 2).
  */
 vi.mock("@/components/layout/TopBar", () => ({ default: () => null }));
 vi.mock("@/components/finance/FinanceNav", () => ({ default: () => null }));
@@ -62,19 +63,54 @@ describe("Payroll: recording a run", () => {
     expect(box("Gross").value).toBe("250");
   });
 
-  it("no answer and not in the runs: Record holds until a figure changes", async () => {
+  // Supervisor round 39, broken 2: a run the runs read again do not show could only be sent again by typing a wrong figure.
+  it("no answer and not in the runs: Record again anyway sends the same run once; editing brings back Record", async () => {
     const st = mount("drop");
     await fill();
     fireEvent.click(recordBtn());
     await waitFor(() => expect(st.posts).toBe(1));
     await act(async () => { st.release(); });
-    expect((await screen.findByRole("status")).textContent).toMatch(/may have been recorded\. Check the runs below, then change a figure/);
-    expect(recordBtn().disabled).toBe(true);
-    fireEvent.click(recordBtn());
-    expect(st.posts).toBe(1);
+    expect((await screen.findByRole("status")).textContent).toBe(
+      "The server did not answer, and this run is not in the runs read just now, so it was probably not recorded: pressing Record again anyway sends it once more.",
+    );
+    const again = screen.getByRole("button", { name: "Record again anyway" }) as HTMLButtonElement;
+    expect(again.disabled).toBe(false);
     expect(box("Gross").value).toBe("100");
+    // Editing the form brings back the plain label; changing it back offers the deliberate press again.
     fireEvent.change(box("Gross"), { target: { value: "101" } });
-    expect(recordBtn().disabled).toBe(false);
+    expect(screen.getByRole("button", { name: "Record" })).toBeTruthy();
+    fireEvent.change(box("Gross"), { target: { value: "100" } });
+    const fetchMock = vi.mocked(fetch);
+    fireEvent.click(screen.getByRole("button", { name: "Record again anyway" }));
+    fireEvent.click(screen.getByRole("button", { name: /Record/ }));
+    await waitFor(() => expect(st.posts).toBe(2));
+    const posts = fetchMock.mock.calls.filter(([, i]) => (i as RequestInit | undefined)?.method === "POST");
+    expect(posts[1]![1]?.body).toBe(posts[0]![1]?.body);
+    await act(async () => { st.release(); });
+    expect(st.posts).toBe(2);
+  });
+
+  it("no answer and the runs could not be read: Record waits, the line never says read again, and Try again settles it", async () => {
+    const st = mount("drop");
+    await fill();
+    let runsFail = true;
+    const inner = vi.mocked(fetch).getMockImplementation()!;
+    vi.mocked(fetch).mockImplementation(async (url, init) => {
+      if (st.posts > 0 && runsFail && init?.method !== "POST" && String(url).includes("/api/finance/payroll")) return json({ error: "down" }, 500);
+      return inner(url as string, init);
+    });
+    fireEvent.click(recordBtn());
+    await waitFor(() => expect(st.posts).toBe(1));
+    await act(async () => { st.release(); });
+    const line = await screen.findByText(/and the runs could not be read again\. Check in a moment: recording it again would file it twice if the first one went\./);
+    expect(line.closest("[role]")?.getAttribute("role")).toBe("alert");
+    expect(screen.queryByText(/read just now/)).toBeNull();
+    expect(screen.queryByRole("button", { name: "Record again anyway" })).toBeNull();
+    expect(recordBtn().disabled).toBe(true);
+    runsFail = false;
+    await act(async () => { fireEvent.click(within(line.closest("[role]") as HTMLElement).getByRole("button", { name: "Try again" })); });
+    expect(await screen.findByRole("button", { name: "Record again anyway" })).toBeTruthy();
+    expect(st.posts).toBe(1);
   });
 
   it("no answer but the runs read again show it: the boxes clear with no hold", async () => {

@@ -59,7 +59,8 @@ describe("Theme Spotter: an analysis whose answer was lost (a gateway page)", ()
     render(<ThemeSpotter />);
     fireEvent.change(await screen.findByLabelText("Question"), { target: { value: "Why do they hesitate?" } });
     fireEvent.click(screen.getByRole("button", { name: "Find themes" }));
-    expect(await screen.findByText(/the analysis may have started\. Check the list below, then change the question or period to start it again/)).toBeTruthy();
+    // Supervisor round 39, broken 2: a list read that shows nothing offers "Find themes again anyway".
+    expect(await screen.findByText(/this analysis is not in the list read just now, so it probably did not start/)).toBeTruthy();
     await waitFor(() => expect(listReads).toBe(2));
     expect(screen.queryByText("Couldn't start the analysis.")).toBeNull();
   });

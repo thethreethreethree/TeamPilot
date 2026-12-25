@@ -190,6 +190,29 @@ describe("a prep document save with no answer", () => {
     expect(st.confirms).toBe(2);
   });
 
+  // Cross-exam round 39, minor: a second file with no answer that the re-read showed landed wiped the first file's sentence.
+  it("a second file with no answer that landed keeps the first held file's sentence", async () => {
+    serve();
+    await pick(pdf());
+    await screen.findByRole("alert");
+    st.docs = [doc("n1", "notes.pdf")];
+    fireEvent.change(document.querySelector('input[type="file"]') as HTMLInputElement, { target: { files: [new File(["n"], "notes.pdf", { type: "application/pdf" })] } });
+    await waitFor(() => expect(st.confirms).toBe(2));
+    expect(await screen.findByText("notes.pdf")).toBeTruthy();
+    await waitFor(() => expect(screen.getByRole("alert").textContent).toBe("“agenda.pdf” may have been added. Press Check again before adding it again."));
+    expect(screen.getByRole("button", { name: "Check again" })).toBeTruthy();
+  });
+
+  it("a second file added with an answer keeps the first held file's sentence (cross-exam round 39, minor)", async () => {
+    serve();
+    await pick(pdf());
+    await screen.findByRole("alert");
+    st.okNames = ["notes.pdf"];
+    fireEvent.change(document.querySelector('input[type="file"]') as HTMLInputElement, { target: { files: [new File(["n"], "notes.pdf", { type: "application/pdf" })] } });
+    expect(await screen.findByText("notes.pdf")).toBeTruthy();
+    expect(screen.getByRole("alert").textContent).toBe("“agenda.pdf” may have been added. Press Check again before adding it again.");
+  });
+
   // Cross-exam round 37: nothing failed when a second document with no answer dropped the first one's hold.
   it("two documents both with no answer: the first stays held after the second", async () => {
     serve();

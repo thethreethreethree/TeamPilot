@@ -56,6 +56,9 @@ export async function POST(req: NextRequest) {
     .single();
   if (error) {
     console.error("[ar/customers] insert failed:", error.message);
+    // The name is unique per company: a second add of the same name, after an answer that was lost, is refused in
+    // words that say so (supervisor round 39, broken 2).
+    if (error.code === "23505") return NextResponse.json({ error: "A customer with this name already exists." }, { status: 409 });
     return NextResponse.json({ error: "Couldn't create the customer." }, { status: 400 });
   }
   return NextResponse.json({ id: data.id });

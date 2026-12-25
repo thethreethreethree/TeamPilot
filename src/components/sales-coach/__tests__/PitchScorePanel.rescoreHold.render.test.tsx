@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 /**
  * Re-score (sweep 2026-12-25). A re-score with no answer may have run, and the Re-score button stayed live with the
- * same reason, so one more press ran it twice. The reason box also took typing while it was sent and then closed,
+ * same reason, so one more press ran it twice. It now reads "Re-score again anyway" (supervisor round 39, broken 2). The reason box also took typing while it was sent and then closed,
  * losing what was typed.
  */
 import { describe, it, expect, vi, afterEach } from "vitest";
@@ -50,17 +50,29 @@ async function open() {
 }
 
 describe("Re-score: no answer and what was typed", () => {
-  it("no answer: Re-score holds until the reason changes, and says why", async () => {
+  // Supervisor round 39, broken 2: the only way to re-score after no answer was to change the reason.
+  it("no answer: Re-score again anyway sends the same reason once, and says why; editing brings back Re-score", async () => {
     const st = serve(() => Promise.reject(new TypeError("Failed to fetch")));
     await open();
     fireEvent.click(go());
     await act(async () => { st.release(); });
-    expect((await screen.findByText(/may have been re-scored\. Check the score above, then change the reason/)).getAttribute("role")).toBe("status");
-    expect(go().disabled).toBe(true);
-    fireEvent.click(go());
-    expect(st.posts).toBe(1);
+    const line = await screen.findByText(
+      "The server did not answer, so this pitch may have been re-scored, and the score above cannot show whether it was: pressing Re-score again anyway re-scores it once more, with the current score kept in its history.",
+    );
+    expect(line.getAttribute("role")).toBe("status");
+    expect(screen.queryByText(/read again/)).toBeNull();
     fireEvent.change(box(), { target: { value: "Wrong call graded, again" } });
     expect(go().disabled).toBe(false);
+    fireEvent.change(box(), { target: { value: "Wrong call graded" } });
+    const again = screen.getByRole("button", { name: "Re-score again anyway" }) as HTMLButtonElement;
+    expect(again.disabled).toBe(false);
+    fireEvent.click(again);
+    fireEvent.click(again);
+    expect(st.posts).toBe(2);
+    const posts = vi.mocked(fetch).mock.calls.filter(([, i]) => (i as RequestInit | undefined)?.method === "POST");
+    expect(posts[1]![1]?.body).toBe(posts[0]![1]?.body);
+    await act(async () => { st.release(); });
+    expect(st.posts).toBe(2);
   });
 
   it("the reason box takes no typing while it is sent", async () => {

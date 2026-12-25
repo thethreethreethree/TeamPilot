@@ -114,24 +114,39 @@ export function CoachingPlans({ manager }: { manager: boolean }) {
   // the rep the same plan twice by accident, and the same true plan can still be saved (supervisor round 37, broken 2: the only
   // way out was to change the plan, and the reason sat in the message line that End plan cleared). Compared with the
   // form now, so a change brings back Save plan. A ref latch stops a double click before the re-render.
-  // read: "absent" = the plans read again do not have it; "unclear" = they were read, but the plans before the save had
-  // not loaded, so a match cannot be told apart from an older one; "failed" = they could not be read.
-  const [unsurePlan, setUnsurePlan] = useState<{ key: string; read: "absent" | "unclear" | "failed" } | null>(null);
+  // read: "absent" = the plans read again do not have it; "unclear" = they were read, the plans before the save had not
+  // loaded, and a matching plan shows, which may be an older one; "failed" = they could not be read, so Save plan waits
+  // and Try again reads them in place (cross-exam round 39, D6).
+  type Judge = { key: string; before: number | null; same: (list: Plan[]) => number };
+  const [unsurePlan, setUnsurePlan] = useState<{ key: string; read: "absent" | "unclear" | "failed"; judge: Judge } | null>(null);
   const planKey = (f: typeof form) => JSON.stringify([f.repId, f.goal.trim(), f.elementId, f.dueOn]);
   const planHeld = unsurePlan !== null && planKey(form) === unsurePlan.key;
+  const planShut = planHeld && unsurePlan?.read === "failed";
   const savingRef = useRef(false);
+  // Only a form still holding the plan sent is emptied: a plan started while this one saved stays.
+  const clearSentPlan = (key: string) => {
+    setUnsurePlan(null);
+    setForm((f) => (planKey(f) === key ? { repId: "", goal: "", elementId: "", dueOn: "" } : f));
+  };
+  // No answer: the plan may have been saved. The plans are read again: a new one for this rep with this goal means it
+  // was; otherwise the form keeps it and Save plan turns into Save plan again anyway, or waits while they cannot be read.
+  const judgePlan = async (jd: Judge) => {
+    const read = await load();
+    if (read === null) { setUnsurePlan({ key: jd.key, read: "failed", judge: jd }); return; }
+    if (jd.before !== null && jd.same(read) > jd.before) {
+      clearSentPlan(jd.key);
+      setMsg("Plan saved — the rep sees it on their Training page.");
+      return;
+    }
+    setUnsurePlan({ key: jd.key, read: jd.before === null && jd.same(read) > 0 ? "unclear" : "absent", judge: jd });
+  };
   const savePlan = async () => {
-    if (savingRef.current) return;
+    if (savingRef.current || planShut) return;
     const sent = { ...form, goal: form.goal.trim() };
     const key = planKey(sent);
     const same = (list: Plan[]) => list.filter((p) => !p.endedAt && p.repId === sent.repId && p.goal.trim() === sent.goal && p.dueOn === sent.dueOn).length;
     // Unknown when the plans never loaded: then nothing counts as landed (cross-exam round 37, D9).
     const before = plans === null ? null : same(plans);
-    // Only a form still holding the plan sent is emptied: a plan started while this one saved stays.
-    const clearSent = () => {
-      setUnsurePlan(null);
-      setForm((f) => (planKey(f) === key ? { repId: "", goal: "", elementId: "", dueOn: "" } : f));
-    };
     savingRef.current = true;
     setBusy(true);
     setMsg(null);
@@ -141,21 +156,13 @@ export function CoachingPlans({ manager }: { manager: boolean }) {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ repId: sent.repId, goal: sent.goal, elementId: sent.elementId || null, dueOn: sent.dueOn }),
       });
-      // No answer: the plan may have been saved. The plans are read again: a new one for this rep with this goal means
-      // it was; otherwise the form keeps it and Save plan waits until something in it changes.
       if (r.unknown) {
-        const read = await load();
-        if (read && before !== null && same(read) > before) {
-          clearSent();
-          setMsg("Plan saved — the rep sees it on their Training page.");
-          return;
-        }
-        setUnsurePlan({ key, read: read === null ? "failed" : before === null ? "unclear" : "absent" });
+        await judgePlan({ key, before, same });
         return;
       }
       setUnsurePlan(null);
       if (!r.ok) return setMsg((r.j as { error?: string }).error ?? "Couldn't save the plan.");
-      clearSent();
+      clearSentPlan(key);
       setMsg("Plan saved — the rep sees it on their Training page.");
       await load();
     } finally {
@@ -191,7 +198,9 @@ export function CoachingPlans({ manager }: { manager: boolean }) {
         <LoadFailedLine
           onRetry={() => {
             setFailed(false);
-            void load();
+            // While a plan waits on a failed read, this read settles it too (cross-exam round 39, D6).
+            if (planShut && unsurePlan) void judgePlan(unsurePlan.judge);
+            else void load();
           }}
           className="text-xs text-amber-700 dark:text-amber-300"
         >
@@ -227,16 +236,18 @@ export function CoachingPlans({ manager }: { manager: boolean }) {
           </select>
           <textarea aria-label="Plan goal" maxLength={500} rows={2} placeholder="The goal, in your words — what to do differently and how" value={form.goal} onChange={(e) => setForm({ ...form, goal: e.target.value })} className={`${input} sm:col-span-2`} />
           <input type="date" aria-label="Plan due day" value={form.dueOn} onChange={(e) => setForm({ ...form, dueOn: e.target.value })} className={input} />
-          <button type="submit" disabled={busy || !form.repId || !form.goal.trim() || !form.dueOn} className="rounded-lg bg-ember-400 px-3 py-1.5 text-xs font-semibold text-ink-950 disabled:opacity-60">{planHeld ? "Save plan again anyway" : "Save plan"}</button>
-          {planHeld && (
+          <button type="submit" disabled={busy || planShut || !form.repId || !form.goal.trim() || !form.dueOn} className="rounded-lg bg-ember-400 px-3 py-1.5 text-xs font-semibold text-ink-950 disabled:opacity-60">{planHeld && !planShut ? "Save plan again anyway" : "Save plan"}</button>
+          {planHeld && unsurePlan && (unsurePlan.read === "failed" ? (
+            <LoadFailedLine onRetry={() => judgePlan(unsurePlan.judge)} className="text-xs text-amber-700 dark:text-amber-300 sm:col-span-2">
+              The server did not answer, so the plan may have been saved, and the plans could not be read again. Save plan waits, because pressing it again would give the rep a second one if it went.
+            </LoadFailedLine>
+          ) : (
             <p role="status" className="text-xs text-amber-700 dark:text-amber-300 sm:col-span-2">
-              {unsurePlan?.read === "absent"
+              {unsurePlan.read === "absent"
                 ? "The server did not answer, and this plan is not in the plans read again, so it was probably not saved. Press Save plan again anyway to save it."
-                : unsurePlan?.read === "unclear"
-                  ? "The server did not answer, so the plan may have been saved. Check the plans above: pressing Save plan again anyway gives the rep a second one if it went."
-                  : "The server did not answer, so the plan may have been saved, and the plans could not be read again. Check them in a moment: pressing Save plan again anyway gives the rep a second one if it went."}
+                : "The server did not answer, and a matching plan shows above, which may be this press or an earlier one. Press Save plan again anyway only if it is not this press: it gives the rep a second one if this press went."}
             </p>
-          )}
+          ))}
           {pickFailed && (
             <LoadFailedLine onRetry={loadPicks} className="text-xs text-amber-700 dark:text-amber-300 sm:col-span-2">
               Couldn&apos;t load your team or the rubric items, so the lists may be empty.

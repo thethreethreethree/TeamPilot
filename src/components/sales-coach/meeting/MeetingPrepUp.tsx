@@ -213,6 +213,17 @@ export function MeetingPrepUp({ onStart }: { onStart?: (prepId: string) => void 
     }
   };
 
+  // What stays said about the other files still held, so adding one file never wipes another's sentence
+  // (cross-exam round 39, minor).
+  const heldLine = useCallback(
+    (except: string): string | null =>
+      Object.keys(held)
+        .filter((f) => f !== except)
+        .map((f) => `“${f}” may have been added. Press Check again before adding it again.`)
+        .join(" ") || null,
+    [held],
+  );
+
   const uploadDoc = useCallback(
     async (file: File, note: string) => {
       if (!prepId) return;
@@ -224,7 +235,7 @@ export function MeetingPrepUp({ onStart }: { onStart?: (prepId: string) => void 
       }
       const before = documents.filter((d) => d.filename === file.name).length;
       setUploading(true);
-      setUploadError(null);
+      setUploadError(heldLine(file.name));
       try {
         const base = `/api/coach/meeting-prep/${prepId}/document`;
         const signRes = await fetch(base, {
@@ -243,7 +254,7 @@ export function MeetingPrepUp({ onStart }: { onStart?: (prepId: string) => void 
           body: JSON.stringify({ kind: "confirm", storagePath, filename: file.name, mimeType: file.type, note }),
         });
         // The save may have gone in: decided from the list, never by adding the file a second time.
-        if (confirmRes.unknown) return void setUploadError(await settleAdd(file.name, before, sentAt));
+        if (confirmRes.unknown) return void setUploadError([await settleAdd(file.name, before, sentAt), heldLine(file.name)].filter(Boolean).join(" ") || null);
         if (!confirmRes.ok) {
           const said = (confirmRes.j as { error?: unknown }).error;
           setUploadError(typeof said === "string" && said.trim() ? said : "Couldn't add that file. Try again.");
@@ -251,7 +262,7 @@ export function MeetingPrepUp({ onStart }: { onStart?: (prepId: string) => void 
         }
         const document = (confirmRes.j as { document?: PrepDocument }).document;
         // Saved, but the answer was cut off: the list says what was added.
-        if (!document || typeof document.id !== "string") return void setUploadError(await settleAdd(file.name, before, sentAt));
+        if (!document || typeof document.id !== "string") return void setUploadError([await settleAdd(file.name, before, sentAt), heldLine(file.name)].filter(Boolean).join(" ") || null);
         setDocuments((d) => [...d, document]);
         setPending(null);
       } catch {
@@ -260,7 +271,7 @@ export function MeetingPrepUp({ onStart }: { onStart?: (prepId: string) => void 
         setUploading(false);
       }
     },
-    [prepId, supabase, documents, settleAdd, held]
+    [prepId, supabase, documents, settleAdd, held, heldLine]
   );
 
   const onPickFile = (file: File | null) => {

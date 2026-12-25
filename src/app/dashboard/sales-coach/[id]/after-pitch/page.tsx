@@ -57,7 +57,7 @@ import {
 import { CONTEXT_LABEL, isRemoteContext, micHearsRepOnly, type SalesContext } from "@/lib/coach/sessionContext";
 import { errorText } from "@/lib/http/errorText";
 import { namingSignedOut } from "@/lib/http/signedOut";
-import { sendJson, UNSURE_TITLE, MAY_HAVE_GONE_THROUGH } from "@/lib/http/fetchJson";
+import { sendJson, UNSURE_TITLE, MAY_HAVE_GONE_THROUGH, answerMayHaveLanded } from "@/lib/http/fetchJson";
 import { composing } from "@/components/ui/useDialog";
 
 /**
@@ -164,6 +164,13 @@ export default function AfterPitchPage() {
   const { isStandard } = useExperienceMode();
   const [session, setSession] = useState<Session | null>(null);
   const [summary, setSummary] = useState<Summary | null>(null);
+  // What is on screen, kept in step with every set so a build whose answer is lost can tell a review it made from the
+  // one shown before the press, even in the auto-build that runs right after the first read (sweep 2026-12-25).
+  const summaryRef = useRef<Summary | null>(null);
+  const showSummary = useCallback((next: Summary | null) => {
+    summaryRef.current = next;
+    setSummary(next);
+  }, []);
   // The rep sees their full summary (incl. private scores) + Start Next Door.
   // A manager sees the same growth substance with scores stripped, and no
   // Start Next Door (they aren't the one walking to the next door).
@@ -185,7 +192,12 @@ export default function AfterPitchPage() {
   // The EXACT cause of a generation failure (incl. a 504 timeout), rendered as a rep-facing explanation instead
   // of a raw "HTTP 504" (founder request 2026-08-14). Set only by generate(); kept separate from `error` (which
   // other flows like Start Next Door also use) so those keep their own messages.
-  const [genError, setGenError] = useState<{ title: string; detail: string } | null>(null);
+  // checkFirst: a build whose answer was lost and whose review could not be read back. The button reads again
+  // instead of building, so the same review is not built (and charged) twice (sweep 2026-12-25).
+  const [genError, setGenError] = useState<{ title: string; detail: string; checkFirst?: boolean } | null>(null);
+  // The review on screen when the lost build was pressed: only a different one counts as made by that press.
+  const lostBeforeRef = useRef<Summary | null>(null);
+  const [checkingBuilt, setCheckingBuilt] = useState(false);
   // Auto-generate fires at most ONCE per session id. Its only other guard is the load()
   // dependency array, which includes `isStandard` — a value ExperienceModeProvider mutates
   // AFTER mount (the server-rendered initialMode can default to "standard" then reconcile to
@@ -309,6 +321,63 @@ export default function AfterPitchPage() {
 
   // Returns the freshly-built summary so a caller can decide what to do next (e.g. route a first-visit
   // customer-missing read into auto-recover — 2026-08-14 finding ②). Null on latch-skip / error / 403.
+  // After a build whose answer was lost: read the saved review. "new" = a review that differs from the one on screen
+  // before the press is saved, so it is shown; "none" = the read worked and shows nothing new (sweep 2026-12-25).
+  const readBuilt = useCallback(async (before: Summary | null): Promise<"new" | "none" | "failed"> => {
+    try {
+      const r = await fetch(`/api/coach/sales-session/${id}/after-pitch`);
+      if (!r.ok) return "failed";
+      const d = (await r.json()) as { summary?: Summary | null; isOwner?: boolean };
+      const got = d.summary ?? null;
+      if (got && JSON.stringify(got) !== JSON.stringify(before)) {
+        showSummary(got);
+        setIsOwner(d.isOwner ?? true);
+        return "new";
+      }
+      return "none";
+    } catch {
+      return "failed";
+    }
+  }, [id, showSummary]);
+  const settleLostBuild = useCallback(async (
+    before: Summary | null,
+    ifNone: { title: string; detail: string },
+  ): Promise<Summary | null> => {
+    lostBeforeRef.current = before;
+    const seen = await readBuilt(before);
+    if (seen === "new") return summaryRef.current;
+    if (seen === "none") {
+      setGenError(ifNone);
+      return null;
+    }
+    setGenError({
+      title: "Your review may have been built",
+      detail: "The answer was lost, and the review could not be read just now. Tap Check again to look before building another, so it is not built twice.",
+      checkFirst: true,
+    });
+    return null;
+  }, [readBuilt]);
+  const checkBuilt = useCallback(async () => {
+    if (generatingRef.current) return;
+    generatingRef.current = true;
+    setGenerating(true);
+    setCheckingBuilt(true);
+    try {
+      const seen = await readBuilt(lostBeforeRef.current);
+      if (seen === "new") setGenError(null);
+      else if (seen === "none") setGenError({ title: "No new review was saved", detail: "Your recording is safe. Tap Try again to build the review." });
+      else setGenError({
+        title: "Your review may have been built",
+        detail: "It still could not be read. Check again in a moment before building another, so it is not built twice.",
+        checkFirst: true,
+      });
+    } finally {
+      generatingRef.current = false;
+      setGenerating(false);
+      setCheckingBuilt(false);
+    }
+  }, [readBuilt]);
+
   const generate = useCallback(async (): Promise<Summary | null> => {
     // Synchronous latch: /after-pitch runs the LLM and appends a
     // coach.after_pitch_summary_generated event with no already-generated
@@ -319,29 +388,34 @@ export default function AfterPitchPage() {
     setGenerating(true);
     setError(null);
     setGenError(null);
+    const before = summaryRef.current;
     try {
       const res = await fetch(`/api/coach/sales-session/${id}/after-pitch`, {
         method: "POST",
       });
       if (!res.ok) {
+        // A gateway page or a timeout says nothing about whether the review was built and saved: read it before
+        // offering a second, paid build (sweep 2026-12-25).
+        const body: unknown = await res.clone().json().catch(() => ({}));
+        if (answerMayHaveLanded(res.status, body)) return await settleLostBuild(before, explainAfterPitchError(res.status));
         // Name the EXACT cause (a 504 timeout, an STT hiccup, a private read, …) instead of a raw HTTP code.
         setGenError(explainAfterPitchError(res.status));
         return null;
       }
       const d = await res.json();
-      setSummary(d.summary);
+      showSummary(d.summary);
       setIsOwner(d.isOwner ?? true);
       return (d.summary ?? null) as Summary | null;
     } catch (e) {
-      // Network drop / fetch abort — no HTTP status. explainAfterPitchError picks a timeout message when the
-      // failure text says so, else a friendly generic hiccup.
-      setGenError(explainAfterPitchError(null, e instanceof Error ? e.message : String(e)));
-      return null;
+      // Network drop / fetch abort / an answer cut off — no HTTP status. The review may have been built: read it
+      // first (sweep 2026-12-25). If the read shows nothing new, explainAfterPitchError picks a timeout message when
+      // the failure text says so, else a friendly generic hiccup.
+      return await settleLostBuild(before, explainAfterPitchError(null, e instanceof Error ? e.message : String(e)));
     } finally {
       generatingRef.current = false;
       setGenerating(false);
     }
-  }, [id]);
+  }, [id, showSummary, settleLostBuild]);
 
   // Automatic recovery of a one-sided (customer-missing) transcript: re-diarize the saved audio server-side,
   // auto-assign the agent, replace the broken transcript, then rebuild + display the read. On any non-recovered
@@ -411,7 +485,7 @@ export default function AfterPitchPage() {
         existing = d.summary;
         setIsOwner(d.isOwner ?? true);
       }
-      setSummary(existing);
+      showSummary(existing);
       setLoading(false);
       // Auto-generate on arrival if none stored yet — "ready before the next
       // driveway" (AMD-006 L3). Cheap no-op if the transcript is too thin
@@ -473,7 +547,7 @@ export default function AfterPitchPage() {
     } catch {
       setLoading(false);
     }
-  }, [id, generate, autoRecover, isStandard]);
+  }, [id, generate, autoRecover, isStandard, showSummary]);
 
   // Reset per-session view state when the id changes, so one rep's private scoreboard/summary
   // can't flash into another session's view. Latent today (After-Pitch is only reached by a fresh
@@ -482,12 +556,12 @@ export default function AfterPitchPage() {
   // same-id mode reconcile does NOT re-flash the loading spinner.
   useEffect(() => {
     setLoading(true);
-    setSummary(null);
+    showSummary(null);
     setWhatHappened(null);
     setError(null);
     setAutoRecoverResolved(false);
     setAutoRecoverOutcome(null);
-  }, [id]);
+  }, [id, showSummary]);
 
   useEffect(() => {
     void load();
@@ -680,7 +754,7 @@ export default function AfterPitchPage() {
           <div className="flex flex-col items-center gap-2 py-16 text-muted">
             <Loader2 className="w-5 h-5 animate-spin" aria-hidden />
             <p className="text-xs">
-              {generating ? "Building your summary…" : "Loading…"}
+              {checkingBuilt ? "Checking for your review…" : generating ? "Building your summary…" : "Loading…"}
             </p>
           </div>
         ) : genError ? (
@@ -694,12 +768,16 @@ export default function AfterPitchPage() {
             <button
               type="button"
               onClick={() => {
+                if (genError.checkFirst) {
+                  void checkBuilt();
+                  return;
+                }
                 setGenError(null);
                 void generate();
               }}
               className="text-xs font-semibold text-[#09090B] bg-gradient-to-br from-ember-300 via-ember-400 to-ember-500 hover:shadow-[0_0_26px_-6px_rgba(250,204,21,0.65)] px-3 py-1.5 rounded-lg transition-colors"
             >
-              Try again
+              {genError.checkFirst ? "Check again" : "Try again"}
             </button>
           </div>
         ) : error ? (

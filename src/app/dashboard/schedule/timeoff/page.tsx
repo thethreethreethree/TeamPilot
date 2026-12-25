@@ -23,11 +23,17 @@ type Evaluation = {
 };
 
 /** What a decision with no answer says, by what reading Recorded time off again showed (supervisor round 37, broken 2). */
-const TIMEOFF_HELD: Record<"absent" | "past" | "failed", string> = {
+// "failed" keeps Approve and Deny off and offers Try again, which reads the list again in place (cross-exam round 39, D6).
+// "unclear": the list had not loaded before the press, so a matching request it shows now may be this press or an earlier
+// one (cross-exam round 39, D2).
+type HeldRead = "absent" | "past" | "failed" | "unclear";
+const TIMEOFF_HELD: Record<Exclude<HeldRead, "unclear">, string> = {
   absent: "The server did not answer, and this request is not in Recorded time off below, so it was probably not recorded. Press Approve again anyway or Deny again anyway to record it.",
-  past: "The server did not answer, so this may have been recorded. Recorded time off below only lists time off that has not ended yet, so it cannot show this one. If you are sure it was not recorded, press Approve again anyway or Deny again anyway.",
-  failed: "The server did not answer, so this may have been recorded, and Recorded time off could not be read again. Check it in a moment: pressing Approve again anyway or Deny again anyway files it twice if it went.",
+  past: "The server did not answer, so this may have been recorded. Recorded time off only lists time off that has not ended yet, so it cannot show this one. Press Approve again anyway or Deny again anyway only if you are sure it was not recorded: it files it twice if it went.",
+  failed: "The server did not answer, so this may have been recorded, and Recorded time off could not be read again. Approve and Deny wait, because pressing again would file it twice if it went.",
 };
+const unclearSaid = (status: string) =>
+  `The server did not answer. Recorded time off now shows a request for this person and these dates marked ${status}, which may be this press or an earlier one. Press Approve again anyway or Deny again anyway only if it is not this press: it adds the request twice if this press went.`;
 const localToday = () => new Date().toLocaleDateString("en-CA");
 
 export default function TimeOffReviewPage() {
@@ -59,15 +65,16 @@ export default function TimeOffReviewPage() {
       } else setRosterFailed(true);
     } catch { setRosterFailed(true); /* say so: an empty picker otherwise reads as "no staff" */ }
   }, []);
-  // Returns the rows it read, or null when the read failed.
-  const loadTimeOff = useCallback(async (): Promise<TimeOffRow[] | null> => {
+  // Returns the rows it read and the company's day the server filtered by, or null when the read failed.
+  const loadTimeOff = useCallback(async (): Promise<{ rows: TimeOffRow[]; today: string | null } | null> => {
     try {
       const res = await fetch("/api/schedule/timeoff");
       if (res.ok) {
-        const rows = ((await res.json()).timeOff ?? []) as TimeOffRow[];
+        const body = (await res.json()) as { timeOff?: TimeOffRow[]; today?: unknown };
+        const rows = body.timeOff ?? [];
         setTimeOff(rows);
         setTimeOffFailed(false);
-        return rows;
+        return { rows, today: typeof body.today === "string" ? body.today : null };
       }
       setTimeOffFailed(true);
       return null;
@@ -145,56 +152,82 @@ export default function TimeOffReviewPage() {
   // request twice by accident, and the same true request can still be recorded (supervisor round 37, broken 2: the only way out
   // was to change a fact, and time off already ended can never show in the list). The reason has its own line, which
   // Evaluate impact does not clear. Compared with the inputs now, so changing any of them brings back the plain buttons.
-  const [unsureDecide, setUnsureDecide] = useState<{ key: string; read: "absent" | "past" | "failed" } | null>(null);
+  type Judge = {
+    key: string;
+    decision: "approve" | "deny";
+    undecided: string | null;
+    beforeIds: Set<string> | null;
+    sent: { employeeId: string; type: string; start: string; end: string };
+  };
+  const [unsureDecide, setUnsureDecide] = useState<{ key: string; read: HeldRead; match?: string; judge: Judge } | null>(null);
   const inputKey = JSON.stringify([employeeId, type, start, end]);
   const decideHeld = unsureDecide !== null && unsureDecide.key === inputKey;
+  // A failed re-read keeps both buttons off until a read works (cross-exam round 39, D6).
+  const decideShut = decideHeld && unsureDecide?.read === "failed";
+
+  // No answer: the request (and its decision) may have been recorded, and pressing again filed it twice. The list is
+  // read again: the request decided as asked means it went; stored without its decision, the next press decides it;
+  // otherwise the buttons wait until the inputs change. Try again on a failed read runs this again in place.
+  const judgeNoAnswer = async (jd: Judge) => {
+    const want = jd.decision === "approve" ? "approved" : "denied";
+    const { undecided, beforeIds, sent } = jd;
+    const same = (t: TimeOffRow) => t.employeeId === sent.employeeId && t.type === sent.type && t.start === sent.start && t.end === sent.end;
+    const got = await loadTimeOff();
+    if (!got) {
+      setUnsureDecide({ key: jd.key, read: "failed", judge: jd });
+      return;
+    }
+    const read = got.rows;
+    const decidedThere = undecided
+      ? read.some((t) => t.id === undecided && t.status === want)
+      : beforeIds !== null && read.some((t) => !beforeIds.has(t.id) && same(t) && t.status === want);
+    if (decidedThere) {
+      undecidedRef.current = null;
+      setUnsureDecide(null);
+      setError(null);
+      setDone(jd.decision === "approve" ? "Approved" : "Denied");
+      setEvaluation(null);
+      return;
+    }
+    // The decision went to a request already stored, and the list shows it still undecided: one more press records
+    // the decision on that same request and cannot file a second one, so nothing waits (cross-exam round 37, D1).
+    if (undecided && read.some((t) => t.id === undecided && t.status === "requested")) {
+      setUnsureDecide(null);
+      setError("The decision was not recorded. Press Approve or Deny again to record it: it will not file a second request.");
+      return;
+    }
+    const stored = !undecided && beforeIds !== null
+      ? read.find((t) => !beforeIds.has(t.id) && same(t) && t.status === "requested")
+      : undefined;
+    if (stored) {
+      undecidedRef.current = stored.id;
+      setUnsureDecide(null);
+      setError("The request was recorded, but the decision was not. Press Approve or Deny again to record it: it will not file a second request.");
+      return;
+    }
+    setError(null);
+    // Time off that has already ended is not in the list at all, so the list cannot say whether it was recorded. "Ended"
+    // is the company's day the server filtered by, not this browser's date (cross-exam round 39, D5).
+    if (sent.end < (got.today ?? localToday())) {
+      setUnsureDecide({ key: jd.key, read: "past", judge: jd });
+      return;
+    }
+    // The list had not loaded before the press, so a matching request it shows may be this press or an earlier one
+    // (cross-exam round 39, D2).
+    const match = !undecided && beforeIds === null ? read.find(same) : undefined;
+    setUnsureDecide(match ? { key: jd.key, read: "unclear", match: match.status, judge: jd } : { key: jd.key, read: "absent", judge: jd });
+  };
 
   const decide = async (decision: "approve" | "deny") => {
-    if (decidingRef.current) return;
+    if (decidingRef.current || decideShut) return;
     decidingRef.current = true;
     setBusy("decide");
     setError(null);
     const undecided = undecidedRef.current;
-    const sentKey = inputKey;
-    const want = decision === "approve" ? "approved" : "denied";
     // The rows known before the write, so a row the re-read shows that was not there is this request. Unknown when the
     // list had not loaded, and then nothing is counted as landed.
     const beforeIds = timeOffFailed ? null : new Set(timeOff.map((t) => t.id));
-    const sent = { employeeId, type, start, end };
-    // No answer: the request (and its decision) may have been recorded, and pressing again filed it twice. The list is
-    // read again: the request decided as asked means it went; stored without its decision, the next press decides it;
-    // otherwise the buttons wait until the inputs change.
-    const noAnswer = async () => {
-      const read = await loadTimeOff();
-      if (read) {
-        const decidedThere = undecided
-          ? read.some((t) => t.id === undecided && t.status === want)
-          : beforeIds !== null && read.some((t) => !beforeIds.has(t.id) && t.employeeId === sent.employeeId && t.type === sent.type && t.start === sent.start && t.end === sent.end && t.status === want);
-        if (decidedThere) {
-          undecidedRef.current = null;
-          setUnsureDecide(null);
-          setDone(decision === "approve" ? "Approved" : "Denied");
-          setEvaluation(null);
-          return;
-        }
-        // The decision went to a request already stored, and the list shows it still undecided: one more press records
-        // the decision on that same request and cannot file a second one, so nothing waits (cross-exam round 37, D1).
-        if (undecided && read.some((t) => t.id === undecided && t.status === "requested")) {
-          setError("The decision was not recorded. Press Approve or Deny again to record it: it will not file a second request.");
-          return;
-        }
-        const stored = !undecided && beforeIds !== null
-          ? read.find((t) => !beforeIds.has(t.id) && t.employeeId === sent.employeeId && t.type === sent.type && t.start === sent.start && t.end === sent.end && t.status === "requested")
-          : undefined;
-        if (stored) {
-          undecidedRef.current = stored.id;
-          setError("The request was recorded, but the decision was not. Press Approve or Deny again to record it: it will not file a second request.");
-          return;
-        }
-      }
-      // Time off that has already ended is not in the list at all, so the list cannot say whether it was recorded.
-      setUnsureDecide({ key: sentKey, read: !read ? "failed" : sent.end < localToday() ? "past" : "absent" });
-    };
+    const noAnswer = () => judgeNoAnswer({ key: inputKey, decision, undecided, beforeIds, sent: { employeeId, type, start, end } });
     try {
       const res = undecided
         ? await fetch("/api/schedule/events", {
@@ -333,18 +366,24 @@ export default function TimeOffReviewPage() {
             <p className="text-sm text-secondary bg-surface rounded-lg p-3 leading-relaxed">{evaluation!.proposal}</p>
           )}
 
-          {decideHeld && unsureDecide && (
-            <p role="status" className="text-xs text-amber-700 dark:text-amber-300">{TIMEOFF_HELD[unsureDecide.read]}</p>
-          )}
+          {decideHeld && unsureDecide && (unsureDecide.read === "failed" ? (
+            <LoadFailedLine onRetry={() => judgeNoAnswer(unsureDecide.judge)} className="text-xs text-amber-700 dark:text-amber-300">
+              {TIMEOFF_HELD.failed}
+            </LoadFailedLine>
+          ) : (
+            <p role="status" className="text-xs text-amber-700 dark:text-amber-300">
+              {unsureDecide.read === "unclear" ? unclearSaid(unsureDecide.match ?? "recorded") : TIMEOFF_HELD[unsureDecide.read]}
+            </p>
+          ))}
           <div className="flex items-center gap-2 pt-1">
-            <button type="button" onClick={() => void decide("approve")} disabled={!v.approvable || busy !== null}
+            <button type="button" onClick={() => void decide("approve")} disabled={!v.approvable || busy !== null || decideShut}
               className="inline-flex items-center gap-1.5 rounded-lg bg-brand px-4 py-2 text-sm font-semibold text-black disabled:opacity-50">
               {busy === "decide" ? <Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden /> : <CheckCircle2 className="w-3.5 h-3.5" aria-hidden />}
-              {decideHeld ? "Approve again anyway" : v.autoApprovable ? "Approve" : "Approve anyway"}
+              {decideHeld && !decideShut ? "Approve again anyway" : v.autoApprovable ? "Approve" : "Approve anyway"}
             </button>
-            <button type="button" onClick={() => void decide("deny")} disabled={busy !== null}
+            <button type="button" onClick={() => void decide("deny")} disabled={busy !== null || decideShut}
               className="inline-flex items-center gap-1.5 rounded-lg bg-surface border border-white/10 px-4 py-2 text-sm font-semibold text-primary disabled:opacity-50">
-              <XCircle className="w-3.5 h-3.5" aria-hidden /> {decideHeld ? "Deny again anyway" : "Deny"}
+              <XCircle className="w-3.5 h-3.5" aria-hidden /> {decideHeld && !decideShut ? "Deny again anyway" : "Deny"}
             </button>
           </div>
         </div>

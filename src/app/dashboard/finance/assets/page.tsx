@@ -69,10 +69,12 @@ export default function AssetsPage() {
   const [cost, setCost] = useState("");
   const [salvage, setSalvage] = useState("");
   const [life, setLife] = useState("");
-  // An asset whose register got no answer and is not in the register read again: Register waits until a box changes,
-  // so one more press cannot register it twice (sweep 2026-12-25).
+  // An asset whose register got no answer and is not in the register read again: while the boxes hold what was sent,
+  // Register turns into "Register again anyway" when the register was read and does not show it, and waits with Try
+  // again when it could not be read (supervisor round 39, broken 2). `read`: whether that read worked; `before`: matching
+  // assets before the press.
   type SentAsset = { name: string; acct: string; cost: string; salvage: string; life: string };
-  const [held, setHeld] = useState<{ sent: SentAsset; read: boolean } | null>(null);
+  const [held, setHeld] = useState<{ sent: SentAsset; read: boolean; before: number } | null>(null);
   const isHeld =
     held !== null &&
     held.sent.name === name.trim() &&
@@ -119,6 +121,32 @@ export default function AssetsPage() {
 
   const openPeriod = periods[0];
 
+  // An asset counts as this one when its name and cost are the ones sent.
+  const sameAssetAs = (sent: SentAsset) => {
+    const sc = parseMoneyInput(sent.cost);
+    return (x: Asset) => x.name.trim() === sent.name && Math.abs(Number(x.cost) - sc) < 0.005;
+  };
+  // Only boxes still holding what was sent are cleared: words typed while it saved stay (sweep 2026-12-25).
+  const clearSentAsset = (sent: SentAsset) => {
+    setHeld(null);
+    setName((v) => (v.trim() === sent.name ? "" : v));
+    setCost((v) => (v === sent.cost ? "" : v));
+    setSalvage((v) => (v === sent.salvage ? "" : v));
+    setLife((v) => (v === sent.life ? "" : v));
+  };
+  // After no answer, and from Try again: a new matching asset in the register read again means it was registered.
+  async function settleAsset(sent: SentAsset, before: number): Promise<boolean> {
+    const landed = await readAgainShows("/api/finance/assets", (b) => ((b.assets ?? []) as Asset[]).filter(sameAssetAs(sent)).length > before);
+    void load().catch(loadFailure);
+    if (landed) {
+      clearSentAsset(sent);
+      toast.success("Asset registered", "The server was slow to answer, but the asset is in the register.");
+      return true;
+    }
+    setHeld({ sent, read: landed === false, before });
+    return false;
+  }
+
   async function register() {
     const c = parseMoneyInput(cost);
     const s = salvage.trim() ? parseMoneyInput(salvage) : 0;
@@ -132,18 +160,10 @@ export default function AssetsPage() {
       return toast.error("Salvage must be less than cost", "You cannot depreciate below scrap value.");
     }
 
-    if (isHeld) return;
+    if (isHeld && !held?.read) return;
     const sent: SentAsset = { name: name.trim(), acct, cost, salvage, life };
-    const sameAsset = (x: Asset) => x.name.trim() === sent.name && Math.abs(Number(x.cost) - c) < 0.005;
-    const before = assets.filter(sameAsset).length;
-    // Only boxes still holding what was sent are cleared: words typed while it saved stay (sweep 2026-12-25).
-    const clearSent = () => {
-      setHeld(null);
-      setName((v) => (v.trim() === sent.name ? "" : v));
-      setCost((v) => (v === sent.cost ? "" : v));
-      setSalvage((v) => (v === sent.salvage ? "" : v));
-      setLife((v) => (v === sent.life ? "" : v));
-    };
+    const before = assets.filter(sameAssetAs(sent)).length;
+    const clearSent = () => clearSentAsset(sent);
     const res = await sendJson("/api/finance/assets", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -158,13 +178,7 @@ export default function AssetsPage() {
     });
     const j = res.j;
     if (res.unknown) {
-      const landed = await readAgainShows("/api/finance/assets", (b) => ((b.assets ?? []) as Asset[]).filter(sameAsset).length > before);
-      void load().catch(loadFailure);
-      if (landed) {
-        clearSent();
-        return toast.success("Asset registered", "The server was slow to answer, but the asset is in the register.");
-      }
-      setHeld({ sent, read: landed === false });
+      if (await settleAsset(sent, before)) return;
       return toast.error(UNSURE_TITLE, j.error ?? "The server did not answer, so this asset may have been registered.");
     }
     if (!res.ok) return toast.error(j.error ?? "Could not register the asset.");
@@ -267,17 +281,19 @@ export default function AssetsPage() {
             <input value={life} onChange={(e) => setLife(e.target.value)} inputMode="numeric" placeholder="60"
               className="mt-1 block w-24 rounded-md border border-neutral-300 px-2 py-1.5 text-sm" />
           </label>
-          <button onClick={() => void latch.run(register)} disabled={latch.busy || isHeld}
+          <button onClick={() => void latch.run(register)} disabled={latch.busy || (isHeld && !held?.read)}
             className="inline-flex items-center gap-1 rounded-md bg-neutral-900 px-3 py-1.5 text-sm text-white disabled:opacity-50">
-            <Plus size={14} /> Register
+            <Plus size={14} /> {isHeld && held?.read ? "Register again anyway" : "Register"}
           </button>
-          {isHeld && (
+          {isHeld && held && (held.read ? (
             <p role="status" className="basis-full text-xs text-amber-700">
-              {held?.read
-                ? "The server did not answer, so this asset may have been registered. Check the register below, then change a box to register it again."
-                : "The server did not answer, so this asset may have been registered, and the register could not be read again. Change a box to register it again."}
+              The server did not answer, and this asset is not in the register read just now, so it was probably not registered: pressing Register again anyway sends it once more.
             </p>
-          )}
+          ) : (
+            <LoadFailedLine onRetry={() => settleAsset(held.sent, held.before)} className="basis-full text-xs text-amber-700">
+              The server did not answer, so this asset may have been registered, and the register could not be read again. Check in a moment: registering it again would file it twice if the first one went.
+            </LoadFailedLine>
+          ))}
         </section>
 
         <section className="overflow-x-auto rounded-lg border border-neutral-200">

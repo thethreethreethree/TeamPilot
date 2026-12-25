@@ -39,7 +39,7 @@ describe("ForecastBoard: the read after a save that went in", () => {
     }));
     render(<ForecastBoard deals={[]} people={["me"]} isManager={false} nameOf={() => null} today="2026-11-27" />);
     await submit("9000");
-    expect(await screen.findByText("Saved. The forecast could not be read again: reload to see the change.")).toBeTruthy();
+    expect(await screen.findByText("Saved. The forecast could not be read again, so the board does not show the change yet.")).toBeTruthy();
     expect(screen.queryByText(/Couldn.t load the forecast/)).toBeNull();
     expect(screen.getAllByRole("button", { name: "Submit" }).length).toBeGreaterThan(0);
   });
@@ -53,8 +53,8 @@ describe("ForecastBoard: the read after a save with no answer", () => {
     expect(screen.queryByText(/read again, so it was probably not saved/)).toBeNull();
     expect(screen.queryByText(/Couldn.t load the forecast/)).toBeNull();
     expect((screen.getByLabelText("Amount") as HTMLInputElement).value).toBe("9000");
-    // Round 37 (BROKEN 2): a read that cannot show it offers a deliberate Save again anyway.
-    expect(screen.getByRole("button", { name: "Save again anyway" })).toBeTruthy();
+    // Cross-exam round 39, D6: a read that failed keeps Save waiting (it no longer offers Save again anyway).
+    expect(screen.queryByRole("button", { name: "Save again anyway" })).toBeNull();
   });
 
   it("works: the forecast is read once more than before the save", async () => {

@@ -154,7 +154,7 @@ export default function AdminFeedbackPage() {
     if (!res.ok) {
       if (res.unknown) void load();
       const data = res.j;
-      toast.error(res.unknown ? UNSURE_TITLE : "Triage failed", data.error ?? `HTTP ${res.status}`);
+      toast.error(res.unknown ? UNSURE_TITLE : "Triage failed", data.error ?? "The server turned this down without saying why. Try again in a moment.");
       return;
     }
     toast.success(`Marked ${next.replace("_", " ")}`);

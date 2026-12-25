@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { describe, it, expect, vi, afterEach } from "vitest";
-import { render, screen, cleanup, fireEvent, act, waitFor } from "@testing-library/react";
+import { render, screen, cleanup, fireEvent, act, waitFor, within } from "@testing-library/react";
 
 /**
  * Creating a recurring template (sweep 2026-12-25): words typed while it saved are kept when it answers, and a
@@ -22,7 +22,7 @@ const json = (body: unknown, status = 200) => new Response(JSON.stringify(body),
 
 type Post = "ok" | "drop" | "drop-landed";
 function mount(post: Post) {
-  const st = { posts: 0, release: () => {}, templates: [] as Array<Record<string, unknown>> };
+  const st = { posts: 0, release: () => {}, failReads: false, templates: [] as Array<Record<string, unknown>> };
   vi.stubGlobal("fetch", vi.fn(async (url: string, init?: RequestInit) => {
     if (init?.method === "POST") {
       st.posts += 1;
@@ -32,6 +32,7 @@ function mount(post: Post) {
       if (post === "ok") return json({ ok: true });
       throw new TypeError("Failed to fetch");
     }
+    if (st.failReads) throw new TypeError("Failed to fetch");
     if (url.includes("/ap/vendors")) return json({ vendors: [{ id: "v1", name: "Landlord" }] });
     if (url.includes("/ap/recurring")) return json({ templates: st.templates });
     if (url.includes("/accounts")) return json({ accounts: [{ id: "a1", code: "6100", name: "Rent", type: "expense" }] });
@@ -74,19 +75,47 @@ describe("Recurring bills: creating a template", () => {
     expect(box("Amount").value).toBe("900");
   });
 
-  it("no answer and not in the list: Create holds until a box changes", async () => {
+  // Supervisor round 39, broken 2: a record the list read again does not show could only be sent again by changing a box.
+  it("no answer and not in the list: Create again anyway sends the same values once; editing brings back Create", async () => {
     const st = mount("drop");
     await fill();
     fireEvent.click(createBtn());
     await waitFor(() => expect(st.posts).toBe(1));
     await act(async () => { st.release(); });
-    expect((await screen.findByRole("status")).textContent).toMatch(/may have been created\. Check the list below, then change a box/);
-    expect(createBtn().disabled).toBe(true);
-    fireEvent.click(createBtn());
-    expect(st.posts).toBe(1);
+    expect((await screen.findByRole("status")).textContent).toBe(
+      "The server did not answer, and this template is not in the list read just now, so it was probably not created: pressing Create again anyway sends it once more.",
+    );
+    const again = () => screen.getByRole("button", { name: "Create again anyway" }) as HTMLButtonElement;
+    expect(again().disabled).toBe(false);
     expect(box("Description").value).toBe("Office rent");
     fireEvent.change(box("Amount"), { target: { value: "1300" } });
-    expect(createBtn().disabled).toBe(false);
+    expect(screen.getByRole("button", { name: "Create" })).toBeTruthy();
+    fireEvent.change(box("Amount"), { target: { value: "1200" } });
+    const posts = () => vi.mocked(fetch).mock.calls.filter(([, i]) => (i as RequestInit | undefined)?.method === "POST");
+    fireEvent.click(again());
+    fireEvent.click(again());
+    await waitFor(() => expect(st.posts).toBe(2));
+    expect(posts()[1]![1]?.body).toBe(posts()[0]![1]?.body);
+    await act(async () => { st.release(); });
+    expect(st.posts).toBe(2);
+  });
+
+  it("no answer and the list could not be read: Create waits, never says read again, and Try again settles it", async () => {
+    const st = mount("drop");
+    await fill();
+    fireEvent.click(createBtn());
+    await waitFor(() => expect(st.posts).toBe(1));
+    st.failReads = true;
+    await act(async () => { st.release(); });
+    const line = await screen.findByText("The server did not answer, so this template may have been created, and the list could not be read again. Check in a moment: creating it again would file it twice if the first one went.");
+    expect(line.closest("[role]")?.getAttribute("role")).toBe("alert");
+    expect(screen.queryByText(/read just now/)).toBeNull();
+    expect(screen.queryByRole("button", { name: "Create again anyway" })).toBeNull();
+    expect(createBtn().disabled).toBe(true);
+    st.failReads = false;
+    await act(async () => { fireEvent.click(within(line.closest("[role]") as HTMLElement).getByRole("button", { name: "Try again" })); });
+    expect(await screen.findByRole("button", { name: "Create again anyway" })).toBeTruthy();
+    expect(st.posts).toBe(1);
   });
 
   it("no answer but the list read again shows it: the boxes clear with no hold", async () => {

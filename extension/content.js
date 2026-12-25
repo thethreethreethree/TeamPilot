@@ -569,8 +569,18 @@
   // A capture C.A.R.E did not answer may have been saved, and another press saves the thread again: the next "Capture
   // selected" reads "Capture again anyway" until a capture gets an answer (sweep 2026-12-25). Kept per page, so moving
   // to another ticket in the same panel starts plain (cross-exam round 38, D7).
-  let captureMaySavedAt = null;
-  const captureMaySavedHere = () => captureMaySavedAt !== null && captureMaySavedAt === location.href;
+  // Every page with a capture held, keyed on origin and path, so a hash or query change on the same ticket keeps it, and
+  // an answer on one ticket frees only that ticket (cross-exam round 39, D4 and survivor 1).
+  const captureHeldPages = new Set();
+  const capturePageKey = (href) => {
+    try {
+      const u = new URL(href);
+      return u.origin + u.pathname;
+    } catch {
+      return String(href).split(/[?#]/)[0];
+    }
+  };
+  const captureMaySavedHere = () => captureHeldPages.has(capturePageKey(location.href));
   const MAY_HAVE_SAVED = "C.A.R.E did not answer, so the capture may have been saved. Check the C.A.R.E app before capturing it again.";
   async function runTool(tool, inputValue, noStream) {
     const out = $("result");
@@ -1119,7 +1129,7 @@
       messages: payloadMessages,
     };
 
-    const capHref = location.href;
+    const capPage = capturePageKey(location.href);
     let resp;
     try {
       resp = await chrome.runtime.sendMessage({ type: "care-rcd-ingest", payload });
@@ -1127,7 +1137,7 @@
       if (!extensionGone()) await new Promise((r) => setTimeout(r, STALE_SETTLE_MS));
       if (stale || extensionGone()) return goStale();
       // The worker may have sent the capture before the message channel closed (supervisor round 38).
-      captureMaySavedAt = capHref;
+      captureHeldPages.add(capPage);
       say(MAY_HAVE_SAVED);
       return;
     }
@@ -1151,11 +1161,11 @@
       // No answer, or a gateway failure with no sentence after the request went out: the capture may be saved. Never
       // the worker's own "network" word as the sentence. A 5xx that says what failed is C.A.R.E answering, and its
       // sentence is shown (cross-exam round 38, D3).
-      captureMaySavedAt = capHref;
+      captureHeldPages.add(capPage);
       say(MAY_HAVE_SAVED);
       return;
     }
-    if (captureMaySavedAt === capHref) captureMaySavedAt = null;
+    captureHeldPages.delete(capPage);
     if (resp.status < 200 || resp.status >= 300) {
       say((resp.data && resp.data.error) || "Couldn't save the capture.");
       return;

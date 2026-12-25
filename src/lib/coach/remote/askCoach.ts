@@ -334,14 +334,17 @@ export async function listChats(db: SupabaseClient, companyId: string, userId: s
   const shown = await readableChats(db, admin, userId, listed);
   if (!shown) return { available: false as const };
   const ids = shown.map((c) => c.id);
-  const { data: turns } = ids.length
+  const { data: turns, error: turnsErr } = ids.length
     ? await admin
         .from("ask_coach_turns")
         .select("chat_id, role, content, citations")
         .eq("company_id", companyId)
         .in("chat_id", ids)
         .order("id", { ascending: true })
-    : { data: [] };
+    : { data: [], error: null };
+  // A failed read of the turns is not "these chats are empty" (sweep 2026-12-25): the page reads this list to find an
+  // answer whose reply was lost, and empty turns would tell it nothing was saved.
+  if (turnsErr) return { available: false as const };
   const byChat = new Map<string, Turn[]>();
   for (const t of (turns ?? []) as Array<{ chat_id: string } & Turn>) {
     byChat.set(t.chat_id, [...(byChat.get(t.chat_id) ?? []), { role: t.role, content: t.content, citations: t.citations ?? [] }]);

@@ -14,6 +14,7 @@ import { getJson } from "@/lib/finance/getJson";
 import { readAgainShows, sendJson, UNSURE_TITLE } from "@/lib/http/fetchJson";
 import { useLoadFailure } from "@/lib/finance/useLoadFailure";
 import FinanceStaleNotice from "@/components/finance/FinanceStaleNotice";
+import LoadFailedLine from "@/components/ui/LoadFailedLine";
 import { useLatestOnly, SUPERSEDED } from "@/lib/hooks/useLatestOnly";
 
 type Customer = { id: string; name: string };
@@ -119,18 +120,20 @@ export default function ArPage() {
   const [cName, setCName] = useState("");
   const runLatched = useSubmitLatch();
 
-  // A customer whose add got no answer and is not in the list read again: Add waits until the name changes, so one more
-  // press cannot add it twice. `reread` is whether that read worked (sweep 2026-12-25).
-  const [cHeld, setCHeld] = useState<{ name: string; reread: boolean } | null>(null);
-  const cIsHeld = cHeld !== null && cName.trim() === cHeld.name;
+  // A customer whose add got no answer and is not in the list read again: a line says so while the box holds that name,
+  // and Add stays free. fin_customers is unique by (company_id, name) (0131), so a second press can only be refused with
+  // the route's sentence, never add the customer twice (supervisor round 39, broken 2). `reread`: whether that read worked.
+  const [cNote, setCNote] = useState<{ name: string; reread: boolean } | null>(null);
+  const cNoteShown = cNote !== null && cName.trim() === cNote.name;
   const addCustomer = () => runLatched(async () => {
     const sent = cName.trim();
-    if (!sent || cIsHeld) return;
+    if (!sent) return;
     const named = (list: Customer[]) => list.filter((c) => c.name.trim() === sent).length;
     const before = named(customers);
     // Only a box still holding the name sent is cleared: a name typed while it saved stays.
-    const clearSent = () => { setCHeld(null); setCName((v) => (v.trim() === sent ? "" : v)); };
+    const clearSent = () => { setCNote(null); setCName((v) => (v.trim() === sent ? "" : v)); };
     setBusy(true);
+    setCNote(null);
     const res = await sendJson("/api/finance/ar/customers", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -149,7 +152,7 @@ export default function ArPage() {
     setBusy(false);
     void load();
     if (landed) { clearSent(); toast.success("Customer added", "The server was slow to answer, but the customer is in the list."); return; }
-    setCHeld({ name: sent, reread: landed === false });
+    setCNote({ name: sent, reread: landed === false });
     toast.error(UNSURE_TITLE, j?.error ?? "");
   });
 
@@ -172,12 +175,31 @@ export default function ArPage() {
   const addILine = () => setILines((ls) => [...ls, { revenueAccountId: "", amount: "", taxAmount: "", description: "", costCenterId: "", projectId: "", taxCodeId: "", itemId: "", qty: "" }]);
   const rmILine = (i: number) => setILines((ls) => (ls.length > 1 ? ls.filter((_, j) => j !== i) : ls));
   const iTotal = iLines.reduce((s, l) => s + (parseMoneyInput(l.amount) || 0) + (parseMoneyInput(l.taxAmount) || 0), 0);
-  // An invoice whose create got no answer and is not in the list read again: Create waits until the customer, number,
-  // date or lines change, so one more press cannot make a second invoice (sweep 2026-12-25).
-  const [iHeld, setIHeld] = useState<{ customer: string; number: string; date: string; lines: InvLine[]; reread: boolean } | null>(null);
-  const iIsHeld = iHeld !== null && iCust === iHeld.customer && iNum === iHeld.number && iDate === iHeld.date && iLines === iHeld.lines;
+  // An invoice whose create got no answer and is not in the list read again: while the customer, number, date and lines
+  // are the ones sent (lines compared by what they say, so touching a line and putting it back does not release it),
+  // Create turns into "Create again anyway" when the invoices were read and do not show it, and waits with Try again when
+  // they could not be read (supervisor round 39, broken 2). `reread`: whether that read worked; `before`: matching
+  // invoices before the press.
+  type SentInvoice = { customer: string; number: string; date: string; lines: InvLine[] };
+  const [iHeld, setIHeld] = useState<(SentInvoice & { reread: boolean; before: number }) | null>(null);
+  const iIsHeld =
+    iHeld !== null && iCust === iHeld.customer && iNum === iHeld.number && iDate === iHeld.date && JSON.stringify(iLines) === JSON.stringify(iHeld.lines);
+  const sameInvoiceAs = (sent: SentInvoice) => (list: Invoice[]) => list.filter((i) => i.customer_id === sent.customer && i.invoice_number === sent.number).length;
+  // Only boxes still holding what was sent are cleared: a number or lines changed while it saved stay.
+  const clearSentInvoice = (sent: SentInvoice) => {
+    setIHeld(null);
+    setINum((n) => (n === sent.number ? "" : n));
+    setILines((ls) => (JSON.stringify(ls) === JSON.stringify(sent.lines) ? [{ revenueAccountId: "", amount: "", taxAmount: "", description: "", costCenterId: "", projectId: "", taxCodeId: "", itemId: "", qty: "" }] : ls));
+  };
+  // After no answer, and from Try again: a new matching invoice in the list read again means it was created.
+  const settleInvoice = async (sent: SentInvoice, before: number): Promise<void> => {
+    const landed = await readAgainShows("/api/finance/ar/invoices", (r) => sameInvoiceAs(sent)(r.invoices ?? []) > before);
+    void load();
+    if (landed) { clearSentInvoice(sent); toast.success("Draft invoice created", "The server was slow to answer, but the invoice is in the list."); return; }
+    setIHeld({ ...sent, reread: landed === false, before });
+  };
   const addInvoice = () => runLatched(async () => {
-    if (iIsHeld) return;
+    if (iIsHeld && !iHeld?.reread) return;
     const validLines = iLines
       .filter((l) => l.revenueAccountId && l.amount)
       .map((l) => ({
@@ -195,15 +217,9 @@ export default function ArPage() {
       toast.error("Fill customer, number, date, and at least one line (account + amount)");
       return;
     }
-    const sent = { customer: iCust, number: iNum, date: iDate, lines: iLines };
-    const same = (list: Invoice[]) => list.filter((i) => i.customer_id === sent.customer && i.invoice_number === sent.number).length;
-    const before = same(invoices);
-    // Only boxes still holding what was sent are cleared: a number or lines changed while it saved stay.
-    const clearSent = () => {
-      setIHeld(null);
-      setINum((n) => (n === sent.number ? "" : n));
-      setILines((ls) => (ls === sent.lines ? [{ revenueAccountId: "", amount: "", taxAmount: "", description: "", costCenterId: "", projectId: "", taxCodeId: "", itemId: "", qty: "" }] : ls));
-    };
+    const sent: SentInvoice = { customer: iCust, number: iNum, date: iDate, lines: iLines };
+    const before = sameInvoiceAs(sent)(invoices);
+    const clearSent = () => clearSentInvoice(sent);
     setBusy(true);
     const res = await sendJson("/api/finance/ar/invoices", {
       method: "POST",
@@ -219,11 +235,8 @@ export default function ArPage() {
       return;
     }
     if (!res.unknown) { setBusy(false); toast.error("Couldn't create invoice", j?.error ?? ""); return; }
-    const landed = await readAgainShows("/api/finance/ar/invoices", (r) => same(r.invoices ?? []) > before);
+    await settleInvoice(sent, before);
     setBusy(false);
-    void load();
-    if (landed) { clearSent(); toast.success("Draft invoice created", "The server was slow to answer, but the invoice is in the list."); return; }
-    setIHeld({ ...sent, reread: landed === false });
     toast.error(UNSURE_TITLE, j?.error ?? "");
   });
 
@@ -331,15 +344,15 @@ export default function ArPage() {
           <h2 className="text-sm font-semibold text-primary mb-3">Customers</h2>
           <div className="flex gap-2 mb-3">
             <input aria-label="Customer name" value={cName} onChange={(e) => setCName(e.target.value)} placeholder="Customer name" className="flex-1 bg-surface rounded-lg px-3 py-2 text-sm text-primary border border-default" />
-            <button onClick={addCustomer} disabled={busy || cIsHeld} className="inline-flex items-center gap-1 px-3 py-2 rounded-lg bg-brand text-black text-sm font-medium disabled:opacity-60">
+            <button onClick={addCustomer} disabled={busy} className="inline-flex items-center gap-1 px-3 py-2 rounded-lg bg-brand text-black text-sm font-medium disabled:opacity-60">
               <Plus className="w-4 h-4" /> Add
             </button>
           </div>
-          {cIsHeld && (
+          {cNoteShown && (
             <p role="status" className="mb-3 text-xs text-amber-300">
-              {cHeld?.reread
-                ? "The server did not answer, so this customer may have been added. Check the list below, then change the name to add it again."
-                : "The server did not answer, so this customer may have been added, and the list could not be read again. Change the name to add it again."}
+              {cNote?.reread
+                ? "The server did not answer, and this customer is not in the list read just now, so it was probably not added: pressing Add sends it once more, and a name already added is refused, never added twice."
+                : "The server did not answer, so this customer may have been added, and the list could not be read again: pressing Add sends it once more, and a name already added is refused, never added twice."}
             </p>
           )}
           <div className="flex flex-wrap gap-2">
@@ -425,16 +438,18 @@ export default function ArPage() {
             </button>
             <span className="text-xs text-muted">Total <span className="font-mono text-secondary">{money(iTotal)}</span></span>
           </div>
-          <button onClick={addInvoice} disabled={busy || iIsHeld} className="mt-3 inline-flex items-center gap-1 px-3 py-2 rounded-lg bg-brand text-black text-sm font-medium disabled:opacity-60">
-            <Plus className="w-4 h-4" /> Create draft invoice
+          <button onClick={addInvoice} disabled={busy || (iIsHeld && !iHeld?.reread)} className="mt-3 inline-flex items-center gap-1 px-3 py-2 rounded-lg bg-brand text-black text-sm font-medium disabled:opacity-60">
+            <Plus className="w-4 h-4" /> {iIsHeld && iHeld?.reread ? "Create again anyway" : "Create draft invoice"}
           </button>
-          {iIsHeld && (
+          {iIsHeld && iHeld && (iHeld.reread ? (
             <p role="status" className="mt-2 text-xs text-amber-300">
-              {iHeld?.reread
-                ? "The server did not answer, so this invoice may have been created. Check the invoices below, then change the invoice to create it again."
-                : "The server did not answer, so this invoice may have been created, and the invoices could not be read again. Change the invoice to create it again."}
+              The server did not answer, and this invoice is not in the invoices read just now, so it was probably not created: pressing Create again anyway sends it once more.
             </p>
-          )}
+          ) : (
+            <LoadFailedLine onRetry={() => settleInvoice(iHeld, iHeld.before)} className="mt-2 text-xs text-amber-300">
+              The server did not answer, so this invoice may have been created, and the invoices could not be read again. Check in a moment before creating it again.
+            </LoadFailedLine>
+          ))}
         </section>
 
         <section className="glass-card p-5">

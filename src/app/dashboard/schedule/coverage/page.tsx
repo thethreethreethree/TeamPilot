@@ -8,6 +8,7 @@ import { ScheduleNav } from "@/components/schedule/ScheduleNav";
 import { useToast } from "@/components/ui/toast";
 import { namingSignedOut } from "@/lib/http/signedOut";
 import { answerMayHaveLanded } from "@/lib/http/fetchJson";
+import LoadFailedLine from "@/components/ui/LoadFailedLine";
 
 /**
  * Schedule Management System — coverage requirements editor (Phase 5). Set the "no lapse" rules the System
@@ -98,15 +99,34 @@ export default function CoveragePage() {
   // floor twice by accident, and the same true floor can still be added (supervisor round 37, broken 2: the only way out was to
   // change the form, and the reason sat in the error line that Remove cleared). Compared with the form now, so a change
   // brings back Add.
-  // read: "absent" = not in the list read again; "unclear" = read, but the list before had not loaded; "failed".
-  const [unsureForm, setUnsureForm] = useState<{ key: string; read: "absent" | "unclear" | "failed" } | null>(null);
+  // read: "absent" = not in the list read again; "unclear" = read, the list before had not loaded, and a matching
+  // requirement shows; "failed" = the list could not be read, so Add waits and Try again reads in place
+  // (cross-exam round 39, D6 and survivor 7).
+  type Judge = { key: string; before: number | null; same: (list: CoverageRequirement[]) => number };
+  const [unsureForm, setUnsureForm] = useState<{ key: string; read: "absent" | "unclear" | "failed"; judge: Judge } | null>(null);
   const formHeld = unsureForm !== null && unsureForm.key === JSON.stringify(form);
+  const formShut = formHeld && unsureForm?.read === "failed";
+
+  // Only a form still holding what was sent is emptied: a requirement typed while it saved stays.
+  const clearSent = (sentKey: string) => {
+    setUnsureForm(null);
+    setForm((f) => (JSON.stringify(f) === sentKey ? EMPTY : f));
+  };
+  // No answer: the requirement may have been saved, and requirements combine (RQ20), so a second press could add
+  // the same floor twice. The list is read again: one more matching requirement means it was saved; otherwise the
+  // form keeps what was entered and Add turns into Add again anyway, or waits while the list cannot be read.
+  const judgeRequirement = async (jd: Judge) => {
+    const read = await load();
+    if (read === null) { setUnsureForm({ key: jd.key, read: "failed", judge: jd }); return; }
+    if (jd.before !== null && jd.same(read) > jd.before) return clearSent(jd.key);
+    setUnsureForm({ key: jd.key, read: jd.before === null && jd.same(read) > 0 ? "unclear" : "absent", judge: jd });
+  };
 
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
     const min = Number(form.minHeadcount);
     const isRole = form.appliesTo === "role";
-    if (!form.minHeadcount.trim() || Number.isNaN(min) || min < 0 || saving || savingRef.current) return;
+    if (!form.minHeadcount.trim() || Number.isNaN(min) || min < 0 || saving || savingRef.current || formShut) return;
     if (isRole && !form.role.trim()) { setFormError("Name the role this requirement is for."); return; }
     savingRef.current = true;
     setSaving(true);
@@ -117,19 +137,7 @@ export default function CoveragePage() {
     const same = (list: CoverageRequirement[]) =>
       list.filter((r) => r.appliesTo === form.appliesTo && r.minHeadcount === min && JSON.stringify(r.minByRole ?? {}) === JSON.stringify(byRole) && JSON.stringify(r.timeWindow ?? null) === JSON.stringify(timeWindow)).length;
     const before = error ? null : same(reqs);
-    // Only a form still holding what was sent is emptied: a requirement typed while it saved stays.
-    const clearSent = () => {
-      setUnsureForm(null);
-      setForm((f) => (JSON.stringify(f) === sentKey ? EMPTY : f));
-    };
-    // No answer: the requirement may have been saved, and requirements combine (RQ20), so a second press could add
-    // the same floor twice. The list is read again: one more matching requirement means it was saved; otherwise the
-    // form keeps what was entered and Add waits until it changes.
-    const requirementNoAnswer = async () => {
-      const read = await load();
-      if (read && before !== null && same(read) > before) return clearSent();
-      setUnsureForm({ key: sentKey, read: read === null ? "failed" : before === null ? "unclear" : "absent" });
-    };
+    const requirementNoAnswer = () => judgeRequirement({ key: sentKey, before, same });
     try {
       const res = await fetch("/api/schedule/coverage", {
         method: "POST", headers: { "Content-Type": "application/json" },
@@ -142,7 +150,7 @@ export default function CoveragePage() {
           ...(form.start && form.end ? { timeWindow: { start: form.start, end: form.end } } : {}),
         }),
       });
-      if (res.status === 201) { clearSent(); await load(); }
+      if (res.status === 201) { clearSent(sentKey); await load(); }
       else {
         // The route's own sentence ("Only a manager can set coverage."), and the shared one when signed out.
         const j = ((await res.json().catch(() => null)) ?? {}) as { error?: string };
@@ -207,19 +215,21 @@ export default function CoveragePage() {
             className="rounded-lg bg-surface border border-white/10 px-3 py-2 text-sm text-primary placeholder:text-muted" />
         </div>
         {formError && <p role="alert" className="text-xs text-red-300">{formError}</p>}
-        {formHeld && unsureForm && (
+        {formHeld && unsureForm && (unsureForm.read === "failed" ? (
+          <LoadFailedLine onRetry={() => judgeRequirement(unsureForm.judge)} className="text-xs text-amber-700 dark:text-amber-300">
+            The server did not answer, so the requirement may have been saved, and the list could not be read again. Add waits, because pressing it again would add it twice if it went.
+          </LoadFailedLine>
+        ) : (
           <p role="status" className="text-xs text-amber-700 dark:text-amber-300">
             {unsureForm.read === "absent"
               ? "The server did not answer, and this requirement is not in the list below, so it was probably not saved. Press Add again anyway to add it."
-              : unsureForm.read === "unclear"
-                ? "The server did not answer, so the requirement may have been saved. Check the list below: pressing Add again anyway adds it twice if it went."
-                : "The server did not answer, so the requirement may have been saved, and the list could not be read again. Check it in a moment: pressing Add again anyway adds it twice if it went."}
+              : "The server did not answer, and a matching requirement shows in the list below, which may be this press or an earlier one. Press Add again anyway only if it is not this press: it adds it twice if this press went."}
           </p>
-        )}
-        <button type="submit" disabled={!form.minHeadcount.trim() || saving}
+        ))}
+        <button type="submit" disabled={!form.minHeadcount.trim() || saving || formShut}
           className="inline-flex items-center gap-2 rounded-lg bg-brand px-4 py-2 text-sm font-semibold text-black disabled:opacity-50">
           {saving ? <Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden /> : <Plus className="w-3.5 h-3.5" aria-hidden />}
-          {formHeld ? "Add again anyway" : "Add"}
+          {formHeld && !formShut ? "Add again anyway" : "Add"}
         </button>
       </form>
 
@@ -266,7 +276,7 @@ export default function CoveragePage() {
       {error ? (
         <div role="alert" className="glass-card p-5 border border-red-500/30">
           <p className="text-sm text-red-300">Couldn&apos;t load coverage requirements. Try again.</p>
-          <button type="button" onClick={() => void load()} className="mt-3 text-sm font-semibold text-brand hover:underline">Retry</button>
+          <button type="button" onClick={() => void (formShut && unsureForm ? judgeRequirement(unsureForm.judge) : load())} className="mt-3 text-sm font-semibold text-brand hover:underline">Retry</button>
         </div>
       ) : loading ? (
         <div className="flex items-center gap-2 text-xs text-muted py-12 justify-center"><Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden /> Loading…</div>

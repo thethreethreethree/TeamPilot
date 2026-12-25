@@ -56,7 +56,9 @@ export async function GET(_req: NextRequest) {
       .filter((t) => t.end >= today)
       .map((t) => ({ ...t, employeeName: nameOf.get(t.employeeId) ?? "(unknown)" }))
       .sort((a, b) => a.start.localeCompare(b.start)); // soonest first
-    return NextResponse.json({ timeOff });
+    // The company's day the list was filtered by, so the page judges "already ended" by it, not by the browser's date
+    // (cross-exam round 39, D5).
+    return NextResponse.json({ timeOff, today });
   } catch (e) {
     console.error("[schedule/timeoff] list read failed:", e instanceof Error ? e.message : e);
     return NextResponse.json({ error: "Couldn't load time off." }, { status: 500 });

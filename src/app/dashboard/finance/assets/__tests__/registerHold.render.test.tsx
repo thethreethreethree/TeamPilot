@@ -1,10 +1,11 @@
 // @vitest-environment jsdom
 import { describe, it, expect, vi, afterEach } from "vitest";
-import { render, screen, cleanup, fireEvent, act, waitFor } from "@testing-library/react";
+import { render, screen, cleanup, fireEvent, act, waitFor, within } from "@testing-library/react";
 
 /**
  * Registering an asset (sweep 2026-12-25): words typed while it saved are kept when it answers, and an asset whose
- * register got no answer holds Register until a box changes, unless the register read again shows it landed.
+ * register got no answer holds Register, unless the register read again shows it landed; a read that shows nothing
+ * offers "Register again anyway" (supervisor round 39, broken 2).
  */
 vi.mock("@/components/layout/TopBar", () => ({ default: () => null }));
 vi.mock("@/components/finance/FinanceNav", () => ({ default: () => null }));
@@ -67,29 +68,46 @@ describe("Assets: registering one", () => {
     expect(byPlaceholder("Delivery van").value).toBe("Forklift");
   });
 
-  it("no answer and not in the register: Register holds until a box changes", async () => {
+  // Supervisor round 39, broken 2: an asset the register read again does not show could only be sent again by changing a box.
+  it("no answer and not in the register: Register again anyway sends the same asset once; editing brings back Register", async () => {
     const st = mount("drop");
     await fill();
     fireEvent.click(registerBtn());
     await waitFor(() => expect(st.posts).toBe(1));
     await act(async () => { st.release(); });
-    expect((await screen.findByRole("status")).textContent).toMatch(/may have been registered\. Check the register below, then change a box/);
-    expect(registerBtn().disabled).toBe(true);
-    fireEvent.click(registerBtn());
-    expect(st.posts).toBe(1);
+    expect((await screen.findByRole("status")).textContent).toBe(
+      "The server did not answer, and this asset is not in the register read just now, so it was probably not registered: pressing Register again anyway sends it once more.",
+    );
+    const again = () => screen.getByRole("button", { name: "Register again anyway" }) as HTMLButtonElement;
+    expect(again().disabled).toBe(false);
     expect(byPlaceholder("Delivery van").value).toBe("Van");
     fireEvent.change(byPlaceholder("60"), { target: { value: "36" } });
-    expect(registerBtn().disabled).toBe(false);
+    expect(screen.getByRole("button", { name: "Register" })).toBeTruthy();
+    fireEvent.change(byPlaceholder("60"), { target: { value: "48" } });
+    const posts = () => vi.mocked(fetch).mock.calls.filter(([, i]) => (i as RequestInit | undefined)?.method === "POST");
+    fireEvent.click(again());
+    fireEvent.click(again());
+    await waitFor(() => expect(st.posts).toBe(2));
+    expect(posts()[1]![1]?.body).toBe(posts()[0]![1]?.body);
+    await act(async () => { st.release(); });
+    expect(st.posts).toBe(2);
   });
 
-  it("no answer and the register cannot be read again: the hold says so, not that it was read", async () => {
+  it("no answer and the register cannot be read again: Register waits, never says read again, and Try again settles it", async () => {
     const st = mount("drop-unread");
     await fill();
     fireEvent.click(registerBtn());
     await waitFor(() => expect(st.posts).toBe(1));
     await act(async () => { st.release(); });
-    expect((await screen.findByRole("status")).textContent).toMatch(/the register could not be read again/);
+    const line = await screen.findByText("The server did not answer, so this asset may have been registered, and the register could not be read again. Check in a moment: registering it again would file it twice if the first one went.");
+    expect(line.closest("[role]")?.getAttribute("role")).toBe("alert");
+    expect(screen.queryByText(/read just now/)).toBeNull();
+    expect(screen.queryByRole("button", { name: "Register again anyway" })).toBeNull();
     expect(registerBtn().disabled).toBe(true);
+    st.failReads = false;
+    await act(async () => { fireEvent.click(within(line.closest("[role]") as HTMLElement).getByRole("button", { name: "Try again" })); });
+    expect(await screen.findByRole("button", { name: "Register again anyway" })).toBeTruthy();
+    expect(st.posts).toBe(1);
   });
 
   it("no answer but the register read again shows it: the boxes clear with no hold", async () => {

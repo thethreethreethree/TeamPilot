@@ -73,10 +73,13 @@ export default function PayrollPage() {
   const [wh, setWh] = useState("");
   const [etax, setEtax] = useState("");
   const [payDate, setPayDate] = useCompanyDayField();
-  // A run whose record got no answer and is not in the runs read again: Record waits until a figure or the pay date
-  // changes, so one more press cannot record it twice (sweep 2026-12-25).
+  // A run whose record got no answer and is not in the runs read again: while the boxes hold what was sent, Record
+  // turns into "Record again anyway" when the runs were read and do not show it, and waits with Try again when they
+  // could not be read, so one press cannot record it twice by accident and the same true run can still be recorded
+  // without typing a wrong figure (supervisor round 39, broken 2). `read`: whether that read worked; `before`: how many
+  // matching runs were listed before the press.
   type SentRun = { payDate: string; gross: string; net: string; wh: string; etax: string };
-  const [held, setHeld] = useState<{ sent: SentRun; read: boolean } | null>(null);
+  const [held, setHeld] = useState<{ sent: SentRun; read: boolean; before: number } | null>(null);
   const isHeld =
     held !== null &&
     held.sent.payDate === payDate &&
@@ -131,6 +134,34 @@ export default function PayrollPage() {
   const allThree = [g, n, w].every((x) => Number.isFinite(x));
   const addsUp = allThree ? Math.abs(g - (n + w)) < 0.005 : true;
 
+  // A run counts as this one when its pay date, gross and net pay are the ones sent.
+  const sameRunAs = (sent: SentRun) => {
+    const sg = parseMoneyInput(sent.gross);
+    const sn = parseMoneyInput(sent.net);
+    return (r: Run) => r.pay_date === sent.payDate && Math.abs(Number(r.gross) - sg) < 0.005 && Math.abs(Number(r.net_pay) - sn) < 0.005;
+  };
+  // Only boxes still holding what was sent are cleared: figures typed while it saved stay (sweep 2026-12-25).
+  const clearSentRun = (sent: SentRun) => {
+    setHeld(null);
+    setGross((v) => (v === sent.gross ? "" : v));
+    setNet((v) => (v === sent.net ? "" : v));
+    setWh((v) => (v === sent.wh ? "" : v));
+    setEtax((v) => (v === sent.etax ? "" : v));
+  };
+  // After no answer, and from Try again: the runs are read again. A new matching run means it was recorded (true);
+  // otherwise the run is held, with "Record again anyway" when the read worked and Try again when it failed.
+  async function settleRun(sent: SentRun, before: number): Promise<boolean> {
+    const landed = await readAgainShows("/api/finance/payroll", (b) => ((b.runs ?? []) as Run[]).filter(sameRunAs(sent)).length > before);
+    void load().catch(loadFailure);
+    if (landed) {
+      clearSentRun(sent);
+      toast.success("Payroll run recorded", "The server was slow to answer, but the run is in the list. Post it to put it in the ledger.");
+      return true;
+    }
+    setHeld({ sent, read: landed === false, before });
+    return false;
+  }
+
   async function record() {
     if (!allThree) return toast.error("Enter gross, net pay and withholdings.");
     if (!addsUp) {
@@ -139,19 +170,12 @@ export default function PayrollPage() {
         "Gross must equal net pay + withholdings. A mismatch usually means a column was misread — we won't guess which one.",
       );
     }
-    if (isHeld) return;
+    // Held with no list read: nothing is sent until Try again reads the runs (supervisor round 39, broken 2).
+    if (isHeld && !held?.read) return;
     const sent: SentRun = { payDate, gross, net, wh, etax };
-    const sameRun = (r: Run) =>
-      r.pay_date === sent.payDate && Math.abs(Number(r.gross) - g) < 0.005 && Math.abs(Number(r.net_pay) - n) < 0.005;
+    const sameRun = sameRunAs(sent);
     const before = runs.filter(sameRun).length;
-    // Only boxes still holding what was sent are cleared: figures typed while it saved stay (sweep 2026-12-25).
-    const clearSent = () => {
-      setHeld(null);
-      setGross((v) => (v === sent.gross ? "" : v));
-      setNet((v) => (v === sent.net ? "" : v));
-      setWh((v) => (v === sent.wh ? "" : v));
-      setEtax((v) => (v === sent.etax ? "" : v));
-    };
+    const clearSent = () => clearSentRun(sent);
     const res = await sendJson("/api/finance/payroll", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -168,13 +192,7 @@ export default function PayrollPage() {
     });
     const j = res.j;
     if (res.unknown) {
-      const landed = await readAgainShows("/api/finance/payroll", (b) => ((b.runs ?? []) as Run[]).filter(sameRun).length > before);
-      void load().catch(loadFailure);
-      if (landed) {
-        clearSent();
-        return toast.success("Payroll run recorded", "The server was slow to answer, but the run is in the list. Post it to put it in the ledger.");
-      }
-      setHeld({ sent, read: landed === false });
+      if (await settleRun(sent, before)) return;
       return toast.error(UNSURE_TITLE, j.error ?? "The server did not answer, so this run may have been recorded.");
     }
     if (!res.ok) return toast.error(j.error ?? "Could not record the run.");
@@ -274,18 +292,20 @@ export default function PayrollPage() {
               <input value={etax} onChange={(e) => setEtax(e.target.value)} inputMode="decimal" placeholder="1500.00"
                 className="mt-1 block w-28 rounded-md border border-neutral-300 px-2 py-1.5 text-sm" />
             </label>
-            <button onClick={() => void latch.run(record)} disabled={latch.busy || isHeld}
+            <button onClick={() => void latch.run(record)} disabled={latch.busy || (isHeld && !held?.read)}
               className="inline-flex items-center gap-1 rounded-md bg-neutral-900 px-3 py-1.5 text-sm text-white disabled:opacity-50">
-              <Plus size={14} /> Record
+              <Plus size={14} /> {isHeld && held?.read ? "Record again anyway" : "Record"}
             </button>
           </div>
-          {isHeld && (
+          {isHeld && held && (held.read ? (
             <p role="status" className="mt-2 text-xs text-amber-700">
-              {held?.read
-                ? "The server did not answer, so this run may have been recorded. Check the runs below, then change a figure or the pay date to record it again."
-                : "The server did not answer, so this run may have been recorded, and the runs could not be read again. Change a figure or the pay date to record it again."}
+              The server did not answer, and this run is not in the runs read just now, so it was probably not recorded: pressing Record again anyway sends it once more.
             </p>
-          )}
+          ) : (
+            <LoadFailedLine onRetry={() => settleRun(held.sent, held.before)} className="mt-2 text-xs text-amber-700">
+              The server did not answer, so this run may have been recorded, and the runs could not be read again. Check in a moment: recording it again would file it twice if the first one went.
+            </LoadFailedLine>
+          ))}
 
           {/* The mismatch is surfaced BEFORE submit, and we say what it means rather than silently
               fixing it. A derived figure would post a balanced, wrong entry that nothing would catch. */}

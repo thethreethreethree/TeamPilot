@@ -106,6 +106,8 @@ describe("GET /api/schedule/timeoff (the list)", () => {
     const j = await res.json();
     expect(j.timeOff).toHaveLength(1);
     expect(j.timeOff[0]).toMatchObject({ employeeName: "Alex", type: "vacation", status: "approved" });
+    // The company's day the list was filtered by, so the page judges "already ended" by it (cross-exam round 39, D5).
+    expect(j.today).toMatch(/^\d{4}-\d{2}-\d{2}$/);
   });
 
   it("401 unauthenticated", async () => {

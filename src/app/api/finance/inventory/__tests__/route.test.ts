@@ -1,13 +1,13 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { NextRequest } from "next/server";
 
-const st = vi.hoisted(() => ({ inserted: [] as unknown[], rpc: [] as Array<[string, unknown]>, rpcErr: null as unknown, company: "co1" as string | null }));
+const st = vi.hoisted(() => ({ inserted: [] as unknown[], rpc: [] as Array<[string, unknown]>, rpcErr: null as unknown, insertErr: null as null | { code: string; message: string }, company: "co1" as string | null }));
 vi.mock("@/lib/supabase/config", () => ({ supabaseEnabled: true }));
 vi.mock("@/lib/supabase/auth-helpers", () => ({ getCurrentCompanyId: async () => st.company }));
 vi.mock("@/lib/supabase/server", () => ({
   createClient: async () => ({
     auth: { getUser: async () => ({ data: { user: { id: "u1" } } }) },
-    from: () => ({ insert: (row: unknown) => { st.inserted.push(row); return { select: () => ({ single: async () => ({ data: { id: "i1" }, error: null }) }) }; } }),
+    from: () => ({ insert: (row: unknown) => { st.inserted.push(row); return { select: () => ({ single: async () => (st.insertErr ? { data: null, error: st.insertErr } : { data: { id: "i1" }, error: null }) }) }; } }),
     rpc: async (fn: string, args: unknown) => { st.rpc.push([fn, args]); return st.rpcErr ? { data: null, error: st.rpcErr } : { data: "e1", error: null }; },
   }),
 }));
@@ -18,7 +18,7 @@ const I = "11111111-1111-4111-8111-111111111111";
 const P = "22222222-2222-4222-8222-222222222222";
 const req = (b: unknown) => new NextRequest("http://x/api/finance/inventory", { method: "POST", body: JSON.stringify(b) });
 
-beforeEach(() => { st.inserted = []; st.rpc = []; st.rpcErr = null; st.company = "co1"; });
+beforeEach(() => { st.inserted = []; st.rpc = []; st.rpcErr = null; st.insertErr = null; st.company = "co1"; });
 
 describe("POST /api/finance/inventory", () => {
   it("creates an item with the SKU and name trimmed", async () => {
@@ -26,6 +26,14 @@ describe("POST /api/finance/inventory", () => {
     expect(res.status).toBe(200);
     // The item names the caller's company: the insert rule requires it (finance review 2026-12-24).
     expect(st.inserted).toEqual([{ company_id: "co1", sku: "A-1", name: "Widget" }]);
+  });
+
+  // Supervisor round 39, broken 2: the SKU is unique per company, so a second add after a lost answer is refused as taken.
+  it("a SKU already taken is refused with a sentence that says so", async () => {
+    st.insertErr = { code: "23505", message: "duplicate key value violates unique constraint \"fin_inv_sku_uq\"" };
+    const res = await POST(req({ action: "create", sku: "A-1", name: "Widget" }));
+    expect(res.status).toBe(409);
+    expect(await res.json()).toEqual({ error: "An item with this SKU already exists." });
   });
 
   it("with no company the item is refused before any write", async () => {

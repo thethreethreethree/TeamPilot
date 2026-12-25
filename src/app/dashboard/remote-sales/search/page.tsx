@@ -181,21 +181,34 @@ export default function SearchCallsPage() {
   // A save that got no answer and is not in the saved searches read again (round 36): Save waits while the name and the
   // filters are the ones sent, so one more press cannot make two. Compared with the screen now, so a change frees it.
   // The reason has its own line: in the shared error line, Search cleared it while Save stayed held (supervisor round 37, broken 1).
-  const [unsureSave, setUnsureSave] = useState<{ key: string; read: boolean } | null>(null);
+  // When the saved searches were read and do not show it, "Save again anyway" sends the same search once more; when
+  // they could not be read, Save waits and the line offers Try again (supervisor round 39, broken 2: the only way out was
+  // to change the name). `before`: how many matching searches were listed before the press.
+  const [unsureSave, setUnsureSave] = useState<{ key: string; name: string; query: string; read: boolean; before: number | null } | null>(null);
   const saveHeld = unsureSave !== null && unsureSave.key === JSON.stringify([saveName.trim(), query]);
   const savingSearchRef = useRef(false);
-  const save = async () => {
-    if (savingSearch || saveHeld || savingSearchRef.current) return;
+  const sameSaved = (name: string, sentQuery: string) => (xs: Saved[]) => xs.filter((x) => x.mine !== false && x.name === name && x.query === sentQuery).length;
+  // Only a name box still holding the name sent is cleared.
+  const clearSentSave = (name: string) => {
+    setUnsureSave(null);
+    setSaveName((v) => (v.trim() === name ? "" : v));
+  };
+  // After no answer, and from Try again: the saved searches are read again. One more with this name and these filters
+  // means it was saved; otherwise the name stays and the save is held.
+  const settleSave = async (name: string, sentQuery: string, before: number | null) => {
+    const read = await loadSaved();
+    if (read && before !== null && sameSaved(name, sentQuery)(read) > before) return clearSentSave(name);
+    setUnsureSave({ key: JSON.stringify([name, sentQuery]), name, query: sentQuery, read: read !== null, before });
+  };
+  const save = async (anyway = false) => {
+    if (savingSearch || savingSearchRef.current) return;
+    if (saveHeld && !(anyway && unsureSave?.read)) return;
     const name = saveName.trim();
     const sentQuery = query;
-    const same = (xs: Saved[]) => xs.filter((x) => x.mine !== false && x.name === name && x.query === sentQuery).length;
+    const same = sameSaved(name, sentQuery);
     // Unknown when the list had not loaded, and then nothing counts as landed.
     const before = listFailed.saved ? null : same(saved);
-    // Only a name box still holding the name sent is cleared.
-    const clearSent = () => {
-      setUnsureSave(null);
-      setSaveName((v) => (v.trim() === name ? "" : v));
-    };
+    const clearSent = () => clearSentSave(name);
     savingSearchRef.current = true;
     setSavingSearch(true);
     setErr(null);
@@ -208,11 +221,12 @@ export default function SearchCallsPage() {
     if (r.unknown) {
       // No answer: it may have been saved. The saved searches are read again: one more with this name and these filters
       // means it was; otherwise the name stays and Save waits until the name or the filters change.
-      const read = await loadSaved();
-      savingSearchRef.current = false;
-      setSavingSearch(false);
-      if (read && before !== null && same(read) > before) return clearSent();
-      setUnsureSave({ key: JSON.stringify([name, sentQuery]), read: read !== null });
+      try {
+        await settleSave(name, sentQuery, before);
+      } finally {
+        savingSearchRef.current = false;
+        setSavingSearch(false);
+      }
       return;
     }
     savingSearchRef.current = false;
@@ -449,7 +463,7 @@ export default function SearchCallsPage() {
             </div>
 
             {listFailed.saved && (
-              <LoadFailedLine onRetry={loadSaved} className="border-t border-default pt-3 text-[11px] text-muted">
+              <LoadFailedLine onRetry={() => (unsureSave && !unsureSave.read ? settleSave(unsureSave.name, unsureSave.query, unsureSave.before) : loadSaved())} className="border-t border-default pt-3 text-[11px] text-muted">
                 Couldn&apos;t load your saved searches.
               </LoadFailedLine>
             )}
@@ -460,6 +474,11 @@ export default function SearchCallsPage() {
                   <button type="button" disabled={!saveName.trim() || savingSearch || saveHeld} onClick={() => void save()} aria-label="Save search" className="rounded-lg border border-default px-2 text-muted hover:text-primary disabled:opacity-50">
                     <Star className="h-3.5 w-3.5" aria-hidden />
                   </button>
+                  {saveHeld && unsureSave?.read && (
+                    <button type="button" disabled={savingSearch} onClick={() => void save(true)} className="shrink-0 rounded-lg border border-default px-2 text-xs text-primary disabled:opacity-50">
+                      Save again anyway
+                    </button>
+                  )}
                 </div>
                 {saved.map((s) => (
                   <div key={s.id} className="flex items-center gap-1 text-xs">
@@ -537,13 +556,15 @@ export default function SearchCallsPage() {
                 </button>
               )}
             </div>
-            {saveHeld && unsureSave && (
+            {saveHeld && unsureSave && (unsureSave.read ? (
               <p role="status" className="text-xs text-amber-700 dark:text-amber-300">
-                {unsureSave.read
-                  ? "The server did not answer, so the search may have been saved. Check your saved searches, then change the name to save it again."
-                  : "The server did not answer, so the search may have been saved, and your saved searches could not be read again. Change the name to save it again."}
+                The server did not answer, and this search is not in your saved searches read just now, so it was probably not saved: pressing Save again anyway sends it once more.
               </p>
-            )}
+            ) : (
+              <LoadFailedLine onRetry={() => settleSave(unsureSave.name, unsureSave.query, unsureSave.before)} className="text-xs text-amber-700 dark:text-amber-300">
+                The server did not answer, so the search may have been saved, and your saved searches could not be read again. Check in a moment: saving it again would make two if the first one went.
+              </LoadFailedLine>
+            ))}
             {err && <p role="alert" className="text-xs text-amber-700 dark:text-amber-300">{err}</p>}
             {busy && !rows && <Loader2 className="h-4 w-4 animate-spin text-muted" aria-hidden />}
             {rows && rows.length === 0 && !busy && <p className="text-xs text-muted">No calls match.</p>}

@@ -55,14 +55,13 @@ async function mark(title: string) {
 }
 
 describe("RemoteCallPanel: clip holds and what was typed", () => {
-  it("no answer and not in the library: Save clip holds until the title changes", async () => {
+  it("no answer and not in the library: Save clip reads Save clip again anyway until the title changes", async () => {
     const st = serve(() => Promise.reject(new TypeError("Failed to fetch")));
     await mark("Price objection");
     fireEvent.click(saveBtn());
     await act(async () => { st.release(); });
-    await screen.findByRole("alert");
-    expect(saveBtn().disabled).toBe(true);
-    fireEvent.click(saveBtn());
+    await screen.findByText(/this clip is not in your library read just now/);
+    expect(screen.queryByRole("button", { name: "Save clip to Mine" })).toBeNull();
     expect(st.adds).toBe(1);
     fireEvent.change(screen.getByLabelText("Clip title"), { target: { value: "Price objection, take two" } });
     expect(saveBtn().disabled).toBe(false);

@@ -271,8 +271,10 @@ function RescoreControl({ sessionId, onDone }: { sessionId: string; onDone: () =
   const [reason, setReason] = useState("");
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<string | null>(null);
-  // A re-score that got no answer may have run: Re-score waits until the reason changes, so one more press cannot run
-  // it twice; a ref stops a double click before the re-render (sweep 2026-12-25).
+  // A re-score that got no answer may have run, and the score read again cannot show whether it did (a re-score keeps the
+  // pitch's id). While the reason is the one sent, the button reads "Re-score again anyway" with a line saying so, so
+  // one press cannot run it twice by accident and the same re-score can still be asked for (supervisor round 39, broken
+  // 2: the only way out was to change the reason). A ref stops a double click before the re-render.
   const [held, setHeld] = useState<string | null>(null);
   const sending = useRef(false);
   const isHeld = held !== null && reason.trim() === held;
@@ -280,7 +282,7 @@ function RescoreControl({ sessionId, onDone }: { sessionId: string; onDone: () =
   if (!isManager) return null;
 
   const submit = async () => {
-    if (sending.current || isHeld) return;
+    if (sending.current) return;
     if (reason.trim().length < 3) {
       setMsg("Say why it needs re-scoring (at least a few words).");
       return;
@@ -346,12 +348,12 @@ function RescoreControl({ sessionId, onDone }: { sessionId: string; onDone: () =
           <div className="flex gap-2">
             <button
               type="button"
-              disabled={busy || isHeld}
+              disabled={busy}
               onClick={() => void submit()}
               className="inline-flex items-center gap-1.5 rounded-lg bg-ember-400 px-3 py-1.5 text-xs font-semibold text-ink-950 disabled:opacity-50"
             >
               {busy && <Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden />}
-              Re-score
+              {isHeld ? "Re-score again anyway" : "Re-score"}
             </button>
             <button type="button" disabled={busy} onClick={() => setOpen(false)} className="rounded-lg border border-default px-3 py-1.5 text-xs text-muted hover:text-primary">
               Cancel
@@ -366,8 +368,7 @@ function RescoreControl({ sessionId, onDone }: { sessionId: string; onDone: () =
       )}
       {isHeld && (
         <p className="mt-2 text-[11px] text-amber-700 dark:text-amber-300" role="status">
-          The server did not answer, so this pitch may have been re-scored. Check the score above, then change the reason to
-          re-score it again.
+          The server did not answer, so this pitch may have been re-scored, and the score above cannot show whether it was: pressing Re-score again anyway re-scores it once more, with the current score kept in its history.
         </p>
       )}
     </div>

@@ -83,31 +83,48 @@ export function TeamPasswordsDialog({ open, onClose }: { open: boolean; onClose:
   // more press cannot make it twice by accident and the same true password can still be created (supervisor round 37, broken 2:
   // the only way out was to change it). Compared with the boxes now, so a change brings back Create. A ref latch stops
   // a double click before the re-render.
-  // read: "absent" = the list read again does not have it; "unclear" = it was read, but the list before the create had
-  // not loaded, so whether a match is new cannot be told; "failed" = it could not be read.
-  const [unsure, setUnsure] = useState<{ key: string; read: "absent" | "unclear" | "failed" } | null>(null);
+  // read: "absent" = the list read again does not have it; "unclear" = it was read, the list before the create had not
+  // loaded, and a matching one shows, which may be an older one; "failed" = it could not be read, so Create waits and
+  // Try again reads in place (cross-exam round 39, D6 and survivor 12).
+  type Judge = { title: string; secret: string; before: number | null };
+  const [unsure, setUnsure] = useState<{ key: string; read: "absent" | "unclear" | "failed"; judge: Judge } | null>(null);
   const held = unsure !== null && unsure.key === JSON.stringify([title.trim(), secret]);
+  const shut = held && unsure?.read === "failed";
   const creatingRef = useRef(false);
 
   const dialogRef = useDialog(onClose, open);
   if (!open) return null;
 
+  const sameAs = (jd: Judge, rows: TeamPassword[]) => rows.filter((p) => p.title.trim() === jd.title && p.secret === jd.secret).length;
+  // Only boxes still holding what was sent are cleared: words typed while it saved stay.
+  const clearSentPassword = (jd: Judge) => {
+    setUnsure(null);
+    setTitle((t) => (t.trim() === jd.title ? "" : t));
+    setSecret((v) => (v === jd.secret ? "" : v));
+  };
+  // No answer: it may have been created. The list is read again: one more with this title and password means it was;
+  // otherwise what was typed stays and Create turns into Create again anyway, or waits while the list cannot be read.
+  const judgeCreate = async (jd: Judge) => {
+    const rows = await recheck();
+    const key = JSON.stringify([jd.title, jd.secret]);
+    if (rows === null) { setUnsure({ key, read: "failed", judge: jd }); return; }
+    if (jd.before !== null && sameAs(jd, rows) > jd.before) { clearSentPassword(jd); return; }
+    setUnsure({ key, read: jd.before === null && sameAs(jd, rows) > 0 ? "unclear" : "absent", judge: jd });
+  };
+
+  // While a create waits on a failed read, the list's own Try again settles it too (cross-exam round 39, D6).
+  const retryList = () => (shut && unsure ? judgeCreate(unsure.judge) : load());
+
   const create = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (busy || creatingRef.current) return;
+    if (busy || creatingRef.current || shut) return;
     if (!title.trim()) { setError("Give the team password a title."); return; }
     const check = validateStrongPassword(secret);
     if (!check.ok) { setError(check.error); return; }
     const sent = { title: title.trim(), secret };
-    const same = (rows: TeamPassword[]) => rows.filter((p) => p.title.trim() === sent.title && p.secret === sent.secret).length;
     // Unknown when the list had not loaded, and then nothing counts as landed.
-    const before = list ? same(list) : null;
-    // Only boxes still holding what was sent are cleared: words typed while it saved stay.
-    const clearSent = () => {
-      setUnsure(null);
-      setTitle((t) => (t.trim() === sent.title ? "" : t));
-      setSecret((v) => (v === sent.secret ? "" : v));
-    };
+    const jd: Judge = { ...sent, before: null };
+    jd.before = list ? sameAs(jd, list) : null;
     creatingRef.current = true;
     setBusy(true); setError(null);
     try {
@@ -115,17 +132,13 @@ export function TeamPasswordsDialog({ open, onClose }: { open: boolean; onClose:
         method: "POST", headers: { "Content-Type": "application/json" },
         body: JSON.stringify(sent),
       });
-      // No answer: it may have been created. The list is read again: one more with this title and password means it
-      // was; otherwise what was typed stays and Create waits until it changes.
       if (res.unknown) {
-        const rows = await recheck();
-        if (rows && before !== null && same(rows) > before) { clearSent(); return; }
-        setUnsure({ key: JSON.stringify([sent.title, sent.secret]), read: rows === null ? "failed" : before === null ? "unclear" : "absent" });
+        await judgeCreate(jd);
         return;
       }
       setUnsure(null);
       if (!res.ok) { setError(res.j.error ?? "Couldn't create it."); return; }
-      clearSent();
+      clearSentPassword(jd);
       await load();
     } catch { setError("Couldn't reach the server."); }
     finally { creatingRef.current = false; setBusy(false); }
@@ -199,32 +212,34 @@ export function TeamPasswordsDialog({ open, onClose }: { open: boolean; onClose:
           <div className="flex gap-2">
             <input aria-label="Password" value={secret} onChange={(e) => setSecret(e.target.value)} placeholder="Password" maxLength={200}
               className="flex-1 rounded-lg bg-base border border-default px-3 py-2 text-xs font-mono text-primary placeholder:text-muted" />
-            <button type="submit" disabled={busy}
+            <button type="submit" disabled={busy || shut}
               className="inline-flex items-center gap-1.5 text-xs font-semibold bg-ember-400 text-[#09090B] px-3 py-2 rounded-lg disabled:opacity-50 hover:bg-ember-300 transition-colors">
               {busy ? <Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden /> : <Plus className="w-3.5 h-3.5" aria-hidden />}
-              {held ? "Create again anyway" : "Create"}
+              {held && !shut ? "Create again anyway" : "Create"}
             </button>
           </div>
           <p className="text-[10px] text-muted">{PASSWORD_POLICY_TEXT}</p>
-          {held && (
+          {held && unsure && (unsure.read === "failed" ? (
+            <LoadFailedLine onRetry={() => judgeCreate(unsure.judge)} className="text-[11px] text-amber-700 dark:text-amber-300">
+              The server did not answer, so this team password may have been created, and the list could not be read again. Create waits, because pressing it again would make a second one if it went.
+            </LoadFailedLine>
+          ) : (
             <p role="status" className="text-[11px] text-amber-700 dark:text-amber-300">
-              {unsure?.read === "absent"
+              {unsure.read === "absent"
                 ? "The server did not answer, and this team password is not in the list read again, so it was probably not created. Press Create again anyway to create it."
-                : unsure?.read === "unclear"
-                  ? "The server did not answer, so this team password may have been created. Check the list below: pressing Create again anyway makes a second one if it went."
-                  : "The server did not answer, so this team password may have been created, and the list could not be read again. Check the list in a moment: pressing Create again anyway makes a second one if it went."}
+                : "The server did not answer, and a team password with this title and password shows below, which may be this press or an earlier one. Press Create again anyway only if it is not this press: it makes a second one if this press went."}
             </p>
-          )}
+          ))}
           {error && <p role="alert" className="text-[11px] text-rose-400">{error}</p>}
         </form>
 
         {/* List. A reload that fails after a create or delete keeps the list it last read and says so (2026-12-24);
             only a first read that fails replaces it. */}
         {loadFailed && list !== null && (
-          <LoadFailedLine onRetry={() => load()} className="text-[11px] text-muted pb-2">{loadReason ? `${loadReason} ` : "Couldn't refresh the list. "}What is shown is from the last load and may be out of date.</LoadFailedLine>
+          <LoadFailedLine onRetry={retryList} className="text-[11px] text-muted pb-2">{loadReason ? `${loadReason} ` : "Couldn't refresh the list. "}What is shown is from the last load and may be out of date.</LoadFailedLine>
         )}
         {loadFailed && list === null ? (
-          <LoadFailedLine onRetry={() => load()} className="justify-center text-[11px] text-muted py-6">Couldn&apos;t load the team passwords{loadErrorSuffix(loadReason, "the team passwords")}.</LoadFailedLine>
+          <LoadFailedLine onRetry={retryList} className="justify-center text-[11px] text-muted py-6">Couldn&apos;t load the team passwords{loadErrorSuffix(loadReason, "the team passwords")}.</LoadFailedLine>
         ) : list === null ? (
           <div className="flex items-center gap-2 text-[11px] text-muted py-6 justify-center"><Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden /> Loading…</div>
         ) : list.length === 0 ? (

@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
-import { render, screen, cleanup, fireEvent, waitFor, act } from "@testing-library/react";
+import { render, screen, cleanup, fireEvent, waitFor, act, within } from "@testing-library/react";
 
 /**
  * Round 36: adding a contact, a note or a stub invoice with no answer said it may have gone through, and left the same
@@ -164,11 +164,30 @@ describe("CRM contacts with no answer", () => {
     expect(await screen.findByRole("button", { name: "Add again anyway" })).toBeTruthy();
   });
 
-  it("a read that fails says it is not known, and offers Add again anyway", async () => {
+  // The Try again on the held line, not the page's own read-failed line.
+  const heldTry = () => within(screen.getByText(/Add waits, because pressing it again/).closest("[role=alert]") as HTMLElement).getByRole("button", { name: "Try again" });
+  // Cross-exam round 39, D6: a failed read used to offer Add again anyway. Now Add waits and Try again reads in place.
+  it("a read that fails keeps Add waiting, and Try again reads in place", async () => {
     state.failAfterFirst = true;
     await addDana();
-    expect(await screen.findByText(/the contacts could not be read again, so it is not known whether this contact was added/)).toBeTruthy();
-    expect(screen.getByRole("button", { name: "Add again anyway" })).toBeTruthy();
+    expect(await screen.findByText(/the contacts could not be read again\. Add waits, because pressing it again would add the contact twice if it went\./)).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Add again anyway" })).toBeNull();
+    expect((screen.getByRole("button", { name: "Add" }) as HTMLButtonElement).disabled).toBe(true);
+    state.failAfterFirst = false;
+    fireEvent.click(heldTry());
+    expect(await screen.findByText(/so it was probably not added\. Press Add again anyway/)).toBeTruthy();
+    expect((screen.getByRole("button", { name: "Add again anyway" }) as HTMLButtonElement).disabled).toBe(false);
+    expect(posts.length).toBe(1);
+  });
+
+  it("Try again whose read shows the contact says it was added (cross-exam round 39, D6)", async () => {
+    state.failAfterFirst = true;
+    await addDana();
+    await screen.findByText(/Add waits, because pressing it again/);
+    state.failAfterFirst = false;
+    state.afterFirst.contacts = [{ id: "c1", accountId: "acc1", fullName: "Dana Reyes", email: null, role: null, isPrimary: false, isDecisionMaker: false, notes: null, lastContactedAt: null, createdAt: "x", updatedAt: "x" }];
+    fireEvent.click(heldTry());
+    expect(await screen.findByText("Added. The answer was lost on the way back, but the contact is in the list.")).toBeTruthy();
   });
 
   // Only a new row counts: a Dana Reyes already on the account is not this add landing.

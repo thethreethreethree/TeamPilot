@@ -61,7 +61,7 @@ describe("ForecastBoard: an amount changed while the save is out", () => {
     fireEvent.change(screen.getByLabelText("Amount"), { target: { value: "9000" } });
     fireEvent.click(screen.getByRole("button", { name: "Save" }));
     await act(async () => { st.release(); });
-    expect(await screen.findByText("Saved. The forecast could not be read again: reload to see the change.")).toBeTruthy();
+    expect(await screen.findByText("Saved. The forecast could not be read again, so the board does not show the change yet.")).toBeTruthy();
     expect(screen.queryByLabelText("Amount")).toBeNull();
   });
 

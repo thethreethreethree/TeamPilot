@@ -79,9 +79,12 @@ type Wire =
 const SPEEDS = [1, 1.25, 1.5, 2] as const;
 const LANE_LABEL = { rep: "You", customer: "Customer", unknown: "Unclear" } as const;
 const LANE_FILL = { rep: "bg-ember-400", customer: "bg-emerald-500", unknown: "bg-sky-500" } as const;
-/** A clip save with no answer (supervisor round 28): each save makes a new clip, so pressing again could make two. */
-const CLIP_NO_ANSWER =
-  "The server did not answer, so the clip may have been saved. Check the library before saving it again, so it is not saved twice.";
+/** A clip save with no answer (supervisor round 28): each save makes a new clip, so pressing again could make two. The
+ *  held line says which, from the library read again (supervisor round 39, broken 2). */
+const clipHeldLine = (read: boolean, lib: string) =>
+  read
+    ? `The server did not answer, and this clip is not in ${lib} read just now, so it was probably not saved: pressing Save clip again anyway sends it once more.`
+    : `The server did not answer, so the clip may have been saved, and ${lib} could not be read again. Check in a moment: saving it again would make two clips if the first one went.`;
 /** A whole call is kept once per folder (the route reuses it), so saving it again is harmless. */
 const CALL_NO_ANSWER = "The server did not answer, so the call may have been saved. Saving it again keeps one copy, not two.";
 // The playback-speed chip's two states. The selected chip is a brand-red fill with dark ink; an unselected chip has
@@ -142,9 +145,11 @@ export function RemoteCallPanel({
   // A save that failed or may not have gone through is announced as an alert; a saved one as a status.
   const [saveNoteAlert, setSaveNoteAlert] = useState(false);
   const [saving, setSaving] = useState(false);
-  // A clip whose save got no answer and was not seen in the library: its Save button waits until the marks or the title
-  // change, so one more press cannot save it twice; a ref stops a double click before the re-render (sweep 2026-12-25).
-  const [clipHeld, setClipHeld] = useState<{ scope: "mine" | "company"; start: number; end: number; title: string } | null>(null);
+  // A clip whose save got no answer and was not seen in the library: while the marks and title are the ones sent, its
+  // Save button reads "Save clip again anyway" when the library was read and does not list it, and waits with Try again
+  // when it could not be read, so one press cannot save it twice by accident and the same clip can still be saved
+  // (supervisor round 39, broken 2: the only way out was to change the title or the marks). A ref stops a double click.
+  const [clipHeld, setClipHeld] = useState<{ scope: "mine" | "company"; start: number; end: number; title: string; note: string; read: boolean } | null>(null);
   const savingRef = useRef(false);
   // The title as typed now, read when a save answers: a clip retitled while it saved keeps its marks too.
   const clipTitleNow = useRef("");
@@ -244,18 +249,39 @@ export function RemoteCallPanel({
   }, [sessionId, simple]);
 
   // After a clip save with no answer: is this clip (same call, stretch and title) in that library now? False when it
-  // isn't listed or the library could not be read, so only a clip actually seen is said to be saved.
-  const clipInLibrary = async (scope: "mine" | "company", clip: { startMs: number; endMs: number; title: string }) => {
+  // isn't listed, null when the library could not be read, so only a clip actually seen is said to be saved.
+  const clipInLibrary = async (scope: "mine" | "company", clip: { startMs: number; endMs: number; title: string }): Promise<boolean | null> => {
     try {
       const r = await fetch(`/api/coach/remote/library?scope=${scope}`, { cache: "no-store" });
-      if (!r.ok) return false;
+      if (!r.ok) return null;
       const d = (await r.json()) as { items?: Array<{ sessionId?: string; clip?: { startMs: number; endMs: number; title: string } | null }> };
       return (d.items ?? []).some(
         (i) => i.sessionId === sessionId && !!i.clip && i.clip.startMs === clip.startMs && i.clip.endMs === clip.endMs && i.clip.title === clip.title,
       );
     } catch {
-      return false;
+      return null;
     }
+  };
+  // Clears what is still as sent: marks only while the title is the one sent, and the note only if unchanged.
+  const clearSentClip = (sent: { start: number | null; end: number | null; title: string; note: string }) => {
+    setClipHeld(null);
+    if (clipTitleNow.current.trim() === sent.title) {
+      setClipStart((v) => (v === sent.start ? null : v));
+      setClipEnd((v) => (v === sent.end ? null : v));
+    }
+    setClipTitle((t) => (t.trim() === sent.title ? "" : t));
+    setSaveNoteText((t) => (t.trim() === sent.note ? "" : t));
+  };
+  // After no answer, and from Try again: the library is read again. Seen there, the clip was saved; otherwise it is held.
+  const settleClip = async (h: { scope: "mine" | "company"; start: number; end: number; title: string; note: string }) => {
+    const found = await clipInLibrary(h.scope, { startMs: Math.round(h.start * 1000), endMs: Math.round(h.end * 1000), title: h.title });
+    if (found) {
+      setSaveNoteAlert(false);
+      setSaveNote(`The server did not answer, but the clip is in ${h.scope === "company" ? "the company library" : "your library"}, so it was saved.`);
+      clearSentClip(h);
+      return;
+    }
+    setClipHeld({ ...h, read: found === false });
   };
 
   // Folder names already in use (yours, and the company's) for the save row's suggestions. Not in Macro Mode's player.
@@ -794,7 +820,7 @@ export function RemoteCallPanel({
             const saves = (
             <div className="ml-auto flex gap-1">
               {(["mine", ...(isManager ? (["company"] as const) : [])] as const).map((scope) => (
-                <button key={scope} type="button" disabled={saving || clipIsHeld(scope) || (clipStart !== null && (clipEnd === null || !clipTitle.trim()))}
+                <button key={scope} type="button" disabled={saving || (clipIsHeld(scope) && !clipHeld?.read) || (clipStart !== null && (clipEnd === null || !clipTitle.trim()))}
                   onClick={async () => {
                     if (savingRef.current) return;
                     savingRef.current = true;
@@ -803,15 +829,7 @@ export function RemoteCallPanel({
                     setSaveNoteAlert(false);
                     // What was sent, so only boxes still holding it are cleared: words typed while it saved stay.
                     const sentStart = clipStart, sentEnd = clipEnd, sentTitle = clipTitle.trim(), sentNote = saveNoteText.trim();
-                    const clearSent = () => {
-                      setClipHeld(null);
-                      if (clipTitleNow.current.trim() === sentTitle) {
-                        setClipStart((v) => (v === sentStart ? null : v));
-                        setClipEnd((v) => (v === sentEnd ? null : v));
-                      }
-                      setClipTitle((t) => (t.trim() === sentTitle ? "" : t));
-                      setSaveNoteText((t) => (t.trim() === sentNote ? "" : t));
-                    };
+                    const clearSent = () => clearSentClip({ start: sentStart, end: sentEnd, title: sentTitle, note: sentNote });
                     try {
                       const clip = clipStart !== null && clipEnd !== null
                         ? { startMs: Math.round(clipStart * 1000), endMs: Math.round(clipEnd * 1000), title: clipTitle.trim() }
@@ -826,16 +844,8 @@ export function RemoteCallPanel({
                         // No answer, or a gateway page with no sentence: the save may have landed. A clip is looked for in
                         // the library; found, it is said saved and the marks clear. Otherwise the clip, title, folder and
                         // note stay and the line says to check, never "try again" (a second clip would be a copy).
-                        setSaveNoteAlert(true);
-                        if (!clip) { setSaveNote(CALL_NO_ANSWER); return; }
-                        if (await clipInLibrary(scope, clip)) {
-                          setSaveNoteAlert(false);
-                          setSaveNote(`The server did not answer, but the clip is in ${scope === "company" ? "the company library" : "your library"}, so it was saved.`);
-                          clearSent();
-                        } else {
-                          setSaveNote(CLIP_NO_ANSWER);
-                          if (sentStart !== null && sentEnd !== null) setClipHeld({ scope, start: sentStart, end: sentEnd, title: sentTitle });
-                        }
+                        if (!clip || sentStart === null || sentEnd === null) { setSaveNoteAlert(true); setSaveNote(CALL_NO_ANSWER); return; }
+                        await settleClip({ scope, start: sentStart, end: sentEnd, title: sentTitle, note: sentNote });
                         return;
                       }
                       if (!r.ok) { setSaveNote(j.error ?? "Couldn't save it."); setSaveNoteAlert(true); return; }
@@ -863,7 +873,7 @@ export function RemoteCallPanel({
                   }}
                   className="inline-flex items-center gap-1 rounded-lg border border-default px-2 py-1 text-muted hover:text-primary disabled:opacity-50">
                   <BookmarkPlus className="h-3.5 w-3.5" aria-hidden />
-                  {clipStart !== null ? "Save clip" : "Save call"} to {scope === "company" ? "Company" : "Mine"}
+                  {clipStart !== null ? (clipIsHeld(scope) && clipHeld?.read ? "Save clip again anyway" : "Save clip") : "Save call"} to {scope === "company" ? "Company" : "Mine"}
                 </button>
               ))}
             </div>
@@ -886,11 +896,15 @@ export function RemoteCallPanel({
               <Link href="/dashboard/remote-sales/library" className="text-brand hover:underline">Open the library</Link>
             </p>
           )}
-          {(clipIsHeld("mine") || clipIsHeld("company")) && saveNote !== CLIP_NO_ANSWER && (
-            <p className="mt-1 text-[11px] text-secondary" role="status">
-              This clip may have been saved already. Check the library, then change the title or the marks to save it again.
+          {clipHeld && clipIsHeld(clipHeld.scope) && (clipHeld.read ? (
+            <p className="mt-1 text-[11px] text-amber-700 dark:text-amber-300" role="status">
+              {clipHeldLine(true, clipHeld.scope === "company" ? "the company library" : "your library")}
             </p>
-          )}
+          ) : (
+            <LoadFailedLine onRetry={() => settleClip(clipHeld)} className="mt-1 text-[11px] text-amber-700 dark:text-amber-300">
+              {clipHeldLine(false, clipHeld.scope === "company" ? "the company library" : "your library")}
+            </LoadFailedLine>
+          ))}
           {trims.length > 0 && (
             <ul className="mt-2 space-y-1 text-[11px]" aria-label="Trimmed sections">
               {trims.map((t) => (

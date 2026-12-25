@@ -786,7 +786,8 @@ function ContactsTab({
   const keyOf = (f: typeof form) => JSON.stringify([f.fullName.trim(), f.email.trim(), f.role.trim(), f.isPrimary, f.isDecisionMaker]);
   const sameContacts = (name: string, email: string) => contacts.filter((c) => c.fullName.trim() === name && (c.email ?? "").trim() === email).length;
   const held = unsure !== null && keyOf(form) === unsure.key;
-  const addAnyway = held && unsure?.read !== "pending";
+  // A failed re-read keeps Add waiting, with Try again that reads in place (cross-exam round 39, D6).
+  const addAnyway = held && unsure?.read === "absent";
   const EMPTY_CONTACT = { fullName: "", email: "", role: "", isPrimary: false, isDecisionMaker: false };
   if (unsure && sameContacts(unsure.name, unsure.email) > unsure.before) {
     const stillSent = keyOf(form) === unsure.key;
@@ -797,6 +798,13 @@ function ContactsTab({
       setAdding(false);
     }
   }
+
+  // A contact found by the read has already cleared the hold during render; otherwise say what the read showed. Try
+  // again after a failed read runs this again; the hold stays "failed" (Add off) while that read is out.
+  const rereadContacts = async (sentKey: string) => {
+    const read = await onChanged();
+    setUnsure((u) => (u && u.key === sentKey && u.read !== "absent" ? { ...u, read: read === false ? "failed" : "absent" } : u));
+  };
 
   const submit = async () => {
     if (!form.fullName.trim() || (held && !addAnyway) || savingRef.current) return;
@@ -825,9 +833,7 @@ function ContactsTab({
       // filled in case it was not, and Add waits until the details change.
       if (res.unknown) {
         setUnsure({ key: sentKey, name, email, before, read: "pending" });
-        const read = await onChanged();
-        // A contact found by the read has already cleared the hold during render; otherwise say what the read showed.
-        setUnsure((u) => (u && u.key === sentKey && u.read === "pending" ? { ...u, read: read === false ? "failed" : "absent" } : u));
+        await rereadContacts(sentKey);
         return;
       }
       setUnsure(null);
@@ -940,13 +946,16 @@ function ContactsTab({
               {saving ? "Saving…" : addAnyway ? "Add again anyway" : "Add"}
             </button>
           </div>
-          {held && unsure && (
+          {held && unsure && unsure.read === "failed" && (
+            <LoadFailedLine onRetry={() => rereadContacts(unsure.key)} className="text-[11px] text-amber-700 dark:text-amber-300">
+              The server did not answer, so this contact may have been added, and the contacts could not be read again. Add waits, because pressing it again would add the contact twice if it went.
+            </LoadFailedLine>
+          )}
+          {held && unsure && unsure.read !== "failed" && (
             <p role="status" className="text-[11px] text-amber-700 dark:text-amber-300">
               {unsure.read === "pending"
                 ? "The server did not answer, so this contact may have been added. Reading the contacts again…"
-                : unsure.read === "failed"
-                  ? "The server did not answer, and the contacts could not be read again, so it is not known whether this contact was added. Check the contacts in a moment, or press Add again anyway to add it."
-                  : "The server did not answer, and this contact is not in the list read again, so it was probably not added. Press Add again anyway to add it."}
+                : "The server did not answer, and this contact is not in the list read again, so it was probably not added. Press Add again anyway to add it."}
             </p>
           )}
         </div>

@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { describe, it, expect, vi, afterEach } from "vitest";
-import { render, screen, cleanup, fireEvent, act, waitFor } from "@testing-library/react";
+import { render, screen, cleanup, fireEvent, act, waitFor, within } from "@testing-library/react";
 
 /**
  * An expense report whose create got no answer: Create draft waits until the report changes, and a title typed while
@@ -61,27 +61,51 @@ describe("Expense report create", () => {
     expect(titleBox().value).toBe("Paris trip");
   });
 
-  it("no answer and not in the reports: Create draft holds until the report changes", async () => {
-    const st = stub("drop");
+  // Supervisor round 39, broken 2: a record the list read again does not show could only be sent again by changing a box.
+  it("no answer and not in the list: Create again anyway sends the same values once; editing brings back Create draft", async () => {
+    const opts = { failReadsAfterPost: false };
+    const st = stub("drop", opts);
     await fill();
     fireEvent.click(createBtn());
     await act(async () => { st.release(); });
-    expect((await screen.findByRole("status")).textContent).toMatch(/report may have been created\. Check the reports below/);
-    expect(createBtn().disabled).toBe(true);
-    fireEvent.click(createBtn());
-    expect(st.posts).toBe(1);
+    expect((await screen.findByRole("status")).textContent).toBe(
+      "The server did not answer, and this report is not in the reports read just now, so it was probably not created: pressing Create again anyway sends it once more.",
+    );
+    const again = () => screen.getByRole("button", { name: "Create again anyway" }) as HTMLButtonElement;
+    expect(again().disabled).toBe(false);
     expect(titleBox().value).toBe("Berlin trip");
-    fireEvent.change(titleBox(), { target: { value: "Berlin trip 2" } });
-    expect(createBtn().disabled).toBe(false);
+    fireEvent.change(screen.getByLabelText("Amount"), { target: { value: "11" } });
+    expect(screen.getByRole("button", { name: "Create draft" })).toBeTruthy();
+    // Items are compared by what they say: touching the amount and putting it back keeps the deliberate press.
+    fireEvent.change(screen.getByLabelText("Amount"), { target: { value: "10" } });
+    const posts = () => vi.mocked(fetch).mock.calls.filter(([, i]) => (i as RequestInit | undefined)?.method === "POST");
+    const pressed = again();
+    fireEvent.click(pressed);
+    fireEvent.click(pressed);
+    await waitFor(() => expect(st.posts).toBe(2));
+    expect(posts()[1]![1]?.body).toBe(posts()[0]![1]?.body);
+    await act(async () => { st.release(); });
+    expect(st.posts).toBe(2);
   });
 
-  it("no answer and the reports could not be read: says so", async () => {
-    const st = stub("drop", { failReadsAfterPost: true });
+  it("no answer and the list could not be read: Create draft waits, never says read again, and Try again settles it", async () => {
+    const opts = { failReadsAfterPost: false };
+    const st = stub("drop", opts);
     await fill();
     fireEvent.click(createBtn());
+    opts.failReadsAfterPost = true;
     await act(async () => { st.release(); });
-    expect((await screen.findByRole("status")).textContent).toMatch(/the reports could not be read again/);
+    const line = await screen.findByText("The server did not answer, so this report may have been created, and the reports could not be read again. Check in a moment: creating it again would file it twice if the first one went.");
+    expect(line.closest("[role]")?.getAttribute("role")).toBe("alert");
+    expect(screen.queryByText(/read just now/)).toBeNull();
+    expect(screen.queryByRole("button", { name: "Create again anyway" })).toBeNull();
+    expect(createBtn().disabled).toBe(true);
+    opts.failReadsAfterPost = false;
+    await act(async () => { fireEvent.click(within(line.closest("[role]") as HTMLElement).getByRole("button", { name: "Try again" })); });
+    expect(await screen.findByRole("button", { name: "Create again anyway" })).toBeTruthy();
+    expect(st.posts).toBe(1);
   });
+
 
   it("no answer but the report is in the list: the title clears", async () => {
     const st = stub("drop-landed");

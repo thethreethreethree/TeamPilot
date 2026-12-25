@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState, useCallback } from "react";
+import { useEffect, useState, useCallback, useRef } from "react";
 import TopBar from "@/components/layout/TopBar";
 import FinanceNav from "@/components/finance/FinanceNav";
 import FinanceLoadFailed from "@/components/finance/FinanceLoadFailed";
@@ -8,7 +8,7 @@ import { formatMoney, parseMoneyInput } from "@/lib/finance/format";
 import { useToast } from "@/components/ui/toast";
 import { usePromptDialog } from "@/components/ui/usePromptDialog";
 import { Package, AlertTriangle, Plus } from "lucide-react";
-import { sendJson, UNSURE_TITLE } from "@/lib/http/fetchJson";
+import { sendJson, fetchJson, UNSURE_TITLE } from "@/lib/http/fetchJson";
 import { namingSignedOut } from "@/lib/http/signedOut";
 import { inventoryRequestBody, type InventoryAction } from "@/lib/finance/inventoryRequest";
 import { loadErrorSuffix } from "@/lib/finance/loadErrorText";
@@ -75,8 +75,14 @@ export default function InventoryPage() {
   // on its own: a second unsure row never frees the first (cross-exam round 31).
   // Each row remembers the numbers it sent, and is held only while its boxes still hold them: a flag set after the
   // answer landed on numbers typed while it posted, which were never sent (supervisor round 33).
-  const [unsureRows, setUnsureRows] = useState<ReadonlyMap<string, { qty: string; cost?: string }>>(() => new Map());
-  const holdRow = (id: string, sent: { qty: string; cost?: string }) => setUnsureRows((s) => new Map(s).set(id, sent));
+  // After no answer the items are read again and the row's stock on hand is compared with the figure before the press
+  // (supervisor round 39, broken 2: the only way out was to change the quantity, a wrong figure on a ledger). `read`:
+  // "checking" while that read runs; "absent" when on hand has not moved, so "<Receive|Sell> again anyway" sends the same
+  // posting; "unclear" when it moved by another amount, so another movement went in and the read cannot tell; "failed"
+  // when the read failed, which waits with Try again.
+  type RowSent = { qty: string; cost?: string; kind: "receive" | "sell"; delta: number; before: number };
+  const [unsureRows, setUnsureRows] = useState<ReadonlyMap<string, RowSent & { read: "checking" | "absent" | "unclear" | "failed" }>>(() => new Map());
+  const holdRow = (id: string, sent: RowSent & { read: "checking" | "absent" | "unclear" | "failed" }) => setUnsureRows((s) => new Map(s).set(id, sent));
   const releaseRow = (id: string) =>
     setUnsureRows((s) => {
       if (!s.has(id)) return s;
@@ -92,16 +98,51 @@ export default function InventoryPage() {
   // A posting that went in clears its row, so the same numbers are not left one press from going in again. Only a box
   // still holding what was sent is cleared: the row stays editable while it posts, and a number typed meanwhile is the
   // person's next one (cross-exam round 32, D5). A Sell sends no cost, so it leaves the cost box alone.
-  const settleRow = (id: string, r: boolean | "unsure", sentQty: string, sentCost?: string) => {
-    if (r === "unsure") holdRow(id, { qty: sentQty, ...(sentCost !== undefined ? { cost: sentCost } : {}) });
-    if (r !== true) return;
+  const clearRow = (id: string, sentQty: string, sentCost?: string) => {
     releaseRow(id);
     setQty((q) => (q[id] === sentQty ? { ...q, [id]: "" } : q));
     if (sentCost !== undefined) setCost((c) => (c[id] === sentCost ? { ...c, [id]: "" } : c));
   };
-  // An Add item with no answer may have created the item: Add waits until the SKU or name changes.
-  const [addHeld, setAddHeld] = useState<{ sku: string; name: string } | null>(null);
-  const addIsHeld = addHeld !== null && addHeld.sku === sku.trim() && addHeld.name === name.trim();
+  const settleRow = (id: string, r: boolean | "unsure", sent: RowSent) => {
+    if (r === "unsure") return void settleUnsureRow(id, sent);
+    if (r === true) clearRow(id, sent.qty, sent.cost);
+  };
+  // The items read again, or null when the read failed.
+  const readItems = async (): Promise<Item[] | null> => {
+    try {
+      const j = await fetchJson<{ items?: unknown }>("/api/finance/inventory", { cache: "no-store" });
+      return Array.isArray(j.items) ? (j.items as Item[]) : null;
+    } catch {
+      return null;
+    }
+  };
+  // After no answer, and from Try again: on hand moved by exactly this posting means it went in (supervisor round 39, broken 2).
+  // From Try again the failed line stays up while it reads, so a second failure is announced on it.
+  const settleUnsureRow = async (id: string, sent: RowSent, showChecking = true): Promise<void> => {
+    if (showChecking) holdRow(id, { ...sent, read: "checking" });
+    const read = await readItems();
+    const now = read?.find((x) => x.id === id);
+    if (!read) return holdRow(id, { ...sent, read: "failed" });
+    const moved = now ? Number(now.qty_on_hand) - sent.before : NaN;
+    if (Math.abs(moved - sent.delta) < 0.00005) {
+      clearRow(id, sent.qty, sent.cost);
+      refresh();
+      toast.success(sent.kind === "receive" ? "Stock received" : "Sale posted", "The server was slow to answer, but the stock on hand shows it.");
+      return;
+    }
+    holdRow(id, { ...sent, read: Math.abs(moved) < 0.00005 ? "absent" : "unclear" });
+  };
+  // Which posting the row may send once more, deliberately: none while held with no read to go on.
+  const rowAgain = (id: string): "receive" | "sell" | null => {
+    const u = unsureRows.get(id);
+    return u && rowHeld(id) && (u.read === "absent" || u.read === "unclear") ? u.kind : null;
+  };
+  // An Add item with no answer that the items read again do not show: a line says so while the boxes hold what was sent,
+  // and Add item stays free. The SKU is unique per company (0180), so a second press can only be refused with the route's
+  // sentence, never add the item twice (supervisor round 39, broken 2). `reread`: whether that read worked.
+  const [addNote, setAddNote] = useState<{ sku: string; name: string; reread: boolean } | null>(null);
+  const addNoteShown = addNote !== null && addNote.sku === sku.trim() && addNote.name === name.trim();
+  const postingRef = useRef(false);
 
   // Only the newest load counts: the banner's Try again can overlap a refresh after an action, and an older answer must
   // neither set its data nor clear the banner over data that may be out of date.
@@ -165,6 +206,9 @@ export default function InventoryPage() {
       );
       return false;
     }
+    // A double click posts once: the state flag disables the buttons a render too late (supervisor round 39, broken 2).
+    if (postingRef.current) return false;
+    postingRef.current = true;
     setBusy(true);
     try {
       const res = await sendJson("/api/finance/inventory", {
@@ -191,6 +235,7 @@ export default function InventoryPage() {
       refresh();
       return true;
     } finally {
+      postingRef.current = false;
       setBusy(false);
     }
   }
@@ -365,27 +410,39 @@ export default function InventoryPage() {
             <button
               onClick={() => {
                 if (!sku.trim() || !name.trim()) return toast.error("A SKU and a name, please.");
-                if (addIsHeld) return;
                 const sent = { sku: sku.trim(), name: name.trim() };
-                void post({ action: "create", ...sent }, "Item added").then((added) => {
-                  // Only an accepted add clears the form, and only boxes still holding what was sent; "unsure" keeps
-                  // it and holds Add (cross-exam round 32).
-                  if (added === "unsure") return setAddHeld(sent);
-                  if (added !== true) return;
-                  setAddHeld(null);
+                const hadSku = items.some((x) => x.sku === sent.sku);
+                const clearSent = () => {
+                  setAddNote(null);
                   setSku((v) => (v.trim() === sent.sku ? "" : v));
                   setName((v) => (v.trim() === sent.name ? "" : v));
+                };
+                setAddNote(null);
+                void post({ action: "create", ...sent }, "Item added").then(async (added) => {
+                  // Only an accepted add clears the form, and only boxes still holding what was sent (cross-exam round 32).
+                  // No answer: the items are read again; a SKU new since the press means it was added, otherwise a line
+                  // says so and Add item stays free (supervisor round 39, broken 2).
+                  if (added === "unsure") {
+                    const read = await readItems();
+                    if (read && !hadSku && read.some((x) => x.sku === sent.sku)) {
+                      clearSent();
+                      return toast.success("Item added", "The server was slow to answer, but the item is in the list.");
+                    }
+                    return setAddNote({ ...sent, reread: read !== null });
+                  }
+                  if (added === true) clearSent();
                 });
               }}
-              disabled={busy || addIsHeld}
+              disabled={busy}
               className="inline-flex items-center gap-1 rounded-md bg-neutral-900 px-3 py-1.5 text-sm text-white disabled:opacity-40"
             >
               <Plus size={14} /> Add item
             </button>
-            {addIsHeld && (
+            {addNoteShown && (
               <p role="status" className="basis-full text-xs text-amber-700">
-                The server did not answer, so this item may have been added. Check the list below, then change the SKU or
-                name to add it again.
+                {addNote?.reread
+                  ? "The server did not answer, and this item is not in the list read just now, so it was probably not added: pressing Add item sends it once more, and a SKU already added is refused, never added twice."
+                  : "The server did not answer, so this item may have been added, and the list could not be read again: pressing Add item sends it once more, and a SKU already added is refused, never added twice."}
               </p>
             )}
           </div>
@@ -452,24 +509,28 @@ export default function InventoryPage() {
                           const c = parseMoneyInput(rawC);
                           if (!Number.isFinite(q) || q <= 0) return toast.error("Enter a quantity.");
                           if (!Number.isFinite(c)) return toast.error("Enter the unit cost you paid.");
-                          void post({ action: "receive", itemId: i.id, qty: q, unitCost: c }, "Stock received").then((r) => settleRow(i.id, r, rawQ, rawC));
+                          if (rowHeld(i.id) && rowAgain(i.id) !== "receive") return;
+                          const sent: RowSent = { qty: rawQ, cost: rawC, kind: "receive", delta: q, before: Number(i.qty_on_hand) };
+                          void post({ action: "receive", itemId: i.id, qty: q, unitCost: c }, "Stock received").then((r) => settleRow(i.id, r, sent));
                         }}
-                        disabled={busy || rowHeld(i.id)}
+                        disabled={busy || (rowHeld(i.id) && rowAgain(i.id) !== "receive")}
                         className="rounded-md border border-neutral-300 px-2 py-1 text-xs disabled:opacity-40"
                       >
-                        Receive
+                        {rowAgain(i.id) === "receive" ? "Receive again anyway" : "Receive"}
                       </button>
                       <button
                         onClick={() => {
                           const rawQ = qty[i.id] ?? "";
                           const q = parseMoneyInput(rawQ);
                           if (!Number.isFinite(q) || q <= 0) return toast.error("Enter a quantity.");
-                          void post({ action: "sell", itemId: i.id, qty: q }, "Sale posted — COGS recorded").then((r) => settleRow(i.id, r, rawQ));
+                          if (rowHeld(i.id) && rowAgain(i.id) !== "sell") return;
+                          const sent: RowSent = { qty: rawQ, kind: "sell", delta: -q, before: Number(i.qty_on_hand) };
+                          void post({ action: "sell", itemId: i.id, qty: q }, "Sale posted — COGS recorded").then((r) => settleRow(i.id, r, sent));
                         }}
-                        disabled={busy || rowHeld(i.id)}
+                        disabled={busy || (rowHeld(i.id) && rowAgain(i.id) !== "sell")}
                         className="rounded-md bg-neutral-900 px-2 py-1 text-xs text-white disabled:opacity-40"
                       >
-                        Sell
+                        {rowAgain(i.id) === "sell" ? "Sell again anyway" : "Sell"}
                       </button>
                       <button
                         onClick={() => adjust(i)}
@@ -479,11 +540,25 @@ export default function InventoryPage() {
                         Adjust
                       </button>
                     </div>
-                    {rowHeld(i.id) && (
-                      <p role="status" className="mt-1 text-xs text-amber-700">
-                        This may have been posted. Check the stock on hand, then change the quantity to post again.
-                      </p>
-                    )}
+                    {rowHeld(i.id) && (() => {
+                      const u = unsureRows.get(i.id)!;
+                      const verb = u.kind === "receive" ? "Receive" : "Sell";
+                      if (u.read === "checking") return <p role="status" className="mt-1 text-xs text-amber-700">The server did not answer. Reading the stock on hand again to see whether it went in.</p>;
+                      if (u.read === "failed") {
+                        return (
+                          <LoadFailedLine onRetry={() => settleUnsureRow(i.id, u, false)} className="mt-1 text-xs text-amber-700">
+                            The server did not answer, so this may have been posted, and the stock on hand could not be read again. Check in a moment: posting it again would post it twice if the first one went.
+                          </LoadFailedLine>
+                        );
+                      }
+                      return (
+                        <p role="status" className="mt-1 text-xs text-amber-700">
+                          {u.read === "absent"
+                            ? `The server did not answer, and the stock on hand read just now has not changed, so it was probably not posted: pressing ${verb} again anyway sends it once more.`
+                            : `The server did not answer, and the stock on hand read just now changed by a different amount, so another movement went in and it cannot show whether this one did: check before pressing ${verb} again anyway, which posts it twice if it went.`}
+                        </p>
+                      );
+                    })()}
                   </td>
                 </tr>
               ))}

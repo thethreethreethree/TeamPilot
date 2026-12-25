@@ -363,6 +363,29 @@ describe("Send to CRM (0330 — the PDF's CRM integration, via the company's web
     expect(await screen.findByText(/the server's answer was lost, but the delivery is queued/)).toBeTruthy();
     expect(reads.some((u) => u.endsWith(`?requestId=${encodeURIComponent(sentIds[0]!)}`))).toBe(true);
   });
+  // Cross-exam round 39, survivor 11: a refusal after an earlier lost press must not read as plain "failed", since the
+  // earlier press may still have gone.
+  it("a refusal after an earlier lost press keeps Check again and says the earlier press may have gone", async () => {
+    let n = 0;
+    const base = fetchMock.getMockImplementation()!;
+    fetchMock.mockImplementation((url: string, init?: { method?: string; body?: string }) => {
+      if (url.includes("/send-to-crm") && init?.method === "POST") {
+        n += 1;
+        if (n === 1) return Promise.reject(new TypeError("Failed to fetch"));
+        return Promise.resolve(new Response(JSON.stringify({ error: "Your company's CRM connection is paused." }), { status: 409 }));
+      }
+      if (url.includes("/send-to-crm")) return Promise.resolve(new Response(JSON.stringify({ deliveries: 0 })));
+      return base(url, init);
+    });
+    render(<MacroCallView sessionId="s1" onFullView={() => {}} />);
+    await screen.findByText("Needs it live before March");
+    await press();
+    await screen.findByText(/not in the queue yet/);
+    await press("Send again anyway");
+    expect(await screen.findByText("Your company's CRM connection is paused. An earlier press may still have gone: press Check again before sending.")).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Check again" })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Send to CRM" })).toBeNull();
+  });
   // Supervisor round 37: past the send route's time limit, nothing queued for any lost press truthfully means not sent.
   it("past the send route's time limit, a count of 0 says it was not sent and offers Send to CRM", async () => {
     const realNow = Date.now.bind(Date);

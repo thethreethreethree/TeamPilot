@@ -15,6 +15,7 @@ import { getJson } from "@/lib/finance/getJson";
 import { readAgainShows, sendJson, UNSURE_TITLE } from "@/lib/http/fetchJson";
 import { useLoadFailure } from "@/lib/finance/useLoadFailure";
 import FinanceStaleNotice from "@/components/finance/FinanceStaleNotice";
+import LoadFailedLine from "@/components/ui/LoadFailedLine";
 import { useLatestOnly, SUPERSEDED } from "@/lib/hooks/useLatestOnly";
 
 type Vendor = { id: string; name: string };
@@ -121,18 +122,20 @@ export default function ApPage() {
 
   // new vendor
   const [vName, setVName] = useState("");
-  // A vendor whose add got no answer and is not in the list read again: Add waits until the name changes, so one more
-  // press cannot add it twice. `reread` is whether that read worked (sweep 2026-12-25).
-  const [vHeld, setVHeld] = useState<{ name: string; reread: boolean } | null>(null);
-  const vIsHeld = vHeld !== null && vName.trim() === vHeld.name;
+  // A vendor whose add got no answer and is not in the list read again: a line says so while the box holds that name,
+  // and Add stays free. fin_vendors is unique by (company_id, name) (0123), so a second press can only be refused with
+  // the route's sentence, never add the vendor twice (supervisor round 39, broken 2). `reread`: whether that read worked.
+  const [vNote, setVNote] = useState<{ name: string; reread: boolean } | null>(null);
+  const vNoteShown = vNote !== null && vName.trim() === vNote.name;
   const addVendor = () => runLatched(async () => {
     const sent = vName.trim();
-    if (!sent || vIsHeld) return;
+    if (!sent) return;
     const named = (list: Vendor[]) => list.filter((v) => v.name.trim() === sent).length;
     const before = named(vendors);
     // Only a box still holding the name sent is cleared: a name typed while it saved stays.
-    const clearSent = () => { setVHeld(null); setVName((v) => (v.trim() === sent ? "" : v)); };
+    const clearSent = () => { setVNote(null); setVName((v) => (v.trim() === sent ? "" : v)); };
     setBusy(true);
+    setVNote(null);
     const res = await sendJson("/api/finance/ap/vendors", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -151,7 +154,7 @@ export default function ApPage() {
     setBusy(false);
     void load();
     if (landed) { clearSent(); toast.success("Vendor added", "The server was slow to answer, but the vendor is in the list."); return; }
-    setVHeld({ name: sent, reread: landed === false });
+    setVNote({ name: sent, reread: landed === false });
     toast.error(UNSURE_TITLE, j?.error ?? "");
   });
 
@@ -181,12 +184,30 @@ export default function ApPage() {
   const addBLine = () => setBLines((ls) => [...ls, { accountId: "", amount: "", taxAmount: "", description: "", costCenterId: "", projectId: "", taxCodeId: "", problemId: "" }]);
   const rmBLine = (i: number) => setBLines((ls) => (ls.length > 1 ? ls.filter((_, j) => j !== i) : ls));
   const bTotal = bLines.reduce((s, l) => s + (parseMoneyInput(l.amount) || 0) + (parseMoneyInput(l.taxAmount) || 0), 0);
-  // A bill whose create got no answer and is not in the list read again: Create waits until the vendor, number, date or
-  // lines change, so one more press cannot make a second bill (sweep 2026-12-25).
-  const [bHeld, setBHeld] = useState<{ vendor: string; number: string; date: string; lines: BillLine[]; reread: boolean } | null>(null);
-  const bIsHeld = bHeld !== null && bVendor === bHeld.vendor && bNumber === bHeld.number && bDate === bHeld.date && bLines === bHeld.lines;
+  // A bill whose create got no answer and is not in the list read again: while the vendor, number, date and lines are the
+  // ones sent (lines compared by what they say, so touching a line and putting it back does not release it), Create turns
+  // into "Create again anyway" when the bills were read and do not show it, and waits with Try again when they could not
+  // be read (supervisor round 39, broken 2). `reread`: whether that read worked; `before`: matching bills before the press.
+  type SentBill = { vendor: string; number: string; date: string; lines: BillLine[] };
+  const [bHeld, setBHeld] = useState<(SentBill & { reread: boolean; before: number }) | null>(null);
+  const bIsHeld =
+    bHeld !== null && bVendor === bHeld.vendor && bNumber === bHeld.number && bDate === bHeld.date && JSON.stringify(bLines) === JSON.stringify(bHeld.lines);
+  const sameBillAs = (sent: SentBill) => (list: Bill[]) => list.filter((b) => b.vendor_id === sent.vendor && b.bill_number === sent.number).length;
+  // Only boxes still holding what was sent are cleared: a number or lines changed while it saved stay.
+  const clearSentBill = (sent: SentBill) => {
+    setBHeld(null);
+    setBNumber((n) => (n === sent.number ? "" : n));
+    setBLines((ls) => (JSON.stringify(ls) === JSON.stringify(sent.lines) ? [{ accountId: "", amount: "", taxAmount: "", description: "", costCenterId: "", projectId: "", taxCodeId: "", problemId: "" }] : ls));
+  };
+  // After no answer, and from Try again: a new matching bill in the list read again means it was created.
+  const settleBill = async (sent: SentBill, before: number): Promise<void> => {
+    const landed = await readAgainShows("/api/finance/ap/bills", (r) => sameBillAs(sent)(r.bills ?? []) > before);
+    void load();
+    if (landed) { clearSentBill(sent); toast.success("Draft bill created", "The server was slow to answer, but the bill is in the list."); return; }
+    setBHeld({ ...sent, reread: landed === false, before });
+  };
   const addBill = () => runLatched(async () => {
-    if (bIsHeld) return;
+    if (bIsHeld && !bHeld?.reread) return;
     const validLines = bLines
       .filter((l) => l.accountId && l.amount)
       .map((l) => ({
@@ -203,15 +224,9 @@ export default function ApPage() {
       toast.error("Fill vendor, number, date, and at least one line (account + amount)");
       return;
     }
-    const sent = { vendor: bVendor, number: bNumber, date: bDate, lines: bLines };
-    const same = (list: Bill[]) => list.filter((b) => b.vendor_id === sent.vendor && b.bill_number === sent.number).length;
-    const before = same(bills);
-    // Only boxes still holding what was sent are cleared: a number or lines changed while it saved stay.
-    const clearSent = () => {
-      setBHeld(null);
-      setBNumber((n) => (n === sent.number ? "" : n));
-      setBLines((ls) => (ls === sent.lines ? [{ accountId: "", amount: "", taxAmount: "", description: "", costCenterId: "", projectId: "", taxCodeId: "", problemId: "" }] : ls));
-    };
+    const sent: SentBill = { vendor: bVendor, number: bNumber, date: bDate, lines: bLines };
+    const before = sameBillAs(sent)(bills);
+    const clearSent = () => clearSentBill(sent);
     setBusy(true);
     const res = await sendJson("/api/finance/ap/bills", {
       method: "POST",
@@ -227,11 +242,8 @@ export default function ApPage() {
       return;
     }
     if (!res.unknown) { setBusy(false); toast.error("Couldn't create bill", j?.error ?? ""); return; }
-    const landed = await readAgainShows("/api/finance/ap/bills", (r) => same(r.bills ?? []) > before);
+    await settleBill(sent, before);
     setBusy(false);
-    void load();
-    if (landed) { clearSent(); toast.success("Draft bill created", "The server was slow to answer, but the bill is in the list."); return; }
-    setBHeld({ ...sent, reread: landed === false });
     toast.error(UNSURE_TITLE, j?.error ?? "");
   });
 
@@ -351,17 +363,17 @@ export default function ApPage() {
             />
             <button
               onClick={addVendor}
-              disabled={busy || vIsHeld}
+              disabled={busy}
               className="inline-flex items-center gap-1 px-3 py-2 rounded-lg bg-brand text-black text-sm font-medium disabled:opacity-60"
             >
               <Plus className="w-4 h-4" /> Add
             </button>
           </div>
-          {vIsHeld && (
+          {vNoteShown && (
             <p role="status" className="mb-3 text-xs text-amber-300">
-              {vHeld?.reread
-                ? "The server did not answer, so this vendor may have been added. Check the list below, then change the name to add it again."
-                : "The server did not answer, so this vendor may have been added, and the list could not be read again. Change the name to add it again."}
+              {vNote?.reread
+                ? "The server did not answer, and this vendor is not in the list read just now, so it was probably not added: pressing Add sends it once more, and a name already added is refused, never added twice."
+                : "The server did not answer, so this vendor may have been added, and the list could not be read again: pressing Add sends it once more, and a name already added is refused, never added twice."}
             </p>
           )}
           <div className="flex flex-wrap gap-2">
@@ -448,16 +460,18 @@ export default function ApPage() {
             </button>
             <span className="text-xs text-muted">Total <span className="font-mono text-secondary">{money(bTotal)}</span></span>
           </div>
-          <button onClick={addBill} disabled={busy || bIsHeld} className="mt-3 inline-flex items-center gap-1 px-3 py-2 rounded-lg bg-brand text-black text-sm font-medium disabled:opacity-60">
-            <Plus className="w-4 h-4" /> Create draft bill
+          <button onClick={addBill} disabled={busy || (bIsHeld && !bHeld?.reread)} className="mt-3 inline-flex items-center gap-1 px-3 py-2 rounded-lg bg-brand text-black text-sm font-medium disabled:opacity-60">
+            <Plus className="w-4 h-4" /> {bIsHeld && bHeld?.reread ? "Create again anyway" : "Create draft bill"}
           </button>
-          {bIsHeld && (
+          {bIsHeld && bHeld && (bHeld.reread ? (
             <p role="status" className="mt-2 text-xs text-amber-300">
-              {bHeld?.reread
-                ? "The server did not answer, so this bill may have been created. Check the bills below, then change the bill to create it again."
-                : "The server did not answer, so this bill may have been created, and the bills could not be read again. Change the bill to create it again."}
+              The server did not answer, and this bill is not in the bills read just now, so it was probably not created: pressing Create again anyway sends it once more.
             </p>
-          )}
+          ) : (
+            <LoadFailedLine onRetry={() => settleBill(bHeld, bHeld.before)} className="mt-2 text-xs text-amber-300">
+              The server did not answer, so this bill may have been created, and the bills could not be read again. Check in a moment before creating it again.
+            </LoadFailedLine>
+          ))}
         </section>
 
         {/* Bills */}

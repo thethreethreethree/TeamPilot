@@ -260,12 +260,15 @@ export function AddContact({
   // (supervisor round 37, broken 1 and 2). `seq` is how many searches had come back when it was held: a later one is
   // the search read again; only a contact of that name not already shown when it was pressed counts as made. A cut-off
   // answer that made it is never offered again.
-  const [unsureNew, setUnsureNew] = useState<{ key: string; name: string; seq: number; cutOff: boolean; before: string[] } | null>(null);
+  // `beforeKnown`: a search had come back before the press, so a namesake not in `before` is new. Judged on the whole
+  // answer (`allFound`, up to the route's 50), never the 8 shown (cross-exam round 39, D3).
+  const [unsureNew, setUnsureNew] = useState<{ key: string; name: string; seq: number; cutOff: boolean; before: string[]; beforeKnown: boolean } | null>(null);
+  const [allFound, setAllFound] = useState<Array<{ id: string; name: string; title: string | null }>>([]);
   const [foundSeq, setFoundSeq] = useState(0);
   const foundSeqRef = useRef(0);
   const newKey = JSON.stringify([q.trim(), title.trim()]);
   const newHeld = unsureNew?.key === newKey;
-  const reread: "pending" | "shown" | "absent" | "failed" | null = !newHeld || !unsureNew
+  const reread: "pending" | "shown" | "unclear" | "full" | "absent" | "failed" | null = !newHeld || !unsureNew
     ? null
     : unsureNew.cutOff
       ? "shown"
@@ -273,10 +276,28 @@ export function AddContact({
         ? "pending"
         : foundFailed
           ? "failed"
-          : found.some((c) => sameName(c.name, unsureNew.name) && !unsureNew.before.includes(c.id))
-            ? "shown"
-            : "absent";
-  const newAnyway = reread === "absent" || reread === "failed";
+          : allFound.some((c) => sameName(c.name, unsureNew.name) && !unsureNew.before.includes(c.id))
+            ? unsureNew.beforeKnown ? "shown" : "unclear"
+            : allFound.length >= CONTACT_SEARCH_LIMIT
+              ? "full"
+              : "absent";
+  // The contact the re-read found, shown to pick even when it sorts past the 8 listed (cross-exam round 39, D3).
+  const heldMatch = (reread === "shown" || reread === "unclear") && unsureNew
+    ? allFound.find((c) => sameName(c.name, unsureNew.name) && !unsureNew.before.includes(c.id))
+    : undefined;
+  const shownPicks = [
+    ...(made ? [made] : []),
+    ...(heldMatch && heldMatch.id !== made?.id && !found.some((c) => c.id === heldMatch.id) ? [heldMatch] : []),
+    ...found.filter((c) => c.id !== made?.id),
+  ];
+  // A failed re-read keeps New contact waiting, with Try again (cross-exam round 39, D6).
+  const newAnyway = reread === "absent" || reread === "unclear" || reread === "full";
+  // Reads the contacts again; a held contact waits for this read, not the failed one (cross-exam round 39, D6).
+  const readAgain = () => {
+    setUnsureNew((u) => (u ? { ...u, seq: foundSeqRef.current } : u));
+    setFoundFailed(false);
+    setFoundTry((n) => n + 1);
+  };
   const creatingRef = useRef(false);
 
   useEffect(() => {
@@ -290,6 +311,7 @@ export function AddContact({
           if (!r.ok) throw new Error(String(r.status));
           const j = (await r.json()) as { contacts?: Array<{ id: string; name: string; title: string | null }> };
           if (!live) return;
+          setAllFound(j.contacts ?? []);
           setFound((j.contacts ?? []).filter((c) => !exclude?.has(c.id)).slice(0, 8));
           setFoundFailed(false);
           foundSeqRef.current += 1;
@@ -298,6 +320,7 @@ export function AddContact({
         .catch(() => {
           if (!live) return;
           setFound([]);
+          setAllFound([]);
           setFoundFailed(true);
           foundSeqRef.current += 1;
           setFoundSeq(foundSeqRef.current);
@@ -326,7 +349,8 @@ export function AddContact({
     if ((newHeld && !newAnyway) || creatingRef.current) return;
     creatingRef.current = true;
     const sentKey = newKey;
-    const shownBefore = found;
+    const shownBefore = allFound;
+    const beforeKnown = !foundFailed && foundSeqRef.current > 0;
     setSaving(true);
     onError(null);
     try {
@@ -345,6 +369,7 @@ export function AddContact({
           seq: foundSeqRef.current,
           cutOff: !r.unknown,
           before: shownBefore.filter((c) => sameName(c.name, sentName)).map((c) => c.id),
+          beforeKnown,
         });
         setFoundTry((n) => n + 1);
         return;
@@ -380,15 +405,15 @@ export function AddContact({
         )}
         <button type="button" onClick={onCancel} className="px-2 text-xs text-muted hover:text-primary">Cancel</button>
       </div>
-      {foundFailed && <LoadFailedLine onRetry={() => { setFoundFailed(false); setFoundTry((n) => n + 1); }} className="text-[11px] text-amber-700 dark:text-amber-300">Couldn&apos;t load existing contacts. You can still add a new one.</LoadFailedLine>}
+      {foundFailed && reread !== "failed" && <LoadFailedLine onRetry={readAgain} className="text-[11px] text-amber-700 dark:text-amber-300">Couldn&apos;t load existing contacts. You can still add a new one.</LoadFailedLine>}
       {made && (
         <p role="status" className="text-[11px] text-secondary">
           {made.name} is saved as a contact. If adding it didn&apos;t go through, pick it below to try again.
         </p>
       )}
-      {(found.length > 0 || made) && (
+      {shownPicks.length > 0 && (
         <ul className="flex flex-wrap gap-1.5" aria-label="Existing contacts">
-          {[...(made ? [made] : []), ...found.filter((c) => c.id !== made?.id)].map((c) => (
+          {shownPicks.map((c) => (
             <li key={c.id}>
               <button type="button" disabled={saving} onClick={() => void pick(c.id)} className="rounded-full border border-default px-2 py-0.5 text-[11px] text-primary hover:border-brand">
                 {c.name}{c.title ? ` · ${c.title}` : ""} — {pickLabel}
@@ -405,7 +430,12 @@ export function AddContact({
           </button>
         </div>
       )}
-      {newHeld && reread && (
+      {newHeld && reread === "failed" && (
+        <LoadFailedLine onRetry={readAgain} className="text-[11px] text-amber-700 dark:text-amber-300">
+          The server did not answer, so the contact may have been made, and the contacts could not be read again. New contact waits, because pressing it again would make a second one if it went.
+        </LoadFailedLine>
+      )}
+      {newHeld && reread && reread !== "failed" && (
         <p role="status" className="text-[11px] text-amber-700 dark:text-amber-300">
           {reread === "pending"
             ? "The server did not answer, so the contact may have been made. Looking for it in the list again…"
@@ -413,9 +443,11 @@ export function AddContact({
               ? "The contact was made, but the answer was cut off. Pick it from the list above rather than making it again."
               : reread === "shown"
                 ? "The server did not answer, and a contact with this name now shows above, so it was probably made. Pick it rather than making it again."
-                : reread === "failed"
-                  ? "The server did not answer, and the contacts could not be read again, so it is not known whether the contact was made. Press New contact again anyway to make it."
-                  : "The server did not answer, and no contact with this name shows above, so it was probably not made. Press New contact again anyway to make it."}
+                : reread === "unclear"
+                  ? "The server did not answer, and a contact with this name shows above, which may be this press or an earlier one. Pick it if it is the one, or press New contact again anyway: it makes a second one if this press went."
+                  : reread === "full"
+                    ? "The server did not answer, and more contacts match this name than the list can show, so it is not known whether the contact was made. Press New contact again anyway only if you are sure it was not: it makes a second one if this press went."
+                    : "The server did not answer, and no contact with this name shows above, so it was probably not made. Press New contact again anyway to make it."}
         </p>
       )}
     </div>
@@ -494,6 +526,8 @@ function ContactReach({ dealId, contact, onSaved }: { dealId: string; contact: D
   );
 }
 
+/** The most contacts the search route answers with (its .limit). */
+const CONTACT_SEARCH_LIMIT = 50;
 const sameName = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase();
 
 const day = (iso: string) => new Date(iso).toLocaleDateString(undefined, { month: "short", day: "numeric" });

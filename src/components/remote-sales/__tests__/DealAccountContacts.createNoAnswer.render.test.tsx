@@ -104,11 +104,14 @@ describe("AddContact: a new contact with no clear answer", () => {
     expect(screen.getByRole("button", { name: /again anyway/ })).toBeTruthy();
   });
 
-  it("a search that fails when read again says it is not known, and offers again anyway", async () => {
+  // Cross-exam round 39, D6: a failed re-read used to offer again anyway; now New contact waits and Try again reads in place.
+  it("a search that fails when read again keeps New contact waiting, with Try again", async () => {
     const seen = serve(() => Promise.reject(new TypeError("Failed to fetch")), false, { searchFailsAfter: true });
     await make(seen);
-    await vi.waitFor(() => expect(status()).toMatch(/the contacts could not be read again, so it is not known whether the contact was made/));
-    expect(screen.getByRole("button", { name: /again anyway/ })).toBeTruthy();
+    expect(await screen.findByText(/the contacts could not be read again\. New contact waits, because pressing it again would make a second one if it went\./)).toBeTruthy();
+    expect(screen.queryByRole("button", { name: /again anyway/ })).toBeNull();
+    expect((screen.getByRole("button", { name: /New contact “Lee Park”/ }) as HTMLButtonElement).disabled).toBe(true);
+    expect(screen.getAllByRole("button", { name: "Try again" })).toHaveLength(1);
   });
 
   // BROKEN 1: the reason is its own line, so the error line being cleared by another press does not take it away.

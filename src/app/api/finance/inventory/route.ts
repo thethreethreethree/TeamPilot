@@ -130,6 +130,9 @@ export async function POST(req: NextRequest) {
       .insert({ company_id: companyId, sku: b.sku.trim(), name: b.name.trim() })
       .select("id")
       .single();
+    // The SKU is unique per company (0180): a second add of the same SKU, after an answer that was lost, is refused in
+    // words that say so (supervisor round 39, broken 2).
+    if (error?.code === "23505") return NextResponse.json({ error: "An item with this SKU already exists." }, { status: 409 });
     if (error) return finDbError(error, 403, "finance/inventory");
     return NextResponse.json({ id: data.id });
   }

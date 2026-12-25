@@ -1,12 +1,13 @@
 // @vitest-environment jsdom
 import { describe, it, expect, vi, afterEach } from "vitest";
-import { render, screen, cleanup, fireEvent, waitFor } from "@testing-library/react";
+import { render, screen, cleanup, fireEvent, waitFor, act, within } from "@testing-library/react";
 import { SuggestedRequests } from "../SuggestedRequests";
 
 /**
  * Round 36: filing a possible request with no answer said it may have gone through and left File live with the same
  * words, so one more press filed it twice (append-only). The suggestions are read again: a filed line drops out, so
- * its absence means it was filed. Otherwise File waits until the words change.
+ * its absence means it was filed. A line still listed offers "File again anyway"; a failed read holds File with Try
+ * again (supervisor round 39, broken 2).
  */
 afterEach(() => {
   cleanup();
@@ -35,15 +36,44 @@ async function fileIt(words: string) {
 }
 
 describe("SuggestedRequests: filing with no answer", () => {
-  it("holds File while the words are the ones sent, says so, and a change frees it", async () => {
+  // Supervisor round 39, broken 2: a line still listed (so not filed) could only be filed again in other words.
+  it("a re-read still listing the line offers File again anyway, which sends the same request once", async () => {
     const st = serve("drop", true);
     await fileIt("Outlook sync");
-    expect(await screen.findByText("The server did not answer, so this request may have been filed. Check the requests above, then change the words to file it again.")).toBeTruthy();
+    expect(await screen.findByText("The server did not answer, and this line is still waiting in the suggestions read just now, so the request was probably not filed: pressing File again anyway sends it once more.")).toBeTruthy();
     expect(st.reads).toBe(2);
-    const file = screen.getByRole("button", { name: "File" }) as HTMLButtonElement;
-    expect(file.disabled).toBe(true);
     fireEvent.change(screen.getByLabelText("What they asked for"), { target: { value: "Outlook calendar sync" } });
-    expect(file.disabled).toBe(false);
+    expect(screen.getByRole("button", { name: "File" })).toBeTruthy();
+    fireEvent.change(screen.getByLabelText("What they asked for"), { target: { value: "Outlook sync" } });
+    const again = screen.getByRole("button", { name: "File again anyway" }) as HTMLButtonElement;
+    expect(again.disabled).toBe(false);
+    fireEvent.click(again);
+    fireEvent.click(again);
+    await waitFor(() => expect(st.posts).toBe(2));
+    const posts = vi.mocked(fetch).mock.calls.filter(([, i]) => (i as RequestInit | undefined)?.method === "POST");
+    expect(posts[1]![1]?.body).toBe(posts[0]![1]?.body);
+    await screen.findByText("The server did not answer, and this line is still waiting in the suggestions read just now, so the request was probably not filed: pressing File again anyway sends it once more.");
+    expect(st.posts).toBe(2);
+  });
+
+  it("a failed re-read keeps File held, claims no read, and Try again settles it", async () => {
+    let posts = 0;
+    let readFails = true;
+    vi.stubGlobal("fetch", vi.fn(async (_u: string, init?: RequestInit) => {
+      if (init?.method === "POST") { posts += 1; throw new TypeError("Failed to fetch"); }
+      if (posts > 0 && readFails) return new Response("{}", { status: 500 });
+      return new Response(JSON.stringify({ available: true, calls: 3, more: false, suggestions: [LINE] }));
+    }));
+    await fileIt("Outlook sync");
+    const line = await screen.findByText(/and the list could not be read again\. Check in a moment: filing it again would file it twice if the first one went\./);
+    expect(line.closest("[role]")?.getAttribute("role")).toBe("alert");
+    expect(screen.queryByText(/read just now/)).toBeNull();
+    expect((screen.getByRole("button", { name: "File again anyway" }) as HTMLButtonElement).disabled).toBe(true);
+    readFails = false;
+    await act(async () => { fireEvent.click(within(line.closest("[role]") as HTMLElement).getByRole("button", { name: "Try again" })); });
+    expect(await screen.findByText("The server did not answer, and this line is still waiting in the suggestions read just now, so the request was probably not filed: pressing File again anyway sends it once more.")).toBeTruthy();
+    expect((screen.getByRole("button", { name: "File again anyway" }) as HTMLButtonElement).disabled).toBe(false);
+    expect(posts).toBe(1);
   });
 
   it("a re-read without the line means it was filed: the row goes and the notice says so", async () => {
@@ -71,7 +101,7 @@ describe("SuggestedRequests: filing with no answer", () => {
       return new Response(JSON.stringify({ available: true, calls: 3, more: posts > 0, suggestions: posts > 0 ? [] : [LINE] }));
     }));
     await fileIt("Outlook sync");
-    expect(await screen.findByText(/this request may have been filed\. Check the requests above/)).toBeTruthy();
+    expect(await screen.findByText(/this request may have been filed, and the suggestions read just now show only the newest lines/)).toBeTruthy();
     expect(screen.queryByText(/Filed\. The answer was lost/)).toBeNull();
   });
 
@@ -98,12 +128,12 @@ describe("SuggestedRequests: filing with no answer", () => {
     fireEvent.click(opens[0]!);
     fireEvent.change(screen.getByLabelText("What they asked for"), { target: { value: "Outlook sync" } });
     fireEvent.click(screen.getByRole("button", { name: "File" }));
-    await screen.findByText(/this request may have been filed/);
+    await screen.findByText(/the request was probably not filed/);
     fireEvent.click(screen.getByRole("button", { name: "File as a request" }));
     expect((screen.getByLabelText("What they asked for") as HTMLInputElement).value).toBe("");
-    expect(screen.getByText(/this request may have been filed/)).toBeTruthy();
+    expect(screen.getByText(/the request was probably not filed/)).toBeTruthy();
     fireEvent.click(screen.getAllByRole("button", { name: "File as a request" })[0]!);
     expect((screen.getByLabelText("What they asked for") as HTMLInputElement).value).toBe("Outlook sync");
-    expect((screen.getByRole("button", { name: "File" }) as HTMLButtonElement).disabled).toBe(true);
+    expect((screen.getByRole("button", { name: "File again anyway" }) as HTMLButtonElement).disabled).toBe(false);
   });
 });

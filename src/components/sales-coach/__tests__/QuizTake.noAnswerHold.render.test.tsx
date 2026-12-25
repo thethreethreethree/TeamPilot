@@ -100,12 +100,19 @@ describe("QuizTake with no answer", () => {
     await waitFor(() => expect(posts).toBe(2));
   });
 
-  it("a re-read that failed says so and offers the deliberate press", async () => {
+  // Cross-exam round 39, D6: a failed re-read offered the deliberate press; now Check answers waits and Try again reads in place.
+  it("a re-read that failed says so, keeps Check answers waiting, and Try again reads in place", async () => {
     serve("none");
-    render(<QuizTake assignmentId="a1" step={step(0)} onPassed={vi.fn()} onChanged={() => Promise.resolve(null)} />);
+    let reads = 0;
+    render(<QuizTake assignmentId="a1" step={step(0)} onPassed={vi.fn()} onChanged={() => Promise.resolve(reads++ === 0 ? null : [])} />);
     fireEvent.click(screen.getByLabelText("Pitch"));
     fireEvent.click(check());
-    expect(await screen.findByText(/your tries could not be read again/)).toBeTruthy();
+    expect(await screen.findByText(/your tries could not be read again\. Check answers waits, because pressing it again would count a second try if it went\./)).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Check answers again anyway" })).toBeNull();
+    expect(check().disabled).toBe(true);
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+    expect(await screen.findByText(/your tries above show no new try, so these answers were probably not checked/)).toBeTruthy();
     expect((screen.getByRole("button", { name: "Check answers again anyway" }) as HTMLButtonElement).disabled).toBe(false);
+    expect(posts).toBe(1);
   });
 });

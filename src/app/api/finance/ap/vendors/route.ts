@@ -62,6 +62,9 @@ export async function POST(req: NextRequest) {
     .single();
   if (error) {
     console.error("[ap/vendors] insert failed:", error.message);
+    // The name is unique per company: a second add of the same name, after an answer that was lost, is refused in
+    // words that say so (supervisor round 39, broken 2).
+    if (error.code === "23505") return NextResponse.json({ error: "A vendor with this name already exists." }, { status: 409 });
     return NextResponse.json(
       { error: "Couldn't create the vendor. You may not have finance-enter permission." },
       { status: 400 }

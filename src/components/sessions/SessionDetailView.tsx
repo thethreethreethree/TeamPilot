@@ -69,7 +69,7 @@ import { useRemoteMacroMode } from "@/lib/hooks/useRemoteMacroMode";
 import { Collapsible } from "@/components/ui/Collapsible";
 import { useCurrentUserId } from "@/lib/hooks/useCurrentUserId";
 import { audioBaseIso } from "@/lib/coach/v5/segmentTiming";
-import { errorText } from "@/lib/http/errorText";
+import { sendJson } from "@/lib/http/fetchJson";
 import { fetchJson } from "@/lib/http/fetchJson";
 import { plainBrief } from "@/lib/coach/v5/briefText";
 import { namingSignedOut } from "@/lib/http/signedOut";
@@ -346,24 +346,55 @@ export function SessionDetailView({ module }: { module: SessionModule }) {
   // and /review inserts an append-only event per run. Synchronous latch before the first await, released in
   // finally (a deliberate re-run after completion is still allowed).
   const reviewSubmitRef = useRef(false);
+  // A review is a paid AI run that is saved. When its answer is lost, the saved review is read before another run is
+  // offered: a review that differs from the one on screen before the press is shown; a failed read holds the button
+  // behind the review's own Try again (sweep 2026-12-25).
   const generateReview = async () => {
     if (reviewSubmitRef.current) return;
     reviewSubmitRef.current = true;
     setGenerating(true);
     setError(null);
+    const before = review;
     try {
-      const res = await fetch("/api/coach/sales-session/review", {
+      const res = await sendJson("/api/coach/sales-session/review", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ sessionId: id }),
       });
-      if (!res.ok) throw new Error("Review failed");
-      setReview((await res.json()).review);
-    } catch (e) {
-      setError(errorText(e));
+      const written = (res.j as { review?: Review | null } | null)?.review;
+      if (res.ok && written) {
+        setReview(written);
+        return;
+      }
+      if (!res.unknown && !res.ok) {
+        setError(typeof res.j?.error === "string" ? res.j.error : "The review couldn't be written. Try again in a moment.");
+        return;
+      }
+      // No answer, a gateway page or timeout, or an answer cut off: it may have been written.
+      const seen = await readReviewBack(before);
+      if (seen === "none") setError("The server did not answer, and no new review was saved. Generate it again when you are ready.");
+      else if (seen === "failed") setError("The server did not answer, so the review may have been written. Use Try again to read it before generating another, so it is not written twice.");
     } finally {
       setGenerating(false);
       reviewSubmitRef.current = false;
+    }
+  };
+  const reviewKey = (r: Review | null | undefined) =>
+    r ? JSON.stringify([r.strengths ?? [], r.growthAreas ?? [], r.closing ?? null]) : "";
+  const readReviewBack = async (before: Review | null): Promise<"new" | "none" | "failed"> => {
+    try {
+      const r = await fetch(`/api/coach/sales-session/review?sessionId=${id}`);
+      if (!r.ok) throw new Error(String(r.status));
+      const got = ((await r.json()) as { review?: Review | null }).review ?? null;
+      if (got && reviewKey(got) !== reviewKey(before)) {
+        setReview(got);
+        setPartFailed((p) => ({ ...p, review: false }));
+        return "new";
+      }
+      return "none";
+    } catch {
+      setPartFailed((p) => ({ ...p, review: true }));
+      return "failed";
     }
   };
 

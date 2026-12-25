@@ -1217,7 +1217,9 @@ function OnDemandAgents({ onAutomate }: { onAutomate?: (a: { id: string; name: s
   // An add with no answer that is not in the list read again: Add waits until the name or instruction changes, so one
   // more press cannot add it twice. A ref latch stops a double click, which had nothing to stop it (sweep 2026-12-25).
   type Sent = { name: string; instruction: string; docName: string; docText: string };
-  const [unsure, setUnsure] = useState<(Sent & { read: boolean }) | null>(null);
+  // "unclear": the list had not loaded before the press, so an agent the re-read shows may be this press or an earlier
+  // one, and nothing is counted as landed (cross-exam round 39, D1).
+  const [unsure, setUnsure] = useState<(Sent & { read: "absent" | "failed" | "unclear" }) | null>(null);
   const held = unsure !== null && name.trim() === unsure.name && instruction.trim() === unsure.instruction;
   const postingRef = useRef(false);
   const same = (a: OnDemand, sent: Sent) => a.name === sent.name && a.instruction === sent.instruction;
@@ -1234,17 +1236,18 @@ function OnDemandAgents({ onAutomate }: { onAutomate?: (a: { id: string; name: s
     postingRef.current = true;
     try {
       setMsg(null);
-      const before = sent && Array.isArray(list) ? list.filter((a) => same(a, sent)).length : 0;
+      // Unknown when the list never loaded (cross-exam round 39, D1).
+      const before = sent && Array.isArray(list) ? list.filter((a) => same(a, sent)).length : null;
       const r = await sendJson("/api/coach/remote/on-demand-agents", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
       const j = r.j as { error?: string };
       if (!r.ok) {
         if (r.unknown && sent) {
           const read = await load();
-          if (read && read.filter((a) => same(a, sent)).length > before) {
+          if (read && before !== null && read.filter((a) => same(a, sent)).length > before) {
             clearSent(sent);
             return setMsg("Added. The server was slow to answer, but the agent is in the list below.");
           }
-          return setUnsure({ ...sent, read: read !== null });
+          return setUnsure({ ...sent, read: !read ? "failed" : before === null && read.some((a) => same(a, sent)) ? "unclear" : "absent" });
         }
         if (r.unknown) await load();
         return setMsg(j.error ?? "Couldn't save that.");
@@ -1299,9 +1302,11 @@ function OnDemandAgents({ onAutomate }: { onAutomate?: (a: { id: string; name: s
       {msg && <p role="status" className="text-amber-700 dark:text-amber-300">{msg}</p>}
       {held && (
         <p role="status" className="text-amber-700 dark:text-amber-300">
-          {unsure?.read
-            ? "The server did not answer, so this agent may have gone through. Check the list below, then change the name or instruction to add it again."
-            : "The server did not answer, so this agent may have gone through, and the list could not be read again. Change the name or instruction to add it again."}
+          {unsure?.read === "unclear"
+            ? "The server did not answer, and an agent with this name and instruction shows in the list below, which may be this press or an earlier one. Change the name or instruction to add another."
+            : unsure?.read === "absent"
+              ? "The server did not answer, so this agent may have gone through. Check the list below, then change the name or instruction to add it again."
+              : "The server did not answer, so this agent may have gone through, and the list could not be read again. Change the name or instruction to add it again."}
         </p>
       )}
       {refreshFailed && Array.isArray(list) && <LoadFailedLine onRetry={() => load()} className="text-amber-700 dark:text-amber-300">The last refresh of the on-demand agents did not finish. What is shown is from the last load and may be out of date.</LoadFailedLine>}

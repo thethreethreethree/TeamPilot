@@ -78,11 +78,14 @@ describe("ForecastBoard: a forecast save with no answer", () => {
     expect(screen.getByRole("button", { name: "Save again anyway" })).toBeTruthy();
   });
 
-  it("a read that fails says so and offers Save again anyway", async () => {
+  // Cross-exam round 39, D6: a failed read used to offer Save again anyway; now Save waits and Try again reads in place.
+  it("a read that fails keeps Save waiting, with Try again", async () => {
     mount("throw", { readFails: true });
     await submit("9000");
-    expect(await screen.findByText(/the forecast could not be read again\. Reload in a moment to check it, or press Save again anyway/)).toBeTruthy();
-    expect(screen.getByRole("button", { name: "Save again anyway" })).toBeTruthy();
+    expect(await screen.findByText(/the forecast could not be read again\. Save waits, because pressing it again would add this amount twice if it went\./)).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Save again anyway" })).toBeNull();
+    expect((screen.getByRole("button", { name: "Save" }) as HTMLButtonElement).disabled).toBe(true);
+    expect(screen.queryByText(/Reload|reload/)).toBeNull();
   });
 
   // BROKEN 1: the reason is its own line, so another action that clears the message line does not take it away.

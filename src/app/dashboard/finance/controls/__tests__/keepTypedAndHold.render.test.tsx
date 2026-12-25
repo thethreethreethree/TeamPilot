@@ -1,10 +1,11 @@
 // @vitest-environment jsdom
 import { describe, it, expect, vi, afterEach } from "vitest";
-import { render, screen, cleanup, fireEvent, act, waitFor } from "@testing-library/react";
+import { render, screen, cleanup, fireEvent, act, waitFor, within } from "@testing-library/react";
 
 /**
  * Sweep 2026-12-25: a field changed while a policy, rate or delegation saved was wiped when it answered, and a policy
- * or delegation with no answer left its button live with the same fields, so one more press added it twice.
+ * or delegation with no answer left its button live with the same fields, so one more press added it twice. Once the list
+ * read again shows it is not there, "<verb> again anyway" sends the same one (supervisor round 39, broken 2).
  */
 vi.mock("@/components/layout/TopBar", () => ({ default: () => null }));
 vi.mock("@/components/finance/FinanceNav", () => ({ default: () => null }));
@@ -80,29 +81,47 @@ describe("Finance controls: expense policy", () => {
     expect(input("Cap").value).toBe("");
   });
 
-  it("no answer and not in the list: Add holds until a field changes", async () => {
+  // Supervisor round 39, broken 2: a policy the list read again does not show could only be sent again by changing a field.
+  it("no answer and not in the list: Add again anyway sends the same policy once; editing brings back Add", async () => {
     const st = mount("drop");
     await ready();
     fireEvent.change(input("Category"), { target: { value: "meals" } });
     fireEvent.change(input("Cap"), { target: { value: "40" } });
     fireEvent.click(addPolicy());
-    expect(await screen.findByText(/this policy may have been saved\. Check the list below, then change it to save again/)).toBeTruthy();
-    expect(addPolicy().disabled).toBe(true);
-    fireEvent.click(addPolicy());
-    expect(st.posts).toBe(1);
+    expect((await screen.findByText(/this policy is not in the list read just now/)).textContent).toBe(
+      "The server did not answer, and this policy is not in the list read just now, so it was probably not saved: pressing Add again anyway sends it once more.",
+    );
+    const again = () => screen.getByRole("button", { name: "Add again anyway" }) as HTMLButtonElement;
+    expect(again().disabled).toBe(false);
     expect(input("Category").value).toBe("meals");
     fireEvent.change(input("Cap"), { target: { value: "45" } });
     expect(addPolicy().disabled).toBe(false);
+    fireEvent.change(input("Cap"), { target: { value: "40" } });
+    const posts = () => vi.mocked(fetch).mock.calls.filter(([, i]) => (i as RequestInit | undefined)?.method === "POST");
+    fireEvent.click(again());
+    fireEvent.click(again());
+    await waitFor(() => expect(st.posts).toBe(2));
+    expect(posts()[1]![1]?.body).toBe(posts()[0]![1]?.body);
+    await screen.findByRole("button", { name: "Add again anyway" });
+    expect(st.posts).toBe(2);
   });
 
-  it("no answer and the list could not be read again: says so", async () => {
-    mount("drop", { failReread: true });
+  it("no answer and the list could not be read again: Add waits, never says read again, and Try again settles it", async () => {
+    const opts = { failReread: true };
+    const st = mount("drop", opts);
     await ready();
     fireEvent.change(input("Category"), { target: { value: "meals" } });
     fireEvent.change(input("Cap"), { target: { value: "40" } });
     fireEvent.click(addPolicy());
-    expect(await screen.findByText(/this policy may have been saved, and the list could not be read again/)).toBeTruthy();
+    const line = await screen.findByText("The server did not answer, so this policy may have been saved, and the list could not be read again. Check in a moment: adding it again would save it twice if the first one went.");
+    expect(line.closest("[role]")?.getAttribute("role")).toBe("alert");
+    expect(screen.queryByText(/read just now/)).toBeNull();
+    expect(screen.queryByRole("button", { name: "Add again anyway" })).toBeNull();
     expect(addPolicy().disabled).toBe(true);
+    opts.failReread = false;
+    await act(async () => { fireEvent.click(within(line.closest("[role]") as HTMLElement).getByRole("button", { name: "Try again" })); });
+    expect(await screen.findByRole("button", { name: "Add again anyway" })).toBeTruthy();
+    expect(st.posts).toBe(1);
   });
 
   it("no answer but the list shows the policy: the boxes clear and nothing is held", async () => {
@@ -165,17 +184,44 @@ describe("Finance controls: delegation", () => {
     expect(input("Until").value).toBe("");
   });
 
-  it("no answer and not in the list: Delegate holds until a field changes", async () => {
+  // Supervisor round 39, broken 2: a delegation the list read again does not show could only be sent again by changing a field.
+  it("no answer and not in the list: Delegate again anyway sends the same delegation once; editing brings back Delegate", async () => {
     const st = mount("drop");
     await ready();
     fill();
     fireEvent.click(delegateBtn());
-    expect(await screen.findByText(/this delegation may have been saved\. Check the list below, then change it to delegate again/)).toBeTruthy();
-    expect(delegateBtn().disabled).toBe(true);
-    fireEvent.click(delegateBtn());
-    expect(st.posts).toBe(1);
+    expect((await screen.findByText(/this delegation is not in the list read just now/)).textContent).toBe(
+      "The server did not answer, and this delegation is not in the list read just now, so it was probably not saved: pressing Delegate again anyway sends it once more.",
+    );
+    const again = () => screen.getByRole("button", { name: "Delegate again anyway" }) as HTMLButtonElement;
+    expect(again().disabled).toBe(false);
     fireEvent.change(input("Reason"), { target: { value: "Conference" } });
-    expect(delegateBtn().disabled).toBe(false);
+    expect(screen.getByRole("button", { name: "Delegate" })).toBeTruthy();
+    fireEvent.change(input("Reason"), { target: { value: "Annual leave" } });
+    const posts = () => vi.mocked(fetch).mock.calls.filter(([, i]) => (i as RequestInit | undefined)?.method === "POST");
+    fireEvent.click(again());
+    fireEvent.click(again());
+    await waitFor(() => expect(st.posts).toBe(2));
+    expect(posts()[1]![1]?.body).toBe(posts()[0]![1]?.body);
+    await screen.findByRole("button", { name: "Delegate again anyway" });
+    expect(st.posts).toBe(2);
+  });
+
+  it("no answer and the list could not be read again: Delegate waits, never says read again, and Try again settles it", async () => {
+    const opts = { failReread: true };
+    const st = mount("drop", opts);
+    await ready();
+    fill();
+    fireEvent.click(delegateBtn());
+    const line = await screen.findByText("The server did not answer, so this delegation may have been saved, and the list could not be read again. Check in a moment: delegating again would save it twice if the first one went.");
+    expect(line.closest("[role]")?.getAttribute("role")).toBe("alert");
+    expect(screen.queryByText(/read just now/)).toBeNull();
+    expect(screen.queryByRole("button", { name: "Delegate again anyway" })).toBeNull();
+    expect(delegateBtn().disabled).toBe(true);
+    opts.failReread = false;
+    await act(async () => { fireEvent.click(within(line.closest("[role]") as HTMLElement).getByRole("button", { name: "Try again" })); });
+    expect(await screen.findByRole("button", { name: "Delegate again anyway" })).toBeTruthy();
+    expect(st.posts).toBe(1);
   });
 
   it("no answer but the list shows it: the boxes clear and nothing is held", async () => {

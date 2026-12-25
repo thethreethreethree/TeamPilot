@@ -182,9 +182,52 @@ describe("CoachingPlans: a save with no answer", () => {
       return new Response("{}");
     }));
     await save();
-    expect(await screen.findByText(/may have been saved\. Check the plans above: pressing Save plan again anyway/)).toBeTruthy();
+    expect(await screen.findByText(/a matching plan shows above, which may be this press or an earlier one/)).toBeTruthy();
     expect(screen.queryByText("Plan saved — the rep sees it on their Training page.")).toBeNull();
     expect((screen.getByLabelText("Plan goal") as HTMLTextAreaElement).value).toBe("Say who you are first");
+  });
+  // Cross-exam round 39, D6: a failed re-read offered Save plan again anyway; now it waits and Try again reads in place.
+  it("a failed re-read keeps Save plan waiting; Try again reads in place and then offers again anyway", async () => {
+    let reads = 0;
+    let posts = 0;
+    vi.stubGlobal("fetch", vi.fn(async (url: string, init?: RequestInit) => {
+      const u = String(url);
+      if (init?.method === "POST") { posts += 1; throw new TypeError("Failed to fetch"); }
+      if (u.includes("/coaching-plans")) {
+        reads += 1;
+        if (reads === 2) return new Response("{}", { status: 500 });
+        return new Response(JSON.stringify({ available: true, plans: [P] }));
+      }
+      if (u.includes("/assignable-reps")) return new Response(JSON.stringify({ members: [{ id: "r1", full_name: "Ana" }] }));
+      if (u.includes("/scenarios/elements")) return new Response(JSON.stringify({ items: [{ id: "intro.who", label: "Who and what" }] }));
+      return new Response("{}");
+    }));
+    await save();
+    expect(await screen.findByText(/Save plan waits, because pressing it again would give the rep a second one if it went\./)).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Save plan again anyway" })).toBeNull();
+    expect((screen.getByRole("button", { name: "Save plan" }) as HTMLButtonElement).disabled).toBe(true);
+    const tries = screen.getAllByRole("button", { name: "Try again" });
+    fireEvent.click(tries[tries.length - 1]!);
+    expect(await screen.findByText(/this plan is not in the plans read again, so it was probably not saved/)).toBeTruthy();
+    await waitFor(() => expect((screen.getByRole("button", { name: "Save plan again anyway" }) as HTMLButtonElement).disabled).toBe(false));
+    expect(posts).toBe(1);
+  });
+  it("plans that never loaded and a re-read with no match: Save plan again anyway normally (cross-exam round 39, D6)", async () => {
+    let reads = 0;
+    vi.stubGlobal("fetch", vi.fn(async (url: string, init?: RequestInit) => {
+      const u = String(url);
+      if (init?.method === "POST") throw new TypeError("Failed to fetch");
+      if (u.includes("/coaching-plans")) {
+        reads += 1;
+        if (reads === 1) return new Response("{}", { status: 500 });
+        return new Response(JSON.stringify({ available: true, plans: [P] }));
+      }
+      if (u.includes("/assignable-reps")) return new Response(JSON.stringify({ members: [{ id: "r1", full_name: "Ana" }] }));
+      if (u.includes("/scenarios/elements")) return new Response(JSON.stringify({ items: [{ id: "intro.who", label: "Who and what" }] }));
+      return new Response("{}");
+    }));
+    await save();
+    expect(await screen.findByText(/so it was probably not saved/)).toBeTruthy();
   });
   it("a re-read that shows the new plan means it was saved: the form empties", async () => {
     let reads = 0;

@@ -236,8 +236,17 @@ function NewCompetition({ people, knownIds, onDone, onRecheck }: { people: Array
   // give the team two by accident, and the same true competition can still be set up (supervisor round 37, broken 2: the only
   // way out was to change a fact). Compared with the form now, so a change brings back the plain button.
   const formKey = JSON.stringify([title.trim(), measure, prize.trim(), start, end, aName, bName, repsOn("a").sort(), repsOn("b").sort()]);
-  const [unsure, setUnsure] = useState<{ key: string; listRead: boolean } | null>(null);
+  type Sent = { key: string; known: Set<string>; title: string; startsAt: string; endsAt: string };
+  const [unsure, setUnsure] = useState<{ key: string; listRead: boolean; sent: Sent } | null>(null);
   const held = unsure !== null && unsure.key === formKey;
+  // A failed re-read keeps Start off, with Try again that reads in place (cross-exam round 39, D6).
+  const shut = held && unsure?.listRead === false;
+  // Reads the list after a set-up with no answer: a new competition with this name and these days means it went.
+  const judgeUnknown = async (p: Sent) => {
+    const list = await onRecheck();
+    if (list && list.some((c) => !p.known.has(c.id) && c.title.trim() === p.title && Date.parse(c.startsAt) === Date.parse(p.startsAt) && Date.parse(c.endsAt) === Date.parse(p.endsAt))) return onDone(true);
+    setUnsure({ key: p.key, listRead: list !== null, sent: p });
+  };
   const sendingRef = useRef(false);
   // A cleared date field is "", and new Date("T00:00:00") throws on toISOString — after the button had already said
   // "Starting…", so it stayed that way with nothing said (2026-12-15). Checked before anything is built or sent.
@@ -245,7 +254,7 @@ function NewCompetition({ people, knownIds, onDone, onRecheck }: { people: Array
   const submit = async () => {
     if (!start || !end) return setError("Set a first and a last day.");
     if (reversed) return setError("The last day can't be before the first.");
-    if (sendingRef.current) return;
+    if (sendingRef.current || shut) return;
     sendingRef.current = true;
     const sentKey = formKey;
     const known = new Set(knownIds);
@@ -268,11 +277,12 @@ function NewCompetition({ people, knownIds, onDone, onRecheck }: { people: Array
     // again: a new competition with this name and these days means it was, and the form closes. Otherwise the form stays,
     // and Start waits until something in it changes. A failed re-read keeps the last results, with a notice.
     if (r.unknown) {
-      const list = await onRecheck();
-      sendingRef.current = false;
-      setBusy(false);
-      if (list && list.some((c) => !known.has(c.id) && c.title.trim() === title.trim() && Date.parse(c.startsAt) === Date.parse(startsAt) && Date.parse(c.endsAt) === Date.parse(endsAt))) return onDone(true);
-      setUnsure({ key: sentKey, listRead: list !== null });
+      try {
+        await judgeUnknown({ key: sentKey, known, title: title.trim(), startsAt, endsAt });
+      } finally {
+        sendingRef.current = false;
+        setBusy(false);
+      }
       return;
     }
     setUnsure(null);
@@ -328,15 +338,18 @@ function NewCompetition({ people, knownIds, onDone, onRecheck }: { people: Array
           browser's own bubble to say why. */}
       {reversed && <p role="alert" className="text-[11px] text-amber-700 dark:text-amber-400">The last day can&apos;t be before the first.</p>}
       {error && !reversed && <p role="alert" className="text-[11px] text-amber-700 dark:text-amber-400">{error}</p>}
-      {held && (
+      {held && unsure && !unsure.listRead && (
+        <LoadFailedLine onRetry={() => judgeUnknown(unsure.sent)} className="text-[11px] text-amber-700 dark:text-amber-400">
+          The server did not answer, so the competition may have been set up, and the list could not be read again. Start waits, because pressing it again would set up a second one if it went.
+        </LoadFailedLine>
+      )}
+      {held && unsure?.listRead && (
         <p role="status" className="text-[11px] text-amber-700 dark:text-amber-400">
-          {unsure?.listRead
-            ? "The server did not answer, and this competition is not in the list read again, so it was probably not set up. Press Start again anyway to set it up."
-            : "The server did not answer, so the competition may have been set up, and the list could not be read again. Check the list in a moment: pressing Start again anyway sets up a second one if it went."}
+          The server did not answer, and this competition is not in the list read again, so it was probably not set up. Press Start again anyway to set it up.
         </p>
       )}
       <div className="flex gap-2">
-        <button type="submit" disabled={busy} className="rounded-full bg-brand px-3 py-1.5 text-xs font-semibold text-white disabled:opacity-50">{busy ? "Starting…" : held ? "Start again anyway" : "Start competition"}</button>
+        <button type="submit" disabled={busy || shut} className="rounded-full bg-brand px-3 py-1.5 text-xs font-semibold text-white disabled:opacity-50">{busy ? "Starting…" : held && !shut ? "Start again anyway" : "Start competition"}</button>
         <button type="button" onClick={() => onDone(false)} className="text-xs text-muted hover:text-primary">Cancel</button>
       </div>
     </form>

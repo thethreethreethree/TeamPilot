@@ -1,12 +1,13 @@
 // @vitest-environment jsdom
 import { describe, it, expect, vi, afterEach } from "vitest";
-import { render, screen, cleanup, fireEvent, waitFor } from "@testing-library/react";
+import { render, screen, cleanup, fireEvent, waitFor, act, within } from "@testing-library/react";
 
 /**
  * Saving a clip to the library (supervisor round 28). Each save makes a new clip, and a save with no answer said
  * "Couldn't reach the server. Try again.", so trying again could put the same clip in the library twice. A save with no
  * answer (or a gateway page with no sentence) now looks for the clip in the library: found, it says so; not found, it
- * says the clip may have been saved and to check first, keeping the marks, title and note.
+ * says so from the library read ("Save clip again anyway" when read, Try again when it could not be read), keeping the
+ * marks, title and note (supervisor round 39, broken 2).
  */
 vi.mock("@/lib/hooks/useCurrentUserRole", () => ({ useIsSalesCoachManager: () => false }));
 vi.mock("@/lib/hooks/useCallMediaSession", () => ({ useCallMediaSession: () => {} }));
@@ -63,24 +64,40 @@ async function markAndSave(title: string) {
   fireEvent.click(screen.getByRole("button", { name: "Save clip to Mine" }));
 }
 
-const NO_ANSWER = "The server did not answer, so the clip may have been saved. Check the library before saving it again, so it is not saved twice.";
+const NOT_SEEN = "The server did not answer, and this clip is not in your library read just now, so it was probably not saved: pressing Save clip again anyway sends it once more.";
+const UNREAD = "The server did not answer, so the clip may have been saved, and your library could not be read again. Check in a moment: saving it again would make two clips if the first one went.";
 
 describe("RemoteCallPanel: a clip save with no answer", () => {
-  it("not found in the library: says it may have been saved, never 'try again', and keeps the clip, title and note", async () => {
+  // Supervisor round 39, broken 2: a clip the library read did not list could only be saved again with other marks or title.
+  it("not found in the library: offers Save clip again anyway, which sends the same clip once, keeping the clip, title and note", async () => {
     const adds = serve(() => Promise.reject(new TypeError("Failed to fetch")), []);
     await markAndSave("Price objection");
-    const line = await screen.findByRole("alert");
-    expect(line.textContent).toContain(NO_ANSWER);
-    expect(line.textContent).not.toMatch(/Try again/);
+    const line = await screen.findByText(NOT_SEEN);
+    expect(line.getAttribute("role")).toBe("status");
+    expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
     expect((screen.getByLabelText("Clip title") as HTMLInputElement).value).toBe("Price objection");
     expect((screen.getByLabelText("Note") as HTMLInputElement).value).toBe("Good close");
     expect(adds).toHaveLength(1);
+    const again = screen.getByRole("button", { name: "Save clip again anyway to Mine" }) as HTMLButtonElement;
+    expect(again.disabled).toBe(false);
+    fireEvent.click(again);
+    fireEvent.click(again);
+    await waitFor(() => expect(adds).toHaveLength(2));
+    expect(adds[1]).toEqual(adds[0]);
+    await screen.findByText(NOT_SEEN);
+    expect(adds).toHaveLength(2);
   });
 
-  it("a gateway page with no sentence is treated the same way, and so is an unreadable library", async () => {
+  it("a gateway page with no sentence and an unreadable library: Save clip waits, claims no read, and Try again settles it", async () => {
     serve(() => Promise.resolve(new Response("<html>Gateway timeout</html>", { status: 504 })), "fail");
     await markAndSave("Price objection");
-    expect((await screen.findByRole("alert")).textContent).toContain(NO_ANSWER);
+    const line = await screen.findByText(UNREAD);
+    expect(line.closest("[role]")?.getAttribute("role")).toBe("alert");
+    expect(screen.queryByText(/read just now/)).toBeNull();
+    expect((screen.getByRole("button", { name: "Save clip to Mine" }) as HTMLButtonElement).disabled).toBe(true);
+    await act(async () => { fireEvent.click(within(line.closest("[role]") as HTMLElement).getByRole("button", { name: "Try again" })); });
+    expect(await screen.findByText(/It still did not load\./)).toBeTruthy();
+    expect((screen.getByRole("button", { name: "Save clip to Mine" }) as HTMLButtonElement).disabled).toBe(true);
   });
 
   it("found in the library: says it was saved and clears the marks", async () => {
@@ -94,7 +111,7 @@ describe("RemoteCallPanel: a clip save with no answer", () => {
   it("a different clip of the same call does not count as this one saved", async () => {
     serve(() => Promise.reject(new TypeError("Failed to fetch")), [{ sessionId: "s1", clip: { startMs: 0, endMs: 5000, title: "Another moment" } }]);
     await markAndSave("Price objection");
-    expect((await screen.findByRole("alert")).textContent).toContain(NO_ANSWER);
+    expect((await screen.findByText(NOT_SEEN)).getAttribute("role")).toBe("status");
   });
 
   it("a refusal in the route's words is said as it is", async () => {

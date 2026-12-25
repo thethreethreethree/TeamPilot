@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { describe, it, expect, vi, afterEach } from "vitest";
-import { render, screen, cleanup, fireEvent, waitFor } from "@testing-library/react";
+import { render, screen, cleanup, fireEvent, waitFor, act, within } from "@testing-library/react";
 
 /**
  * Saving a search creates one. With no answer it may have been saved: the list is read again, the name stays, and the
@@ -10,7 +10,7 @@ vi.mock("@/lib/hooks/useCurrentUserRole", () => ({ useIsSalesCoachManager: () =>
 vi.mock("next/navigation", () => ({ useRouter: () => ({ push: vi.fn(), replace: vi.fn(), prefetch: vi.fn() }), useSearchParams: () => new URLSearchParams(), usePathname: () => "/dashboard/remote-sales/search" }));
 import SearchCallsPage from "../page";
 
-const NO_ANSWER = "The server did not answer, so the search may have been saved. Check your saved searches, then change the name to save it again.";
+const NO_ANSWER = "The server did not answer, and this search is not in your saved searches read just now, so it was probably not saved: pressing Save again anyway sends it once more.";
 type Answer = "throw" | { status: number; body: unknown };
 function serve(save: Answer, after: unknown[] = []) {
   const st = { listReads: 0, posts: 0 };
@@ -60,6 +60,49 @@ describe("Search — saving a search with no answer", () => {
     expect(st.posts).toBe(1);
     fireEvent.change(name, { target: { value: "Price talk 2" } });
     expect(btn.disabled).toBe(false);
+    expect(screen.queryByRole("button", { name: "Save again anyway" })).toBeNull();
+  });
+  // Supervisor round 39, broken 2: a search the list read again did not show could only be saved again under a new name.
+  it("a re-read that shows nothing offers Save again anyway, which sends the same search once", async () => {
+    const st = serve("throw");
+    await pressSave();
+    await screen.findByText(NO_ANSWER);
+    const again = screen.getByRole("button", { name: "Save again anyway" }) as HTMLButtonElement;
+    expect(again.disabled).toBe(false);
+    fireEvent.click(again);
+    fireEvent.click(again);
+    await waitFor(() => expect(st.posts).toBe(2));
+    const posts = vi.mocked(fetch).mock.calls.filter(([, i]) => (i as RequestInit | undefined)?.method === "POST");
+    expect(posts[1]![1]?.body).toBe(posts[0]![1]?.body);
+    await new Promise((r) => setTimeout(r, 20));
+    expect(st.posts).toBe(2);
+  });
+  it("a failed re-read keeps Save held, claims no read, and Try again settles it", async () => {
+    let listFails = false;
+    const st = { posts: 0 };
+    vi.stubGlobal("fetch", vi.fn(async (u: string, init?: RequestInit) => {
+      if (u === "/api/coach/remote/saved-searches" && init?.method === "POST") {
+        st.posts++;
+        listFails = true;
+        throw new TypeError("Failed to fetch");
+      }
+      if (u === "/api/coach/remote/saved-searches") {
+        if (listFails) return new Response("{}", { status: 500 });
+        return new Response(JSON.stringify({ available: true, searches: [] }));
+      }
+      return new Response(JSON.stringify({ rows: [], trackers: [], members: [], categories: [] }));
+    }));
+    await pressSave();
+    const line = await screen.findByText(/your saved searches could not be read again\. Check in a moment: saving it again would make two if the first one went\./);
+    expect(line.closest("[role]")?.getAttribute("role")).toBe("alert");
+    expect(screen.queryByText(/read just now/)).toBeNull();
+    expect(screen.queryByRole("button", { name: "Save again anyway" })).toBeNull();
+    listFails = false;
+    await act(async () => { fireEvent.click(within(line.closest("[role]") as HTMLElement).getByRole("button", { name: "Try again" })); });
+    expect(await screen.findByText(NO_ANSWER)).toBeTruthy();
+    expect(((await screen.findByRole("button", { name: "Save search" })) as HTMLButtonElement).disabled).toBe(true);
+    expect(screen.getByRole("button", { name: "Save again anyway" })).toBeTruthy();
+    expect(st.posts).toBe(1);
   });
   it("a re-read that shows the new saved search means it was saved: the name clears", async () => {
     // The page's own default filters, as it sends them.

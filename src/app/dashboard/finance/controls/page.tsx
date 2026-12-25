@@ -112,13 +112,14 @@ export default function FinanceControlsPage() {
   const companyToday = useCompanyToday();
   const [gUntil, setGUntil] = useState("");
   const [gReason, setGReason] = useState("");
-  // A policy or a delegation whose save got no answer and is not in the list read again: its button waits until a
-  // field changes, so one more press cannot add it twice (sweep 2026-12-25). `read` is false when the list could not
-  // be read again, so the line never says it was.
+  // A policy or a delegation whose save got no answer and is not in the list read again: while its fields hold what was
+  // sent, its button turns into "<verb> again anyway" when the list was read and does not show it, and waits with Try
+  // again when it could not be read, so the line never says it was (supervisor round 39, broken 2). `before`: matching
+  // rows before the press.
   type SentPolicy = { category: string; max: string; receipt: string; disallowed: boolean };
   type SentDelegation = { to: string; from: string; until: string; reason: string };
-  const [policyHeld, setPolicyHeld] = useState<{ sent: SentPolicy; read: boolean } | null>(null);
-  const [delegationHeld, setDelegationHeld] = useState<{ sent: SentDelegation; read: boolean } | null>(null);
+  const [policyHeld, setPolicyHeld] = useState<{ sent: SentPolicy; read: boolean; before: number } | null>(null);
+  const [delegationHeld, setDelegationHeld] = useState<{ sent: SentDelegation; read: boolean; before: number } | null>(null);
   const policyIsHeld =
     policyHeld !== null &&
     pCategory.trim() === policyHeld.sent.category &&
@@ -185,6 +186,39 @@ export default function FinanceControlsPage() {
     load().catch(loadFailure);
   }, [load, loadFailure]);
 
+  // A policy counts as this one when its category, rule and amounts are the ones sent.
+  const samePolicyAs = (sent: SentPolicy) => {
+    const num = (raw: string) => {
+      const v = raw.trim() ? parseMoneyInput(raw) : undefined;
+      return v !== undefined && Number.isFinite(v) ? v : null;
+    };
+    const amt = (x: unknown) => (x == null ? null : Number(x));
+    const cap = num(sent.max);
+    const above = num(sent.receipt);
+    return (list: Policy[]) =>
+      list.filter((p) => p.category === sent.category && p.is_disallowed === sent.disallowed && amt(p.max_amount) === cap && amt(p.requires_receipt_above) === above).length;
+  };
+  // Only boxes still holding what was sent are cleared: a field changed while it saved stays.
+  const clearSentPolicy = (sent: SentPolicy) => {
+    setPolicyHeld(null);
+    setPCategory((v) => (v.trim() === sent.category ? "" : v));
+    setPMax((v) => (v === sent.max ? "" : v));
+    setPReceiptAbove((v) => (v === sent.receipt ? "" : v));
+    setPDisallowed((v) => (v === sent.disallowed ? false : v));
+  };
+  // After no answer, and from Try again: a new matching policy in the list read again means it was saved.
+  async function settlePolicy(sent: SentPolicy, before: number): Promise<boolean> {
+    const landed = await readAgainShows("/api/finance/expense-policies", (r) => samePolicyAs(sent)(r.policies ?? []) > before);
+    void load().catch(loadFailure);
+    if (landed === true) {
+      clearSentPolicy(sent);
+      toast.success("Policy saved", "The server was slow to answer, but the policy is in the list.");
+      return true;
+    }
+    setPolicyHeld({ sent, read: landed === false, before });
+    return false;
+  }
+
   async function addPolicy() {
     const max = pMax.trim() ? parseMoneyInput(pMax) : undefined;
     const receipt = pReceiptAbove.trim() ? parseMoneyInput(pReceiptAbove) : undefined;
@@ -194,22 +228,10 @@ export default function FinanceControlsPage() {
       // control while enforcing nothing — a false comfort, which is worse than no policy at all.
       return toast.error("State at least one rule: disallowed, a cap, or a receipt threshold.");
     }
-    if (policyIsHeld) return;
+    if (policyIsHeld && !policyHeld?.read) return;
     const sent: SentPolicy = { category: pCategory.trim(), max: pMax, receipt: pReceiptAbove, disallowed: pDisallowed };
-    const amt = (x: unknown) => (x == null ? null : Number(x));
-    const cap = max !== undefined && Number.isFinite(max) ? max : null;
-    const above = receipt !== undefined && Number.isFinite(receipt) ? receipt : null;
-    const same = (list: Policy[]) =>
-      list.filter((p) => p.category === sent.category && p.is_disallowed === sent.disallowed && amt(p.max_amount) === cap && amt(p.requires_receipt_above) === above).length;
-    const before = same(policies);
-    // Only boxes still holding what was sent are cleared: a field changed while it saved stays.
-    const clearSent = () => {
-      setPolicyHeld(null);
-      setPCategory((v) => (v.trim() === sent.category ? "" : v));
-      setPMax((v) => (v === sent.max ? "" : v));
-      setPReceiptAbove((v) => (v === sent.receipt ? "" : v));
-      setPDisallowed((v) => (v === sent.disallowed ? false : v));
-    };
+    const before = samePolicyAs(sent)(policies);
+    const clearSent = () => clearSentPolicy(sent);
     const res = await sendJson("/api/finance/expense-policies", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -222,13 +244,7 @@ export default function FinanceControlsPage() {
     });
     const j = res.j;
     if (res.unknown) {
-      const landed = await readAgainShows("/api/finance/expense-policies", (r) => same(r.policies ?? []) > before);
-      void load().catch(loadFailure);
-      if (landed === true) {
-        clearSent();
-        return toast.success("Policy saved", "The server was slow to answer, but the policy is in the list.");
-      }
-      setPolicyHeld({ sent, read: landed === false });
+      if (await settlePolicy(sent, before)) return;
       return toast.error(j.error ?? "Could not save the policy.");
     }
     if (!res.ok) return toast.error(j.error ?? "Could not save the policy.");
@@ -266,22 +282,37 @@ export default function FinanceControlsPage() {
    * delegator_id <> auth.uid() — so there is nothing for this form to ask, and asking would imply a choice
    * that does not exist. The absent field is the security model, visible in the interface.
    */
+  // A delegation counts as this one when it is live and its person, dates and reason are the ones sent.
+  const sameDelegationAs = (sent: SentDelegation) => (list: Delegation[]) =>
+    list.filter((d) => !d.revoked_at && d.delegate_id === sent.to && d.starts_on === sent.from && d.ends_on === sent.until && (d.reason ?? "") === sent.reason.trim()).length;
+  // Only boxes still holding what was sent are cleared: a field changed while it saved stays.
+  const clearSentDelegation = (sent: SentDelegation) => {
+    setDelegationHeld(null);
+    setGTo((v) => (v === sent.to ? "" : v));
+    setGUntil((v) => (v === sent.until ? "" : v));
+    setGReason((v) => (v === sent.reason ? "" : v));
+  };
+  // After no answer, and from Try again: a new matching delegation in the list read again means it was saved.
+  async function settleDelegation(sent: SentDelegation, before: number): Promise<boolean> {
+    const landed = await readAgainShows("/api/finance/delegations", (r) => sameDelegationAs(sent)(r.delegations ?? []) > before);
+    void load().catch(loadFailure);
+    if (landed === true) {
+      clearSentDelegation(sent);
+      toast.success("Cover arranged", "The server was slow to answer, but the delegation is in the list.");
+      return true;
+    }
+    setDelegationHeld({ sent, read: landed === false, before });
+    return false;
+  }
+
   async function delegate() {
     if (!gTo) return toast.error("Choose who covers for you.");
     if (!gUntil) return toast.error("A delegation needs an end date", "Authority that never lapses isn't cover — it's a second set of keys.");
     if (gUntil < gFrom) return toast.error("The end date can't be before the start date.");
-    if (delegationIsHeld) return;
+    if (delegationIsHeld && !delegationHeld?.read) return;
     const sent: SentDelegation = { to: gTo, from: gFrom, until: gUntil, reason: gReason };
-    const same = (list: Delegation[]) =>
-      list.filter((d) => !d.revoked_at && d.delegate_id === sent.to && d.starts_on === sent.from && d.ends_on === sent.until && (d.reason ?? "") === sent.reason.trim()).length;
-    const before = same(delegations);
-    // Only boxes still holding what was sent are cleared: a field changed while it saved stays.
-    const clearSent = () => {
-      setDelegationHeld(null);
-      setGTo((v) => (v === sent.to ? "" : v));
-      setGUntil((v) => (v === sent.until ? "" : v));
-      setGReason((v) => (v === sent.reason ? "" : v));
-    };
+    const before = sameDelegationAs(sent)(delegations);
+    const clearSent = () => clearSentDelegation(sent);
     const res = await sendJson("/api/finance/delegations", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -296,13 +327,7 @@ export default function FinanceControlsPage() {
     const j = res.j;
     // The database's refusal is the honest one ("you cannot delegate authority you do not have"). Show it.
     if (res.unknown) {
-      const landed = await readAgainShows("/api/finance/delegations", (r) => same(r.delegations ?? []) > before);
-      void load().catch(loadFailure);
-      if (landed === true) {
-        clearSent();
-        return toast.success("Cover arranged", "The server was slow to answer, but the delegation is in the list.");
-      }
-      setDelegationHeld({ sent, read: landed === false });
+      if (await settleDelegation(sent, before)) return;
       return toast.error(j.error ?? "Could not delegate.");
     }
     if (!res.ok) return toast.error(j.error ?? "Could not delegate.");
@@ -485,18 +510,20 @@ export default function FinanceControlsPage() {
               />
             </label>
             <button
-              onClick={() => void latch.run(delegate)} disabled={latch.busy || delegationIsHeld}
+              onClick={() => void latch.run(delegate)} disabled={latch.busy || (delegationIsHeld && !delegationHeld?.read)}
               className="inline-flex items-center gap-1 rounded-md bg-neutral-900 px-3 py-1.5 text-sm text-white disabled:opacity-50"
             >
-              <Plus size={14} /> Delegate
+              <Plus size={14} /> {delegationIsHeld && delegationHeld?.read ? "Delegate again anyway" : "Delegate"}
             </button>
-            {delegationIsHeld && (
+            {delegationIsHeld && delegationHeld && (delegationHeld.read ? (
               <p role="status" className="basis-full text-xs text-amber-800">
-                {delegationHeld?.read
-                  ? "The server did not answer, so this delegation may have been saved. Check the list below, then change it to delegate again."
-                  : "The server did not answer, so this delegation may have been saved, and the list could not be read again. Reload the page to check, or change it to delegate again."}
+                The server did not answer, and this delegation is not in the list read just now, so it was probably not saved: pressing Delegate again anyway sends it once more.
               </p>
-            )}
+            ) : (
+              <LoadFailedLine onRetry={() => settleDelegation(delegationHeld.sent, delegationHeld.before)} className="basis-full text-xs text-amber-800">
+                The server did not answer, so this delegation may have been saved, and the list could not be read again. Check in a moment: delegating again would save it twice if the first one went.
+              </LoadFailedLine>
+            ))}
           </div>
 
           {/* There is no "delegate FROM" field, and its absence is deliberate — see the note on delegate(). */}
@@ -685,18 +712,20 @@ export default function FinanceControlsPage() {
               Not reimbursable
             </label>
             <button
-              onClick={() => void latch.run(addPolicy)} disabled={latch.busy || policyIsHeld}
+              onClick={() => void latch.run(addPolicy)} disabled={latch.busy || (policyIsHeld && !policyHeld?.read)}
               className="inline-flex items-center gap-1 rounded-md bg-neutral-900 px-3 py-1.5 text-sm text-white disabled:opacity-50"
             >
-              <Plus size={14} /> Add
+              <Plus size={14} /> {policyIsHeld && policyHeld?.read ? "Add again anyway" : "Add"}
             </button>
-            {policyIsHeld && (
+            {policyIsHeld && policyHeld && (policyHeld.read ? (
               <p role="status" className="basis-full text-xs text-amber-800">
-                {policyHeld?.read
-                  ? "The server did not answer, so this policy may have been saved. Check the list below, then change it to save again."
-                  : "The server did not answer, so this policy may have been saved, and the list could not be read again. Reload the page to check, or change it to save again."}
+                The server did not answer, and this policy is not in the list read just now, so it was probably not saved: pressing Add again anyway sends it once more.
               </p>
-            )}
+            ) : (
+              <LoadFailedLine onRetry={() => settlePolicy(policyHeld.sent, policyHeld.before)} className="basis-full text-xs text-amber-800">
+                The server did not answer, so this policy may have been saved, and the list could not be read again. Check in a moment: adding it again would save it twice if the first one went.
+              </LoadFailedLine>
+            ))}
           </div>
 
           <div className="mt-3 overflow-x-auto rounded-lg border border-neutral-200">

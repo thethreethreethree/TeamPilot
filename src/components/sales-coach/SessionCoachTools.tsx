@@ -22,7 +22,7 @@ import {
   type SalesMoment,
   type SalesIntel,
 } from "@/components/sales-coach/PivotAndScores";
-import { errorText } from "@/lib/http/errorText";
+import { answerMayHaveLanded } from "@/lib/http/fetchJson";
 import { plainBrief } from "@/lib/coach/v5/briefText";
 import { namingSignedOut } from "@/lib/http/signedOut";
 
@@ -194,6 +194,10 @@ function PanelBox({ children }: { children: React.ReactNode }) {
  * is shown FIRST as the thing to repeat; strengths before growth (tone law,
  * §A18 — not a scorecard).
  */
+const DISSECT_LOST_NONE = "The server did not answer, and no new dissect was saved. Run it again when you are ready.";
+const DISSECT_LOST_UNREAD =
+  "The server did not answer, so the dissect may have been run. Use Try again to read it before running another, so it is not run twice.";
+
 function DissectPanel({ sessionId }: { sessionId: string }) {
   const [loading, setLoading] = useState(false);
   // Re-entrancy latch: run() POSTs a dissect, which server-side does a RAW append-only events.insert
@@ -208,6 +212,16 @@ function DissectPanel({ sessionId }: { sessionId: string }) {
   const [error, setError] = useState<string | null>(null);
   const [loaded, setLoaded] = useState(false);
   const [readFailed, setReadFailed] = useState(false);
+  // A run whose answer was lost may still have stored a dissect: what was on screen before the press, so the read-back
+  // can tell a new one from the old, and whether the read-back failed (sweep 2026-12-25). While held, Run waits for a
+  // read that works, so a lost answer never turns into a second paid run.
+  const dissectRef = useRef<DissectView | null>(null);
+  const showDissect = useCallback((d: DissectView | null) => {
+    dissectRef.current = d;
+    setDissect(d);
+  }, []);
+  const lostBeforeRef = useRef<DissectView | null>(null);
+  const [lostHeld, setLostHeld] = useState(false);
 
   // A failed read of a saved dissect is said (2026-11-23), not shown as "run a dissect". Try again reads the stored
   // one again, at no cost (2026-12-24 sweep: the line said to refresh). Only the newest read lands, and running a
@@ -220,7 +234,7 @@ function DissectPanel({ sessionId }: { sessionId: string }) {
       if (!r.ok) throw new Error(String(r.status));
       const d = await r.json();
       if (!isLatest()) return SUPERSEDED;
-      if (d?.dissect) setDissect(d.dissect as DissectView);
+      if (d?.dissect) showDissect(d.dissect as DissectView);
       setReadFailed(false);
     } catch {
       if (!isLatest()) return SUPERSEDED;
@@ -228,34 +242,80 @@ function DissectPanel({ sessionId }: { sessionId: string }) {
     } finally {
       if (isLatest()) setLoaded(true);
     }
-  }, [sessionId, latestRead]);
+  }, [sessionId, latestRead, showDissect]);
   useEffect(() => {
     void readSaved();
   }, [readSaved]);
 
+  // After a run whose answer was lost: read the stored dissect. "new" = one that differs from the dissect on screen
+  // before the press is stored, so it is shown; "none" = the read worked and shows nothing new.
+  const readLost = useCallback(async (): Promise<"new" | "none" | "failed"> => {
+    latestRead();
+    try {
+      const r = await fetch(`/api/coach/sales-session/dissect?sessionId=${sessionId}`);
+      if (!r.ok) return "failed";
+      const d = (await r.json()) as { dissect?: DissectView | null };
+      const got = d?.dissect ?? null;
+      if (got && JSON.stringify(got) !== JSON.stringify(lostBeforeRef.current)) {
+        showDissect(got);
+        return "new";
+      }
+      return "none";
+    } catch {
+      return "failed";
+    }
+  }, [sessionId, latestRead, showDissect]);
+  const settleLost = useCallback((seen: "new" | "none" | "failed") => {
+    setLostHeld(seen === "failed");
+    setReadFailed(false);
+    setError(seen === "none" ? DISSECT_LOST_NONE : null);
+  }, []);
+  // The held line's Try again: a read only, never a run. Still failing keeps the line, which then says so.
+  const checkLost = useCallback(async () => {
+    const seen = await readLost();
+    settleLost(seen);
+  }, [readLost, settleLost]);
+
   const run = async () => {
-    if (runningRef.current) return;
+    if (runningRef.current || lostHeld) return;
     runningRef.current = true;
     latestRead();
     setLoading(true);
     setError(null);
+    lostBeforeRef.current = dissectRef.current;
     try {
-      const res = await fetch("/api/coach/sales-session/dissect", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ sessionId }),
-      });
+      let res: Response;
+      let d: { dissect?: DissectView | null; error?: string } | null;
+      try {
+        res = await fetch("/api/coach/sales-session/dissect", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ sessionId }),
+        });
+        d = await res.json().catch(() => null);
+      } catch {
+        // No answer at all: the dissect may have been run and stored. Read it before offering another paid run.
+        settleLost(await readLost());
+        return;
+      }
       if (!res.ok) {
-        const b = namingSignedOut(res.status, await res.json().catch(() => null));
-        throw new Error(b?.error ?? "Failed.");
+        if (answerMayHaveLanded(res.status, d)) {
+          settleLost(await readLost());
+          return;
+        }
+        const b = namingSignedOut(res.status, d);
+        setError(b?.error ?? "The dissect couldn't be run. Try again in a moment.");
+        return;
       }
-      const d = await res.json();
-      setDissect((d.dissect as DissectView) ?? null);
+      if (!d) {
+        // A 2xx whose body was cut off: the dissect was run, so read it rather than run it again.
+        settleLost(await readLost());
+        return;
+      }
+      showDissect(d.dissect ?? null);
       if (!d.dissect?.hasSignal) {
-        setError(emptyDissectMessage((d.dissect as DissectView | null)?.emptyShape));
+        setError(emptyDissectMessage(d.dissect?.emptyShape));
       }
-    } catch (e) {
-      setError(errorText(e, "Couldn't run the dissect."));
     } finally {
       setLoading(false);
       runningRef.current = false;
@@ -273,6 +333,7 @@ function DissectPanel({ sessionId }: { sessionId: string }) {
         </p>
         <LoadingButton
           pending={loading}
+          disabled={lostHeld}
           onClick={() => void run()}
           icon={<Microscope className="w-3.5 h-3.5" aria-hidden />}
           className="inline-flex items-center gap-1.5 shrink-0 bg-ember-400 hover:bg-ember-500 disabled:opacity-50 text-[#09090B] text-xs font-semibold px-3 py-1.5 rounded-lg"
@@ -282,6 +343,9 @@ function DissectPanel({ sessionId }: { sessionId: string }) {
       </div>
 
       {error && <p role="alert" className="text-xs text-amber-300">{error}</p>}
+      {lostHeld && !loading && (
+        <LoadFailedLine onRetry={checkLost} className="text-xs text-amber-300">{DISSECT_LOST_UNREAD}</LoadFailedLine>
+      )}
 
       {readFailed && !hasContent && !loading && !error && (
         <LoadFailedLine onRetry={readSaved} className="text-[11px] text-muted">Couldn&apos;t load this call&apos;s saved dissect. You can also run it again.</LoadFailedLine>
@@ -381,6 +445,19 @@ function DissectPanel({ sessionId }: { sessionId: string }) {
   );
 }
 
+const ASK_LOST_NONE = "The coach did not answer, and nothing was saved. Your question is still in the box: ask it again when you are ready.";
+const ASK_LOST_UNREAD =
+  "The coach did not answer, so the answer may have been saved, and your questions on this call could not be read. Use Try again to look before asking again, so it is not asked twice.";
+const SUMMARY_LOST_NONE = "The server did not answer, and no new summary was saved. Try again when you are ready.";
+const SUMMARY_LOST_UNREAD =
+  "The server did not answer, so the summary may have been written. Use Try again to read it before summarizing again, so it is not written twice.";
+function hasStoredSummary(d: Record<string, unknown>): boolean {
+  return Boolean(d.summary || (Array.isArray(d.moments) && d.moments.length) || d.pivot || d.intel);
+}
+function summaryKey(d: Record<string, unknown>): string {
+  return JSON.stringify([d.summary ?? null, Array.isArray(d.moments) ? d.moments : [], d.pivot ?? null, d.intel ?? null]);
+}
+
 function SummarizePanel({ sessionId }: { sessionId: string }) {
   const [loading, setLoading] = useState(true);
   const [summary, setSummary] = useState<string | null>(null);
@@ -390,7 +467,13 @@ function SummarizePanel({ sessionId }: { sessionId: string }) {
   const [loaded, setLoaded] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
+  // What the panel shows, as one key, so a read-back after a lost answer can tell a new summary from the one already on
+  // screen (sweep 2026-12-25).
+  const shownRef = useRef<string>(summaryKey({}));
+  const lostBeforeRef = useRef<string>(summaryKey({}));
+  const [lostHeld, setLostHeld] = useState(false);
   const apply = useCallback((d: Record<string, unknown>) => {
+    shownRef.current = summaryKey(d);
     setSummary((d.summary as string | null) ?? null);
     setPivot((d.pivot as PivotMoment | null) ?? null);
     setMoments(Array.isArray(d.moments) ? (d.moments as SalesMoment[]) : []);
@@ -400,22 +483,69 @@ function SummarizePanel({ sessionId }: { sessionId: string }) {
 
   // Generate (POST) — the LLM run. Used when nothing is stored yet AND for the
   // explicit "Re-summarize".
+  // After a run whose answer was lost: read the stored summary (no AI cost). "new" = it differs from what was on screen
+  // before the press, so it is shown; "none" = the read worked and shows nothing new.
+  const readLost = useCallback(async (): Promise<"new" | "none" | "failed"> => {
+    try {
+      const r = await fetch(`/api/coach/sales-session/${sessionId}/summarize`);
+      if (!r.ok) return "failed";
+      const d = (await r.json()) as Record<string, unknown>;
+      if (hasStoredSummary(d) && summaryKey(d) !== lostBeforeRef.current) {
+        apply(d);
+        return "new";
+      }
+      return "none";
+    } catch {
+      return "failed";
+    }
+  }, [sessionId, apply]);
+  const settleLost = useCallback((seen: "new" | "none" | "failed") => {
+    setLostHeld(seen === "failed");
+    setError(seen === "none" ? SUMMARY_LOST_NONE : null);
+  }, []);
+  // The held line's Try again reads, it never summarizes. Still failing keeps the line, which then says so.
+  const checkLost = useCallback(async () => {
+    settleLost(await readLost());
+  }, [readLost, settleLost]);
+
+  // Generate (POST) — the LLM run. Used when nothing is stored yet AND for the
+  // explicit "Re-summarize".
   const generate = useCallback(async () => {
     setLoading(true);
     setError(null);
+    lostBeforeRef.current = shownRef.current;
     try {
-      const res = await fetch(`/api/coach/sales-session/${sessionId}/summarize`, {
-        method: "POST",
-      });
-      const d = namingSignedOut(res.status, await res.json());
-      if (!res.ok) throw new Error(d.error ?? `HTTP ${res.status}`);
+      let res: Response;
+      let d: Record<string, unknown> | null;
+      try {
+        res = await fetch(`/api/coach/sales-session/${sessionId}/summarize`, {
+          method: "POST",
+        });
+        d = await res.json().catch(() => null);
+      } catch {
+        // No answer: the summary may have been written and stored. Read it before offering another paid run.
+        settleLost(await readLost());
+        return;
+      }
+      if (!res.ok) {
+        if (answerMayHaveLanded(res.status, d)) {
+          settleLost(await readLost());
+          return;
+        }
+        const b = namingSignedOut(res.status, d) as { error?: string } | null;
+        setError(b?.error ?? "The summary couldn't be written. Try again in a moment.");
+        return;
+      }
+      if (!d) {
+        // A 2xx whose body was cut off: the summary was written, so read it rather than write it again.
+        settleLost(await readLost());
+        return;
+      }
       apply(d);
-    } catch (e) {
-      setError(errorText(e));
     } finally {
       setLoading(false);
     }
-  }, [sessionId, apply]);
+  }, [sessionId, apply, readLost, settleLost]);
 
   // Founder 2026-07-07 (§1.5.1 / AMD-006 L3 — remove the unnecessary intermediate
   // step): opening the Summarize tab ACTIVATES the feature. Read back an existing
@@ -441,12 +571,7 @@ function SummarizePanel({ sessionId }: { sessionId: string }) {
         setReadFailed(false);
         const d = await res.json();
         if (cancelled) return;
-        if (
-          d.summary ||
-          (Array.isArray(d.moments) && d.moments.length) ||
-          d.pivot ||
-          d.intel
-        ) {
+        if (hasStoredSummary(d)) {
           apply(d);
           setLoading(false);
           return;
@@ -499,6 +624,9 @@ function SummarizePanel({ sessionId }: { sessionId: string }) {
           </button>
         </p>
       )}
+      {lostHeld && !loading && (
+        <LoadFailedLine onRetry={checkLost} className="text-xs text-amber-300">{SUMMARY_LOST_UNREAD}</LoadFailedLine>
+      )}
       {summary && (
         <p className="text-xs text-secondary leading-relaxed whitespace-pre-wrap">
           {plainBrief(summary)}
@@ -507,7 +635,7 @@ function SummarizePanel({ sessionId }: { sessionId: string }) {
       {/* A null summary after a completed run is ALWAYS a model failure/timeout here — the route 400s an empty
           transcript, so a reachable summary is never genuinely empty. Signal it (§3.4 honest-empty) instead of
           a blank panel with no error; the timeline/scores below still render if THEY succeeded (partial success). */}
-      {loaded && !loading && !error && !summary && (
+      {loaded && !loading && !error && !lostHeld && !summary && (
         <p className="text-xs text-amber-300">
           The summary couldn&apos;t be generated (the model may have timed out).{" "}
           <button
@@ -532,6 +660,7 @@ function SummarizePanel({ sessionId }: { sessionId: string }) {
       {loaded && (
         <LoadingButton
           pending={loading}
+          disabled={lostHeld}
           onClick={() => void generate()}
           className="inline-flex items-center gap-1.5 text-xs font-semibold text-brand hover:text-ember-400 disabled:opacity-60"
         >
@@ -578,19 +707,88 @@ function AskCoachPanel({ sessionId, onSeek }: { sessionId: string; onSeek?: (sec
     void loadSaved();
   }, [loadSaved]);
 
+  // A question whose answer was lost (sweep 2026-12-25): what was asked, in which chat, and what the thread and the saved
+  // chats held before the press, so a read of the saved chats can find the answer if the coach saved one.
+  const lostRef = useRef<{ q: string; chatId: string | null; turnCount: number; savedIds: Set<string> } | null>(null);
+  const [lostHeldQ, setLostHeldQ] = useState<string | null>(null);
+  const savedRef = useRef<SavedChat[]>([]);
+  const turnsRef = useRef<AskTurn[]>([]);
+  useEffect(() => {
+    savedRef.current = saved;
+    turnsRef.current = turns;
+  }, [saved, turns]);
+  const findLost = useCallback(async (): Promise<"new" | "none" | "failed"> => {
+    const lost = lostRef.current;
+    if (!lost) return "none";
+    latestSaved();
+    try {
+      const r = await fetch(`/api/coach/remote/ask?sessionId=${encodeURIComponent(sessionId)}`);
+      if (!r.ok) return "failed";
+      const j = (await r.json()) as { available?: boolean; chats?: SavedChat[] } | null;
+      if (!j?.available) return "failed";
+      const chats = j.chats ?? [];
+      setSaved(chats);
+      setSavedFailed(false);
+      const asked = (c: SavedChat, from: number) =>
+        c.turns.slice(from).some((t, i, rest) => t.role === "user" && t.content.trim() === lost.q && rest[i + 1]?.role === "coach");
+      const hit = lost.chatId
+        ? chats.find((c) => c.id === lost.chatId && asked(c, lost.turnCount))
+        : chats.find((c) => !lost.savedIds.has(c.id) && asked(c, 0));
+      if (!hit) return "none";
+      setChatId(hit.id);
+      setTurns(hit.turns);
+      setQuestion((cur) => (cur.trim() === lost.q ? "" : cur));
+      return "new";
+    } catch {
+      return "failed";
+    }
+  }, [sessionId, latestSaved]);
+  const settleLost = useCallback((seen: "new" | "none" | "failed") => {
+    setLostHeldQ(seen === "failed" ? (lostRef.current?.q ?? null) : null);
+    setError(seen === "none" ? ASK_LOST_NONE : null);
+    if (seen !== "failed") lostRef.current = null;
+  }, []);
+  const checkLost = useCallback(async () => {
+    settleLost(await findLost());
+  }, [findLost, settleLost]);
+  // Held only for the same question: a different one in the box can be asked.
+  const askHeld = lostHeldQ !== null && question.trim() === lostHeldQ;
+
   const ask = async (override?: string) => {
     const q = (override ?? question).trim();
     if (q.length < 3) return;
+    if (lostHeldQ !== null && q === lostHeldQ) return;
     setLoading(true);
     setError(null);
+    setLostHeldQ(null);
+    lostRef.current = { q, chatId, turnCount: turnsRef.current.length, savedIds: new Set(savedRef.current.map((c) => c.id)) };
+    type AskAnswer = { answer?: string | null; chatId?: string | null; citations?: Citation[]; suppressed?: boolean; error?: string };
     try {
-      const res = await fetch(`/api/coach/sales-session/${sessionId}/ask-coach`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ question: q, ...(chatId ? { chatId } : {}) }),
-      });
-      const d = namingSignedOut(res.status, await res.json()) as { answer?: string | null; chatId?: string | null; citations?: Citation[]; suppressed?: boolean; error?: string };
-      if (!res.ok) throw new Error(d.error ?? `HTTP ${res.status}`);
+      let res: Response | null = null;
+      let body: AskAnswer | null = null;
+      try {
+        res = await fetch(`/api/coach/sales-session/${sessionId}/ask-coach`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ question: q, ...(chatId ? { chatId } : {}) }),
+        });
+        body = (await res.json().catch(() => null)) as AskAnswer | null;
+      } catch {
+        res = null;
+      }
+      // No answer, or one cut off: the coach may have answered and saved it. The question stays in the box and the saved
+      // chats are read, so a saved answer is shown instead of asked for twice (before, this showed "HTTP 504" or a
+      // parser error).
+      if (!res || (res.ok && !body) || (!res.ok && answerMayHaveLanded(res.status, body))) {
+        settleLost(await findLost());
+        return;
+      }
+      lostRef.current = null;
+      const d = (namingSignedOut(res.status, body) ?? {}) as AskAnswer;
+      if (!res.ok) {
+        setError(d.error ?? "The coach couldn't answer that. Try again in a moment.");
+        return;
+      }
       setTurns((t) => [
         ...t,
         { role: "user", content: q, citations: [] },
@@ -599,8 +797,6 @@ function AskCoachPanel({ sessionId, onSeek }: { sessionId: string; onSeek?: (sec
       if (d.chatId) setChatId(d.chatId);
       // Only a box still holding the question asked is cleared: a follow-up typed while the coach answered stays.
       setQuestion((cur) => (cur.trim() === q ? "" : cur));
-    } catch (e) {
-      setError(errorText(e));
     } finally {
       setLoading(false);
     }
@@ -643,7 +839,7 @@ function AskCoachPanel({ sessionId, onSeek }: { sessionId: string; onSeek?: (sec
       <LoadingButton
         pending={loading}
         onClick={() => void ask()}
-        disabled={question.trim().length < 3}
+        disabled={question.trim().length < 3 || askHeld}
         className="mt-2 inline-flex items-center gap-1.5 text-xs font-semibold text-brand hover:text-ember-400 disabled:opacity-50"
       >
         Ask
@@ -661,6 +857,9 @@ function AskCoachPanel({ sessionId, onSeek }: { sessionId: string; onSeek?: (sec
       )}
       {!loading && turns.length === 0 && <PromptLibrary scope="call" onPick={setQuestion} />}
       {error && <p role="alert" className="text-xs text-amber-300 mt-2">{error}</p>}
+      {lostHeldQ !== null && !loading && (
+        <LoadFailedLine onRetry={checkLost} className="text-xs text-amber-300 mt-2">{ASK_LOST_UNREAD}</LoadFailedLine>
+      )}
       {thread}
       {chatId && (
         <button type="button" onClick={() => { setChatId(null); setTurns([]); }} className="mt-2 text-[11px] text-muted hover:text-primary">
