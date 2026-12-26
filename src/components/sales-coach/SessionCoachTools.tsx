@@ -294,6 +294,7 @@ function DissectPanel({ sessionId }: { sessionId: string }) {
       storedKeyRef.current = dissectKey(d?.dissect ?? null);
       if (d?.dissect) setDissect(d.dissect as DissectView);
       setReadFailed(false);
+      // unsaved-result: none (the dissect, the summary and Ask Coach answers are stored on the call and read back on load)
       const kept = lostRunRef.current ? null : readHold(DISSECT_HOLD_SCOPE, sessionId);
       if (kept?.stopped) {
         lostBeforeRef.current = storedKeyRef.current;

@@ -66,6 +66,7 @@ export function FollowThroughPanel({ sessionId, onSeek }: { sessionId: string; o
   // is judged the same after a reload.
   const putLost = (next: { run: LostRun; busy: boolean; phase: "running" | "failed" | "none" } | null) => {
     setLost(next);
+    // unsaved-result: none (the follow-through read is saved on the call and read back)
     keepRun("follow-through", sessionId, next && next.phase !== "none" ? next.run : null, next?.busy === true);
   };
   const lostTimer = useRef<ReturnType<typeof setTimeout> | null>(null);

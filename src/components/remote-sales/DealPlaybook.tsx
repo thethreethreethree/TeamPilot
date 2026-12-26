@@ -76,6 +76,7 @@ export function DealPlaybook({ dealId }: { dealId: string }) {
       return false;
     }
   }, [dealId]);
+  // unsaved-result: none (the review's evidence is saved on the deal's playbook and read back)
   const { held, freed, start, lose, settle } = useHeldRun({ maxDurationS: PLAYBOOK_MAX_S, freedLine: PLAYBOOK_FREED, read: readBack, store: { scope: "deal-playbook", key: dealId } });
 
   // Review with AI is a paid AI run: a lost answer is read back before it is offered again.

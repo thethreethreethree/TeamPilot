@@ -121,8 +121,10 @@ export async function POST(req: NextRequest) {
       const result = await generateTeamTrainingBrief(companyId, periodDays, tree.scoped ? { repIds: tree.repIds } : {});
       // Cache the fresh brief too, so a reload shows it "ready". Only a company-wide one: the cache is shared by every
       // manager, and a tree's brief replacing it would show one team's focuses to the others.
-      if (result.ok && !tree.scoped) await storeTeamBrief(companyId, result, periodDays);
-      return NextResponse.json(result);
+      const saved = result.ok && !tree.scoped ? await storeTeamBrief(companyId, result, periodDays) : false;
+      // saved: false when a built brief is kept nowhere (a tree's brief, or a store that failed), so the page marks it
+      // while shown (cross-exam round 60).
+      return NextResponse.json(result.ok && saved !== true ? { ...result, saved: false } : result);
     } catch (err) {
       return failed(err);
     }

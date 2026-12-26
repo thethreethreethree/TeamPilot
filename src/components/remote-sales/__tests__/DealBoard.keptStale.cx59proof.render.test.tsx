@@ -28,7 +28,7 @@ function stub() {
   }));
 }
 const deal = { id: "a", repId: "r", name: "Alpha", status: "open" as const, stageLabel: null, amount: 100, closeDate: null, nextCallDate: null, lastCallAt: null, createdAt: "2026-12-01T00:00:00Z", nextTodo: null };
-const playbookButton = () => screen.getByRole("button", { name: /Playbook/ });
+const playbookButton = () => screen.getByRole("button", { name: "Playbook" });
 
 describe("the kept playbook panel (cx59)", () => {
   it("an open after a plain close (nothing drafted or typed) reads the playbook again", async () => {

@@ -239,7 +239,7 @@ export function CareShell({
     // inline div, so the parent dashboard layout's <Sidebar/> rendered to its LEFT — the double-sidebar the
     // founder screenshotted. Kept CareShell's existing inner `flex` (row) + mobile drawer untouched; only the
     // wrapper became an overlay, so desktop AND the mobile drawer behave as before, now above the main chrome.
-    <div className="fixed inset-0 z-[60] top-[var(--top-notices-h,0px)] flex h-[calc(100dvh-var(--top-notices-h,0px))] w-full bg-base overflow-hidden">
+    <div className="fixed inset-0 z-[60] top-[var(--top-notices-h,0px)] bottom-[var(--update-banner-h,0px)] flex h-[calc(100dvh-var(--top-notices-h,0px)-var(--update-banner-h,0px))] w-full bg-base overflow-hidden">
       {/* Mobile backdrop — appears when the C.A.R.E sidebar is
           OPEN on a < md viewport. Tap dismisses. Without the
           backdrop the user can lose the sidebar context with no

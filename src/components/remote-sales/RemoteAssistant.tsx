@@ -51,6 +51,12 @@ export function RemoteAssistant() {
     };
   }, [term, attempt]);
   const scope = isManager ? whose : "mine";
+  // Each scope's asks mount on its first visit and stay, hidden when not chosen, so going Mine → Team → Mine neither asks
+  // a ?q= question again (a second paid run) nor throws an answer away (cross-exam round 60).
+  const [seen, setSeen] = useState<Array<"mine" | "team">>(["mine"]);
+  useEffect(() => {
+    setSeen((v) => (v.includes(scope) ? v : [...v, scope]));
+  }, [scope]);
   const pill = (on: boolean) => `px-2.5 py-1 text-xs ${on ? "bg-brand/15 font-semibold text-primary" : "text-secondary hover:text-primary"}`;
 
   return (
@@ -83,12 +89,16 @@ export function RemoteAssistant() {
       </p>
       {/* Both stay mounted and the other is hidden, so switching between deals and accounts never throws away a paid
           answer saved nowhere (supervisor round 59); neither reads anything until asked. */}
-      <div hidden={over !== "pipeline"}>
-        <AskPipeline key={`p-${scope}`} scope={scope} initial={scope === "mine" ? initial : undefined} onOpen={(id) => router.push(`/dashboard/remote-sales/pipeline?p=${id}`)} />
-      </div>
-      <div hidden={over !== "accounts"}>
-        <AskAccounts key={`a-${scope}`} scope={scope} />
-      </div>
+      {seen.map((s) => (
+        <div key={s} hidden={s !== scope}>
+          <div hidden={over !== "pipeline"}>
+            <AskPipeline scope={s} initial={s === "mine" ? initial : undefined} onOpen={(id) => router.push(`/dashboard/remote-sales/pipeline?p=${id}`)} />
+          </div>
+          <div hidden={over !== "accounts"}>
+            <AskAccounts scope={s} />
+          </div>
+        </div>
+      ))}
 
       <section aria-label="Your saved questions on calls" className="rounded-xl border border-default bg-surface p-3">
         <h3 className="mb-2 flex items-center gap-1.5 text-xs font-semibold text-secondary">

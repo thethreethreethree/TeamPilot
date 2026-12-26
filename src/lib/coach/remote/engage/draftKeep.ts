@@ -1,0 +1,97 @@
+/**
+ * An Engage step card's draft, kept in this tab across the card remounting (cross-exam round 60). Snoozing or pausing a
+ * step moves its card from the due list to "Coming up and paused", and switching the order or Mine/Team regroups the
+ * list: each is a different parent, so React mounts a new card and the paid AI draft (and any rewrite) on the old one was
+ * thrown away. The card now reads its draft back from here, keyed by enrolment and step, and writes it on every change.
+ *
+ * sessionStorage: this tab only, kept across a reload (so a kept draft need not hold the automatic update), gone when the
+ * tab closes. An entry older than a day is dropped when any entry is read. Mark sent clears its card's entry. Storage that
+ * is unavailable (private mode, full) reports false, and the card then marks its paid draft as saved nowhere.
+ */
+
+export type KeptDraft = {
+  draft: string | null;
+  subject: string | null;
+  paidShown: boolean;
+  beforeRephrase: string | null;
+  paidBeforeRephrase: boolean;
+  draftOpened: string[];
+  templateUsed: string | null;
+};
+
+const PREFIX = "elostate-engage-draft:";
+/** How long a kept draft lasts after its last change. */
+export const DRAFT_KEEP_MS = 24 * 60 * 60 * 1000;
+
+const strOrNull = (v: unknown): string | null => (typeof v === "string" ? v : null);
+
+function parse(raw: string | null, now: number): KeptDraft | null {
+  if (!raw) return null;
+  try {
+    const p = JSON.parse(raw) as Record<string, unknown> | null;
+    if (!p || typeof p !== "object") return null;
+    if (typeof p.savedAt !== "number" || !Number.isFinite(p.savedAt) || now - p.savedAt > DRAFT_KEEP_MS) return null;
+    const draft = strOrNull(p.draft);
+    const subject = strOrNull(p.subject);
+    if (draft === null && subject === null) return null;
+    return {
+      draft,
+      subject,
+      paidShown: p.paidShown === true && draft !== null,
+      beforeRephrase: strOrNull(p.beforeRephrase),
+      paidBeforeRephrase: p.paidBeforeRephrase === true,
+      draftOpened: Array.isArray(p.draftOpened) ? p.draftOpened.filter((n): n is string => typeof n === "string") : [],
+      templateUsed: strOrNull(p.templateUsed),
+    };
+  } catch {
+    return null;
+  }
+}
+
+/** Drops every entry older than a day, or that is not a draft. */
+function sweep(now: number): void {
+  const stale: string[] = [];
+  for (let i = 0; i < sessionStorage.length; i++) {
+    const k = sessionStorage.key(i);
+    if (k && k.startsWith(PREFIX) && !parse(sessionStorage.getItem(k), now)) stale.push(k);
+  }
+  for (const k of stale) sessionStorage.removeItem(k);
+}
+
+/** The card's kept draft, if one was kept in the last day. */
+export function readKeptDraft(key: string, now: number = Date.now()): KeptDraft | null {
+  try {
+    if (typeof sessionStorage === "undefined") return null;
+    sweep(now);
+    return parse(sessionStorage.getItem(PREFIX + key), now);
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Keeps the card's draft (or, when the card shows the flow's own text again, forgets it). True when the card's state is
+ * safe across a remount and a reload; false when storage refused it.
+ */
+export function keepDraft(key: string, d: KeptDraft, now: number = Date.now()): boolean {
+  try {
+    if (typeof sessionStorage === "undefined") return false;
+    if (d.draft === null && d.subject === null) {
+      sessionStorage.removeItem(PREFIX + key);
+      return true;
+    }
+    sessionStorage.setItem(PREFIX + key, JSON.stringify({ ...d, savedAt: now }));
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/** Forgets the card's draft (Mark sent, or the step otherwise finished). */
+export function forgetDraft(key: string): void {
+  try {
+    if (typeof sessionStorage !== "undefined") sessionStorage.removeItem(PREFIX + key);
+  } catch {
+    /* unavailable: nothing was kept */
+  }
+}

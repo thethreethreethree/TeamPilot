@@ -82,6 +82,7 @@ export function MeetingDebrief({ sessionId }: { sessionId: string }) {
         // unless its feedback landed.
         const kept = lostRunRef.current ? null : keptSend(sessionId);
         if (!kept) return;
+        // unsaved-result: none (the debrief and its feedback are saved and read back)
         if (j.debrief === kept.text && j.feedback) return keepRun(holdScope(sessionId), kept.text, null);
         lostRunRef.current = runOfHold(kept.hold);
         setText(kept.text);

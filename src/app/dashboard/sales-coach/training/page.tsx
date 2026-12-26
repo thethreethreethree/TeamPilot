@@ -260,8 +260,9 @@ function FocusItem({ text, practiceable }: { text: string; practiceable: boolean
           </Link>
         </span>
       </div>
-      {/* Cross-exam round 59: the guide is never saved, so a reload loses it; marked while MaterialPanel shows it. */}
-      <UnsavedResult shown={open && !loading && !materialRun.holds.material && !refusal && !!material} />
+      {/* Cross-exam round 59: the guide is never saved, so a reload loses it. Supervisor round 60: still marked once Learn
+          is closed, because the loaded guide stays in memory and opening Learn again shows it without paying. */}
+      <UnsavedResult shown={!loading && !materialRun.holds.material && !refusal && !!material} />
       {open && <MaterialPanel material={material} loading={loading} onRetry={fetchMaterial} hold={materialRun.holds.material} freed={materialRun.freed === "material"} refusal={refusal} />}
     </li>
   );

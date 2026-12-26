@@ -71,6 +71,7 @@ export function TopicSections({ sessionId, onSeek }: { sessionId: string; onSeek
   const keep = useCallback((run: LostRun | null): void => {
     const stopped = run?.timedOut === true ? run : null;
     const busy = busyNow.current !== null;
+    // unsaved-result: none (the topic sections are saved on the call and read back)
     keepRun(TOPIC_SECTIONS_HOLD_SCOPE, sessionId, stopped || busy ? run : null, busy && !stopped);
     setStoppedAt(stopped ? lostRunEndsAt(stopped) : false);
   }, [sessionId]);

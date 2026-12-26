@@ -36,7 +36,8 @@ describe("RemoteAccounts — Ask across the accounts per Mine / Team (review rou
     expect(await screen.findByText(/^The answer to “Which are going quiet\?” is already being written/)).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Team" }));
     await screen.findByText("Acme");
-    await waitFor(() => expect(screen.queryByText(/^The answer to “Which are going quiet\?”/)).toBeNull());
+    // Mine's panel stays mounted but hidden (supervisor round 60), so its line is never shown under Team.
+    await waitFor(() => expect(screen.getAllByText(/^The answer to “Which are going quiet\?”/).every((el) => el.closest("[hidden]"))).toBe(true));
     expect(posts).toEqual(["mine"]);
   });
 });

@@ -95,6 +95,12 @@ export function DealBoard({
   const [viewName, setViewName] = useState("");
   const [editStages, setEditStages] = useState(false);
   const [editPlaybook, setEditPlaybook] = useState(false);
+  // A playbook draft kept in this tab (after an update reload, say) is out of sight while the picker is closed: a line
+  // by the board says so and opens it (supervisor round 60). Read again each time the picker closes.
+  const [playbookDraftKept, setPlaybookDraftKept] = useState(false);
+  useEffect(() => {
+    if (!editPlaybook) setPlaybookDraftKept(readKeptDraft() !== null);
+  }, [editPlaybook]);
   const [editAiFields, setEditAiFields] = useState(false);
   const [editLimits, setEditLimits] = useState(false);
   const [editCategories, setEditCategories] = useState(false);
@@ -451,6 +457,12 @@ export function DealBoard({
         )}
       </div>
       {msg && <p role="status" className="text-xs text-amber-700 dark:text-amber-300">{msg}</p>}
+      {canEditStages && !editPlaybook && playbookDraftKept && (
+        <p role="status" className="text-xs text-secondary">
+          A playbook draft is kept in this tab and not set yet.{" "}
+          <button type="button" onClick={() => setEditPlaybook(true)} className="text-primary underline-offset-2 hover:underline">Open Playbook</button>
+        </p>
+      )}
       {/* Every open reads the playbook fresh; a paid draft and its edits are kept by the draft itself (cross-exam round 59). */}
       {editPlaybook && canEditStages && <PlaybookPicker onSaved={() => { setEditPlaybook(false); onStagesSaved(); }} />}
       {editAiFields && canEditStages && <AiFieldsEditor onSaved={() => { setEditAiFields(false); void loadAiFields(); }} />}

@@ -7,7 +7,7 @@ import { namingSignedOut, NEW_TAB_TITLE, signInAgainLink } from "@/lib/http/sign
 import { readAgainShows, sendJson } from "@/lib/http/fetchJson";
 import { stableKey } from "@/lib/http/lostAnswer";
 import { backAtWords, usePaidRunHold, type RunHold } from "@/lib/http/usePaidRunHold";
-import { parseElements, type Element } from "@/lib/coach/remote/revenue/playbook";
+import { parseElements, type Cite, type Element } from "@/lib/coach/remote/revenue/playbook";
 import { countLine, DRAFT_NAME, sampleLine, type DraftSample, type PlaybookDraft as Draft } from "@/lib/coach/remote/revenue/playbookDraft";
 import { DEAL_TYPE_WORD, type DealType } from "@/lib/coach/remote/revenue/dealType";
 import { ReportCites } from "./DealBrief";
@@ -53,17 +53,37 @@ type Shown = Draft & { sample: DraftSample; writtenAt: string | null };
 /** The draft reads won and lost deals of every type; a deal's type is not on the list it reads (cross-exam round 59). */
 export const typeNote = (word: string) => `The draft reads won and lost deals of every type, not only ${word} deals; it is saved as the playbook for ${word} deals.`;
 
-export const KEPT_DRAFT_KEY = "rss.playbook.draft";
+export const KEPT_DRAFT_KEY = "rss.playbook.draft.v1";
 const KEPT_MS = 24 * 60 * 60 * 1000;
 type Kept = { draft: Shown; name: string; at: number };
 export function readKeptDraft(now: number = Date.now()): { draft: Shown; name: string } | null {
   try {
     const k = JSON.parse(window.sessionStorage.getItem(KEPT_DRAFT_KEY) ?? "null") as Kept | null;
-    if (!k || typeof k.at !== "number" || now - k.at > KEPT_MS || !k.draft || !Array.isArray(k.draft.elements) || typeof k.name !== "string") return null;
+    if (!k || typeof k.at !== "number" || now - k.at > KEPT_MS || !isShown(k.draft) || typeof k.name !== "string") return null;
     return { draft: k.draft, name: k.name };
   } catch {
     return null;
   }
+}
+/**
+ * Every field the draft screen reads, so a kept draft of another shape (an older version of the app, a hand edit) is
+ * dropped instead of breaking the picker each time it opens (cross-exam round 60). Pure.
+ */
+const isStr = (x: unknown): x is string => typeof x === "string";
+const isNum = (x: unknown): x is number => typeof x === "number" && Number.isFinite(x);
+const isCites = (x: unknown) =>
+  Array.isArray(x) && x.every((c) => !!c && typeof c === "object" && isStr((c as Cite).sessionId) && isNum((c as Cite).seq) && ((c as Cite).atMs === null || isNum((c as Cite).atMs)));
+export function isShown(x: unknown): x is Shown {
+  if (!x || typeof x !== "object") return false;
+  const d = x as Partial<Shown>;
+  const sample = d.sample as Partial<DraftSample> | undefined;
+  return (
+    Array.isArray(d.elements) && d.elements.length > 0 &&
+    d.elements.every((e) => !!e && isStr(e.letter) && isStr(e.name) && isStr(e.question) && isStr(e.established) && isNum(e.won) && isNum(e.lost) && isCites(e.cites)) &&
+    Array.isArray(d.failures) && d.failures.every((f) => !!f && isStr(f.text) && isNum(f.lost) && isCites(f.cites)) &&
+    !!sample && isNum(sample.won) && isNum(sample.lost) && isNum(sample.calls) &&
+    (d.writtenAt === null || isStr(d.writtenAt))
+  );
 }
 /** true when the draft is kept (or there is none to keep); false when storage refused it. */
 function keepDraft(draft: Shown | null, name: string): boolean {
@@ -201,7 +221,9 @@ export function PlaybookDraft({ dealType, onSaved }: { dealType: DealType | ""; 
   const forWords = dealType ? ` for ${DEAL_TYPE_WORD[dealType]} deals` : "";
 
   return (
-    <div className="mt-2 space-y-2 text-xs" aria-label={BUTTON} role="group">
+    // A kept draft's boxes are safe in session storage, so the words typed in them do not hold the automatic update
+    // either (cross-exam round 60); a draft storage refused is held by the mark below.
+    <div className="mt-2 space-y-2 text-xs" aria-label={BUTTON} role="group" data-unsent={draft && kept ? "ignore" : undefined}>
       <UnsavedResult shown={!!draft && !kept} />
       <p className="text-secondary">{DRAFT_ABOUT}</p>
       {dealType && <p className="text-secondary">{typeNote(DEAL_TYPE_WORD[dealType])}</p>}
@@ -275,7 +297,7 @@ export function PlaybookDraft({ dealType, onSaved }: { dealType: DealType | ""; 
           {unsure === "checking" && <p role="status" className="text-[11px] text-amber-700 dark:text-amber-300">The server did not answer, so this may have been set. Reading your playbook to check…</p>}
           {unsure === "unread" && <LoadFailedLine onRetry={check} className="text-xs text-amber-700 dark:text-amber-300">{SAVE_UNREAD}</LoadFailedLine>}
           {saveMsg && <p role="alert" className="text-xs text-amber-700 dark:text-amber-300">{saveMsg}<SignInLink text={saveMsg} /></p>}
-          {draft.writtenAt && <p className="text-[10px] text-muted">Drafted {new Date(draft.writtenAt).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" })} · not saved: it is gone when you leave this page unless you use it</p>}
+          {draft.writtenAt && <p className="text-[10px] text-muted">Drafted {new Date(draft.writtenAt).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" })} · not set yet: kept in this browser tab for a day, until you use it or discard it</p>}
         </div>
       )}
     </div>

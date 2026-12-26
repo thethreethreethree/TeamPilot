@@ -18,6 +18,7 @@ import { answerMayHaveLanded } from "@/lib/http/fetchJson";
 import { busyRunSentence, comesBackSentence, lostRunEndsAt, markLost, startLostRun } from "@/lib/http/lostAnswer";
 import { clearHold, readHold, saveHold } from "@/lib/http/heldRunStore";
 import { SCORES_MAX_S } from "@/lib/http/webRunWindows";
+import { UnsavedResult } from "@/components/system/UnsavedResult";
 
 /**
  * PivotAndScores — the two additions the founder asked to append to the summary
@@ -53,7 +54,8 @@ export type {
 } from "@/lib/coach/v5/summaryTypes";
 
 type ScoresResult =
-  | { state: "ok"; scores: ScoreCategory[]; hasSignal: boolean; rubricOff?: boolean }
+  // stored: read from the call's saved After Pitch; otherwise scored fresh and saved nowhere (cross-exam round 60).
+  | { state: "ok"; scores: ScoreCategory[]; hasSignal: boolean; rubricOff?: boolean; stored?: boolean }
   | { state: "forbidden" } // §A18 — caller is not the owner (or not a sales call): nothing to show
   | { state: "refused"; message: string } // the route said why, in a sentence
   | { state: "held"; busy: boolean; until: number; stopped?: boolean } // the answer was lost, or a run is already going
@@ -105,7 +107,7 @@ function fetchScores(sessionId: string): Promise<ScoresResult> {
   const p = (async (): Promise<ScoresResult> => {
     const run = startLostRun(SCORES_MAX_S);
     let res: Response | null = null;
-    let d: { scores?: unknown; hasSignal?: unknown; rubricOff?: unknown; error?: unknown; status?: unknown } | null = null;
+    let d: { scores?: unknown; hasSignal?: unknown; rubricOff?: unknown; stored?: unknown; error?: unknown; status?: unknown } | null = null;
     try {
       res = await fetch(`/api/coach/sales-session/${sessionId}/summary-scores`, { method: "POST" });
       d = await res.json().catch(() => null);
@@ -133,6 +135,7 @@ function fetchScores(sessionId: string): Promise<ScoresResult> {
       scores: Array.isArray(d?.scores) ? (d.scores as ScoreCategory[]) : [],
       hasSignal: !!d?.hasSignal,
       rubricOff: d?.rubricOff === true,
+      stored: d?.stored === true,
     };
   })().then((r) => {
     // Cache only settled, meaningful results (ok / forbidden). A refusal must NOT stick — otherwise one failed fetch
@@ -461,6 +464,9 @@ function ScoresSection({ sessionId }: { sessionId: string }) {
 
   return (
     <div className="rounded-lg border border-default bg-surface p-3">
+      {/* Cross-exam round 60: scores worked out fresh (no After Pitch) are a paid run saved nowhere, and a reload pays for
+          them again, so they are marked while shown; scores read from the saved After Pitch are not. */}
+      <UnsavedResult shown={!result.stored} />
       <div className="flex items-baseline gap-2">
         <h4 className="text-xs font-semibold text-primary">Your scores</h4>
         <span className="text-[11px] text-tertiary">Private to you</span>

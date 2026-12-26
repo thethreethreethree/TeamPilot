@@ -48,8 +48,9 @@ export default function Modal({
   }[size];
 
   return (
+    // Ends above the update notice (z-[80], supervisor round 60) so a tall dialog's buttons are never under it.
     <div
-      className={`fixed inset-0 bg-black/60 backdrop-blur-sm flex items-center justify-center ${layerClass} p-4`}
+      className={`fixed inset-x-0 top-0 bottom-[var(--update-banner-h,0px)] bg-black/60 backdrop-blur-sm flex items-center justify-center ${layerClass} p-4`}
       onClick={(e) => {
         if (closeOnBackdrop && e.target === e.currentTarget) dialogRef.requestClose();
       }}
@@ -60,7 +61,7 @@ export default function Modal({
         role="dialog"
         aria-modal="true"
         aria-labelledby="modal-title"
-        className={`glass-card w-full ${widthClass} p-6 max-h-[90dvh] overflow-y-auto`}
+        className={`glass-card w-full ${widthClass} p-6 max-h-[calc(90dvh-var(--update-banner-h,0px))] overflow-y-auto`}
         onClick={(e) => e.stopPropagation()}
       >
         <div className="flex items-center justify-between mb-4">

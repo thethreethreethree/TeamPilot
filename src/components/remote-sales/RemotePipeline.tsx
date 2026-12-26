@@ -387,7 +387,7 @@ export function RemotePipeline() {
             {tiles}
             {/* C-DEAL-75: the quarter's closed won against the target, and coverage — the Forecast view's own numbers. */}
             <QuarterTarget key={`q-${whose}`} deals={whose === "team" ? data.prospects : [...data.prospects, ...(data.coOwned ?? [])]} people={whose === "team" ? teamRows(data.prospects, people, data.viewerId) : undefined} whose={whose} today={companyToday} onOpenForecast={() => setView("forecast")} />
-            {data.prospects.length > 0 && <AskPipeline key={whose} scope={whose} onOpen={goTo} />}
+            <KeptAskPipeline whose={whose} show={data.prospects.length > 0} onOpen={goTo} />
             {boardSelected && (
               <section ref={panelRef} aria-label="Deal" className="scroll-mt-4 rounded-xl border border-brand bg-surface p-1">
                 {/* Keyed by the deal (review 2026-12-14): reused, the panel kept the last deal's next-call date (an
@@ -448,7 +448,7 @@ export function RemotePipeline() {
         <>
       {tiles}
 
-      {!simple && data && data.prospects.length > 0 && <AskPipeline key={whose} scope={whose} onOpen={goTo} />}
+      {!simple && data && <KeptAskPipeline whose={whose} show={data.prospects.length > 0} onOpen={goTo} />}
 
       {failed && !data ? (
         <LoadFailedLine onRetry={() => load()} className="justify-center rounded-xl border border-default bg-surface p-6 text-center text-xs text-muted">Couldn&apos;t load the pipeline.</LoadFailedLine>
@@ -1276,6 +1276,27 @@ type PipelineCitation = { ref: number; prospectId: string; name: string };
 const PIPELINE_STARTERS = ["Which deals are at risk of slipping?", "Which prospects have no next call booked?", "What should I do first this week?"];
 /** The ask-pipeline route's maxDuration (src/app/api/coach/remote/ask-pipeline/route.ts). */
 const ASK_PIPELINE_MAX_S = 60;
+
+/**
+ * The pipeline's Ask, one panel per Mine/Team once seen, kept mounted and hidden when not chosen or when there are no
+ * deals to ask about, so a switch never throws away a paid answer saved nowhere (supervisor round 60). Each panel keeps
+ * its own scope, so an answer from one is never shown under the other.
+ */
+export function KeptAskPipeline({ whose, show, onOpen }: { whose: string; show: boolean; onOpen: (id: string) => void }) {
+  const [seen, setSeen] = useState<string[]>(show ? [whose] : []);
+  useEffect(() => {
+    if (show) setSeen((v) => (v.includes(whose) ? v : [...v, whose]));
+  }, [whose, show]);
+  return (
+    <>
+      {seen.map((w) => (
+        <div key={w} hidden={w !== whose || !show}>
+          <AskPipeline scope={w} onOpen={onOpen} />
+        </div>
+      ))}
+    </>
+  );
+}
 
 export function AskPipeline({ scope, onOpen, initial }: { scope: string; onOpen: (id: string) => void; initial?: string }) {
   const [q, setQ] = useState("");

@@ -86,6 +86,7 @@ export function DealAiFields({ dealId }: { dealId: string }) {
       return false;
     }
   }, [dealId]);
+  // unsaved-result: none (the fill's answers are saved on the deal's fields and read back)
   const { held, freed, start, lose, settle } = useHeldRun({ maxDurationS: AI_FIELDS_MAX_S, freedLine: AI_FIELDS_FREED, read: readBack, store: { scope: "deal-ai-fields", key: dealId } });
 
   // Fill from calls is a paid AI run: a lost answer is read back before it is offered again.

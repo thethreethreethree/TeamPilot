@@ -14,7 +14,7 @@ const cases: Array<[string, RegExp]> = [
   ["src/components/layout/Sidebar.tsx", /fixed left-0 top-\[var\(--top-notices-h,0px\)\] h-\[calc\(100dvh-var\(--top-notices-h,0px\)-var\(--update-banner-h,0px\)\)\] w-64/], // less the update banner (supervisor round 59)
   ["src/components/layout/Sidebar.tsx", /fixed left-0 top-\[var\(--top-notices-h,0px\)\] h-\[calc\(100vh-var\(--top-notices-h,0px\)\)\] w-12/],
   ["src/app/dashboard/layout.tsx", /pt-\[var\(--top-notices-h,0px\)\]/],
-  ["src/components/care/CareShell.tsx", /fixed inset-0 z-\[60\] top-\[var\(--top-notices-h,0px\)\] flex h-\[calc\(100dvh-var\(--top-notices-h,0px\)\)\]/],
+  ["src/components/care/CareShell.tsx", /fixed inset-0 z-\[60\] top-\[var\(--top-notices-h,0px\)\] bottom-\[var\(--update-banner-h,0px\)\] flex h-\[calc\(100dvh-var\(--top-notices-h,0px\)-var\(--update-banner-h,0px\)\)\]/], // and the update banner (cross-exam round 60)
   ["src/components/sales-coach/SalesCoachShell.tsx", /fixed inset-0 z-\[60\] top-\[var\(--top-notices-h,0px\)\]/],
   ["src/components/remote-sales/RemoteSalesShell.tsx", /fixed inset-0 z-\[60\] top-\[var\(--top-notices-h,0px\)\]/],
   ["src/components/care/mobile/CareRadialHome.tsx", /fixed inset-0 z-\[60\] top-\[var\(--top-notices-h,0px\)\]/],

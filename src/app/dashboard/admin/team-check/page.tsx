@@ -319,7 +319,7 @@ function NudgeModal({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-ink-950/70 backdrop-blur-sm">
+    <div className="fixed inset-x-0 top-0 bottom-[var(--update-banner-h,0px)] z-50 flex items-center justify-center p-4 bg-ink-950/70 backdrop-blur-sm">
       <div ref={dialogRef} role="dialog" aria-modal="true" aria-label="Send check-in" className="w-full max-w-lg glass-card p-5">
         <div className="flex items-start justify-between mb-3 gap-3">
           <div className="min-w-0 flex-1">

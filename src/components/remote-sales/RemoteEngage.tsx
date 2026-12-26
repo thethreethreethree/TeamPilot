@@ -29,6 +29,7 @@ import { CATEGORY_REASONS, CATEGORY_WORD, DEAL_CATEGORIES, REASON_WORD, type Cat
 import { sendJson } from "@/lib/http/fetchJson";
 import { freedRunLine, heldRunLine, usePaidRunHold } from "@/lib/http/usePaidRunHold";
 import { UnsavedResult } from "@/components/system/UnsavedResult";
+import { forgetDraft, keepDraft, readKeptDraft } from "@/lib/coach/remote/engage/draftKeep";
 import { errorText } from "@/lib/http/errorText";
 import { useLatestOnly } from "@/lib/hooks/useLatestOnly";
 import { countOf } from "@/lib/format/countOf";
@@ -240,8 +241,12 @@ const AGENT_DRAFT_MAX_S = 60;
  * never shows the last step's draft, subject or note (review round 59).
  */
 function StepCard({ item, outcomes, onDone, templates = [], reasons }: { item: Item; outcomes: Outcome[]; onDone: () => void | Promise<unknown>; templates?: Template[]; reasons?: string[] }) {
+  // Cross-exam round 60: snoozing or pausing moves this card to "Coming up and paused", and Order or Mine/Team regroups
+  // the list, so the card remounts; its draft is read back from this tab (draftKeep) instead of being thrown away.
+  const keepKey = `${item.enrolmentId}:${item.stepIndex}`;
+  const [kept] = useState(() => readKeptDraft(keepKey));
   // C-ENG-17: the subject as sent — the step's, or a picked template's (filled for this person).
-  const [subject, setSubject] = useState<string | null>(null);
+  const [subject, setSubject] = useState<string | null>(kept?.subject ?? null);
   const [busy, setBusy] = useState(false);
   const [outcome, setOutcome] = useState("");
   const [note, setNote] = useState("");
@@ -249,19 +254,19 @@ function StepCard({ item, outcomes, onDone, templates = [], reasons }: { item: I
   const [copied, setCopied] = useState(false);
   // E32 (F24.1): an AI draft of this email from the deal's newest call. It replaces the flow's text only on this screen,
   // for the rep to read and change; nothing is sent or saved.
-  const [draft, setDraft] = useState<string | null>(null);
+  const [draft, setDraft] = useState<string | null>(kept?.draft ?? null);
   const [drafting, setDrafting] = useState(false);
   const [draftNote, setDraftNote] = useState<string | null>(null);
   // C-ENG-20 (2026-12-26): collateral the buyer opened that the last AI draft was also given, named so the rep knows why
   // a draft offers help with a deck. Gone once the email is no longer that draft (the flow's text or a template).
-  const [draftOpened, setDraftOpened] = useState<string[]>([]);
+  const [draftOpened, setDraftOpened] = useState<string[]>(kept?.draftOpened ?? []);
   // C-ENG-42: the email in another tone. Replaces the text on screen only; the text before it is kept for one undo.
   const [rephrasing, setRephrasing] = useState(false);
-  const [beforeRephrase, setBeforeRephrase] = useState<string | null>(null);
+  const [beforeRephrase, setBeforeRephrase] = useState<string | null>(kept?.beforeRephrase ?? null);
   // Review round 59: whether the email on screen is a paid AI answer (a draft or a rewrite), saved nowhere, so the
   // page marks it while shown. A template replaces it and clears this; an undone rewrite puts back what came before.
-  const [paidShown, setPaidShown] = useState(false);
-  const [paidBeforeRephrase, setPaidBeforeRephrase] = useState(false);
+  const [paidShown, setPaidShown] = useState(kept?.paidShown ?? false);
+  const [paidBeforeRephrase, setPaidBeforeRephrase] = useState(kept?.paidBeforeRephrase ?? false);
   // C-ENG-17: the deal brief beside the draft, opened on demand (a read, never a new AI call).
   const [showBrief, setShowBrief] = useState(false);
   // C-ENG-47: Ask Coach about this step's deal, inside Engage (its calls read only when opened).
@@ -270,7 +275,15 @@ function StepCard({ item, outcomes, onDone, templates = [], reasons }: { item: I
   const [scriptId, setScriptId] = useState<string | null>(null);
   // 0553 (C-ENG-05): the template this email was written from, sent with "done" for the per-template results. An AI
   // draft replaces the text, so it clears it; a snippet, a rephrase or the rep's own edits keep it.
-  const [templateUsed, setTemplateUsed] = useState<string | null>(null);
+  const [templateUsed, setTemplateUsed] = useState<string | null>(kept?.templateUsed ?? null);
+  // Whether this card's draft is kept in the tab (cross-exam round 60): a kept draft survives a remount and a reload, so
+  // only a paid draft that could not be kept is marked as saved nowhere. Once the step is finished nothing is kept again.
+  const [draftKept, setDraftKept] = useState(true);
+  const stepFinished = useRef(false);
+  useEffect(() => {
+    if (stepFinished.current) return;
+    setDraftKept(keepDraft(keepKey, { draft, subject, paidShown, beforeRephrase, paidBeforeRephrase, draftOpened, templateUsed }));
+  }, [keepKey, draft, subject, paidShown, beforeRephrase, paidBeforeRephrase, draftOpened, templateUsed]);
   const s = item.step;
   // A draft whose answer was lost, or that the route says is already being written, holds this button until that run
   // has had time to finish (usePaidRunHold, sweep 2026-12-25): the draft isn't saved, so one press pays for one draft.
@@ -340,6 +353,11 @@ function StepCard({ item, outcomes, onDone, templates = [], reasons }: { item: I
       if (!r.ok && !j.already) throw new Error(j.error ?? "Couldn't save that.");
       // Review round 59: a sent email used the draft, so nothing paid is left unsaved on this card.
       if (kind === "complete_step") setPaidShown(false);
+      // Cross-exam round 60: a finished step's draft is not kept for a card that will not come back.
+      if (kind === "complete_step" || kind === "skip_step" || kind === "replied" || kind === "remove") {
+        stepFinished.current = true;
+        forgetDraft(keepKey);
+      }
       onDone();
     } catch (e) {
       setErr(errorText(e, "Couldn't save that."));
@@ -377,7 +395,7 @@ function StepCard({ item, outcomes, onDone, templates = [], reasons }: { item: I
   const openScript = scriptId ? templates.find((t) => t.id === scriptId && t.kind === "script") ?? null : null;
   return (
     <li className={`rounded-xl border bg-surface p-3 text-xs ${item.overdue && item.state === "active" ? "border-amber-500/50" : "border-default"}`}>
-      <UnsavedResult shown={draft !== null && paidShown} />
+      <UnsavedResult shown={draft !== null && paidShown && !draftKept} />
       <div className="flex flex-wrap items-baseline justify-between gap-2">
         <span className="min-w-0">
           <span className="inline-flex items-center gap-1 font-semibold text-primary">

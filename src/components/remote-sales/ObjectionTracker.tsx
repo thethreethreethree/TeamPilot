@@ -100,6 +100,7 @@ export function ObjectionTracker() {
   const putHold = (h: ReadHold | null) => {
     holdRef.current = h;
     setHold(h);
+    // unsaved-result: none (each read stores what it finds, and the tracker is read back)
     keepRun(READ_HOLD_SCOPE, READ_HOLD_KEY, h && h.phase !== "none" && h.run.timedOut && !h.busy ? h.run : null);
   };
   // A stopped read kept from before a reload: held again until the server has let go of it. What was read before the

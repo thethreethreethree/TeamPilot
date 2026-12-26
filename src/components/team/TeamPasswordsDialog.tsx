@@ -198,7 +198,7 @@ export function TeamPasswordsDialog({ open, onClose }: { open: boolean; onClose:
   };
 
   return (
-    <div className="fixed inset-0 z-[80] flex items-center justify-center p-4 bg-black/60" onClick={() => dialogRef.requestClose()}>
+    <div className="fixed inset-x-0 top-0 bottom-[var(--update-banner-h,0px)] z-[80] flex items-center justify-center p-4 bg-black/60" onClick={() => dialogRef.requestClose()}>
       <div ref={dialogRef} role="dialog" aria-modal="true" aria-label="Team passwords" className="w-full max-w-lg rounded-2xl border border-default bg-surface p-5" onClick={(e) => e.stopPropagation()}>
         <div className="flex items-center justify-between mb-1">
           <div className="flex items-center gap-2">

@@ -130,6 +130,7 @@ export function PitchScorePanel({
     const body = await reread();
     if (!body) return setState({ kind: "failed", message: "Could not load this pitch's score.", retryable: true, reread: true });
     // A first score held before a reload (review round 49): still unscored, so it is held again until it settles.
+    // unsaved-result: none (the pitch score and a re-score are stored and read back on load)
     const kept = body.pitch || body.hidden || lostRunRef.current ? null : readHold(SCORE_HOLD_SCOPE, sessionId);
     if (kept) {
       lostRunRef.current = runOfHold(kept);
@@ -638,7 +639,7 @@ function DisputeSheet({
   };
 
   return (
-    <div className="fixed inset-0 z-[80] flex items-end sm:items-center sm:justify-center bg-black/60" onClick={() => dialogRef.requestClose()}>
+    <div className="fixed inset-x-0 top-0 bottom-[var(--update-banner-h,0px)] z-[80] flex items-end sm:items-center sm:justify-center bg-black/60" onClick={() => dialogRef.requestClose()}>
       <div
         ref={dialogRef}
         role="dialog"

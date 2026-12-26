@@ -278,8 +278,9 @@ export default function TimeOffReviewPage() {
 
   return (
     <div className="flex-1 min-h-0 overflow-y-auto bg-base px-4 pt-[max(1rem,env(safe-area-inset-top))] pb-10 max-w-3xl mx-auto w-full">
-      {/* Cross-exam round 59: the evaluation is saved nowhere; approving or denying, or changing the request, clears it. */}
-      <UnsavedResult shown={!!v} />
+      {/* Cross-exam round 59: the evaluation is saved nowhere; approving or denying, or changing the request, clears it.
+          Only its AI proposal is paid: a verdict with no proposal is worked out again for free (cross-exam round 60). */}
+      <UnsavedResult shown={!!evaluation?.proposal} />
       <ScheduleNav />
       <div className="flex items-center gap-2 mb-1">
         <CalendarClock className="w-6 h-6 text-brand" aria-hidden />

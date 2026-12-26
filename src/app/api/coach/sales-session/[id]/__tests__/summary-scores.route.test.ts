@@ -68,7 +68,10 @@ describe("POST /summary-scores", () => {
     m(getLatestAfterPitchSummaryAdmin).mockResolvedValue({ scores: [{ key: "kept", score: 4 }] });
     const res = await call();
     expect(res.status).toBe(200);
-    expect((await res.json()).scores).toEqual([{ key: "kept", score: 4 }]);
+    const body = await res.json();
+    expect(body.scores).toEqual([{ key: "kept", score: 4 }]);
+    // Cross-exam round 60: said to be stored, so the page does not hold an update for them.
+    expect(body.stored).toBe(true);
     expect(m(generateSalesScores)).not.toHaveBeenCalled();
   });
 
@@ -76,7 +79,9 @@ describe("POST /summary-scores", () => {
     m(getLatestAfterPitchSummaryAdmin).mockResolvedValue(null);
     const res = await call();
     expect(res.status).toBe(200);
-    expect((await res.json()).scores).toEqual([{ key: "fresh", score: 3 }]);
+    const body = await res.json();
+    expect(body.scores).toEqual([{ key: "fresh", score: 3 }]);
+    expect(body.stored).toBeUndefined(); // saved nowhere (cross-exam round 60)
   });
 
   it("a failed read of the After Pitch answers 500 and runs no fresh scoring", async () => {

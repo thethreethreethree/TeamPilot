@@ -128,6 +128,7 @@ export function MacroCallView({ sessionId, onFullView, onSeek }: { sessionId: st
   const putPrepHold = (h: PrepHold | null) => {
     prepHoldRef.current = h;
     setPrepHold(h);
+    // unsaved-result: none (the prep brief, its rewrite, the coaching and the follow-up drafts are stored and read back)
     keepRun("macro-prep", sessionId, h && h.phase !== "none" ? h.run : null, h?.busy != null);
   };
   useEffect(() => {

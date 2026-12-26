@@ -33,6 +33,8 @@ function serve(items: unknown[]) {
 afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
+  // Cross-exam round 60: a step card keeps its draft in this tab, so one test's draft must not reach the next.
+  window.sessionStorage.clear();
 });
 
 describe("Engage — copy the manager (F24.3)", () => {

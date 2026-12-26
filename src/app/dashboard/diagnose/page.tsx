@@ -101,12 +101,18 @@ export default function DiagnosePage() {
     loadSignals();
   }, []);
 
-  // Auto-save on any change to the run.
+  // Auto-save on any change to the run. The run itself carries only the paid outside views and the chosen candidate
+  // (with its ripples): the hypothesis and the candidate list live in liveRun, so they never made a fresh run count as
+  // started, and a fresh session saved nothing at all (cross-exam round 60). A run counts once it holds any of them, and
+  // a closed one is not written back after clearRun().
   useEffect(() => {
-    if (run.startedAt === "demo-start" && run.candidates.length === 0 && !run.problemHypothesis) {
-      // Empty run — don't churn the storage.
-      return;
-    }
+    const empty =
+      run.startedAt === "demo-start" &&
+      run.candidates.length === 0 &&
+      !run.problemHypothesis &&
+      run.outsideViews.length === 0 &&
+      !run.chosen;
+    if (empty || run.resolutionId) return;
     saveRun(run);
   }, [run]);
 
@@ -340,6 +346,8 @@ export default function DiagnosePage() {
       setClosedResolutionId(closeData.resolutionId ?? null);
       setRun((r) => ({
         ...r,
+        // The run is closed: the auto-save does not write it back after clearRun() below (cross-exam round 60).
+        resolutionId: closeData.resolutionId ?? "closed",
         chosen: r.chosen
           ? { ...r.chosen, resolutionId: closeData.resolutionId }
           : r.chosen,
@@ -360,8 +368,9 @@ export default function DiagnosePage() {
 
   return (
     <div className="min-h-screen bg-base">
-      {/* Cross-exam round 59: the outside view is kept with the run in this browser, but a ripple trace is not until its
-          candidate is chosen; marked while it is the only copy. */}
+      {/* Cross-exam round 60: the outside views and the chosen candidate (with its ripples) are saved with the run in this
+          browser by the auto-save above, but a ripple trace is not until its candidate is chosen; marked while it is the
+          only copy. */}
       <UnsavedResult shown={!!ripples && ripples.length > 0 && run.chosen?.predictedRipples !== ripples} />
       <TopBar
         title="Living Diagnosis"

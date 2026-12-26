@@ -7,6 +7,7 @@ import { Field, Textarea } from "@/components/ui/Field";
 import { LearningHint } from "@/components/learning/LearningHint";
 import { useSseStream } from "@/lib/hooks/useSseStream";
 import type { ChatMessage, ChatTopic } from "@/lib/data/chats";
+import { UnsavedResult } from "@/components/system/UnsavedResult";
 
 /**
  * FormulateResponseModal — three-question structured compose, then
@@ -68,6 +69,9 @@ export function FormulateResponseModal({
   return (
     <Modal open onClose={onClose} title="Formulate a fuller response" size="xl">
       <div className="space-y-3">
+        {/* Cross-exam round 60: the composed draft is a paid answer saved nowhere until it is used, so it is marked while
+            shown; part of a draft still streaming is not the draft. */}
+        <UnsavedResult shown={composedReady} />
         <LearningHint
           as="block"
           category="Chat · Formulate"

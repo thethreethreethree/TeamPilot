@@ -108,7 +108,7 @@ describe("the board's playbook picker with a kept draft (round 59)", () => {
   it("reopens with the draft open and in sight, and the playbook read fresh", async () => {
     const posts = stub();
     const r = render(<DealBoard deals={[deal]} stages={[]} canEditStages onStagesSaved={() => {}} onOpen={() => {}} repName={null} today="2026-12-26" />);
-    const pb = () => screen.getByRole("button", { name: /Playbook/ });
+    const pb = () => screen.getByRole("button", { name: "Playbook" });
     fireEvent.click(pb());
     await screen.findByText(/Now: BANT/);
     const details = screen.getByText("Draft from our won deals", { selector: "summary" }).closest("details")!;
@@ -122,7 +122,7 @@ describe("the board's playbook picker with a kept draft (round 59)", () => {
     expect(screen.queryByDisplayValue("Economic buyer")).toBeNull();
     r.unmount();
     render(<DealBoard deals={[deal]} stages={[]} canEditStages onStagesSaved={() => {}} onOpen={() => {}} repName={null} today="2026-12-26" />);
-    fireEvent.click(screen.getByRole("button", { name: /Playbook/ }));
+    fireEvent.click(screen.getByRole("button", { name: "Playbook" }));
     expect(await screen.findByDisplayValue("Economic buyer")).toBeTruthy();
     expect(screen.getByText("Draft from our won deals", { selector: "summary" }).closest("details")!.open).toBe(true);
     expect(posts).toHaveLength(1);

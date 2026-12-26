@@ -34,8 +34,16 @@ export function AskAccounts({ scope, ids, waiting = false }: { scope: "mine" | "
   // Bumped when the accounts in view change: an answer still in flight was about the old ones and is dropped
   // (review 2026-12-15), instead of landing in the cleared thread under the new filters.
   const genRef = useRef(0);
+  // The conversation about the accounts shown before a filter or search changed them: kept below, read only, instead of
+  // thrown away, because its answers were paid for and are saved nowhere (supervisor round 60). Follow-ups start fresh.
+  // A second change adds to it rather than replacing it, so an older kept answer is not lost either.
+  const [earlier, setEarlier] = useState<Turn[] | null>(null);
+  const threadRef = useRef<Turn[]>([]);
+  threadRef.current = thread;
   useEffect(() => {
     genRef.current += 1;
+    const was = threadRef.current;
+    if (was.length > 0) setEarlier((prev) => [...(prev ?? []), ...was]);
     setThread([]);
     setNote(null);
     setBusy(false);
@@ -88,7 +96,23 @@ export function AskAccounts({ scope, ids, waiting = false }: { scope: "mine" | "
 
   return (
     <section aria-label="Ask about these accounts" className="rounded-xl border border-default bg-surface p-3">
-      <UnsavedResult shown={thread.length > 0} />
+      <UnsavedResult shown={thread.length > 0 || !!earlier} />
+      {earlier && (
+        <details className="mb-3 rounded-lg border border-default p-2" open>
+          <summary className="cursor-pointer text-[11px] text-secondary">Asked about the accounts shown before the list changed</summary>
+          <ol className="mt-2 space-y-3" aria-label="Earlier conversation">
+            {earlier.map((t, i) => (
+              <li key={i} className="space-y-1">
+                <p className="text-xs font-semibold text-primary">{t.question}</p>
+                <p className="whitespace-pre-wrap text-xs leading-relaxed text-primary">{parts(t)}</p>
+                <p className="text-[10px] text-secondary">Based on {t.accounts} {t.accounts === 1 ? "account" : "accounts"}</p>
+                <CopyAnswer text={namedPlainText(t.answer, "A", t.citations)} />
+              </li>
+            ))}
+          </ol>
+          <button type="button" onClick={() => setEarlier(null)} className="mt-2 text-[11px] text-secondary hover:text-primary hover:underline">Put it away</button>
+        </details>
+      )}
       {thread.length > 0 && (
         <ol className="mb-3 space-y-3" aria-label="This conversation">
           {thread.map((t, i) => (

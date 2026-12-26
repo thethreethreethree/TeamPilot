@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { describe, it, expect, vi, afterEach, beforeEach } from "vitest";
 import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { render, screen, cleanup, act } from "@testing-library/react";
 
 /**
@@ -35,6 +36,17 @@ describe("room for the update banner (round 59)", () => {
     r.unmount();
     expect(document.documentElement.style.getPropertyValue("--update-banner-h")).toBe("");
   });
+  it("counts the banner's bottom margin (the phone's safe area) in the room (cross-exam round 60)", async () => {
+    const real = window.getComputedStyle;
+    vi.spyOn(window, "getComputedStyle").mockImplementation((el: Element) => {
+      const st = real(el);
+      return el.getAttribute("role") === "status" ? ({ ...st, marginBottom: "34px" } as CSSStyleDeclaration) : st;
+    });
+    render(<VersionWatcher />);
+    await settle();
+    await screen.findByText("A new version of the app is available.");
+    expect(document.documentElement.style.getPropertyValue("--update-banner-h")).toBe("94px");
+  });
   it("no banner, no room", async () => {
     vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify({ build: { commit: "old" } }), { status: 200 })));
     render(<VersionWatcher />);
@@ -49,7 +61,45 @@ describe("room for the update banner (round 59)", () => {
       ["src/components/care/CareChatWidget.tsx", "bottom-[calc(1rem+var(--update-banner-h,0px))]", 2],
       ["src/components/care/CareChatWidget.tsx", "calc(100dvh-2rem-var(--update-banner-h,0px))", 1],
       ["src/components/feedback/FeedbackButton.tsx", "bottom-[calc(1rem+var(--update-banner-h,0px))]", 1],
+      // Cross-exam round 60: the full-screen shells end above it too.
+      ["src/components/care/CareShell.tsx", "bottom-[var(--update-banner-h,0px)]", 1],
+      ["src/components/care/CareShell.tsx", "h-[calc(100dvh-var(--top-notices-h,0px)-var(--update-banner-h,0px))]", 1],
+      ["src/components/sales-coach/SalesCoachShell.tsx", "bottom-[var(--update-banner-h,0px)]", 1],
+      ["src/components/remote-sales/RemoteSalesShell.tsx", "bottom-[var(--update-banner-h,0px)]", 1],
+      ["src/components/care/mobile/CareRadialHome.tsx", "bottom-[var(--update-banner-h,0px)]", 1],
+      ["src/components/auth/ModuleNoAccess.tsx", "bottom-[var(--update-banner-h,0px)]", 1],
     ];
     for (const [f, cls, n] of uses) expect(readFileSync(f, "utf8").split(cls).length - 1, `${f} ${cls}`).toBe(n);
+  });
+});
+
+describe("dialogs end above the update notice (supervisor round 60)", () => {
+  it("the shared Modal and each custom dialog under z-[85] stop at the notice's top", () => {
+    const ABOVE = "fixed inset-x-0 top-0 bottom-[var(--update-banner-h,0px)]";
+    const files = [
+      "src/components/ui/Modal.tsx",
+      "src/components/care/ResolutionCaptureModal.tsx",
+      "src/components/team/AddAgentDialog.tsx",
+      "src/components/team/TeamPasswordsDialog.tsx",
+      "src/components/sales-coach/ScoringRubricSheet.tsx",
+      "src/components/care/mobile/RcdMobileSheet.tsx",
+      "src/components/feedback/FeedbackPanel.tsx",
+      "src/components/learning/AskJeffPanel.tsx",
+      "src/app/dashboard/admin/team-check/page.tsx",
+      "src/app/dashboard/team/page.tsx",
+      "src/components/care/ConversationsApp.tsx",
+      "src/components/sales-coach/PitchScorePanel.tsx",
+    ];
+    const missing = files.filter((f) => !readFileSync(join(process.cwd(), f), "utf8").includes(ABOVE));
+    expect(missing).toEqual([]);
+    expect(readFileSync(join(process.cwd(), "src/components/ui/Modal.tsx"), "utf8")).toContain("max-h-[calc(90dvh-var(--update-banner-h,0px))]");
+  });
+});
+
+describe("the chat topic page leaves room for the update notice (supervisor round 60)", () => {
+  it("its height takes off both notice lines, so the composer is never under the update notice", () => {
+    const code = readFileSync(join(process.cwd(), "src/app/dashboard/chats/[id]/page.tsx"), "utf8");
+    expect(code).toContain("h-[calc(100dvh-var(--top-notices-h,0px)-var(--update-banner-h,0px))] w-full bg-base flex flex-col overflow-hidden");
+    expect(code).not.toContain('"h-screen w-full bg-base flex flex-col overflow-hidden"');
   });
 });

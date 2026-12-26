@@ -375,7 +375,7 @@ export function FeedbackPanel({ onClose }: { onClose: () => void }) {
 
   return (
     <div
-      className="fixed inset-0 z-[80] flex"
+      className="fixed inset-x-0 top-0 bottom-[var(--update-banner-h,0px)] z-[80] flex"
       role="dialog"
       aria-modal="true"
       aria-label="Send feedback"

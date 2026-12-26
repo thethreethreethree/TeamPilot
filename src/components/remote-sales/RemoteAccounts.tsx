@@ -64,6 +64,12 @@ const day = (s: string | null) => (s ? new Date(s).toLocaleDateString(undefined,
 export function RemoteAccounts() {
   const isManager = useIsSalesCoachManager();
   const [scope, setScope] = useState<"mine" | "team">("mine");
+  // The Ask panels seen so far, one per scope, and the accounts each was last asked about (supervisor round 60).
+  const [seenScopes, setSeenScopes] = useState<Array<"mine" | "team">>(["mine"]);
+  useEffect(() => {
+    setSeenScopes((v) => (v.includes(scope) ? v : [...v, scope]));
+  }, [scope]);
+  const askIds = useRef<Partial<Record<"mine" | "team", string[] | undefined>>>({});
   const [q, setQ] = useState("");
   const [rows, setRows] = useState<Row[] | null>(null);
   const [capped, setCapped] = useState(false);
@@ -247,13 +253,22 @@ export function RemoteAccounts() {
 
       {/* C-AI-34: Ask across these accounts — shown once there are accounts to ask about. */}
       {/* C-AI-35: with filters on, the question is about the accounts they leave on screen. */}
-      {rows && rows.length > 0 && (() => {
+      {/* Drawn whenever a list has loaded, even an empty one: a search the server finds nothing for must not unmount it. */}
+      {rows && (() => {
         const kept = applyAccountFilters(rows, f);
         // A search narrows `rows` on the server, so it counts as narrowing too (review 2026-12-15): without it the
         // question covered every account while the screen showed the searched few.
         // While a reload runs the rows on screen are the old search's (Accounts review 2026-12-21): Ask waits for the new ones.
-        // key (review round 50): a new panel per Mine/Team, so a hold or an answer from one is never shown under the other.
-        return kept.length > 0 ? <AskAccounts key={scope} scope={scope} ids={kept.length < rows.length || q.trim() ? kept.map((a) => a.id) : undefined} waiting={state === "loading"} /> : null;
+        // key (review round 50): a panel per Mine/Team, so a hold or an answer from one is never shown under the other.
+        // Each stays mounted once seen, hidden when not chosen or when a search leaves no accounts, so neither a switch
+        // nor an empty search throws away a paid answer (supervisor round 60); a hidden panel keeps the accounts it had.
+        const ids = kept.length < rows.length || q.trim() ? kept.map((a) => a.id) : undefined;
+        if (kept.length > 0) askIds.current[scope] = ids;
+        return seenScopes.map((s) => (
+          <div key={s} hidden={s !== scope || kept.length === 0}>
+            <AskAccounts scope={s} ids={askIds.current[s]} waiting={s === scope && state === "loading"} />
+          </div>
+        ));
       })()}
 
       {/* A reload (after a search, or saving the onboarding steps) that fails keeps the accounts shown and says so. */}

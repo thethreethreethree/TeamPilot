@@ -49,7 +49,7 @@ describe("the paid draft and its edits survive tucking the playbook picker away 
   it("PROOF: Playbook pressed twice keeps the drafted, edited playbook", async () => {
     const posts = stub();
     render(<DealBoard deals={[deal]} stages={[]} canEditStages onStagesSaved={() => {}} onOpen={() => {}} repName={null} today="2026-12-26" />);
-    fireEvent.click(screen.getByRole("button", { name: /Playbook/ }));
+    fireEvent.click(screen.getByRole("button", { name: "Playbook" }));
     await screen.findByText(/Now: BANT/);
     openDraftPanel();
     await screen.findByText(/A draft reads 6 won and 2 lost deals/);
@@ -58,8 +58,8 @@ describe("the paid draft and its edits survive tucking the playbook picker away 
     fireEvent.change(name, { target: { value: "Who signs it" } });
     expect(posts).toHaveLength(1);
     // Tuck the picker away and bring it back, as the board's own button invites.
-    fireEvent.click(screen.getByRole("button", { name: /Playbook/ }));
-    fireEvent.click(screen.getByRole("button", { name: /Playbook/ }));
+    fireEvent.click(screen.getByRole("button", { name: "Playbook" }));
+    fireEvent.click(screen.getByRole("button", { name: "Playbook" }));
     await screen.findByText(/Now: BANT/);
     expect(screen.queryByDisplayValue("Who signs it")).not.toBeNull();
   });

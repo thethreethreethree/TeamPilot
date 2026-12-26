@@ -64,7 +64,7 @@ describe("UnsavedResult", () => {
     const marks: Record<string, string> = {
       PlaybookDraft: "!!draft && !kept",
       HiddenDetractors: "!!res",
-      AskAccounts: "thread.length > 0",
+      AskAccounts: "thread.length > 0 || !!earlier",
       MarketView: "!!card?.text && !card.error",
       PersonaResearch: "!!research",
       TopicGroups: "!!drafts && drafts.length > 0",

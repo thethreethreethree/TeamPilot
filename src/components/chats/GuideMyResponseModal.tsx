@@ -7,6 +7,7 @@ import { LearningHint } from "@/components/learning/LearningHint";
 import { useSseStream } from "@/lib/hooks/useSseStream";
 import { detectAll, type CoachCitation } from "@/lib/coach/heuristics";
 import type { ChatMessage, ChatTopic } from "@/lib/data/chats";
+import { UnsavedResult } from "@/components/system/UnsavedResult";
 
 /**
  * GuideMyResponseModal — streams a §3.3 "guide, don't overtake"
@@ -102,6 +103,9 @@ export function GuideMyResponseModal({
   return (
     <Modal open onClose={onClose} title="Sharpen your response" size="lg">
       <div className="space-y-3">
+        {/* Cross-exam round 60: the sharpened version is a paid answer saved nowhere (opening Sharpen again pays again),
+            so it is marked while shown, until it is accepted or the modal closes. */}
+        <UnsavedResult shown={ready} />
         <p className="text-xs text-muted leading-relaxed">
           The System offers a sharper version of your draft. Accept, edit, or
           close and send your original — the discipline (§3.3): the System

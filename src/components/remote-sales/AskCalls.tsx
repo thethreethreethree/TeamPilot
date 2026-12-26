@@ -12,6 +12,7 @@ import { BUSY_RUN_LINE, busyRunSentence, comesBackSentence, lostRunEndsAt, lostV
 import { keepRun, readHold, runOfHold } from "@/lib/http/heldRunStore";
 import { answerIn, askSearchTerm, findLostChat, savedFor, type SavedQuestion } from "@/lib/coach/remote/askLost";
 import { madeSincePress } from "@/lib/http/madeSincePress";
+import { UnsavedResult } from "@/components/system/UnsavedResult";
 
 /**
  * Ask the coach about a set of calls (revenue Phase 5; Gong Ask Anything on a deal or account, #14). The same Ask Coach
@@ -145,6 +146,8 @@ export function AskCalls({ title, calls, starters = [], onDemand = false, dealId
   const asked = unique.slice(0, 10);
   // Engage plan E18: past 10 calls, the question can read up to 50 of them, 10 at a time, combined.
   const [deep, setDeep] = useState(false);
+  // Whether the answer on screen was a deep one, which the server never saves (review round 59 follow-up).
+  const [answerDeep, setAnswerDeep] = useState(false);
   const deepCalls = unique.slice(0, 50);
   const recordWord = dealId ? "deal" : accountId ? "account" : contactId ? "contact" : null;
   const [lost, setLost] = useState<LostAsk[]>([]);
@@ -230,6 +233,7 @@ export function AskCalls({ title, calls, starters = [], onDemand = false, dealId
     const rest = lostRef.current.filter((l) => lostKey(l) !== lostKey(entry));
     if (shown) {
       setAnswer({ text: shown.text, citations: shown.citations });
+      setAnswerDeep(false);
       setLastAsk({ question: entry.q, sessionIds: shown.sessionIds, text: shown.text, citations: shown.citations });
       setRanAgent(null);
       setNotice(shown.unclear ? ASK_FOUND_UNCLEAR : null);
@@ -339,6 +343,7 @@ export function AskCalls({ title, calls, starters = [], onDemand = false, dealId
       }
       if (!res.ok || !j) return setErr(j?.error ?? "The coach couldn't answer.");
       // Deep (E18): calls that couldn't be opened are said, not silently dropped.
+      setAnswerDeep(deepAsk);
       setAnswer({ text: (j.answer ?? "The coach isn't answering on this account right now.") + (j.skipped ? `\n\n(${j.skipped} of the calls couldn't be opened and were left out.)` : ""), citations: j.citations ?? [], recordLeftOut: !!recordWord && j.recordIncluded === false });
       // Only a real coach answer to a question can be kept (not an agent run, not "isn't answering").
       if (j.answer) setLastAsk({ question, sessionIds: askedIds, text: j.answer, citations: j.citations ?? [] });
@@ -430,6 +435,9 @@ export function AskCalls({ title, calls, starters = [], onDemand = false, dealId
         ),
       )}
       {notice && <p role="status" className="mt-1 text-[11px] text-muted">{notice}</p>}
+      {/* An agent's answer and a deep answer are saved nowhere, so the page waits for them before an update or a
+          sign-out redirect (review round 59 follow-up); a plain Ask is saved and read back. */}
+      <UnsavedResult shown={!!answer && (!!ranAgent || answerDeep)} />
       {answer && ranAgent && <p className="mt-1 text-[11px] text-muted">{ranAgent} · not saved</p>}
       {answer?.recordLeftOut && <p className="mt-1 text-[11px] text-muted">From the calls only: this {recordWord}&apos;s record isn&apos;t open to you.</p>}
       {answer && <CitedAnswer text={answer.text} citations={answer.citations} labelFor={(c) => unique.find((x) => x.sessionId === c.sessionId)?.label ?? "call"} /* a deep answer cites calls past the newest 10 */ />}

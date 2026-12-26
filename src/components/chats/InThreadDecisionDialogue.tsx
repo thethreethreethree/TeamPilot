@@ -238,6 +238,7 @@ export function InThreadDecisionDialogue({
   const setSystemHold = useCallback((h: SystemHold | null) => {
     systemHoldRef.current = h;
     setSystemHoldState(h);
+    // unsaved-result: none (the System's response is saved on the decision and read back)
     keepRun("decision-system", decision.id, h ? h.run : null, h?.busy != null);
   }, [decision.id]);
   useEffect(() => {

@@ -30,7 +30,7 @@ function stub() {
 }
 const deal = { id: "a", repId: "r", name: "Alpha", status: "open" as const, stageLabel: null, amount: 100, closeDate: null, nextCallDate: null, lastCallAt: null, createdAt: "2026-12-01T00:00:00Z", nextTodo: null };
 const board = () => render(<DealBoard deals={[deal]} stages={[]} canEditStages onStagesSaved={() => {}} onOpen={() => {}} repName={null} today="2026-12-26" />);
-const playbookButton = () => screen.getByRole("button", { name: /Playbook/ });
+const playbookButton = () => screen.getByRole("button", { name: "Playbook" });
 
 describe("the board's playbook panel (round 58)", () => {
   it("closes when Playbook is pressed again, and says whether it is open (cross-exam round 59: every open reads fresh)", async () => {

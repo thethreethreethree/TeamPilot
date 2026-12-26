@@ -109,6 +109,9 @@ export function toolRequest(tool: Exclude<ToolKey, "task">, convId: string): { u
   }
 }
 
+/** What pickResultText says when the answer has no text it can show: not an answer, so it is not marked as one. */
+export const RESULT_FALLBACK = "Done. Open this conversation on desktop for the full result.";
+
 export function pickResultText(data: unknown): string {
   if (data && typeof data === "object") {
     const d = data as Record<string, unknown>;
@@ -134,7 +137,7 @@ export function pickResultText(data: unknown): string {
       }
     }
   }
-  return "Done. Open this conversation on desktop for the full result.";
+  return RESULT_FALLBACK;
 }
 
 // A reply whose answer was lost (sweep 2026-12-26): it may have reached the customer, so the conversation is read again
@@ -190,6 +193,10 @@ export function CareRadialHome() {
     error: string | null;
     // Summarize and Dissect: the run's hold key, as on the desktop (`${tool}:${conversation}`).
     key?: string;
+    // The route's control-window guidance line, and the stand-in line when the answer had no text to show: neither is a
+    // paid answer, so neither holds the update (cross-exam round 60; the desktop panel excludes suppressed too).
+    suppressed?: boolean;
+    fallback?: boolean;
   } | null>(null);
   // Summarize and Dissect save nothing, and their routes take a run claim (sweep 2026-12-26, A21): a lost answer was
   // freed at once with "Couldn't reach the server.", which may be false (the run may be going, and paid for). It is now
@@ -547,7 +554,7 @@ export function CareRadialHome() {
       }),
     );
     // The answer lands only on the sheet still open for this run.
-    const put = (next: { result: string | null; error: string | null }) =>
+    const put = (next: { result: string | null; error: string | null; suppressed?: boolean; fallback?: boolean }) =>
       setSheet((s) => (s && s.key === key ? { ...s, loading: false, ...next } : s));
     // Lost, already being written, or held from an earlier press: the sheet's held line says so.
     if (out.kind === "skipped" || out.kind === "held") return put({ result: null, error: null });
@@ -558,13 +565,19 @@ export function CareRadialHome() {
         error: isSignedOut(out.status, data) ? SIGNED_OUT : data?.detail ?? data?.error ?? `${label} unavailable.`,
       });
     }
-    put({ result: pickResultText(out.body), error: null });
+    const result = pickResultText(out.body);
+    put({
+      result,
+      error: null,
+      suppressed: (out.body as { suppressed?: unknown } | null)?.suppressed === true,
+      fallback: result === RESULT_FALLBACK,
+    });
   }
 
   const sheetHold = sheet?.key ? toolHold.holds[sheet.key] : undefined;
 
   return (
-    <div className="fixed inset-0 z-[60] top-[var(--top-notices-h,0px)] flex flex-col bg-[#0a0a0f] text-white overflow-hidden">
+    <div className="fixed inset-0 z-[60] top-[var(--top-notices-h,0px)] bottom-[var(--update-banner-h,0px)] flex flex-col bg-[#0a0a0f] text-white overflow-hidden">
       {/* Header */}
       <header className="flex items-center justify-between px-5 pt-[max(1rem,env(safe-area-inset-top))] pb-3">
         <div className="flex items-center gap-2">
@@ -802,8 +815,9 @@ export function CareRadialHome() {
 
       {rcdOpen && <RcdMobileSheet onClose={() => setRcdOpen(false)} />}
 
-      {/* Cross-exam round 59: a Summarize or Dissect answer on the sheet is saved nowhere, so a reload loses it. */}
-      <UnsavedResult shown={!!sheet && !sheet.loading && !sheet.error && !sheetHold && !!sheet.result?.trim()} />
+      {/* Cross-exam round 59: a Summarize or Dissect answer on the sheet is saved nowhere, so a reload loses it. Cross-exam
+          round 60: the control-window line and the stand-in line are not paid answers, so they are not marked. */}
+      <UnsavedResult shown={!!sheet && !sheet.loading && !sheet.error && !sheetHold && !sheet.suppressed && !sheet.fallback && !!sheet.result?.trim()} />
       {/* Tool result sheet */}
       {sheet && (
         <div

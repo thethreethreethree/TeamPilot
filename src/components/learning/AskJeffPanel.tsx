@@ -132,7 +132,7 @@ export function AskJeffPanel() {
       // z-[70]: floats above the z-[60] product shells (Care/SalesCoach), matching the palette + toasts. At
       // z-[60] it was equal to the shells and relied on DOM paint order; z-[70] makes the Ask-Jeff slide-out
       // robustly appear over both product surfaces.
-      className="fixed inset-0 z-[70] bg-black/40 flex justify-end"
+      className="fixed inset-x-0 top-0 bottom-[var(--update-banner-h,0px)] z-[70] bg-black/40 flex justify-end"
       onClick={() => panelRef.requestClose()}
     >
       <div

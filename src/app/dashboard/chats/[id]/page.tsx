@@ -836,7 +836,9 @@ export default function TeamChatTopicPage() {
   }
 
   return (
-    <div className="h-screen w-full bg-base flex flex-col overflow-hidden">
+    // The page's height leaves room for the notice lines above and the update notice below (supervisor round 60), which
+    // the layout pads for: at h-screen the composer sat under the update notice until the page was scrolled.
+    <div className="h-[calc(100dvh-var(--top-notices-h,0px)-var(--update-banner-h,0px))] w-full bg-base flex flex-col overflow-hidden">
       <TopBar title={topic.title} subtitle={topic.description ?? ""} />
 
       {/* Topic header bar — on mobile, the right-side chip group is

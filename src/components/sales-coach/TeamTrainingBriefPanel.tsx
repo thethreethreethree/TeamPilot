@@ -10,6 +10,7 @@ import { namingSignedOut } from "@/lib/http/signedOut";
 import { useHeldRun } from "@/lib/hooks/useHeldRun";
 import { ClipboardCheck } from "lucide-react";
 import { LoadingButton } from "@/components/sales-coach/ui/LoadingButton";
+import { UnsavedResult } from "@/components/system/UnsavedResult";
 // type-only (server-only module erased at build)
 import type { TeamBriefResult, CachedTeamBrief } from "@/lib/coach/v5/teamTrainingBrief";
 
@@ -46,6 +47,10 @@ export function TeamTrainingBriefPanel() {
   // A manager of part of the company: no overnight brief (it covers everyone); Build makes one from their reps.
   const [scoped, setScoped] = useState(false);
   const [attempt, setAttempt] = useState(0);
+  // Cross-exam round 60: a brief built here for part of the company is saved nowhere (only a company-wide one is cached,
+  // and the route says saved: false when caching it failed), so a reload loses it and a rebuild pays again; it is marked
+  // while shown.
+  const [briefUnsaved, setBriefUnsaved] = useState(false);
 
   // Show the pre-generated brief the overnight cron cached, so the manager opens to a ready brief (no Build click).
   useEffect(() => {
@@ -55,6 +60,7 @@ export function TeamTrainingBriefPanel() {
       .then((d: { cached: CachedTeamBrief | null; scoped?: boolean }) => {
         if (alive && d?.scoped) setScoped(true);
         if (!alive || !d?.cached) return;
+        setBriefUnsaved(false);
         setBrief(d.cached.result);
         setGeneratedAt(d.cached.generatedAt || null);
         setPeriod(d.cached.periodDays <= 1 ? "day" : "week");
@@ -75,6 +81,7 @@ export function TeamTrainingBriefPanel() {
       const d = (await r.json()) as { cached: CachedTeamBrief | null; scoped?: boolean } | null;
       if (!d) return false;
       if (d.cached && madeSincePress(d.cached.generatedAt, run.pressedAt)) {
+        setBriefUnsaved(false);
         setBrief(d.cached.result);
         setGeneratedAt(d.cached.generatedAt || null);
         return "new";
@@ -92,7 +99,7 @@ export function TeamTrainingBriefPanel() {
     setLoading(true);
     setError(null);
     let res: Response | null = null;
-    type Built = (TeamBriefResult & { error?: string; building?: boolean }) | { error?: string; building?: boolean };
+    type Built = (TeamBriefResult & { error?: string; building?: boolean; saved?: boolean }) | { error?: string; building?: boolean };
     let j: Built | null = null;
     try {
       try {
@@ -108,6 +115,7 @@ export function TeamTrainingBriefPanel() {
       const busyLine = res ? busyRunSentence(res.status, j) : null;
       if (!res || (res.ok && !j) || (!res.ok && answerMayHaveLanded(res.status, j)) || busyLine) return await lose(press, res?.status ?? null, busyLine);
       if (!res.ok || !j || !("ok" in j)) return setError(j?.error ?? "Couldn't build the team training brief.");
+      setBriefUnsaved(j.ok === true && (scoped || j.saved === false));
       setBrief(j);
       setGeneratedAt(null); // freshly built now, not from the cache
     } finally {
@@ -124,6 +132,7 @@ export function TeamTrainingBriefPanel() {
 
   return (
     <section className="rounded-2xl border border-default bg-surface p-4">
+      <UnsavedResult shown={briefUnsaved && !!brief?.ok} />
       <div className="flex items-center justify-between gap-2 mb-1">
         <h2 className="text-sm font-semibold text-primary">Team training brief</h2>
         <div className="flex items-center gap-2 shrink-0">

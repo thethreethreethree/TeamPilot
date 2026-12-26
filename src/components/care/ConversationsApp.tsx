@@ -5648,7 +5648,7 @@ function ToolPanelShell({
   const dialogRef = useDialog(onClose);
   return (
     <div
-      className="fixed inset-0 z-50 bg-black/40 flex justify-end"
+      className="fixed inset-x-0 top-0 bottom-[var(--update-banner-h,0px)] z-50 bg-black/40 flex justify-end"
       onClick={() => dialogRef.requestClose()}
     >
       <div

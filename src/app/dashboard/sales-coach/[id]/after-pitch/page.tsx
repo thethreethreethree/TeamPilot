@@ -394,6 +394,7 @@ export default function AfterPitchPage() {
     // A 504/408 is held until the build's run claim goes stale: markLost lengthens its window (review round 48).
     if (lostRunRef.current) lostRunRef.current = markLost(lostRunRef.current, status);
     const seen = lostVerdict(await readBuilt(before), lostRunRef.current);
+    // unsaved-result: none (the After Pitch review is stored and read back on load)
     keepRun(BUILD_HOLD_SCOPE, id, seen !== "new" && seen !== "none" && lostRunRef.current?.timedOut ? lostRunRef.current : null);
     if (seen === "new") return summaryRef.current;
     if (seen === "none") {

@@ -95,7 +95,8 @@ export async function POST(
     ? priorPayload.scores
     : null;
   if (priorScores && priorScores.length > 0) {
-    return NextResponse.json({ scores: priorScores, hasSignal: true });
+    // stored: these come from the saved After Pitch, so the page need not hold an update for them (cross-exam round 60).
+    return NextResponse.json({ scores: priorScores, hasSignal: true, stored: true });
   }
 
   const segments = await getSessionTranscript(id);

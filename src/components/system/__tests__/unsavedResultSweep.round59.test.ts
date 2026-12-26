@@ -7,9 +7,13 @@ import { join } from "node:path";
  * is on screen and saved nowhere (<UnsavedResult shown=…>, which holds the automatic update reload and the signed-out
  * redirect), or says in one line why a reload loses nothing ("// unsaved-result: none (…)"). A new paid screen with
  * neither fails here, so the question is asked of it before it ships.
+ *
+ * Cross-exam round 60: paid screens that run without usePaidRunHold were not asked. The sweep also finds a streamed
+ * answer (useSseStream, sseRunAnswer) and a held run kept in the tab (keepRun or readHold from heldRunStore, and
+ * useHeldRun, which keeps its run there too).
  */
 const ROOTS = ["src/components", "src/app"];
-const CALL = /\busePaidRunHold\(/;
+const CALL = /\b(usePaidRunHold|useSseStream|sseRunAnswer|keepRun|readHold|useHeldRun)\(/;
 const MARK = "<UnsavedResult shown=";
 const NONE = "// unsaved-result: none (";
 
@@ -29,20 +33,26 @@ const MARKS: Record<string, string[]> = {
   "src/components/remote-sales/DealBrief.tsx": ["!!brief"],
   "src/components/remote-sales/DealEmailDraft.tsx": ["!!draft?.trim()"],
   "src/components/remote-sales/BriefTemplatePreview.tsx": ["!!answers && answers.length > 0"],
-  "src/components/remote-sales/RemoteEngage.tsx": ["draft !== null && paidShown", "aiDrafted && steps.length > 0", 'editing && !!start?.key.startsWith("draft-")'],
+  "src/components/remote-sales/RemoteEngage.tsx": ["draft !== null && paidShown && !draftKept", "aiDrafted && steps.length > 0", 'editing && !!start?.key.startsWith("draft-")'],
   "src/components/sessions/SessionDetailView.tsx": ["prep.hasContent", "prepAnswer.hasAnswer && !prepAnswer.failed"],
-  "src/app/dashboard/sales-coach/training/page.tsx": ["open && !loading && !materialRun.holds.material && !refusal && !!material"],
+  "src/app/dashboard/sales-coach/training/page.tsx": ["!loading && !materialRun.holds.material && !refusal && !!material"],
   "src/app/dashboard/sales-coach/roleplay/page.tsx": ["!!practiceFocus && !!scenario && !assignment && !dealRun && !testRun"],
   "src/components/sales-coach/TrainingManager.tsx": ["draftShown"],
   "src/components/chats/SummarizeModal.tsx": ["ready"],
   "src/components/care/ConversationsApp.tsx": ["!!summary && !suppressed", "!!dissect?.hasSignal"],
-  "src/components/care/mobile/CareRadialHome.tsx": ["!!sheet && !sheet.loading && !sheet.error && !sheetHold && !!sheet.result?.trim()"],
+  "src/components/care/mobile/CareRadialHome.tsx": ["!!sheet && !sheet.loading && !sheet.error && !sheetHold && !sheet.suppressed && !sheet.fallback && !!sheet.result?.trim()"],
   "src/components/tasks/TaskRefinementPanel.tsx": ["!!draft"],
   "src/app/dashboard/page.tsx": ["!!questions && !loadingBriefing"],
   "src/app/dashboard/dissect/page.tsx": ['!!dissect && ((dissect.hasSignal && !savedId) || thread.some((t) => t.role === "coach"))'],
-  "src/app/dashboard/schedule/timeoff/page.tsx": ["!!v"],
+  "src/app/dashboard/schedule/timeoff/page.tsx": ["!!evaluation?.proposal"], // cross-exam round 60: only a proposal is paid
   "src/app/dashboard/schedule/import/page.tsx": ['!done && mode === "csv" && !!prop && propPaid'],
   "src/app/dashboard/diagnose/page.tsx": ["!!ripples && ripples.length > 0 && run.chosen?.predictedRipples !== ripples"],
+  // Cross-exam round 60: found by the widened sweep.
+  "src/components/chats/FormulateResponseModal.tsx": ["composedReady"],
+  "src/components/chats/GuideMyResponseModal.tsx": ["ready"],
+  "src/components/sales-coach/PivotAndScores.tsx": ["!result.stored"],
+  "src/components/sales-coach/TeamTrainingBriefPanel.tsx": ["briefUnsaved && !!brief?.ok"],
+  "src/components/remote-sales/AskCalls.tsx": ["!!answer && (!!ranAgent || answerDeep)"],
 };
 // Screens whose paid answer survives a reload, or is shown by a component that marks it.
 const NONE_FILES = [
@@ -50,11 +60,27 @@ const NONE_FILES = [
   "src/app/dashboard/decisions/page.tsx",
   "src/app/dashboard/brain/page.tsx",
   "src/app/dashboard/chats/[id]/page.tsx",
+  // Cross-exam round 60: found by the widened sweep; each keeps its answer on the server and reads it back.
+  "src/components/sales-coach/SessionCoachTools.tsx",
+  "src/components/sales-coach/RemoteCallPanel.tsx",
+  "src/components/sales-coach/FollowThroughPanel.tsx",
+  "src/components/sales-coach/PitchScorePanel.tsx",
+  "src/components/sales-coach/SessionTranscript.tsx",
+  "src/components/remote-sales/CustomBriefs.tsx",
+  "src/components/remote-sales/MeetingDebrief.tsx",
+  "src/components/remote-sales/ObjectionTracker.tsx",
+  "src/components/remote-sales/TopicSections.tsx",
+  "src/components/remote-sales/MacroCallView.tsx",
+  "src/components/remote-sales/DealPlaybook.tsx",
+  "src/components/remote-sales/DealAiFields.tsx",
+  "src/components/chats/InThreadDecisionDialogue.tsx",
+  "src/app/dashboard/sales-coach/[id]/after-pitch/page.tsx",
+  "src/app/dashboard/sales-coach/sessions/page.tsx",
 ];
 
-describe("paid AI answers that a reload would lose are marked (cross-exam round 59)", () => {
+describe("paid AI answers that a reload would lose are marked (cross-exam rounds 59 and 60)", () => {
   it("finds the paid screens (the sweep is not reading an empty tree)", () => {
-    expect(callers.length).toBeGreaterThanOrEqual(25);
+    expect(callers.length).toBeGreaterThanOrEqual(45);
     for (const f of [...Object.keys(MARKS), ...NONE_FILES]) expect(callers, f).toContain(f);
   });
 
@@ -66,7 +92,7 @@ describe("paid AI answers that a reload would lose are marked (cross-exam round 
     expect(bare).toEqual([]);
   });
 
-  it("a 'none' line sits on the usePaidRunHold call it explains and gives a reason", () => {
+  it("a 'none' line sits on the paid call it explains and gives a reason", () => {
     for (const f of callers) {
       const lines = readFileSync(f, "utf8").split("\n");
       lines.forEach((l, i) => {

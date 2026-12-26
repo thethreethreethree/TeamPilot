@@ -500,6 +500,7 @@ export function RemoteCallPanel({
     const before = trimHoldRef.current;
     trimHoldRef.current = h;
     setTrimHold(h);
+    // unsaved-result: none (a trim or restore is a saved edit of the recording, not an AI answer)
     if (before && (!h || trimHoldKey(before.target) !== trimHoldKey(h.target))) keepRun(trimHoldScope(sessionId), trimHoldKey(before.target), null);
     if (h) keepRun(trimHoldScope(sessionId), trimHoldKey(h.target), h.phase !== "none" ? h.run : null, h.busy != null);
   };

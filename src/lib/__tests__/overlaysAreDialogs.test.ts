@@ -32,6 +32,8 @@ function files(dir: string, out: string[] = []): string[] {
   return out;
 }
 
+const ABOVE_NOTICE = "fixed inset-x-0 top-0 bottom-[var(--update-banner-h,0px)]";
+
 describe("a full-screen popup is a dialog", () => {
   it("every file drawing a fixed inset-0 overlay marks a dialog, unless listed", () => {
     const offenders: string[] = [];
@@ -39,7 +41,8 @@ describe("a full-screen popup is a dialog", () => {
       const rel = relative(process.cwd(), f);
       if (NOT_A_POPUP[rel]) continue;
       const code = readFileSync(f, "utf8");
-      if (!code.includes("fixed inset-0")) continue;
+      // An overlay that ends above the update notice (supervisor round 60) is a full-screen popup too.
+      if (!code.includes("fixed inset-0") && !code.includes(ABOVE_NOTICE)) continue;
       if (/role="(alert)?dialog"|aria-modal|<Modal\b|useDialog\(/.test(code)) continue;
       offenders.push(rel);
     }
@@ -48,7 +51,8 @@ describe("a full-screen popup is a dialog", () => {
   it("every listed file still draws an overlay (no stale entries)", () => {
     const stale = Object.keys(NOT_A_POPUP).filter((rel) => {
       try {
-        return !readFileSync(join(process.cwd(), rel), "utf8").includes("fixed inset-0");
+        const code = readFileSync(join(process.cwd(), rel), "utf8");
+        return !code.includes("fixed inset-0") && !code.includes(ABOVE_NOTICE);
       } catch {
         return true;
       }

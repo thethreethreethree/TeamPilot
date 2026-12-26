@@ -42,7 +42,7 @@ export function ModuleNoAccess({ module }: { module: "sales_coach" | "care" | "r
   return (
     // A fixed layer over the dashboard frame (like the module shells), so a locked person waiting for a role never sees
     // the hub sidebar they cannot use (Moses, 2026-12-23: "make sure the side bar isnt there, so they don't get confused").
-    <div className="fixed inset-0 z-[60] top-[var(--top-notices-h,0px)] overflow-y-auto bg-base flex items-center justify-center px-4 py-12">
+    <div className="fixed inset-0 z-[60] top-[var(--top-notices-h,0px)] bottom-[var(--update-banner-h,0px)] overflow-y-auto bg-base flex items-center justify-center px-4 py-12">
       <div className="w-full max-w-md">
         <div className="flex items-center justify-center gap-3 mb-8">
           <div className="w-9 h-9 rounded-xl bg-gradient-to-br from-ember-400 to-[#FDE047] flex items-center justify-center shadow-glow">

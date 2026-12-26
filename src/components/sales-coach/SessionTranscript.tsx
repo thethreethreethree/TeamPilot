@@ -276,6 +276,7 @@ export function SessionTranscript({
     const run = refreshRun.current;
     const stopped = (v === "running" || v === "failed") && run?.timedOut === true ? run : null;
     const held = (v === "running" || v === "failed") && (stopped !== null || !!busy) ? run : null;
+    // unsaved-result: none (the refreshed AI notes are saved on the call; this panel shows no unsaved AI answer)
     if (refreshKey.current) keepRun(REFRESH_HOLD_SCOPE, refreshKey.current, held, !!busy && !stopped);
     if (v === "new") {
       refreshRun.current = null;

@@ -213,7 +213,7 @@ describe("PlaybookDraft", () => {
     await waitFor(() => expect(saved).toHaveBeenCalledTimes(1));
     expect(s.calls.filter((c) => c.url === "/api/coach/remote/playbooks" && c.method === "POST")).toHaveLength(1);
     // The kept draft is forgotten once the playbook shows it was set (cross-exam round 59).
-    expect(window.sessionStorage.getItem("rss.playbook.draft")).toBeNull();
+    expect(window.sessionStorage.getItem("rss.playbook.draft.v1")).toBeNull();
   });
 
   it("a save with no answer that the playbook shows was not set says so and frees the button", async () => {

@@ -327,7 +327,8 @@ export function VersionWatcher() {
     const el = bannerRef.current;
     if (!stale || !el) return;
     const root = document.documentElement;
-    const set = () => root.style.setProperty(UPDATE_BANNER_VAR, `${el.offsetHeight}px`);
+    // Its bottom margin (the phone's safe area) is part of the room it takes (cross-exam round 60).
+    const set = () => root.style.setProperty(UPDATE_BANNER_VAR, `${el.offsetHeight + (parseFloat(getComputedStyle(el).marginBottom) || 0)}px`);
     set();
     const ro = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(set);
     ro?.observe(el);

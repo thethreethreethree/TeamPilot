@@ -101,6 +101,7 @@ export function CustomBriefs({ sessionId, onSeek }: { sessionId: string; onSeek?
     // with the same line, unless its answers are stored.
     const restore = (landed: boolean) => {
       const key = briefHoldKey(sessionId, picked);
+      // unsaved-result: none (custom brief answers are stored and read back for the picked template)
       const kept = readHold(BRIEF_HOLD_SCOPE, key);
       if (!kept || !(kept.stopped || kept.busy)) return;
       if (landed) return keepRun(BRIEF_HOLD_SCOPE, key, null);

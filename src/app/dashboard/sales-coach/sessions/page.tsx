@@ -276,6 +276,7 @@ export default function SalesCoachSessionsPage() {
       return false;
     }
   }, []);
+  // unsaved-result: none (the why-patterns build is stored and read back)
   const patternsHold = useHeldRun({ maxDurationS: PATTERNS_MAX_S, freedLine: PATTERNS_FREED, read: readPatternsBack, store: { scope: "why-patterns", key: "build" } });
 
   const refreshPatterns = async () => {
