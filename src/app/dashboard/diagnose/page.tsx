@@ -42,6 +42,7 @@ import { formatInTimeZone } from "@/lib/datetime/format";
 import { errorText } from "@/lib/http/errorText";
 import { freedRunLine, heldRunLine, usePaidRunHold } from "@/lib/http/usePaidRunHold";
 import { OUTSIDE_VIEW_MAX_S, RIPPLE_TRACE_MAX_S } from "@/lib/http/webRunWindows";
+import { inputRunKey } from "@/lib/http/inputRunKey";
 
 const STEP_META: Record<
   DiagnosisStep,
@@ -135,9 +136,7 @@ export default function DiagnosePage() {
   // Neither run is saved by the server, so a lost answer holds its button until that run has had time to finish, and the
   // route's busy answer does the same (sweep 2026-12-26): a second press paid for a second run.
   const outsideRun = usePaidRunHold(OUTSIDE_VIEW_MAX_S, "diagnose-outside-view");
-  const outsideHold = outsideRun.holds.outside;
   const rippleRun = usePaidRunHold(RIPPLE_TRACE_MAX_S, "diagnose-ripple-trace");
-  const rippleHold = rippleRun.holds.ripples;
 
   // Step 6 — Decide
   const [chosenNote, setChosenNote] = useState("");
@@ -173,6 +172,13 @@ export default function DiagnosePage() {
     () => (signals.length > 0 ? deriveRetrospectivePatterns({ signals, events: [] }) : []),
     [signals]
   );
+  // Held per the inputs sent, as the server's claims are (review round 51): a stopped run on one read or action no
+  // longer holds the button for different words the server would take.
+  const evidenceSummary = useMemo(() => summarizeEvidence(patterns), [patterns]);
+  const outsideKey = inputRunKey("outside", [currentRead, evidenceSummary, 3]);
+  const outsideHold = outsideRun.holds[outsideKey];
+  const rippleKey = inputRunKey("ripples", [hypothesisTitle, hypothesisDiagnosis, candidateAction, evidenceSummary]);
+  const rippleHold = rippleRun.holds[rippleKey];
 
   const liveRun: DiagnosisRun = useMemo(
     () => ({
@@ -221,13 +227,13 @@ export default function DiagnosePage() {
     setLoadingOutside(true);
     setOutsideError("");
     try {
-      const out = await outsideRun.send<{ readings?: OutsideViewReading[]; error?: string }>("outside", () =>
+      const out = await outsideRun.send<{ readings?: OutsideViewReading[]; error?: string }>(outsideKey, () =>
         fetch("/api/diagnosis/outside-view", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
             currentRead,
-            evidenceSummary: summarizeEvidence(patterns),
+            evidenceSummary,
             count: 3,
           }),
         }),
@@ -248,7 +254,7 @@ export default function DiagnosePage() {
     setLoadingRipples(true);
     setRippleError("");
     try {
-      const out = await rippleRun.send<{ ripples?: RippleEffect[]; error?: string }>("ripples", () =>
+      const out = await rippleRun.send<{ ripples?: RippleEffect[]; error?: string }>(rippleKey, () =>
         fetch("/api/diagnosis/ripple-trace", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
@@ -256,7 +262,7 @@ export default function DiagnosePage() {
             problemTitle: hypothesisTitle,
             diagnosis: hypothesisDiagnosis,
             candidateAction,
-            contextSummary: summarizeEvidence(patterns),
+            contextSummary: evidenceSummary,
           }),
         }),
       );
@@ -510,7 +516,7 @@ export default function DiagnosePage() {
                 {outsideHold && !loadingOutside && (
                   <p role="status" className="text-xs text-amber-700 dark:text-amber-300 mt-2">{heldRunLine(outsideHold, "The outside views")}</p>
                 )}
-                {outsideRun.freed === "outside" && !outsideHold && !loadingOutside && (
+                {outsideRun.freed === outsideKey && !outsideHold && !loadingOutside && (
                   <p role="alert" className="text-xs text-amber-700 dark:text-amber-300 mt-2">
                     {freedRunLine("The outside views")} Press Generate outside views to ask again.
                   </p>
@@ -610,7 +616,7 @@ export default function DiagnosePage() {
                 {rippleHold && !loadingRipples && (
                   <p role="status" className="text-xs text-amber-700 dark:text-amber-300 mt-2">{heldRunLine(rippleHold, "The ripple trace")}</p>
                 )}
-                {rippleRun.freed === "ripples" && !rippleHold && !loadingRipples && (
+                {rippleRun.freed === rippleKey && !rippleHold && !loadingRipples && (
                   <p role="alert" className="text-xs text-amber-700 dark:text-amber-300 mt-2">
                     {freedRunLine("The ripple trace")} Press Trace ripples to ask again.
                   </p>

@@ -21,6 +21,7 @@ import { WinLossBreakdown } from "./WinLoss";
 import { DealPlaybook } from "./DealPlaybook";
 import { DealAiFields } from "./DealAiFields";
 import { DealMyFields } from "./DealMyFields";
+import { DealCollateral } from "./DealCollateral";
 import { DealBrief } from "./DealBrief";
 import { AskCalls } from "./AskCalls";
 import { AskRecord } from "./AskRecord";
@@ -1173,6 +1174,8 @@ function ProspectDetail({ id, listed, all, onChanged, onClose, day }: { id: stri
       {/* 0482 (C-DEAL-77): what each gated stage still needs heard before the deal can move into it. */}
       {!simple && d.prospect.status === "open" && <StageChecklist dealId={id} currentStage={d.prospect.stage_label ?? null} version={`${d.prospect.stage_label ?? ""}|${d.calls.length}`} />}
       {!simple && d.prospect.status === "open" && d.prospect.stage_label && <StagePractice key={d.prospect.stage_label} prospectId={id} />}
+      {/* C-DEAL-69 (0603, 2026-12-26): company collateral added to an email as a tracked link, and its opens. */}
+      {!simple && <DealCollateral dealId={id} />}
       </>)}
 
       {shown === "Warnings" && (

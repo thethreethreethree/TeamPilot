@@ -318,3 +318,18 @@ describe("switching teams (review 2026-12-14)", () => {
     expect(screen.getByText(/4 recordings have never been scored/i)).toBeTruthy();
   });
 });
+
+/** Cross-exam round 51: recordings another run was grading come back by id, and the next pass sends them back. */
+describe("recordings another run is grading", () => {
+  it("are sent back on the next pass, and the window does not step past them", async () => {
+    serve(10,
+      { scored: 0, remaining: 10, refused: {}, more: true, note: null, nextOffset: 0, skip: ["s1", "s2"] },
+      { scored: 8, remaining: 2, refused: {}, more: false, note: null, nextOffset: 0, skip: ["s1", "s2"] });
+    render(<UnscoredBacklog />);
+    fireEvent.click(await screen.findByRole("button", { name: /score them all/i }));
+    await waitFor(() => expect(fetchMock.mock.calls.filter((c) => (c[1] as { method?: string } | undefined)?.method === "POST").length).toBe(2));
+    const posts = fetchMock.mock.calls.filter((c) => (c[1] as { method?: string } | undefined)?.method === "POST").map((c) => String(c[0]));
+    expect(posts[0]).not.toContain("skip=");
+    expect(posts[1]).toContain("offset=0&skip=s1,s2");
+  });
+});

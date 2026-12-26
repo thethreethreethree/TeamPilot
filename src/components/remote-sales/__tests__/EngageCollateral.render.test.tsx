@@ -38,12 +38,22 @@ afterEach(() => {
 });
 
 describe("Engage Today: add collateral to an email", () => {
-  it("adds name and link to the end of the email, and the mail link carries it", async () => {
-    serve([DECK]);
+  it("adds name and link to the end of the email, and the mail link carries it (a rep's own collateral: its plain link)", async () => {
+    const posts = serve([{ ...DECK, isCompany: false, mine: true }]);
     render(<RemoteEngage />);
     fireEvent.change(await screen.findByLabelText("Add collateral"), { target: { value: "c1" } });
     expect((screen.getByLabelText("Email draft") as HTMLTextAreaElement).value).toBe("Hi Dana,\nthanks\n\nPricing one-pager: https://files.example.com/pricing.pdf");
     expect(screen.getByText("Open in email").closest("a")!.getAttribute("href")).toContain(encodeURIComponent("Pricing one-pager: https://files.example.com/pricing.pdf"));
+    expect(screen.getByRole("status").textContent).toBe("Added as its own link: opens are counted only for the company's collateral.");
+    expect(posts).toEqual([]);
+  });
+  it("C-DEAL-69: the company's collateral goes in as the deal's tracked link, made for this step's deal", async () => {
+    const posts = serve([DECK], () => new Response(JSON.stringify({ url: "https://elostate.com/l/AbCdEfGhIjKlMnOpQrStUvWxYz012-_9", name: "Pricing one-pager" })));
+    render(<RemoteEngage />);
+    fireEvent.change(await screen.findByLabelText("Add collateral"), { target: { value: "c1" } });
+    await waitFor(() => expect((screen.getByLabelText("Email draft") as HTMLTextAreaElement).value).toBe("Hi Dana,\nthanks\n\nPricing one-pager: https://elostate.com/l/AbCdEfGhIjKlMnOpQrStUvWxYz012-_9"));
+    expect(posts).toEqual([{ templateId: "c1", key: expect.stringMatching(/^[0-9a-f-]{36}$/) }]);
+    expect((fetch as unknown as { mock: { calls: Array<[string, RequestInit?]> } }).mock.calls.some(([u, i]) => i?.method === "POST" && u === "/api/coach/remote/prospects/d1/collateral-links")).toBe(true);
   });
   it("no collateral (or one without a safe link): no picker", async () => {
     serve([{ ...DECK, linkUrl: "javascript:alert(1)" }]);

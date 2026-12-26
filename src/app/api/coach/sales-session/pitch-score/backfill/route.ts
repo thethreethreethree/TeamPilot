@@ -58,6 +58,9 @@ import { scoreSessionOnce } from "@/lib/coach/pitchScore/scoreSessionOnce";
  * thirty-six.
  */
 const BATCH = 8;
+/** Ids sent back as `?skip=`: a session id's shape, and few enough to keep the address short (cross-exam round 51). */
+const SKIP_ID = /^[A-Za-z0-9_-]{1,64}$/;
+const MAX_SKIP = 100;
 /** Database refusals in a row that stop a run. Two: one can be the recording; two is the system. */
 const STORE_FAILED_HALT = 2;
 
@@ -285,7 +288,17 @@ export async function POST(req: NextRequest) {
   // route that can only be called through Next's wrapper is a route its own tests cannot exercise
   // with a plain Request.
   const offset = Math.max(0, Number(new URL(req.url).searchParams.get("offset") ?? 0) || 0);
-  const batch = candidates.slice(offset, offset + BATCH);
+  /**
+   * Recordings an earlier pass of this run found another run grading, sent back by id (cross-exam round 51). They are
+   * left out by id, not stepped over by count: once that run stores a score the recording leaves the list, and a count
+   * would then step past a real unscored recording instead.
+   */
+  const skipIds = (new URL(req.url).searchParams.get("skip") ?? "").split(",").filter((x) => SKIP_ID.test(x)).slice(0, MAX_SKIP);
+  const skipped = new Set(skipIds);
+  const pool = skipped.size ? candidates.filter((id) => !skipped.has(id)) : candidates;
+  const batch = pool.slice(offset, offset + BATCH);
+  /** This pass's recordings another run was grading, by id, for the caller to send back. */
+  const heldIds: string[] = [];
   let scored = 0;
   /** Candidates that scoreSession says are ALREADY scored — see the no-progress stop below. */
   let alreadyScored = 0;
@@ -330,6 +343,7 @@ export async function POST(req: NextRequest) {
     });
     if (!outcome) {
       beingScored += 1;
+      heldIds.push(sessionId);
       continue;
     }
 
@@ -391,7 +405,11 @@ export async function POST(req: NextRequest) {
   const remaining = Math.max(0, candidates.length - scored);
   /** Refused sessions stay in the candidate list, so the window must step over them. */
   const refusedCount = Object.values(refused).reduce((t, n) => t + (n ?? 0), 0);
-  const nextOffset = offset + refusedCount + beingScored;
+  const nextSkip = [...skipIds, ...heldIds].slice(0, MAX_SKIP);
+  /** Only past MAX_SKIP ids does a held recording step the window by count, as before. */
+  const nextOffset = offset + refusedCount + (skipIds.length + heldIds.length - nextSkip.length);
+  /** What the next pass reads: scored and newly held recordings leave the pool. */
+  const nextPool = pool.length - scored - (nextSkip.length - skipIds.length);
   /**
    * A PASS THAT MOVES NOTHING MUST END THE RUN (2026-09-29).
    *
@@ -441,12 +459,14 @@ export async function POST(req: NextRequest) {
      * stopped with 194 still unscored — trading a crash for a silent early exit, which is worse.
      * Termination still holds: every pass consumes at least one candidate, or sets `ranOutOfTime`.
      */
-    more: !haltedBy && progressed && nextOffset < remaining,
+    more: !haltedBy && progressed && nextOffset < nextPool,
     /**
      * The caller MUST send this back as `?offset=` on the next POST. It is what steps the window
      * past recordings that can never be scored.
      */
     nextOffset,
+    /** The caller sends these back as `?skip=` (comma-separated) on the next POST (cross-exam round 51). */
+    skip: nextSkip,
     /** The pass ended on the clock, not on the work. Purely informational for the caller. */
     ranOutOfTime,
     note,

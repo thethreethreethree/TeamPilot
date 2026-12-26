@@ -24,7 +24,7 @@ import {
   Sparkles,
 } from "lucide-react";
 import Link from "next/link";
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { InstallTeamChatBanner } from "@/components/pwa/InstallTeamChatBanner";
 import { LearningHint } from "@/components/learning/LearningHint";
 import { formatInTimeZone } from "@/lib/datetime/format";
@@ -32,6 +32,7 @@ import { errorText } from "@/lib/http/errorText";
 import { freedRunLine, heldRunLine, usePaidRunHold } from "@/lib/http/usePaidRunHold";
 import { sseRunAnswer } from "@/lib/http/sseRun";
 import { BRIEFING_RUN_MAX_S } from "@/lib/http/webRunWindows";
+import { inputRunKey } from "@/lib/http/inputRunKey";
 
 interface DailyQuestions {
   todaysQuestions: string[];
@@ -122,10 +123,17 @@ export default function CommandDashboard() {
   // that run has had time to finish, and the route's busy answer does the same (sweep 2026-12-26): a second press used
   // to pay for a second briefing while the first was still being written.
   const briefingRun = usePaidRunHold(BRIEFING_RUN_MAX_S, "dashboard-briefing");
-  const briefingHold = briefingRun.holds.briefing;
+  // Held per the context sent, as the server's claim is (review round 51): a stopped briefing no longer holds the button
+  // once the work it would read has changed.
+  const briefingBody = useMemo(
+    () => briefingContext(tasks, { signalCount, problemCount: problems.length, resolutionCount: resolutions.length, companyName }),
+    [tasks, signalCount, problems.length, resolutions.length, companyName],
+  );
+  const briefingKey = inputRunKey("briefing", [briefingBody]);
+  const briefingHold = briefingRun.holds[briefingKey];
 
   const surfaceQuestions = async () => {
-    if (briefingRun.held("briefing")) return;
+    if (briefingRun.held(briefingKey)) return;
     setLoadingBriefing(true);
     setBriefingError("");
     setQuestions(null);
@@ -133,20 +141,13 @@ export default function CommandDashboard() {
 
     try {
       let parseBuf = "";
-      const out = await briefingRun.send<{ parsed?: unknown; suppressed?: boolean; reason?: string; error?: string }>("briefing", async () =>
+      const out = await briefingRun.send<{ parsed?: unknown; suppressed?: boolean; reason?: string; error?: string }>(briefingKey, async () =>
         sseRunAnswer(
           await fetch("/api/ai/briefing/stream", {
             method: "POST",
             headers: { "Content-Type": "application/json" },
             // Shaped and bounded (briefingContext): open work first, key fields only, under the route's prompt cap.
-            body: JSON.stringify(
-              briefingContext(tasks, {
-                signalCount,
-                problemCount: problems.length,
-                resolutionCount: resolutions.length,
-                companyName,
-              })
-            ),
+            body: JSON.stringify(briefingBody),
           }),
           {
             delta: (text) => {
@@ -510,7 +511,7 @@ export default function CommandDashboard() {
               {briefingHold && !loadingBriefing && (
                 <p role="status" className="mb-3 text-xs text-amber-700 dark:text-amber-300">{heldRunLine(briefingHold, "The briefing")}</p>
               )}
-              {briefingRun.freed === "briefing" && !briefingHold && !loadingBriefing && (
+              {briefingRun.freed === briefingKey && !briefingHold && !loadingBriefing && (
                 <p role="alert" className="mb-3 text-xs text-amber-700 dark:text-amber-300">
                   {freedRunLine("The briefing")}{" "}
                   <button type="button" onClick={() => void surfaceQuestions()} className="font-semibold underline">

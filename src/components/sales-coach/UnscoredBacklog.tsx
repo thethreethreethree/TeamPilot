@@ -35,6 +35,8 @@ type DrainResponse = {
   note: string | null;
   /** Sent straight back as `?offset=` on the next pass — see the route's cursor note. */
   nextOffset?: number;
+  /** Sent straight back as `?skip=`: recordings another run was grading (cross-exam round 51). */
+  skip?: unknown[];
 };
 
 /**
@@ -141,6 +143,8 @@ export function UnscoredBacklog({
     setRefused({});
     const seen: Refusals = {};
     let offset = 0;
+    /** Recordings another run was grading, sent back by id (cross-exam round 51). */
+    let skip: string[] = [];
     let passes = 0;
     let total = 0;
     let waits = 0;
@@ -149,7 +153,7 @@ export function UnscoredBacklog({
         passes += 1;
         setProgress(`Pass ${passes} — asking the server for the next ${BATCH_HINT}…`);
         const res = await fetch(
-          `/api/coach/sales-session/pitch-score/backfill?offset=${offset}${scope}`,
+          `/api/coach/sales-session/pitch-score/backfill?offset=${offset}${skip.length ? `&skip=${skip.map(encodeURIComponent).join(",")}` : ""}${scope}`,
           { method: "POST" }
         );
         /**
@@ -194,6 +198,7 @@ export function UnscoredBacklog({
         }
         const body = (await res.json()) as DrainResponse;
         offset = body.nextOffset ?? offset;
+        skip = Array.isArray(body.skip) ? body.skip.filter((x): x is string => typeof x === "string") : skip;
         total += body.scored;
         setScoredSoFar((n) => n + body.scored);
         setUnscored(body.remaining);

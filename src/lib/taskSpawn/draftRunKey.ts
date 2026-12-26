@@ -1,4 +1,4 @@
-import { stableKey } from "@/lib/http/lostAnswer";
+import { inputRunKey } from "@/lib/http/inputRunKey";
 import type { SpawnContextPayload, SpawnContextType, SpawnedTaskDraft } from "@/lib/taskSpawn/types";
 
 /** One task-draft request: what it is drawn from, and for a Refine the draft being refined and the change asked for. */
@@ -15,8 +15,5 @@ export type DraftRequest = {
  * the next opening's draft of different messages. Pure.
  */
 export function draftRunKey(req: DraftRequest): string {
-  const s = stableKey([req.contextType, req.contextPayload, req.previousTaskDraft ?? null, req.adjustmentPrompt?.trim() || null]);
-  let h = 5381;
-  for (let i = 0; i < s.length; i++) h = ((h * 33) ^ s.charCodeAt(i)) >>> 0;
-  return `draft:${s.length}:${h.toString(36)}`;
+  return inputRunKey("draft", [req.contextType, req.contextPayload, req.previousTaskDraft ?? null, req.adjustmentPrompt?.trim() || null]);
 }

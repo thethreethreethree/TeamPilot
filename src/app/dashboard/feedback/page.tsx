@@ -21,7 +21,7 @@ import { MentionText } from "@/components/ui/MentionText";
 import { LearningHint } from "@/components/learning/LearningHint";
 import { SupportReplyBox, SupportThreadView } from "@/components/feedback/SupportThread";
 import { SUPPORT_STATUS_LABELS, type SupportThread } from "@/lib/support/supportRequests";
-import { markAnswerSeen } from "@/lib/support/supportWaiting";
+import { answerUnseen, latestAnswerAt, markAnswerSeen, SUPPORT_SEEN_EVENT } from "@/lib/support/supportWaiting";
 import { sendJson } from "@/lib/http/fetchJson";
 import { screenshotSrc } from "@/lib/feedback/screenshotSrc";
 
@@ -405,6 +405,16 @@ function MyFeedbackRow({
   const annotations = row.payload["screenshot_annotations"] as
     | number
     | undefined;
+  // A support answer not opened on this device, marked on the row so the sidebar's count can be found (review round
+  // 51). Read after mount: the seen store is this browser's, so the server's render never claims either way.
+  const lastAnswer = latestAnswerAt(row.support?.events);
+  const [newAnswer, setNewAnswer] = useState(false);
+  useEffect(() => {
+    const check = () => setNewAnswer(lastAnswer ? answerUnseen(row.id, lastAnswer) : false);
+    check();
+    window.addEventListener(SUPPORT_SEEN_EVENT, check);
+    return () => window.removeEventListener(SUPPORT_SEEN_EVENT, check);
+  }, [row.id, lastAnswer]);
 
   return (
     <div className="glass-card p-3">
@@ -438,6 +448,11 @@ function MyFeedbackRow({
             {row.support && (
               <span className="rounded border border-brand/40 bg-brand/10 px-2 py-0.5 text-[10px] font-bold uppercase tracking-widest text-brand">
                 EloState: {row.support.status ? SUPPORT_STATUS_LABELS[row.support.status] : "Sent"}
+              </span>
+            )}
+            {newAnswer && (
+              <span className="rounded bg-amber-500/20 px-2 py-0.5 text-[10px] font-bold uppercase tracking-widest text-amber-700 dark:text-amber-300">
+                New answer
               </span>
             )}
           </div>
@@ -546,7 +561,7 @@ function SupportSection({ row, supportFailed, refresh }: { row: FeedbackRow; sup
   const [still, setStill] = useState(false);
   // The thread is on screen: its latest support answer is seen, so the count on "My feedback" drops (C-COM-14
   // notifications, 2026-12-26).
-  const lastAnswer = row.support?.events.filter((e) => e.bySupport).at(-1)?.at ?? null;
+  const lastAnswer = latestAnswerAt(row.support?.events);
   useEffect(() => {
     if (lastAnswer) markAnswerSeen(row.id, lastAnswer);
   }, [row.id, lastAnswer]);

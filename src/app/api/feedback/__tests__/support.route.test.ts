@@ -252,6 +252,9 @@ describe("the support counts on the sidebar (C-COM-14 notifications, 2026-12-26)
     expect(await (await waitingCount(req())).json()).toEqual({ waiting: 2, atLeast: false });
     st.rpc = { data: Array.from({ length: 500 }, () => ({ status: null })), error: null };
     expect(await (await waitingCount(req())).json()).toEqual({ waiting: 500, atLeast: true });
+    // Waiting requests are listed first (0604): 500 rows with 3 waiting means exactly 3, not "3+" (cross-exam round 51).
+    st.rpc = { data: Array.from({ length: 500 }, (_, i) => (i < 3 ? { status: null } : { status: "fixed", answered_at: "2026-12-26T05:00:00Z", last_reply_at: null })), error: null };
+    expect(await (await waitingCount(req())).json()).toEqual({ waiting: 3, atLeast: false });
   });
   it("support's count is refused to a customer admin, says the database's refusal, and a failed read is a 500, never a zero", async () => {
     st.ctx = { userId: "a1", companyId: "co1", role: "admin", isAdmin: true };
@@ -267,14 +270,20 @@ describe("the support counts on the sidebar (C-COM-14 notifications, 2026-12-26)
   it("the sender's answers: only requests they sent from their company, the latest support answer on each", async () => {
     st.answer = (c) =>
       c.table === "support_requests"
-        ? { data: [{ id: "q1", feedback_id: "f1" }, { id: "q2", feedback_id: "f2" }], error: null }
-        : { data: [{ request_id: "q1", at: "2026-12-26T03:00:00Z" }, { request_id: "q1", at: "2026-12-26T05:00:00Z" }], error: null };
+        ? { data: [{ id: "q1", feedback_id: "f1" }, { id: "q2", feedback_id: "f2" }, { id: "q3", feedback_id: "f-old" }], error: null }
+        : c.table === "feedback"
+          ? { data: [{ id: "f1" }, { id: "f2" }], error: null }
+          : { data: [{ request_id: "q1", at: "2026-12-26T03:00:00Z" }, { request_id: "q1", at: "2026-12-26T05:00:00Z" }], error: null };
     expect(await (await myAnswers(req())).json()).toEqual({ answers: [{ feedbackId: "f1", at: "2026-12-26T05:00:00Z" }] });
     const reqs = st.calls.find((c) => c.table === "support_requests")!;
     expect(reqs.eqs).toEqual([["sent_by", "u1"], ["company_id", "co1"]]);
     const evs = st.calls.find((c) => c.table === "support_request_events")!;
     expect(evs.eqs).toEqual([["by_support", true]]);
+    // A report older than the newest My feedback shows (f-old) is left out: its answer has no row to open (cross-exam round 51).
     expect(evs.ins).toEqual([["request_id", ["q1", "q2"]]]);
+    const own = st.calls.find((c) => c.table === "feedback")!;
+    expect(own.eqs).toEqual([["company_id", "co1"], ["author_id", "u1"]]);
+    expect(own.orders).toEqual([["created_at", { ascending: false }]]);
   });
   it("the sender's answers: signed out is 401, a failed account read is 500, a failed read is 500 and never an empty list", async () => {
     st.ctx = null;
@@ -283,11 +292,14 @@ describe("the support counts on the sidebar (C-COM-14 notifications, 2026-12-26)
     st.authThrows = true;
     expect((await myAnswers(req())).status).toBe(500);
     st.authThrows = false;
-    st.answer = (c) => (c.table === "support_requests" ? { data: [{ id: "q1", feedback_id: "f1" }], error: null } : { data: null, error: { message: "down" } });
+    st.answer = (c) => (c.table === "support_requests" ? { data: [{ id: "q1", feedback_id: "f1" }], error: null } : c.table === "feedback" ? { data: [{ id: "f1" }], error: null } : { data: null, error: { message: "down" } });
     const r = await myAnswers(req());
     expect(r.status).toBe(500);
     expect(await r.json()).not.toHaveProperty("answers");
     st.answer = () => ({ data: null, error: { message: "down" } });
+    expect((await myAnswers(req())).status).toBe(500);
+    // A failed read of their own reports is a 500 too, never an empty list.
+    st.answer = (c) => (c.table === "support_requests" ? { data: [{ id: "q1", feedback_id: "f1" }], error: null } : { data: null, error: { message: "down" } });
     expect((await myAnswers(req())).status).toBe(500);
   });
   it("nothing sent: an empty list, without reading answers", async () => {

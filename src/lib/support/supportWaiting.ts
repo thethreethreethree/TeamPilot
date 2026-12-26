@@ -43,6 +43,16 @@ export function unseenAnswers(answers: SupportAnswer[], seen: Seen = readSeen())
   }).length;
 }
 
+/** Whether this report's latest support answer is newer than the last time its thread was opened here. */
+export function answerUnseen(feedbackId: string, at: string, seen: Seen = readSeen()): boolean {
+  return unseenAnswers([{ feedbackId, at }], seen) > 0;
+}
+
+/** The latest support answer in a thread (oldest first), or null when support has not answered. */
+export function latestAnswerAt(events: Array<{ bySupport: boolean; at: string }> | null | undefined): string | null {
+  return events?.filter((e) => e.bySupport).at(-1)?.at ?? null;
+}
+
 /** Record that a report's thread was shown with this latest support answer. Storage refused: the count stays. */
 export function markAnswerSeen(feedbackId: string, at: string): void {
   try {

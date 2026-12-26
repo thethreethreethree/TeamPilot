@@ -508,18 +508,19 @@ describe("one manager's team (?team=, 2026-12-06)", () => {
 // Review round 50: each grading takes the call's pitch_score claim. A recording another run is grading (a press, or the
 // server's grading after the call) is skipped, not paid for twice, and the window steps past it.
 describe("a recording another run is already grading", () => {
-  it("is skipped and counted, the rest are scored, and the window steps past it", async () => {
+  it("is skipped and counted, the rest are scored, and it is sent back by id (cross-exam round 51)", async () => {
     serve([], ["s1", "s2", "s3"]);
     asMock(scoreSession).mockResolvedValue(scored());
     runClaim.asked = [];
     runClaim.held.add("pitch_score:s2");
     try {
-      const body = (await (await POST(req())).json()) as { scored: number; beingScored: number; nextOffset: number; note: string | null };
+      const body = (await (await POST(req())).json()) as { scored: number; beingScored: number; nextOffset: number; skip: string[]; note: string | null };
       expect(runClaim.asked).toEqual(["pitch_score:s1", "pitch_score:s2", "pitch_score:s3"]);
       expect(asMock(scoreSession).mock.calls.map((c) => (c[0] as { sessionId: string }).sessionId)).toEqual(["s1", "s3"]);
       expect(body.scored).toBe(2);
       expect(body.beingScored).toBe(1);
-      expect(body.nextOffset).toBe(1);
+      expect(body.nextOffset).toBe(0);
+      expect(body.skip).toEqual(["s2"]);
     } finally {
       runClaim.held.clear();
     }
@@ -529,10 +530,11 @@ describe("a recording another run is already grading", () => {
     runClaim.held.add("pitch_score:s1");
     runClaim.held.add("pitch_score:s2");
     try {
-      const body = (await (await POST(req())).json()) as { scored: number; beingScored: number; nextOffset: number; more: boolean; note: string | null };
+      const body = (await (await POST(req())).json()) as { scored: number; beingScored: number; nextOffset: number; skip: string[]; more: boolean; note: string | null };
       expect(scoreSession).not.toHaveBeenCalled();
       expect(body.beingScored).toBe(2);
-      expect(body.nextOffset).toBe(2);
+      expect(body.nextOffset).toBe(0);
+      expect(body.skip).toEqual(["s1", "s2"]);
       expect(body.note).toBeNull();
       expect(body.more).toBe(false);
     } finally {

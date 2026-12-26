@@ -51,9 +51,9 @@ describe("SupportAnswersBadge", () => {
   it("counts answers not opened yet, and drops as soon as a thread is opened on this page", async () => {
     vi.stubGlobal("fetch", json(answers));
     render(<SupportAnswersBadge refreshKey="/dashboard/feedback" />);
-    expect((await screen.findByLabelText("EloState support answered 2 reports of yours since you last looked")).textContent).toBe("2");
+    expect((await screen.findByLabelText("EloState support answered 2 reports of yours you haven't opened on this device")).textContent).toBe("2");
     act(() => markAnswerSeen("f1", "2026-12-26T03:00:00Z"));
-    expect(screen.getByLabelText("EloState support answered 1 report of yours since you last looked")).toBeTruthy();
+    expect(screen.getByLabelText("EloState support answered 1 report of yours you haven't opened on this device")).toBeTruthy();
     act(() => markAnswerSeen("f2", "2026-12-26T04:00:00Z"));
     expect(screen.queryByText("1")).toBeNull();
   });

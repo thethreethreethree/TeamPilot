@@ -34,6 +34,7 @@ import { sendJson } from "@/lib/http/fetchJson";
 import { storedDecisionDialogue } from "@/lib/llm/decisionDialogue";
 import { freedRunLine, heldRunLine, usePaidRunHold } from "@/lib/http/usePaidRunHold";
 import { DECISION_DIALOGUE_MAX_S } from "@/lib/http/webRunWindows";
+import { inputRunKey } from "@/lib/http/inputRunKey";
 
 interface DialogueResponse {
   engagement: string;
@@ -135,7 +136,10 @@ export default function DecisionsPage() {
   // The System's reply is not saved by the server, so a lost answer holds Ask the System until that run has had time to
   // finish, and the route's busy answer does the same (sweep 2026-12-26): a second press paid for a second reply.
   const replyRun = usePaidRunHold(DECISION_DIALOGUE_MAX_S, "decision-dialogue");
-  const replyHold = replyRun.holds.reply;
+  // Held per the words sent, as the server's claim is (review round 51): a stopped reply to one draft no longer holds
+  // the button for different words the server would take.
+  const replyKey = inputRunKey("reply", [situation, userDiagnosis, userProposal]);
+  const replyHold = replyRun.holds[replyKey];
   const [persistedDecisionId, setPersistedDecisionId] = useState<string | null>(
     null
   );
@@ -381,7 +385,7 @@ export default function DecisionsPage() {
     setLoading(true);
     setError("");
     try {
-      const out = await replyRun.send<DialogueResponse & { suppressed?: boolean; error?: string }>("reply", () =>
+      const out = await replyRun.send<DialogueResponse & { suppressed?: boolean; error?: string }>(replyKey, () =>
         fetch("/api/ai/decision-dialogue", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
@@ -564,7 +568,7 @@ export default function DecisionsPage() {
             {replyHold && !loading && (
               <p role="status" className="text-xs text-amber-700 dark:text-amber-300 mt-3">{heldRunLine(replyHold, "The System's reply")}</p>
             )}
-            {replyRun.freed === "reply" && !replyHold && !loading && (
+            {replyRun.freed === replyKey && !replyHold && !loading && (
               <p role="alert" className="text-xs text-amber-700 dark:text-amber-300 mt-3">
                 {freedRunLine("The System's reply")} Press Ask the System to ask again.
               </p>

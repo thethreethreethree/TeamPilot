@@ -447,7 +447,7 @@ function StepCard({ item, outcomes, onDone, templates = [], reasons }: { item: I
                   {templates.filter((t) => t.kind === "snippet").map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}
                 </select>
               )}
-              <EngageCollateralPick templates={templates} onAdd={addLine} className={field} />
+              <EngageCollateralPick templates={templates} onAdd={addLine} className={field} prospectId={item.prospectId} />
               {bodyText.trim().length >= 10 && (
                 <select value="" disabled={rephrasing || Boolean(rephraseHold)} onChange={(e) => { const t = e.currentTarget.value as Tone; if (t) void rephrase(t); }} aria-label="Change the tone" className={field}>
                   <option value="">{rephrasing ? "Rewriting…" : "Change the tone…"}</option>

@@ -62,7 +62,8 @@ export function SupportAnswersBadge({ refreshKey }: { refreshKey: string }) {
   const n = unseenAnswers(answers);
   if (n <= 0) return null;
   return (
-    <span className={BADGE} aria-label={`EloState support answered ${n} ${n === 1 ? "report" : "reports"} of yours since you last looked`}>
+    <span className={BADGE} aria-label={`EloState support answered ${n} ${n === 1 ? "report" : "reports"} of yours you haven't opened on this device`}
+      title="Answers you haven't opened on this device">
       {n}
     </span>
   );

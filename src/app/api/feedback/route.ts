@@ -4,7 +4,7 @@ import { supabaseEnabled } from "@/lib/supabase/config";
 import { readBody, FeedbackCreateSchema } from "@/lib/api/validate";
 import { rateLimit } from "@/lib/api/rateLimit";
 import { emitMentionEvents } from "@/lib/mentions/emit";
-import { loadThreads, sendToSupport } from "@/lib/support/supportRequests";
+import { loadThreads, sendToSupport, MY_FEEDBACK_SHOWN } from "@/lib/support/supportRequests";
 
 /**
  * POST /api/feedback — submit a new feedback record.
@@ -138,7 +138,7 @@ export async function GET(req: NextRequest) {
     )
     .eq("company_id", ctx.companyId)
     .order("created_at", { ascending: false })
-    .limit(200);
+    .limit(MY_FEEDBACK_SHOWN);
 
   if (status) q = q.eq("status", status);
   if (kind) q = q.eq("kind", kind);

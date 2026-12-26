@@ -92,7 +92,8 @@ export function CustomBriefs({ sessionId, onSeek }: { sessionId: string; onSeek?
       const kept = readHold(BRIEF_HOLD_SCOPE, key);
       if (!kept || !(kept.stopped || kept.busy)) return;
       if (landed) return keepRun(BRIEF_HOLD_SCOPE, key, null);
-      if (lostNow.current) return;
+      // Only this template's own run in memory wins; another template's says nothing about this one (cross-exam round 51).
+      if (lostNow.current?.templateId === picked) return;
       lostRunRef.current = runOfHold(kept);
       setLost({ templateId: picked, verdict: "running", ...(kept.stopped ? { stoppedAt: kept.endsAt } : { busy: BUSY_RUN_LINE }) });
     };

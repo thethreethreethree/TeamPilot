@@ -88,7 +88,7 @@ export default function SupportRequestsPage() {
             </p>
           )}
           <p className="text-xs text-secondary">
-            {waiting} waiting for an answer · {capped ? `the newest ${rows.length} shown` : `${rows.length} in total`}
+            {waiting} waiting for an answer · {capped ? `${rows.length} shown, those waiting first` : `${rows.length} in total`}
           </p>
           <ul className="space-y-2">
             {rows.map((r) => (

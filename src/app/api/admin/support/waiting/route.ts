@@ -8,8 +8,8 @@ import { supportWaitingCount, type InboxWaitRow } from "@/lib/support/supportWai
 /**
  * GET /api/admin/support/waiting — how many support requests wait on EloState support (C-COM-14 notifications,
  * 2026-12-26): never answered, or the sender wrote again after the last answer. Drives the count on the sidebar's
- * "Support requests", in-app per D10. Read through support_inbox(), the newest 500, so `atLeast` says when there may be
- * more. A failed read is an error, never a zero: the sidebar then shows no count.
+ * "Support requests", in-app per D10. Read through support_inbox(), which lists the waiting requests first and stops at
+ * 500 (0604), so the count is exact unless all 500 listed are waiting; only then does `atLeast` say there may be more. A failed read is an error, never a zero: the sidebar then shows no count.
  */
 export async function GET(req: NextRequest) {
   const limited = rateLimit(req, { id: "admin-support-waiting", windowMs: 60_000, max: 120 });
@@ -30,5 +30,6 @@ export async function GET(req: NextRequest) {
     return NextResponse.json({ error: "Couldn't count the support requests." }, { status: 500 });
   }
   const rows = (data ?? []) as InboxWaitRow[];
-  return NextResponse.json({ waiting: supportWaitingCount(rows), atLeast: rows.length >= 500 });
+  const waiting = supportWaitingCount(rows);
+  return NextResponse.json({ waiting, atLeast: rows.length >= 500 && waiting === rows.length });
 }

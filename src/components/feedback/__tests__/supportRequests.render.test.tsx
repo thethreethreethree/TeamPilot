@@ -195,11 +195,15 @@ describe("My feedback: EloState support", () => {
     vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify({ feedback: [row({ requestId: "r1", sentAt: "2026-12-26T02:00:00Z", status: "need_more_info", events }), { ...row({ requestId: "r2", sentAt: "s", status: null, events: [events[1]] }), id: "f-other", title: "Other" }] }))));
     render(<MyFeedbackPage />);
     await screen.findByText("Export is blank");
+    // The row with an answer not opened here says so; the one with only the sender's own note does not (review round 51).
+    expect(await screen.findAllByText("New answer")).toHaveLength(1);
+    expect(screen.getByText("Export is blank").closest("button")!.textContent).toContain("New answer");
     expect(window.localStorage.getItem("elostate.supportSeen.v1")).toBeNull();
     fireEvent.click(screen.getByText("Other"));
     expect(window.localStorage.getItem("elostate.supportSeen.v1")).toBeNull();
     fireEvent.click(screen.getByText("Export is blank"));
     expect(JSON.parse(window.localStorage.getItem("elostate.supportSeen.v1")!)).toEqual({ [FID]: "2026-12-26T03:00:00Z" });
+    await waitFor(() => expect(screen.queryByText("New answer")).toBeNull());
   });
   it("a sent report shows support's status and notes; a failed support read says so instead of offering a send", async () => {
     vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify({ feedback: [row({ requestId: "r1", sentAt: "2026-12-26T02:00:00Z", status: "looking_into_it", events: [{ status: "looking_into_it", note: "Reproduced it.", bySupport: true, at: "2026-12-26T03:00:00Z" }] })] }))));

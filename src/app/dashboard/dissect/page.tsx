@@ -24,6 +24,7 @@ import type { ConversationDissect, CoachTurn } from "@/lib/dissect/types";
 import { sendJson, MAY_HAVE_GONE_THROUGH } from "@/lib/http/fetchJson";
 import { freedRunLine, heldRunLine, usePaidRunHold } from "@/lib/http/usePaidRunHold";
 import { DISSECT_ANALYZE_MAX_S } from "@/lib/http/webRunWindows";
+import { inputRunKey } from "@/lib/http/inputRunKey";
 
 /**
  * Dissect a Conversation (founder 2026-07-07).
@@ -46,7 +47,10 @@ export default function DissectPage() {
   // and the route's busy answer does the same (sweep 2026-12-26): a second press paid for a second dissect. The hold
   // outlives Close the topic, because the run it waits on goes on either way.
   const analyzeRun = usePaidRunHold(DISSECT_ANALYZE_MAX_S, "dissect-analyze");
-  const analyzeHold = analyzeRun.holds.dissect;
+  // Held per the pasted text, as the server's claim is (review round 51): a stopped dissect of one conversation no longer
+  // holds the button for a different one the server would take.
+  const analyzeKey = inputRunKey("dissect", [sourceText]);
+  const analyzeHold = analyzeRun.holds[analyzeKey];
 
   // Ask Coach thread (ephemeral).
   const [hypothesis, setHypothesis] = useState("");
@@ -113,7 +117,7 @@ export default function DissectPage() {
     setThread([]); setAskError(null);
     setSavedId(null);
     try {
-      const out = await analyzeRun.send<{ dissect?: ConversationDissect; error?: string }>("dissect", () =>
+      const out = await analyzeRun.send<{ dissect?: ConversationDissect; error?: string }>(inputRunKey("dissect", [content]), () =>
         fetch("/api/dissect/analyze", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
@@ -376,7 +380,7 @@ export default function DissectPage() {
             {analyzeHold && !analyzing && (
               <p role="status" className="mt-2 text-[13px] text-amber-300">{heldRunLine(analyzeHold, "The dissection")}</p>
             )}
-            {analyzeRun.freed === "dissect" && !analyzeHold && !analyzing && (
+            {analyzeRun.freed === analyzeKey && !analyzeHold && !analyzing && (
               <p role="alert" className="mt-2 text-[13px] text-amber-300">
                 {freedRunLine("The dissection")} Press Dissect to ask again.
               </p>

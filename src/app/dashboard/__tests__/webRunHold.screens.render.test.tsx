@@ -3,6 +3,8 @@ import { describe, it, expect, vi, afterEach } from "vitest";
 import { render, screen, cleanup, fireEvent, waitFor, act } from "@testing-library/react";
 import { freedRunLine, heldRunLine } from "@/lib/http/usePaidRunHold";
 import { sseResponse } from "@/test/sse";
+import { readHolds } from "@/lib/http/heldRunStore";
+import { inputRunKey } from "@/lib/http/inputRunKey";
 
 /**
  * Web AI runs whose answer is never saved (sweep 2026-12-26): the daily briefing, a Decision Dialogue reply, outside
@@ -59,7 +61,7 @@ const button = (name: string | RegExp) => screen.findByRole("button", { name }) 
 const lineStarting = (words: string) =>
   screen.findByText((_, el) => el?.tagName === "P" && (el.textContent ?? "").startsWith(words) && ![...el.children].some((c) => c.tagName === "P"));
 
-type Screen = { name: string; url: string; show: () => Promise<void>; button: () => Promise<HTMLButtonElement>; what: string; typed?: string };
+type Screen = { name: string; url: string; show: () => Promise<void>; button: () => Promise<HTMLButtonElement>; what: string; typed?: string; edit?: string };
 const SCREENS: Screen[] = [
   {
     name: "Daily briefing", url: "/api/ai/briefing/stream", what: "The briefing",
@@ -67,12 +69,12 @@ const SCREENS: Screen[] = [
     button: () => button("Surface questions"),
   },
   {
-    name: "Decision Dialogue", url: "/api/ai/decision-dialogue", what: "The System's reply", typed: "Split the owners.",
+    name: "Decision Dialogue", url: "/api/ai/decision-dialogue", what: "The System's reply", typed: "Split the owners.", edit: "Describe the situation",
     show: async () => void render(<DecisionsPage />),
     button: () => button("Ask the System"),
   },
   {
-    name: "Outside views", url: "/api/diagnosis/outside-view", what: "The outside views", typed: "Reviews keep slipping because one person signs off.",
+    name: "Outside views", url: "/api/diagnosis/outside-view", what: "The outside views", typed: "Reviews keep slipping because one person signs off.", edit: "What do you currently think is going on?",
     show: async () => {
       render(<DiagnosePage />);
       fireEvent.click(await button(/Outside View/));
@@ -81,7 +83,7 @@ const SCREENS: Screen[] = [
     button: () => button("Generate outside views"),
   },
   {
-    name: "Ripple trace", url: "/api/diagnosis/ripple-trace", what: "The ripple trace", typed: "Add a second reviewer",
+    name: "Ripple trace", url: "/api/diagnosis/ripple-trace", what: "The ripple trace", typed: "Add a second reviewer", edit: "Candidate action — what would you do?",
     show: async () => {
       render(<DiagnosePage />);
       fireEvent.click(await button(/Ripple Trace/));
@@ -90,7 +92,7 @@ const SCREENS: Screen[] = [
     button: () => button("Trace ripples"),
   },
   {
-    name: "Dissect", url: "/api/dissect/analyze", what: "The dissection", typed: "A: we should ship the deploy today. B: not yet, nobody has signed off on it.",
+    name: "Dissect", url: "/api/dissect/analyze", what: "The dissection", typed: "A: we should ship the deploy today. B: not yet, nobody has signed off on it.", edit: "The conversation to dissect",
     show: async () => {
       render(<DissectPage />);
       await screen.findByText(/Nothing saved yet/);
@@ -180,6 +182,36 @@ describe.each(SCREENS)("$name: a paid run whose answer was lost", (s) => {
     await waitFor(async () => expect((await s.button()).disabled).toBe(false));
     expect(screen.queryByText(held(false))).toBeNull();
     if (s.typed) expect(screen.getByDisplayValue(s.typed)).toBeTruthy();
+  });
+});
+
+describe.each(SCREENS.filter((s) => s.edit))("$name: a held run holds only the words it was sent (review round 51)", (s) => {
+  it("different words free the button, as the server's claim would; the same words with spaces around them are held again", async () => {
+    const paid = serve(s, async () => json({ error: "This is still being worked on. Check again in a minute.", building: true }, 409));
+    await s.show();
+    fireEvent.click(await s.button());
+    const held = heldRunLine({ busy: true }, s.what);
+    await screen.findByText(held);
+    const box = screen.getByLabelText(s.edit!) as HTMLTextAreaElement;
+    const was = box.value;
+    fireEvent.change(box, { target: { value: `${was} One more thing to weigh.` } });
+    await waitFor(async () => expect((await s.button()).disabled).toBe(false));
+    expect(screen.queryByText(held)).toBeNull();
+    fireEvent.change(box, { target: { value: `  ${was}  ` } });
+    expect(await screen.findByText(held)).toBeTruthy();
+    expect((await s.button()).disabled).toBe(true);
+    fireEvent.click(await s.button());
+    expect(paid).toHaveLength(1);
+  });
+});
+
+describe("Daily briefing: the hold follows the context it sent (review round 51)", () => {
+  it("the kept hold is keyed by the exact context posted, so new work to read is a new key", async () => {
+    const paid = serve(SCREENS[0]!, async () => json({ error: "This is still being worked on. Check again in a minute.", building: true }, 409));
+    await SCREENS[0]!.show();
+    fireEvent.click(await SCREENS[0]!.button());
+    await screen.findByText(heldRunLine({ busy: true }, "The briefing"));
+    expect(Object.keys(readHolds("dashboard-briefing"))).toEqual([inputRunKey("briefing", [paid[0]])]);
   });
 });
 

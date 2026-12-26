@@ -98,6 +98,8 @@ export async function loadThreads(db: SupabaseClient, feedbackIds: string[]): Pr
 
 type SentRow = { id: string; feedback_id: string };
 type AnswerRow = { request_id: string; at: string };
+/** How many of a person's own reports /api/feedback lists (its `.limit(200)`); keep the two in step. */
+export const MY_FEEDBACK_SHOWN = 200;
 
 /** The latest support answer on each request. Pure, for tests. Requests support has not answered are left out. */
 export function latestAnswers(requests: SentRow[], answers: AnswerRow[]): SupportAnswer[] {
@@ -125,7 +127,18 @@ export async function loadMyAnswers(db: SupabaseClient, userId: string, companyI
     console.error(`[support] sent-request read failed: ${error.message}`);
     return "failed";
   }
-  const requests = reqs ?? [];
+  const sent = reqs ?? [];
+  if (sent.length === 0) return [];
+  // Only the reports My feedback can show: /api/feedback?mine=1 lists this person's newest MY_FEEDBACK_SHOWN, and an
+  // answer on an older one would keep the count up with no row to open (cross-exam round 51).
+  const { data: shown, error: fErr } = await db.from("feedback").select("id").eq("company_id", companyId).eq("author_id", userId)
+    .order("created_at", { ascending: false }).limit(MY_FEEDBACK_SHOWN);
+  if (fErr) {
+    console.error(`[support] own feedback read failed: ${fErr.message}`);
+    return "failed";
+  }
+  const onScreen = new Set(((shown ?? []) as Array<{ id: string }>).map((f) => String(f.id)));
+  const requests = sent.filter((r) => onScreen.has(String(r.feedback_id)));
   if (requests.length === 0) return [];
   const { data: evs, error: eErr } = await fetchAllPagedInResult<AnswerRow>(
     requests.map((r) => r.id),
