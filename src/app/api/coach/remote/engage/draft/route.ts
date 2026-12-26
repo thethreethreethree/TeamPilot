@@ -8,7 +8,9 @@ import { readBody } from "@/lib/api/validate";
 import { askCoach } from "@/lib/coach/remote/askCoach";
 import { engageDraftRunKey } from "@/lib/coach/remote/askRunKey";
 import { withAiRunClaim } from "@/lib/api/aiRunClaim";
-import { draftQuestion, draftText, draftWithLinks } from "@/lib/coach/remote/engage/draft";
+import { draftQuestion, draftText, draftWithLinks, DRAFT_OPENED_MAX, type OpenedCollateral } from "@/lib/coach/remote/engage/draft";
+import { summarizeOpens } from "@/lib/coach/remote/engage/collateralLinks";
+import { fetchAllPagedInResult } from "@/lib/supabase/paginate";
 import { EngageReadError, listEngage } from "@/lib/coach/remote/engage/today";
 
 /**
@@ -23,6 +25,38 @@ import { EngageReadError, listEngage } from "@/lib/coach/remote/engage/today";
  */
 export const maxDuration = 60;
 const Body = z.object({ enrolmentId: z.string().uuid() });
+// The newest links on the deal read for what was opened (C-ENG-20, 2026-12-26): the 50 newest, fewer than the deal's
+// panel lists, since the draft keeps only the five most recently opened.
+const OPENED_LINKS = 50;
+
+/**
+ * Collateral on the deal someone on the buyer's side opened (C-ENG-20, 2026-12-26; 0603's counted opens, per link, not
+ * per person), read as the asker. A failed or
+ * missing read leaves the draft to the call alone: the engagement line is extra, never what the draft rests on.
+ */
+async function openedOnDeal(db: Awaited<ReturnType<typeof createClient>>, prospectId: string): Promise<OpenedCollateral[]> {
+  const links = await db.from("collateral_links").select("id, name, created_by, created_at").eq("prospect_id", prospectId).order("created_at", { ascending: false }).order("id").limit(OPENED_LINKS);
+  if (links.error) {
+    console.error(`[engage-draft] collateral read failed deal=${prospectId}: ${links.error.message}`);
+    return [];
+  }
+  const rows = (links.data ?? []) as Array<{ id: string; name: string; created_by: string | null; created_at: string }>;
+  if (!rows.length) return [];
+  const opens = await fetchAllPagedInResult<{ link_id: string; opened_at: string }>(
+    rows.map((r) => r.id),
+    (chunk, from, to) => db.from("collateral_link_opens").select("link_id, opened_at").in("link_id", chunk).order("id").range(from, to),
+    { label: "draft collateral opens" },
+  );
+  if (opens.error) {
+    console.error(`[engage-draft] collateral opens read failed deal=${prospectId}`);
+    return [];
+  }
+  return summarizeOpens(rows, opens.data ?? [])
+    .filter((l): l is typeof l & { lastOpen: string } => l.opens > 0 && l.lastOpen !== null)
+    .map((l) => ({ name: l.name, lastOpen: l.lastOpen }))
+    .sort((a, b) => Date.parse(b.lastOpen) - Date.parse(a.lastOpen))
+    .slice(0, DRAFT_OPENED_MAX);
+}
 
 export async function POST(req: NextRequest) {
   const limited = rateLimit(req, { id: "engage-draft", windowMs: 60_000, max: 20 });
@@ -60,7 +94,8 @@ export async function POST(req: NextRequest) {
   }
   if (!newest) return NextResponse.json({ error: "No call on this deal yet — a draft is written from the deal's last call." }, { status: 409 });
 
-  const question = draftQuestion({ contactName: item.contactName, contactTitle: item.contactTitle, subject: item.step.subject, text: item.step.text });
+  const opened = await openedOnDeal(db as Awaited<ReturnType<typeof createClient>>, item.prospectId);
+  const question = draftQuestion({ contactName: item.contactName, contactTitle: item.contactTitle, subject: item.step.subject, text: item.step.text, opened });
   const step = item.step;
   const sessionId = newest;
   // One paid draft at a time per asker, step and call (sweep 2026-12-25): the draft is never saved, so a second press
@@ -74,6 +109,7 @@ export async function POST(req: NextRequest) {
     if (!text) return NextResponse.json({ error: "The draft came back empty — try again." }, { status: 502 });
     const draft = draftWithLinks(text, step.text);
     if (!draft) return NextResponse.json({ error: "The draft had a link that isn't in the template, so it wasn't used — try again or write it yourself." }, { status: 502 });
-    return NextResponse.json({ draft, citations: r.citations, sessionId });
+    // What the buyer opened, named for the rep, so a draft that offers help with a deck says where that came from.
+    return NextResponse.json({ draft, citations: r.citations, sessionId, opened: opened.map((o) => o.name) });
   });
 }

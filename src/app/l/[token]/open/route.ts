@@ -1,7 +1,8 @@
-import { NextRequest, NextResponse } from "next/server";
+import { after, NextRequest, NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
 import { rateLimit } from "@/lib/api/rateLimit";
 import { collateralLink } from "@/lib/coach/remote/engage/collateral";
+import { fireCollateralOpened } from "@/lib/coach/remote/engage/agents";
 
 /**
  * POST /l/<token>/open — the Continue button on the collateral page (0603; Gong gap C-DEAL-69; review round 51). The page
@@ -10,6 +11,9 @@ import { collateralLink } from "@/lib/coach/remote/engage/collateral";
  * straight on let any company send people anywhere, and a mail service checking links counted as an open. A press from
  * another site is refused, so no other page can send someone through here. Nothing about the person is kept.
  */
+// 0606 (C-ENG-04): the collateral-opened agents run after the reply, within this limit, as on the other routes that run
+// agents after answering (a brief or a playbook read is an AI call).
+export const maxDuration = 90;
 const TOKEN = /^[A-Za-z0-9_-]{32}$/;
 const HEADERS = { "Cache-Control": "no-store", "Referrer-Policy": "no-referrer", "X-Robots-Tag": "noindex" };
 const NOWHERE = "This link does not lead anywhere. Ask the person who sent it for a new one.";
@@ -44,16 +48,24 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ tok
   if (!TOKEN.test(token)) return plain(NOWHERE, 404);
   if (!fromThisSite(req)) return plain("Open this link from the page it came with.", 403);
   let url: string | null = null;
+  // 0607 (cross-exam round 53): whether THIS press counted an open, so the agents run on a buyer's press and never on the
+  // rep's own press of a link someone opened days ago.
+  let counted = false;
   try {
     const db = await createClient();
-    const { data, error } = await db.rpc("record_collateral_open", { p_token: token });
+    const { data, error } = await db.rpc("record_collateral_open_counted", { p_token: token });
     if (error) return plain(LATER, 503);
-    url = typeof data === "string" ? data : null;
+    const got = data && typeof data === "object" ? (data as { url?: unknown; counted?: unknown }) : null;
+    url = typeof got?.url === "string" ? got.url : null;
+    counted = got?.counted === true;
   } catch {
     return plain(LATER, 503);
   }
   // The database only stores https links (0596/0603 checks); checked again here so this never sends anyone elsewhere.
   const to = collateralLink(url);
   if (!to) return plain(NOWHERE, 404);
+  // 0606 (C-ENG-04): agents on "the buyer opened collateral" run after the reply, so the buyer never waits on them, and
+  // only when this press counted an open (0607).
+  if (counted) after(() => fireCollateralOpened(null, token));
   return NextResponse.redirect(to, { status: 303, headers: HEADERS });
 }

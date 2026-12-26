@@ -129,6 +129,39 @@ describe("Engage → Agents, approval", () => {
     fireEvent.click(screen.getByRole("button", { name: "Save agent" }));
     await waitFor(() => expect(posts.at(-1)).toMatchObject({ name: "Gate", needs_approval: true }));
   });
+  it("the buyer opening collateral is a trigger: it says what runs it, shows no stage fields, and saves just its kind (0606)", async () => {
+    const posts: Array<Record<string, unknown>> = [];
+    stub({ agents: [], runs: [], decisions: [], viewerId: "me" }, posts);
+    render(<RemoteEngage />);
+    fireEvent.click(await screen.findByRole("tab", { name: "Agents" }));
+    fireEvent.click(await screen.findByRole("button", { name: /New agent/ }));
+    fireEvent.change(screen.getByLabelText("Agent name"), { target: { value: "Opened" } });
+    fireEvent.click(screen.getByRole("button", { name: "The buyer opens collateral sent from a deal" }));
+    expect(screen.getByText(/presses Continue on a collateral link added to an email from a deal/)).toBeTruthy();
+    expect(screen.getByText(/on a press that counts an open: a press by anyone signed in to your company, or past the 100 counted in an hour, never runs it/)).toBeTruthy();
+    expect(screen.queryByLabelText("Stage")).toBeNull();
+    // Review round 53: the twelve choices wrap, so none is cut off on a phone or tablet (the page can't scroll sideways).
+    const row = screen.getByRole("group", { name: "When it runs" });
+    expect(row.className).toContain("flex-wrap");
+    expect(row.className).not.toContain("overflow-hidden");
+    fireEvent.click(screen.getByRole("button", { name: "Save agent" }));
+    await waitFor(() => expect(posts.at(-1)).toMatchObject({ name: "Opened", trigger: { kind: "collateral_opened" } }));
+  });
+  it("a new deal as the trigger shows its own line, not the stage fields it never uses", async () => {
+    stub({ agents: [], runs: [], decisions: [], viewerId: "me" }, []);
+    render(<RemoteEngage />);
+    fireEvent.click(await screen.findByRole("tab", { name: "Agents" }));
+    fireEvent.click(await screen.findByRole("button", { name: /New agent/ }));
+    fireEvent.click(screen.getByRole("button", { name: "A new deal is added" }));
+    expect(screen.getByText(/When a deal is added to the pipeline/)).toBeTruthy();
+    expect(screen.queryByLabelText("Stage")).toBeNull();
+  });
+  it("a saved collateral-opened agent is described in words", async () => {
+    stub({ agents: [{ ...AGENT, trigger: { kind: "collateral_opened" } }], runs: [], decisions: [], viewerId: "me" }, []);
+    render(<RemoteEngage />);
+    fireEvent.click(await screen.findByRole("tab", { name: "Agents" }));
+    expect(await screen.findByText(/When the buyer opens collateral sent from a deal \(once per link\)/)).toBeTruthy();
+  });
   it("?tab=agents (the waiting notice's link) opens Engage on Agents", async () => {
     stub({ agents: [AGENT], runs: [run(7)], decisions: [], viewerId: "me" }, []);
     window.history.pushState({}, "", "/dashboard/remote-sales/engage?tab=agents");

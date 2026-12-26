@@ -8,6 +8,15 @@ import { describe, it, expect, vi, beforeEach } from "vitest";
  */
 const st = vi.hoisted(() => ({ data: null as unknown, error: null as null | { message: string }, throws: false, calls: [] as unknown[] }));
 vi.mock("@/lib/api/rateLimit", () => ({ rateLimit: () => null }));
+// 0606 (C-ENG-04): the agents on a counted open run after the reply. after() keeps the work here; a test runs it once
+// the reply is in hand (settle), so anything done before the reply would show (cross-exam round 53).
+const fired = vi.hoisted(() => ({ tokens: [] as string[], pending: [] as Array<() => unknown> }));
+vi.mock("next/server", async (orig) => ({ ...(await orig<typeof import("next/server")>()), after: (fn: () => unknown) => void fired.pending.push(fn) }));
+const settle = async () => {
+  const todo = fired.pending.splice(0);
+  for (const fn of todo) await fn();
+};
+vi.mock("@/lib/coach/remote/engage/agents", () => ({ fireCollateralOpened: vi.fn(async (_c: unknown, t: string) => void fired.tokens.push(t)) }));
 vi.mock("@/lib/supabase/server", () => ({
   createClient: vi.fn(async () => {
     if (st.throws) throw new Error("down");
@@ -27,21 +36,46 @@ beforeEach(() => {
   st.error = null;
   st.throws = false;
   st.calls = [];
+  fired.tokens = [];
+  fired.pending = [];
 });
 
 describe("POST /l/<token>/open", () => {
   it("a press from the page counts one open and goes on to the library link, uncached, with no referrer", async () => {
-    st.data = "https://files.example.com/deck.pdf";
+    st.data = { url: "https://files.example.com/deck.pdf", counted: true };
     const r = await press(TOKEN);
     expect(r.status).toBe(303);
     expect(r.headers.get("location")).toBe("https://files.example.com/deck.pdf");
     expect(r.headers.get("cache-control")).toBe("no-store");
     expect(r.headers.get("referrer-policy")).toBe("no-referrer");
-    expect(st.calls).toEqual([["record_collateral_open", { p_token: TOKEN }]]);
+    expect(st.calls).toEqual([["record_collateral_open_counted", { p_token: TOKEN }]]);
+    // 0606/0607: the collateral-opened agents run for this link, after the reply and only because this press counted.
+    expect(fired.tokens).toEqual([]);
+    expect(fired.pending).toHaveLength(1);
+    await settle();
+    expect(fired.tokens).toEqual([TOKEN]);
+  });
+
+  it("a press that counted nothing goes on and asks no agents to run (0607, cross-exam round 53)", async () => {
+    st.data = { url: "https://files.example.com/deck.pdf", counted: false };
+    const r = await press(TOKEN);
+    expect(r.status).toBe(303);
+    expect(r.headers.get("location")).toBe("https://files.example.com/deck.pdf");
+    st.data = { url: "https://files.example.com/deck.pdf" };
+    expect((await press(TOKEN)).status).toBe(303);
+    st.data = { url: "https://files.example.com/deck.pdf", counted: "true" };
+    expect((await press(TOKEN)).status).toBe(303);
+    await settle();
+    expect(fired.tokens).toEqual([]);
+  });
+
+  it("an answer in the old shape, a bare link, leads nowhere rather than being guessed at", async () => {
+    st.data = "https://files.example.com/deck.pdf";
+    expect((await press(TOKEN)).status).toBe(404);
   });
 
   it("a press from another site is refused and counts nothing", async () => {
-    st.data = "https://files.example.com/deck.pdf";
+    st.data = { url: "https://files.example.com/deck.pdf", counted: true };
     for (const h of <Array<Record<string, string>>>[
       { origin: "https://evil.example.com", host: "elostate.com" },
       { origin: "https://elostate.com", host: "elostate.com", "sec-fetch-site": "cross-site" },
@@ -60,14 +94,14 @@ describe("POST /l/<token>/open", () => {
   });
 
   it("what a real browser sends from the page goes on: Origin null when the page's policy hides it, with sec-fetch-site same-origin (review round 52)", async () => {
-    st.data = "https://files.example.com/deck.pdf";
+    st.data = { url: "https://files.example.com/deck.pdf", counted: true };
     const r = await press(TOKEN, { origin: "null", host: "elostate.com", "sec-fetch-site": "same-origin" });
     expect(r.status).toBe(303);
     expect(r.headers.get("location")).toBe("https://files.example.com/deck.pdf");
   });
 
   it("a browser that sends no Origin from the page itself still goes on", async () => {
-    st.data = "https://files.example.com/deck.pdf";
+    st.data = { url: "https://files.example.com/deck.pdf", counted: true };
     expect((await press(TOKEN, { host: "elostate.com" })).status).toBe(303);
   });
 
@@ -83,7 +117,7 @@ describe("POST /l/<token>/open", () => {
   it("an unknown token or a stored link that is not https leads nowhere; a failed lookup says to try again", async () => {
     st.data = null;
     expect((await press(TOKEN)).status).toBe(404);
-    st.data = "http://files.example.com/deck.pdf";
+    st.data = { url: "http://files.example.com/deck.pdf", counted: true };
     expect((await press(TOKEN)).status).toBe(404);
     st.data = null;
     st.error = { message: "down" };
@@ -98,5 +132,17 @@ describe("POST /l/<token>/open", () => {
   it("the link is never followed on a GET: the route has no GET", async () => {
     const mod = await import("../route");
     expect("GET" in mod).toBe(false);
+  });
+
+  it("no agents are asked to run when the press goes nowhere, is refused, or the lookup fails (0606)", async () => {
+    await press(TOKEN);
+    st.data = { url: "http://files.example.com/deck.pdf", counted: true };
+    await press(TOKEN);
+    await press(TOKEN, { origin: "https://evil.example", host: "elostate.com", "sec-fetch-site": "cross-site" });
+    st.error = { message: "down" };
+    await press(TOKEN);
+    await press("short");
+    await settle();
+    expect(fired.tokens).toEqual([]);
   });
 });

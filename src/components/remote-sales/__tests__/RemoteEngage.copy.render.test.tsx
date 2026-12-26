@@ -96,6 +96,22 @@ describe("Engage — AI draft of an email step (E32, F24.1)", () => {
     fireEvent.click(screen.getByText("Use the flow's text instead"));
     expect(screen.getByText("Open in email").closest("a")!.getAttribute("href")).toContain("body=Hello");
   });
+  it("a draft given what the buyer opened names it for the rep; going back to the flow's text drops the line (C-ENG-20)", async () => {
+    serveDraft({ draft: "Hi Dana,\nHappy to walk through the deck.", citations: [], sessionId: "s1", opened: ["Pricing deck", "", 3] });
+    render(<RemoteEngage />);
+    fireEvent.click(await screen.findByText("Draft from the last call"));
+    const line = await screen.findByText(/The draft was also told that someone on the buyer.s side opened “Pricing deck”, sent on this deal \(not necessarily this person\), and asked not to say it saw that\./);
+    expect(line.getAttribute("role")).toBe("status");
+    fireEvent.click(screen.getByText("Use the flow's text instead"));
+    expect(screen.queryByText(/The draft was also told that someone/)).toBeNull();
+  });
+  it("a draft with nothing opened says nothing about opens", async () => {
+    serveDraft({ draft: "Hi Dana,\nAs agreed, Tuesday.", citations: [], sessionId: "s1", opened: [] });
+    render(<RemoteEngage />);
+    fireEvent.click(await screen.findByText("Draft from the last call"));
+    await screen.findByLabelText("Email draft");
+    expect(screen.queryByText(/The draft was also told that someone/)).toBeNull();
+  });
   it("refused: suppressed or an error is said; the flow's text stays", async () => {
     serveDraft({ draft: null, suppressed: true });
     render(<RemoteEngage />);

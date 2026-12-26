@@ -2815,6 +2815,19 @@ async function run() {
     })
   );
 
+  // ── CLAIM — the "the buyer opens collateral" agent trigger (0606) ──────────────────────────────────────────
+  results.push(
+    await claim(c, "0606: a collateral-opened trigger is nothing but its kind (and conditions); earlier shapes stay valid", async () => {
+      const ok = async (t, a) => (await c.query(`select rss_valid_agent($1::jsonb, $2::jsonb) v`, [JSON.stringify(t), JSON.stringify(a)])).rows[0].v;
+      must(await ok({ kind: "collateral_opened" }, [{ kind: "notify", to: "rep" }, { kind: "todo", title: "Follow up on the deck", due_days: 0 }]), "a follow-up agent was refused");
+      must(await ok({ kind: "collateral_opened", when: { min_amount: 500 } }, [{ kind: "brief" }]), "a condition on the trigger was refused");
+      must(!(await ok({ kind: "collateral_opened", link: "x" }, [{ kind: "brief" }])), "an extra key was accepted");
+      must((await ok({ kind: "collateral_opened" }, [])) === false, "no actions was accepted (or answered null)");
+      must(await ok({ kind: "deal_created" }, [{ kind: "brief" }]), "a 0486 shape was refused");
+      must(await ok({ kind: "comment_tagged", tag: "supportticket" }, [{ kind: "webhook" }]), "a 0505 shape was refused");
+    })
+  );
+
   // ── CLAIM — the "a new deal is added" agent trigger (0486) ──────────────────────────────────────────────────
   results.push(
     await claim(c, "0486: a deal-created trigger is nothing but its kind (and conditions); earlier shapes stay valid", async () => {

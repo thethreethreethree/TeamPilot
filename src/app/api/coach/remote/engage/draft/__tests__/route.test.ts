@@ -27,6 +27,12 @@ const st = vi.hoisted(() => ({
   calls: [{ id: "s-new", started_at: "2026-12-05T10:00:00Z" }] as unknown[],
   ask: vi.fn(),
   orders: [] as unknown[][],
+  // C-ENG-20: the deal's collateral links and their counted opens.
+  clinks: [] as unknown[],
+  clinksErr: null as unknown,
+  opens: [] as unknown[],
+  opensErr: null as unknown,
+  eqs: [] as unknown[][],
 }));
 vi.mock("server-only", () => ({}));
 vi.mock("@/lib/api/rateLimit", () => ({ rateLimit: () => null }));
@@ -38,10 +44,18 @@ vi.mock("@/lib/api/callerScopedDb", () => ({
   callerScopedDb: () => ({
     from: (table: string) => {
       const b: Record<string, unknown> = {};
-      for (const m of ["select", "eq", "in", "limit"]) b[m] = () => b;
+      for (const m of ["select", "in", "limit"]) b[m] = () => b;
+      b.eq = (...a: unknown[]) => (st.eqs.push([table, ...a]), b);
+      b.range = () => b;
       b.order = (...a: unknown[]) => (st.orders.push(a), b);
       b.maybeSingle = async () => ({ data: st.enrolment, error: null });
-      b.then = (r: (v: unknown) => unknown) => r(table === "remote_prospect_calls" ? { data: st.links, error: st.linksErr } : { data: st.calls, error: null });
+      b.then = (r: (v: unknown) => unknown) =>
+        r(
+          table === "remote_prospect_calls" ? { data: st.links, error: st.linksErr }
+          : table === "collateral_links" ? { data: st.clinks, error: st.clinksErr }
+          : table === "collateral_link_opens" ? { data: st.opens, error: st.opensErr }
+          : { data: st.calls, error: null },
+        );
       return b;
     },
   }),
@@ -60,6 +74,11 @@ beforeEach(() => {
   st.linksErr = null;
   st.calls = [{ id: "s-new", started_at: "2026-12-05T10:00:00Z" }];
   st.orders = [];
+  st.clinks = [];
+  st.clinksErr = null;
+  st.opens = [];
+  st.opensErr = null;
+  st.eqs = [];
   st.ask.mockReset();
   st.ask.mockResolvedValue({ ok: true, chatId: null, answer: "Hi Dana,\nThanks for the call [2].", citations: [{ ref: 2 }], suppressed: false });
 });
@@ -140,5 +159,52 @@ describe("engage draft run claim (sweep 2026-12-25)", () => {
     st.enrolment = null;
     expect((await post({ enrolmentId: E1 })).status).toBe(404);
     expect(claims.calls).toEqual([]);
+  });
+
+  describe("what the buyer opened (C-ENG-20)", () => {
+    const L = (id: string, name: string) => ({ id, name, created_by: "u1", created_at: "2026-12-01T00:00:00Z" });
+    it("collateral the buyer opened goes into the question, newest open first, and is named in the answer; unopened collateral is not", async () => {
+      st.clinks = [L("l1", "Pricing deck"), L("l2", "Case study"), L("l3", "Never opened")];
+      st.opens = [
+        { link_id: "l1", opened_at: "2026-12-20T09:00:00Z" },
+        { link_id: "l2", opened_at: "2026-12-22T09:00:00Z" },
+        { link_id: "l1", opened_at: "2026-12-21T09:00:00Z" },
+      ];
+      const r = await post({ enrolmentId: E1 });
+      expect(r.status).toBe(200);
+      const q = String(st.ask.mock.calls[0]![0].question);
+      expect(q).toContain('"Case study" (last opened 2026-12-22), "Pricing deck" (last opened 2026-12-21)');
+      expect(q).toMatch(/Never say or hint that anyone was seen opening it/);
+      expect(q).toMatch(/It may not have been the person you are writing to/);
+      expect(q).not.toContain("Never opened");
+      // Only this step's deal's links (cross-exam round 53): by the enrolment's deal id, never another id.
+      expect(st.eqs.filter((e) => e[0] === "collateral_links")).toEqual([["collateral_links", "prospect_id", "d1"]]);
+      expect((await r.json()).opened).toEqual(["Case study", "Pricing deck"]);
+    });
+    it("six opened pieces: the five opened last are named, the same five the draft was told about", async () => {
+      st.clinks = Array.from({ length: 6 }, (_, i) => L(`l${i}`, `Deck ${i}`));
+      st.opens = Array.from({ length: 6 }, (_, i) => ({ link_id: `l${i}`, opened_at: `2026-12-2${i}T09:00:00Z` }));
+      const r = await post({ enrolmentId: E1 });
+      const named = (await r.json()).opened as string[];
+      expect(named).toEqual(["Deck 5", "Deck 4", "Deck 3", "Deck 2", "Deck 1"]);
+      const q = String(st.ask.mock.calls[0]![0].question);
+      for (const n of named) expect(q).toContain(`"${n}"`);
+      expect(q).not.toContain('"Deck 0"');
+    });
+    it("no collateral, or none opened: the question has no engagement line and nothing is named", async () => {
+      st.clinks = [L("l3", "Never opened")];
+      const r = await post({ enrolmentId: E1 });
+      expect(String(st.ask.mock.calls[0]![0].question)).not.toMatch(/opened this collateral/);
+      expect((await r.json()).opened).toEqual([]);
+    });
+    it.each([["links", "clinksErr"], ["opens", "opensErr"]] as const)("a failed %s read still drafts from the call, with no engagement line", async (_w, key) => {
+      st.clinks = [L("l1", "Pricing deck")];
+      st.opens = [{ link_id: "l1", opened_at: "2026-12-20T09:00:00Z" }];
+      st[key] = { message: "down" };
+      const r = await post({ enrolmentId: E1 });
+      expect(r.status).toBe(200);
+      expect(String(st.ask.mock.calls[0]![0].question)).not.toMatch(/opened this collateral/);
+      expect((await r.json()).opened).toEqual([]);
+    });
   });
 });

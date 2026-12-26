@@ -90,6 +90,14 @@ export const AGENT_TEMPLATES: AgentTemplate[] = [
     trigger: { kind: "call_outcome", outcomes: ["follow_up", "undecided"] },
     actions: [{ kind: "notify", to: "rep" }, { kind: "todo", title: "Send the follow-up you promised on the call", due_days: 1 }],
   },
+  // 0606 (C-ENG-04, Gong's follow-ups triggered on engagement): the buyer looked at what the rep sent.
+  {
+    key: "collateral_opened",
+    name: "Follow up on opened collateral",
+    why: "When the buyer opens collateral the rep added to an email from the deal, the rep is told and has a to-do to follow up today, while it is in front of them.",
+    trigger: { kind: "collateral_opened" },
+    actions: [{ kind: "notify", to: "rep" }, { kind: "todo", title: "Follow up on collateral opened on this deal (which piece: the deal's Overview)", due_days: 0 }],
+  },
   {
     key: "meeting_booked",
     name: "Meeting booked",

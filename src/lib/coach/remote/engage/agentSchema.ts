@@ -54,6 +54,8 @@ export const TriggerZ = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("call_linked"), ...when }),
   // 0486 (C-AI-59): a deal is added. Nothing but the kind.
   z.object({ kind: z.literal("deal_created"), ...when }),
+  // 0606 (C-ENG-04): the buyer opened collateral sent from the deal (0603's counted opens). Nothing but the kind.
+  z.object({ kind: z.literal("collateral_opened"), ...when }),
   // 0505 (C-CI-85): a #tag in a manager's comment on a deal's call. The SQL rule (rss_valid_agent) is the same pattern.
   z.object({ kind: z.literal("comment_tagged"), tag: z.string().trim().toLowerCase().transform((t) => t.replace(/^#/, "")).pipe(z.string().regex(AGENT_TAG)), ...when }),
   // 0469 (C-AI-19): a contact joins a deal, optionally only with one role.

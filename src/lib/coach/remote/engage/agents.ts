@@ -36,6 +36,8 @@ export type Trigger =
   | { kind: "call_linked" }
   // 0486 (C-AI-59): a deal is added (right after it is created; once per agent and deal).
   | { kind: "deal_created" }
+  // 0606 (C-ENG-04): the buyer opened collateral sent from the deal (once per agent and link).
+  | { kind: "collateral_opened" }
   // 0505 (C-CI-85): a manager's comment on one of the deal's calls carries this #tag (no "#", lower case).
   | { kind: "comment_tagged"; tag: string }
   // 0469 (C-AI-19): a contact joins a deal, optionally only with one role (once per agent, deal and contact).
@@ -381,6 +383,52 @@ export async function runAgentsForDealCreated(admin: SupabaseClient, e: { compan
   }
 }
 
+/** The once-per-link fire key of a collateral-opened run (0606): the link. */
+export const collateralOpenFireKey = (linkId: string) => `open:${linkId}`;
+
+/**
+ * 0606 (C-ENG-04, Gong's follow-up on engagement): Continue was pressed on a collateral link's page (0603) and that press
+ * counted an open. The open route calls this only then (0607, cross-exam round 53): a press by someone signed in to the
+ * sending company, or past the hour's cap, counts none and never fires it, even on a link opened days before. Runs the
+ * agents whose trigger is collateral_opened on the link's deal, once per agent and link (the claim, agent_fires), so a
+ * later open never acts twice; conditions apply as on every trigger. Anyone holding the link can press it, so a run that
+ * stops before its claim (the owner can't see the deal, a failed read) is logged, not added to the agent's run history
+ * each press (quietBeforeClaim). Looks the link up with the service client by its token, and acts in the link's company
+ * only. Never throws: the buyer is already on their way.
+ */
+export async function fireCollateralOpened(client: SupabaseClient | null, token: string): Promise<void> {
+  if (!/^[A-Za-z0-9_-]{32}$/.test(token)) return;
+  try {
+    const admin = client ?? createAdminClient();
+    const { data: link, error } = await admin.from("collateral_links").select("id, company_id, prospect_id").eq("token", token).maybeSingle();
+    if (error) {
+      console.error(`[agents] collateral link read failed: ${error.message}`);
+      return;
+    }
+    if (!link) return;
+    const companyId = String(link.company_id);
+    const { data: agents, error: aErr } = await enabledAgents(admin, companyId, "id, company_id, owner_id, name, trigger, actions, needs_approval");
+    if (aErr) {
+      console.error(`[agents] read failed company=${companyId}: ${aErr.message}`);
+      return;
+    }
+    const watching = ((agents ?? []) as AgentRow[]).filter((a) => a.trigger.kind === "collateral_opened");
+    if (!watching.length) return;
+    const fireKey = collateralOpenFireKey(String(link.id));
+    for (const a of watching) {
+      const claim = async () => {
+        const { error: cErr } = await admin.from("agent_fires").insert({ agent_id: a.id, fire_key: fireKey, company_id: companyId });
+        if (!cErr) return true;
+        if (cErr.code !== "23505") throw new Error(`claim failed: ${cErr.message}`);
+        return false;
+      };
+      await runAgent(admin, a, String(link.prospect_id), false, { fireKey, claim, quietBeforeClaim: true });
+    }
+  } catch (err) {
+    console.error(`[agents] collateral-opened trigger failed: ${err instanceof Error ? err.message : String(err)}`);
+  }
+}
+
 /** The once-per-comment fire key of a comment-tagged run (0505): the comment and the tag. */
 export const commentTagFireKey = (commentId: string, tag: string) => `tag:${commentId}:${tag}`;
 
@@ -672,7 +720,7 @@ async function stageConditionMet(admin: SupabaseClient, a: AgentRow, stages: str
   }
 }
 
-export async function runAgent(admin: SupabaseClient, a: AgentRow, prospectId: string, test: boolean, on?: { sessionId?: string; trackerId?: string; fireKey?: string; claim?: () => Promise<boolean>; approves?: number }): Promise<{ ok: boolean; skipped: string | null; results: ActionResult[]; acted?: boolean }> {
+export async function runAgent(admin: SupabaseClient, a: AgentRow, prospectId: string, test: boolean, on?: { sessionId?: string; trackerId?: string; fireKey?: string; claim?: () => Promise<boolean>; approves?: number; quietBeforeClaim?: boolean }): Promise<{ ok: boolean; skipped: string | null; results: ActionResult[]; acted?: boolean }> {
   let claimed = false;
   let recorded = false;
   // An approved run's row points at the waiting run (approves_run), which already holds the call and tracker: repeating
@@ -680,6 +728,12 @@ export async function runAgent(admin: SupabaseClient, a: AgentRow, prospectId: s
   // approves_run marks an approval used — only once this run WON its claim (approveRun's claim, review 2026-12-14): a run
   // that stopped at a read never acted, so its approval stays usable ("Run it now"), and a second run can't act twice.
   const record = async (ok: boolean, skipped: string | null, results: ActionResult[]) => {
+    // A trigger anyone can set off (a collateral link's page, 0606) keeps a stop before its claim out of the run history,
+    // which would otherwise gain a row each press; it is logged instead (cross-exam round 53).
+    if (on?.quietBeforeClaim && !claimed && !test) {
+      console.error(`[agents] stopped before acting agent=${a.id} deal=${prospectId}: ${skipped ?? "no reason"}`);
+      return { ok, skipped, results, acted: false };
+    }
     const { error } = await admin.from("agent_runs").insert({ agent_id: a.id, company_id: a.company_id, prospect_id: prospectId, test, ok, skipped, results, session_id: on?.approves ? null : (on?.sessionId ?? null), tracker_id: on?.approves ? null : (on?.trackerId ?? null), ...(on?.fireKey && claimed ? { fire_key: on.fireKey } : {}), ...(on?.approves && claimed ? { approves_run: on.approves } : {}) });
     if (error) console.error(`[agents] run not recorded agent=${a.id}: ${error.message}`);
     recorded = !error;

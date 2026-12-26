@@ -247,6 +247,9 @@ function StepCard({ item, outcomes, onDone, templates = [], reasons }: { item: I
   const [draft, setDraft] = useState<string | null>(null);
   const [drafting, setDrafting] = useState(false);
   const [draftNote, setDraftNote] = useState<string | null>(null);
+  // C-ENG-20 (2026-12-26): collateral the buyer opened that the last AI draft was also given, named so the rep knows why
+  // a draft offers help with a deck. Gone once the email is no longer that draft (the flow's text or a template).
+  const [draftOpened, setDraftOpened] = useState<string[]>([]);
   // C-ENG-42: the email in another tone. Replaces the text on screen only; the text before it is kept for one undo.
   const [rephrasing, setRephrasing] = useState(false);
   const [beforeRephrase, setBeforeRephrase] = useState<string | null>(null);
@@ -267,7 +270,7 @@ function StepCard({ item, outcomes, onDone, templates = [], reasons }: { item: I
     setDrafting(true);
     setDraftNote(null);
     try {
-      const out = await draftRun.send<{ draft?: string | null; suppressed?: boolean; error?: string }>("draft", () =>
+      const out = await draftRun.send<{ draft?: string | null; suppressed?: boolean; error?: string; opened?: unknown }>("draft", () =>
         fetch("/api/coach/remote/engage/draft", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ enrolmentId: item.enrolmentId }) }));
       if (out.kind === "held" || out.kind === "skipped") return;
       if (out.kind === "refused") return setDraftNote(out.body?.error ?? "Couldn't write a draft. Try again.");
@@ -275,6 +278,7 @@ function StepCard({ item, outcomes, onDone, templates = [], reasons }: { item: I
       if (j.suppressed || !j.draft) setDraftNote("Coaching answers are switched off for this account right now.");
       else {
         setDraft(j.draft);
+        setDraftOpened(Array.isArray(j.opened) ? j.opened.filter((n): n is string => typeof n === "string" && n.trim().length > 0) : []);
         setTemplateUsed(null);
         setCopied(false);
       }
@@ -338,6 +342,7 @@ function StepCard({ item, outcomes, onDone, templates = [], reasons }: { item: I
     if (!t) return;
     setSubject(fillTemplate(t.subject ?? "", vars));
     setDraft(fillTemplate(t.body, vars));
+    setDraftOpened([]);
     setTemplateUsed(t.id);
     setCopied(false);
   };
@@ -402,7 +407,7 @@ function StepCard({ item, outcomes, onDone, templates = [], reasons }: { item: I
           <input value={subjectText} onChange={(e) => setSubject(e.currentTarget.value)} maxLength={200} aria-label="Email subject" className={`${field} w-full`} />
           <textarea value={draft} onChange={(e) => setDraft(e.currentTarget.value)} rows={7} maxLength={4000} aria-label="Email draft" className={`${field} w-full`} />
           <span className="flex flex-wrap gap-3">
-            <button type="button" onClick={() => { setDraft(null); setSubject(null); setBeforeRephrase(null); }} className="text-[11px] text-secondary hover:text-primary">Use the flow&apos;s text instead</button>
+            <button type="button" onClick={() => { setDraft(null); setSubject(null); setBeforeRephrase(null); setDraftOpened([]); }} className="text-[11px] text-secondary hover:text-primary">Use the flow&apos;s text instead</button>
             {beforeRephrase !== null && (
               <button type="button" onClick={() => { setDraft(beforeRephrase); setBeforeRephrase(null); }} className="text-[11px] text-secondary hover:text-primary">Undo the rewrite</button>
             )}
@@ -456,6 +461,7 @@ function StepCard({ item, outcomes, onDone, templates = [], reasons }: { item: I
               )}
               <button type="button" aria-pressed={showBrief} onClick={() => setShowBrief((v) => !v)} className="rounded-lg border border-default px-2 py-1 text-primary">{showBrief ? "Hide call brief" : "Call brief"}</button>
               {draftNote && <span role="alert" className="w-full text-[11px] text-amber-700 dark:text-amber-300">{draftNote}</span>}
+              {draftOpened.length > 0 && draft !== null && <span role="status" className="w-full text-[11px] text-secondary">The draft was also told that someone on the buyer&apos;s side opened {draftOpened.map((n) => `“${n}”`).join(", ")}, sent on this deal (not necessarily this person), and asked not to say it saw that.</span>}
               {draftHold && !drafting && <span role="status" className="w-full text-[11px] text-amber-700 dark:text-amber-300">{heldRunLine(draftHold, "The draft")}</span>}
               {draftRun.freed === "draft" && !draftHold && !drafting && <span role="alert" className="w-full text-[11px] text-amber-700 dark:text-amber-300">{freedRunLine("The draft")}</span>}
               {rephraseHold && !rephrasing && <span role="status" className="w-full text-[11px] text-amber-700 dark:text-amber-300">{heldRunLine(rephraseHold, "The rewrite", "the tone menu stays off")}</span>}
@@ -1188,7 +1194,7 @@ function Agents() {
                 </span>
               </div>
               <p className="mt-1 text-secondary">
-                {a.trigger.kind === "comment_tagged" ? <>When a manager&apos;s comment on a deal&apos;s call uses #{a.trigger.tag} (once per comment): {a.actions.map(ACTION_WORD).join(", then ")}.</> : a.trigger.kind === "deal_created" ? <>When a new deal is added (once per deal): {a.actions.map(ACTION_WORD).join(", then ")}.</> : a.trigger.kind === "call_outcome" ? <>When a deal&apos;s call ends with {(a.trigger.outcomes ?? []).map((o) => `“${callOutcomeWord(o)}”`).join(" or ")} (once per call and outcome): {a.actions.map(ACTION_WORD).join(", then ")}.</> : a.trigger.kind === "contact_added" ? <>When a contact joins a deal{a.trigger.role ? ` as its ${ROLE_WORD[a.trigger.role]}` : ""} (once per deal and contact): {a.actions.map(ACTION_WORD).join(", then ")}.</> : a.trigger.kind === "field_changed" ? <>When a deal&apos;s {fieldWord(a.trigger)} changes: {a.actions.map(ACTION_WORD).join(", then ")}.</> : a.trigger.kind === "call_linked" ? <>When a call is added to a deal: {a.actions.map(ACTION_WORD).join(", then ")}.</> : a.trigger.kind === "next_call_tomorrow" ? <>The day before an open deal&apos;s booked call, or that morning if it was booked after the night&apos;s check (once per deal and date): {a.actions.map(ACTION_WORD).join(", then ")}.</> : a.trigger.kind === "deal_gone_quiet" ? <>When an open deal goes quiet — no call or reply within your company&apos;s gone-quiet limit ({QUIET_DAYS} days unless changed under the board&apos;s Warning limits), counted from the day it was added if it has had none (checked each night, once per quiet spell): {a.actions.map(ACTION_WORD).join(", then ")}.</> : a.trigger.kind === "close_date_near" ? <>When an open deal&apos;s close date is {a.trigger.days} day{a.trigger.days === 1 ? "" : "s"} away (checked each night): {a.actions.map(ACTION_WORD).join(", then ")}.</> : a.trigger.kind === "tracker_heard" ? <>When a tracker{trackerName(a.trigger.tracker_id) ? ` (“${trackerName(a.trigger.tracker_id)}”)` : ""} is first heard on a deal&apos;s call: {a.actions.map(ACTION_WORD).join(", then ")}.</> : <>
+                {a.trigger.kind === "comment_tagged" ? <>When a manager&apos;s comment on a deal&apos;s call uses #{a.trigger.tag} (once per comment): {a.actions.map(ACTION_WORD).join(", then ")}.</> : a.trigger.kind === "deal_created" ? <>When a new deal is added (once per deal): {a.actions.map(ACTION_WORD).join(", then ")}.</> : a.trigger.kind === "collateral_opened" ? <>When the buyer opens collateral sent from a deal (once per link): {a.actions.map(ACTION_WORD).join(", then ")}.</> : a.trigger.kind === "call_outcome" ? <>When a deal&apos;s call ends with {(a.trigger.outcomes ?? []).map((o) => `“${callOutcomeWord(o)}”`).join(" or ")} (once per call and outcome): {a.actions.map(ACTION_WORD).join(", then ")}.</> : a.trigger.kind === "contact_added" ? <>When a contact joins a deal{a.trigger.role ? ` as its ${ROLE_WORD[a.trigger.role]}` : ""} (once per deal and contact): {a.actions.map(ACTION_WORD).join(", then ")}.</> : a.trigger.kind === "field_changed" ? <>When a deal&apos;s {fieldWord(a.trigger)} changes: {a.actions.map(ACTION_WORD).join(", then ")}.</> : a.trigger.kind === "call_linked" ? <>When a call is added to a deal: {a.actions.map(ACTION_WORD).join(", then ")}.</> : a.trigger.kind === "next_call_tomorrow" ? <>The day before an open deal&apos;s booked call, or that morning if it was booked after the night&apos;s check (once per deal and date): {a.actions.map(ACTION_WORD).join(", then ")}.</> : a.trigger.kind === "deal_gone_quiet" ? <>When an open deal goes quiet — no call or reply within your company&apos;s gone-quiet limit ({QUIET_DAYS} days unless changed under the board&apos;s Warning limits), counted from the day it was added if it has had none (checked each night, once per quiet spell): {a.actions.map(ACTION_WORD).join(", then ")}.</> : a.trigger.kind === "close_date_near" ? <>When an open deal&apos;s close date is {a.trigger.days} day{a.trigger.days === 1 ? "" : "s"} away (checked each night): {a.actions.map(ACTION_WORD).join(", then ")}.</> : a.trigger.kind === "tracker_heard" ? <>When a tracker{trackerName(a.trigger.tracker_id) ? ` (“${trackerName(a.trigger.tracker_id)}”)` : ""} is first heard on a deal&apos;s call: {a.actions.map(ACTION_WORD).join(", then ")}.</> : <>
                 When a deal {a.trigger.label ? `reaches “${a.trigger_stage_label_now ?? a.trigger.label}”` : ""}{a.trigger.label && a.trigger.status ? " and " : ""}{a.trigger.status ? (a.trigger.status === "won" ? "is won" : a.trigger.status === "lost" ? "is lost" : "is open") : ""}: {a.actions.map(ACTION_WORD).join(", then ")}.</>}
                 {whenWords(a.trigger.when, memberName, a.when_stages_now)}
               </p>
@@ -1415,7 +1421,7 @@ function AgentEditor({ start, onSaved, onMaybeSaved, onCancel }: { start?: Agent
   const has = (k: AgentAction["kind"]) => start?.actions.find((a) => a.kind === k);
   const startTodo = has("todo") as Extract<AgentAction, { kind: "todo" }> | undefined;
   const startNotify = has("notify") as Extract<AgentAction, { kind: "notify" }> | undefined;
-  const [when, setWhen] = useState<"stage" | "tracker" | "close" | "quiet" | "prep" | "call" | "contact" | "field" | "outcome" | "new" | "tag">(t?.kind === "comment_tagged" ? "tag" : t?.kind === "deal_created" ? "new" : t?.kind === "call_outcome" ? "outcome" : t?.kind === "contact_added" ? "contact" : t?.kind === "field_changed" ? "field" : t?.kind === "call_linked" ? "call" : t?.kind === "close_date_near" ? "close" : t?.kind === "deal_gone_quiet" ? "quiet" : t?.kind === "next_call_tomorrow" ? "prep" : t?.kind === "tracker_heard" ? "tracker" : "stage");
+  const [when, setWhen] = useState<"stage" | "tracker" | "close" | "quiet" | "prep" | "call" | "contact" | "field" | "outcome" | "new" | "tag" | "opened">(t?.kind === "comment_tagged" ? "tag" : t?.kind === "deal_created" ? "new" : t?.kind === "collateral_opened" ? "opened" : t?.kind === "call_outcome" ? "outcome" : t?.kind === "contact_added" ? "contact" : t?.kind === "field_changed" ? "field" : t?.kind === "call_linked" ? "call" : t?.kind === "close_date_near" ? "close" : t?.kind === "deal_gone_quiet" ? "quiet" : t?.kind === "next_call_tomorrow" ? "prep" : t?.kind === "tracker_heard" ? "tracker" : "stage");
   const [closeDays, setCloseDays] = useState(t?.kind === "close_date_near" ? t.days : 7);
   const [trackerId, setTrackerId] = useState(t?.kind === "tracker_heard" ? t.tracker_id : "");
   const [contactRole, setContactRole] = useState<"" | ContactRole>(t?.kind === "contact_added" ? (t.role ?? "") : "");
@@ -1476,7 +1482,7 @@ function AgentEditor({ start, onSaved, onMaybeSaved, onCancel }: { start?: Agent
   const conditionCount = (min !== undefined ? 1 : 0) + (repIds.length ? 1 : 0) + (onlyStages.length ? 1 : 0);
   const whenBody = conditionCount ? { when: { ...(min !== undefined ? { min_amount: min } : {}), ...(repIds.length ? { reps: repIds } : {}), ...(onlyStages.length ? { stages: onlyStages } : {}), ...(conditionCount >= 2 && match === "any" ? { match: "any" as const } : {}) } } : {};
   // The trigger as saved (without its conditions); the usage estimate reads the same object (C-COM-05).
-  const triggerBody: Record<string, unknown> = when === "tag" ? { kind: "comment_tagged", tag: tagClean } : when === "new" ? { kind: "deal_created" } : when === "outcome" ? { kind: "call_outcome", outcomes } : when === "contact" ? { kind: "contact_added", ...(contactRole ? { role: contactRole } : {}) } : when === "field" ? (fieldName.startsWith("custom:") ? { kind: "field_changed", field: "custom", field_id: fieldName.slice(7) } : { kind: "field_changed", field: fieldName }) : when === "call" ? { kind: "call_linked" } : when === "prep" ? { kind: "next_call_tomorrow" } : when === "quiet" ? { kind: "deal_gone_quiet" } : when === "close" ? { kind: "close_date_near", days: closeDays } : when === "tracker" ? { kind: "tracker_heard", tracker_id: trackerId } : { kind: "deal_stage", ...(status ? { status } : {}), ...(label.trim() ? { label: label.trim() } : {}) };
+  const triggerBody: Record<string, unknown> = when === "tag" ? { kind: "comment_tagged", tag: tagClean } : when === "new" ? { kind: "deal_created" } : when === "opened" ? { kind: "collateral_opened" } : when === "outcome" ? { kind: "call_outcome", outcomes } : when === "contact" ? { kind: "contact_added", ...(contactRole ? { role: contactRole } : {}) } : when === "field" ? (fieldName.startsWith("custom:") ? { kind: "field_changed", field: "custom", field_id: fieldName.slice(7) } : { kind: "field_changed", field: fieldName }) : when === "call" ? { kind: "call_linked" } : when === "prep" ? { kind: "next_call_tomorrow" } : when === "quiet" ? { kind: "deal_gone_quiet" } : when === "close" ? { kind: "close_date_near", days: closeDays } : when === "tracker" ? { kind: "tracker_heard", tracker_id: trackerId } : { kind: "deal_stage", ...(status ? { status } : {}), ...(label.trim() ? { label: label.trim() } : {}) };
   const save = async () => {
     setErr(null);
     const r = await sendJson("/api/coach/remote/agents", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ name: name.trim(), trigger: { ...triggerBody, ...whenBody }, actions, ...(needsApproval ? { needs_approval: true } : {}) }) });
@@ -1494,9 +1500,11 @@ function AgentEditor({ start, onSaved, onMaybeSaved, onCancel }: { start?: Agent
   return (
     <div className="space-y-2 rounded-xl border border-default bg-surface p-3">
       <input value={name} onChange={(e) => setName(e.currentTarget.value)} maxLength={80} placeholder="Agent name, e.g. Proposal prep" aria-label="Agent name" className={`${field} w-full`} />
-      <div role="group" aria-label="When it runs" className="inline-flex overflow-hidden rounded-lg border border-default">
-        {(["new", "stage", "tracker", "close", "quiet", "prep", "call", "contact", "field", "outcome", "tag"] as const).map((w) => (
-          <button key={w} type="button" aria-pressed={when === w} onClick={() => setWhen(w)} className={`px-2.5 py-1 ${when === w ? "bg-brand/15 font-semibold text-primary" : "text-secondary hover:text-primary"}`}>{w === "tag" ? "A comment on a deal's call uses a #tag" : w === "new" ? "A new deal is added" : w === "stage" ? "A deal reaches a stage" : w === "tracker" ? "A tracker is heard on a deal's call" : w === "close" ? "A close date is near" : w === "quiet" ? "A deal goes quiet" : w === "prep" ? "A deal's next call is tomorrow" : w === "call" ? "A call is added to a deal" : w === "contact" ? "A contact joins a deal" : w === "field" ? "A deal field changes" : "A call ends with an outcome"}</button>
+      {/* Wraps (review round 53): twelve choices in one clipped row left the last ones out of reach on phones and tablets,
+          and the page can't scroll sideways. */}
+      <div role="group" aria-label="When it runs" className="flex flex-wrap gap-1">
+        {(["new", "stage", "tracker", "close", "quiet", "prep", "call", "contact", "field", "outcome", "tag", "opened"] as const).map((w) => (
+          <button key={w} type="button" aria-pressed={when === w} onClick={() => setWhen(w)} className={`rounded-md border border-default px-2.5 py-1 ${when === w ? "bg-brand/15 font-semibold text-primary" : "text-secondary hover:text-primary"}`}>{w === "tag" ? "A comment on a deal's call uses a #tag" : w === "new" ? "A new deal is added" : w === "opened" ? "The buyer opens collateral sent from a deal" : w === "stage" ? "A deal reaches a stage" : w === "tracker" ? "A tracker is heard on a deal's call" : w === "close" ? "A close date is near" : w === "quiet" ? "A deal goes quiet" : w === "prep" ? "A deal's next call is tomorrow" : w === "call" ? "A call is added to a deal" : w === "contact" ? "A contact joins a deal" : w === "field" ? "A deal field changes" : "A call ends with an outcome"}</button>
         ))}
       </div>
       {when === "tag" ? (
@@ -1546,6 +1554,10 @@ function AgentEditor({ start, onSaved, onMaybeSaved, onCancel }: { start?: Agent
           </select>
           changes (saving the same value again doesn&apos;t count{fieldName.startsWith("custom:") ? "; a person's value does, the AI's fill doesn't" : ""})
         </div>
+      ) : when === "new" ? (
+        <p className="text-secondary">When a deal is added to the pipeline, by hand or from a call. Once per deal.</p>
+      ) : when === "opened" ? (
+        <p className="text-secondary">When the buyer presses Continue on a collateral link added to an email from a deal (Engage&apos;s Add collateral). Once per link, on a press that counts an open: a press by anyone signed in to your company, or past the 100 counted in an hour, never runs it.</p>
       ) : when === "call" ? (
         <p className="text-secondary">When a call is linked to a deal (from the call, “Add to pipeline”). Once per deal and call; a call hidden from you never runs it.</p>
       ) : when === "prep" ? (
