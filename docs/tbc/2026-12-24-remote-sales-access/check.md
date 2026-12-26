@@ -1415,3 +1415,15 @@ Full check 1313 on this batch, check=0:
       Tests  18243 passed | 15 skipped (18258)
   Violations:           0
 No migration in this batch.
+
+Review round 59 supervisor (NOT READY, run against 6bcad3af4 while the fixes above were being made). Its two broken findings were already fixed in a4b0eca57: the email drafts on a deal and the other paid screens it named now mark their answer (D1 above), and smart trackers and the follow-through callbacks use seqNumber (D2/D3 above); its hidden-draft note is gone because the picker now unmounts. Improvements taken: the update banner, which can now stay up while an answer holds it, keeps its height in --update-banner-h, and the dashboard's page end, the sidebar's height and the floating chat and feedback buttons make room for it; the Assistant keeps both the pipeline and the accounts ask mounted and hides the one not chosen, so switching never drops a paid answer (neither reads anything until asked). Not fixable: tabs open on the old version when 6bcad3af4 landed had no mark and reloaded. From the round 59 helper's notes, Engage's step card is now keyed by enrolment and step, so the next step after Mark sent is a new card without the last step's note, draft or subject. Mutations V1, V2, A1 and E1 were each killed with the file's md5 matching after restore; V3 (dropping the "not stale" test before setting the height) lives on because the banner's ref is empty whenever no banner shows.
+$ npx vitest run src/components/system/__tests__/VersionWatcher src/components/layout src/components/care src/components/feedback src/app/dashboard/__tests__ src/components/remote-sales/__tests__/RemoteAssistant src/components/remote-sales/__tests__/RemoteEngage src/components/system/__tests__/unsavedResultSweep
+ Test Files  104 passed (104)
+      Tests  567 passed (567)
+tsc=0, eslint=0 on the changed files.
+Full check 1314 stopped on one test: topNoticesOffset.round56 pins the sidebar's height class, which now also subtracts the update banner. Its pattern now names the new class.
+Full check 1315 on this batch, check=0:
+ Test Files  2523 passed | 1 skipped (2524)
+      Tests  18248 passed | 15 skipped (18263)
+  Violations:           0
+No migration in this batch.

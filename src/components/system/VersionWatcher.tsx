@@ -111,6 +111,9 @@ export function markTriedCommit(
  * founder's stated goal — instead of being deferred to a later visibility change. Pure so the bypass (the
  * reliability-critical half) is unit-testable.
  */
+/** The update banner's height while it shows (supervisor round 59). */
+export const UPDATE_BANNER_VAR = "--update-banner-h";
+
 export const HEALTH_CHECK_THROTTLE_MS = 30_000;
 export function shouldRunCheck(nowMs: number, lastCheckAtMs: number, bypassThrottle: boolean): boolean {
   return bypassThrottle || nowMs - lastCheckAtMs >= HEALTH_CHECK_THROTTLE_MS;
@@ -146,6 +149,10 @@ export function VersionWatcher() {
   // An automatic update waiting because something typed is on the page: the banner says so.
   const [heldForTyping, setHeldForTyping] = useState(false);
   const checkingRef = useRef(false);
+  // The banner's height, kept in --update-banner-h while it shows, so the page's end, the sidebar and the floating
+  // buttons make room for it rather than sit under it; it can stay up a long time while an answer holds it (supervisor
+  // round 59).
+  const bannerRef = useRef<HTMLDivElement | null>(null);
   const lastCheckRef = useRef(0);
   const reloadTimerRef = useRef<number | null>(null);
   const liveCommitRef = useRef<string>("");
@@ -316,12 +323,27 @@ export function VersionWatcher() {
     };
   }, [stale, dataDown, scheduleReload]);
 
+  useEffect(() => {
+    const el = bannerRef.current;
+    if (!stale || !el) return;
+    const root = document.documentElement;
+    const set = () => root.style.setProperty(UPDATE_BANNER_VAR, `${el.offsetHeight}px`);
+    set();
+    const ro = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(set);
+    ro?.observe(el);
+    return () => {
+      ro?.disconnect();
+      root.style.removeProperty(UPDATE_BANNER_VAR);
+    };
+  }, [stale]);
+
   if (!stale) return null;
 
   return (
     <>
     {confirmDialog}
     <div
+      ref={bannerRef}
       role="status"
       className="fixed inset-x-0 bottom-0 z-[80] flex items-center gap-3 justify-center px-4 py-2.5 bg-ember-400 text-[#09090B] text-xs font-semibold shadow-[0_-4px_20px_-6px_rgba(0,0,0,0.4)] mb-[env(safe-area-inset-bottom)]"
     >

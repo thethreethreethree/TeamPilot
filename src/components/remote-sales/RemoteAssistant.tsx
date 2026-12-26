@@ -81,11 +81,14 @@ export function RemoteAssistant() {
       <p className="text-xs text-secondary">
         Ask across your {over === "pipeline" ? "deals" : "accounts"}{scope === "team" ? " and your team's" : ""}. To ask about one call, open it; about one deal or account, open its page.
       </p>
-      {over === "pipeline" ? (
+      {/* Both stay mounted and the other is hidden, so switching between deals and accounts never throws away a paid
+          answer saved nowhere (supervisor round 59); neither reads anything until asked. */}
+      <div hidden={over !== "pipeline"}>
         <AskPipeline key={`p-${scope}`} scope={scope} initial={scope === "mine" ? initial : undefined} onOpen={(id) => router.push(`/dashboard/remote-sales/pipeline?p=${id}`)} />
-      ) : (
+      </div>
+      <div hidden={over !== "accounts"}>
         <AskAccounts key={`a-${scope}`} scope={scope} />
-      )}
+      </div>
 
       <section aria-label="Your saved questions on calls" className="rounded-xl border border-default bg-surface p-3">
         <h3 className="mb-2 flex items-center gap-1.5 text-xs font-semibold text-secondary">

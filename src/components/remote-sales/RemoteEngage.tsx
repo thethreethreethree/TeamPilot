@@ -192,7 +192,7 @@ function Today() {
                   <p className="text-[11px] font-semibold text-secondary">
                     <Link href={`/dashboard/remote-sales/pipeline?p=${g.prospectId}`} className="text-primary underline-offset-2 hover:underline">{g.dealName ?? "A deal"}</Link> · {g.steps.length} {g.steps.length === 1 ? "step" : "steps"}
                   </p>
-                  <ul className="space-y-2">{g.steps.map((i) => <StepCard key={i.enrolmentId} item={i} outcomes={data.outcomes} onDone={load} templates={lib} />)}</ul>
+                  <ul className="space-y-2">{g.steps.map((i) => <StepCard key={`${i.enrolmentId}:${i.stepIndex}`} item={i} outcomes={data.outcomes} onDone={load} templates={lib} />)}</ul>
                 </section>
               ))}
             </div>
@@ -209,17 +209,17 @@ function Today() {
                     )}{" "}
                     · {g.steps.length} {g.steps.length === 1 ? "step" : "steps"}
                   </p>
-                  <ul className="space-y-2">{g.steps.map((i) => <StepCard key={i.enrolmentId} item={i} outcomes={data.outcomes} onDone={load} templates={lib} />)}</ul>
+                  <ul className="space-y-2">{g.steps.map((i) => <StepCard key={`${i.enrolmentId}:${i.stepIndex}`} item={i} outcomes={data.outcomes} onDone={load} templates={lib} />)}</ul>
                 </section>
               ))}
             </div>
           ) : (
-            <ul className="space-y-2">{due.map((i) => <StepCard key={i.enrolmentId} item={i} outcomes={data.outcomes} onDone={load} templates={lib} reasons={order === "important" ? priorityReasons(i, Date.now(), (n) => n.toLocaleString(undefined, { maximumFractionDigits: 0 })) : undefined} />)}</ul>
+            <ul className="space-y-2">{due.map((i) => <StepCard key={`${i.enrolmentId}:${i.stepIndex}`} item={i} outcomes={data.outcomes} onDone={load} templates={lib} reasons={order === "important" ? priorityReasons(i, Date.now(), (n) => n.toLocaleString(undefined, { maximumFractionDigits: 0 })) : undefined} />)}</ul>
           )}
           {later.length > 0 && (
             <>
               <p className="pt-2 text-xs font-semibold text-primary">Coming up and paused ({later.length})</p>
-              <ul className="space-y-2">{later.map((i) => <StepCard key={i.enrolmentId} item={i} outcomes={data.outcomes} onDone={load} templates={lib} />)}</ul>
+              <ul className="space-y-2">{later.map((i) => <StepCard key={`${i.enrolmentId}:${i.stepIndex}`} item={i} outcomes={data.outcomes} onDone={load} templates={lib} />)}</ul>
             </>
           )}
         </>
@@ -235,6 +235,10 @@ const REPHRASE_MAX_S = 60;
 const FLOW_DRAFT_MAX_S = 60;
 const AGENT_DRAFT_MAX_S = 60;
 
+/**
+ * One person's due step. Keyed by enrolment and step, so once a step is marked sent the next step gets a new card and
+ * never shows the last step's draft, subject or note (review round 59).
+ */
 function StepCard({ item, outcomes, onDone, templates = [], reasons }: { item: Item; outcomes: Outcome[]; onDone: () => void | Promise<unknown>; templates?: Template[]; reasons?: string[] }) {
   // C-ENG-17: the subject as sent — the step's, or a picked template's (filled for this person).
   const [subject, setSubject] = useState<string | null>(null);

@@ -734,7 +734,7 @@ export default function Sidebar() {
         // The dynamic viewport height follows the visible viewport on mobile (shrinks when the keyboard opens), avoiding
         // the bottom of the sidebar disappearing behind the keyboard; less the notice bar it now starts below (cross-exam
         // round 56).
-        "fixed left-0 top-[var(--top-notices-h,0px)] h-[calc(100dvh-var(--top-notices-h,0px))] w-64 bg-surface border-r border-default flex flex-col z-40 transition-transform duration-200",
+        "fixed left-0 top-[var(--top-notices-h,0px)] h-[calc(100dvh-var(--top-notices-h,0px)-var(--update-banner-h,0px))] w-64 bg-surface border-r border-default flex flex-col z-40 transition-transform duration-200",
         "md:translate-x-0",
         mobileOpen ? "translate-x-0" : "-translate-x-full",
         // Hide the full sidebar on desktop when collapsed — the

@@ -11,7 +11,7 @@ import { execSync } from "node:child_process";
 const VAR = "var(--top-notices-h,0px)";
 const read = (p: string) => readFileSync(join(process.cwd(), p), "utf8");
 const cases: Array<[string, RegExp]> = [
-  ["src/components/layout/Sidebar.tsx", /fixed left-0 top-\[var\(--top-notices-h,0px\)\] h-\[calc\(100dvh-var\(--top-notices-h,0px\)\)\] w-64/],
+  ["src/components/layout/Sidebar.tsx", /fixed left-0 top-\[var\(--top-notices-h,0px\)\] h-\[calc\(100dvh-var\(--top-notices-h,0px\)-var\(--update-banner-h,0px\)\)\] w-64/], // less the update banner (supervisor round 59)
   ["src/components/layout/Sidebar.tsx", /fixed left-0 top-\[var\(--top-notices-h,0px\)\] h-\[calc\(100vh-var\(--top-notices-h,0px\)\)\] w-12/],
   ["src/app/dashboard/layout.tsx", /pt-\[var\(--top-notices-h,0px\)\]/],
   ["src/components/care/CareShell.tsx", /fixed inset-0 z-\[60\] top-\[var\(--top-notices-h,0px\)\] flex h-\[calc\(100dvh-var\(--top-notices-h,0px\)\)\]/],

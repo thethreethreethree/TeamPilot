@@ -130,7 +130,7 @@ export function FeedbackButton() {
         // mb-[env(safe-area-inset-bottom)] shifts up by the iPhone
         // gesture bar height so the button is reliably tappable on
         // newer iOS devices.
-        className="fixed bottom-4 right-20 z-[60] flex items-center gap-1.5 bg-ember-400 hover:bg-ember-500 text-[#09090B] text-xs font-semibold px-3 py-2 md:py-2.5 rounded-full shadow-glow transition-colors mb-[env(safe-area-inset-bottom)]"
+        className="fixed bottom-[calc(1rem+var(--update-banner-h,0px))] right-20 z-[60] flex items-center gap-1.5 bg-ember-400 hover:bg-ember-500 text-[#09090B] text-xs font-semibold px-3 py-2 md:py-2.5 rounded-full shadow-glow transition-colors mb-[env(safe-area-inset-bottom)]"
       >
         <MessageSquarePlus className="w-4 h-4" aria-hidden />
         Feedback
