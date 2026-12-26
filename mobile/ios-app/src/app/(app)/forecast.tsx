@@ -16,12 +16,15 @@ import { useFocusEffect } from 'expo-router';
 
 import { coachGet, coachPost } from '@/lib/coach-api';
 import { humanError } from '@/lib/error-message';
+import { answerLost, answerTimedOut } from '@/lib/paid-run-hold';
 import { shortDate } from '@/lib/format';
 import { localDate } from '@/lib/doors/knock-store';
 import {
   CATEGORY_LABEL,
+  FORECAST_NOT_SHOWN,
   amountText,
   dueText,
+  forecastLanded,
   latestOwn,
   ownTarget,
   parseForecastAmount,
@@ -70,6 +73,8 @@ export default function ForecastScreen() {
     if (amount === null || saving) return;
     setSaving(true);
     setNotice(null);
+    // The newest of this category shown before the press: a lost answer is judged against it.
+    const before = data ? (latestOwn(data, category)?.createdAt ?? null) : null;
     try {
       const r = await coachPost<{ ok: boolean; deals: number }>('/api/coach/remote/forecast', {
         kind: 'submit',
@@ -84,11 +89,26 @@ export default function ForecastScreen() {
       });
       await load();
     } catch (e) {
+      // No answer, or a gateway's with no sentence (sweep 2026-12-26): the forecast may have been saved. It is read back
+      // before anything is said, and the typed number is kept until the history shows it.
+      if (answerLost(e) || answerTimedOut(e)) {
+        try {
+          const d = await coachGet<ForecastData>(`/api/coach/remote/forecast?period=${encodeURIComponent(period)}`);
+          setData(d);
+          if (forecastLanded(before, d, category, amount)) {
+            setText('');
+            setNotice({ ok: true, text: `${CATEGORY_LABEL[category]} saved: ${amountText(amount)}.` });
+          } else setNotice({ ok: false, text: FORECAST_NOT_SHOWN });
+        } catch {
+          setNotice({ ok: false, text: FORECAST_NOT_SHOWN });
+        }
+        return;
+      }
       setNotice({ ok: false, text: humanError(e, 'Couldn’t save your forecast. Nothing was sent; try again.') });
     } finally {
       setSaving(false);
     }
-  }, [amount, saving, period, category, load]);
+  }, [amount, saving, period, category, load, data]);
 
   return (
     <SafeAreaView edges={['bottom']} className="flex-1 bg-background">

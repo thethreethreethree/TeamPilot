@@ -14,7 +14,9 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 const ok = (body: unknown) => new Response(JSON.stringify(body));
-const gateway = () => new Response("<html>504 Gateway Timeout</html>", { status: 504 });
+// A 2xx whose body was cut off: the function answered, so a read is trusted at once. A 504 is held until its run claim goes
+// stale (review round 48); this file is about the pairs, not the clock.
+const cutOff = () => new Response("", { status: 200 });
 const box = () => screen.getByRole("textbox") as HTMLTextAreaElement;
 const askButton = () => screen.getByRole("button", { name: "Ask" }) as HTMLButtonElement;
 const user = (content: string) => ({ role: "user", content, citations: [] });
@@ -33,7 +35,7 @@ describe("Ask Coach: a saved chat ahead of the screen", () => {
         asks += 1;
         // The first press (another question) lands nothing, but by its read the chat holds Q answered twice (another tab).
         if (asks === 1) chats = [{ id: "c1", title: Q, turns: [user(Q), coach(A), user(Q), coach(A)] }];
-        return gateway();
+        return cutOff();
       }
       if (String(url).includes("/api/coach/remote/ask")) return ok({ available: true, chats });
       return ok({});
@@ -67,7 +69,7 @@ describe("Ask Coach: a saved chat ahead of the screen", () => {
         chats = asks === 1
           ? [{ id: "c1", title: Q, turns: [user(Q), coach(A), user(Q), coach(A)] }]
           : [{ id: "c1", title: Q, turns: [user(Q), coach(A), user(Q), coach(A), user(Q), coach(A)] }];
-        return gateway();
+        return cutOff();
       }
       if (String(url).includes("/api/coach/remote/ask")) return ok({ available: true, chats });
       return ok({});

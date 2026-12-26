@@ -132,7 +132,8 @@ export function CustomBriefs({ sessionId, onSeek }: { sessionId: string; onSeek?
       runSeq.current += 1;
       // A 2xx cut off before its answers, or a gateway page or timeout with no sentence: it may have run.
       if ((r.ok && !j.brief) || (!r.ok && answerMayHaveLanded(r.status, j))) {
-        if (lostRunRef.current) lostRunRef.current = markLost(lostRunRef.current, r.status);
+        // The custom-brief route takes no run claim, so a 504 there only says the function ended (review round 48).
+        if (lostRunRef.current) lostRunRef.current = markLost(lostRunRef.current, r.status, false);
         settleLost(asked, await readLost(asked));
       } else if (!r.ok || !j.brief) setMsg(j.error ?? "Couldn't run that brief.");
       else setAnswers(j.brief.answers);

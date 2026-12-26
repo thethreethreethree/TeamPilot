@@ -30,6 +30,9 @@ import StillRunningLine from "@/components/ui/StillRunningLine";
  */
 
 type EventsResponse = { state: ScheduleState };
+/** An unassign whose answer was lost while a read still shows the person on the shift (review round 48). */
+type LandingHold = { shiftId: string; empId: string; empName: string; run: LostRun };
+const landingKey = (shiftId: string, empId: string) => `${shiftId}:${empId}`;
 
 const WEEKDAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"] as const;
 
@@ -128,36 +131,54 @@ export default function ScheduleGridPage() {
   // round 47): the read may have come before the write, so "They are still on this shift" could be false. The line
   // says it may still be landing, with a Check again that only reads, and that cell's Unassign stays off; at the
   // route's time plus the margin from the press the schedule is read once more and the page decides.
-  const [landing, setLanding] = useState<{ shiftId: string; empId: string; empName: string; run: LostRun } | null>(null);
-  const landingTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
-  useEffect(() => () => { if (landingTimer.current) clearTimeout(landingTimer.current); }, []);
-  const settleUnassign = useCallback(async (p: { shiftId: string; empId: string; empName: string; run: LostRun }) => {
+  // Each lost unassign keeps its own hold, keyed by shift and person (review round 48): with one slot, the first one's
+  // timer settling cleared the second's line and gave its Unassign back while that unassign could still be landing.
+  const [landing, setLanding] = useState<Record<string, LandingHold>>({});
+  const landingRef = useRef<Record<string, LandingHold>>({});
+  const landingTimers = useRef(new Map<string, ReturnType<typeof setTimeout>>());
+  useEffect(() => {
+    const timers = landingTimers.current;
+    return () => {
+      for (const t of timers.values()) clearTimeout(t);
+      timers.clear();
+    };
+  }, []);
+  const putLanding = useCallback((key: string, hold: LandingHold | null) => {
+    const next = { ...landingRef.current };
+    if (hold) next[key] = hold;
+    else delete next[key];
+    landingRef.current = next;
+    setLanding(next);
+  }, []);
+  const settleUnassign = useCallback(async (p: LandingHold) => {
+    const key = landingKey(p.shiftId, p.empId);
     const stillOn = await readAgainShows("/api/schedule/events", (j: EventsResponse) =>
       !!j?.state?.shifts?.[p.shiftId]?.assigned?.includes(p.empId));
     const running = stillOn === true && lostVerdict("none", p.run) === "running";
     if (!running) {
-      if (landingTimer.current) clearTimeout(landingTimer.current);
-      landingTimer.current = null;
-      setLanding(null);
+      const t = landingTimers.current.get(key);
+      if (t) clearTimeout(t);
+      landingTimers.current.delete(key);
+      putLanding(key, null);
     }
     if (stillOn === false) { await load(); return; }
     if (running) {
-      setLanding(p);
-      if (!landingTimer.current) {
-        landingTimer.current = setTimeout(() => {
-          landingTimer.current = null;
+      putLanding(key, p);
+      if (!landingTimers.current.has(key)) {
+        landingTimers.current.set(key, setTimeout(() => {
+          landingTimers.current.delete(key);
           void settleUnassign(p);
-        }, Math.max(0, lostRunEndsAt(p.run) - Date.now()) + 250);
+        }, Math.max(0, lostRunEndsAt(p.run) - Date.now()) + 250));
       }
       return;
     }
     setActionError(stillOn
       ? `Couldn't unassign ${p.empName}. They are still on this shift. Try again.`
       : `The server did not answer, so ${p.empName} may already be off this shift, and the schedule could not be read to check. Pressing Unassign again is safe: it never removes anyone twice.`);
-  }, [load]);
+  }, [load, putLanding]);
   const unassign = useCallback(async (shiftId: string, empId: string, empName: string) => {
     if (busyRef.current) return;
-    if (landing && landing.shiftId === shiftId && landing.empId === empId) return;
+    if (landingRef.current[landingKey(shiftId, empId)]) return;
     if (!(await confirm({ title: `Unassign ${empName}?`, description: "They come off this shift. The change is kept in the schedule history.", confirmLabel: "Unassign" }))) return;
     busyRef.current = true;
     setActionError(null);
@@ -175,7 +196,8 @@ export default function ScheduleGridPage() {
         // No answer, so the unassign may have landed (sweep 2026-12-26). Read the schedule before saying anything:
         // "Couldn't" was untrue when it had gone through, and the grid still showed the person on the shift. A 504
         // says the route stopped, so its read is final; with no answer the read is judged against the route's time.
-        await settleUnassign({ shiftId, empId, empName, run: markLost(run, res.status) });
+        // The events route takes no run claim, so a 504 only says it ended (review round 48).
+        await settleUnassign({ shiftId, empId, empName, run: markLost(run, res.status, false) });
         return;
       }
       if (!res.ok) {
@@ -190,7 +212,7 @@ export default function ScheduleGridPage() {
       busyRef.current = false;
       setUnassigning(null);
     }
-  }, [load, confirm, landing, settleUnassign]);
+  }, [load, confirm, settleUnassign]);
 
   const dayLabel = (iso: string) => { const [, m, d] = iso.split("-"); return `${m}/${d}`; };
   const shiftWeek = (n: number) => setWeekStart((w) => addDaysIso(w, n) ?? w);
@@ -546,13 +568,13 @@ export default function ScheduleGridPage() {
         </div>
       )}
 
-      {landing && (
-        <div className="mb-3 rounded-lg border border-amber-400/30 bg-amber-400/10 px-3 py-2">
-          <StillRunningLine onCheck={() => settleUnassign(landing)} className="text-xs text-amber-300">
-            The server did not answer, and the schedule still shows {landing.empName} on this shift, but the unassign may still be landing, so Unassign stays off for it until that has had time to finish.
+      {Object.entries(landing).map(([key, hold]) => (
+        <div key={key} className="mb-3 rounded-lg border border-amber-400/30 bg-amber-400/10 px-3 py-2">
+          <StillRunningLine onCheck={() => settleUnassign(hold)} className="text-xs text-amber-300">
+            The server did not answer, and the schedule still shows {hold.empName} on this shift, but the unassign may still be landing, so Unassign stays off for it until that has had time to finish.
           </StillRunningLine>
         </div>
-      )}
+      ))}
 
       {actionError && (
         <div role="alert" className="flex items-center justify-between gap-3 mb-3 rounded-lg border border-red-500/30 bg-red-500/10 px-3 py-2">
@@ -608,7 +630,7 @@ export default function ScheduleGridPage() {
                             <span className="inline-flex flex-col gap-0.5">
                               {c.segments.map((seg) => {
                                 const segBusy = unassigning === `${seg.shiftId}:${emp.id}`;
-                                const segLanding = landing?.shiftId === seg.shiftId && landing.empId === emp.id;
+                                const segLanding = Boolean(landing[landingKey(seg.shiftId, emp.id)]);
                                 return (
                                   <button
                                     key={seg.shiftId}

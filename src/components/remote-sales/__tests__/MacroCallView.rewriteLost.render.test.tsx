@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
-import { render, screen, cleanup, fireEvent, waitFor } from "@testing-library/react";
+import { render, screen, cleanup, fireEvent } from "@testing-library/react";
 
 /**
  * "Rewrite it shorter" is a paid AI run that stores a new brief. A lost answer said "The server could not be reached"
@@ -14,7 +14,7 @@ vi.mock("@/lib/hooks/useCurrentUserRole", () => ({
   isCompanyAdminRole: () => false,
 }));
 
-import { MacroCallView } from "../MacroCallView";
+import { MacroCallView, BRIEF_LOST_STOPPED } from "../MacroCallView";
 
 const LONG = "**Overview.** " + "Ben runs a gate shop and wants a second rep. ".repeat(20);
 const SHORT = "Ben wants a second rep by March.";
@@ -60,12 +60,16 @@ describe("MacroCallView: a rewrite whose answer was lost", () => {
     expect(await screen.findByText(SHORT)).toBeTruthy();
   });
 
-  it("a gateway page with no sentence, and a read that shows the same brief: says it was not rewritten and frees the button", async () => {
+  // Review round 48: a gateway timeout means the platform stopped the run before it let go of its claim, so the button
+  // stays held with the stopped line until the claim's window is up (MacroCallView.timedOut covers the clock).
+  it("a gateway timeout with no sentence, and a read that shows the same brief: held with the stopped line, not freed", async () => {
     serve(() => res(null, 504), [LONG, LONG]);
     await press();
-    const line = await screen.findByText("The server did not answer, and the brief was not rewritten. Press Rewrite it shorter when you are ready.");
-    expect(line.getAttribute("role")).toBe("status");
-    await waitFor(() => expect((screen.getByRole("button", { name: "Rewrite it shorter" }) as HTMLButtonElement).disabled).toBe(false));
+    const line = await screen.findByText(BRIEF_LOST_STOPPED);
+    expect(line.closest('[role="status"]')).toBeTruthy();
+    expect((screen.getByRole("button", { name: "Rewrite it shorter" }) as HTMLButtonElement).disabled).toBe(true);
+    expect(screen.queryByText(/the brief was not rewritten/)).toBeNull();
+    expect(posts).toBe(1);
   });
 
   it("a failed read holds the button; Try again only reads, and a new brief is then shown", async () => {

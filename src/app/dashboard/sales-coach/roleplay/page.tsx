@@ -43,7 +43,8 @@ import { InteractionStatsCard } from "@/components/sales-coach/InteractionStatsC
 import type { PracticeScenario } from "@/lib/coach/v5/practiceScenario";
 import { errorText } from "@/lib/http/errorText";
 import { answerMayHaveLanded, sendJson } from "@/lib/http/fetchJson";
-import { busyRunSentence, claimStaleMs, LOST_MARGIN_MS, lossTimedOut, lostRunEndsAt, markLost, startLostRun } from "@/lib/http/lostAnswer";
+import { busyRunSentence, lostRunEndsAt, markLost, startLostRun } from "@/lib/http/lostAnswer";
+import { FROM_PITCH_MAX_S } from "@/lib/http/webRunWindows";
 import { freedRunLine, heldRunLine, usePaidRunHold } from "@/lib/http/usePaidRunHold";
 import { CURATED_VOICES, isCuratedVoiceId } from "@/lib/care/voice/curated-client";
 
@@ -84,8 +85,6 @@ const PERSONAS: { label: string; hint: string }[] = [
 ];
 
 const STORAGE_KEY = "sc-roleplay-inprogress";
-/** The from-pitch route's maxDuration (src/app/api/coach/sales-session/practice-scenario/from-pitch/route.ts). */
-const FROM_PITCH_MAX_S = 60;
 /** The practice-scenario route's maxDuration (src/app/api/coach/sales-session/practice-scenario/route.ts). */
 const SCENARIO_MAX_S = 60;
 const SCENARIO_WHAT = "The scenario";
@@ -396,11 +395,9 @@ export default function SalesCoachRoleplayPage() {
       const busy = res ? busyRunSentence(res.status, d) !== null : false;
       if (!res || (res.ok && !d) || (!res.ok && answerMayHaveLanded(res.status, d)) || busy) {
         const lost = busy ? run : markLost(run, res?.status ?? null);
-        const timedOut = !busy && lossTimedOut(res?.status);
-        if (lost.stopped && !timedOut) return setFromPitch({ pitchId, run: { state: "freed" } });
-        const held = timedOut
-          ? { busy: false, stopped: true, until: run.pressedAt + claimStaleMs(FROM_PITCH_MAX_S) + LOST_MARGIN_MS }
-          : { busy, until: lostRunEndsAt(lost) };
+        if (lost.stopped) return setFromPitch({ pitchId, run: { state: "freed" } });
+        // A timeout (504/408) is held until the run's claim goes stale: markLost lengthens its window (review round 48).
+        const held = lost.timedOut ? { busy: false, stopped: true, until: lostRunEndsAt(lost) } : { busy, until: lostRunEndsAt(lost) };
         try {
           sessionStorage.setItem(fromPitchHeldKey(pitchId), JSON.stringify(held));
         } catch {

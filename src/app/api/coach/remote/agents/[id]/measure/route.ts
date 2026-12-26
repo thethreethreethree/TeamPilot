@@ -3,7 +3,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { callerScopedDb } from "@/lib/api/callerScopedDb";
 import { createClient } from "@/lib/supabase/server";
 import { rateLimit } from "@/lib/api/rateLimit";
-import { requireSalesCoachManager } from "@/lib/api/requireSalesCoachManager";
+import { salesCoachManagerOrRefusal } from "@/lib/api/requireSalesCoachManager";
 import { fetchAllPagedInResult } from "@/lib/supabase/paginate";
 import { briefSteps, measureAgent, WAITING_SKIP, type MeasureRun } from "@/lib/coach/remote/engage/agentMeasure";
 
@@ -25,8 +25,8 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 export async function GET(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   const limited = rateLimit(req, { id: "agent-measure", windowMs: 60_000, max: 30 });
   if (limited) return limited;
-  const mgr = await requireSalesCoachManager(req);
-  if (!mgr) return NextResponse.json({ error: "Managers only." }, { status: 403 });
+  const mgr = await salesCoachManagerOrRefusal(req);
+  if (mgr instanceof NextResponse) return mgr;
   const { id } = await params;
   if (!UUID.test(id)) return NextResponse.json({ error: "Agent not found." }, { status: 404 });
   const days = Number(req.nextUrl.searchParams.get("days") ?? 90);

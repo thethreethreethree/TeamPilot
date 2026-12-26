@@ -1,7 +1,7 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 
 vi.mock("@/lib/api/rateLimit", () => ({ rateLimit: () => null }));
-vi.mock("@/lib/api/requireSalesCoachManager", () => ({ requireSalesCoachManager: vi.fn() }));
+vi.mock("@/lib/api/requireSalesCoachManager", async () => (await import("@/test/salesCoachManagerMock")).salesCoachManagerMock(vi.fn()));
 type Res = { data: unknown; error: unknown };
 const st = vi.hoisted(() => ({ reads: {} as Record<string, Res>, insertErr: null as unknown, inserted: [] as unknown[] }));
 const client = vi.hoisted(() => () => ({

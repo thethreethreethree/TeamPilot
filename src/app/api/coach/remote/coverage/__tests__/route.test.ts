@@ -3,7 +3,7 @@ import { describe, it, expect, vi, beforeEach } from "vitest";
 /** GET /api/coach/remote/coverage (F10.11): managers only; every read on the manager's own client (so the tree and
  *  hidden calls apply), company-pinned; shares out of the period's finished phone/video calls; a failed read is a 500. */
 vi.mock("@/lib/api/rateLimit", () => ({ rateLimit: () => null }));
-vi.mock("@/lib/api/requireSalesCoachManager", () => ({ requireSalesCoachManager: vi.fn(async () => ({ userId: "mgr", companyId: "co1" })) }));
+vi.mock("@/lib/api/requireSalesCoachManager", async () => (await import("@/test/salesCoachManagerMock")).salesCoachManagerMock(vi.fn(async () => ({ userId: "mgr", companyId: "co1" }))));
 vi.mock("@/lib/supabase/server", () => ({ createClient: vi.fn() }));
 vi.mock("@/lib/supabase/admin", () => ({ createAdminClient: () => ({}) }));
 // Tracker dates are the company's calendar days (2026-12-06): the zone comes from the company's schedule settings.

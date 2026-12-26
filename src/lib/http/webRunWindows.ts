@@ -20,3 +20,11 @@ export const RIPPLE_TRACE_MAX_S = 60;
 export const DISSECT_ANALYZE_MAX_S = 60;
 /** src/app/api/schedule/timeoff/evaluate/route.ts */
 export const TIMEOFF_EVALUATE_MAX_S = 60;
+/** src/app/api/coach/sales-session/coaching-material/route.ts (Training's guide; review round 48) */
+export const MATERIAL_MAX_S = 60;
+/** src/app/api/coach/sales-session/practice-scenario/from-pitch/route.ts (a practice rebuilt from a pitch) */
+export const FROM_PITCH_MAX_S = 60;
+/** src/app/api/coach/sales-session/[id]/summary-scores/route.ts (a call's scores) */
+export const SCORES_MAX_S = 60;
+/** src/app/api/chat/topic-decisions/[id]/respond/route.ts */
+export const RESPOND_MAX_S = 60;

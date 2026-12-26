@@ -7,7 +7,7 @@
  *
  * Kept apart from `coach-api` (which imports a native module) so it can be tested.
  */
-import { busyHoldUntil, busyRunMessage, stoppedHoldUntil } from './busy-run';
+import { busyHoldUntil, busyRunMessage, isServerSentence, stoppedHoldUntil } from './busy-run';
 
 /** The coaching-material route's maxDuration (src/app/api/coach/sales-session/coaching-material/route.ts). */
 export const COACHING_MATERIAL_MAX_S = 60;
@@ -29,7 +29,7 @@ export function runHeld(key: string, now: number = Date.now()): PhoneRunHold | n
 
 /**
  * Whether a failed press may still be running: no answer came at all, or a gateway answered 5xx with no sentence of its
- * own. A 504 or 408 says the platform stopped it (held on its own, answerTimedOut), and an answer with a sentence is the
+ * own (an empty body, "HTTP 502", or a gateway's text or HTML page, review round 48). A 504 or 408 says the platform stopped it (held on its own, answerTimedOut), and an answer with a sentence is the
  * route's refusal.
  */
 export function answerLost(e: unknown): boolean {
@@ -37,8 +37,8 @@ export function answerLost(e: unknown): boolean {
   const status = typeof err?.status === 'number' ? err.status : null;
   if (status === null) return true;
   if (status === 504 || status === 408 || status < 500) return false;
-  const said = typeof err?.message === 'string' ? err.message.trim() : '';
-  return !said || /^HTTP \d+$/.test(said);
+  // A gateway's plain-text or HTML page lands in the message too: only a real sentence is the route's refusal.
+  return !isServerSentence(err?.message);
 }
 
 /** A 504 or 408: the platform stopped the run before it let go of its claim (review round 47). */
@@ -56,15 +56,36 @@ export function holdAfterFailure(key: string, e: unknown, pressedAt: number, max
   const busy = busyRunMessage(e);
   if (!busy && answerTimedOut(e)) {
     // The server keeps the stopped run's claim until it goes stale; a press before then would only be told it is busy.
-    const stopped = { line: `${what} stopped before it finished, so it is not asked for again until the server has let go of that run, and nothing is paid for twice.`, until: stoppedHoldUntil(pressedAt, maxDurationS) };
+    const stopped = { line: stoppedLine(what), until: stoppedHoldUntil(pressedAt, maxDurationS) };
     holds.set(key, stopped);
     return stopped;
   }
   if (!busy && !answerLost(e)) return null;
   const line = busy
     ? `${busy} ${what} is not asked for again until that run has had time to finish, so nothing is paid for twice.`
-    : `${what} did not come back and may still be being written, so it is not asked for again until that run has had time to finish, and nothing is paid for twice.`;
+    : lostLine(what);
   const hold = { line, until: busyHoldUntil(pressedAt, maxDurationS) };
   holds.set(key, hold);
   return hold;
+}
+
+function stoppedLine(what: string): string {
+  return `${what} stopped before it finished, so it is not asked for again until the server has let go of that run, and nothing is paid for twice.`;
+}
+function lostLine(what: string): string {
+  return `${what} did not come back and may still be being written, so it is not asked for again until that run has had time to finish, and nothing is paid for twice.`;
+}
+
+/**
+ * A lost press of a run that stores its result (review round 48): the session read card's "Read this call". Not kept
+ * here, because the screen reads the stored result back before it offers the press again. A 504 or 408 is held until the
+ * claim goes stale, and the claim lasts the server's own post-call run's window when that is longer (`holderMaxS`, as
+ * withAiRunClaim's holderMaxSeconds); any other lost answer is held for the route's own time. A busy answer or a refusal
+ * is null: the screen says those itself.
+ */
+export function lostRunHold(e: unknown, pressedAt: number, maxDurationS: number, holderMaxS: number, what: string): PhoneRunHold | null {
+  if (busyRunMessage(e)) return null;
+  if (answerTimedOut(e)) return { line: stoppedLine(what), until: stoppedHoldUntil(pressedAt, Math.max(maxDurationS, holderMaxS)) };
+  if (!answerLost(e)) return null;
+  return { line: lostLine(what), until: busyHoldUntil(pressedAt, maxDurationS) };
 }

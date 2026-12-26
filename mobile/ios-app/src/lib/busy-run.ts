@@ -63,3 +63,14 @@ export function busyCheck(landed: boolean, holdUntil: number | null, now: number
   if (landed) return 'landed';
   return holdUntil !== null && now < holdUntil ? 'held' : 'free';
 }
+
+/**
+ * Whether the server wrote a sentence: not empty, not the client's own "HTTP 504", not a framework page (HTML, or a
+ * platform notice that does not end like a sentence). The coach-api client puts a non-JSON body into the message, so a
+ * gateway's plain-text or HTML 5xx is not a sentence (review round 48: shared by every phone paid-run hold).
+ */
+export function isServerSentence(message: unknown): boolean {
+  const said = typeof message === 'string' ? message.trim() : '';
+  if (!said || /^HTTP \d+$/.test(said) || said.includes('<')) return false;
+  return /[.!?]["')]?$/.test(said);
+}

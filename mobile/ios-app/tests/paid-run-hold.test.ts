@@ -12,15 +12,21 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 import { BUSY_RUN_LINE, CLAIM_STALE_MARGIN_MS, LOST_MARGIN_MS } from '@/lib/busy-run';
-import { COACHING_MATERIAL_MAX_S, FROM_PITCH_MAX_S, answerLost, answerTimedOut, holdAfterFailure, runHeld } from '@/lib/paid-run-hold';
+import { COACHING_MATERIAL_MAX_S, FROM_PITCH_MAX_S, answerLost, answerTimedOut, holdAfterFailure, lostRunHold, runHeld } from '@/lib/paid-run-hold';
 import { pitchFailure } from '@/lib/roleplay-seed';
 
 const T0 = 1_000_000;
 const WINDOW = 60_000 + LOST_MARGIN_MS;
 
+// Review round 48: read from the route files, so a raised route limit cannot silently shorten the phone's hold.
+const routeMax = (rel: string) => {
+  const m = /export const maxDuration = (\d+);/.exec(readFileSync(join(process.cwd(), '../../src/app/api', rel), 'utf8'));
+  assert.ok(m, rel);
+  return Number(m[1]);
+};
 test('the windows are the routes\' maxDuration', () => {
-  assert.equal(COACHING_MATERIAL_MAX_S, 60);
-  assert.equal(FROM_PITCH_MAX_S, 60);
+  assert.equal(COACHING_MATERIAL_MAX_S, routeMax('coach/sales-session/coaching-material/route.ts'));
+  assert.equal(FROM_PITCH_MAX_S, routeMax('coach/sales-session/practice-scenario/from-pitch/route.ts'));
 });
 
 test('a busy answer holds the run in the route\'s own sentence until maxDuration plus the margin, then frees it', () => {
@@ -110,4 +116,63 @@ test('Role play: a held rebuild asks for nothing on coming back, and a failed re
   assert.ok(hold > 0 && hold < after.indexOf('if (!live) return;'), 'the hold is kept before the unmount check');
   const lib = read('src/lib/roleplay.ts');
   assert.match(lib, /\} catch \(e\) \{[\s\S]{0,160}return \{ failed: e \};/);
+});
+
+// Review round 48: coach-api puts a non-JSON body into the message, so a gateway's plain-text or HTML 5xx arrived as
+// "the route's refusal": the screen showed the page text and the next press paid for the run again while it ran.
+test('a gateway\'s plain-text or HTML 5xx is lost, not a refusal, and the run is held', () => {
+  const pages = [
+    { status: 502, message: 'An error occurred with your deployment\n\nFUNCTION_INVOCATION_FAILED' },
+    { status: 503, message: '<!DOCTYPE html><html><body><h1>503 Service Unavailable</h1></body></html>' },
+    { status: 500, message: 'Internal Server Error' },
+  ];
+  for (const [i, e] of pages.entries()) {
+    assert.equal(answerLost(e), true, e.message);
+    const hold = holdAfterFailure(`gw${i}`, e, 1_000, COACHING_MATERIAL_MAX_S, 'The guide');
+    assert.ok(hold, e.message);
+    assert.match(hold.line, /may still be being written/);
+    assert.equal(hold.until, 1_000 + (COACHING_MATERIAL_MAX_S * 1000) + LOST_MARGIN_MS);
+  }
+  // A real sentence from the route is still its refusal.
+  assert.equal(answerLost({ status: 500, message: 'The guide could not be saved.' }), false);
+});
+
+// Review round 48: the session read card's "Read this call" stores its read and the server's own post-call run holds the
+// same claim, so a 504 is held until that longer claim goes stale; any other lost answer for the route's own time.
+test('lostRunHold: a 504 or 408 waits out the holder claim, a lost answer the route time, a refusal or busy is not held', () => {
+  const T = 1_000_000;
+  for (const status of [504, 408]) {
+    const h = lostRunHold({ status, message: 'HTTP ' + status }, T, 60, 300, 'Your read');
+    assert.ok(h);
+    assert.equal(h.until, T + (300 + 60 + 15) * 1000);
+    assert.match(h.line, /^Your read stopped before it finished/);
+  }
+  const lost = lostRunHold(new TypeError('Network request failed'), T, 60, 300, 'Your read');
+  assert.ok(lost);
+  assert.equal(lost.until, T + (60 + 15) * 1000);
+  assert.match(lost.line, /^Your read did not come back and may still be being written/);
+  assert.ok(lostRunHold({ status: 502, message: '<html>Bad gateway</html>' }, T, 60, 300, 'Your read'));
+  assert.equal(lostRunHold({ status: 500, message: 'The coach could not read this call.' }, T, 60, 300, 'Your read'), null);
+  assert.equal(lostRunHold({ status: 401, message: 'Not authenticated.' }, T, 60, 300, 'Your read'), null);
+  assert.equal(lostRunHold({ status: 409, message: 'This is still being worked on. Check again in a minute.', building: true }, T, 60, 300, 'Your read'), null);
+});
+
+test('the session read card holds a lost or stopped press behind its read-only Check again', () => {
+  const card = readFileSync(join(process.cwd(), 'src/components/session-read-card.tsx'), 'utf8');
+  const at = card.indexOf('lostRunHold(e, pressedAt, DISSECT_MAX_S, SESSION_RUN_HOLDER_MAX_S');
+  assert.ok(at > 0);
+  assert.ok(at < card.lastIndexOf("Nothing about this call has changed.`,\n      );\n      setPhase('error');"));
+});
+
+test('the after-pitch build holds a lost or stopped press for its own 300 s route, behind the card read-only Check again', () => {
+  const lib = readFileSync(join(process.cwd(), 'src/lib/after-pitch.ts'), 'utf8');
+  const gen = lib.slice(lib.indexOf('export async function generateAfterPitch'));
+  assert.ok(gen.indexOf('lostRunHold(e, pressedAt, AFTER_PITCH_MAX_S, AFTER_PITCH_MAX_S') > 0);
+  assert.ok(gen.indexOf('lostRunHold(') < gen.indexOf('return classify(e);'));
+  const card = readFileSync(join(process.cwd(), 'src/components/after-pitch-card.tsx'), 'utf8');
+  assert.match(card, /generateAfterPitch\(sessionId, pressedAt\)/);
+  assert.match(card, /result\.reason === 'lost'\) \{\s+\/\/[^\n]*\n[^\n]*\n\s+holdUntilRef\.current = result\.until;/);
+  const T = 1_000_000;
+  assert.equal(lostRunHold({ status: 504, message: 'HTTP 504' }, T, 300, 300, 'Your debrief')?.until, T + (300 + 60 + 15) * 1000);
+  assert.equal(lostRunHold(new TypeError('Network request failed'), T, 300, 300, 'Your debrief')?.until, T + (300 + 15) * 1000);
 });

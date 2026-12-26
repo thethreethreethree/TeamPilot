@@ -3,7 +3,7 @@ import { describe, it, expect, vi, beforeEach } from "vitest";
 /** PATCH (0333): only the author edits or removes; a change is a new revision; a removed comment stays removed. */
 vi.mock("@/lib/api/rateLimit", () => ({ rateLimit: () => null }));
 const who = vi.hoisted(() => ({ manager: true, readable: true }));
-vi.mock("@/lib/api/requireSalesCoachManager", () => ({ requireSalesCoachManager: vi.fn(async () => (who.manager ? { userId: "m1", companyId: "co1" } : null)) }));
+vi.mock("@/lib/api/requireSalesCoachManager", async () => (await import("@/test/salesCoachManagerMock")).salesCoachManagerMock(vi.fn(async () => (who.manager ? { userId: "m1", companyId: "co1" } : null))));
 vi.mock("@/lib/api/resolveApiAuth", () => ({ resolveApiAuth: vi.fn(async () => ({ userId: "rep1", companyId: "co1" })) }));
 vi.mock("@/lib/supabase/server", () => ({ createClient: vi.fn() }));
 vi.mock("@/lib/api/callerScopedDb", () => ({

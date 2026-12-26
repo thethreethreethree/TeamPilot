@@ -7,8 +7,10 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 
 import {
+  forecastLanded,
   amountText,
   dueText,
   latestOwn,
@@ -94,4 +96,27 @@ test('the screen submits through the website’s route and is reachable from Hom
   // The amount sent is the parsed one, never the raw text.
   assert.match(screen, /parseForecastAmount\(/);
   assert.match(home, /router\.push\('\/\(app\)\/forecast'\)/);
+});
+
+// Sweep 2026-12-26: a submission whose answer was lost is read back before anything is said.
+test('forecastLanded: only a newer submission of the same category and amount counts', () => {
+  const sub = (category: 'commit' | 'best_case', amount: number, createdAt: string, userId = 'me') =>
+    ({ userId, period: '2026-Q4', category, amount, createdAt, deals: [] }) as unknown as ForecastData['submissions'][number];
+  const data = (subs: ForecastData['submissions']) => ({ viewerId: 'me', period: '2026-Q4', submissions: subs, targets: [] }) as unknown as ForecastData;
+  const old = sub('commit', 5000, '2026-12-20T10:00:00Z');
+  assert.equal(forecastLanded(old.createdAt, data([old, sub('commit', 7000, '2026-12-26T10:00:00Z')]), 'commit', 7000), true);
+  assert.equal(forecastLanded(old.createdAt, data([old]), 'commit', 5000), false);
+  assert.equal(forecastLanded(old.createdAt, data([old, sub('commit', 6000, '2026-12-26T10:00:00Z')]), 'commit', 7000), false);
+  assert.equal(forecastLanded(old.createdAt, data([old, sub('best_case', 7000, '2026-12-26T10:00:00Z')]), 'commit', 7000), false);
+  assert.equal(forecastLanded(old.createdAt, data([old, sub('commit', 7000, '2026-12-26T10:00:00Z', 'someone')]), 'commit', 7000), false);
+  assert.equal(forecastLanded(null, data([sub('commit', 7000, '2026-12-26T10:00:00Z')]), 'commit', 7000), true);
+  assert.equal(forecastLanded(null, data([]), 'commit', 7000), false);
+});
+
+test('the forecast screen reads back a lost submission before saying nothing was sent', () => {
+  const screen = readFileSync(join(process.cwd(), 'src/app/(app)/forecast.tsx'), 'utf8');
+  const lost = screen.indexOf('if (answerLost(e) || answerTimedOut(e))');
+  assert.ok(lost > 0);
+  assert.ok(lost < screen.indexOf('Nothing was sent; try again.'));
+  assert.ok(screen.indexOf('forecastLanded(before, d, category, amount)') > lost);
 });

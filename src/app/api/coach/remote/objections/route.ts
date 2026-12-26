@@ -5,7 +5,7 @@ import { createClient } from "@/lib/supabase/server";
 import { rateLimit } from "@/lib/api/rateLimit";
 import { readBody } from "@/lib/api/validate";
 import { resolveApiAuth } from "@/lib/api/resolveApiAuth";
-import { requireSalesCoachManager } from "@/lib/api/requireSalesCoachManager";
+import { salesCoachManagerOrRefusal } from "@/lib/api/requireSalesCoachManager";
 import { fetchAllPagedInResult, fetchAllPagedResult } from "@/lib/supabase/paginate";
 import { REMOTE_CONTEXTS } from "@/lib/coach/sessionContext";
 import { NON_SALES_KINDS } from "@/lib/coach/v5/nonSalesSubjects";
@@ -161,8 +161,8 @@ export async function GET(req: NextRequest) {
 export async function POST(req: NextRequest) {
   const limited = rateLimit(req, { id: "remote-objections-read-recent", windowMs: 60_000, max: 3 });
   if (limited) return limited;
-  const mgr = await requireSalesCoachManager(req);
-  if (!mgr) return NextResponse.json({ error: "Managers only." }, { status: 403 });
+  const mgr = await salesCoachManagerOrRefusal(req);
+  if (mgr instanceof NextResponse) return mgr;
   const body = await readBody(req, Post);
   if (body instanceof NextResponse) return body;
   const db = callerScopedDb(req) ?? (await createClient());

@@ -9,9 +9,8 @@ import { TeamTrainingBriefPanel } from "@/components/sales-coach/TeamTrainingBri
 import type { RepPracticeSummary, ManagerPracticeSummary, TeamPracticeSummary } from "@/lib/coach/v5/practiceAnalytics";
 import type { CoachingMaterial } from "@/lib/coach/v5/coachingMaterial";
 import { freedRunLine, heldRunLine, usePaidRunHold, type RunHold } from "@/lib/http/usePaidRunHold";
+import { MATERIAL_MAX_S } from "@/lib/http/webRunWindows";
 
-/** The coaching-material route's maxDuration (src/app/api/coach/sales-session/coaching-material/route.ts). */
-const MATERIAL_MAX_S = 60;
 const MATERIAL_WHAT = "The guide";
 
 /**

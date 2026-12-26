@@ -10,7 +10,8 @@ import { render, screen, cleanup, fireEvent, waitFor, within } from "@testing-li
  * the button while the run may still be going.
  */
 vi.mock("@/lib/hooks/useCurrentUserRole", () => ({ useIsSalesCoachManager: () => false, useCurrentUserRole: () => "Member", isCompanyAdminRole: () => false }));
-import { MacroCallView } from "../MacroCallView";
+import { MacroCallView, COACHING_LOST_STOPPED } from "../MacroCallView";
+import { claimStaleMs, LOST_MARGIN_MS } from "@/lib/http/lostAnswer";
 
 const BUSY = "This is still being worked on. Check again in a minute.";
 const LONG = "**Overview.** " + "Ben runs a gate shop and wants a second rep. ".repeat(20);
@@ -194,14 +195,20 @@ describe("Review round 45: what a settled busy or lost run says", () => {
     expect(st.rewritePosts).toBe(1);
   });
 
-  it("Prepare my coaching, a gateway timeout and nothing stored: says no coaching was saved at once, and frees the button", async () => {
+  // Review round 48: a gateway timeout leaves the run's claim in place until its window is up, so the button is not freed
+  // at once any more; it is held with the stopped line, and a Check again after that window says no coaching was saved.
+  it("Prepare my coaching, a gateway timeout and nothing stored: held with the stopped line, then freed after the claim's window", async () => {
     serve({ review: () => Promise.resolve({ ok: false, status: 504, json: () => Promise.reject(new SyntaxError("html")) }) });
     render(<MacroCallView sessionId="s1" onFullView={() => {}} />);
     await openCoaching();
     fireEvent.click(await findControl("Prepare my coaching"));
+    const line = await statusOf(COACHING_LOST_STOPPED);
+    expect(control("Prepare my coaching").disabled).toBe(true);
+    expect(screen.queryByText(/may still be being written/)).toBeNull();
+    vi.setSystemTime(Date.now() + claimStaleMs(300) + LOST_MARGIN_MS + 1_000);
+    fireEvent.click(control("Check again", line));
     const said = await screen.findByText("The server did not answer, and no coaching was saved. Prepare it again when you are ready.");
     expect(said.closest('[role="alert"]')).toBeTruthy();
-    expect(screen.queryByText(/may still be being written/)).toBeNull();
     await waitFor(() => expect(control("Prepare my coaching").disabled).toBe(false));
     expect(st.reviewPosts).toBe(1);
   });

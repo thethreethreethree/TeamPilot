@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { callerScopedDb } from "@/lib/api/callerScopedDb";
 import { createClient } from "@/lib/supabase/server";
 import { rateLimit } from "@/lib/api/rateLimit";
-import { requireSalesCoachManager } from "@/lib/api/requireSalesCoachManager";
+import { salesCoachManagerOrRefusal } from "@/lib/api/requireSalesCoachManager";
 import { topicGroupCoach } from "@/lib/claude";
 import { CONVERSATION_IS_DATA } from "@/lib/care/toolPrompts";
 import { computeMarket } from "@/lib/coach/remote/market";
@@ -23,8 +23,8 @@ export const maxDuration = 60;
 export async function POST(req: NextRequest) {
   const limited = rateLimit(req, { id: "topic-groups-suggest", windowMs: 60_000, max: 5 });
   if (limited) return limited;
-  const mgr = await requireSalesCoachManager(req);
-  if (!mgr) return NextResponse.json({ error: "Managers only." }, { status: 403 });
+  const mgr = await salesCoachManagerOrRefusal(req);
+  if (mgr instanceof NextResponse) return mgr;
   let b: { module?: unknown } = {};
   try {
     b = await readJsonObject(req);

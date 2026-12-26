@@ -2,6 +2,7 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import { readFileSync, readdirSync, existsSync } from "node:fs";
 import { join } from "node:path";
+import { claimStaleMs, LOST_MARGIN_MS, stoppedRunLine } from "@/lib/http/lostAnswer";
 
 /**
  * Sweep 2026-12-26: a C.A.R.E tool whose answer was lost (no answer, a 2xx cut off, a 5xx or 408 with no sentence) or
@@ -50,6 +51,15 @@ async function press(label: string) {
   await flush();
 }
 const WINDOW_MS = 75_000;
+const STOPPED_MS = 135_000;
+const holdKeys = () => Object.keys((store.careToolHolds as Record<string, unknown>) || {});
+const select = (text: string) => {
+  window.getSelection = (() => ({ toString: () => text })) as unknown as typeof window.getSelection;
+};
+async function readSelected() {
+  ($("readSelBtn") as HTMLButtonElement).dispatchEvent(new MouseEvent("mousedown", { bubbles: true, cancelable: true }));
+  await flush();
+}
 
 beforeEach(() => {
   vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "setInterval", "clearInterval", "Date"] });
@@ -121,7 +131,7 @@ describe("C.A.R.E panel: a lost answer holds that tool's Run (sweep 2026-12-26)"
     await flush();
     expect(tool("Summarize").disabled).toBe(false);
     expect(holdLine("summarize")?.textContent).toBe("Summarize did not come back. You can ask for it again.");
-    expect((store.careToolHolds as Record<string, unknown>).summarize).toBeUndefined();
+    expect(holdKeys()).toEqual([]);
     answers.push({ status: 200, data: { summary: "Caught up." } });
     await press("Summarize");
     expect(toolCalls()).toBe(2);
@@ -133,8 +143,7 @@ describe("C.A.R.E panel: a lost answer holds that tool's Run (sweep 2026-12-26)"
     ["a message channel that closed", "throw" as const],
     ["the worker's network status", { status: 0, data: { error: "network" } }],
     ["a 2xx cut off on the way", { status: 200, data: {} }],
-    ["a 504 with no sentence", { status: 504, data: {} }],
-    ["a 408 with no sentence", { status: 408, data: {} }],
+    ["a 502 with no sentence", { status: 502, data: {} }],
   ])("%s is held", async (_n, answer) => {
     mount();
     await flush();
@@ -237,11 +246,144 @@ describe("C.A.R.E panel: a lost answer holds that tool's Run (sweep 2026-12-26)"
     expect((store.careToolHolds as Record<string, unknown>).summarize).toBeUndefined();
   });
 
-  it("the 75 s window is every tool route's maxDuration (60) plus 15", () => {
+  it("the 75 s window is every tool route's maxDuration (60) plus 15; a stopped run's is the claim's stale time plus 15", () => {
     expect(CONTENT).toContain("const RUN_HOLD_MS = (60 + 15) * 1000;");
+    expect(CONTENT).toContain("const STOPPED_HOLD_MS = (60 + 60 + 15) * 1000;");
+    expect(STOPPED_MS).toBe(claimStaleMs(60) + LOST_MARGIN_MS);
     const dir = join(process.cwd(), "src/app/api/care/extension");
     const tools = readdirSync(dir).filter((d) => !["__tests__", "rcd", "refresh"].includes(d) && existsSync(join(dir, d, "route.ts")));
     expect(tools.length).toBeGreaterThanOrEqual(6);
     for (const t of tools) expect(readFileSync(join(dir, t, "route.ts"), "utf8")).toMatch(/export const maxDuration = 60;/);
+  });
+
+  // Review round 48 (supervisor): a 504 or 408 on a claimed route never released its claim, so the next press was told
+  // "still being worked on" for another minute after the 75 s hold freed it.
+  it.each([
+    ["a 504", { status: 504, data: {} }],
+    ["a 408", { status: 408, data: {} }],
+  ])("%s on a claimed tool holds until the claim goes stale, with the stopped sentence", async (_n, answer) => {
+    mount();
+    await flush();
+    answers.push(answer);
+    await press("Dissect");
+    expect(tool("Dissect").disabled).toBe(true);
+    const line = holdLine("dissect")?.textContent ?? "";
+    expect(line.startsWith(stoppedRunLine("Dissect", "it stays off"))).toBe(true);
+    expect(line).toMatch(/ It frees at .+\.$/);
+    expect(holdLine("dissect")?.getAttribute("role")).toBe("status");
+    // Closed and opened again soon after the press: still held, still the stopped sentence.
+    await vi.advanceTimersByTimeAsync(5_000);
+    ($("closeBtn") as HTMLButtonElement).click();
+    mount();
+    await flush();
+    expect(tool("Dissect").disabled).toBe(true);
+    expect(holdLine("dissect")?.textContent?.startsWith(stoppedRunLine("Dissect", "it stays off"))).toBe(true);
+    await vi.advanceTimersByTimeAsync(WINDOW_MS - 5_000 + 1_000);
+    expect(tool("Dissect").disabled).toBe(true);
+    await vi.advanceTimersByTimeAsync(STOPPED_MS - WINDOW_MS - 2_000);
+    expect(tool("Dissect").disabled).toBe(true);
+    await vi.advanceTimersByTimeAsync(1_000);
+    await flush();
+    expect(tool("Dissect").disabled).toBe(false);
+    expect(holdLine("dissect")?.textContent).toBe("Dissect did not come back. You can ask for it again.");
+    expect(holdKeys()).toEqual([]);
+  });
+
+  it("a 504 on a tool whose route takes no claim keeps the 75 s hold", async () => {
+    mount();
+    await flush();
+    answers.push({ status: 504, data: {} });
+    await press("AI Co-pilot");
+    expect(tool("AI Co-pilot").disabled).toBe(true);
+    expect(holdLine("copilot")?.textContent).toMatch(/^AI Co-pilot did not answer, so it may still be working\./);
+    await vi.advanceTimersByTimeAsync(WINDOW_MS);
+    await flush();
+    expect(tool("AI Co-pilot").disabled).toBe(false);
+  });
+
+  it("`claimed` marks exactly the tools whose route takes a run claim", () => {
+    mount();
+    const tools = (globalThis as unknown as { CARE_TOOLS: Array<{ key: string; endpoint: string | null; claimed?: boolean }> }).CARE_TOOLS;
+    for (const t of tools) {
+      if (!t.endpoint) continue;
+      const src = readFileSync(join(process.cwd(), "src", "app", t.endpoint, "route.ts"), "utf8");
+      expect(!!t.claimed, t.key).toBe(src.includes("withAiRunClaim("));
+    }
+    expect(tools.filter((t) => t.claimed).map((t) => t.key).sort()).toEqual(["coach", "dissect", "spawn", "summarize"]);
+  });
+
+  // Review round 48: the server's claim is keyed on the conversation, so a lost run on one thread holds only that thread.
+  it("a hold is kept per conversation: another thread runs, and the first is still held when it is read again", async () => {
+    mount();
+    await flush();
+    answers.push(undefined);
+    await press("Dissect");
+    expect(tool("Dissect").disabled).toBe(true);
+    // Stored under the tool and a key of the conversation, never the conversation's words.
+    expect(holdKeys()).toHaveLength(1);
+    expect(holdKeys()[0]).toMatch(/^dissect\|[0-9a-f]{16}\.\d+$/);
+    expect(JSON.stringify(store.careToolHolds)).not.toContain("refund");
+    select("Customer: my parcel never arrived, can you check?");
+    await readSelected();
+    expect(tool("Dissect").disabled).toBe(false);
+    expect(holdLine("dissect")).toBeNull();
+    answers.push({ status: 200, data: { dissect: { hasSignal: false } } });
+    await press("Dissect");
+    expect(toolCalls()).toBe(2);
+    expect($("result")?.textContent).toContain("Not enough in the selected text");
+    select("Customer: where is my refund?");
+    await readSelected();
+    expect(tool("Dissect").disabled).toBe(true);
+    expect(holdLine("dissect")?.textContent).toMatch(/^Dissect did not answer/);
+    tool("Dissect").disabled = false;
+    await press("Dissect");
+    expect(toolCalls()).toBe(2);
+    // The other thread's hold freeing while the first is read says nothing about it.
+    await vi.advanceTimersByTimeAsync(WINDOW_MS);
+    await flush();
+    expect(tool("Dissect").disabled).toBe(false);
+  });
+
+  it("a hold an earlier version stored under the bare tool key still holds that tool, on every thread", async () => {
+    store.careToolHolds = { dissect: { until: Date.now() + 30_000, busy: false } };
+    mount();
+    await flush();
+    expect(tool("Dissect").disabled).toBe(true);
+    expect(holdLine("dissect")?.textContent).toMatch(/^Dissect did not answer/);
+    select("Customer: my parcel never arrived, can you check?");
+    await readSelected();
+    expect(tool("Dissect").disabled).toBe(true);
+    await vi.advanceTimersByTimeAsync(30_000);
+    await flush();
+    expect(tool("Dissect").disabled).toBe(false);
+    expect(holdKeys()).toEqual([]);
+  });
+
+  // Cross-exam M37: every answer shape a tool gives back is shown and holds nothing.
+  it.each([
+    ["Ask Coach", "coach", { coach: { classification: "correct", affirmation: "Warm and clear." } }, "Warm and clear."],
+    ["Dissect", "dissect", { dissect: { hasSignal: false } }, "Not enough in the selected text"],
+    ["Spawn task", "spawn", { task: { title: "Refund follow-up", description: "Check the refund", steps: [] } }, "Refund follow-up"],
+    ["AI Co-pilot", "copilot", { reply: "Your refund is on its way.", reasoning: "" }, "Your refund is on its way."],
+    ["Formulate C.A.R.E", "formulate", { reply: "It takes five days.", reasoning: "" }, "It takes five days."],
+    ["Summarize", "summarize", { summary: "Caught up." }, "Caught up."],
+    ["Summarize", "summarize", { suppressed: true, message: "Month-1 control window." }, "Month-1 control window."],
+  ])("a %s answer (%s) is shown and holds nothing", async (label, key, data, shown) => {
+    mount();
+    await flush();
+    answers.push({ status: 200, data });
+    await press(label);
+    const form = $("toolInput") as HTMLTextAreaElement | null;
+    if (form && !form.closest(".hide")) {
+      type(form, "Sorry for the wait, your refund is on its way");
+      ($("toolRun") as HTMLButtonElement).click();
+      await flush();
+    }
+    expect(toolCalls()).toBe(1);
+    expect($("result")?.textContent).toContain(shown);
+    expect(holdLine(key)).toBeNull();
+    expect(holdKeys()).toEqual([]);
+    if (form) expect(($("toolRun") as HTMLButtonElement).disabled).toBe(false);
+    else expect(tool(label).disabled).toBe(false);
   });
 });

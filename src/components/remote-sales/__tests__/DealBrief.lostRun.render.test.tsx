@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { describe, it, expect, vi, afterEach } from "vitest";
 import { render, screen, cleanup, fireEvent, waitFor, within } from "@testing-library/react";
-import { AccountBrief, BRIEF_PANEL_FREED, BRIEF_PANEL_RUNNING, BRIEF_PANEL_UNREAD, DealBrief } from "../DealBrief";
+import { AccountBrief, BRIEF_PANEL_FREED, BRIEF_PANEL_RUNNING, BRIEF_PANEL_STOPPED, BRIEF_PANEL_UNREAD, DealBrief } from "../DealBrief";
 
 /**
  * (sweep 2026-12-26) a deal or account brief is a paid AI run that is saved once per basis. When its answer was lost the
@@ -107,5 +107,31 @@ describe("a deal brief whose answer was lost", () => {
     expect(line.closest("[role=status]")).toBeTruthy();
     expect(writeButton().disabled).toBe(true);
     expect(st.posts).toBe(1);
+  });
+});
+
+// Review round 48: a 504 says the platform stopped the run before it let go of its claim, so the button stays held,
+// saying it stopped, until the claim has gone stale (maxDuration + 60 s + 15 s from the press), not just the route's time.
+describe("a deal brief that the platform stopped (504)", () => {
+  it("says it stopped and stays held past the route's time, until the server has let go of the run", async () => {
+    let now = PRESS;
+    vi.spyOn(Date, "now").mockImplementation(() => now);
+    const st = serve({ posts: [() => new Response("", { status: 504 }), () => json({ brief: BRIEF, createdAt: "2026-12-26T12:03:00Z" })], reads: [() => json({ available: true, brief: null })] });
+    render(<DealBrief dealId="d1" addTodo={async () => null} />);
+    fireEvent.click(await screen.findByRole("button", { name: /Write a brief/ }));
+    expect((await screen.findByText(BRIEF_PANEL_STOPPED)).closest("[role=status]")).toBeTruthy();
+    expect(writeButton().disabled).toBe(true);
+    now = PRESS + (90 + 15 + 5) * 1000;
+    fireEvent.click(screen.getByRole("button", { name: "Check again" }));
+    expect(await screen.findByText(/Nothing new yet\./)).toBeTruthy();
+    expect(document.body.textContent).toContain(BRIEF_PANEL_STOPPED);
+    expect(screen.queryByText(BRIEF_PANEL_FREED)).toBeNull();
+    expect(writeButton().disabled).toBe(true);
+    now = PRESS + (90 + 60 + 15) * 1000 + 1;
+    fireEvent.click(screen.getByRole("button", { name: "Check again" }));
+    expect((await screen.findByText(BRIEF_PANEL_FREED)).closest("[role=status]")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Write the brief again anyway" }));
+    expect(await screen.findByText("Set a March deadline.")).toBeTruthy();
+    expect(st.posts).toBe(2);
   });
 });

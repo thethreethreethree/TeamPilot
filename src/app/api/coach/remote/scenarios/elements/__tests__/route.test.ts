@@ -2,7 +2,7 @@ import { describe, it, expect, vi, beforeEach } from "vitest";
 
 /** Rubric-item tags on scenarios (0326): managers only; only real rubric items; company-pinned writes. */
 vi.mock("@/lib/api/rateLimit", () => ({ rateLimit: () => null }));
-vi.mock("@/lib/api/requireSalesCoachManager", () => ({ requireSalesCoachManager: vi.fn(async () => ({ userId: "m1", companyId: "co1" })) }));
+vi.mock("@/lib/api/requireSalesCoachManager", async () => (await import("@/test/salesCoachManagerMock")).salesCoachManagerMock(vi.fn(async () => ({ userId: "m1", companyId: "co1" }))));
 const st = vi.hoisted(() => ({
   inserts: [] as unknown[],
   scen: { id: "s1", retired_at: null } as Record<string, unknown> | null,

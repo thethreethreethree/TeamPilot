@@ -121,7 +121,8 @@ export function TopicSections({ sessionId, onSeek }: { sessionId: string; onSeek
       // No answer: the split may have run (it is billed), or may still be running, so the saved sections are read again
       // and the button waits for what they show (sweep 2026-12-25).
       if (r.unknown) {
-        lostRun.current = markLost(press, r.status);
+        // The topic-sections route takes no run claim, so a 504 only says it ended (review round 48).
+        lostRun.current = markLost(press, r.status, false);
         setLost("failed");
         await read();
         return;

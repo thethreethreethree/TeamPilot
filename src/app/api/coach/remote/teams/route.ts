@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { rateLimit } from "@/lib/api/rateLimit";
-import { requireSalesCoachManager } from "@/lib/api/requireSalesCoachManager";
+import { salesCoachManagerOrRefusal } from "@/lib/api/requireSalesCoachManager";
 import { treeFilterRepsChecked } from "@/lib/api/treeAccess";
 import { companyPeople, teamsIn } from "@/lib/coach/remote/teamScope";
 
@@ -13,8 +13,8 @@ import { companyPeople, teamsIn } from "@/lib/coach/remote/teamScope";
 export async function GET(req: NextRequest) {
   const limited = rateLimit(req, { id: "remote-teams", windowMs: 60_000, max: 60 });
   if (limited) return limited;
-  const mgr = await requireSalesCoachManager(req);
-  if (!mgr) return NextResponse.json({ error: "Managers only." }, { status: 403 });
+  const mgr = await salesCoachManagerOrRefusal(req);
+  if (mgr instanceof NextResponse) return mgr;
   const admin = createAdminClient();
   try {
     const people = await companyPeople(admin, mgr.companyId);

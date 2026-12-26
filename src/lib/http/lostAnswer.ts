@@ -9,6 +9,11 @@
  * itself says the function has stopped: a 504 or 408 (the platform stopped it) or a 2xx whose body was cut off (it
  * answered). Before then it is "running": the panel says the run may still be going and holds the paid button behind
  * a read-only Check again.
+ *
+ * A 504 or 408 is different (review round 48): the platform stopped the function at its maxDuration, so it never reached
+ * the release of its run claim, and the next press is refused as busy until that claim goes stale. markLost marks such a
+ * run `timedOut` and lengthens its window to the claim's, so every screen holds the button until the server has let go
+ * of the run, and says so with stoppedRunLine instead of "may still be going".
  */
 
 /** How long past the route's maxDuration a lost run is still allowed to land, for the save after the answer. */
@@ -24,8 +29,10 @@ export interface LostRun {
   pressedAt: number;
   /** The route's maxDuration, in ms. */
   budgetMs: number;
-  /** The loss itself says the function is no longer running (504/408, or a 2xx cut off). */
+  /** The loss itself says the function is no longer running (a 2xx cut off): it answered, and released its claim. */
   stopped: boolean;
+  /** The platform stopped the function by timeout (504/408): it ended without releasing its claim (review round 48). */
+  timedOut?: boolean;
 }
 
 /** At the press: the time, and the maxDuration (in seconds) the route exports. */
@@ -42,9 +49,34 @@ export function lossStopped(status: number | null | undefined): boolean {
   return status === 504 || status === 408 || (status >= 200 && status < 300);
 }
 
-/** The run, marked with how its answer was lost. */
-export function markLost(run: LostRun, status: number | null | undefined): LostRun {
+/**
+ * The run, marked with how its answer was lost. A timeout (504/408) on a route that takes a run claim is held until the
+ * claim goes stale: its window grows by CLAIM_STALE_MARGIN_MS, so lostRunEndsAt is the press plus claimStaleMs plus
+ * LOST_MARGIN_MS. `claimed` is false for a save whose route takes no claim: there a 504 only says the function ended.
+ */
+export function markLost(run: LostRun, status: number | null | undefined, claimed = true): LostRun {
+  if (claimed && lossTimedOut(status)) {
+    if (run.timedOut) return run;
+    return { ...run, timedOut: true, budgetMs: run.budgetMs + CLAIM_STALE_MARGIN_MS };
+  }
   return { ...run, stopped: run.stopped || lossStopped(status) };
+}
+
+/**
+ * A streamed run cut off after its stream began (review round 48). The stream's 200 came before the run, so the cut-off
+ * does not say the run finished, and the platform cutting a stream off at maxDuration stops the function before its
+ * finally gives the claim back. So it is held like a timeout: until the claim goes stale, plus the margin.
+ */
+export function markStreamCutOff(run: LostRun, claimed = true): LostRun {
+  return markLost(run, 504, claimed);
+}
+
+/**
+ * What a held paid button says when the platform stopped its run (review round 48). `what` names the run ("The brief"),
+ * `off` says what stays off ("Write stays off").
+ */
+export function stoppedRunLine(what: string, off: string): string {
+  return `${what} stopped before it finished, so ${off} until the server has let go of that run, and nothing is paid for twice.`;
 }
 
 /**
@@ -52,9 +84,13 @@ export function markLost(run: LostRun, status: number | null | undefined): LostR
  * can run for its holder window (`holderMaxS`, e.g. SESSION_RUN_HOLDER_MAX_S), longer than the pressed route's own
  * maxDuration. So the hold lasts that window from the press, plus the margin, rather than the press's shorter one. A
  * plain lost answer from the press keeps its own window.
+ *
+ * A timed-out run (review round 48) on a route whose claim is cleared by a holder's window (withAiRunClaim's
+ * holderMaxSeconds) stays claimed until claimStaleMs(holderMaxS) from the press, so its hold lasts that long.
  */
 export function holdForHolder(run: LostRun, holderMaxS: number): LostRun {
-  return { ...run, budgetMs: Math.max(run.budgetMs, holderMaxS * 1000) };
+  const holderMs = run.timedOut ? claimStaleMs(holderMaxS) : holderMaxS * 1000;
+  return { ...run, budgetMs: Math.max(run.budgetMs, holderMs) };
 }
 
 /**

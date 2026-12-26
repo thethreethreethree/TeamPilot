@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { hiddenFrom } from "@/lib/coach/remote/hidePhrases";
 import { z } from "zod";
 import { createAdminClient } from "@/lib/supabase/admin";
-import { requireSalesCoachManager } from "@/lib/api/requireSalesCoachManager";
+import { salesCoachManagerOrRefusal } from "@/lib/api/requireSalesCoachManager";
 import { readBody } from "@/lib/api/validate";
 import { rateLimit } from "@/lib/api/rateLimit";
 import { readPitchScore, PitchScoreReadError } from "@/lib/coach/pitchScore/readPitchScore";
@@ -70,8 +70,8 @@ export async function POST(req: NextRequest) {
   const body = await readBody(req, BodySchema);
   if (body instanceof NextResponse) return body;
 
-  const mgr = await requireSalesCoachManager(req);
-  if (!mgr) return NextResponse.json({ error: "Managers only." }, { status: 403 });
+  const mgr = await salesCoachManagerOrRefusal(req);
+  if (mgr instanceof NextResponse) return mgr;
 
   // Read the pitch WITH the service role, because the recompute needs every element and event
   // regardless of who is asking — and the tenant is proven explicitly below rather than by RLS,

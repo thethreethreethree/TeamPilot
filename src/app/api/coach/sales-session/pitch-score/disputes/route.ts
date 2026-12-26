@@ -4,7 +4,7 @@ import { notifyDisputeAnswered } from "@/lib/coach/gamification/notify";
 import { contextsOf, type CallModule } from "@/lib/coach/sessionContext";
 import { z } from "zod";
 import { createAdminClient } from "@/lib/supabase/admin";
-import { requireSalesCoachManager } from "@/lib/api/requireSalesCoachManager";
+import { salesCoachManagerOrRefusal } from "@/lib/api/requireSalesCoachManager";
 import { readBody } from "@/lib/api/validate";
 import { rateLimit } from "@/lib/api/rateLimit";
 import { readDisputes } from "@/lib/coach/pitchScore/readDisputes";
@@ -44,8 +44,8 @@ export async function GET(req: NextRequest) {
   const limited = rateLimit(req, { id: "coach-pitch-disputes-get", windowMs: 60_000, max: 60 });
   if (limited) return limited;
 
-  const mgr = await requireSalesCoachManager(req);
-  if (!mgr) return NextResponse.json({ error: "Managers only." }, { status: 403 });
+  const mgr = await salesCoachManagerOrRefusal(req);
+  if (mgr instanceof NextResponse) return mgr;
 
   // ?team=<manager> (F10.9 / F16.6, 2026-12-06): narrow to one manager's team — never wider than the caller's own tree.
   const team = req.nextUrl.searchParams.get("team")
@@ -127,8 +127,8 @@ export async function POST(req: NextRequest) {
   const body = await readBody(req, AnswerSchema);
   if (body instanceof NextResponse) return body;
 
-  const mgr = await requireSalesCoachManager(req);
-  if (!mgr) return NextResponse.json({ error: "Managers only." }, { status: 403 });
+  const mgr = await salesCoachManagerOrRefusal(req);
+  if (mgr instanceof NextResponse) return mgr;
 
   const admin = createAdminClient();
 

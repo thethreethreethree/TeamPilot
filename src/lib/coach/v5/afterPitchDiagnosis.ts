@@ -17,6 +17,17 @@
  */
 
 import { detectCaptureGap, type SummaryLike } from "./captureGap";
+import { stoppedRunLine } from "@/lib/http/lostAnswer";
+
+/**
+ * A build the platform stopped (504/408) holds its run claim until it goes stale, so building another is refused as busy
+ * until then (review round 48). The After-Pitch page holds its Check again card with these words in place of "may still
+ * be building". Here because a page file exports only its component.
+ */
+export const AFTER_PITCH_STOPPED = {
+  title: "Your review stopped before it finished",
+  detail: stoppedRunLine("The build", "building another stays off"),
+};
 
 export type AfterPitchIssueCategory = "empty-read";
 

@@ -4,7 +4,8 @@ import { useEffect, useRef, useState } from "react";
 import LoadFailedLine from "@/components/ui/LoadFailedLine";
 import StillRunningLine from "@/components/ui/StillRunningLine";
 import { answerMayHaveLanded } from "@/lib/http/fetchJson";
-import { busyRunSentence, lostRunEndsAt, lostVerdict, markLost, startLostRun, type LostRun } from "@/lib/http/lostAnswer";
+import { busyRunSentence, holdForHolder, lostRunEndsAt, lostVerdict, markLost, startLostRun, stoppedRunLine, type LostRun } from "@/lib/http/lostAnswer";
+import { SESSION_RUN_HOLDER_MAX_S } from "@/lib/coach/v5/sessionRunWindow";
 import { CalendarCheck, Loader2 } from "lucide-react";
 import { useBusyLatch } from "@/lib/hooks/useSubmitLatch";
 import { useRemoteConfined } from "@/components/remote-sales/RemoteConfined";
@@ -27,6 +28,17 @@ const OUTCOME: Record<string, string> = { sold: "Sold", follow_up: "Follow-up", 
 const mmss = (ms: number) => `${Math.floor(ms / 60000)}:${String(Math.floor((ms % 60000) / 1000)).padStart(2, "0")}`;
 // POST /api/coach/remote/:id/follow-through's maxDuration (a test reads the route).
 const FOLLOW_THROUGH_MAX_S = 60;
+/** The platform stopped the read (504/408): held until the server lets go of it (review round 48). */
+export const FOLLOW_THROUGH_STOPPED = stoppedRunLine("The read of this call", "Read this call stays off");
+/**
+ * The read's run claim is cleared as stale only after the post-call run's window plus the claim margin (followThrough's
+ * claimServerRun), so a timeout (504/408), which never released it, is held that long, not this route's minute
+ * (review round 48).
+ */
+function markLostRead(run: LostRun, status: number | null): LostRun {
+  const lost = markLost(run, status);
+  return lost.timedOut ? markLost(holdForHolder(run, SESSION_RUN_HOLDER_MAX_S), status) : lost;
+}
 const day = (d: string) => new Date(`${d}T12:00:00Z`).toLocaleDateString(undefined, { weekday: "short", month: "short", day: "numeric" });
 
 export function FollowThroughPanel({ sessionId, onSeek }: { sessionId: string; onSeek?: (seconds: number) => void }) {
@@ -130,7 +142,8 @@ export function FollowThroughPanel({ sessionId, onSeek }: { sessionId: string; o
       // going and is saved when it ends, so it is read back before Read this call is offered again (no second payment).
       const isBusy = r ? busyRunSentence(r.status, raw) !== null : false;
       if (!r || isBusy || answerMayHaveLanded(r.status, raw)) {
-        await checkLost(isBusy ? run : markLost(run, r?.status ?? null), isBusy);
+        // A busy claim may be the server's own post-call run's, which lasts its own window (review round 48).
+        await checkLost(isBusy ? holdForHolder(run, SESSION_RUN_HOLDER_MAX_S) : markLostRead(run, r?.status ?? null), isBusy);
         return;
       }
       const j = namingSignedOut(r.status, raw) as (Wire & { error?: string }) | null;
@@ -176,7 +189,9 @@ export function FollowThroughPanel({ sessionId, onSeek }: { sessionId: string; o
             <StillRunningLine onCheck={() => checkLost(lost.run, lost.busy)}>
               {lost.busy
                 ? "This call is already being read, so Read this call stays off until that read has had time to finish, and it is not paid for twice."
-                : "The server did not answer, so the call may still be being read. Read this call stays off until that read has had time to finish, and it is not paid for twice."}
+                : lost.run.timedOut
+                  ? FOLLOW_THROUGH_STOPPED
+                  : "The server did not answer, so the call may still be being read. Read this call stays off until that read has had time to finish, and it is not paid for twice."}
             </StillRunningLine>
           )}
           {lost?.phase === "failed" && (

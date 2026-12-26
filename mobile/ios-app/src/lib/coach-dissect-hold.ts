@@ -9,7 +9,7 @@
  *
  * Kept apart from `coach-api` (which imports a native module) so it can be tested.
  */
-import { busyHoldUntil, busyRunMessage, stoppedHoldUntil } from './busy-run';
+import { busyHoldUntil, busyRunMessage, isServerSentence, stoppedHoldUntil } from './busy-run';
 
 /** The route's maxDuration (src/app/api/coach/extension/dissect/route.ts). */
 export const EXTENSION_DISSECT_MAX_S = 60;
@@ -30,15 +30,6 @@ export function dissectHeld(key: string, now: number = Date.now()): DissectHold 
   return null;
 }
 
-/**
- * Whether the server wrote a sentence: not empty, not the client's own "HTTP 504", not a framework page (HTML, or a
- * platform notice that does not end like a sentence). The coach-api client puts a non-JSON body into the message.
- */
-function isSentence(message: unknown): boolean {
-  const said = typeof message === 'string' ? message.trim() : '';
-  if (!said || /^HTTP \d+$/.test(said) || said.includes('<')) return false;
-  return /[.!?]["')]?$/.test(said);
-}
 
 /** A failed press that may still be running: no answer came at all, or a 5xx or 408 with no sentence of its own. */
 export function dissectAnswerLost(e: unknown): boolean {
@@ -46,7 +37,7 @@ export function dissectAnswerLost(e: unknown): boolean {
   const status = typeof err?.status === 'number' && Number.isFinite(err.status) ? err.status : null;
   if (status === null) return true;
   if (status !== 408 && status < 500) return false;
-  return !isSentence(err?.message);
+  return !isServerSentence(err?.message);
 }
 
 function hold(key: string, line: string, pressedAt: number, until: number = busyHoldUntil(pressedAt, EXTENSION_DISSECT_MAX_S)): DissectHold {

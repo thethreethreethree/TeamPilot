@@ -655,7 +655,8 @@ function NewProspect({ onDone, onUnsure, org0 = "", known = null }: { onDone: (i
       // No answer, a gateway page or a 5xx with no sentence, or a success cut off before its id: it may have been added.
       // The form keeps what was typed and the list is read again, so a second press is a choice made looking at it.
       if (!r || (r.ok && !d.id) || (!r.ok && !d.id && answerMayHaveLanded(r.status, d))) {
-        settle(sent, before, markLost(startLostRun(PROSPECTS_ROUTE_MAX_S, pressedAt), r?.status ?? null), await onUnsure?.());
+        // The prospects route takes no run claim, so a 504 only says it ended (review round 48).
+        settle(sent, before, markLost(startLostRun(PROSPECTS_ROUTE_MAX_S, pressedAt), r?.status ?? null, false), await onUnsure?.());
         return;
       }
       // Added, but a later step failed (its account): the deal exists, so the form closes on it and the warning goes

@@ -7,7 +7,7 @@ import { resolveApiAuth } from "@/lib/api/resolveApiAuth";
 import { computeAdoption, currentGoal, goalStatus } from "@/lib/coach/remote/adoption";
 import { trackerListensSince } from "@/lib/coach/remote/trackers";
 import { readAdoptionInputs } from "@/lib/coach/remote/adoptionRead";
-import { requireSalesCoachManager } from "@/lib/api/requireSalesCoachManager";
+import { requireSalesCoachManager, salesCoachManagerOrRefusal } from "@/lib/api/requireSalesCoachManager";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { readJsonObject } from "@/lib/api/readJsonObject";
 import { fetchAllPagedInResult } from "@/lib/supabase/paginate";
@@ -87,8 +87,8 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ id: 
 export async function PUT(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   const limited = rateLimit(req, { id: "tracker-goal-write", windowMs: 60_000, max: 20 });
   if (limited) return limited;
-  const mgr = await requireSalesCoachManager(req);
-  if (!mgr) return NextResponse.json({ error: "Managers only." }, { status: 403 });
+  const mgr = await salesCoachManagerOrRefusal(req);
+  if (mgr instanceof NextResponse) return mgr;
   const { id } = await params;
   if (!UUID.test(id)) return NextResponse.json({ error: "Tracker not found." }, { status: 404 });
   let b: { direction?: unknown; targetPct?: unknown; clear?: unknown };

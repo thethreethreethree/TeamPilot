@@ -124,3 +124,29 @@ describe("the coach's read of a call's why, when the answer was lost", () => {
     expect(st.posts).toBe(1);
   });
 });
+
+// Review round 48: a 504 says the platform stopped the run before it let go of its claim, so the button stays held,
+// saying it stopped, until the claim has gone stale (maxDuration + 60 s + 15 s from the press), not just the route's time.
+describe("the coach's read of a call's why that the platform stopped (504)", () => {
+  it("says it stopped and stays held past the route's time, until the server has let go of the run", async () => {
+    let now = PRESS;
+    vi.spyOn(Date, "now").mockImplementation(() => now);
+    const { WHY_FREED, WHY_STOPPED } = await import("../SessionDetailView");
+    const st = serve({ posts: [() => new Response("", { status: 504 }), () => json({ repHypothesis: HYP, systemWhy: READ })], reads: [() => json({ outcome: "no_sale", repHypothesis: HYP, systemWhy: null })] });
+    await ask();
+    expect((await screen.findByText(WHY_STOPPED)).closest("[role=status]")).toBeTruthy();
+    expect(askButton().disabled).toBe(true);
+    now = PRESS + (60 + 15 + 5) * 1000;
+    fireEvent.click(screen.getByRole("button", { name: "Check again" }));
+    expect(await screen.findByText(/Nothing new yet\./)).toBeTruthy();
+    expect(document.body.textContent).toContain(WHY_STOPPED);
+    expect(screen.queryByText(WHY_FREED)).toBeNull();
+    expect(askButton().disabled).toBe(true);
+    now = PRESS + (60 + 60 + 15) * 1000 + 1;
+    fireEvent.click(screen.getByRole("button", { name: "Check again" }));
+    expect((await screen.findByText(WHY_FREED)).closest("[role=status]")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Get the coach's read again anyway" }));
+    expect(await screen.findByText("Price came before value.")).toBeTruthy();
+    expect(st.posts).toBe(2);
+  });
+});

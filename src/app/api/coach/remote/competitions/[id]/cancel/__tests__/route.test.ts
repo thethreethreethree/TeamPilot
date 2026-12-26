@@ -17,7 +17,7 @@ const st = vi.hoisted(() => ({
   audits: [] as unknown[],
 }));
 vi.mock("@/lib/api/rateLimit", () => ({ rateLimit: () => null }));
-vi.mock("@/lib/api/requireSalesCoachManager", () => ({ requireSalesCoachManager: vi.fn(async () => st.manager) }));
+vi.mock("@/lib/api/requireSalesCoachManager", async () => (await import("@/test/salesCoachManagerMock")).salesCoachManagerMock(vi.fn(async () => st.manager)));
 vi.mock("@/lib/api/resolveApiAuth", () => ({ resolveApiAuth: vi.fn(async () => ({ isAdmin: st.isAdmin })) }));
 vi.mock("@/lib/audit/recordAudit", () => ({ recordAudit: vi.fn(async (_db: unknown, a: unknown) => void st.audits.push(a)) }));
 vi.mock("@/lib/supabase/admin", () => ({

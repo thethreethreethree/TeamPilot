@@ -39,7 +39,7 @@ const st = vi.hoisted(() => ({
 }));
 vi.mock("server-only", () => ({}));
 vi.mock("@/lib/api/rateLimit", () => ({ rateLimit: () => null }));
-vi.mock("@/lib/api/requireSalesCoachManager", () => ({ requireSalesCoachManager: vi.fn(async () => st.mgr) }));
+vi.mock("@/lib/api/requireSalesCoachManager", async () => (await import("@/test/salesCoachManagerMock")).salesCoachManagerMock(vi.fn(async () => st.mgr)));
 vi.mock("@/lib/supabase/server", () => ({ createClient: vi.fn() }));
 const CALLER = { caller: true };
 vi.mock("@/lib/api/callerScopedDb", () => ({ callerScopedDb: () => CALLER }));

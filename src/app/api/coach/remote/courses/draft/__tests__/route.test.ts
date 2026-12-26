@@ -24,7 +24,7 @@ const st = vi.hoisted(() => ({
   calls: [] as Array<{ companyId?: string; userMessage: string }>,
 }));
 vi.mock("@/lib/api/rateLimit", () => ({ rateLimit: () => null }));
-vi.mock("@/lib/api/requireSalesCoachManager", () => ({ requireSalesCoachManager: vi.fn(async () => (st.manager ? { userId: "mgr1", companyId: "co1" } : null)) }));
+vi.mock("@/lib/api/requireSalesCoachManager", async () => (await import("@/test/salesCoachManagerMock")).salesCoachManagerMock(vi.fn(async () => (st.manager ? { userId: "mgr1", companyId: "co1" } : null))));
 vi.mock("@/lib/claude", () => ({ courseDraftCoach: vi.fn(async (a: { companyId?: string; userMessage: string }) => (st.calls.push(a), st.result)) }));
 import { POST } from "../route";
 const post = (b: unknown) => POST(new Request("http://t/x", { method: "POST", body: JSON.stringify(b) }) as never);

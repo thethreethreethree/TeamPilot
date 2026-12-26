@@ -8,7 +8,7 @@ import { describe, it, expect, vi, beforeEach } from "vitest";
 vi.mock("@/lib/api/rateLimit", () => ({ rateLimit: () => null }));
 const auth = vi.hoisted(() => ({ manager: true }));
 vi.mock("@/lib/api/resolveApiAuth", () => ({ resolveApiAuth: vi.fn(async () => ({ userId: "u1", companyId: "co1" })) }));
-vi.mock("@/lib/api/requireSalesCoachManager", () => ({ requireSalesCoachManager: vi.fn(async () => (auth.manager ? { userId: "u1", companyId: "co1" } : null)) }));
+vi.mock("@/lib/api/requireSalesCoachManager", async () => (await import("@/test/salesCoachManagerMock")).salesCoachManagerMock(vi.fn(async () => (auth.manager ? { userId: "u1", companyId: "co1" } : null))));
 
 const db = vi.hoisted(() => ({ rows: [] as Array<Record<string, unknown>>, inserted: [] as Array<Record<string, unknown>> }));
 const client = {

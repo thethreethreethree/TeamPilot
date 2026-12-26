@@ -21,7 +21,7 @@ vi.mock("@/lib/supabase/server", () => ({
 
 // ?by=team (F18.4): the org chart and the tree check.
 const org = vi.hoisted(() => ({ manager: true, visible: null as string[] | null, people: [] as Array<{ id: string; managerId: string | null }> }));
-vi.mock("@/lib/api/requireSalesCoachManager", () => ({ requireSalesCoachManager: vi.fn(async () => (org.manager ? { userId: "m", companyId: "co1" } : null)) }));
+vi.mock("@/lib/api/requireSalesCoachManager", async () => (await import("@/test/salesCoachManagerMock")).salesCoachManagerMock(vi.fn(async () => (org.manager ? { userId: "m", companyId: "co1" } : null))));
 vi.mock("@/lib/api/treeAccess", () => ({ treeFilterRepsChecked: vi.fn(async (_r: unknown, ids: string[]) => (org.visible === null ? ids : org.visible.filter((i) => ids.includes(i)))) }));
 vi.mock("@/lib/supabase/admin", () => ({ createAdminClient: () => ({}) }));
 vi.mock("@/lib/coach/remote/teamScope", async (orig) => ({

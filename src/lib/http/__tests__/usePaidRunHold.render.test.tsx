@@ -3,6 +3,8 @@ import { describe, it, expect, vi, afterEach } from "vitest";
 import { renderHook, act, cleanup } from "@testing-library/react";
 import { usePaidRunHold, heldRunLine, freedRunLine, backAtWords } from "../usePaidRunHold";
 import { claimStaleMs, LOST_MARGIN_MS } from "../lostAnswer";
+import { sseRunAnswer } from "../sseRun";
+import { sseResponse } from "@/test/sse";
 
 /**
  * usePaidRunHold (sweep 2026-12-25): one press pays for one run of a paid AI route whose answer is never saved. A second
@@ -62,6 +64,37 @@ describe("usePaidRunHold", () => {
     await act(async () => { vi.advanceTimersByTime(60_000); });
     expect(result.current.held("j")).toBe(false);
     expect(result.current.freed).toBe("j");
+  });
+  // review round 48: a stream the platform cuts off at maxDuration never reaches the finally that gives its claim back, so
+  // a cut-off stream (a failed read, or an end with no done or error) is held like a 504, until the claim goes stale.
+  it.each([
+    ["a read that fails", { cut: true }],
+    ["an end with no done or error", {}],
+  ])("a stream cut off by %s holds the key until the server claim's stale window has passed, and says it stopped", async (_n, opts) => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const { result } = renderHook(() => usePaidRunHold(60));
+    const pressed = Date.now();
+    const post = vi.fn(async () => sseRunAnswer(sseResponse([["delta", { text: "part" }]], opts)));
+    let out: unknown;
+    await act(async () => { out = await result.current.send("s", post); });
+    expect(out).toEqual({ kind: "held" });
+    expect(result.current.holds.s).toEqual({ busy: false, stopped: true, endsAt: expect.any(Number) });
+    expect(Math.abs(result.current.holds.s!.endsAt! - (pressed + claimStaleMs(60) + LOST_MARGIN_MS + 250))).toBeLessThan(500);
+    expect(heldRunLine(result.current.holds.s!, "The briefing")).toBe("The briefing stopped before it finished, so the button stays off until the server has let go of that run, and nothing is paid for twice.");
+    await act(async () => { vi.advanceTimersByTime(60_000 + LOST_MARGIN_MS + 1_000); });
+    expect(result.current.held("s")).toBe(true);
+    await act(async () => { vi.advanceTimersByTime(60_000); });
+    expect(result.current.held("s")).toBe(false);
+    expect(result.current.freed).toBe("s");
+    expect(post).toHaveBeenCalledTimes(1);
+  });
+  it("no answer at all (the request itself failed) keeps the route's own window", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const { result } = renderHook(() => usePaidRunHold(60));
+    const pressed = Date.now();
+    await act(async () => { await result.current.send("n", async () => { throw new TypeError("Failed to fetch"); }); });
+    expect(result.current.holds.n).toEqual({ busy: false, endsAt: expect.any(Number) });
+    expect(Math.abs(result.current.holds.n!.endsAt! - (pressed + 60_000 + LOST_MARGIN_MS + 250))).toBeLessThan(500);
   });
   it("the screens' stale window is the server's: aiRunStaleMs is claimStaleMs (review round 47)", () => {
     expect(claimStaleMs(60)).toBe((60 + 60) * 1000);

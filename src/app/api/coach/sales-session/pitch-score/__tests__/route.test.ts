@@ -33,7 +33,7 @@ vi.mock("@/lib/data/salesCoach", () => ({
 }));
 vi.mock("@/lib/coach/pitchScore/generatePitchScore", () => ({ generatePitchScore: vi.fn() }));
 vi.mock("@/lib/coach/pitchScore/storePitchScore", () => ({ storePitchScore: vi.fn() }));
-vi.mock("@/lib/api/requireSalesCoachManager", () => ({ requireSalesCoachManager: vi.fn() }));
+vi.mock("@/lib/api/requireSalesCoachManager", async () => (await import("@/test/salesCoachManagerMock")).salesCoachManagerMock(vi.fn()));
 // The route builds the service-role client for the (mocked) archive; no key exists in tests.
 // The existing-score check reads with the service role, pinned to the company (0401); `existingPitch` answers it.
 vi.mock("@/lib/supabase/admin", () => ({

@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { rateLimit } from "@/lib/api/rateLimit";
 import { resolveApiAuth } from "@/lib/api/resolveApiAuth";
-import { requireSalesCoachManager } from "@/lib/api/requireSalesCoachManager";
+import { requireSalesCoachManager, salesCoachManagerOrRefusal } from "@/lib/api/requireSalesCoachManager";
 import { recordAudit } from "@/lib/audit/recordAudit";
 import { fetchAllPagedResult } from "@/lib/supabase/paginate";
 import { readPitchPeriod } from "@/lib/coach/pitchScore/readPitchPeriod";
@@ -118,8 +118,8 @@ export async function GET(req: NextRequest) {
 export async function POST(req: NextRequest) {
   const limited = rateLimit(req, { id: "remote-competitions-write", windowMs: 60_000, max: 20 });
   if (limited) return limited;
-  const manager = await requireSalesCoachManager(req);
-  if (!manager) return NextResponse.json({ error: "Only a manager can set up a competition." }, { status: 403 });
+  const manager = await salesCoachManagerOrRefusal(req, "Only a manager can set up a competition.");
+  if (manager instanceof NextResponse) return manager;
   const parsed = parseCompetition(await readJsonObject(req).catch(() => null));
   if (!parsed.ok) return NextResponse.json({ error: parsed.error }, { status: 400 });
   const c = parsed.value;

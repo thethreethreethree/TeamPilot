@@ -11,7 +11,7 @@ vi.mock("@/lib/coach/pitchScore/scoreVisibility", async (orig) => ({
 vi.mock("@/lib/api/rateLimit", () => ({ rateLimit: () => null }));
 vi.mock("@/lib/api/resolveApiAuth", () => ({ resolveApiAuth: vi.fn(async () => ({ userId: "m1", companyId: "co1", isAdmin: false })) }));
 vi.mock("@/lib/supabase/server", () => ({ createClient: vi.fn() }));
-vi.mock("@/lib/api/requireSalesCoachManager", () => ({ requireSalesCoachManager: vi.fn(async () => ({ userId: "m1", companyId: "co1" })) }));
+vi.mock("@/lib/api/requireSalesCoachManager", async () => (await import("@/test/salesCoachManagerMock")).salesCoachManagerMock(vi.fn(async () => ({ userId: "m1", companyId: "co1" }))));
 vi.mock("@/lib/api/treeAccess", () => ({ treeAllowsRepChecked: vi.fn(async () => true) }));
 vi.mock("@/lib/coach/recordings/notifyRecording", () => ({ notifyRecordingEvent: vi.fn(async () => true) }));
 const db = vi.hoisted(() => ({ inserts: [] as Array<{ table: string; row: unknown }>, hidden: false, hideReadFails: false, shareRows: [] as unknown[], shareReadFails: false }));

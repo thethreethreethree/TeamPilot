@@ -21,6 +21,9 @@ const afterRouteTime = () => {
 };
 const ok = (body: unknown) => new Response(JSON.stringify(body));
 const gateway = () => new Response("<html>504 Gateway Timeout</html>", { status: 504 });
+// A 2xx whose body was cut off: the function answered and released its claim, so a read is trusted at once. Tests that used
+// a 504 for "it stopped" use this since review round 48, which holds a 504 until its run claim goes stale.
+const cutOff = () => new Response("", { status: 200 });
 const bad = () => new Response("{}", { status: 503 });
 const view = (overall: string) => ({ hasSignal: true, strengths: [], growthAreas: [], standoutStrategy: null, overall });
 const posts = (f: ReturnType<typeof vi.fn>, part: string) =>
@@ -72,7 +75,7 @@ describe("Dissect after a lost answer", () => {
 
   it("a re-run whose answer was lost does not take the old dissect as the new one", async () => {
     const f = vi.fn(async (url: string, init?: RequestInit) => {
-      if (String(url).includes("/dissect") && init?.method === "POST") return gateway();
+      if (String(url).includes("/dissect") && init?.method === "POST") return cutOff();
       if (String(url).includes("/dissect")) return ok({ dissect: view("The old one.") });
       return ok({ available: true, chats: [] });
     });
@@ -159,7 +162,7 @@ describe("Summarize after a lost answer", () => {
     const f = vi.fn(async (url: string, init?: RequestInit) => {
       if (String(url).includes("/summarize") && init?.method === "POST") {
         readOk = false;
-        return gateway();
+        return cutOff();
       }
       if (String(url).includes("/summarize")) return readOk ? ok({ summary: "The first summary.", moments: [], pivot: null, intel: null }) : bad();
       return ok({});
@@ -225,7 +228,7 @@ describe("Ask coach after a lost answer", () => {
   it("an earlier chat with the same question is not taken as the answer", async () => {
     const old = { id: "c1", title: Q, turns: [{ role: "user", content: Q, citations: [] }, { role: "coach", content: "An answer from last week.", citations: [] }] };
     vi.stubGlobal("fetch", vi.fn(async (url: string) => {
-      if (String(url).includes("/ask-coach")) return gateway();
+      if (String(url).includes("/ask-coach")) return cutOff();
       if (String(url).includes("/api/coach/remote/ask")) return ok({ available: true, chats: [old] });
       return ok({});
     }));

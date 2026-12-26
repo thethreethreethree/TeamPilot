@@ -93,6 +93,22 @@ describe("Read this call", () => {
       expect(await screen.findByText("Send the quote")).toBeTruthy();
     });
 
+    it("a busy answer is held for the server's own run window, not the route's minute (review round 48)", async () => {
+      const seen = serve(async () => new Response(JSON.stringify({ error: "This is still being worked on. Check again in a minute.", building: true }), { status: 409 }), [unread]);
+      render(<FollowThroughPanel sessionId="s1" />);
+      fireEvent.click(await screen.findByRole("button", { name: /Read this call/ }));
+      await screen.findByText(/already being read, so Read this call stays off/);
+      offset = 120_000;
+      fireEvent.click(screen.getByRole("button", { name: "Check again" }));
+      await waitFor(() => expect(seen.gets).toBeGreaterThanOrEqual(3));
+      expect(button().disabled).toBe(true);
+      expect(screen.getByText(/already being read, so Read this call stays off/)).toBeTruthy();
+      offset = 316_000;
+      fireEvent.click(screen.getByRole("button", { name: "Check again" }));
+      await waitFor(() => expect(button().disabled).toBe(false));
+      expect(seen.posts).toBe(1);
+    });
+
     it("a gateway page with no sentence and a read-back that fails: held behind Try again, which only reads", async () => {
       const seen = serve(async () => new Response("<html>502</html>", { status: 502 }), [unread, "fail", "fail", unread]);
       render(<FollowThroughPanel sessionId="s1" />);

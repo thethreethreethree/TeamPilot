@@ -18,7 +18,7 @@ vi.mock("@/lib/coach/remote/library", async (orig) => ({
   ...(await orig<typeof import("@/lib/coach/remote/library")>()),
   shareBySession: vi.fn(async (_a: unknown, _c: string, ids: string[]) => new Map(ids.map((id) => [id, { pitchId: null, share: { shareable: st.shareable } }]))),
 }));
-vi.mock("@/lib/api/requireSalesCoachManager", () => ({ requireSalesCoachManager: vi.fn(async () => (st.manager ? { userId: "m" } : null)) }));
+vi.mock("@/lib/api/requireSalesCoachManager", async () => (await import("@/test/salesCoachManagerMock")).salesCoachManagerMock(vi.fn(async () => (st.manager ? { userId: "m" } : null))));
 vi.mock("@/lib/api/treeAccess", () => ({ treeFilterRepsChecked: vi.fn(async (_r: unknown, ids: string[]) => ids.filter((i) => st.tree.includes(i))) }));
 vi.mock("@/lib/storage/assets", () => ({
   assetUrlToStoragePath: (u: string | null) => (u?.startsWith("storage:") ? u.slice(8) : null),

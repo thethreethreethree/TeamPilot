@@ -4,7 +4,7 @@ import { teamFromRequest } from "@/lib/coach/remote/teamScope";
 import { hiddenFrom } from "@/lib/coach/remote/hidePhrases";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { rateLimit } from "@/lib/api/rateLimit";
-import { requireSalesCoachManager } from "@/lib/api/requireSalesCoachManager";
+import { salesCoachManagerOrRefusal } from "@/lib/api/requireSalesCoachManager";
 import { treeFilterRepsChecked, treeAllowsRepChecked } from "@/lib/api/treeAccess";
 import { isRequestOpen, listenedSeconds, loadCoachingEvents } from "@/lib/coach/remote/feedback";
 
@@ -24,8 +24,8 @@ const SHOWN = 300;
 export async function GET(req: NextRequest) {
   const limited = rateLimit(req, { id: "remote-coaching-inbox", windowMs: 60_000, max: 60 });
   if (limited) return limited;
-  const mgr = await requireSalesCoachManager(req);
-  if (!mgr) return NextResponse.json({ error: "Managers only." }, { status: 403 });
+  const mgr = await salesCoachManagerOrRefusal(req);
+  if (mgr instanceof NextResponse) return mgr;
   // ?team=<manager> (F10.9 / F16.6): narrow to one manager's team — never wider than the caller's own access.
   const scope = await teamFromRequest(req, createAdminClient, mgr.companyId, (id) => (id === mgr.userId ? Promise.resolve(true) : treeAllowsRepChecked(req, id)));
   if (!scope.ok) return NextResponse.json({ error: scope.error }, { status: scope.status });

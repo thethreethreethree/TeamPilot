@@ -123,7 +123,8 @@ export function MeetingDebrief({ sessionId }: { sessionId: string }) {
         const j = (await r.json().catch(() => ({}))) as Partial<Res> & { error?: string };
         // A 2xx cut off before its debrief, or a gateway page or timeout with no sentence: it may have gone through.
         if ((r.ok && !j.debrief) || (!r.ok && !j.debrief && answerMayHaveLanded(r.status, j))) {
-          if (lostRunRef.current) lostRunRef.current = markLost(lostRunRef.current, r.status);
+          // The debrief route takes no run claim, so a 504 there only says the function ended (review round 48).
+          if (lostRunRef.current) lostRunRef.current = markLost(lostRunRef.current, r.status, false);
           settleLost(sent, await readLost(sent));
           return;
         }

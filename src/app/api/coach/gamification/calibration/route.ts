@@ -3,7 +3,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { hiddenFrom, hiddenInCompanyFrom } from "@/lib/coach/remote/hidePhrases";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { fetchAllPagedResult } from "@/lib/supabase/paginate";
-import { requireSalesCoachManager } from "@/lib/api/requireSalesCoachManager";
+import { salesCoachManagerOrRefusal } from "@/lib/api/requireSalesCoachManager";
 import { readBody } from "@/lib/api/validate";
 import { rateLimit } from "@/lib/api/rateLimit";
 import { z } from "zod";
@@ -48,8 +48,8 @@ function modelScores(payload: unknown): DimScores {
 export async function GET(req: NextRequest) {
   const limited = rateLimit(req, { id: "gamification-calibration-get", windowMs: 60_000, max: 60 });
   if (limited) return limited;
-  const mgr = await requireSalesCoachManager(req);
-  if (!mgr) return NextResponse.json({ error: "Managers only." }, { status: 403 });
+  const mgr = await salesCoachManagerOrRefusal(req);
+  if (mgr instanceof NextResponse) return mgr;
 
   const admin = createAdminClient();
   // 1) Sessions in the company that HAVE model scores (an after_pitch) — the calibration pool.
@@ -175,8 +175,8 @@ const SubmitBody = z.object({
 export async function POST(req: NextRequest) {
   const limited = rateLimit(req, { id: "gamification-calibration-post", windowMs: 60_000, max: 60 });
   if (limited) return limited;
-  const mgr = await requireSalesCoachManager(req);
-  if (!mgr) return NextResponse.json({ error: "Managers only." }, { status: 403 });
+  const mgr = await salesCoachManagerOrRefusal(req);
+  if (mgr instanceof NextResponse) return mgr;
   const body = await readBody(req, SubmitBody);
   if (body instanceof NextResponse) return body;
 

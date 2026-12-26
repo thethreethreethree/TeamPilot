@@ -17,7 +17,7 @@ const st = vi.hoisted(() => ({
   read: [] as string[],
 }));
 vi.mock("@/lib/api/rateLimit", () => ({ rateLimit: () => null }));
-vi.mock("@/lib/api/requireSalesCoachManager", () => ({ requireSalesCoachManager: vi.fn(async () => st.mgr) }));
+vi.mock("@/lib/api/requireSalesCoachManager", async () => (await import("@/test/salesCoachManagerMock")).salesCoachManagerMock(vi.fn(async () => st.mgr)));
 vi.mock("@/lib/supabase/server", () => ({ createClient: vi.fn() }));
 const callerDb = {
   from: (t: string) => {

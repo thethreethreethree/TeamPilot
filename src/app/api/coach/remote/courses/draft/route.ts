@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { rateLimit } from "@/lib/api/rateLimit";
-import { requireSalesCoachManager } from "@/lib/api/requireSalesCoachManager";
+import { salesCoachManagerOrRefusal } from "@/lib/api/requireSalesCoachManager";
 import { courseDraftCoach } from "@/lib/claude";
 import { COURSE_DRAFT_SYSTEM, SOURCE_MAX, SOURCE_MIN, TOPIC_MAX, draftPrompt, parseCourseDraft, sourceParagraphs } from "@/lib/coach/remote/courseDraft";
 import { readJsonObject } from "@/lib/api/readJsonObject";
@@ -22,8 +22,8 @@ export const maxDuration = 90;
 export async function POST(req: NextRequest) {
   const limited = rateLimit(req, { id: "remote-course-draft", windowMs: 60_000, max: 5 });
   if (limited) return limited;
-  const mgr = await requireSalesCoachManager(req);
-  if (!mgr) return NextResponse.json({ error: "Managers only." }, { status: 403 });
+  const mgr = await salesCoachManagerOrRefusal(req);
+  if (mgr instanceof NextResponse) return mgr;
   let b: { source?: unknown; topic?: unknown };
   try {
     b = await readJsonObject(req);

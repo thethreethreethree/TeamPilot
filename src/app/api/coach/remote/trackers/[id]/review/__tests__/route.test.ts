@@ -8,7 +8,7 @@ const TID = "22222222-2222-4222-8222-222222222222";
 const st = vi.hoisted(() => ({ manager: true, reviews: [] as unknown[], hits: [] as unknown[], current: {} as Record<string, number>, curErr: null as unknown, insertErr: null as unknown, inserted: [] as unknown[], hitsErr: null as unknown }));
 vi.mock("@/lib/api/rateLimit", () => ({ rateLimit: () => null }));
 vi.mock("@/lib/api/resolveApiAuth", () => ({ resolveApiAuth: vi.fn(async () => ({ userId: "m1", companyId: "co1" })) }));
-vi.mock("@/lib/api/requireSalesCoachManager", () => ({ requireSalesCoachManager: vi.fn(async () => (st.manager ? { userId: "m1", companyId: "co1" } : null)) }));
+vi.mock("@/lib/api/requireSalesCoachManager", async () => (await import("@/test/salesCoachManagerMock")).salesCoachManagerMock(vi.fn(async () => (st.manager ? { userId: "m1", companyId: "co1" } : null))));
 vi.mock("@/lib/supabase/server", () => ({ createClient: vi.fn() }));
 vi.mock("@/lib/api/callerScopedDb", () => ({
   callerScopedDb: () => ({

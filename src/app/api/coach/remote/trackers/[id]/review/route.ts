@@ -5,7 +5,7 @@ import { createClient } from "@/lib/supabase/server";
 import { rateLimit } from "@/lib/api/rateLimit";
 import { resolveApiAuth } from "@/lib/api/resolveApiAuth";
 import { readBody } from "@/lib/api/validate";
-import { requireSalesCoachManager } from "@/lib/api/requireSalesCoachManager";
+import { salesCoachManagerOrRefusal } from "@/lib/api/requireSalesCoachManager";
 import { fetchAllPagedResult } from "@/lib/supabase/paginate";
 import { accuracy, latestVerdicts } from "@/lib/coach/remote/trackerReview";
 import { currentTranscriptVersions } from "@/lib/coach/remote/currentBriefs";
@@ -38,7 +38,8 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ id: 
     return NextResponse.json({ error: "Couldn't load this tracker's hits." }, { status: 500 });
   };
   // Managers only (requireSalesCoachManager, the one authority for the rule); 0483's policies gate the rows themselves.
-  if (!(await requireSalesCoachManager(req))) return NextResponse.json({ error: "Only a manager can review a tracker's hits." }, { status: 403 });
+  const manager = await salesCoachManagerOrRefusal(req, "Only a manager can review a tracker's hits.");
+  if (manager instanceof NextResponse) return manager;
 
   const { data: reviews, error: rErr } = await fetchAllPagedResult<{ id: number; hit_id: number; verdict: string }>(
     (f, t) => db.from("tracker_hit_reviews").select("id, hit_id, verdict").eq("tracker_id", id).order("id").range(f, t),

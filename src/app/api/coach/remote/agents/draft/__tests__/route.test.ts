@@ -27,7 +27,7 @@ const st = vi.hoisted(() => ({
   ors: [] as string[],
 }));
 vi.mock("@/lib/api/rateLimit", () => ({ rateLimit: () => null }));
-vi.mock("@/lib/api/requireSalesCoachManager", () => ({ requireSalesCoachManager: vi.fn(async () => (st.manager ? { userId: "mgr1", companyId: "co1" } : null)) }));
+vi.mock("@/lib/api/requireSalesCoachManager", async () => (await import("@/test/salesCoachManagerMock")).salesCoachManagerMock(vi.fn(async () => (st.manager ? { userId: "mgr1", companyId: "co1" } : null))));
 vi.mock("@/lib/claude", () => ({ agentDraftCoach: vi.fn(async (a: { userMessage: string }) => (st.prompts.push(a.userMessage), st.result)) }));
 vi.mock("@/lib/supabase/server", () => ({ createClient: vi.fn() }));
 vi.mock("@/lib/api/callerScopedDb", () => ({

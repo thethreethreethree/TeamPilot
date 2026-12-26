@@ -8,7 +8,7 @@ const st = vi.hoisted(() => ({ brief: vi.fn() }));
 vi.mock("@/lib/api/rateLimit", () => ({ rateLimit: () => null }));
 vi.mock("@/lib/api/callerScopedDb", () => ({ callerScopedDb: () => ({}) }));
 vi.mock("@/lib/supabase/server", () => ({ createClient: vi.fn() }));
-vi.mock("@/lib/api/requireSalesCoachManager", () => ({ requireSalesCoachManager: vi.fn(async () => ({ userId: "m1", companyId: "co1" })) }));
+vi.mock("@/lib/api/requireSalesCoachManager", async () => (await import("@/test/salesCoachManagerMock")).salesCoachManagerMock(vi.fn(async () => ({ userId: "m1", companyId: "co1" }))));
 vi.mock("@/lib/api/treeAccess", () => ({ treeFilterReps: vi.fn(async (_r: unknown, ids: string[]) => ids), treeFilterRepsChecked: vi.fn(async (_r: unknown, ids: string[]) => ids) }));
 vi.mock("@/lib/coach/v5/teamTrainingBrief", () => ({ getLatestTeamBrief: st.brief }));
 vi.mock("@/lib/coach/assessment/readTeamAssessment", () => ({ readTeamAssessment: vi.fn(async () => ({ period: { from: null, to: "x" }, reps: [], priorities: [] })) }));

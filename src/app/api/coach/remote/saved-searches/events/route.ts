@@ -4,7 +4,7 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { rateLimit } from "@/lib/api/rateLimit";
 import { readBody } from "@/lib/api/validate";
 import { resolveApiAuth } from "@/lib/api/resolveApiAuth";
-import { requireSalesCoachManager } from "@/lib/api/requireSalesCoachManager";
+import { salesCoachManagerOrRefusal } from "@/lib/api/requireSalesCoachManager";
 import { fetchAllPagedResult } from "@/lib/supabase/paginate";
 import { sharedNow, type ShareEvent } from "@/lib/coach/remote/savedSearchFollow";
 
@@ -39,7 +39,8 @@ export async function POST(req: NextRequest) {
   const mine = String(s.owner_id) === ctx.userId;
   if (body.kind === "share" || body.kind === "unshare") {
     if (!mine) return NextResponse.json({ error: "Search not found." }, { status: 404 });
-    if ((await requireSalesCoachManager(req)) === null) return NextResponse.json({ error: "Only a manager can share a search with the team." }, { status: 403 });
+    const manager = await salesCoachManagerOrRefusal(req, "Only a manager can share a search with the team.");
+    if (manager instanceof NextResponse) return manager;
     const { error: shErr } = await admin.from("saved_search_shares").insert({ company_id: ctx.companyId, search_id: body.id, kind: body.kind, actor_id: ctx.userId });
     if (shErr) {
       console.error(`[saved-search-events] share failed: ${shErr.message}`);

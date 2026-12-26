@@ -5,7 +5,7 @@ import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { rateLimit } from "@/lib/api/rateLimit";
 import { readBody } from "@/lib/api/validate";
-import { requireSalesCoachManager } from "@/lib/api/requireSalesCoachManager";
+import { salesCoachManagerOrRefusal } from "@/lib/api/requireSalesCoachManager";
 import { fetchAllPagedResult } from "@/lib/supabase/paginate";
 import { currentTranscriptVersions } from "@/lib/coach/remote/currentBriefs";
 import { REMOTE_CONTEXTS } from "@/lib/coach/sessionContext";
@@ -41,8 +41,8 @@ type Db = Awaited<ReturnType<typeof createClient>>;
 export async function GET(req: NextRequest) {
   const limited = rateLimit(req, { id: "remote-themes-read", windowMs: 60_000, max: 60 });
   if (limited) return limited;
-  const mgr = await requireSalesCoachManager(req);
-  if (!mgr) return NextResponse.json({ error: "Managers only." }, { status: 403 });
+  const mgr = await salesCoachManagerOrRefusal(req);
+  if (mgr instanceof NextResponse) return mgr;
   const db = callerScopedDb(req) ?? (await createClient());
   const fail = (what: string, msg: string) => {
     console.error(`[themes] ${what} read failed company=${mgr.companyId}: ${msg}`);
@@ -169,8 +169,8 @@ async function remainingThisMonth(db: Db, companyId: string): Promise<number | n
 export async function POST(req: NextRequest) {
   const limited = rateLimit(req, { id: "remote-themes-run", windowMs: 60_000, max: 3 });
   if (limited) return limited;
-  const mgr = await requireSalesCoachManager(req);
-  if (!mgr) return NextResponse.json({ error: "Managers only." }, { status: 403 });
+  const mgr = await salesCoachManagerOrRefusal(req);
+  if (mgr instanceof NextResponse) return mgr;
   const body = await readBody(req, Post);
   if (body instanceof NextResponse) return body;
   const db = callerScopedDb(req) ?? (await createClient());

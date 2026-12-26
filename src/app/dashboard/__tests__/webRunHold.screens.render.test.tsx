@@ -183,12 +183,21 @@ describe.each(SCREENS)("$name: a paid run whose answer was lost", (s) => {
 
 describe("the briefing streams", () => {
   const briefing = SCREENS[0]!;
-  it("a stream cut off before it finished is held like no answer, not shown as done", async () => {
+  // Review round 48: a stream the platform cuts off at maxDuration never gives its run claim back, so the button is held
+  // until that claim goes stale ((60 + 60) s from the press, plus the margin), and says the run stopped.
+  it("a stream cut off before it finished is held until the server lets go of the run, not shown as done", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
     const paid = serve(briefing, async () => sseResponse([["delta", { text: '{"todaysQuestions":["Wh' }]], { cut: true }));
     await briefing.show();
     fireEvent.click(await briefing.button());
-    expect((await screen.findByText(heldRunLine({ busy: false }, "The briefing"))).getAttribute("role")).toBe("status");
+    expect((await screen.findByText(heldRunLine({ busy: false, stopped: true }, "The briefing"))).getAttribute("role")).toBe("status");
     expect((await briefing.button()).disabled).toBe(true);
+    expect(paid).toHaveLength(1);
+    // Past the route's own minute plus the margin, when a plain lost answer is freed, it is still held.
+    await act(async () => { vi.advanceTimersByTime(76_000); });
+    expect((await briefing.button()).disabled).toBe(true);
+    await act(async () => { vi.advanceTimersByTime(60_000); });
+    expect((await lineStarting(freedRunLine("The briefing"))).getAttribute("role")).toBe("alert");
     expect(paid).toHaveLength(1);
   });
 

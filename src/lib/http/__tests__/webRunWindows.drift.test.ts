@@ -18,6 +18,10 @@ const PAIRS: Array<[keyof typeof W, string]> = [
   ["RIPPLE_TRACE_MAX_S", "diagnosis/ripple-trace/route.ts"],
   ["DISSECT_ANALYZE_MAX_S", "dissect/analyze/route.ts"],
   ["TIMEOFF_EVALUATE_MAX_S", "schedule/timeoff/evaluate/route.ts"],
+  ["MATERIAL_MAX_S", "coach/sales-session/coaching-material/route.ts"],
+  ["FROM_PITCH_MAX_S", "coach/sales-session/practice-scenario/from-pitch/route.ts"],
+  ["SCORES_MAX_S", "coach/sales-session/[id]/summary-scores/route.ts"],
+  ["RESPOND_MAX_S", "chat/topic-decisions/[id]/respond/route.ts"],
 ];
 
 describe.each(PAIRS)("%s", (name, file) => {

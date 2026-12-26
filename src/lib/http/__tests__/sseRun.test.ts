@@ -1,5 +1,5 @@
 import { describe, it, expect, vi } from "vitest";
-import { sseRunAnswer, SSE_RUN_FAILED } from "../sseRun";
+import { sseRunAnswer, SseRunCutOff, SSE_RUN_FAILED } from "../sseRun";
 import { sseResponse } from "@/test/sse";
 
 /**
@@ -30,8 +30,10 @@ describe("sseRunAnswer", () => {
   });
 
   it("a stream that ends with no done or error, or drops, is thrown like no answer", async () => {
+    // Both as SseRunCutOff, which usePaidRunHold holds until the run claim goes stale (review round 48).
+    await expect(sseRunAnswer(sseResponse([["delta", { text: "part" }]]))).rejects.toBeInstanceOf(SseRunCutOff);
+    await expect(sseRunAnswer(sseResponse([["delta", { text: "part" }]], { cut: true }))).rejects.toBeInstanceOf(SseRunCutOff);
     await expect(sseRunAnswer(sseResponse([["delta", { text: "part" }]]))).rejects.toThrow(/cut off/);
-    await expect(sseRunAnswer(sseResponse([["delta", { text: "part" }]], { cut: true }))).rejects.toThrow();
   });
 
   it("anything that is not a stream is passed on as it came", async () => {

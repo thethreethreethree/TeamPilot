@@ -24,6 +24,9 @@ afterEach(() => {
 });
 const ok = (body: unknown) => new Response(JSON.stringify(body));
 const gateway = () => new Response("<html>504 Gateway Timeout</html>", { status: 504 });
+// A 2xx whose body was cut off: the function answered and released its claim, so a read is trusted at once. Tests that used
+// a 504 for "it stopped" use this since review round 48, which holds a 504 until its run claim goes stale.
+const cutOff = () => new Response("", { status: 200 });
 const badGateway = () => new Response("<html>502 Bad Gateway</html>", { status: 502 });
 const bad = () => new Response("{}", { status: 503 });
 const pastRouteTime = () => vi.setSystemTime(Date.now() + 80_000);
@@ -102,7 +105,7 @@ describe("Dissect: a lost run that may still be going", () => {
     const f = vi.fn(async (url: string, init?: RequestInit) => {
       if (String(url).includes("/dissect") && init?.method === "POST") {
         postN += 1;
-        return postN === 1 ? ok({ dissect: shown }) : gateway();
+        return postN === 1 ? ok({ dissect: shown }) : cutOff();
       }
       if (String(url).includes("/dissect")) return ok({ dissect: postN === 0 ? null : storedBack });
       return ok({ available: true, chats: [] });
@@ -430,7 +433,7 @@ describe("Ask coach: lost questions", () => {
   it("a repeated follow-up: the old answer to the same question is not shown as the new one", async () => {
     const turns = [turn("user", "Opening question?"), turn("coach", "Opening answer."), turn("user", "Can you say more?"), turn("coach", "The older answer.")];
     const f = vi.fn(async (url: string) => {
-      if (String(url).includes("/ask-coach")) return gateway();
+      if (String(url).includes("/ask-coach")) return cutOff();
       if (String(url).includes("/api/coach/remote/ask")) return ok({ available: true, chats: [{ id: "c7", title: "Opening question?", turns }] });
       return ok({});
     });

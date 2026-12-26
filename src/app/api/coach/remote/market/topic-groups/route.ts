@@ -5,7 +5,7 @@ import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { rateLimit } from "@/lib/api/rateLimit";
 import { resolveApiAuth } from "@/lib/api/resolveApiAuth";
-import { requireSalesCoachManager } from "@/lib/api/requireSalesCoachManager";
+import { requireSalesCoachManager, salesCoachManagerOrRefusal } from "@/lib/api/requireSalesCoachManager";
 import { computeMarket, topicKey } from "@/lib/coach/remote/market";
 import { readMarketInputs, readTopicGroups } from "@/lib/coach/remote/marketRead";
 import { candidates } from "@/lib/coach/remote/topicSuggest";
@@ -55,8 +55,8 @@ export async function GET(req: NextRequest) {
 export async function POST(req: NextRequest) {
   const limited = rateLimit(req, { id: "topic-groups-write", windowMs: 60_000, max: 30 });
   if (limited) return limited;
-  const mgr = await requireSalesCoachManager(req);
-  if (!mgr) return NextResponse.json({ error: "Managers only." }, { status: 403 });
+  const mgr = await salesCoachManagerOrRefusal(req);
+  if (mgr instanceof NextResponse) return mgr;
   let b: { module?: unknown; name?: unknown; members?: unknown; source?: unknown; replaces?: unknown };
   try {
     b = await readJsonObject(req);
@@ -104,8 +104,8 @@ export async function POST(req: NextRequest) {
 export async function DELETE(req: NextRequest) {
   const limited = rateLimit(req, { id: "topic-groups-write", windowMs: 60_000, max: 30 });
   if (limited) return limited;
-  const mgr = await requireSalesCoachManager(req);
-  if (!mgr) return NextResponse.json({ error: "Managers only." }, { status: 403 });
+  const mgr = await salesCoachManagerOrRefusal(req);
+  if (mgr instanceof NextResponse) return mgr;
   const id = new URL(req.url).searchParams.get("id") ?? "";
   { const q = new URL(req.url).searchParams.get("id"); if (q && !isUuid(q)) return NextResponse.json({ error: "Not found." }, { status: 404 }); }
   if (!id) return NextResponse.json({ error: "Which group?" }, { status: 400 });

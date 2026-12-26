@@ -18,7 +18,7 @@ vi.mock("@/lib/api/rateLimit", () => ({ rateLimit: () => null }));
 // The ranking gate added 2026-09-22 (founder ruling: the KPI document wins on anything a rep
 // sees). These cases are about the BOARD, so the caller is a manager throughout; the
 // non-manager path has its own describe block.
-vi.mock("@/lib/api/requireSalesCoachManager", () => ({ requireSalesCoachManager: vi.fn() }));
+vi.mock("@/lib/api/requireSalesCoachManager", async () => (await import("@/test/salesCoachManagerMock")).salesCoachManagerMock(vi.fn()));
 
 import { resolveApiAuth } from "@/lib/api/resolveApiAuth";
 import { callerScopedDb } from "@/lib/api/callerScopedDb";

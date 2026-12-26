@@ -68,10 +68,13 @@ beforeEach(() => {
 });
 
 describe("calibration route — manager gate", () => {
-  it("403 when unauthenticated", async () => {
+  // Review round 48: signed out is told so (401), never "Managers only."
+  it("401 Not authenticated. when unauthenticated", async () => {
     setAuth(null);
     setTables({});
-    expect((await GET(getReq())).status).toBe(403);
+    const res = await GET(getReq());
+    expect(res.status).toBe(401);
+    expect(await res.json()).toEqual({ error: "Not authenticated." });
   });
 
   it("403 for a non-admin without sales_coach_role='admin'", async () => {

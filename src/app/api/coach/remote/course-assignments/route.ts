@@ -3,7 +3,7 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { fetchAllPagedResult } from "@/lib/supabase/paginate";
 import { rateLimit } from "@/lib/api/rateLimit";
 import { resolveApiAuth } from "@/lib/api/resolveApiAuth";
-import { requireSalesCoachManager } from "@/lib/api/requireSalesCoachManager";
+import { salesCoachManagerOrRefusal } from "@/lib/api/requireSalesCoachManager";
 import { courseProgress, currentSteps, quizSummary, type StepRow } from "@/lib/coach/remote/courses";
 import { assignPractice, movePracticeDue, practiceStates, retiredScenarios } from "@/lib/coach/remote/coursePractice";
 import { currentDue } from "@/lib/coach/remote/training";
@@ -48,8 +48,8 @@ export async function GET(req: NextRequest) {
   const ctx = await resolveApiAuth(req);
   if (!ctx) return NextResponse.json({ error: "Not authenticated." }, { status: 401 });
   const team = new URL(req.url).searchParams.get("team") === "1";
-  const mgr = team ? await requireSalesCoachManager(req) : null;
-  if (team && !mgr) return NextResponse.json({ error: "Managers only." }, { status: 403 });
+  const mgr = team ? await salesCoachManagerOrRefusal(req) : null;
+  if (mgr instanceof NextResponse) return mgr;
   const admin = createAdminClient();
   const fail = (what: string, msg: string) => {
     console.error(`[course-assignments] ${what} failed: ${msg}`);
@@ -187,8 +187,8 @@ function parseDue(v: unknown): string | null {
 export async function POST(req: NextRequest) {
   const limited = rateLimit(req, { id: "remote-course-assignments-write", windowMs: 60_000, max: 20 });
   if (limited) return limited;
-  const mgr = await requireSalesCoachManager(req);
-  if (!mgr) return NextResponse.json({ error: "Managers only." }, { status: 403 });
+  const mgr = await salesCoachManagerOrRefusal(req);
+  if (mgr instanceof NextResponse) return mgr;
   let b: { courseId?: unknown; repIds?: unknown; dueAt?: unknown };
   try {
     b = await readJsonObject(req);
@@ -303,8 +303,8 @@ export async function PUT(req: NextRequest) {
 export async function PATCH(req: NextRequest) {
   const limited = rateLimit(req, { id: "remote-course-assignments-write", windowMs: 60_000, max: 20 });
   if (limited) return limited;
-  const mgr = await requireSalesCoachManager(req);
-  if (!mgr) return NextResponse.json({ error: "Managers only." }, { status: 403 });
+  const mgr = await salesCoachManagerOrRefusal(req);
+  if (mgr instanceof NextResponse) return mgr;
   let b: { assignmentId?: unknown; dueAt?: unknown };
   try {
     b = await readJsonObject(req);

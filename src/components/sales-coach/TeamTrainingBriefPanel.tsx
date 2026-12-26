@@ -4,7 +4,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import LoadFailedLine from "@/components/ui/LoadFailedLine";
 import StillRunningLine from "@/components/ui/StillRunningLine";
 import { answerMayHaveLanded } from "@/lib/http/fetchJson";
-import { BUSY_RUN_UNREAD, busyRunSentence } from "@/lib/http/lostAnswer";
+import { BUSY_RUN_UNREAD, busyRunSentence, stoppedRunLine } from "@/lib/http/lostAnswer";
 import { madeSincePress } from "@/lib/http/madeSincePress";
 import { namingSignedOut } from "@/lib/http/signedOut";
 import { useHeldRun } from "@/lib/hooks/useHeldRun";
@@ -25,6 +25,8 @@ type Period = "day" | "week";
  */
 export const TEAM_BRIEF_MAX_S = 300;
 export const TEAM_BRIEF_RUNNING = "The brief has not come back yet and may still be being built, so Build stays off until it is saved or its time is up.";
+/** The platform stopped the run (504/408): held until the server lets go of it (review round 48). */
+export const TEAM_BRIEF_STOPPED = stoppedRunLine("The brief", "Build stays off");
 export const TEAM_BRIEF_UNREAD = "Couldn't check whether the brief was saved, so Build stays off. Use Try again to read it.";
 export const TEAM_BRIEF_FREED = "No brief came back and none was saved since you pressed, so you can build it again.";
 
@@ -162,7 +164,7 @@ export function TeamTrainingBriefPanel() {
         <LoadFailedLine key="held-failed" onRetry={settle} className="mb-3 text-[11px] text-amber-700 dark:text-amber-300">{held.busy ? BUSY_RUN_UNREAD : TEAM_BRIEF_UNREAD}</LoadFailedLine>
       )}
       {!loading && held && held.state === "running" && (
-        <StillRunningLine key="held-running" onCheck={settle} className="mb-3 text-[11px] text-amber-700 dark:text-amber-300">{held.busy ?? TEAM_BRIEF_RUNNING}</StillRunningLine>
+        <StillRunningLine key="held-running" onCheck={settle} className="mb-3 text-[11px] text-amber-700 dark:text-amber-300">{held.busy ?? (held.run.timedOut ? TEAM_BRIEF_STOPPED : TEAM_BRIEF_RUNNING)}</StillRunningLine>
       )}
       {freed && !held && <p role="status" className="mb-3 text-[11px] text-amber-700 dark:text-amber-300">{freed}</p>}
       {error && <p role="alert" className="mb-3 text-[11px] text-amber-700 dark:text-amber-300">{error}</p>}

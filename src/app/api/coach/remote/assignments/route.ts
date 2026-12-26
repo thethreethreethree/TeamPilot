@@ -3,7 +3,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { rateLimit } from "@/lib/api/rateLimit";
 import { resolveApiAuth } from "@/lib/api/resolveApiAuth";
-import { requireSalesCoachManager } from "@/lib/api/requireSalesCoachManager";
+import { salesCoachManagerOrRefusal } from "@/lib/api/requireSalesCoachManager";
 import { treeAllowsRepChecked, treeFilterRepsChecked } from "@/lib/api/treeAccess";
 import { teamFromRequest } from "@/lib/coach/remote/teamScope";
 import { assignmentStatus, currentDue, type Attempt } from "@/lib/coach/remote/training";
@@ -36,8 +36,8 @@ export async function GET(req: NextRequest) {
   const params = new URL(req.url).searchParams;
   const one = params.get("id");
   const team = params.get("team") === "1";
-  const mgr = team ? await requireSalesCoachManager(req) : null;
-  if (team && !mgr) return NextResponse.json({ error: "Managers only." }, { status: 403 });
+  const mgr = team ? await salesCoachManagerOrRefusal(req) : null;
+  if (mgr instanceof NextResponse) return mgr;
   const scope = team && mgr ? await teamFromRequest(req, createAdminClient, mgr.companyId, (id) => (id === mgr.userId ? Promise.resolve(true) : treeAllowsRepChecked(req, id)), "of") : { ok: true as const, members: null };
   if (!scope.ok) return NextResponse.json({ error: scope.error }, { status: scope.status });
 
@@ -156,8 +156,8 @@ function parseDue(v: unknown): string | null {
 export async function POST(req: NextRequest) {
   const limited = rateLimit(req, { id: "remote-assignments-write", windowMs: 60_000, max: 20 });
   if (limited) return limited;
-  const mgr = await requireSalesCoachManager(req);
-  if (!mgr) return NextResponse.json({ error: "Managers only." }, { status: 403 });
+  const mgr = await salesCoachManagerOrRefusal(req);
+  if (mgr instanceof NextResponse) return mgr;
   let b: { scenarioId?: unknown; repIds?: unknown; dueAt?: unknown };
   try {
     b = await readJsonObject(req);
@@ -229,8 +229,8 @@ export async function POST(req: NextRequest) {
 export async function PATCH(req: NextRequest) {
   const limited = rateLimit(req, { id: "remote-assignments-write", windowMs: 60_000, max: 20 });
   if (limited) return limited;
-  const mgr = await requireSalesCoachManager(req);
-  if (!mgr) return NextResponse.json({ error: "Managers only." }, { status: 403 });
+  const mgr = await salesCoachManagerOrRefusal(req);
+  if (mgr instanceof NextResponse) return mgr;
   let b: { assignmentId?: unknown; dueAt?: unknown };
   try {
     b = await readJsonObject(req);

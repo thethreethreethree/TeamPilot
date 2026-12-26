@@ -4,4 +4,4 @@
  * new prospect may have come before the insert, and offering "again anyway" there invited a second deal. A test reads
  * the route.
  */
-export const PROSPECTS_ROUTE_MAX_S = 60;
+export const PROSPECTS_ROUTE_MAX_S = 90;

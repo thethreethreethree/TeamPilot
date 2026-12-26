@@ -5,7 +5,7 @@ import { describe, it, expect, vi } from "vitest";
 // 0337: no call is hidden in these tests (the hide's own rules are tested in hidePhrases.test.ts).
 vi.mock("@/lib/coach/remote/hidePhrases", () => ({ hiddenFrom: vi.fn(async () => new Set()), hiddenInCompanyFrom: vi.fn(async () => new Set()) }));
 vi.mock("@/lib/api/rateLimit", () => ({ rateLimit: () => null }));
-vi.mock("@/lib/api/requireSalesCoachManager", () => ({ requireSalesCoachManager: vi.fn(async () => ({ userId: "mgr1", companyId: "co1" })) }));
+vi.mock("@/lib/api/requireSalesCoachManager", async () => (await import("@/test/salesCoachManagerMock")).salesCoachManagerMock(vi.fn(async () => ({ userId: "mgr1", companyId: "co1" }))));
 vi.mock("@/lib/api/treeAccess", () => ({ treeFilterReps: vi.fn(async () => []), treeFilterRepsChecked: vi.fn(async () => []) }));
 // Every read answers empty: the point here is that the decided route computes instead of refusing.
 vi.mock("@/lib/supabase/admin", () => ({

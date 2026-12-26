@@ -6,7 +6,7 @@ import { callerScopedDb } from "@/lib/api/callerScopedDb";
 import { createClient } from "@/lib/supabase/server";
 import { rateLimit } from "@/lib/api/rateLimit";
 import { readBody } from "@/lib/api/validate";
-import { requireSalesCoachManager } from "@/lib/api/requireSalesCoachManager";
+import { salesCoachManagerOrRefusal } from "@/lib/api/requireSalesCoachManager";
 import { REMOTE_CONTEXTS } from "@/lib/coach/sessionContext";
 import { isSalesCall } from "@/lib/coach/v5/salesOnly";
 import { audioBaseIso } from "@/lib/coach/v5/segmentTiming";
@@ -38,8 +38,8 @@ const SESSION_CHUNK = 25;
 export async function POST(req: NextRequest) {
   const limited = rateLimit(req, { id: "remote-tracker-preview", windowMs: 60_000, max: 20 });
   if (limited) return limited;
-  const manager = await requireSalesCoachManager(req);
-  if (!manager) return NextResponse.json({ error: "Managers only." }, { status: 403 });
+  const manager = await salesCoachManagerOrRefusal(req);
+  if (manager instanceof NextResponse) return manager;
   const body = await readBody(req, Body);
   if (body instanceof NextResponse) return body;
 

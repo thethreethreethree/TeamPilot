@@ -3,7 +3,7 @@ import { isUuid } from "@/lib/api/isUuid";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { rateLimit } from "@/lib/api/rateLimit";
 import { resolveApiAuth } from "@/lib/api/resolveApiAuth";
-import { requireSalesCoachManager } from "@/lib/api/requireSalesCoachManager";
+import { requireSalesCoachManager, salesCoachManagerOrRefusal } from "@/lib/api/requireSalesCoachManager";
 import { NAME_MAX, parseSections, sectionTrackers, type Section } from "@/lib/coach/remote/briefTemplates";
 import { callerScopedDb } from "@/lib/api/callerScopedDb";
 import { createClient } from "@/lib/supabase/server";
@@ -69,8 +69,8 @@ export async function GET(req: NextRequest) {
 export async function POST(req: NextRequest) {
   const limited = rateLimit(req, { id: "remote-brief-templates-write", windowMs: 60_000, max: 20 });
   if (limited) return limited;
-  const mgr = await requireSalesCoachManager(req);
-  if (!mgr) return NextResponse.json({ error: "Managers only." }, { status: 403 });
+  const mgr = await salesCoachManagerOrRefusal(req);
+  if (mgr instanceof NextResponse) return mgr;
   let b: { name?: unknown; sections?: unknown };
   try {
     b = await readJsonObject(req);
@@ -107,8 +107,8 @@ export async function POST(req: NextRequest) {
 export async function PATCH(req: NextRequest) {
   const limited = rateLimit(req, { id: "remote-brief-templates-write", windowMs: 60_000, max: 20 });
   if (limited) return limited;
-  const mgr = await requireSalesCoachManager(req);
-  if (!mgr) return NextResponse.json({ error: "Managers only." }, { status: 403 });
+  const mgr = await salesCoachManagerOrRefusal(req);
+  if (mgr instanceof NextResponse) return mgr;
   let b: { id?: unknown; retire?: unknown };
   try {
     b = await readJsonObject(req);

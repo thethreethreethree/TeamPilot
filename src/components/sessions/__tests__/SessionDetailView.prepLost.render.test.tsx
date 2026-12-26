@@ -2,6 +2,7 @@
 import { describe, it, expect, vi, afterEach } from "vitest";
 import { render, screen, cleanup, fireEvent, waitFor, act } from "@testing-library/react";
 import { freedRunLine, heldRunLine } from "@/lib/http/usePaidRunHold";
+import { claimStaleMs, LOST_MARGIN_MS, stoppedRunLine } from "@/lib/http/lostAnswer";
 
 /**
  * Sweep 2026-12-26: Prep me is a paid AI run that is never stored. A lost answer said "Couldn't build the prep." and the
@@ -78,6 +79,24 @@ describe("Prep me when its answer was lost", () => {
     expect(state.posts).toBe(1);
     expect(screen.queryByText("Couldn't build the prep.")).toBeNull();
     expect((screen.getByLabelText("Your question") as HTMLInputElement).value).toBe("What am I selling?");
+  });
+  // Review round 48: a 504 is the platform stopping the run, which never released its claim, so Prep me stays held with
+  // the stopped line until the claim is stale (claimStaleMs) plus the margin, not the route's minute.
+  it("a 504 holds Prep me with the stopped line until the run claim is stale, then frees it", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const state = serve(async () => new Response("<html>timeout</html>", { status: 504 }));
+    await show();
+    fireEvent.click(await prepButton());
+    // Built from lostAnswer's sentence, not heldRunLine, so a held line that lost its stopped words fails here.
+    const stopped = stoppedRunLine(WHAT, "the button stays off");
+    expect((await screen.findByText(stopped)).getAttribute("role")).toBe("status");
+    await act(async () => { vi.advanceTimersByTime(60_000 + LOST_MARGIN_MS + 5_000); });
+    expect((await prepButton()).disabled).toBe(true);
+    expect(screen.getByText(stopped)).toBeTruthy();
+    await act(async () => { vi.advanceTimersByTime(claimStaleMs(60) - 60_000 - 5_000 + 1_000); });
+    expect((await screen.findByText(freedRunLine(WHAT))).getAttribute("role")).toBe("alert");
+    expect((await prepButton()).disabled).toBe(false);
+    expect(state.posts).toBe(1);
   });
   it("a gateway's error with no sentence holds it the same way", async () => {
     serve(async () => json(502, {}));

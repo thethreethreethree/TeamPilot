@@ -3,7 +3,7 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { fetchAllPagedResult } from "@/lib/supabase/paginate";
 import { rateLimit } from "@/lib/api/rateLimit";
 import { isUuid } from "@/lib/api/isUuid";
-import { requireSalesCoachManager } from "@/lib/api/requireSalesCoachManager";
+import { salesCoachManagerOrRefusal } from "@/lib/api/requireSalesCoachManager";
 import { REMOTE_RUBRIC } from "@/lib/coach/pitchScore/rubricRegistry";
 import { readJsonObject } from "@/lib/api/readJsonObject";
 
@@ -21,8 +21,8 @@ const ITEMS = REMOTE_RUBRIC.elements.map((e) => ({ id: e.id, label: e.label }));
 export async function GET(req: NextRequest) {
   const limited = rateLimit(req, { id: "remote-scenario-elements", windowMs: 60_000, max: 60 });
   if (limited) return limited;
-  const mgr = await requireSalesCoachManager(req);
-  if (!mgr) return NextResponse.json({ error: "Managers only." }, { status: 403 });
+  const mgr = await salesCoachManagerOrRefusal(req);
+  if (mgr instanceof NextResponse) return mgr;
   // Every tag, paged (review 2026-12-20): an unordered 1,000 dropped an arbitrary set once a library passed it, and
   // the suggested practice that reads these tags lost them too. One row per (scenario, element) (0326).
   const admin = createAdminClient();
@@ -45,8 +45,8 @@ export async function GET(req: NextRequest) {
 export async function PUT(req: NextRequest) {
   const limited = rateLimit(req, { id: "remote-scenario-elements-write", windowMs: 60_000, max: 30 });
   if (limited) return limited;
-  const mgr = await requireSalesCoachManager(req);
-  if (!mgr) return NextResponse.json({ error: "Managers only." }, { status: 403 });
+  const mgr = await salesCoachManagerOrRefusal(req);
+  if (mgr instanceof NextResponse) return mgr;
   let b: { scenarioId?: unknown; elementId?: unknown; on?: unknown };
   try {
     b = await readJsonObject(req);

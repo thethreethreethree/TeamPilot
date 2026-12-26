@@ -8,7 +8,7 @@ import { errorText } from "@/lib/http/errorText";
 import LoadFailedLine from "@/components/ui/LoadFailedLine";
 import StillRunningLine from "@/components/ui/StillRunningLine";
 import { answerMayHaveLanded } from "@/lib/http/fetchJson";
-import { BUSY_RUN_UNREAD, busyRunSentence } from "@/lib/http/lostAnswer";
+import { BUSY_RUN_UNREAD, busyRunSentence, stoppedRunLine } from "@/lib/http/lostAnswer";
 import { madeSincePress } from "@/lib/http/madeSincePress";
 import { namingSignedOut } from "@/lib/http/signedOut";
 import { useHeldRun } from "@/lib/hooks/useHeldRun";
@@ -30,6 +30,8 @@ const mmss = (ms: number) => `${Math.floor(ms / 60000)}:${String(Math.floor((ms 
  */
 export const PLAYBOOK_MAX_S = 90;
 export const PLAYBOOK_RUNNING = "The review has not come back yet and may still be reading the calls, so Review stays off until its evidence is saved or its time is up.";
+/** The platform stopped the run (504/408): held until the server lets go of it (review round 48). */
+export const PLAYBOOK_STOPPED = stoppedRunLine("The review", "Review stays off");
 export const PLAYBOOK_UNREAD = "Couldn't check whether the review saved any evidence, so Review stays off. Use Try again to read the playbook.";
 export const PLAYBOOK_FREED = "No new evidence was saved, so you can review the deal again.";
 export const PLAYBOOK_LANDED = "The review finished: the evidence it found is shown on the letters.";
@@ -208,7 +210,7 @@ export function DealPlaybook({ dealId }: { dealId: string }) {
         <LoadFailedLine key="held-failed" onRetry={settle} className="mt-1 text-[11px] text-amber-700 dark:text-amber-300">{held.busy ? BUSY_RUN_UNREAD : PLAYBOOK_UNREAD}</LoadFailedLine>
       )}
       {!busy && held && held.state === "running" && (
-        <StillRunningLine key="held-running" onCheck={settle} className="mt-1 text-[11px] text-amber-700 dark:text-amber-300">{held.busy ?? PLAYBOOK_RUNNING}</StillRunningLine>
+        <StillRunningLine key="held-running" onCheck={settle} className="mt-1 text-[11px] text-amber-700 dark:text-amber-300">{held.busy ?? (held.run.timedOut ? PLAYBOOK_STOPPED : PLAYBOOK_RUNNING)}</StillRunningLine>
       )}
       {freed && !held && <p role="status" className="mt-1 text-xs text-amber-700 dark:text-amber-300">{freed}</p>}
       {msg && <p role="status" className="mt-1 text-xs text-secondary">{msg}</p>}

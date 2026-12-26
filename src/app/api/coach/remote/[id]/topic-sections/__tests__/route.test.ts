@@ -23,7 +23,7 @@ vi.mock("@/lib/supabase/server", () => ({ createClient: vi.fn() }));
 vi.mock("@/lib/data/salesCoach", () => ({ getSession: vi.fn(async () => st.session) }));
 vi.mock("@/lib/coach/remote/followThrough", () => ({ loadLines: vi.fn(async () => (st.linesFail ? null : { lines: st.lines, version: 3 })), numberedTranscript: () => "T" }));
 vi.mock("@/lib/claude", () => ({ topicSectionsCoach: vi.fn(async () => (st.aiCalls++, st.ai)) }));
-vi.mock("@/lib/api/requireSalesCoachManager", () => ({ requireSalesCoachManager: vi.fn(async () => null) }));
+vi.mock("@/lib/api/requireSalesCoachManager", async () => (await import("@/test/salesCoachManagerMock")).salesCoachManagerMock(vi.fn(async () => null)));
 vi.mock("@/lib/care/toolPrompts", () => ({ CONVERSATION_IS_DATA: "" }));
 const q = () => {
   const b: Record<string, unknown> = {};

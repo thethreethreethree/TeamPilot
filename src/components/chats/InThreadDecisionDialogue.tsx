@@ -29,7 +29,9 @@ import { LearningHint } from "@/components/learning/LearningHint";
 import type { CoachContextPayload } from "@/lib/coach/v5/types";
 import { errorText } from "@/lib/http/errorText";
 import LoadFailedLine from "@/components/ui/LoadFailedLine";
-import { lostRunEndsAt, lostVerdict, markLost, startLostRun, type LostRun } from "@/lib/http/lostAnswer";
+import { lostRunEndsAt, lostVerdict, markLost, startLostRun, stoppedRunLine, type LostRun } from "@/lib/http/lostAnswer";
+// The respond route's maxDuration (seconds), for how long a lost answer may still be on its way; a drift test reads the route.
+import { RESPOND_MAX_S } from "@/lib/http/webRunWindows";
 
 /**
  * InThreadDecisionDialogue — renders the 4-phase Decision Dialogue
@@ -54,8 +56,6 @@ import { lostRunEndsAt, lostVerdict, markLost, startLostRun, type LostRun } from
  */
 
 const SAVE_DEBOUNCE_MS = 800;
-/** The respond route's maxDuration (seconds), for how long a lost answer may still be on its way. */
-const RESPOND_MAX_S = 60;
 
 /**
  * Asking the System whose answer was lost (sweep 2026-12-26). The response is saved on the dialogue, so it is read back
@@ -66,6 +66,8 @@ const RESPOND_MAX_S = 60;
 type SystemHold = { run: LostRun; state: "running" | "failed"; busy: string | null };
 const SYSTEM_HELD_LINE =
   "The System's response did not come back and may still be being written, so Ask the System stays off until that run has had time to finish, and nothing is paid for twice.";
+/** The platform stopped the run (504/408): held until the server lets go of it (review round 48). */
+export const SYSTEM_STOPPED_LINE = stoppedRunLine("The System's response", "Ask the System stays off");
 const SYSTEM_UNREAD_LINE =
   "Couldn't check whether the System's response was saved, so Ask the System stays off until it can be read, and nothing is paid for twice.";
 const SYSTEM_FREED_LINE =
@@ -468,7 +470,7 @@ export function InThreadDecisionDialogue({
             )}
             {phase === "elicit" && systemHold?.state === "running" && !askingSystem && (
               <div className="mt-2 flex flex-wrap items-center gap-2">
-                <p role="status" className="text-[11px] text-amber-700 dark:text-amber-300">{systemHold.busy ?? SYSTEM_HELD_LINE}</p>
+                <p role="status" className="text-[11px] text-amber-700 dark:text-amber-300">{systemHold.busy ?? (systemHold.run.timedOut ? SYSTEM_STOPPED_LINE : SYSTEM_HELD_LINE)}</p>
                 <button type="button" onClick={() => void checkSystem()} className="rounded-lg border border-default px-2 py-0.5 text-[11px] text-primary hover:bg-surface-raised">
                   Check again
                 </button>

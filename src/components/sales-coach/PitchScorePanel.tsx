@@ -154,7 +154,8 @@ export function PitchScorePanel({
     try {
       const body = (await res.json().catch(() => null)) as { error?: string; failure?: string } | null;
       if ((res.ok && !body) || answerMayHaveLanded(res.status, body)) {
-        if (lostRunRef.current) lostRunRef.current = markLost(lostRunRef.current, res.status);
+        // The pitch-score route takes no run claim, so a 504 only says the function ended (review round 48).
+        if (lostRunRef.current) lostRunRef.current = markLost(lostRunRef.current, res.status, false);
         await settleLost();
         return;
       }
@@ -411,7 +412,8 @@ function RescoreControl({
       });
       const body = res.j as { error?: string; earlierOverrides?: number };
       if (res.unknown) {
-        lostRef.current = { before, run: markLost(run, res.status) };
+        // No run claim on this route: a 504 says the function ended, so it is read at once (review round 48).
+        lostRef.current = { before, run: markLost(run, res.status, false) };
         settle(await readLost(), sent);
         return;
       }

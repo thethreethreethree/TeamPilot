@@ -28,6 +28,7 @@ import { plainBrief } from "@/lib/coach/v5/briefText";
 import { conversationDurationSeconds } from "@/lib/coach/conversationDuration";
 import { afterPitchNeedsHeal } from "@/lib/coach/v5/afterPitchHeal";
 import {
+  AFTER_PITCH_STOPPED,
   diagnoseAfterPitchRead,
   explainAfterPitchError,
 } from "@/lib/coach/v5/afterPitchDiagnosis";
@@ -162,6 +163,8 @@ const STILL_BUILDING = {
   checkFirst: true,
   running: true,
 };
+/** A build the platform stopped (504/408): held until its run claim goes stale, and said so (review round 48). */
+const STOPPED_BUILDING = { ...AFTER_PITCH_STOPPED, checkFirst: true, running: true };
 
 export default function AfterPitchPage() {
   const params = useParams<{ id: string }>();
@@ -378,6 +381,7 @@ export default function AfterPitchPage() {
     status: number | null,
   ): Promise<Summary | null> => {
     lostBeforeRef.current = before;
+    // A 504/408 is held until the build's run claim goes stale: markLost lengthens its window (review round 48).
     if (lostRunRef.current) lostRunRef.current = markLost(lostRunRef.current, status);
     const seen = lostVerdict(await readBuilt(before), lostRunRef.current);
     if (seen === "new") return summaryRef.current;
@@ -387,7 +391,7 @@ export default function AfterPitchPage() {
     }
     // Only a build of this press lands here, and generate clears any earlier busy answer first, so these are the lost
     // build's own words: an earlier press's busy sentence would describe a run this press did not wait on (review round 45).
-    setGenError(seen === "running" ? STILL_BUILDING : {
+    setGenError(seen === "running" ? (lostRunRef.current?.timedOut ? STOPPED_BUILDING : STILL_BUILDING) : {
       title: "Your review may have been built",
       detail: "The answer was lost, and the review could not be read just now. Tap Check again to look before building another, so it is not built twice.",
       checkFirst: true,
@@ -406,7 +410,10 @@ export default function AfterPitchPage() {
       if (seen === "new") setGenError(null);
       else if (seen === "none") setGenError(busy ? { title: BUSY_RUN_NONE, detail: "" } : { title: "No new review was saved", detail: "Your recording is safe. Tap Try again to build the review." });
       else if (busy) setGenError(seen === "running" ? { title: busy, detail: "Nothing new yet.", checkFirst: true, running: true } : { title: BUSY_RUN_UNREAD, detail: "It still did not load.", checkFirst: true });
-      else if (seen === "running") setGenError({ ...STILL_BUILDING, detail: `${STILL_BUILDING.detail} Nothing new yet.` });
+      else if (seen === "running") {
+        const held = lostRunRef.current?.timedOut ? STOPPED_BUILDING : STILL_BUILDING;
+        setGenError({ ...held, detail: `${held.detail} Nothing new yet.` });
+      }
       else setGenError({
         title: "Your review may have been built",
         detail: "It still could not be read. Check again in a moment before building another, so it is not built twice.",

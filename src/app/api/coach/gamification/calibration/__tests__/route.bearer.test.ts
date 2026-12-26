@@ -63,9 +63,12 @@ describe("calibration — mobile Bearer path (manager gate)", () => {
     expect((await GET(bearerReq())).status).toBe(403);
   });
 
-  it("403 when the Bearer token does not authenticate", async () => {
+  // Review round 48: signed out is told so (401), never "Managers only."
+  it("401 Not authenticated. when the Bearer token does not authenticate", async () => {
     (resolveApiAuth as unknown as ReturnType<typeof vi.fn>).mockResolvedValue(null);
     setTables({});
-    expect((await GET(bearerReq())).status).toBe(403);
+    const res = await GET(bearerReq());
+    expect(res.status).toBe(401);
+    expect(await res.json()).toEqual({ error: "Not authenticated." });
   });
 });

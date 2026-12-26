@@ -8,7 +8,7 @@ import { resolveApiAuth } from "@/lib/api/resolveApiAuth";
 import { computeAdoption, currentGoal, dealAdoption, goalStatus } from "@/lib/coach/remote/adoption";
 import { readAdoptionInputs } from "@/lib/coach/remote/adoptionRead";
 import { trackerListensSince } from "@/lib/coach/remote/trackers";
-import { requireSalesCoachManager } from "@/lib/api/requireSalesCoachManager";
+import { salesCoachManagerOrRefusal } from "@/lib/api/requireSalesCoachManager";
 import { treeFilterRepsChecked } from "@/lib/api/treeAccess";
 import { companyPeople, teamMembers, teamsIn } from "@/lib/coach/remote/teamScope";
 import { createAdminClient } from "@/lib/supabase/admin";
@@ -65,7 +65,8 @@ export async function GET(req: NextRequest) {
 
   let teams: Array<{ id: string; name: string; members: Set<string> }> | null = null;
   if (req.nextUrl.searchParams.get("by") === "team") {
-    if (!(await requireSalesCoachManager(req))) return NextResponse.json({ error: "Managers only." }, { status: 403 });
+    const manager = await salesCoachManagerOrRefusal(req);
+    if (manager instanceof NextResponse) return manager;
     let people: Awaited<ReturnType<typeof companyPeople>>;
     try {
       people = await companyPeople(createAdminClient(), ctx.companyId);
@@ -86,7 +87,8 @@ export async function GET(req: NextRequest) {
   // call this caller may see in the period (the calls are already the caller's own access), each their own calls only.
   const byRep = req.nextUrl.searchParams.get("by") === "rep";
   if (byRep) {
-    if (!(await requireSalesCoachManager(req))) return NextResponse.json({ error: "Managers only." }, { status: 403 });
+    const manager = await salesCoachManagerOrRefusal(req);
+    if (manager instanceof NextResponse) return manager;
     const ids = [...new Set(inputs.calls.filter((c) => Date.parse(c.startedAt) >= Date.parse(earliest)).map((c) => String(c.repId)))];
     // Every rep with a call (review 2026-12-20: the grid stopped at 200 people without saying so), names in chunks.
     const { data: names, error: nErr } = await fetchAllPagedInResult<{ id: string; full_name: string | null }>(

@@ -9,7 +9,7 @@ import { errorText } from "@/lib/http/errorText";
 import { useLatestOnly } from "@/lib/hooks/useLatestOnly";
 import { countOf } from "@/lib/format/countOf";
 import { answerMayHaveLanded } from "@/lib/http/fetchJson";
-import { BUSY_RUN_NONE, BUSY_RUN_UNREAD, busyRunSentence, lostRunEndsAt, lostVerdict, markLost, startLostRun, type LostRead, type LostRun } from "@/lib/http/lostAnswer";
+import { BUSY_RUN_NONE, BUSY_RUN_UNREAD, busyRunSentence, lostRunEndsAt, lostVerdict, markLost, startLostRun, stoppedRunLine, type LostRead, type LostRun } from "@/lib/http/lostAnswer";
 import LoadFailedLine from "@/components/ui/LoadFailedLine";
 import StillRunningLine from "@/components/ui/StillRunningLine";
 
@@ -47,6 +47,8 @@ const OBJECTIONS_ROUTE_MAX_S = 300;
 type ReadHold = { run: LostRun; before: number | null; phase: "running" | "failed" | "none"; busy: string | null };
 const READ_LOST_RUNNING =
   "The server did not answer, so recent calls may already be being read. Use Check again in a few minutes to see before starting again, so no call is read twice.";
+/** The platform stopped the run (504/408): held until the server lets go of it (review round 48). */
+export const READ_LOST_STOPPED = stoppedRunLine("Reading recent calls", "Read recent calls stays off");
 const READ_LOST_UNREAD =
   "The server did not answer, so recent calls may be being read, and the tracker could not be read to check. Use Try again to read it before starting again, so no call is read twice.";
 const READ_LOST_NONE =
@@ -200,7 +202,7 @@ export function ObjectionTracker() {
       </div>
       {msg && <p role="status" className="mt-2 text-xs text-secondary">{msg}</p>}
       {hold && !busy && (hold.phase === "running" ? (
-        <StillRunningLine onCheck={check} className="mt-2 text-xs text-amber-700 dark:text-amber-300">{hold.busy ?? READ_LOST_RUNNING}</StillRunningLine>
+        <StillRunningLine onCheck={check} className="mt-2 text-xs text-amber-700 dark:text-amber-300">{hold.busy ?? (hold.run.timedOut ? READ_LOST_STOPPED : READ_LOST_RUNNING)}</StillRunningLine>
       ) : hold.phase === "failed" ? (
         <LoadFailedLine onRetry={check} className="mt-2 text-xs text-amber-700 dark:text-amber-300">{hold.busy ? BUSY_RUN_UNREAD : READ_LOST_UNREAD}</LoadFailedLine>
       ) : (

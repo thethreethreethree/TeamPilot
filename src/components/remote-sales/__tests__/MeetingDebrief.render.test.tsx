@@ -123,6 +123,7 @@ describe("MeetingDebrief — a send whose answer was lost (sweep 2026-12-26)", (
     expect(screen.queryByRole("alert")).toBeNull();
   });
 
+  // The debrief route takes no run claim, so a 504 still means the function ended and frees the button (review round 48).
   it("a gateway timeout and no feedback saved: probably not through, and Get feedback again anyway sends once", async () => {
     const calls = serve(() => json({}, 504), () => ({ debrief: null, feedback: null, isOwner: true }));
     await write();

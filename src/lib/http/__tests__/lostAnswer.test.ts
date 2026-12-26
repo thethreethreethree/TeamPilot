@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, afterEach } from "vitest";
-import { BUSY_RUN_LINE, LOST_MARGIN_MS, busyRunSentence, holdForHolder, lossStopped, lostRunEndsAt, lostVerdict, markLost, stableKey, startLostRun } from "../lostAnswer";
+import { BUSY_RUN_LINE, LOST_MARGIN_MS, busyRunSentence, claimStaleMs, holdForHolder, lossStopped, lostRunEndsAt, lostVerdict, markLost, markStreamCutOff, stableKey, startLostRun, stoppedRunLine } from "../lostAnswer";
 
 /** Review round 41: when a lost paid run's read showing nothing may be trusted, and a key that ignores jsonb key order. */
 afterEach(() => {
@@ -28,10 +28,58 @@ describe("lostVerdict", () => {
     expect(lostVerdict("failed", run, T0)).toBe("failed");
   });
 
-  it("a 504 or 408 (the platform stopped it) or a 2xx cut off may be read at once", () => {
-    for (const status of [504, 408, 200, 201]) {
+  it("a 2xx cut off (the function answered and let go of its claim) may be read at once", () => {
+    for (const status of [200, 201]) {
       expect(lostVerdict("none", markLost(startLostRun(60, T0), status), T0)).toBe("none");
     }
+  });
+
+  // Review round 48: a 504 or 408 says the platform stopped the function at maxDuration, before it released its run
+  // claim, so the next press would be refused as busy until the claim goes stale. The run is held until then.
+  it("a 504 or 408 on a claimed route is held until the claim goes stale, then read as nothing saved", () => {
+    for (const status of [504, 408]) {
+      const run = markLost(startLostRun(60, T0), status);
+      expect(run.timedOut).toBe(true);
+      expect(run.stopped).toBe(false);
+      expect(lostRunEndsAt(run)).toBe(T0 + claimStaleMs(60) + LOST_MARGIN_MS);
+      expect(lostRunEndsAt(run)).toBe(T0 + (60 + 60 + 15) * 1000);
+      expect(lostVerdict("none", run, T0 + (60 + 15 + 5) * 1000)).toBe("running");
+      expect(lostVerdict("none", run, lostRunEndsAt(run) - 1)).toBe("running");
+      expect(lostVerdict("none", run, lostRunEndsAt(run))).toBe("none");
+      expect(lostVerdict("new", run, T0)).toBe("new");
+      expect(lostVerdict("failed", run, T0)).toBe("failed");
+    }
+  });
+
+  it("a stream cut off after it began is held like a 504: until the claim goes stale (review round 48)", () => {
+    const ends = T0 + claimStaleMs(60) + LOST_MARGIN_MS;
+    const run = markStreamCutOff(startLostRun(60, T0));
+    expect(run.timedOut).toBe(true);
+    expect(lostRunEndsAt(run)).toBe(ends);
+    expect(lostVerdict("none", run, ends - 1)).toBe("running");
+    expect(lostVerdict("none", run, ends)).toBe("none");
+    // Marked twice, the window grows once.
+    expect(lostRunEndsAt(markLost(run, 504))).toBe(ends);
+  });
+
+  it("a second 504 on the same run does not lengthen it again", () => {
+    const once = markLost(startLostRun(60, T0), 504);
+    expect(markLost(once, 504)).toEqual(once);
+  });
+
+  it("a 504 on a save whose route takes no claim still says the function ended", () => {
+    for (const status of [504, 408]) {
+      const run = markLost(startLostRun(60, T0), status, false);
+      expect(run.timedOut).toBeUndefined();
+      expect(run.stopped).toBe(true);
+      expect(lostVerdict("none", run, T0)).toBe("none");
+    }
+  });
+
+  it("the stopped sentence names the run and what stays off", () => {
+    expect(stoppedRunLine("The brief", "Write stays off")).toBe(
+      "The brief stopped before it finished, so Write stays off until the server has let go of that run, and nothing is paid for twice.",
+    );
   });
 
   it("no answer, a 502, a 503 or a 500 do not say the function stopped", () => {
@@ -108,5 +156,10 @@ describe("holdForHolder (review round 46)", () => {
     expect(lostVerdict("none", held, 1_000_000 + 80_000)).toBe("running");
     expect(lostVerdict("none", held, 1_000_000 + 315_000)).toBe("none");
     expect(holdForHolder(startLostRun(400, 0), 300).budgetMs).toBe(400_000);
+  });
+  it("a timed-out run on a holder's key is held until the holder's claim goes stale (review round 48)", () => {
+    const run = holdForHolder(markLost(startLostRun(60, 1_000_000), 504), 300);
+    expect(lostRunEndsAt(run)).toBe(1_000_000 + claimStaleMs(300) + LOST_MARGIN_MS);
+    expect(holdForHolder(markLost(startLostRun(60, 0), 504), 30).budgetMs).toBe(claimStaleMs(60));
   });
 });

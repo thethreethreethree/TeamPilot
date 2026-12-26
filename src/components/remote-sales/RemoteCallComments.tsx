@@ -288,7 +288,8 @@ function Composer({ pitchId, sessionId, repId, viewerId, onSaved, readFailed, co
         | null;
       // A failure with no sentence (a gateway page, a body cut off) is as unknown as no answer (2026-12-24).
       if (answerMayHaveLanded(res.status, d)) {
-        run = markLost(run, res.status);
+        // The comment route takes no run claim, so a 504 only says it ended (review round 48).
+        run = markLost(run, res.status, false);
         throw new Error("no answer");
       }
       if (!res.ok) {
@@ -558,7 +559,8 @@ function ReplyBox({ commentId, onSaved, readFailed, comments, viewerId }: { comm
       const r = await fetch("/api/coach/sales-session/pitch-recordings/reply", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ commentId, body: sent }) });
       const j = namingSignedOut(r.status, await r.json().catch(() => null)) as { error?: string } | null;
       if (answerMayHaveLanded(r.status, j)) {
-        run = markLost(run, r.status);
+        // The reply route takes no run claim, so a 504 only says it ended (review round 48).
+        run = markLost(run, r.status, false);
         throw new Error("no answer");
       }
       if (!r.ok) return setErr(j?.error ?? "Couldn't save the reply.");

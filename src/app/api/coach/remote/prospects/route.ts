@@ -36,7 +36,9 @@ const Body = z.object({
 
 // The insert and the agents run after it (review round 47): a screen whose add got no answer waits this long plus a
 // margin before a read that does not show the prospect offers to add it again (prospectsRouteWindow's PROSPECTS_ROUTE_MAX_S).
-export const maxDuration = 60;
+// 90, as in prospects/[pid] (review round 48): adding a deal with a call runs the same call-added agents, which may read
+// the playbook (an AI call), and 60 could cut them off.
+export const maxDuration = 90;
 
 export async function GET(req: NextRequest) {
   const limited = rateLimit(req, { id: "remote-prospects-read", windowMs: 60_000, max: 120 });

@@ -8,8 +8,9 @@ import type { TopicDecision } from "@/lib/data/topicDecisions";
  * saved since the press → shown; nothing yet while the run may still be going → Ask the System held with a role="status"
  * line and a Check again that only reads; nothing once the route's minute plus the margin has passed → "Ask the System
  * again anyway" with one role="alert" sentence; a read that failed → the LoadFailedLine, whose Try again only reads and
- * says "It still did not load." on a second failure. A 504 says the run stopped, so a clean read frees it at once. The
- * person's typed read is never touched, and the paid route is asked once.
+ * says "It still did not load." on a second failure. A 504 says the platform stopped the run before it let go of its
+ * claim (review round 48), so it stays held with the stopped line until that claim's window is up. The person's typed
+ * read is never touched, and the paid route is asked once.
  */
 const api = vi.hoisted(() => ({ ask: vi.fn(), read: vi.fn(), save: vi.fn() }));
 vi.mock("@/lib/data/topicDecisions", () => ({
@@ -22,7 +23,8 @@ vi.mock("@/lib/data/topicDecisions", () => ({
 vi.mock("@/components/chats/CoachPanelV5", () => ({ CoachPanelV5: () => null }));
 vi.mock("@/components/chats/AskCoachButton", () => ({ AskCoachButton: () => null }));
 vi.mock("@/components/files/FileMentionAutocomplete", () => ({ FileMentionAutocomplete: () => null }));
-import { InThreadDecisionDialogue } from "../InThreadDecisionDialogue";
+import { InThreadDecisionDialogue, SYSTEM_STOPPED_LINE } from "../InThreadDecisionDialogue";
+import { claimStaleMs, LOST_MARGIN_MS } from "@/lib/http/lostAnswer";
 
 const decision: TopicDecision = {
   id: "d1", companyId: "co1", topicId: "t1", openedBy: "u1", openedAt: "2026-12-26T00:00:00Z", phase: "elicit",
@@ -104,13 +106,26 @@ describe("InThreadDecisionDialogue: a lost answer from Ask the System", () => {
     expect(api.ask).toHaveBeenCalledTimes(1);
   });
 
-  it("a 504 says the run stopped: a clean read frees it at once", async () => {
+  // Review round 48: this used to free the button at once; the run's claim stays until its window is up, so it is held.
+  it("a 504: held with the stopped line past the minute plus the margin, and freed only after the claim's window", async () => {
+    vi.useFakeTimers({ toFake: ["Date", "setTimeout", "clearTimeout"], shouldAdvanceTime: true });
     api.ask.mockResolvedValue({ kind: "lost", status: 504 });
     api.read.mockResolvedValue(decision);
     show();
+    const pressedAt = Date.now();
     await press();
+    const advanceTo = (ms: number) => act(async () => { await vi.advanceTimersByTimeAsync(Math.max(0, pressedAt + ms - Date.now())); });
+    expect((await screen.findByText(SYSTEM_STOPPED_LINE)).getAttribute("role")).toBe("status");
+    expect(screen.queryByText(HELD)).toBeNull();
+    await advanceTo(60_000 + LOST_MARGIN_MS + 5_000);
+    expect(screen.getByText(SYSTEM_STOPPED_LINE)).toBeTruthy();
+    expect(askButton().disabled).toBe(true);
+    await advanceTo(claimStaleMs(60) + LOST_MARGIN_MS - 1_000);
+    expect(askButton().disabled).toBe(true);
+    await advanceTo(claimStaleMs(60) + LOST_MARGIN_MS + 1_000);
     expect((await screen.findByText(FREED)).getAttribute("role")).toBe("alert");
     expect(askButton().disabled).toBe(false);
+    expect(api.ask).toHaveBeenCalledTimes(1);
   });
 
   it("the route's busy answer holds it with the route's sentence", async () => {

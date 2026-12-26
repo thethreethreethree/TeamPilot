@@ -15,7 +15,7 @@ const st = vi.hoisted(() => ({
 }));
 vi.mock("@/lib/coach/remote/lessonListenServer", () => ({ itemListenNeed: vi.fn(async () => new Map()) }));
 vi.mock("@/lib/api/rateLimit", () => ({ rateLimit: () => null }));
-vi.mock("@/lib/api/requireSalesCoachManager", () => ({ requireSalesCoachManager: vi.fn(async () => ({ userId: "mgr1", companyId: "co1" })) }));
+vi.mock("@/lib/api/requireSalesCoachManager", async () => (await import("@/test/salesCoachManagerMock")).salesCoachManagerMock(vi.fn(async () => ({ userId: "mgr1", companyId: "co1" }))));
 vi.mock("@/lib/coach/remote/coursePractice", () => ({ assignPractice: vi.fn(async () => "ok"), retiredScenarios: vi.fn(async () => new Set()), scenariosUsable: vi.fn(async () => true) }));
 vi.mock("@/lib/supabase/admin", () => ({
   createAdminClient: () => ({

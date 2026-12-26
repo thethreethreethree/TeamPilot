@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { rateLimit } from "@/lib/api/rateLimit";
-import { requireSalesCoachManager } from "@/lib/api/requireSalesCoachManager";
+import { salesCoachManagerOrRefusal } from "@/lib/api/requireSalesCoachManager";
 import { resolveApiAuth } from "@/lib/api/resolveApiAuth";
 import { recordAudit } from "@/lib/audit/recordAudit";
 
@@ -15,8 +15,8 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 export async function POST(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   const limited = rateLimit(req, { id: "remote-competitions-write", windowMs: 60_000, max: 20 });
   if (limited) return limited;
-  const manager = await requireSalesCoachManager(req);
-  if (!manager) return NextResponse.json({ error: "Only a manager can cancel a competition." }, { status: 403 });
+  const manager = await salesCoachManagerOrRefusal(req, "Only a manager can cancel a competition.");
+  if (manager instanceof NextResponse) return manager;
   const { id } = await params;
   if (!UUID.test(id)) return NextResponse.json({ error: "Not found." }, { status: 404 });
   const admin = createAdminClient();

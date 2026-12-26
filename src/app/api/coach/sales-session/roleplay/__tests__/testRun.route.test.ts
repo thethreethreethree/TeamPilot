@@ -11,7 +11,7 @@ vi.mock("@/lib/claude", () => ({ dissectCoachV5: vi.fn() }));
 vi.mock("@/lib/coach/v5/practiceAnalytics", () => ({ recordPracticeScore: vi.fn() }));
 vi.mock("@/lib/coach/gamification/notify", () => ({ notifyTrainingAttempted: vi.fn() }));
 vi.mock("@/lib/supabase/admin", () => ({ createAdminClient: () => ({}) }));
-vi.mock("@/lib/api/requireSalesCoachManager", () => ({ requireSalesCoachManager: vi.fn() }));
+vi.mock("@/lib/api/requireSalesCoachManager", async () => (await import("@/test/salesCoachManagerMock")).salesCoachManagerMock(vi.fn()));
 vi.mock("@/lib/coach/practice/rubricCriteria", async (orig) => ({
   ...(await orig<typeof import("@/lib/coach/practice/rubricCriteria")>()),
   scenarioCriteria: vi.fn(async () => [{ id: "deliv.tone", label: "Tone", whatCounts: "Calm and even." }]),

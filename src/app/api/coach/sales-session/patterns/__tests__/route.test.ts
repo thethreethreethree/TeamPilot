@@ -20,9 +20,7 @@ vi.mock("@/lib/api/rateLimit", () => ({ rateLimit: () => null }));
 vi.mock("@/lib/supabase/server", () => ({ createClient: vi.fn() }));
 vi.mock("@/lib/supabase/admin", () => ({ createAdminClient: vi.fn() }));
 vi.mock("@/lib/api/callerScopedDb", () => ({ callerScopedDb: () => null }));
-vi.mock("@/lib/api/requireSalesCoachManager", () => ({
-  requireSalesCoachManager: vi.fn(),
-}));
+vi.mock("@/lib/api/requireSalesCoachManager", async () => (await import("@/test/salesCoachManagerMock")).salesCoachManagerMock(vi.fn()));
 vi.mock("@/lib/coach/patterns/readPatterns", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/lib/coach/patterns/readPatterns")>();
   return { ...actual, readPatterns: vi.fn() };

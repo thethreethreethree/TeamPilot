@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { describe, it, expect, vi, afterEach } from "vitest";
 import { render, screen, cleanup, fireEvent, waitFor, within } from "@testing-library/react";
+import { claimStaleMs, LOST_MARGIN_MS } from "@/lib/http/lostAnswer";
 
 /**
  * 2026-11-23 sweep: on a call's page, a failed read of its review offered "Generate growth review" (a paid run) over a
@@ -64,6 +65,11 @@ const droppedLate = async () => {
   vi.setSystemTime(Date.now() + 10 * 60_000);
   throw new TypeError("Failed to fetch");
 };
+/**
+ * A 2xx whose body was cut off: the function answered and released its claim, so a read is trusted at once. Since review
+ * round 48 a 504 is held until the review's run claim goes stale, so tests that used a 504 for "it stopped" use this.
+ */
+const cutOff = async () => new Response('{"review":{"hasSig', { status: 200 });
 const generateButton = () => screen.findByRole("button", { name: /(Re)?[Gg]enerate growth review/ });
 
 describe("Generate growth review when its answer was lost", () => {
@@ -216,8 +222,8 @@ describe("Generate growth review: a lost run that may still be going", () => {
     expect(screen.getByText("The review the server wrote is shown below.").getAttribute("role")).toBe("status");
   });
 
-  it("a 504 and a failed read: the review's Try again showing nothing says so plainly", async () => {
-    serve({ first: null, post: async () => new Response("<html>timeout</html>", { status: 504 }), reads: [() => json(500, {}), () => json(200, { review: null })] });
+  it("a 2xx cut off and a failed read: the review's Try again showing nothing says so plainly", async () => {
+    serve({ first: null, post: cutOff, reads: [() => json(500, {}), () => json(200, { review: null })] });
     const { SessionDetailView } = await import("../SessionDetailView");
     render(<SessionDetailView module="sales_coach" />);
     fireEvent.click(await generateButton());
@@ -240,10 +246,62 @@ describe("Generate growth review: a lost run that may still be going", () => {
 
   it("regenerating: the same review read back with its keys reordered is not a new one", async () => {
     const back = { closing: R1.closing, growthAreas: [], strengths: [{ example: "On Maple.", point: "You named the street first." }], hasSignal: true };
-    serve({ first: R1, post: async () => new Response("<html>timeout</html>", { status: 504 }), reads: [() => json(200, { review: back })] });
+    serve({ first: R1, post: cutOff, reads: [() => json(200, { review: back })] });
     const { SessionDetailView } = await import("../SessionDetailView");
     render(<SessionDetailView module="sales_coach" />);
     fireEvent.click(await screen.findByRole("button", { name: /Regenerate growth review/ }));
     expect(await screen.findByText(/no new review was saved/)).toBeTruthy();
+  });
+});
+
+/**
+ * Review round 48: a 504 means the platform stopped the review at its maxDuration (300 s), so the function never released
+ * its run claim, and a press before the claim goes stale (claimStaleMs) is refused as busy. Generate stays held, with a
+ * line that says the review stopped, until that window plus the margin has passed since the press.
+ */
+describe("Generate growth review: a run the platform stopped", () => {
+  const T0 = new Date("2026-12-26T10:00:00Z").getTime();
+  const gateway = async () => new Response("<html>timeout</html>", { status: 504 });
+  const genDisabled = () => ((screen.getByRole("button", { name: /Generate growth review/ })) as HTMLButtonElement).disabled;
+
+  it("stays held with the stopped line past the route's time, and frees once the claim is stale", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(T0);
+    const state = serve({ first: null, post: gateway, reads: [() => json(200, { review: null })] });
+    const { SessionDetailView, REVIEW_STOPPED } = await import("../SessionDetailView");
+    render(<SessionDetailView module="sales_coach" />);
+    fireEvent.click(await generateButton());
+    const line = (await screen.findByText(REVIEW_STOPPED)).closest('[role="status"]') as HTMLElement;
+    expect(line).toBeTruthy();
+    expect(screen.queryByText(/may still be being written/)).toBeNull();
+    await waitFor(() => expect(genDisabled()).toBe(true));
+    for (const t of [300_000 + LOST_MARGIN_MS + 5_000, claimStaleMs(300) + LOST_MARGIN_MS - 1]) {
+      vi.setSystemTime(T0 + t);
+      fireEvent.click(within(line).getByRole("button", { name: "Check again" }));
+      await within(line).findByRole("button", { name: "Check again" });
+      expect(line.textContent).toContain(`${REVIEW_STOPPED} Nothing new yet.`);
+      expect(genDisabled()).toBe(true);
+    }
+    vi.setSystemTime(T0 + claimStaleMs(300) + LOST_MARGIN_MS);
+    fireEvent.click(within(line).getByRole("button", { name: "Check again" }));
+    expect(await screen.findByText(/no new review was saved/)).toBeTruthy();
+    await waitFor(() => expect(genDisabled()).toBe(false));
+    expect(screen.queryByText(REVIEW_STOPPED)).toBeNull();
+    expect(state.posts).toBe(1);
+  });
+
+  it("a 504 and a failed read: the review's Try again showing nothing holds with the stopped line, not a free button", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(T0);
+    serve({ first: null, post: gateway, reads: [() => json(500, {}), () => json(200, { review: null })] });
+    const { SessionDetailView, REVIEW_STOPPED } = await import("../SessionDetailView");
+    render(<SessionDetailView module="sales_coach" />);
+    fireEvent.click(await generateButton());
+    await screen.findByText(/may have been written\. Use Try again to read it/);
+    const line = (await screen.findByText(/Couldn.t load this call.s review/)).closest('[role="alert"]') as HTMLElement;
+    fireEvent.click(within(line).getByRole("button", { name: "Try again" }));
+    expect((await screen.findByText(REVIEW_STOPPED)).closest('[role="status"]')).toBeTruthy();
+    expect(screen.queryByText(/no new review was saved/)).toBeNull();
+    expect(genDisabled()).toBe(true);
   });
 });

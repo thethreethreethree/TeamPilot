@@ -8,7 +8,7 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { rateLimit } from "@/lib/api/rateLimit";
 import { readBody } from "@/lib/api/validate";
 import { resolveApiAuth } from "@/lib/api/resolveApiAuth";
-import { requireSalesCoachManager } from "@/lib/api/requireSalesCoachManager";
+import { requireSalesCoachManager, salesCoachManagerOrRefusal } from "@/lib/api/requireSalesCoachManager";
 import { treeFilterRepsChecked } from "@/lib/api/treeAccess";
 import { normalisePhrases, stageAllows, TrackerError, trackerAppliesTo } from "@/lib/coach/remote/trackers";
 import { stagesAtCalls } from "@/lib/coach/remote/trackerContext";
@@ -100,8 +100,8 @@ export async function GET(req: NextRequest) {
 export async function POST(req: NextRequest) {
   const limited = rateLimit(req, { id: "remote-trackers-write", windowMs: 60_000, max: 30 });
   if (limited) return limited;
-  const manager = await requireSalesCoachManager(req);
-  if (!manager) return NextResponse.json({ error: "Only a manager can change trackers." }, { status: 403 });
+  const manager = await salesCoachManagerOrRefusal(req, "Only a manager can change trackers.");
+  if (manager instanceof NextResponse) return manager;
 
   const raw = (await req.clone().json().catch(() => null)) as { action?: unknown; builtinKey?: unknown } | null;
   const admin = createAdminClient();
@@ -295,8 +295,8 @@ async function queueSmartBackfill(
 export async function PATCH(req: NextRequest) {
   const limited = rateLimit(req, { id: "remote-trackers-write", windowMs: 60_000, max: 30 });
   if (limited) return limited;
-  const manager = await requireSalesCoachManager(req);
-  if (!manager) return NextResponse.json({ error: "Only a manager can change trackers." }, { status: 403 });
+  const manager = await salesCoachManagerOrRefusal(req, "Only a manager can change trackers.");
+  if (manager instanceof NextResponse) return manager;
   const body = await readBody(req, PatchBody);
   if (body instanceof NextResponse) return body;
 

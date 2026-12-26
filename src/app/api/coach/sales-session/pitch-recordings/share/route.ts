@@ -5,7 +5,7 @@ import { callerScopedDb } from "@/lib/api/callerScopedDb";
 import { createClient } from "@/lib/supabase/server";
 import { rateLimit } from "@/lib/api/rateLimit";
 import { resolveApiAuth } from "@/lib/api/resolveApiAuth";
-import { requireSalesCoachManager } from "@/lib/api/requireSalesCoachManager";
+import { salesCoachManagerOrRefusal } from "@/lib/api/requireSalesCoachManager";
 import { notifyRecordingEvent } from "@/lib/coach/recordings/notifyRecording";
 import { treeAllowsRepChecked } from "@/lib/api/treeAccess";
 import { visiblePitchIds } from "@/lib/coach/pitchScore/scoreVisibility";
@@ -76,8 +76,8 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: "Unknown action." }, { status: 400 });
   }
 
-  const manager = await requireSalesCoachManager(req);
-  if (!manager) return NextResponse.json({ error: "Managers only." }, { status: 403 });
+  const manager = await salesCoachManagerOrRefusal(req);
+  if (manager instanceof NextResponse) return manager;
 
   const admin = createAdminClient();
   const { data: pitch, error: pitchErr } = await admin

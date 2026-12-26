@@ -25,7 +25,9 @@ if (!globalThis.__salesCoachConfigLoaded) {
     // the dissect engine, which already returns where-the-deal-stands (its `summary`) PLUS what's-working, the
     // opportunity, the next move, and a guiding question — the fullest single read. The separate summarize tool
     // (+ its route/engine) was removed as redundant.
-    { key: "dissect", label: "Prospect Intel", desc: "Where the deal stands + what's working + the next move", endpoint: "/api/coach/extension/dissect" },
+    // `claimed`: the route takes a run claim (withAiRunClaim), so a 504 or 408 holds the tool until that claim goes
+    // stale (review round 48).
+    { key: "dissect", label: "Prospect Intel", desc: "Where the deal stands + what's working + the next move", endpoint: "/api/coach/extension/dissect", claimed: true },
     // "Suggested Response" (2026-08-09) merges the former Coach-my-reply / Draft-my-reply / Say-it-for-me into
     // ONE action. The guidance box is OPTIONAL (`optional: true`): blank → the server drafts from the
     // conversation (co-pilot engine); filled → it shapes your draft/intent (formulate engine). Both return a

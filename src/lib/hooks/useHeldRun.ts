@@ -8,7 +8,8 @@ import { LOST_MARGIN_MS, lostVerdict, markLost, startLostRun, type LostRun } fro
  * no sentence, or the route said another press's run is still going (409 `building`). Nothing saved can be read back, so
  * the paid button is held until the route's maxDuration plus LOST_MARGIN_MS has passed since the press, then freed with
  * one plain sentence (`freedLine`). While held, a running hold checks itself at that moment and offers Check again; a
- * loss that says the function has stopped (504, 408, a 2xx cut off) frees it at once.
+ * 2xx cut off (the function answered) frees it at once. A 504 or 408 (the platform stopped it, review round 48) is held
+ * until its claim goes stale, and `held.run.timedOut` tells the panel to say so with stoppedRunLine.
  *
  * `read` (optional) is a free read the panel already makes. A hold is only freed after a read that worked: a failed one
  * keeps the button held behind a Try again that only reads (the panel shows LoadFailedLine, which adds "It still did

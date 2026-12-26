@@ -5,7 +5,7 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { fetchAllPagedResult } from "@/lib/supabase/paginate";
 import { rateLimit } from "@/lib/api/rateLimit";
 import { isUuid } from "@/lib/api/isUuid";
-import { requireSalesCoachManager } from "@/lib/api/requireSalesCoachManager";
+import { salesCoachManagerOrRefusal } from "@/lib/api/requireSalesCoachManager";
 import { cleanStageLabel, stageChoices, stageKey, stagesInUse } from "@/lib/coach/remote/stageTraining";
 import { readJsonObject } from "@/lib/api/readJsonObject";
 
@@ -22,8 +22,8 @@ const NOT_READY = "Training by stage is not available on this account yet.";
 export async function GET(req: NextRequest) {
   const limited = rateLimit(req, { id: "remote-scenario-stages", windowMs: 60_000, max: 60 });
   if (limited) return limited;
-  const mgr = await requireSalesCoachManager(req);
-  if (!mgr) return NextResponse.json({ error: "Managers only." }, { status: 403 });
+  const mgr = await salesCoachManagerOrRefusal(req);
+  if (mgr instanceof NextResponse) return mgr;
   // Tags belong to company-wide scenarios (service role, company-pinned). Stage names come from prospects, which are rep
   // data, so they are read through the manager's OWN client: the reporting tree (0273) decides whose names appear.
   // The stage names stop at the 1000 most recent prospects; they are suggestions, so that suffices.
@@ -72,8 +72,8 @@ export async function GET(req: NextRequest) {
 export async function PUT(req: NextRequest) {
   const limited = rateLimit(req, { id: "remote-scenario-stages-write", windowMs: 60_000, max: 30 });
   if (limited) return limited;
-  const mgr = await requireSalesCoachManager(req);
-  if (!mgr) return NextResponse.json({ error: "Managers only." }, { status: 403 });
+  const mgr = await salesCoachManagerOrRefusal(req);
+  if (mgr instanceof NextResponse) return mgr;
   let b: { scenarioId?: unknown; stage?: unknown; on?: unknown };
   try {
     b = await readJsonObject(req);

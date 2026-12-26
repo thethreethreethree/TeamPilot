@@ -5,7 +5,7 @@ import { callerScopedDb } from "@/lib/api/callerScopedDb";
 import { createClient } from "@/lib/supabase/server";
 import { rateLimit } from "@/lib/api/rateLimit";
 import { readBody } from "@/lib/api/validate";
-import { requireSalesCoachManager } from "@/lib/api/requireSalesCoachManager";
+import { salesCoachManagerOrRefusal } from "@/lib/api/requireSalesCoachManager";
 import { getSession } from "@/lib/data/salesCoach";
 import { isRemoteContext } from "@/lib/coach/sessionContext";
 import { isSalesCall } from "@/lib/coach/v5/salesOnly";
@@ -32,8 +32,8 @@ const Body = z.object({ sessionId: z.string().uuid() });
 export async function POST(req: NextRequest) {
   const limited = rateLimit(req, { id: "remote-scenario-draft", windowMs: 60_000, max: 10 });
   if (limited) return limited;
-  const mgr = await requireSalesCoachManager(req);
-  if (!mgr) return NextResponse.json({ error: "Only a manager can build practice scenarios." }, { status: 403 });
+  const mgr = await salesCoachManagerOrRefusal(req, "Only a manager can build practice scenarios.");
+  if (mgr instanceof NextResponse) return mgr;
   const body = await readBody(req, Body);
   if (body instanceof NextResponse) return body;
 

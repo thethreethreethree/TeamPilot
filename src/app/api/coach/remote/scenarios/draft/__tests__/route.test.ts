@@ -14,7 +14,7 @@ beforeEach(() => {
 });
 
 vi.mock("@/lib/api/rateLimit", () => ({ rateLimit: () => null }));
-vi.mock("@/lib/api/requireSalesCoachManager", () => ({ requireSalesCoachManager: vi.fn(async () => ({ userId: "m1", companyId: "co1" })) }));
+vi.mock("@/lib/api/requireSalesCoachManager", async () => (await import("@/test/salesCoachManagerMock")).salesCoachManagerMock(vi.fn(async () => ({ userId: "m1", companyId: "co1" }))));
 const st = vi.hoisted(() => ({ segs: [] as unknown[], llm: { text: "", suppressed: false }, calls: 0 }));
 vi.mock("@/lib/api/callerScopedDb", () => ({
   callerScopedDb: () => ({

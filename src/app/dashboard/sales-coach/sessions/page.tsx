@@ -8,7 +8,7 @@ import { BUSY_RUN_UNREAD, busyRunSentence } from "@/lib/http/lostAnswer";
 import { madeSincePress } from "@/lib/http/madeSincePress";
 import { namingSignedOut } from "@/lib/http/signedOut";
 import { useHeldRun } from "@/lib/hooks/useHeldRun";
-import { PATTERNS_FREED, PATTERNS_MAX_S, PATTERNS_RUNNING, PATTERNS_UNREAD } from "@/lib/coach/v5/whyPatternsHold";
+import { PATTERNS_FREED, PATTERNS_MAX_S, PATTERNS_RUNNING, PATTERNS_STOPPED, PATTERNS_UNREAD } from "@/lib/coach/v5/whyPatternsHold";
 import { OutcomeBadge } from "@/components/sales-coach/OutcomeBadge";
 import Link from "next/link";
 import {
@@ -467,7 +467,7 @@ export default function SalesCoachSessionsPage() {
               <LoadFailedLine key="held-failed" onRetry={patternsHold.settle} className="text-[11px] text-amber-700 dark:text-amber-300 mb-2">{patternsHold.held.busy ? BUSY_RUN_UNREAD : PATTERNS_UNREAD}</LoadFailedLine>
             )}
             {!patternsBusy && patternsHold.held && patternsHold.held.state === "running" && (
-              <StillRunningLine key="held-running" onCheck={patternsHold.settle} className="text-[11px] text-amber-700 dark:text-amber-300 mb-2">{patternsHold.held.busy ?? PATTERNS_RUNNING}</StillRunningLine>
+              <StillRunningLine key="held-running" onCheck={patternsHold.settle} className="text-[11px] text-amber-700 dark:text-amber-300 mb-2">{patternsHold.held.busy ?? (patternsHold.held.run.timedOut ? PATTERNS_STOPPED : PATTERNS_RUNNING)}</StillRunningLine>
             )}
             {patternsHold.freed && !patternsHold.held && (
               <p role="status" className="text-[11px] text-amber-700 dark:text-amber-300 mb-2">{patternsHold.freed}</p>

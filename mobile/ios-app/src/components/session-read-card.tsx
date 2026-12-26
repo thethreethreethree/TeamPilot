@@ -23,7 +23,8 @@ import { readIssueForSession } from '@/lib/sync/sessions';
 import { authFailureMessage } from '@/lib/auth-failure';
 import { reachError } from '@/lib/reach-failure';
 import { useOnline } from '@/lib/use-online';
-import { BUSY_RUN_LINE, SESSION_RUN_HOLDER_MAX_S, busyCheck, busyHoldUntil, busyRunMessage } from '@/lib/busy-run';
+import { BUSY_RUN_LINE, DISSECT_MAX_S, SESSION_RUN_HOLDER_MAX_S, busyCheck, busyHoldUntil, busyRunMessage } from '@/lib/busy-run';
+import { lostRunHold } from '@/lib/paid-run-hold';
 import {
   canRetryRead,
   noReadReason,
@@ -161,6 +162,18 @@ export function SessionReadCard({ sessionId, segments }: { sessionId: string; se
         holdUntilRef.current = busyHoldUntil(pressedAt, SESSION_RUN_HOLDER_MAX_S);
         busyLineRef.current = busy;
         setMessage(busy);
+        setNothingYet(false);
+        setPhase('busy');
+        return;
+      }
+      // The answer was lost, or the platform stopped the run (review round 48): the read may have been written, or may
+      // still be. It said "Nothing about this call has changed." and Check again put the paid press straight back, and
+      // after a 504 that press was told the server was still busy. It is held behind Check again, which only reads.
+      const lost = lostRunHold(e, pressedAt, DISSECT_MAX_S, SESSION_RUN_HOLDER_MAX_S, 'Your read');
+      if (lost) {
+        holdUntilRef.current = lost.until;
+        busyLineRef.current = lost.line;
+        setMessage(lost.line);
         setNothingYet(false);
         setPhase('busy');
         return;

@@ -14,7 +14,7 @@ import { NEW_TAB_TITLE, SIGNED_OUT } from "@/lib/http/signedOut";
 import LoadFailedLine from "@/components/ui/LoadFailedLine";
 import { answerMayHaveLanded } from "@/lib/http/fetchJson";
 import StillRunningLine from "@/components/ui/StillRunningLine";
-import { busyRunSentence, lostRunEndsAt, lostVerdict, markLost, startLostRun, type LostRead, type LostRun } from "@/lib/http/lostAnswer";
+import { busyRunSentence, lostRunEndsAt, lostVerdict, markLost, startLostRun, stoppedRunLine, type LostRead, type LostRun } from "@/lib/http/lostAnswer";
 
 /** The trim route's maxDuration (src/app/api/coach/remote/[id]/trim/route.ts). */
 const TRIM_ROUTE_MAX_S = 300;
@@ -28,10 +28,12 @@ type TrimTarget = { kind: "trim"; startMs: number; endMs: number } | { kind: "re
  * "… again anyway". `busy`: the route's 409 sentence.
  */
 type TrimHold = { target: TrimTarget; run: LostRun; phase: "running" | "failed" | "none"; busy: string | null; done: string };
+/** The platform stopped the trim's run (504/408): held until the server lets go of it (review round 48). */
+export const TRIM_STOPPED = stoppedRunLine("The trim", "Trim it stays off");
 const trimHeldLine = (h: TrimHold): string => {
   const trim = h.target.kind === "trim";
   if (h.phase === "running") {
-    return h.busy ?? (trim
+    return h.busy ?? (h.run.timedOut ? TRIM_STOPPED : trim
       ? "The server has not answered yet, so the section may already be trimmed. Use Check again in a minute to read the trims before trimming it again, so it is not done twice."
       : "The server has not answered yet, so the section may already be restored. Use Check again in a minute to read the trims before restoring it again, so it is not done twice.");
   }
@@ -557,7 +559,8 @@ export function RemoteCallPanel({
       const busy = busyRunSentence(r.status, j);
       if (busy) return putTrimHold({ target, run, phase: "running", busy, done });
       if ((r.ok && !Array.isArray(j?.trims)) || answerMayHaveLanded(r.status, j)) {
-        const h: TrimHold = { target, run: markLost(run, r.status), phase: "running", busy: null, done };
+        // A trim holds a run claim; a restore takes none, so there a 504 only says the function ended (review round 48).
+        const h: TrimHold = { target, run: markLost(run, r.status, target.kind === "trim"), phase: "running", busy: null, done };
         putTrimHold(h);
         return settleTrim(h, await readTrimsBack(h));
       }

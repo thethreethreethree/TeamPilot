@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { describe, it, expect, vi, afterEach } from "vitest";
 import { render, screen, cleanup, fireEvent, waitFor, within } from "@testing-library/react";
-import { TEAM_BRIEF_FREED, TEAM_BRIEF_RUNNING, TEAM_BRIEF_UNREAD, TeamTrainingBriefPanel } from "../TeamTrainingBriefPanel";
+import { TEAM_BRIEF_FREED, TEAM_BRIEF_RUNNING, TEAM_BRIEF_STOPPED, TEAM_BRIEF_UNREAD, TeamTrainingBriefPanel } from "../TeamTrainingBriefPanel";
 
 /**
  * (sweep 2026-12-26) a lost answer to Build was shown as "Couldn't build a brief from the current signal — try again…",
@@ -98,5 +98,31 @@ describe("a team brief build whose answer was lost", () => {
     const line = await screen.findByText("Couldn't build the team training brief right now — please try again in a moment.");
     expect(line.getAttribute("role")).toBe("alert");
     expect(screen.queryByText(UNTRUE)).toBeNull();
+  });
+});
+
+// Review round 48: a 504 says the platform stopped the run before it let go of its claim, so the button stays held,
+// saying it stopped, until the claim has gone stale (maxDuration + 60 s + 15 s from the press), not just the route's time.
+describe("a team training brief that the platform stopped (504)", () => {
+  it("says it stopped and stays held past the route's time, until the server has let go of the run", async () => {
+    let now = PRESS;
+    vi.spyOn(Date, "now").mockImplementation(() => now);
+    const st = serve({ posts: [() => new Response("", { status: 504 }), () => json(BRIEF)], reads: [() => json({ cached: { result: BRIEF, periodDays: 7, generatedAt: "2026-12-20T03:00:00Z" } })] });
+    render(<TeamTrainingBriefPanel />);
+    fireEvent.click(await screen.findByRole("button", { name: "Build" }));
+    expect((await screen.findByText(TEAM_BRIEF_STOPPED)).closest("[role=status]")).toBeTruthy();
+    expect(buildButton().disabled).toBe(true);
+    now = PRESS + (300 + 15 + 5) * 1000;
+    fireEvent.click(screen.getByRole("button", { name: "Check again" }));
+    expect(await screen.findByText(/Nothing new yet\./)).toBeTruthy();
+    expect(document.body.textContent).toContain(TEAM_BRIEF_STOPPED);
+    expect(screen.queryByText(TEAM_BRIEF_FREED)).toBeNull();
+    expect(buildButton().disabled).toBe(true);
+    now = PRESS + (300 + 60 + 15) * 1000 + 1;
+    fireEvent.click(screen.getByRole("button", { name: "Check again" }));
+    expect((await screen.findByText(TEAM_BRIEF_FREED)).closest("[role=status]")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Build again anyway" }));
+    expect(await screen.findByText("Ask for the close.")).toBeTruthy();
+    expect(st.posts).toBe(2);
   });
 });

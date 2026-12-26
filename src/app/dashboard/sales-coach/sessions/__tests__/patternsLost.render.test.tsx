@@ -2,7 +2,7 @@
 import { describe, it, expect, vi, afterEach } from "vitest";
 import { render, screen, cleanup, fireEvent, waitFor, within } from "@testing-library/react";
 import type { ReactNode } from "react";
-import { PATTERNS_FREED, PATTERNS_RUNNING, PATTERNS_UNREAD } from "@/lib/coach/v5/whyPatternsHold";
+import { PATTERNS_FREED, PATTERNS_RUNNING, PATTERNS_STOPPED, PATTERNS_UNREAD } from "@/lib/coach/v5/whyPatternsHold";
 
 /**
  * (sweep 2026-12-26) building a rep's why patterns is a paid AI run that is saved. When its answer was lost the card said
@@ -104,5 +104,31 @@ describe("why patterns whose build answer was lost", () => {
     expect(await screen.findByText(/It still did not load\./)).toBeTruthy();
     await waitFor(() => expect(st.reads).toBe(2));
     expect(st.posts).toBe(1);
+  });
+});
+
+// Review round 48: a 504 says the platform stopped the run before it let go of its claim, so the button stays held,
+// saying it stopped, until the claim has gone stale (maxDuration + 60 s + 15 s from the press), not just the route's time.
+describe("why patterns that the platform stopped (504)", () => {
+  it("says it stopped and stays held past the route's time, until the server has let go of the run", async () => {
+    let now = PRESS;
+    vi.spyOn(Date, "now").mockImplementation(() => now);
+    const st = serve({ posts: [() => new Response("", { status: 504 }), () => json({ patterns: SET })], reads: [() => json(NONE)] });
+    render(<Page />);
+    fireEvent.click(await screen.findByRole("button", { name: /See what I.m learning/ }));
+    expect((await screen.findByText(PATTERNS_STOPPED)).closest("[role=status]")).toBeTruthy();
+    expect(buildButton().disabled).toBe(true);
+    now = PRESS + (60 + 15 + 5) * 1000;
+    fireEvent.click(screen.getByRole("button", { name: "Check again" }));
+    expect(await screen.findByText(/Nothing new yet\./)).toBeTruthy();
+    expect(document.body.textContent).toContain(PATTERNS_STOPPED);
+    expect(screen.queryByText(PATTERNS_FREED)).toBeNull();
+    expect(buildButton().disabled).toBe(true);
+    now = PRESS + (60 + 60 + 15) * 1000 + 1;
+    fireEvent.click(screen.getByRole("button", { name: "Check again" }));
+    expect((await screen.findByText(PATTERNS_FREED)).closest("[role=status]")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: /Build again anyway/ }));
+    expect(await screen.findByText("You stop at the first price question.")).toBeTruthy();
+    expect(st.posts).toBe(2);
   });
 });

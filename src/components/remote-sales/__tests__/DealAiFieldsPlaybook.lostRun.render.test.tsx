@@ -1,8 +1,8 @@
 // @vitest-environment jsdom
 import { describe, it, expect, vi, afterEach } from "vitest";
 import { render, screen, cleanup, fireEvent, waitFor, within } from "@testing-library/react";
-import { AI_FIELDS_FREED, AI_FIELDS_LANDED, AI_FIELDS_RUNNING, AI_FIELDS_UNREAD, DealAiFields } from "../DealAiFields";
-import { DealPlaybook, PLAYBOOK_FREED, PLAYBOOK_LANDED, PLAYBOOK_RUNNING, PLAYBOOK_UNREAD } from "../DealPlaybook";
+import { AI_FIELDS_FREED, AI_FIELDS_LANDED, AI_FIELDS_RUNNING, AI_FIELDS_STOPPED, AI_FIELDS_UNREAD, DealAiFields } from "../DealAiFields";
+import { DealPlaybook, PLAYBOOK_FREED, PLAYBOOK_LANDED, PLAYBOOK_RUNNING, PLAYBOOK_STOPPED, PLAYBOOK_UNREAD } from "../DealPlaybook";
 
 /**
  * (sweep 2026-12-26) a deal's AI fields fill and its playbook review are paid AI runs whose answers are saved. When the
@@ -179,5 +179,57 @@ describe("a playbook review whose answer was lost", () => {
     expect(await screen.findByText(/It still did not load\./)).toBeTruthy();
     await waitFor(() => expect(st.reads).toBe(2));
     expect(st.posts).toHaveLength(1);
+  });
+});
+
+// Review round 48: a 504 says the platform stopped the run before it let go of its claim, so the button stays held,
+// saying it stopped, until the claim has gone stale (maxDuration + 60 s + 15 s from the press), not just the route's time.
+describe("an AI fields fill that the platform stopped (504)", () => {
+  it("says it stopped and stays held past the route's time, until the server has let go of the run", async () => {
+    let now = PRESS;
+    vi.spyOn(Date, "now").mockImplementation(() => now);
+    const st = serve(fieldsWith(OLD, true), { posts: [() => new Response("", { status: 504 }), () => json({ ok: true, found: 1, of: 1, calls: 2 })], reads: [() => json(fieldsWith(OLD, true))] });
+    render(<DealAiFields dealId="d1" />);
+    fireEvent.click(await screen.findByRole("button", { name: /Fill from calls/ }));
+    expect((await screen.findByText(AI_FIELDS_STOPPED)).closest("[role=status]")).toBeTruthy();
+    expect(fillButton().disabled).toBe(true);
+    now = PRESS + (90 + 15 + 5) * 1000;
+    fireEvent.click(screen.getByRole("button", { name: "Check again" }));
+    expect(await screen.findByText(/Nothing new yet\./)).toBeTruthy();
+    expect(document.body.textContent).toContain(AI_FIELDS_STOPPED);
+    expect(screen.queryByText(AI_FIELDS_FREED)).toBeNull();
+    expect(fillButton().disabled).toBe(true);
+    now = PRESS + (90 + 60 + 15) * 1000 + 1;
+    fireEvent.click(screen.getByRole("button", { name: "Check again" }));
+    expect((await screen.findByText(AI_FIELDS_FREED)).closest("[role=status]")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: /Fill again anyway/ }));
+    expect(await screen.findByText("Read 2 calls: answers for 1 of 1 fields.")).toBeTruthy();
+    expect(st.posts.length).toBe(2);
+  });
+});
+
+// Review round 48: a 504 says the platform stopped the run before it let go of its claim, so the button stays held,
+// saying it stopped, until the claim has gone stale (maxDuration + 60 s + 15 s from the press), not just the route's time.
+describe("a playbook review that the platform stopped (504)", () => {
+  it("says it stopped and stays held past the route's time, until the server has let go of the run", async () => {
+    let now = PRESS;
+    vi.spyOn(Date, "now").mockImplementation(() => now);
+    const st = serve(playbookWith(null, false), { posts: [() => new Response("", { status: 504 }), () => json({ ok: true, found: 0, of: 2, calls: 1 })], reads: [() => json(playbookWith(null, false))] });
+    render(<DealPlaybook dealId="d1" />);
+    fireEvent.click(await screen.findByRole("button", { name: /Review with AI/ }));
+    expect((await screen.findByText(PLAYBOOK_STOPPED)).closest("[role=status]")).toBeTruthy();
+    expect(reviewButton().disabled).toBe(true);
+    now = PRESS + (90 + 15 + 5) * 1000;
+    fireEvent.click(screen.getByRole("button", { name: "Check again" }));
+    expect(await screen.findByText(/Nothing new yet\./)).toBeTruthy();
+    expect(document.body.textContent).toContain(PLAYBOOK_STOPPED);
+    expect(screen.queryByText(PLAYBOOK_FREED)).toBeNull();
+    expect(reviewButton().disabled).toBe(true);
+    now = PRESS + (90 + 60 + 15) * 1000 + 1;
+    fireEvent.click(screen.getByRole("button", { name: "Check again" }));
+    expect((await screen.findByText(PLAYBOOK_FREED)).closest("[role=status]")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: /Review again anyway/ }));
+    expect(await screen.findByText("Read 1 call: evidence for 0 of 2 elements.")).toBeTruthy();
+    expect(st.posts.length).toBe(2);
   });
 });

@@ -4,7 +4,7 @@ import { runAgentsForCommentTagged } from "@/lib/coach/remote/engage/agents";
 import { hiddenFrom } from "@/lib/coach/remote/hidePhrases";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { rateLimit } from "@/lib/api/rateLimit";
-import { requireSalesCoachManager } from "@/lib/api/requireSalesCoachManager";
+import { requireSalesCoachManager, salesCoachManagerOrRefusal } from "@/lib/api/requireSalesCoachManager";
 import { notifyCommentMention, notifyRecordingEvent } from "@/lib/coach/recordings/notifyRecording";
 import { treeAllowsRepChecked } from "@/lib/api/treeAccess";
 import { visiblePitchIds } from "@/lib/coach/pitchScore/scoreVisibility";
@@ -83,8 +83,8 @@ export async function POST(req: NextRequest) {
   const limited = rateLimit(req, { id: "coach-pitch-recording-comment", windowMs: 60_000, max: 30 });
   if (limited) return limited;
 
-  const manager = await requireSalesCoachManager(req);
-  if (!manager) return NextResponse.json({ error: "Managers only." }, { status: 403 });
+  const manager = await salesCoachManagerOrRefusal(req);
+  if (manager instanceof NextResponse) return manager;
 
   let body: { pitchId?: unknown; sessionId?: unknown; timestampS?: unknown; body?: unknown; sendToRep?: unknown; visibility?: unknown; mentions?: unknown };
   try {

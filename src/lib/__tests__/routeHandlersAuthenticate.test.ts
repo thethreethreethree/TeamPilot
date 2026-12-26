@@ -11,7 +11,7 @@ import { readFileSync } from "node:fs";
  * A handler may also authenticate through a local helper in the same file.
  */
 const AUTH =
-  /getUser\(|resolveApiAuth|getCurrentAuthContext|getCurrentCompanyId|\brequire[A-Z]\w*\(|guardExtensionRequest|authenticateApiKey|readResource\(|readCall\(|CRON_SECRET|constantTimeEqual|x-care-session|getCareConversationByToken|callerScopedDb|requireVendorAdmin|[Bb]earer/;
+  /getUser\(|resolveApiAuth|getCurrentAuthContext|getCurrentCompanyId|\brequire[A-Z]\w*\(|guardExtensionRequest|authenticateApiKey|readResource\(|readCall\(|CRON_SECRET|constantTimeEqual|x-care-session|getCareConversationByToken|callerScopedDb|requireVendorAdmin|salesCoachManagerOrRefusal\(|[Bb]earer/;
 
 const PUBLIC: Record<string, string> = {
   "ai/analyze POST": "retired: answers 410 and does nothing",

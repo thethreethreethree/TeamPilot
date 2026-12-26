@@ -1,7 +1,7 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 
 vi.mock("@/lib/api/rateLimit", () => ({ rateLimit: () => null }));
-vi.mock("@/lib/api/requireSalesCoachManager", () => ({ requireSalesCoachManager: vi.fn(async () => ({ userId: "m1", companyId: "co1" })) }));
+vi.mock("@/lib/api/requireSalesCoachManager", async () => (await import("@/test/salesCoachManagerMock")).salesCoachManagerMock(vi.fn(async () => ({ userId: "m1", companyId: "co1" }))));
 vi.mock("@/lib/supabase/server", () => ({ createClient: vi.fn() }));
 const ROW = { session_id: "s1", rep_id: "r1", transcript_version: 1, talk_ratio_time: 0.4, longest_rep_monologue_ms: 1000, longest_customer_story_ms: 0, interactivity: 5, patience_ms: 900, rep_questions_per_hour: 12, coaching_sessions: { started_at: new Date().toISOString(), context: "phone" } };
 const st = vi.hoisted(() => ({ filters: [] as Array<[string, string, unknown]>, stats: null as unknown[] | null, scores: [] as unknown[], scoresError: null as null | { message: string } }));

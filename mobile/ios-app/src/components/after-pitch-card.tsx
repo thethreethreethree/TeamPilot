@@ -199,7 +199,7 @@ export function AfterPitchCard({
   const make = useCallback(async () => {
     const pressedAt = Date.now();
     setPhase('working');
-    const result = await generateAfterPitch(sessionId);
+    const result = await generateAfterPitch(sessionId, pressedAt);
     if (result.ok) {
       holdUntilRef.current = null;
       setSummary(result.summary);
@@ -219,6 +219,16 @@ export function AfterPitchCard({
       // Another press is already building it and will store it. Offer a read, never this paid press
       // again (review round 43).
       holdUntilRef.current = busyHoldUntil(pressedAt, AFTER_PITCH_MAX_S);
+      busyLineRef.current = result.message;
+      setMessage(result.message);
+      setNothingYet(false);
+      setPhase('busy');
+      return;
+    }
+    if (result.reason === 'lost') {
+      // The debrief may have been built, or may still be (review round 48): held behind Check again, which only reads,
+      // so the paid press is not offered again until that build has had time to finish.
+      holdUntilRef.current = result.until;
       busyLineRef.current = result.message;
       setMessage(result.message);
       setNothingYet(false);

@@ -27,7 +27,8 @@ import { humanError } from '@/lib/error-message';
 import { coachGet, coachPost } from '@/lib/coach-api';
 import { authFailureOf, type AuthFailure } from '@/lib/auth-failure';
 import { type RecoveryResult, isRecoveryStatus } from '@/lib/transcript-recovery';
-import { busyRunMessage } from '@/lib/busy-run';
+import { AFTER_PITCH_MAX_S, busyRunMessage } from '@/lib/busy-run';
+import { lostRunHold } from '@/lib/paid-run-hold';
 
 export type Strength = { point: string; example: string };
 export type Growth = { opportunity: string; nextStep: string };
@@ -53,6 +54,11 @@ export type AfterPitchResult =
   | { ok: false; reason: 'needs-shim'; why: AuthFailure | null }
   /** Another press is already building this debrief; nothing was paid for (review round 43). */
   | { ok: false; reason: 'busy'; message: string }
+  /**
+   * The answer was lost, or the platform stopped the build (review round 48): the debrief may have been built, or may
+   * still be. `until` is when a read that still shows nothing frees the press.
+   */
+  | { ok: false; reason: 'lost'; message: string; until: number }
   | { ok: false; reason: 'failed'; message?: string };
 
 function classify(e: unknown): AfterPitchResult {
@@ -80,7 +86,7 @@ export async function readAfterPitch(sessionId: string): Promise<AfterPitchResul
   }
 }
 
-export async function generateAfterPitch(sessionId: string): Promise<AfterPitchResult> {
+export async function generateAfterPitch(sessionId: string, pressedAt: number = Date.now()): Promise<AfterPitchResult> {
   try {
     const data = await coachPost<{ summary: AfterPitch | null; isOwner: boolean }>(
       `/api/coach/sales-session/${sessionId}/after-pitch`,
@@ -88,6 +94,8 @@ export async function generateAfterPitch(sessionId: string): Promise<AfterPitchR
     );
     return { ok: true, summary: data?.summary ?? null, isOwner: Boolean(data?.isOwner) };
   } catch (e) {
+    const lost = lostRunHold(e, pressedAt, AFTER_PITCH_MAX_S, AFTER_PITCH_MAX_S, 'Your debrief');
+    if (lost) return { ok: false, reason: 'lost', message: lost.line, until: lost.until };
     return classify(e);
   }
 }

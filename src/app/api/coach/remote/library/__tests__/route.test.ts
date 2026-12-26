@@ -11,9 +11,7 @@ vi.mock("@/lib/coach/remote/hidePhrases", () => ({ hiddenFrom: vi.fn(async () =>
 vi.mock("@/lib/api/rateLimit", () => ({ rateLimit: () => null }));
 const who = vi.hoisted(() => ({ userId: "peer", manager: false, tree: [] as string[], treeFails: false }));
 vi.mock("@/lib/api/resolveApiAuth", () => ({ resolveApiAuth: vi.fn(async () => ({ userId: who.userId, companyId: "co1" })) }));
-vi.mock("@/lib/api/requireSalesCoachManager", () => ({
-  requireSalesCoachManager: vi.fn(async () => (who.manager ? { userId: who.userId, companyId: "co1" } : null)),
-}));
+vi.mock("@/lib/api/requireSalesCoachManager", async () => (await import("@/test/salesCoachManagerMock")).salesCoachManagerMock(vi.fn(async () => (who.manager ? { userId: who.userId, companyId: "co1" } : null))));
 vi.mock("@/lib/api/treeAccess", () => ({ treeFilterRepsChecked: vi.fn(async (_r: unknown, ids: string[]) => (who.treeFails ? null : ids.filter((i) => who.tree.includes(i)))) }));
 vi.mock("@/lib/api/callerScopedDb", () => ({ callerScopedDb: () => null }));
 vi.mock("@/lib/supabase/server", () => ({ createClient: async () => ({}) }));

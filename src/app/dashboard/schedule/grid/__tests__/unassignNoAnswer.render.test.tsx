@@ -135,3 +135,44 @@ describe("Schedule grid: an unassign whose answer was lost", () => {
     expect(await screen.findByText("Couldn't unassign Pat Lee. Only a manager can change shifts.")).toBeTruthy();
   });
 });
+
+/**
+ * Review round 48: the page kept one "may still be landing" slot, so two unassigns that both lost their answer shared it.
+ * The first one's timer settling cleared the second's line and gave its Unassign back while that one could still be
+ * landing. Each lost unassign now keeps its own hold, keyed by shift and person.
+ */
+describe("Schedule grid: two unassigns that both lost their answer", () => {
+  const EMP2 = { ...EMP, id: "e2", name: "Sam Roe" };
+  it("each keeps its own line and its own held Unassign; the first settling leaves the second held", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    vi.stubGlobal("fetch", vi.fn(async (url: string, init?: RequestInit) => {
+      if (url.includes("/api/schedule/events") && init?.method === "POST") throw new TypeError("Failed to fetch");
+      if (url.includes("/api/schedule/events")) {
+        return new Response(JSON.stringify(stateWith(["e1", "e2"])), { status: 200, headers: { "Content-Type": "application/json" } });
+      }
+      if (url.includes("/api/schedule/employees")) return new Response(JSON.stringify({ employees: [EMP, EMP2] }), { status: 200 });
+      return new Response("{}", { status: 404 });
+    }));
+    render(<GridPage />);
+    const pat = () => screen.getByTitle("Unassign Pat Lee from this shift") as HTMLButtonElement;
+    const sam = () => screen.getByTitle("Unassign Sam Roe from this shift") as HTMLButtonElement;
+    await press();
+    await screen.findByText(/shows Pat Lee on this shift, but the unassign may still be landing/);
+    await act(async () => { vi.advanceTimersByTime(10_000); });
+    fireEvent.click(sam());
+    await screen.findByText(/shows Sam Roe on this shift, but the unassign may still be landing/);
+    expect(pat().disabled).toBe(true);
+    expect(sam().disabled).toBe(true);
+    // Past the first press's window, not the second's: only Pat's hold settles.
+    await act(async () => { vi.advanceTimersByTime((SCHEDULE_EVENTS_MAX_S + 15) * 1000 - 10_000 + 1_000); });
+    expect(await screen.findByText("Couldn't unassign Pat Lee. They are still on this shift. Try again.")).toBeTruthy();
+    expect(screen.queryByText(/shows Pat Lee on this shift, but the unassign may still be landing/)).toBeNull();
+    expect(screen.getByText(/shows Sam Roe on this shift, but the unassign may still be landing/).closest("[role=status]")).toBeTruthy();
+    expect(pat().disabled).toBe(false);
+    expect(sam().disabled).toBe(true);
+    await act(async () => { vi.advanceTimersByTime(10_000); });
+    expect(await screen.findByText("Couldn't unassign Sam Roe. They are still on this shift. Try again.")).toBeTruthy();
+    await waitFor(() => expect(sam().disabled).toBe(false));
+    expect(screen.queryByText(/may still be landing/)).toBeNull();
+  });
+});

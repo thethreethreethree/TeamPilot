@@ -24,6 +24,8 @@ import { readUnconfirmedReply, markUnconfirmedReply, clearUnconfirmedReply } fro
 import { readKeptReplyDraft, keepReplyDraft } from "@/lib/care/keptReplyDraft";
 import { madeSincePress } from "@/lib/http/madeSincePress";
 import LoadFailedLine from "@/components/ui/LoadFailedLine";
+import { freedRunLine, heldRunLine, usePaidRunHold } from "@/lib/http/usePaidRunHold";
+import { CARE_TOOL_MAX_S } from "@/lib/http/webRunWindows";
 
 // The reply typed on the phone, kept for its own conversation (founder 2026-12-24: a stray tap, a sign-in or a switch to
 // the desktop view must not wipe what was typed). The same per-conversation store the desktop inbox uses, so a reply
@@ -143,6 +145,8 @@ const SEND_ABSENT =
 const SEND_UNREAD =
   "The server did not answer, so this reply may have been sent, and the conversation could not be read. Use Try again to read it before sending again, so it is not sent twice.";
 // Co-pilot and Ask Coach save nothing: a lost answer is a reply that did not come back.
+// The held and freed lines name the run as the desktop's panels do.
+const TOOL_NOUN: Partial<Record<ToolKey, string>> = { summarize: "The summary", dissect: "The dissection" };
 const AI_NO_ANSWER = "The server did not answer, so no reply came back.";
 
 /**
@@ -183,7 +187,13 @@ export function CareRadialHome() {
     loading: boolean;
     result: string | null;
     error: string | null;
+    // Summarize and Dissect: the run's hold key, as on the desktop (`${tool}:${conversation}`).
+    key?: string;
   } | null>(null);
+  // Summarize and Dissect save nothing, and their routes take a run claim (sweep 2026-12-26, A21): a lost answer was
+  // freed at once with "Couldn't reach the server.", which may be false (the run may be going, and paid for). It is now
+  // held as the desktop holds it, by the same hook and window, until that run has had time to finish.
+  const toolHold = usePaidRunHold(CARE_TOOL_MAX_S);
 
   const [reply, setReply] = useState<{
     text: string;
@@ -522,36 +532,32 @@ export function CareRadialHome() {
       window.location.href = `/dashboard/care/conversations/${current.id}`;
       return;
     }
-    setSheet({ tool, label, loading: true, result: null, error: null });
-    try {
-      const { url, body } = toolRequest(tool, current.id);
-      const res = await fetch(url, {
+    const key = `${tool}:${current.id}`;
+    setSheet({ tool, label, loading: true, result: null, error: null, key });
+    const { url, body } = toolRequest(tool, current.id);
+    const out = await toolHold.send<Record<string, unknown>>(key, () =>
+      fetch(url, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(body ?? {}),
-      });
-      const data = await res.json().catch(() => null);
-      if (!res.ok) {
-        setSheet({
-          tool,
-          label,
-          loading: false,
-          result: null,
-          error: data?.detail ?? data?.error ?? `${label} unavailable.`,
-        });
-        return;
-      }
-      setSheet({ tool, label, loading: false, result: pickResultText(data), error: null });
-    } catch {
-      setSheet({
-        tool,
-        label,
-        loading: false,
+      }),
+    );
+    // The answer lands only on the sheet still open for this run.
+    const put = (next: { result: string | null; error: string | null }) =>
+      setSheet((s) => (s && s.key === key ? { ...s, loading: false, ...next } : s));
+    // Lost, already being written, or held from an earlier press: the sheet's held line says so.
+    if (out.kind === "skipped" || out.kind === "held") return put({ result: null, error: null });
+    if (out.kind === "refused") {
+      const data = out.body as { detail?: string; error?: string } | null;
+      return put({
         result: null,
-        error: "Couldn't reach the server.",
+        error: isSignedOut(out.status, data) ? SIGNED_OUT : data?.detail ?? data?.error ?? `${label} unavailable.`,
       });
     }
+    put({ result: pickResultText(out.body), error: null });
   }
+
+  const sheetHold = sheet?.key ? toolHold.holds[sheet.key] : undefined;
 
   return (
     <div className="fixed inset-0 z-[60] flex flex-col bg-[#0a0a0f] text-white overflow-hidden">
@@ -820,6 +826,17 @@ export function CareRadialHome() {
             ) : sheet.error ? (
               <p className="text-xs text-red-300" role="alert">
                 {sheet.error}
+              </p>
+            ) : sheetHold ? (
+              <p className="text-xs text-amber-300" role="status">
+                {heldRunLine(sheetHold, TOOL_NOUN[sheet.tool] ?? sheet.label, "it is not asked for again")}
+              </p>
+            ) : sheet.key && toolHold.freed === sheet.key && sheet.result === null ? (
+              <p className="text-xs text-amber-300" role="alert">
+                {freedRunLine(TOOL_NOUN[sheet.tool] ?? sheet.label)}{" "}
+                <button type="button" onClick={() => void runTool(sheet.tool, sheet.label)} className="font-semibold underline">
+                  Ask again
+                </button>
               </p>
             ) : (
               <p className="text-sm text-white/85 whitespace-pre-wrap leading-relaxed">

@@ -85,3 +85,18 @@ export function parseForecastAmount(text: string): number | null {
 export function amountText(amount: number | null): string {
   return amount === null ? '—' : (money(amount) ?? '—');
 }
+
+/**
+ * Whether a submission whose answer was lost landed (sweep 2026-12-26): the newest of the caller's own for this category
+ * is newer than the one shown before the press (`before`, its createdAt, or null when there was none) and has the amount
+ * sent. Saying "Nothing was sent; try again." without looking could save the same number twice.
+ */
+export function forecastLanded(before: string | null, after: ForecastData, category: ForecastCategory, amount: number): boolean {
+  const now = latestOwn(after, category);
+  if (!now || now.amount !== amount) return false;
+  return before === null || now.createdAt > before;
+}
+
+/** Said when the answer was lost and the read back does not show the number yet: the typed number is kept. */
+export const FORECAST_NOT_SHOWN =
+  'The server did not answer, and your forecast is not in your history yet. Pull down to check again before you submit it, so it is not saved twice.';

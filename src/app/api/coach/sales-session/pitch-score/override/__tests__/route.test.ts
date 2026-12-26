@@ -41,7 +41,7 @@ vi.mock("@/lib/coach/remote/hidePhrases", () => ({
     return hide.ids;
   }),
 }));
-vi.mock("@/lib/api/requireSalesCoachManager", () => ({ requireSalesCoachManager: vi.fn() }));
+vi.mock("@/lib/api/requireSalesCoachManager", async () => (await import("@/test/salesCoachManagerMock")).salesCoachManagerMock(vi.fn()));
 vi.mock("@/lib/api/rateLimit", () => ({ rateLimit: vi.fn(() => null) }));
 vi.mock("@/lib/coach/pitchScore/readPitchScore", () => ({
   readPitchScore: vi.fn(),

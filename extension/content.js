@@ -602,15 +602,47 @@
   // tool's Run now stays held with a plain line until the route's maxDuration (60 s on every tool route) plus 15 s from
   // the press, then frees with one sentence. Held in the extension's own storage, so closing and opening the panel
   // inside that window keeps it held. Nothing typed is touched.
+  // A 504 or 408 on a tool whose route takes a run claim (`claimed` in config.js) is different (review round 48): the
+  // platform stopped the function at its maxDuration, so it never let go of its claim, and the server answers the next
+  // press "still being worked on" until the claim goes stale, 60 s after that. Held until the press plus 60 + 60 + 15 s,
+  // with the web's stoppedRunLine sentence (src/lib/http/lostAnswer.ts).
+  // The server's claim is keyed on the conversation sent, so a hold is too (review round 48): a lost Dissect on one
+  // thread no longer holds Dissect on another. Held as "<tool>|<key of the conversation>"; a hold stored by an earlier
+  // version under the bare tool key still reads, and holds that tool on every thread until its time passes.
   const HOLDS_KEY = "careToolHolds";
   const RUN_HOLD_MS = (60 + 15) * 1000;
-  // toolKey → { until, busy }: busy when the server said a run is already going.
+  const STOPPED_HOLD_MS = (60 + 60 + 15) * 1000;
+  // holdKey → { until, busy, stopped }: busy when the server said a run is already going, stopped when the platform
+  // stopped the run (a 504 or 408 on a claimed route).
   const toolHolds = {};
   const holdTimers = {};
   const toolByKey = (key) => CARE_TOOLS.find((t) => t.key === key);
-  function heldUntil(key) {
-    const h = toolHolds[key];
-    return h && typeof h.until === "number" && h.until > Date.now() ? h.until : 0;
+  // A short key for the exact text sent, never the text itself: two FNV-1a hashes and the length. A collision only
+  // holds one tool on one more thread.
+  function threadKey(text) {
+    const s = String(text || "");
+    let a = 0x811c9dc5;
+    let b = 0x9747b28c;
+    for (let i = 0; i < s.length; i++) {
+      const c = s.charCodeAt(i);
+      a = Math.imul(a ^ c, 16777619);
+      b = Math.imul(b ^ c, 2246822519);
+    }
+    return (a >>> 0).toString(16).padStart(8, "0") + (b >>> 0).toString(16).padStart(8, "0") + "." + s.length;
+  }
+  const holdKeyFor = (tool, text) => tool.key + "|" + threadKey(text);
+  const toolOfHoldKey = (key) => toolByKey(String(key).split("|")[0]);
+  const liveHold = (h) => (h && typeof h.until === "number" && h.until > Date.now() ? h : null);
+  // The hold on this tool for the conversation that is read now (or an earlier version's hold on every thread).
+  function heldFor(tool, text = currentSelection) {
+    const mine = liveHold(toolHolds[holdKeyFor(tool, text)]);
+    const every = liveHold(toolHolds[tool.key]);
+    if (mine && every) return mine.until >= every.until ? mine : every;
+    return mine || every;
+  }
+  function heldUntil(tool) {
+    const h = heldFor(tool);
+    return h ? h.until : 0;
   }
   function holdClock(until) {
     try {
@@ -620,6 +652,10 @@
     }
   }
   function heldLine(tool, h) {
+    // The same words as stoppedRunLine (src/lib/http/lostAnswer.ts), then when it frees.
+    if (h.stopped) {
+      return `${tool.label} stopped before it finished, so it stays off until the server has let go of that run, and nothing is paid for twice. It frees at ${holdClock(h.until)}.`;
+    }
     return h.busy
       ? `${tool.label} is still being worked on. It stays held until ${holdClock(h.until)}, so it is not paid for twice.`
       : `${tool.label} did not answer, so it may still be working. It stays held until ${holdClock(h.until)}, so it is not paid for twice.`;
@@ -627,8 +663,9 @@
   function freedLine(tool) {
     return `${tool.label} did not come back. You can ask for it again.`;
   }
-  // One line per tool, in its own box that no result redraws, so running another tool never hides it.
-  function setHoldLine(tool, text) {
+  // One line per tool, in its own box that no result redraws, so running another tool never hides it. `held` marks a
+  // line that says the tool is held, so reading another thread can take it away.
+  function setHoldLine(tool, text, held) {
     const box = $("holdInfo");
     if (!box) return;
     let line = box.querySelector(`[data-hold="${tool.key}"]`);
@@ -644,23 +681,30 @@
       box.append(line);
     }
     line.textContent = text;
+    if (held) line.dataset.held = "1";
+    else delete line.dataset.held;
   }
   // The tool's own Run: the grid button for a tool that runs straight away, the form's Run for one that takes text.
   // A held tool that takes text still opens its form, so what was typed can be read.
   function paintHold(tool) {
     if (stale) return;
-    const held = !!heldUntil(tool.key);
+    const held = !!heldUntil(tool);
     const btn = root.querySelector(`.tool[data-i="${CARE_TOOLS.indexOf(tool)}"]`);
     if (btn && !tool.input && tool.endpoint) btn.disabled = held || !currentSelection;
     const form = $("toolForm");
     if (form && form.dataset.tool === tool.key && $("toolRun")) $("toolRun").disabled = held;
   }
+  // Every tool against the conversation read now: a held tool shows its line, and a held line from another thread goes.
   function paintHolds() {
-    for (const key of Object.keys(toolHolds)) {
-      const tool = toolByKey(key);
-      if (!tool || !heldUntil(key)) continue;
+    if (stale) return;
+    for (const tool of CARE_TOOLS) {
+      const h = heldFor(tool);
       paintHold(tool);
-      setHoldLine(tool, heldLine(tool, toolHolds[key]));
+      if (h) setHoldLine(tool, heldLine(tool, h), true);
+      else {
+        const line = $("holdInfo") && $("holdInfo").querySelector(`[data-hold="${tool.key}"]`);
+        if (line && line.dataset.held === "1") line.remove();
+      }
     }
   }
   let holdsSaving = Promise.resolve();
@@ -679,25 +723,34 @@
     });
     return holdsSaving;
   }
-  function scheduleFree(tool) {
-    clearTimeout(holdTimers[tool.key]);
-    const h = toolHolds[tool.key];
-    if (!h) return;
-    holdTimers[tool.key] = setTimeout(() => {
-      if (toolHolds[tool.key] !== h) return;
-      delete toolHolds[tool.key];
-      void storeHold(tool.key, null, h);
+  function scheduleFree(key) {
+    clearTimeout(holdTimers[key]);
+    const h = toolHolds[key];
+    const tool = toolOfHoldKey(key);
+    if (!h || !tool) return;
+    holdTimers[key] = setTimeout(() => {
+      if (toolHolds[key] !== h) return;
+      // Said only when this hold was the one shown for the conversation read now.
+      const shown = (key === tool.key || key === holdKeyFor(tool, currentSelection));
+      delete toolHolds[key];
+      void storeHold(key, null, h);
       paintHold(tool);
-      if (!stale) setHoldLine(tool, freedLine(tool));
+      if (stale || !shown) return;
+      const next = heldFor(tool);
+      setHoldLine(tool, next ? heldLine(tool, next) : freedLine(tool), !!next);
     }, Math.max(0, h.until - Date.now()));
   }
-  function holdTool(tool, pressedAt, busy) {
-    const h = { until: pressedAt + RUN_HOLD_MS, busy: !!busy };
-    toolHolds[tool.key] = h;
-    void storeHold(tool.key, h);
+  // `text` is the conversation the press sent; `stopped` is a 504 or 408 on a claimed route (review round 48).
+  function holdTool(tool, pressedAt, busy, text, stopped) {
+    const key = holdKeyFor(tool, text);
+    const h = stopped
+      ? { until: pressedAt + STOPPED_HOLD_MS, busy: false, stopped: true }
+      : { until: pressedAt + RUN_HOLD_MS, busy: !!busy };
+    toolHolds[key] = h;
+    void storeHold(key, h);
     paintHold(tool);
-    setHoldLine(tool, heldLine(tool, h));
-    scheduleFree(tool);
+    if (text === currentSelection) setHoldLine(tool, heldLine(tool, h), true);
+    scheduleFree(key);
   }
   // A hold from a panel that was closed inside its window comes back with this one; one whose time has passed is gone.
   const holdsLoaded = (async () => {
@@ -706,10 +759,10 @@
       const all = (got && got[HOLDS_KEY]) || {};
       let pruned = false;
       for (const [key, h] of Object.entries(all)) {
-        const tool = toolByKey(key);
-        if (tool && h && typeof h.until === "number" && h.until > Date.now() && h.until <= Date.now() + RUN_HOLD_MS) {
-          toolHolds[key] = { until: h.until, busy: !!h.busy };
-          scheduleFree(tool);
+        const tool = toolOfHoldKey(key);
+        if (tool && h && typeof h.until === "number" && h.until > Date.now() && h.until <= Date.now() + STOPPED_HOLD_MS) {
+          toolHolds[key] = h.stopped ? { until: h.until, busy: false, stopped: true } : { until: h.until, busy: !!h.busy };
+          scheduleFree(key);
         } else {
           delete all[key];
           pruned = true;
@@ -762,14 +815,16 @@
     }
     if (!tool.input && primary) hideInputForm();
     // Held: an earlier press may still be running and would be paid for again (sweep 2026-12-26).
-    if (heldUntil(tool.key)) {
+    if (heldUntil(tool)) {
       paintHold(tool);
-      setHoldLine(tool, heldLine(tool, toolHolds[tool.key]));
+      setHoldLine(tool, heldLine(tool, heldFor(tool)), true);
       if (primary) release();
       return;
     }
     setHoldLine(tool, "");
     const pressedAt = Date.now();
+    // The conversation this press sends: the hold it may leave is keyed on it (review round 48).
+    const sentText = currentSelection;
     // Co-Pilot streams the reply as it forms (perceived-speed fix). Falls back to the request path below on any
     // failure, so streaming can never break the working flow. Other tools use the request path directly.
     if (tool.key === "copilot" && !noStream && chrome.runtime && typeof chrome.runtime.connect === "function") {
@@ -797,14 +852,14 @@
       // The worker may have sent it before the channel closed: held, never "couldn't reach" (sweep 2026-12-26).
       out.classList.add("hide");
       out.innerHTML = "";
-      holdTool(tool, pressedAt, false);
+      holdTool(tool, pressedAt, false, sentText);
       return;
     }
     if (stale) return;
     if (!resp || resp.status === 0) {
       out.classList.add("hide");
       out.innerHTML = "";
-      holdTool(tool, pressedAt, false);
+      holdTool(tool, pressedAt, false, sentText);
       return;
     }
 
@@ -837,7 +892,7 @@
     if (busyRun || ((status >= 500 || status === 408) && !sentenceOf(data)) || (status >= 200 && status < 300 && !answered(data))) {
       out.classList.add("hide");
       out.innerHTML = "";
-      holdTool(tool, pressedAt, busyRun);
+      holdTool(tool, pressedAt, busyRun, sentText, !busyRun && !!tool.claimed && (status === 504 || status === 408));
       return;
     }
     if (status < 200 || status >= 300) {
@@ -1066,11 +1121,12 @@
         info.textContent = note || "Nothing selected — highlight the conversation on the page, then click again.";
       }
     }
-    // A held tool stays held whatever is read (sweep 2026-12-26).
+    // A held tool stays held on the conversation it was pressed on, and only there (review round 48).
     root.querySelectorAll(".tool[data-endpoint]").forEach((b) => {
       const t = CARE_TOOLS[Number(b.dataset.i)];
-      b.disabled = !currentSelection || (!!t && !t.input && !!heldUntil(t.key));
+      b.disabled = !currentSelection || (!!t && !t.input && !!heldUntil(t));
     });
+    paintHolds();
   }
 
   function readSelection() {

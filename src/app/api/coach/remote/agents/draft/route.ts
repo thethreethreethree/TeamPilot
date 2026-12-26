@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { callerScopedDb } from "@/lib/api/callerScopedDb";
 import { createClient } from "@/lib/supabase/server";
 import { rateLimit } from "@/lib/api/rateLimit";
-import { requireSalesCoachManager } from "@/lib/api/requireSalesCoachManager";
+import { salesCoachManagerOrRefusal } from "@/lib/api/requireSalesCoachManager";
 import { agentDraftCoach } from "@/lib/claude";
 import { canUseFlow } from "@/lib/coach/remote/engage/agents";
 import { AGENT_DRAFT_SYSTEM, DESCRIPTION_MAX, DESCRIPTION_MIN, agentDraftPrompt, parseAgentDraft, type DraftRefs } from "@/lib/coach/remote/engage/agentDraft";
@@ -25,8 +25,8 @@ export const maxDuration = 60;
 export async function POST(req: NextRequest) {
   const limited = rateLimit(req, { id: "remote-agent-draft", windowMs: 60_000, max: 10 });
   if (limited) return limited;
-  const mgr = await requireSalesCoachManager(req);
-  if (!mgr) return NextResponse.json({ error: "Only a manager or admin can make agents." }, { status: 403 });
+  const mgr = await salesCoachManagerOrRefusal(req, "Only a manager or admin can make agents.");
+  if (mgr instanceof NextResponse) return mgr;
   let b: { description?: unknown };
   try {
     b = await readJsonObject(req);

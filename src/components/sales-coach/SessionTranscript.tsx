@@ -279,7 +279,8 @@ export function SessionTranscript({
     // is up a read that shows nothing new only offers Check again (review round 43). The route answers before the AI runs
     // (it works after the response), so a 2xx cut off does not mean the refresh has stopped; only a 504 or 408 does.
     if (r.unknown) {
-      refreshRun.current = markLost(run, r.status && (r.status < 200 || r.status >= 300) ? r.status : null);
+      // The transcript-edit route takes no run claim, so a 504 only says it ended (review round 48).
+      refreshRun.current = markLost(run, r.status && (r.status < 200 || r.status >= 300) ? r.status : null, false);
       setRefreshUnsure({ builtAt, read: "running" });
       setRefreshing("sent");
       await checkNotes(builtAt);

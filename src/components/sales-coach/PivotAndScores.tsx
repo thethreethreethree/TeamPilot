@@ -15,7 +15,8 @@ import {
 import { ExpertOnly } from "@/components/experience/ExpertOnly";
 import { Collapsible } from "@/components/ui/Collapsible";
 import { answerMayHaveLanded } from "@/lib/http/fetchJson";
-import { busyRunSentence, claimStaleMs, LOST_MARGIN_MS, lossTimedOut, lostRunEndsAt, markLost, startLostRun } from "@/lib/http/lostAnswer";
+import { busyRunSentence, lostRunEndsAt, markLost, startLostRun } from "@/lib/http/lostAnswer";
+import { SCORES_MAX_S } from "@/lib/http/webRunWindows";
 
 /**
  * PivotAndScores — the two additions the founder asked to append to the summary
@@ -57,8 +58,6 @@ type ScoresResult =
   | { state: "held"; busy: boolean; until: number; stopped?: boolean } // the answer was lost, or a run is already going
   | { state: "freed" }; // a lost run has had time to finish
 
-/** The summary-scores route's maxDuration (src/app/api/coach/sales-session/[id]/summary-scores/route.ts). */
-const SCORES_MAX_S = 60;
 export const SCORES_HELD_LOST =
   "Your scores did not come back and may still be being worked out, so they are not asked for again until that run has had time to finish, and nothing is paid for twice.";
 export const SCORES_HELD_BUSY =
@@ -104,9 +103,9 @@ function fetchScores(sessionId: string): Promise<ScoresResult> {
     const busy = res ? busyRunSentence(res.status, d) !== null : false;
     if (!res || (res.ok && !d) || (!res.ok && answerMayHaveLanded(res.status, d)) || busy) {
       const lost = busy ? run : markLost(run, res?.status ?? null);
-      const timedOut = !busy && lossTimedOut(res?.status);
-      if (lost.stopped && !timedOut) return { state: "freed" };
-      const held = timedOut ? { busy: false, stopped: true, until: run.pressedAt + claimStaleMs(SCORES_MAX_S) + LOST_MARGIN_MS } : { busy, until: lostRunEndsAt(lost) };
+      if (lost.stopped) return { state: "freed" };
+      // A timeout (504/408) is held until the run's claim goes stale: markLost lengthens its window (review round 48).
+      const held = lost.timedOut ? { busy: false, stopped: true, until: lostRunEndsAt(lost) } : { busy, until: lostRunEndsAt(lost) };
       scoresHolds.set(sessionId, held);
       return { state: "held", ...held };
     }

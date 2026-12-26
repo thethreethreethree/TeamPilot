@@ -24,7 +24,7 @@ beforeEach(() => {
 
 /** POST topic-groups/suggest: managers only; only 2+-call ungrouped topics go to the model; nothing is stored. */
 vi.mock("@/lib/api/rateLimit", () => ({ rateLimit: () => null }));
-vi.mock("@/lib/api/requireSalesCoachManager", () => ({ requireSalesCoachManager: vi.fn(async () => ({ userId: "m1", companyId: "co1" })) }));
+vi.mock("@/lib/api/requireSalesCoachManager", async () => (await import("@/test/salesCoachManagerMock")).salesCoachManagerMock(vi.fn(async () => ({ userId: "m1", companyId: "co1" }))));
 vi.mock("@/lib/api/callerScopedDb", () => ({ callerScopedDb: () => ({}) }));
 const st = vi.hoisted(() => ({ prompt: "", text: "" }));
 vi.mock("@/lib/claude", () => ({

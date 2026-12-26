@@ -2,6 +2,7 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
+import { claimStaleMs, LOST_MARGIN_MS, stoppedRunLine } from "@/lib/http/lostAnswer";
 
 /**
  * Sweep 2026-12-26: a Sales Coach tool whose answer was lost (no answer, a 2xx cut off, a 5xx or 408 with no sentence)
@@ -49,6 +50,12 @@ async function press(label: string) {
 }
 const PAGE = location.host + location.pathname + location.search + location.hash;
 const WINDOW_MS = 75_000;
+const STOPPED_MS = 135_000;
+const START_URL = location.href;
+const holdKeys = () => Object.keys((store.salesToolHolds as Record<string, unknown>) || {});
+const select = (text: string) => {
+  window.getSelection = (() => ({ toString: () => text })) as unknown as typeof window.getSelection;
+};
 
 beforeEach(() => {
   vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "setInterval", "clearInterval", "Date"] });
@@ -91,6 +98,7 @@ afterEach(() => {
   delete (globalThis as { __salesCoachConfigLoaded?: boolean }).__salesCoachConfigLoaded;
   delete (globalThis as { chrome?: unknown }).chrome;
   delete (window as { __salesStorageListener?: unknown }).__salesStorageListener;
+  if (location.href !== START_URL) history.replaceState(null, "", START_URL);
 });
 
 describe("Sales Coach panel: a lost answer holds that tool's Run (sweep 2026-12-26)", () => {
@@ -115,7 +123,7 @@ describe("Sales Coach panel: a lost answer holds that tool's Run (sweep 2026-12-
     await flush();
     expect(tool("Prospect Intel").disabled).toBe(false);
     expect(holdLine("dissect")?.textContent).toBe("Prospect Intel did not come back. You can ask for it again.");
-    expect((store.salesToolHolds as Record<string, unknown>).dissect).toBeUndefined();
+    expect(holdKeys()).toEqual([]);
     answers.push({ status: 200, data: { dissect: { hasSignal: true, summary: "They are price shopping." } } });
     await press("Prospect Intel");
     expect(toolCalls()).toBe(2);
@@ -128,8 +136,7 @@ describe("Sales Coach panel: a lost answer holds that tool's Run (sweep 2026-12-
     ["the worker's network status", { status: 0, data: { error: "network", host: "elostate.com" } }],
     ["a 2xx cut off on the way (an empty body)", { status: 200, data: {} }],
     ["a 2xx cut off on the way (not JSON)", { status: 200, data: { _nonjson: "{\"dissect\":{\"hasSig" } }],
-    ["a 504 with no sentence", { status: 504, data: { _nonjson: "An error occurred with your deployment" } }],
-    ["a 408 with no sentence", { status: 408, data: {} }],
+    ["a 502 with no sentence", { status: 502, data: { _nonjson: "Bad gateway" } }],
   ])("%s is held", async (_n, answer) => {
     mount();
     await flush();
@@ -207,10 +214,132 @@ describe("Sales Coach panel: a lost answer holds that tool's Run (sweep 2026-12-
     expect(holdLine("dissect")?.textContent).toBe("Prospect Intel did not come back. You can ask for it again.");
   });
 
-  it("the 75 s window is both tool routes' maxDuration (60) plus 15", () => {
+  it("the 75 s window is both tool routes' maxDuration (60) plus 15; a stopped run's is the claim's stale time plus 15", () => {
     expect(CONTENT).toContain("const RUN_HOLD_MS = (60 + 15) * 1000;");
+    expect(CONTENT).toContain("const STOPPED_HOLD_MS = (60 + 60 + 15) * 1000;");
+    expect(STOPPED_MS).toBe(claimStaleMs(60) + LOST_MARGIN_MS);
     for (const r of ["dissect", "suggest"]) {
       expect(readFileSync(join(process.cwd(), "src/app/api/coach/extension", r, "route.ts"), "utf8")).toMatch(/export const maxDuration = 60;/);
     }
+  });
+
+  // Review round 48 (supervisor): a 504 or 408 on the claimed route never released its claim, so the next press was told
+  // "still being worked on" for another minute after the 75 s hold freed it.
+  it.each([
+    ["a 504", { status: 504, data: { _nonjson: "An error occurred with your deployment" } }],
+    ["a 408", { status: 408, data: {} }],
+  ])("%s on Prospect Intel holds until the claim goes stale, with the stopped sentence", async (_n, answer) => {
+    mount();
+    await flush();
+    answers.push(answer);
+    await press("Prospect Intel");
+    expect(tool("Prospect Intel").disabled).toBe(true);
+    const line = holdLine("dissect")?.textContent ?? "";
+    expect(line.startsWith(stoppedRunLine("Prospect Intel", "it stays off"))).toBe(true);
+    expect(line).toMatch(/ It frees at .+\.$/);
+    expect(shadow.textContent).not.toMatch(/Request failed|An error occurred/);
+    // Closed and opened again soon after the press: still held, still the stopped sentence.
+    await vi.advanceTimersByTimeAsync(5_000);
+    ($("sc-close") as HTMLButtonElement).click();
+    mount();
+    await flush();
+    expect(tool("Prospect Intel").disabled).toBe(true);
+    expect(holdLine("dissect")?.textContent?.startsWith(stoppedRunLine("Prospect Intel", "it stays off"))).toBe(true);
+    await vi.advanceTimersByTimeAsync(WINDOW_MS - 5_000 + 1_000);
+    expect(tool("Prospect Intel").disabled).toBe(true);
+    await vi.advanceTimersByTimeAsync(STOPPED_MS - WINDOW_MS - 2_000);
+    expect(tool("Prospect Intel").disabled).toBe(true);
+    await vi.advanceTimersByTimeAsync(1_000);
+    await flush();
+    expect(tool("Prospect Intel").disabled).toBe(false);
+    expect(holdLine("dissect")?.textContent).toBe("Prospect Intel did not come back. You can ask for it again.");
+    expect(holdKeys()).toEqual([]);
+  });
+
+  it("a 504 on Suggested Response, whose route takes no claim, keeps the 75 s hold", async () => {
+    mount();
+    await flush();
+    await press("Suggested Response");
+    answers.push({ status: 504, data: {} });
+    ($("sc-run") as HTMLButtonElement).click();
+    await flush();
+    expect(($("sc-run") as HTMLButtonElement).disabled).toBe(true);
+    expect(holdLine("suggested")?.textContent).toMatch(/^Suggested Response did not answer, so it may still be working\./);
+    await vi.advanceTimersByTimeAsync(WINDOW_MS);
+    await flush();
+    expect(($("sc-run") as HTMLButtonElement).disabled).toBe(false);
+  });
+
+  it("`claimed` marks exactly the tools whose route takes a run claim", () => {
+    mount();
+    const tools = (globalThis as unknown as { SALES_TOOLS: Array<{ key: string; endpoint: string; claimed?: boolean }> }).SALES_TOOLS;
+    for (const t of tools) {
+      const src = readFileSync(join(process.cwd(), "src", "app", t.endpoint, "route.ts"), "utf8");
+      expect(!!t.claimed, t.key).toBe(src.includes("withAiRunClaim("));
+    }
+    expect(tools.filter((t) => t.claimed).map((t) => t.key)).toEqual(["dissect"]);
+  });
+
+  // Review round 48: the server's claim is keyed on the conversation, so a lost run on one thread holds only that thread.
+  it("a hold is kept per conversation: on another thread the tool runs, and back on the first a press is refused", async () => {
+    mount();
+    await flush();
+    answers.push(undefined);
+    await press("Prospect Intel");
+    expect(tool("Prospect Intel").disabled).toBe(true);
+    expect(holdKeys()).toHaveLength(1);
+    expect(holdKeys()[0]).toMatch(/^dissect\|[0-9a-f]{16}\.\d+$/);
+    expect(JSON.stringify(store.salesToolHolds)).not.toContain("onboarding");
+    // Gmail-style: the address moves to the next thread without a reload.
+    history.pushState(null, "", "/thread-b");
+    select("Prospect: can we start next week? Legal signed off already.");
+    await vi.advanceTimersByTimeAsync(1_500);
+    await flush();
+    expect(tool("Prospect Intel").disabled).toBe(false);
+    expect(holdLine("dissect")).toBeNull();
+    answers.push({ status: 200, data: { dissect: { hasSignal: true, summary: "They are ready to sign." } } });
+    await press("Prospect Intel");
+    expect(toolCalls()).toBe(2);
+    expect($("sc-out")?.textContent).toContain("They are ready to sign.");
+    // Back on the first thread: the press reads it, finds its hold, and sends nothing.
+    history.pushState(null, "", START_URL);
+    select("Prospect: what does onboarding cost? We are comparing two vendors.");
+    await vi.advanceTimersByTimeAsync(1_500);
+    await press("Prospect Intel");
+    expect(toolCalls()).toBe(2);
+    expect(tool("Prospect Intel").disabled).toBe(true);
+    expect(holdLine("dissect")?.textContent).toMatch(/^Prospect Intel did not answer/);
+  });
+
+  it("a hold an earlier version stored under the bare tool key still holds that tool, on every thread", async () => {
+    store.salesToolHolds = { dissect: { until: Date.now() + 30_000, busy: false } };
+    mount();
+    await flush();
+    expect(tool("Prospect Intel").disabled).toBe(true);
+    expect(holdLine("dissect")?.textContent).toMatch(/^Prospect Intel did not answer/);
+    tool("Prospect Intel").disabled = false;
+    select("Prospect: can we start next week? Legal signed off already.");
+    await press("Prospect Intel");
+    expect(toolCalls()).toBe(0);
+    await vi.advanceTimersByTimeAsync(30_000);
+    await flush();
+    expect(tool("Prospect Intel").disabled).toBe(false);
+    expect(holdKeys()).toEqual([]);
+  });
+
+  // Cross-exam M37 (the Sales Coach equivalent): a Suggested Response answer through the request path is shown and holds
+  // nothing.
+  it("a Suggested Response answer is shown and holds nothing", async () => {
+    mount();
+    await flush();
+    await press("Suggested Response");
+    answers.push({ status: 200, data: { reply: "Happy to walk you through onboarding on a call this week.", reasoning: "" } });
+    ($("sc-run") as HTMLButtonElement).click();
+    await flush();
+    expect(toolCalls()).toBe(1);
+    expect($("sc-out")?.textContent).toContain("Happy to walk you through onboarding on a call this week.");
+    expect(holdLine("suggested")).toBeNull();
+    expect(holdKeys()).toEqual([]);
+    expect(($("sc-run") as HTMLButtonElement).disabled).toBe(false);
   });
 });

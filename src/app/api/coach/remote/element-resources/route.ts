@@ -6,7 +6,7 @@ import { createClient } from "@/lib/supabase/server";
 import { rateLimit } from "@/lib/api/rateLimit";
 import { resolveApiAuth } from "@/lib/api/resolveApiAuth";
 import { readBody } from "@/lib/api/validate";
-import { requireSalesCoachManager } from "@/lib/api/requireSalesCoachManager";
+import { requireSalesCoachManager, salesCoachManagerOrRefusal } from "@/lib/api/requireSalesCoachManager";
 import { fetchAllPagedResult } from "@/lib/supabase/paginate";
 import { cleanResourceUrl, cleanTitle, currentResources, isElementOf, PER_ELEMENT_MAX, type ResourceRow } from "@/lib/coach/remote/elementResources";
 
@@ -58,7 +58,8 @@ export async function POST(req: NextRequest) {
   if (!ctx) return NextResponse.json({ error: "Not authenticated." }, { status: 401 });
   const body = await readBody(req, Body);
   if (body instanceof NextResponse) return body;
-  if (!(await requireSalesCoachManager(req))) return NextResponse.json({ error: "Only a manager can change learning resources." }, { status: 403 });
+  const manager = await salesCoachManagerOrRefusal(req, "Only a manager can change learning resources.");
+  if (manager instanceof NextResponse) return manager;
   const db = callerScopedDb(req) ?? (await createClient());
   const { data, error: rErr } = await readAll(db);
   if (rErr) {

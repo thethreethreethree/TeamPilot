@@ -33,7 +33,7 @@ import { speakerName } from "@/lib/coach/v5/speakerName";
 import { isSalesCall } from "@/lib/coach/v5/salesOnly";
 import LoadFailedLine from "@/components/ui/LoadFailedLine";
 import StillRunningLine from "@/components/ui/StillRunningLine";
-import { BUSY_RUN_NONE, BUSY_RUN_UNREAD, busyRunSentence, lostVerdict, markLost, stableKey, startLostRun, type LostRead, type LostRun } from "@/lib/http/lostAnswer";
+import { BUSY_RUN_NONE, BUSY_RUN_UNREAD, busyRunSentence, lostVerdict, markLost, stableKey, startLostRun, stoppedRunLine, type LostRead, type LostRun } from "@/lib/http/lostAnswer";
 import { useLatestOnly } from "@/lib/hooks/useLatestOnly";
 import { useHeldRun } from "@/lib/hooks/useHeldRun";
 import { madeSincePress } from "@/lib/http/madeSincePress";
@@ -150,6 +150,8 @@ const REVIEW_LOST_UNREAD =
 const REVIEW_LOST_RUNNING =
   "The server has not answered yet, so the review may still be being written. Use Check again in a minute to read it before generating another, so it is not written twice.";
 const REVIEW_LOST_NEW = "The review the server wrote is shown below.";
+/** The platform stopped the review's run (504/408): held until the server lets go of it (review round 48). */
+export const REVIEW_STOPPED = stoppedRunLine("The review", "generating another stays off");
 
 /**
  * The coach's read of a call's why, whose answer was lost (sweep 2026-12-26). The read is saved once per outcome, so it
@@ -160,6 +162,8 @@ const REVIEW_LOST_NEW = "The review the server wrote is shown below.";
  */
 export const WHY_MAX_S = 60;
 export const WHY_RUNNING = "The coach's read has not come back yet and may still be being written, so it can't be asked for again until it is saved or its time is up.";
+/** The platform stopped the run (504/408): held until the server lets go of it (review round 48). */
+export const WHY_STOPPED = stoppedRunLine("The coach's read", "it can't be asked for again");
 export const WHY_UNREAD = "Couldn't check whether the coach's read was saved, so it can't be asked for again yet. Use Try again to read it.";
 export const WHY_FREED = "No coach's read was saved since you asked, so you can ask for it again.";
 
@@ -387,6 +391,8 @@ export function SessionDetailView({ module }: { module: SessionModule }) {
   // sentence shows with a Check again that only reads, since generating again would pay twice once that review landed.
   const reviewLostRef = useRef<{ before: Review | null; run: LostRun; busy?: string } | null>(null);
   const [reviewRunning, setReviewRunning] = useState(false);
+  // The platform stopped this press's review (504/408): its line says so, not "may still be being written" (review round 48).
+  const [reviewTimedOut, setReviewTimedOut] = useState(false);
   const [reviewBusy, setReviewBusy] = useState<string | null>(null);
   const [reviewNote, setReviewNote] = useState<string | null>(null);
   const generateReview = async () => {
@@ -411,6 +417,7 @@ export function SessionDetailView({ module }: { module: SessionModule }) {
       const busy = busyRunSentence(res.status, res.j);
       if (busy) {
         reviewLostRef.current = { before, run, busy };
+        setReviewTimedOut(false);
         setReviewBusy(busy);
         setReviewRunning(true);
         return;
@@ -421,7 +428,9 @@ export function SessionDetailView({ module }: { module: SessionModule }) {
       }
       // No answer, a gateway page or timeout, or an answer cut off: it may have been written, or may still be being
       // written. The review on screen stays while it is read back.
+      // A 504/408 is held until the review's run claim goes stale: markLost lengthens its window (review round 48).
       reviewLostRef.current = { before, run: markLost(run, res.status) };
+      setReviewTimedOut(reviewLostRef.current.run.timedOut === true);
       settleLostReview(await readReviewBack());
     } finally {
       setGenerating(false);
@@ -1111,7 +1120,7 @@ export function SessionDetailView({ module }: { module: SessionModule }) {
                 <LoadFailedLine onRetry={reloadReview} className="self-center text-[11px] text-muted">Couldn&apos;t load this call&apos;s review, so generating one waits until it loads.</LoadFailedLine>
               )}
               {!isStandard && reviewRunning && !partFailed.review && (
-                <StillRunningLine onCheck={checkLostReview} className="self-center text-[11px] text-amber-700 dark:text-amber-300">{reviewBusy ?? REVIEW_LOST_RUNNING}</StillRunningLine>
+                <StillRunningLine onCheck={checkLostReview} className="self-center text-[11px] text-amber-700 dark:text-amber-300">{reviewBusy ?? (reviewTimedOut ? REVIEW_STOPPED : REVIEW_LOST_RUNNING)}</StillRunningLine>
               )}
               {/* After Pitch Summary — the rep's private "between doors" debrief
                   (timeline + private scores + one focus + Start Next Door). L3
@@ -1519,7 +1528,7 @@ export function SessionDetailView({ module }: { module: SessionModule }) {
                   <LoadFailedLine key="why-held-failed" onRetry={whyHold.settle} className="text-[11px] text-amber-700 dark:text-amber-300">{whyHold.held.busy ? BUSY_RUN_UNREAD : WHY_UNREAD}</LoadFailedLine>
                 )}
                 {!whyBusy && whyHold.held && whyHold.held.state === "running" && (
-                  <StillRunningLine key="why-held-running" onCheck={whyHold.settle} className="text-[11px] text-amber-700 dark:text-amber-300">{whyHold.held.busy ?? WHY_RUNNING}</StillRunningLine>
+                  <StillRunningLine key="why-held-running" onCheck={whyHold.settle} className="text-[11px] text-amber-700 dark:text-amber-300">{whyHold.held.busy ?? (whyHold.held.run.timedOut ? WHY_STOPPED : WHY_RUNNING)}</StillRunningLine>
                 )}
                 {whyHold.freed && !whyHold.held && !systemWhy && (
                   <p role="status" className="text-[11px] text-amber-700 dark:text-amber-300">{whyHold.freed}</p>

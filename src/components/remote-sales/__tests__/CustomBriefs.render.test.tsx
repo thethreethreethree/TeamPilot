@@ -142,6 +142,7 @@ describe("CustomBriefs — a run whose answer was lost (sweep 2026-12-26)", () =
     expect(calls.posts).toBe(1);
   });
 
+  // The custom-brief route takes no run claim, so a 504 still means the function ended and frees the button (review round 48).
   it("a gateway timeout and nothing stored: probably not run, and Answer again anyway runs it once", async () => {
     const calls = serve(() => ok({}, 504), () => undefined);
     render(<CustomBriefs sessionId="s1" />);

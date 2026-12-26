@@ -55,20 +55,25 @@ const reopen = async () => {
 const postButton = () => screen.getByRole("button", { name: /Post to conversation/ }) as HTMLButtonElement;
 
 describe("the chat summary's paid-run hold", () => {
-  it("a stream cut off is held across closing and opening, then freed with Summarize again", async () => {
+  // Review round 48: a stream the platform cuts off at maxDuration never gives its run claim back, so it is held until
+  // that claim goes stale ((60 + 60) s from the press, plus the margin), with the stopped sentence.
+  it("a stream cut off is held across closing and opening until the server lets go of the run, then freed with Summarize again", async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     let cut = true;
     const paid = serve(async () => (cut ? sseResponse([["delta", { text: "Ship on Fri" }]], { cut: true }) : sseSummary("Ship on Friday.")));
+    const stopped = heldRunLine({ busy: false, stopped: true }, "The summary", "it is not asked for again");
     render(<Page />);
-    expect((await screen.findByText(held(false))).getAttribute("role")).toBe("status");
+    expect((await screen.findByText(stopped)).getAttribute("role")).toBe("status");
     expect(postButton().disabled).toBe(true);
     expect(screen.queryByText("Ship on Fri")).toBeNull();
     await reopen();
-    expect(await screen.findByText(held(false))).toBeTruthy();
+    expect(await screen.findByText(stopped)).toBeTruthy();
     expect(paid).toHaveLength(1);
-    await act(async () => { vi.advanceTimersByTime(70_000); });
-    expect(screen.queryByText(held(false))).toBeTruthy();
-    await act(async () => { vi.advanceTimersByTime(6_000); });
+    await act(async () => { vi.advanceTimersByTime(76_000); });
+    expect(screen.queryByText(stopped)).toBeTruthy();
+    await act(async () => { vi.advanceTimersByTime(58_000); });
+    expect(screen.queryByText(stopped)).toBeTruthy();
+    await act(async () => { vi.advanceTimersByTime(2_000); });
     const freed = await screen.findByText((_, el) => el?.tagName === "P" && (el.textContent ?? "").startsWith(freedRunLine("The summary")));
     expect(freed.getAttribute("role")).toBe("alert");
     cut = false;

@@ -9,7 +9,7 @@ import { errorText } from "@/lib/http/errorText";
 import LoadFailedLine from "@/components/ui/LoadFailedLine";
 import StillRunningLine from "@/components/ui/StillRunningLine";
 import { answerMayHaveLanded } from "@/lib/http/fetchJson";
-import { BUSY_RUN_UNREAD, busyRunSentence } from "@/lib/http/lostAnswer";
+import { BUSY_RUN_UNREAD, busyRunSentence, stoppedRunLine } from "@/lib/http/lostAnswer";
 import { madeSincePress } from "@/lib/http/madeSincePress";
 import { namingSignedOut } from "@/lib/http/signedOut";
 import { useHeldRun } from "@/lib/hooks/useHeldRun";
@@ -32,6 +32,8 @@ const field = "rounded-lg border border-default bg-base px-2 py-1 text-xs text-p
  */
 export const AI_FIELDS_MAX_S = 90;
 export const AI_FIELDS_RUNNING = "The fill has not come back yet and may still be reading the calls, so Fill stays off until its answers are saved or its time is up.";
+/** The platform stopped the run (504/408): held until the server lets go of it (review round 48). */
+export const AI_FIELDS_STOPPED = stoppedRunLine("The fill", "Fill stays off");
 export const AI_FIELDS_UNREAD = "Couldn't check whether the fill saved any answers, so Fill stays off. Use Try again to read the fields.";
 export const AI_FIELDS_FREED = "No new answers were saved, so you can fill the fields again.";
 export const AI_FIELDS_LANDED = "The fill finished: the answers it found are shown below.";
@@ -225,7 +227,7 @@ export function DealAiFields({ dealId }: { dealId: string }) {
         <LoadFailedLine key="held-failed" onRetry={settle} className="mt-1 text-[11px] text-amber-700 dark:text-amber-300">{held.busy ? BUSY_RUN_UNREAD : AI_FIELDS_UNREAD}</LoadFailedLine>
       )}
       {!busy && held && held.state === "running" && (
-        <StillRunningLine key="held-running" onCheck={settle} className="mt-1 text-[11px] text-amber-700 dark:text-amber-300">{held.busy ?? AI_FIELDS_RUNNING}</StillRunningLine>
+        <StillRunningLine key="held-running" onCheck={settle} className="mt-1 text-[11px] text-amber-700 dark:text-amber-300">{held.busy ?? (held.run.timedOut ? AI_FIELDS_STOPPED : AI_FIELDS_RUNNING)}</StillRunningLine>
       )}
       {freed && !held && <p role="status" className="mt-1 text-xs text-amber-700 dark:text-amber-300">{freed}</p>}
       {msg && <p role="status" className="mt-1 text-xs text-secondary">{msg}</p>}

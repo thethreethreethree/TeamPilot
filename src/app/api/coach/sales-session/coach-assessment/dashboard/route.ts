@@ -3,7 +3,7 @@ import { callerScopedDb } from "@/lib/api/callerScopedDb";
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { rateLimit } from "@/lib/api/rateLimit";
-import { requireSalesCoachManager } from "@/lib/api/requireSalesCoachManager";
+import { salesCoachManagerOrRefusal } from "@/lib/api/requireSalesCoachManager";
 import { getLatestTeamBrief } from "@/lib/coach/v5/teamTrainingBrief";
 import { readTeamAssessment } from "@/lib/coach/assessment/readTeamAssessment";
 import type { BriefTheme } from "@/lib/coach/assessment/teamAssessment";
@@ -34,10 +34,8 @@ export async function GET(req: NextRequest) {
   const limited = rateLimit(req, { id: "coach-assessment-dashboard", windowMs: 60_000, max: 60 });
   if (limited) return limited;
 
-  const manager = await requireSalesCoachManager(req);
-  if (!manager) {
-    return NextResponse.json({ error: "Managers only." }, { status: 403 });
-  }
+  const manager = await salesCoachManagerOrRefusal(req);
+  if (manager instanceof NextResponse) return manager;
 
   const supabase = callerScopedDb(req) ?? (await createClient());
   const raw = req.nextUrl.searchParams.get("period") ?? "week";

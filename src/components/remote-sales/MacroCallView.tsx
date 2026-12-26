@@ -16,7 +16,7 @@ import { BaseBySection } from "@/components/sales-coach/PitchDetail";
 import type { StoredPitch } from "@/lib/coach/pitchScore/readPitchScore";
 import LoadFailedLine from "@/components/ui/LoadFailedLine";
 import StillRunningLine from "@/components/ui/StillRunningLine";
-import { BUSY_RUN_NONE, BUSY_RUN_UNREAD, busyRunSentence, holdForHolder, lostRunEndsAt, lostVerdict, markLost, startLostRun, type LostRead, type LostRun } from "@/lib/http/lostAnswer";
+import { BUSY_RUN_NONE, BUSY_RUN_UNREAD, busyRunSentence, holdForHolder, lostRunEndsAt, lostVerdict, markLost, startLostRun, stoppedRunLine, type LostRead, type LostRun } from "@/lib/http/lostAnswer";
 import { SESSION_RUN_HOLDER_MAX_S } from "@/lib/coach/v5/sessionRunWindow";
 import { madeSincePress } from "@/lib/http/madeSincePress";
 import { useLatestOnly, SUPERSEDED } from "@/lib/hooks/useLatestOnly";
@@ -66,6 +66,17 @@ type Prep = { briefing: boolean; hold: PrepHold | null; onPrepare: () => void; o
 const BRIEF_ROUTE_MAX_S = 60;
 const PREP_LOST_RUNNING =
   "The server has not answered yet, so the brief may still be being prepared. Use Check again in a minute to read it before preparing it again, so it is not run twice.";
+/** The platform stopped the brief's run (504/408): held until the server lets go of it (review round 48). */
+export const PREP_LOST_STOPPED = stoppedRunLine("Preparing the brief", "Prepare it now stays off");
+/**
+ * A lost answer on a route whose run claim the server's own post-call run also holds (the brief and summarize routes).
+ * A timeout (504/408) never released that claim, and the next press clears it as stale only after the holder's window
+ * plus the claim margin, so the hold lasts that long rather than this route's minute (review round 48).
+ */
+function markLostHeldByServer(run: LostRun, status: number | null): LostRun {
+  const lost = markLost(run, status);
+  return lost.timedOut ? markLost(holdForHolder(run, SESSION_RUN_HOLDER_MAX_S), status) : lost;
+}
 const PREP_LOST_UNREAD =
   "The server did not answer, so the brief may have been prepared, and it could not be read. Use Try again to read it before preparing it again, so it is not run twice.";
 const PREP_LOST_NONE =
@@ -169,9 +180,10 @@ export function MacroCallView({ sessionId, onFullView, onSeek }: { sessionId: st
       }
       const d = (await r.json().catch(() => null)) as (BriefRes & { error?: string; building?: boolean }) | null;
       const busy = busyRunSentence(r.status, d);
-      if (busy) return putPrepHold({ run, phase: "running", busy });
+      // The claim may be the server's own post-call run's, which lasts its own window (review round 48): held that long.
+      if (busy) return putPrepHold({ run: holdForHolder(run, SESSION_RUN_HOLDER_MAX_S), phase: "running", busy });
       if ((r.ok && !d) || answerMayHaveLanded(r.status, d)) {
-        const h: PrepHold = { run: markLost(run, r.status), phase: "running", busy: null };
+        const h: PrepHold = { run: markLostHeldByServer(run, r.status), phase: "running", busy: null };
         putPrepHold(h);
         return settlePrep(h, await readPrep());
       }
@@ -251,7 +263,7 @@ function NoBrief({ prep, reason }: { prep: Prep; reason?: string }) {
       <p>The key points, next steps and next-meeting plan are prepared once the call is transcribed.</p>
       {reason && <p role="alert" className="mt-1 text-amber-700 dark:text-amber-300">{reason}</p>}
       {hold?.phase === "running" && !briefing && (
-        <StillRunningLine onCheck={onCheck} className="mt-1 text-amber-700 dark:text-amber-300">{hold.busy ?? PREP_LOST_RUNNING}</StillRunningLine>
+        <StillRunningLine onCheck={onCheck} className="mt-1 text-amber-700 dark:text-amber-300">{hold.busy ?? (hold.run.timedOut ? PREP_LOST_STOPPED : PREP_LOST_RUNNING)}</StillRunningLine>
       )}
       {hold?.phase === "failed" && !briefing && (
         <LoadFailedLine onRetry={onCheck} className="mt-1 text-amber-700 dark:text-amber-300">{hold.busy ? BUSY_RUN_UNREAD : PREP_LOST_UNREAD}</LoadFailedLine>
@@ -359,6 +371,8 @@ const BRIEF_LOST_UNREAD =
   "The server did not answer, so the brief may have been rewritten, and it could not be read. Rewrite it shorter waits, because pressing it again would run it twice if it went.";
 const BRIEF_LOST_RUNNING =
   "The server has not answered yet, so the brief may still be being rewritten. Use Check again in a minute to read it before rewriting again, so it is not run twice.";
+/** The platform stopped the rewrite's run (504/408): held until the server lets go of it (review round 48). */
+export const BRIEF_LOST_STOPPED = stoppedRunLine("Rewriting the brief", "Rewrite it shorter stays off");
 /** The summarize route's maxDuration (src/app/api/coach/sales-session/[id]/summarize/route.ts). */
 const SUMMARIZE_MAX_S = 60;
 function CallBriefText({ sessionId, text, onRewritten }: { sessionId: string; text: string; onRewritten: (s: string) => void }) {
@@ -396,6 +410,8 @@ function CallBriefText({ sessionId, text, onRewritten }: { sessionId: string; te
   const lostRunRef = useRef<LostRun | null>(null);
   const busyRef = useRef<string | null>(null);
   const [busyLine, setBusyLine] = useState<string | null>(null);
+  // The platform stopped the run (504/408), so the held line says so (review round 48).
+  const [lostStopped, setLostStopped] = useState(false);
   const readLost = async (): Promise<"new" | "none" | "failed"> => {
     try {
       const r = await fetch(`/api/coach/sales-session/${encodeURIComponent(sessionId)}/summarize`, { cache: "no-store" });
@@ -431,6 +447,7 @@ function CallBriefText({ sessionId, text, onRewritten }: { sessionId: string; te
     lostRunRef.current = startLostRun(SUMMARIZE_MAX_S);
     busyRef.current = null;
     setBusyLine(null);
+    setLostStopped(false);
     try {
       let r: Response;
       try {
@@ -453,7 +470,8 @@ function CallBriefText({ sessionId, text, onRewritten }: { sessionId: string; te
       }
       // A 2xx whose body was cut off, or a gateway page or timeout with no sentence: the brief may have been written.
       else if (r.ok || answerMayHaveLanded(r.status, d)) {
-        if (lostRunRef.current) lostRunRef.current = markLost(lostRunRef.current, r.status);
+        if (lostRunRef.current) lostRunRef.current = markLostHeldByServer(lostRunRef.current, r.status);
+        setLostStopped(lostRunRef.current?.timedOut === true);
         settleLost(await readLost());
       }
       // A sign-in that ended says the one signed-out sentence every screen uses, not the route's "Not authenticated."
@@ -486,7 +504,7 @@ function CallBriefText({ sessionId, text, onRewritten }: { sessionId: string; te
         <LoadFailedLine onRetry={checkLost} className="mt-1 text-xs text-amber-700 dark:text-amber-300">{busyLine ? BUSY_RUN_UNREAD : BRIEF_LOST_UNREAD}</LoadFailedLine>
       )}
       {lostHeld === "running" && !rewriting && (
-        <StillRunningLine onCheck={checkLost} className="mt-1 text-xs text-amber-700 dark:text-amber-300">{busyLine ?? BRIEF_LOST_RUNNING}</StillRunningLine>
+        <StillRunningLine onCheck={checkLost} className="mt-1 text-xs text-amber-700 dark:text-amber-300">{busyLine ?? (lostStopped ? BRIEF_LOST_STOPPED : BRIEF_LOST_RUNNING)}</StillRunningLine>
       )}
     </div>
   );
@@ -502,6 +520,8 @@ const draftWhat = (c: "email" | "text") => (c === "email" ? "email draft" : "tex
 const draftVerb = (c: "email" | "text") => (c === "email" ? "Draft an email" : "Draft a text");
 const followupLostRunning = (c: "email" | "text") =>
   `The server has not answered yet, so the ${draftWhat(c)} may still be being written. Use Check again in a minute to read your drafts before drafting again, so it is not run twice.`;
+/** The platform stopped the draft's run (504/408): held until the server lets go of it (review round 48). */
+export const followupLostStopped = (c: "email" | "text") => stoppedRunLine(`Writing the ${draftWhat(c)}`, `${draftVerb(c)} stays off`);
 const followupLostUnread = (c: "email" | "text") =>
   `The server did not answer, so the ${draftWhat(c)} may have been written, and your drafts could not be read. Use Try again to read them before drafting again, so it is not run twice.`;
 const followupLostNone = (c: "email" | "text") =>
@@ -755,7 +775,7 @@ function FollowUp({ sessionId }: { sessionId: string }) {
         const h = holds[c];
         if (!h || busy === c) return null;
         return h.phase === "running" ? (
-          <StillRunningLine key={c} onCheck={() => checkHold(c)} className="mt-2 text-xs text-amber-700 dark:text-amber-300">{h.busy ?? followupLostRunning(c)}</StillRunningLine>
+          <StillRunningLine key={c} onCheck={() => checkHold(c)} className="mt-2 text-xs text-amber-700 dark:text-amber-300">{h.busy ?? (h.run.timedOut ? followupLostStopped(c) : followupLostRunning(c))}</StillRunningLine>
         ) : h.phase === "failed" ? (
           <LoadFailedLine key={c} onRetry={() => checkHold(c)} className="mt-2 text-xs text-amber-700 dark:text-amber-300">{h.busy ? BUSY_RUN_UNREAD : followupLostUnread(c)}</LoadFailedLine>
         ) : (
@@ -812,6 +832,8 @@ const COACHING_LOST_UNREAD =
   "The server did not answer, so your coaching may have been written, and it could not be read. Use Try again to read it before preparing it again, so it is not run twice.";
 const COACHING_LOST_RUNNING =
   "The server has not answered yet, so your coaching may still be being written. Use Check again in a minute to read it before preparing it again, so it is not run twice.";
+/** The platform stopped the coaching run (504/408): held until the server lets go of it (review round 48). */
+export const COACHING_LOST_STOPPED = stoppedRunLine("Writing your coaching", "Prepare my coaching stays off");
 
 /** isOwner (pre-Zoom review 2026-12-01): a manager reading a rep's call sees neutral wording and no "Prepare my coaching"
  *  — a paid AI run the rep starts for their own call. */
@@ -899,7 +921,7 @@ function Coaching({ sessionId, isOwner, onSeek }: { sessionId: string; isOwner: 
     setHold({
       phase: v,
       busy: wasBusy,
-      line: v === "failed" ? (wasBusy ? BUSY_RUN_UNREAD : COACHING_LOST_UNREAD) : wasBusy ? busyLine : COACHING_LOST_RUNNING,
+      line: v === "failed" ? (wasBusy ? BUSY_RUN_UNREAD : COACHING_LOST_UNREAD) : wasBusy ? busyLine : holdRunRef.current?.timedOut ? COACHING_LOST_STOPPED : COACHING_LOST_RUNNING,
     });
   };
   const checkHold = async () => {

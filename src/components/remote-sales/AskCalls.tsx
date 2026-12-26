@@ -8,7 +8,7 @@ import { PromptLibrary } from "./PromptLibrary";
 import LoadFailedLine from "@/components/ui/LoadFailedLine";
 import { answerMayHaveLanded, sendJson } from "@/lib/http/fetchJson";
 import StillRunningLine from "@/components/ui/StillRunningLine";
-import { busyRunSentence, lostRunEndsAt, lostVerdict, markLost, startLostRun, type LostRead, type LostRun } from "@/lib/http/lostAnswer";
+import { busyRunSentence, lostRunEndsAt, lostVerdict, markLost, startLostRun, stoppedRunLine, type LostRead, type LostRun } from "@/lib/http/lostAnswer";
 import { answerIn, askSearchTerm, findLostChat, savedFor, type SavedQuestion } from "@/lib/coach/remote/askLost";
 import { madeSincePress } from "@/lib/http/madeSincePress";
 
@@ -50,10 +50,14 @@ const AGENT_MAX_S = 60;
 type LostAsk = { q: string; askedIds: string[]; deep: boolean; before: Set<string> | null; run: LostRun; hold: "failed" | "running"; busy: string | null; agent: { id: string; name: string } | null };
 const lostKey = (l: Pick<LostAsk, "q" | "agent">) => (l.agent ? `agent ${l.agent.id}` : `ask ${l.q}`);
 export const agentLostRunning = (name: string) => `${name} did not answer and may still be running, so its button stays off until that run has had time to finish, and nothing is run twice.`;
+/** The platform stopped the run (504/408): held until the server lets go of it (review round 48). */
+export const agentLostStopped = (name: string) => stoppedRunLine(name, "its button stays off");
 export const agentBusy = (name: string) => `${name} is already running on these calls, so its button stays off until that run has had time to finish, and nothing is run twice.`;
 export const agentLostNone = (name: string) => `${name} did not answer, and its run has had time to finish without saving anything, so you can run it again.`;
 export const ASK_LOST_UNREAD = "The coach did not answer, so it may have answered and saved it. Use Try again to read your saved questions before asking again, so it is not asked twice.";
 export const ASK_LOST_RUNNING = "The coach has not answered yet, so it may still be answering. Use Check again in a minute to read your saved questions before asking again, so it is not asked twice.";
+/** The platform stopped the answer's run (504/408): held until the server lets go of it (review round 48). */
+export const ASK_LOST_STOPPED = stoppedRunLine("The coach's answer", "asking this question again stays off");
 export const ASK_LOST_DEEP = "The coach has not answered yet, and a deep answer is not saved, so it cannot be read back. Check again after two minutes, then ask it again.";
 export const ASK_LOST_NONE = "The coach did not answer, and no answer was saved. Your question is still in the box: ask it again when you are ready.";
 export const ASK_LOST_NONE_ELSEWHERE = "The coach did not answer, and no answer was saved. Ask it again when you are ready.";
@@ -378,11 +382,11 @@ export function AskCalls({ title, calls, starters = [], onDemand = false, dealId
       {err && <p role="alert" className="mt-1 text-amber-700 dark:text-amber-300">{err}</p>}
       {!busy && lost.map((l) =>
         l.agent ? (
-          <p key={lostKey(l)} role="status" className="mt-1 text-[11px] text-amber-700 dark:text-amber-300">{l.busy ? agentBusy(l.agent.name) : agentLostRunning(l.agent.name)}</p>
+          <p key={lostKey(l)} role="status" className="mt-1 text-[11px] text-amber-700 dark:text-amber-300">{l.busy ? agentBusy(l.agent.name) : l.run.timedOut ? agentLostStopped(l.agent.name) : agentLostRunning(l.agent.name)}</p>
         ) : l.hold === "failed" ? (
           <LoadFailedLine key={lostKey(l)} onRetry={() => settle(l)} className="mt-1 text-[11px] text-amber-700 dark:text-amber-300">{ASK_LOST_UNREAD}</LoadFailedLine>
         ) : (
-          <StillRunningLine key={lostKey(l)} onCheck={() => settle(l)} className="mt-1 text-[11px] text-amber-700 dark:text-amber-300">{l.busy ?? (l.deep ? ASK_LOST_DEEP : ASK_LOST_RUNNING)}</StillRunningLine>
+          <StillRunningLine key={lostKey(l)} onCheck={() => settle(l)} className="mt-1 text-[11px] text-amber-700 dark:text-amber-300">{l.busy ?? (l.run.timedOut ? ASK_LOST_STOPPED : l.deep ? ASK_LOST_DEEP : ASK_LOST_RUNNING)}</StillRunningLine>
         ),
       )}
       {notice && <p role="status" className="mt-1 text-[11px] text-muted">{notice}</p>}

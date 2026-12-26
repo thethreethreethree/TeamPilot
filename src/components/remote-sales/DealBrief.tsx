@@ -16,7 +16,7 @@ import type { ContactBriefBody } from "@/lib/coach/remote/revenue/contactBrief";
 import type { ReportCite, ReportPoint } from "@/lib/coach/remote/revenue/researchReportShape";
 import { backAtWords, usePaidRunHold, type RunHold } from "@/lib/http/usePaidRunHold";
 import { answerMayHaveLanded } from "@/lib/http/fetchJson";
-import { BUSY_RUN_UNREAD, busyRunSentence } from "@/lib/http/lostAnswer";
+import { BUSY_RUN_UNREAD, busyRunSentence, stoppedRunLine } from "@/lib/http/lostAnswer";
 import { madeSincePress } from "@/lib/http/madeSincePress";
 import { useHeldRun } from "@/lib/hooks/useHeldRun";
 import StillRunningLine from "@/components/ui/StillRunningLine";
@@ -193,6 +193,8 @@ type Words = { intro: string; stale: string; empty: string; failed: string; happ
  */
 export const BRIEF_PANEL_MAX_S = 90;
 export const BRIEF_PANEL_RUNNING = "The brief has not come back yet and may still be being written, so Write stays off until it is saved or its time is up.";
+/** The platform stopped the run (504/408): held until the server lets go of it (review round 48). */
+export const BRIEF_PANEL_STOPPED = stoppedRunLine("The brief", "Write stays off");
 export const BRIEF_PANEL_UNREAD = "Couldn't check whether the brief was saved, so Write stays off. Use Try again to read it.";
 export const BRIEF_PANEL_FREED = "No new brief was saved, so you can write it again.";
 
@@ -509,7 +511,7 @@ function BriefPanel({ url: baseUrl, addTodo, stepsUrl: baseStepsUrl, words, extr
         <LoadFailedLine key="held-failed" onRetry={settle} className="mt-1 text-[11px] text-amber-700 dark:text-amber-300">{held.busy ? BUSY_RUN_UNREAD : BRIEF_PANEL_UNREAD}</LoadFailedLine>
       )}
       {!busy && held && held.state === "running" && (
-        <StillRunningLine key="held-running" onCheck={settle} className="mt-1 text-[11px] text-amber-700 dark:text-amber-300">{held.busy ?? BRIEF_PANEL_RUNNING}</StillRunningLine>
+        <StillRunningLine key="held-running" onCheck={settle} className="mt-1 text-[11px] text-amber-700 dark:text-amber-300">{held.busy ?? (held.run.timedOut ? BRIEF_PANEL_STOPPED : BRIEF_PANEL_RUNNING)}</StillRunningLine>
       )}
       {freed && !held && <p role="status" className="mt-1 text-xs text-amber-700 dark:text-amber-300">{freed}</p>}
       {msg && <p role="status" className="mt-1 text-xs text-amber-700 dark:text-amber-300">{msg}</p>}

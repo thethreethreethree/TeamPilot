@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { fetchAllPagedResult } from "@/lib/supabase/paginate";
 import { rateLimit } from "@/lib/api/rateLimit";
-import { requireSalesCoachManager } from "@/lib/api/requireSalesCoachManager";
+import { salesCoachManagerOrRefusal } from "@/lib/api/requireSalesCoachManager";
 import { treeFilterRepsChecked } from "@/lib/api/treeAccess";
 
 /**
@@ -15,8 +15,8 @@ import { treeFilterRepsChecked } from "@/lib/api/treeAccess";
 export async function GET(req: NextRequest) {
   const limited = rateLimit(req, { id: "remote-assignable-reps", windowMs: 60_000, max: 60 });
   if (limited) return limited;
-  const mgr = await requireSalesCoachManager(req);
-  if (!mgr) return NextResponse.json({ error: "Managers only." }, { status: 403 });
+  const mgr = await salesCoachManagerOrRefusal(req);
+  if (mgr instanceof NextResponse) return mgr;
   const admin = createAdminClient();
   const { data, error } = await fetchAllPagedResult<{ id: string; full_name: string | null }>(
     (from, to) => admin.from("profiles").select("id, full_name").eq("company_id", mgr.companyId).eq("status", "active").order("id", { ascending: true }).range(from, to),

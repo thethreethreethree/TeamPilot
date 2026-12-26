@@ -12,7 +12,7 @@ import { clipCopyPath } from "@/lib/coach/remote/trimmedAudioRules";
 import { trimTouches, type TrimRow } from "@/lib/coach/remote/trim";
 import { rateLimit } from "@/lib/api/rateLimit";
 import { resolveApiAuth } from "@/lib/api/resolveApiAuth";
-import { requireSalesCoachManager } from "@/lib/api/requireSalesCoachManager";
+import { requireSalesCoachManager, salesCoachManagerOrRefusal } from "@/lib/api/requireSalesCoachManager";
 import { treeFilterRepsChecked } from "@/lib/api/treeAccess";
 import { getSession } from "@/lib/data/salesCoach";
 import { archivedFolderIds, canPlay, folderPathParts, FolderPathError, folderPaths, reusableItem, shareBySession, SnippetError, underArchived, validateSnippet } from "@/lib/coach/remote/library";
@@ -465,7 +465,8 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: "Couldn't change the folder." }, { status: 500 });
     }
     if (!folder || (!folder.is_company && String(folder.owner_id) !== ctx.userId)) return NextResponse.json({ error: "Folder not found." }, { status: 404 });
-    if (folder.is_company && (await requireSalesCoachManager(req)) === null) return NextResponse.json({ error: "Only a manager can archive a company folder." }, { status: 403 });
+    const manager = folder.is_company ? await salesCoachManagerOrRefusal(req, "Only a manager can archive a company folder.") : null;
+    if (manager instanceof NextResponse) return manager;
     const { error } = await admin.from("library_folder_events").insert({ company_id: ctx.companyId, folder_id: folderId, kind: body.action, actor_id: ctx.userId });
     if (error) {
       console.error(`[library] folder ${body.action} failed folder=${folderId}: ${error.message}`);
@@ -486,7 +487,8 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: "Couldn't move the folder." }, { status: 500 });
     }
     if (!folder || (!folder.is_company && String(folder.owner_id) !== ctx.userId)) return NextResponse.json({ error: "Folder not found." }, { status: 404 });
-    if (folder.is_company && (await requireSalesCoachManager(req)) === null) return NextResponse.json({ error: "Only a manager can move a company folder." }, { status: 403 });
+    const manager = folder.is_company ? await salesCoachManagerOrRefusal(req, "Only a manager can move a company folder.") : null;
+    if (manager instanceof NextResponse) return manager;
     const { error } = await admin.from("library_folder_events").insert({ company_id: ctx.companyId, folder_id: folderId, kind: "move", to_parent: toFolderId, actor_id: ctx.userId });
     if (error) {
       const said = /RSS: (.+)/.exec(error.message)?.[1];
@@ -508,9 +510,8 @@ export async function POST(req: NextRequest) {
   // The caller must be able to open the call (RLS + tree).
   const session = await getSession(sessionId, callerScopedDb(req) ?? (await createClient()));
   if (!session) return NextResponse.json({ error: "Call not found or not accessible." }, { status: 404 });
-  if (scope === "company" && (await requireSalesCoachManager(req)) === null) {
-    return NextResponse.json({ error: "Only managers add to the company library." }, { status: 403 });
-  }
+  const companyManager = scope === "company" ? await salesCoachManagerOrRefusal(req, "Only managers add to the company library.") : null;
+  if (companyManager instanceof NextResponse) return companyManager;
 
   // Clip, when given.
   let clip: { startMs: number; endMs: number; title: string } | null = null;

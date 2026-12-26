@@ -3,7 +3,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { fetchAllPagedInResult, fetchAllPagedResult } from "@/lib/supabase/paginate";
 import { rateLimit } from "@/lib/api/rateLimit";
-import { requireSalesCoachManager } from "@/lib/api/requireSalesCoachManager";
+import { salesCoachManagerOrRefusal } from "@/lib/api/requireSalesCoachManager";
 import { currentSteps, currentVersion, parseSteps, SUMMARY_MAX, TITLE_MAX, type Step, type StepRow } from "@/lib/coach/remote/courses";
 import { assignPractice, retiredScenarios, scenariosUsable } from "@/lib/coach/remote/coursePractice";
 import { currentDue } from "@/lib/coach/remote/training";
@@ -37,8 +37,8 @@ async function readBody(req: NextRequest): Promise<Record<string, unknown> | nul
 export async function GET(req: NextRequest) {
   const limited = rateLimit(req, { id: "remote-courses", windowMs: 60_000, max: 60 });
   if (limited) return limited;
-  const mgr = await requireSalesCoachManager(req);
-  if (!mgr) return NextResponse.json({ error: "Managers only." }, { status: 403 });
+  const mgr = await salesCoachManagerOrRefusal(req);
+  if (mgr instanceof NextResponse) return mgr;
   const admin = createAdminClient();
   const { data: courses, error } = await fetchAllPagedResult<Course>(
     (from, to) => admin.from("training_courses").select("id, title, summary, retired_at, created_at, created_by").eq("company_id", mgr.companyId).order("created_at", { ascending: false }).order("id", { ascending: false }).range(from, to),
@@ -146,8 +146,8 @@ async function badScenarios(admin: ReturnType<typeof createAdminClient>, company
 export async function POST(req: NextRequest) {
   const limited = rateLimit(req, { id: "remote-courses-write", windowMs: 60_000, max: 20 });
   if (limited) return limited;
-  const mgr = await requireSalesCoachManager(req);
-  if (!mgr) return NextResponse.json({ error: "Managers only." }, { status: 403 });
+  const mgr = await salesCoachManagerOrRefusal(req);
+  if (mgr instanceof NextResponse) return mgr;
   const b = await readBody(req);
   if (!b) return NextResponse.json({ error: "Expected a JSON body." }, { status: 400 });
   const title = typeof b.title === "string" ? b.title.trim() : "";
@@ -186,8 +186,8 @@ export async function POST(req: NextRequest) {
 export async function PUT(req: NextRequest) {
   const limited = rateLimit(req, { id: "remote-courses-write", windowMs: 60_000, max: 20 });
   if (limited) return limited;
-  const mgr = await requireSalesCoachManager(req);
-  if (!mgr) return NextResponse.json({ error: "Managers only." }, { status: 403 });
+  const mgr = await salesCoachManagerOrRefusal(req);
+  if (mgr instanceof NextResponse) return mgr;
   const b = await readBody(req);
   if (!b || typeof b.courseId !== "string") return NextResponse.json({ error: "Which course?" }, { status: 400 });
   const parsed = parseSteps(b.steps, randomUUID);
@@ -272,8 +272,8 @@ export async function PUT(req: NextRequest) {
 export async function PATCH(req: NextRequest) {
   const limited = rateLimit(req, { id: "remote-courses-write", windowMs: 60_000, max: 20 });
   if (limited) return limited;
-  const mgr = await requireSalesCoachManager(req);
-  if (!mgr) return NextResponse.json({ error: "Managers only." }, { status: 403 });
+  const mgr = await salesCoachManagerOrRefusal(req);
+  if (mgr instanceof NextResponse) return mgr;
   const b = await readBody(req);
   if (!b || typeof b.courseId !== "string" || b.retire !== true) return NextResponse.json({ error: "Which course to retire?" }, { status: 400 });
   const admin = createAdminClient();

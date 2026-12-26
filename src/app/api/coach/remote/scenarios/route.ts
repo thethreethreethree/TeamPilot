@@ -3,7 +3,7 @@ import { callerScopedDb } from "@/lib/api/callerScopedDb";
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { rateLimit } from "@/lib/api/rateLimit";
-import { requireSalesCoachManager } from "@/lib/api/requireSalesCoachManager";
+import { salesCoachManagerOrRefusal } from "@/lib/api/requireSalesCoachManager";
 import { treeAllowsRepChecked } from "@/lib/api/treeAccess";
 import { getSession } from "@/lib/data/salesCoach";
 import { DIFFICULTIES, SCENARIO_CHANNELS } from "@/lib/coach/remote/training";
@@ -25,8 +25,8 @@ const str = (v: unknown, max: number) => (typeof v === "string" && v.trim() && v
 export async function GET(req: NextRequest) {
   const limited = rateLimit(req, { id: "remote-scenarios", windowMs: 60_000, max: 60 });
   if (limited) return limited;
-  const mgr = await requireSalesCoachManager(req);
-  if (!mgr) return NextResponse.json({ error: "Managers only." }, { status: 403 });
+  const mgr = await salesCoachManagerOrRefusal(req);
+  if (mgr instanceof NextResponse) return mgr;
   const COLS = "id, title, persona, situation, focus, channel, difficulty, length_min, pass_score, source_session_id, retired_at, created_at";
   const admin = createAdminClient();
   // ?id= is one scenario, for a test run (review 2026-12-20): the list used to stop at 200, so an older scenario read
@@ -50,8 +50,8 @@ export async function GET(req: NextRequest) {
 export async function POST(req: NextRequest) {
   const limited = rateLimit(req, { id: "remote-scenarios-write", windowMs: 60_000, max: 20 });
   if (limited) return limited;
-  const mgr = await requireSalesCoachManager(req);
-  if (!mgr) return NextResponse.json({ error: "Managers only." }, { status: 403 });
+  const mgr = await salesCoachManagerOrRefusal(req);
+  if (mgr instanceof NextResponse) return mgr;
   let b: Record<string, unknown>;
   try {
     b = (await readJsonObject(req)) as Record<string, unknown>;
@@ -99,8 +99,8 @@ export async function POST(req: NextRequest) {
 export async function PATCH(req: NextRequest) {
   const limited = rateLimit(req, { id: "remote-scenarios-write", windowMs: 60_000, max: 20 });
   if (limited) return limited;
-  const mgr = await requireSalesCoachManager(req);
-  if (!mgr) return NextResponse.json({ error: "Managers only." }, { status: 403 });
+  const mgr = await salesCoachManagerOrRefusal(req);
+  if (mgr instanceof NextResponse) return mgr;
   let b: { id?: unknown };
   try {
     b = await readJsonObject(req);

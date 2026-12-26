@@ -1,8 +1,10 @@
 // @vitest-environment jsdom
 import { describe, it, expect, vi, afterEach } from "vitest";
-import { render, screen, cleanup, fireEvent } from "@testing-library/react";
+import { render, screen, cleanup, fireEvent, waitFor, act } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { stubBrowserApis } from "@/test/visual";
+import { AFTER_PITCH_STOPPED } from "@/lib/coach/v5/afterPitchDiagnosis";
+import { claimStaleMs, LOST_MARGIN_MS } from "@/lib/http/lostAnswer";
 
 /**
  * Sweep 2026-12-25: building the review runs a paid AI call. When its answer was lost (no answer, an answer cut off,
@@ -69,6 +71,11 @@ const droppedLate: Post = async () => {
   throw new TypeError("Failed to fetch");
 };
 const gateway: Post = async () => new Response("<html>An error occurred</html>", { status: 504 });
+/**
+ * A 2xx whose body was cut off: the build answered and released its claim, so a read is trusted at once. Since review
+ * round 48 a 504 is held until the build's run claim goes stale, so tests that used a 504 for "it stopped" use this.
+ */
+const cutOff: Post = async () => new Response('{"summary":{"hasSig', { status: 200 });
 const saved: Read = async () => new Response(JSON.stringify({ summary: SUMMARY, isOwner: true }), { status: 200 });
 const nothing: Read = async () => new Response(JSON.stringify({ summary: null, isOwner: true }), { status: 200 });
 const readFails: Read = async () => new Response("{}", { status: 500 });
@@ -166,7 +173,7 @@ describe("After Pitch: a lost build that may still be running", () => {
 
   it("Check again after a failed read compares with the review shown before the press, not with nothing", async () => {
     stubBrowserApis();
-    const state = serve([gateway], [readFails, blankRead], BLANK);
+    const state = serve([cutOff], [readFails, blankRead], BLANK);
     render(<AfterPitchPage />);
     expect(await screen.findByText("Your review may have been built", undefined, { timeout: 8000 })).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Check again" }));
@@ -177,9 +184,43 @@ describe("After Pitch: a lost build that may still be running", () => {
   it("the saved review read back with its keys reordered is the same review, not a new one", async () => {
     stubBrowserApis();
     const reordered = { focus: null, cueLoop: [], scores: [], moments: [], narrative: { closing: "", growthAreas: [], strengths: [], hasSignal: false }, hasSignal: false };
-    const state = serve([gateway], [async () => new Response(JSON.stringify({ isOwner: true, summary: reordered }), { status: 200 })], BLANK);
+    const state = serve([cutOff], [async () => new Response(JSON.stringify({ isOwner: true, summary: reordered }), { status: 200 })], BLANK);
     render(<AfterPitchPage />);
     expect(await screen.findByRole("button", { name: "Try again" }, { timeout: 8000 })).toBeTruthy();
+    expect(state.posts).toBe(1);
+  });
+});
+
+/**
+ * Review round 48: a 504 is the platform stopping the build at its maxDuration (300 s), so the function never released
+ * its run claim and another build is refused as busy until the claim goes stale. The card says the build stopped and
+ * keeps Check again (a read, never a build) until claimStaleMs(300) plus the margin has passed since the press.
+ */
+describe("After Pitch: a build the platform stopped", () => {
+  it("is held with the stopped words past the route's time, and offers Try again once the claim is stale", async () => {
+    stubBrowserApis();
+    const T0 = new Date("2026-12-26T10:00:00Z").getTime();
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(T0);
+    const state = serve([gateway], [nothing]);
+    render(<AfterPitchPage />);
+    const title = await screen.findByText(AFTER_PITCH_STOPPED.title, undefined, { timeout: 8000 });
+    expect(title.closest('[role="status"]')).toBeTruthy();
+    expect(screen.getByText(AFTER_PITCH_STOPPED.detail)).toBeTruthy();
+    expect(screen.queryByText("Your review may still be building")).toBeNull();
+    expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
+    for (const [n, t] of [300_000 + LOST_MARGIN_MS + 5_000, claimStaleMs(300) + LOST_MARGIN_MS - 1].entries()) {
+      vi.setSystemTime(T0 + t);
+      fireEvent.click(screen.getByRole("button", { name: "Check again" }));
+      await waitFor(() => expect(state.readsAfterLoad).toBe(n + 2));
+      await act(async () => {});
+      expect(await screen.findByText(`${AFTER_PITCH_STOPPED.detail} Nothing new yet.`)).toBeTruthy();
+      expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
+    }
+    vi.setSystemTime(T0 + claimStaleMs(300) + LOST_MARGIN_MS);
+    fireEvent.click(screen.getByRole("button", { name: "Check again" }));
+    expect(await screen.findByText("No new review was saved")).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Try again" })).toBeTruthy();
     expect(state.posts).toBe(1);
   });
 });

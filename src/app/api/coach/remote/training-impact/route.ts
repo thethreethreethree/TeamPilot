@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
 import { callerScopedDb } from "@/lib/api/callerScopedDb";
 import { rateLimit } from "@/lib/api/rateLimit";
-import { requireSalesCoachManager } from "@/lib/api/requireSalesCoachManager";
+import { salesCoachManagerOrRefusal } from "@/lib/api/requireSalesCoachManager";
 import { listProspects } from "@/lib/coach/remote/prospects";
 import { fetchAllPagedIn, fetchAllPagedResult } from "@/lib/supabase/paginate";
 import { firstCompletions, programImpact, type Closed } from "@/lib/coach/remote/coachingImpact";
@@ -19,8 +19,8 @@ const WINDOW_DAYS = 365;
 export async function GET(req: NextRequest) {
   const limited = rateLimit(req, { id: "remote-training-impact", windowMs: 60_000, max: 20 });
   if (limited) return limited;
-  const mgr = await requireSalesCoachManager(req);
-  if (!mgr) return NextResponse.json({ error: "Managers only." }, { status: 403 });
+  const mgr = await salesCoachManagerOrRefusal(req);
+  if (mgr instanceof NextResponse) return mgr;
   const db = callerScopedDb(req) ?? (await createClient());
   const since = new Date(Date.now() - WINDOW_DAYS * 86_400_000).toISOString();
   const fail = (what: string, msg: string) => {
