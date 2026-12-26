@@ -12,6 +12,7 @@
  */
 import type { Line } from "./followThrough";
 import { parseJsonReply } from "@/lib/llm/parseJsonReply";
+import { seqNumber } from "./seqNumber";
 
 export const MAX_SECTIONS = 8;
 export const QUESTION_MAX = 200;
@@ -81,7 +82,7 @@ export function parseAnswers(raw: string, sections: Section[], lines: Line[]): A
     if (!x || typeof x !== "object") continue;
     const n = Number((x as { n?: unknown }).n);
     const answer = typeof (x as { answer?: unknown }).answer === "string" ? ((x as { answer: string }).answer).trim().slice(0, 600) : "";
-    const cited = (Array.isArray((x as { seq?: unknown }).seq) ? ((x as { seq: unknown[] }).seq) : []).map(Number).filter((s) => Number.isInteger(s) && seqs.has(s));
+    const cited = (Array.isArray((x as { seq?: unknown }).seq) ? ((x as { seq: unknown[] }).seq) : []).map(seqNumber).filter((s) => Number.isInteger(s) && seqs.has(s));
     if (Number.isInteger(n) && n >= 1 && n <= sections.length && !byN.has(n)) byN.set(n, { answer, seqs: [...new Set(cited)].slice(0, 8) });
   }
   return sections.map((s, i) => {

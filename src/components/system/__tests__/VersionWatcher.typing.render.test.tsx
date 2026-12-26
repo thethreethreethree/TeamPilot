@@ -49,7 +49,7 @@ describe("VersionWatcher keeps what is typed", () => {
     visibility("visible");
     await settle(1700);
     expect(reload).not.toHaveBeenCalled();
-    expect(screen.getByText("A new version of the app is ready. Something typed on this page may not be sent yet, so it waits for that. Press Reload when you are ready.")).toBeTruthy();
+    expect(screen.getByText("A new version of the app is ready. Something on this page may not be sent or saved yet, so it waits for that. Press Reload when you are ready.")).toBeTruthy();
     // Sent and cleared: the next safe checkpoint applies the update.
     fireEvent.input(screen.getByLabelText("Reply"), { target: { value: "" } });
     act(() => { window.dispatchEvent(new Event("elostate:safe-to-update")); });
@@ -97,7 +97,7 @@ describe("VersionWatcher keeps what is typed", () => {
     fireEvent.input(screen.getByLabelText("Reply"), { target: { value: "Half a reply" } });
     fireEvent.click(await screen.findByRole("button", { name: "Reload" }));
     await settle();
-    expect(screen.getByText("Something you typed may not be sent")).toBeTruthy();
+    expect(screen.getByText("Something here may not be sent or saved")).toBeTruthy();
     expect(reload).not.toHaveBeenCalled();
   });
 });

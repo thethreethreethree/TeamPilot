@@ -4,6 +4,7 @@ import { useState } from "react";
 import { AlertCircle, Loader2, Sparkles } from "lucide-react";
 import { CopyAnswer } from "@/components/sales-coach/CopyAnswer";
 import { freedRunLine, heldRunLine, usePaidRunHold } from "@/lib/http/usePaidRunHold";
+import { UnsavedResult } from "@/components/system/UnsavedResult";
 
 /**
  * Ask about a person, a deal or an account with no calls (C-AI-36, 2026-12-26). Each page's Ask reads its calls, so with
@@ -65,6 +66,7 @@ export function AskRecord({ subject }: { subject: AskRecordSubject }) {
 
   return (
     <section aria-label={`Ask about ${name}`} className="rounded-xl border border-default bg-surface p-4">
+      <UnsavedResult shown={turns.length > 0} />
       <h3 className="text-sm font-semibold text-primary">Ask about {name}</h3>
       <p className="mt-1 text-[11px] text-muted">{recordReads(subject)} Answers aren&apos;t saved.</p>
       {turns.length > 0 && (

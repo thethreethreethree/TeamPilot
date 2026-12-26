@@ -106,6 +106,9 @@ export function hasUnsentTyping(): boolean {
   // Words the app itself put back in a box after a send that failed (a tapped question the Coach could not answer, a
   // question carried over a new analysis): no input event ever named that box, so it marks itself (cross-exam round 21).
   if (typeof document !== "undefined") {
+    // A paid AI answer shown on the page and saved nowhere (a playbook draft, a battlecard, an Ask answer): a reload
+    // throws it away and only paying again brings it back, so it holds the update like typed words (supervisor round 58).
+    if (document.querySelector('[data-unsent="result"]')) return true;
     for (const el of document.querySelectorAll<HTMLInputElement | HTMLTextAreaElement>('[data-unsent="kept"]')) {
       if ((el.value ?? "").trim()) return true;
     }

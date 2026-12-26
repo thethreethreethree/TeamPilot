@@ -167,7 +167,7 @@ export function SessionWatch({ userId, signedInAt = null }: { userId: string | n
       <a href={held} target="_blank" rel="noopener" className="font-semibold underline">
         Sign in again in a new tab
       </a>
-      , then come back here. What you typed stays on this page.
+      , then come back here. Everything on this page stays here.
     </div>
   );
 }

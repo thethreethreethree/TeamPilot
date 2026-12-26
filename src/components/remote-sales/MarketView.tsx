@@ -10,6 +10,7 @@ import { errorText } from "@/lib/http/errorText";
 import LoadFailedLine from "@/components/ui/LoadFailedLine";
 import { sendJson } from "@/lib/http/fetchJson";
 import { freedRunLine, heldRunLine, usePaidRunHold } from "@/lib/http/usePaidRunHold";
+import { UnsavedResult } from "@/components/system/UnsavedResult";
 
 /**
  * Market (2026-11-23, market.ts): which competitors come up on calls, how often and how deals go when they do, and the
@@ -99,6 +100,7 @@ export function MarketView({ module }: { module: "remote_sales" | "sales_coach" 
   const maxWeek = res ? Math.max(1, ...res.competitors.flatMap((c) => c.weeks.map((w) => w.calls))) : 1;
   return (
     <div className="space-y-4">
+      <UnsavedResult shown={!!card?.text} />
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div>
           <h2 className="text-base font-semibold text-primary">Market</h2>

@@ -11,6 +11,7 @@
 import { realDate } from "../macroMode";
 import { callsBlock, nextState, type CallLines, type Cite, type NoteAction, type NoteState } from "./playbook";
 import { parseJsonReply } from "@/lib/llm/parseJsonReply";
+import { seqNumber } from "../seqNumber";
 
 export const FIELD_TYPES = ["text", "yes_no", "number", "date", "choice"] as const;
 export type FieldType = (typeof FIELD_TYPES)[number];
@@ -194,7 +195,7 @@ export function parseFields(raw: string, fields: AiField[], calls: CallLines[]):
     const cites: Cite[] = [];
     for (const c of Array.isArray(o.cites) ? o.cites : []) {
       const callN = Number(String((c as { call?: unknown })?.call ?? "").replace(/^C/i, ""));
-      const seq = Number((c as { seq?: unknown })?.seq);
+      const seq = seqNumber((c as { seq?: unknown })?.seq);
       const call = calls[callN - 1];
       if (!call || !Number.isInteger(seq) || !lineAt[callN - 1]!.has(seq)) continue;
       if (!cites.some((k) => k.sessionId === call.sessionId && k.seq === seq)) cites.push({ sessionId: call.sessionId, seq, atMs: lineAt[callN - 1]!.get(seq) ?? null });

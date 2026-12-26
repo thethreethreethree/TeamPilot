@@ -12,6 +12,7 @@ import { parseJsonReply } from "@/lib/llm/parseJsonReply";
 import { aiRunStaleMs, claimServerRun } from "@/lib/api/aiRunClaim";
 import { SESSION_RUN_HOLDER_MAX_S } from "@/lib/coach/v5/sessionRunWindow";
 import { followThroughRunKey } from "./macroRunKeys";
+import { seqNumber } from "./seqNumber";
 
 /**
  * RSS Phase 6 — the follow-through read of a phone/video sales call (Gong F25.11 AI outcome, F26.4 callbacks;
@@ -75,7 +76,7 @@ export function parseFollowThrough(raw: string, lines: Line[], callDate: Date): 
   const bySeq = new Map(lines.map((l) => [l.seq, l]));
   const o = (j as { outcome?: { value?: unknown; why?: unknown; seq?: unknown } }).outcome;
   const value = typeof o?.value === "string" && (OUTCOMES as readonly string[]).includes(o.value) ? (o.value as Outcome) : null;
-  const oSeq = Number(o?.seq);
+  const oSeq = seqNumber(o?.seq);
   const outcomeOk = value !== null && bySeq.has(oSeq);
 
   const lo = callDate.getTime() - 86_400_000;

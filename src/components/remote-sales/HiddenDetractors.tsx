@@ -4,6 +4,7 @@ import { useState } from "react";
 import { UserX } from "lucide-react";
 import { CitedAnswer, type Citation } from "@/components/sales-coach/CitedAnswer";
 import { freedRunLine, heldRunLine, usePaidRunHold } from "@/lib/http/usePaidRunHold";
+import { UnsavedResult } from "@/components/system/UnsavedResult";
 
 /**
  * Gong gap C-DEAL-70: hidden detractors on a deal. The rep says first who they think may be against it (optional); the
@@ -47,6 +48,7 @@ export function HiddenDetractors({ dealId }: { dealId: string }) {
 
   return (
     <section aria-label="Hidden detractors" className="space-y-2 rounded-lg border border-default bg-base/40 p-2">
+      <UnsavedResult shown={!!res} />
       <p className="text-[11px] font-semibold uppercase tracking-wider text-muted">Hidden detractors</p>
       <label className="block text-xs text-secondary">
         Who do you think may be against this deal? (optional)

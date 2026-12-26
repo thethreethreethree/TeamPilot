@@ -6,6 +6,7 @@ import { useRouter } from "next/navigation";
 import { AlertCircle, Loader2, Sparkles } from "lucide-react";
 import { PromptLibrary } from "./PromptLibrary";
 import { freedRunLine, heldRunLine, usePaidRunHold } from "@/lib/http/usePaidRunHold";
+import { UnsavedResult } from "@/components/system/UnsavedResult";
 
 /**
  * Ask across the Accounts list (C-AI-34; Gong's Assistant on Account Boards). One question over the accounts in view —
@@ -87,6 +88,7 @@ export function AskAccounts({ scope, ids, waiting = false }: { scope: "mine" | "
 
   return (
     <section aria-label="Ask about these accounts" className="rounded-xl border border-default bg-surface p-3">
+      <UnsavedResult shown={thread.length > 0} />
       {thread.length > 0 && (
         <ol className="mb-3 space-y-3" aria-label="This conversation">
           {thread.map((t, i) => (

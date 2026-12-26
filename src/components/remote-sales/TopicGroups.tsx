@@ -10,6 +10,7 @@ import { getJson, ServerSaid } from "@/lib/finance/getJson";
 import { loadErrorSuffix } from "@/lib/finance/loadErrorText";
 import { sendJson } from "@/lib/http/fetchJson";
 import { freedRunLine, heldRunLine, usePaidRunHold } from "@/lib/http/usePaidRunHold";
+import { UnsavedResult } from "@/components/system/UnsavedResult";
 
 /**
  * Topic groups on Market (2026-11-23, 0319; founder picker "AI suggests, manager OKs"). Managers see the groups in use
@@ -198,6 +199,7 @@ export function TopicGroups({ module, onChanged }: { module: "remote_sales" | "s
 
   return (
     <section aria-label="Topic groups" className="rounded-xl border border-default bg-surface p-3">
+      <UnsavedResult shown={!!drafts && drafts.length > 0} />
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div>
           <h3 className="text-sm font-semibold text-primary">Topic groups</h3>

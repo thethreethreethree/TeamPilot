@@ -1,4 +1,5 @@
 import { parseJsonReply } from "@/lib/llm/parseJsonReply";
+import { seqNumber } from "../seqNumber";
 /**
  * Deal playbooks and the AI Deal Reviewer (revenue Phase 3b, 0373; Gong F20.6 methodology playbooks, F20.7 AI Deal
  * Reviewer). A company runs one playbook (MEDDICC, BANT, SPICED or its own); each element is a letter on every deal.
@@ -170,7 +171,7 @@ export function parseReview(raw: string, elements: Element[], calls: CallLines[]
     const cites: Cite[] = [];
     for (const c of Array.isArray(o.cites) ? o.cites : []) {
       const callN = Number(String((c as { call?: unknown })?.call ?? "").replace(/^C/i, ""));
-      const seq = Number((c as { seq?: unknown })?.seq);
+      const seq = seqNumber((c as { seq?: unknown })?.seq);
       const call = calls[callN - 1];
       if (!call || !Number.isInteger(seq) || !lineAt[callN - 1]!.has(seq)) continue;
       if (!cites.some((k) => k.sessionId === call.sessionId && k.seq === seq)) cites.push({ sessionId: call.sessionId, seq, atMs: lineAt[callN - 1]!.get(seq) ?? null });

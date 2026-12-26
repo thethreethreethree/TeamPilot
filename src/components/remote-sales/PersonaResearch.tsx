@@ -7,6 +7,7 @@ import { namingSignedOut } from "@/lib/http/signedOut";
 import { backAtWords, usePaidRunHold, type RunHold } from "@/lib/http/usePaidRunHold";
 import type { PersonaPoint, PersonaResearchBody } from "@/lib/coach/remote/revenue/personaResearch";
 import { ReportCites } from "./DealBrief";
+import { UnsavedResult } from "@/components/system/UnsavedResult";
 
 /**
  * Research before you reach out (Gong gap C-ACCT-12, internal-data version), on the page of a contact with few or no
@@ -144,6 +145,7 @@ export function PersonaResearch({ contactId, name, account }: { contactId: strin
 
   return (
     <section aria-label="Research before you reach out" className="rounded-xl border border-default bg-surface p-4">
+      <UnsavedResult shown={!!research} />
       <div className="mb-1 flex flex-wrap items-center justify-between gap-2">
         <h3 className="text-sm font-semibold text-primary">Research before you reach out</h3>
         <button type="button" disabled={busy || !!held || !canRun} onClick={() => void runResearch()} className="inline-flex items-center gap-1 rounded-lg border border-default px-2 py-1 text-[11px] text-primary disabled:opacity-50">

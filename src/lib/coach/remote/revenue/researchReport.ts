@@ -14,6 +14,7 @@ import type { CallLines } from "./playbook";
 import { parseJsonReply } from "@/lib/llm/parseJsonReply";
 import { basisKey } from "./dealBrief";
 import type { ReportCite, ReportPoint, ResearchReportBody, ResearchSection } from "./researchReportShape";
+import { seqNumber } from "../seqNumber";
 
 export { RESEARCH_SECTIONS, asReport, type RecordCite, type ReportCite, type ReportPoint, type ResearchReportBody, type ResearchSection } from "./researchReportShape";
 
@@ -89,7 +90,7 @@ export function reportPoints(raw: unknown, calls: CallLines[], record: string[],
         continue;
       }
       const n = Number(String(k.call ?? "").replace(/^C/i, ""));
-      const seq = Number(k.seq);
+      const seq = seqNumber(k.seq);
       const call = calls[n - 1];
       if (!call || !Number.isInteger(seq) || !lineAt[n - 1]!.has(seq)) continue;
       if (!cites.some((y) => "sessionId" in y && y.sessionId === call.sessionId && y.seq === seq)) cites.push({ sessionId: call.sessionId, seq, atMs: lineAt[n - 1]!.get(seq) ?? null });

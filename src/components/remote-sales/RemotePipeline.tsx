@@ -66,6 +66,7 @@ import { madeSincePress } from "@/lib/http/madeSincePress";
 import { lostRunEndsAt, lostVerdict, markLost, startLostRun, type LostRun } from "@/lib/http/lostAnswer";
 import { PROSPECTS_ROUTE_MAX_S } from "@/lib/coach/remote/prospectsRouteWindow";
 import { freedRunLine, heldRunLine, usePaidRunHold } from "@/lib/http/usePaidRunHold";
+import { UnsavedResult } from "@/components/system/UnsavedResult";
 
 /**
  * Remote Sales → Pipeline (Macro Mode, docs/rss/MACRO-MODE-SPEC.md, 0303) — ELOSTATE's own simple CRM, so a rep does
@@ -1343,6 +1344,7 @@ export function AskPipeline({ scope, onOpen, initial }: { scope: string; onOpen:
 
   return (
     <section aria-label="Ask about this pipeline" className="rounded-xl border border-default bg-surface p-3">
+      <UnsavedResult shown={thread.length > 0} />
       {thread.length > 0 && (
         <ol className="mb-3 space-y-3" aria-label="This conversation">
           {thread.map((t, i) => (

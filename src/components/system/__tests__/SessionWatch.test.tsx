@@ -255,7 +255,7 @@ describe("SessionWatch: a session ended elsewhere is noticed from this tab's own
     expect(link.getAttribute("href")).toBe(BACK_HERE);
     // A new tab, so this page and its typing stay (supervisor round 13).
     expect(link.getAttribute("target")).toBe("_blank");
-    expect(notice.textContent).toContain("What you typed stays on this page.");
+    expect(notice.textContent).toContain("Everything on this page stays here.");
     expect(loc.replace).not.toHaveBeenCalled();
     expect((screen.getByLabelText("Message") as HTMLTextAreaElement).value).toBe("Half a message to the team");
   });

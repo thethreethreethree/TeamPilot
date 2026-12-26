@@ -330,7 +330,7 @@ export function VersionWatcher() {
         {reloading
           ? "Updating to the latest version…"
           : heldForTyping
-            ? "A new version of the app is ready. Something typed on this page may not be sent yet, so it waits for that. Press Reload when you are ready."
+            ? "A new version of the app is ready. Something on this page may not be sent or saved yet, so it waits for that. Press Reload when you are ready."
             : "A new version of the app is available."}
       </span>
       {/* PRIMARY path — tap to update now. Also the ONLY path while a call is recording (the secondary auto-reload
@@ -357,8 +357,8 @@ export function VersionWatcher() {
             !isRecordingActive() &&
             hasUnsentTyping() &&
             !(await confirm({
-              title: "Something you typed may not be sent",
-              description: "Updating now reloads the page, and anything typed here that is not sent yet is lost. Send or copy it first.",
+              title: "Something here may not be sent or saved",
+              description: "Updating now reloads the page, and anything here that is not sent or saved yet is lost: words you typed, or an AI answer that would have to be run again. Send, save or copy it first.",
               confirmLabel: "Update anyway",
             }))
           ) {

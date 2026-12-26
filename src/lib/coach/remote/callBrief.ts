@@ -12,6 +12,7 @@ import { parseJsonReply } from "@/lib/llm/parseJsonReply";
 import { aiRunStaleMs, claimServerRun } from "@/lib/api/aiRunClaim";
 import { SESSION_RUN_HOLDER_MAX_S } from "@/lib/coach/v5/sessionRunWindow";
 import { callBriefRunKey } from "@/lib/coach/remote/macroRunKeys";
+import { seqNumber } from "./seqNumber";
 
 /**
  * Remote Sales Macro Mode (docs/rss/MACRO-MODE-SPEC.md, 0303) — the call brief behind the Highlights and Next
@@ -70,7 +71,7 @@ export function parseCallBrief(raw: string, lines: Line[], callDate: Date): Call
       .flatMap((x) => {
         if (!x || typeof x !== "object") return [];
         const text = clip((x as { text?: unknown }).text, len);
-        const seq = Number((x as { seq?: unknown }).seq);
+        const seq = seqNumber((x as { seq?: unknown }).seq);
         return text && Number.isInteger(seq) && seqs.has(seq) ? [{ text, seq }] : [];
       });
   const lo = callDate.getTime() - 86_400_000;

@@ -80,6 +80,7 @@ export const RUN_CLAIMS = {
   "POST coach/remote/prospects/[pid]/ai-fields": { claimed: true, maxS: 90 },
   "POST coach/remote/prospects/[pid]/brief": { claimed: true, maxS: 90 },
   "POST coach/remote/prospects/[pid]/detractors": { claimed: true, maxS: 60 },
+  "POST coach/remote/playbooks/draft": { claimed: true, maxS: 120 },
   "POST coach/remote/prospects/[pid]/playbook": { claimed: true, maxS: 90 },
   "POST coach/remote/prospects/[pid]/pre-meeting-draft": { claimed: true, maxS: 60 },
   "POST coach/remote/prospects/[pid]/renewal-draft": { claimed: true, maxS: 60 },

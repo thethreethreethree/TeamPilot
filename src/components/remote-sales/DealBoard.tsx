@@ -21,6 +21,7 @@ import { CATEGORIES_CHANGED } from "@/lib/hooks/useDealCategories";
 import { CATEGORY_WORD, DEAL_CATEGORIES, DEFAULT_CATEGORY_LIST, shownCategory, type CategoryDef } from "@/lib/coach/remote/revenue/dealCategory";
 import { errorText } from "@/lib/http/errorText";
 import { namingSignedOut } from "@/lib/http/signedOut";
+import { PlaybookDraft } from "./PlaybookDraft";
 
 /**
  * Pipeline → Board (revenue Phase 2, 0371; Gong F20.1 deal boards; F20.13 in part — personal saved views, no shipped recipe views). The deals in view, filtered by
@@ -94,6 +95,9 @@ export function DealBoard({
   const [viewName, setViewName] = useState("");
   const [editStages, setEditStages] = useState(false);
   const [editPlaybook, setEditPlaybook] = useState(false);
+  // Once opened, the playbook panel stays mounted while closed, so a paid AI draft and its edits survive a second press
+  // of Playbook (cross-exam round 58). A save unmounts it, so the next open reads the playbook fresh.
+  const [playbookKept, setPlaybookKept] = useState(false);
   const [editAiFields, setEditAiFields] = useState(false);
   const [editLimits, setEditLimits] = useState(false);
   const [editCategories, setEditCategories] = useState(false);
@@ -431,7 +435,7 @@ export function DealBoard({
         {f.q?.trim() ? <span className="text-[11px] text-muted">The search isn&apos;t saved with a view.</span> : null}
         {canEditStages && (
           <span className="ml-auto inline-flex items-center gap-3">
-            <button type="button" onClick={() => setEditPlaybook((v) => !v)} className="inline-flex items-center gap-1 text-secondary hover:text-primary">
+            <button type="button" onClick={() => { setPlaybookKept(true); setEditPlaybook((v) => !v); }} aria-expanded={editPlaybook} className="inline-flex items-center gap-1 text-secondary hover:text-primary">
               <BookOpen className="h-3.5 w-3.5" aria-hidden /> Playbook
             </button>
             <button type="button" onClick={() => setEditAiFields((v) => !v)} className="inline-flex items-center gap-1 text-secondary hover:text-primary">
@@ -450,7 +454,11 @@ export function DealBoard({
         )}
       </div>
       {msg && <p role="status" className="text-xs text-amber-700 dark:text-amber-300">{msg}</p>}
-      {editPlaybook && canEditStages && <PlaybookPicker onSaved={() => { setEditPlaybook(false); onStagesSaved(); }} />}
+      {(editPlaybook || playbookKept) && canEditStages && (
+        <div hidden={!editPlaybook}>
+          <PlaybookPicker onSaved={() => { setEditPlaybook(false); setPlaybookKept(false); onStagesSaved(); }} />
+        </div>
+      )}
       {editAiFields && canEditStages && <AiFieldsEditor onSaved={() => { setEditAiFields(false); void loadAiFields(); }} />}
       {aiFailed && <LoadFailedLine onRetry={loadAiFields} className="text-xs text-amber-700 dark:text-amber-300">Couldn&apos;t load the AI fields; the board is shown without them.</LoadFailedLine>}
       {activityFailed && <LoadFailedLine onRetry={loadActivity} className="text-xs text-amber-700 dark:text-amber-300">Couldn&apos;t load the deals&apos; activity; the board is shown without it.</LoadFailedLine>}
@@ -819,6 +827,8 @@ export function PlaybookPicker({ onSaved }: { onSaved: () => void }) {
   const [builtIns, setBuiltIns] = useState<Record<string, { name: string; elements: Element[] }>>({});
   const [custom, setCustom] = useState<Element[]>([{ letter: "", name: "", question: "" }]);
   const [customName, setCustomName] = useState("Our playbook");
+  // Gong C-PLAT-04 (2026-12-26): the draft panel mounts on first open and stays mounted, so closing it keeps edits.
+  const [draftOpened, setDraftOpened] = useState(false);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
   // A failed read says so with Try again, kept apart from a failed save; before this the line under it went on saying
@@ -912,6 +922,10 @@ export function PlaybookPicker({ onSaved }: { onSaved: () => void }) {
           </div>
           {!customCheck.ok && custom.some((x) => x.letter || x.name || x.question) && <p className="text-[11px] text-muted">{customCheck.error}</p>}
         </div>
+      </details>
+      <details className="rounded-lg border border-default p-2" onToggle={(e) => { if (e.currentTarget.open) setDraftOpened(true); }}>
+        <summary className="cursor-pointer text-primary">Draft from our won deals</summary>
+        {draftOpened && <PlaybookDraft dealType={forType} onSaved={onSaved} />}
       </details>
       {loadFailed && <LoadFailedLine onRetry={loadPlaybook} className="text-amber-700 dark:text-amber-300">Couldn&apos;t load the playbook.</LoadFailedLine>}
       {err && <p role="alert" className="text-amber-700 dark:text-amber-300">{err}</p>}

@@ -10,6 +10,7 @@
  */
 import type { CallLines, Cite } from "./playbook";
 import { parseJsonReply } from "@/lib/llm/parseJsonReply";
+import { seqNumber } from "../seqNumber";
 
 export type Point = { text: string; cites: Cite[] };
 export type DealBriefBody = { standing: string; happened: Point[]; risks: Point[]; next: Point[] };
@@ -40,7 +41,7 @@ export function points(raw: unknown, calls: CallLines[], max: number): Point[] {
     const cites: Cite[] = [];
     for (const c of Array.isArray(o.cites) ? o.cites : []) {
       const n = Number(String((c as { call?: unknown })?.call ?? "").replace(/^C/i, ""));
-      const seq = Number((c as { seq?: unknown })?.seq);
+      const seq = seqNumber((c as { seq?: unknown })?.seq);
       const call = calls[n - 1];
       if (!call || !Number.isInteger(seq) || !lineAt[n - 1]!.has(seq)) continue;
       if (!cites.some((k) => k.sessionId === call.sessionId && k.seq === seq)) cites.push({ sessionId: call.sessionId, seq, atMs: lineAt[n - 1]!.get(seq) ?? null });

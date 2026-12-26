@@ -974,6 +974,20 @@ export async function personaResearchCoach(args: { companyId?: string; systemPro
   });
 }
 
+/** Gong C-PLAT-04 (2026-12-26): a playbook drafted from the company's won and lost deals' calls. On a press only, never stored. */
+export async function playbookDraftCoach(args: { companyId?: string; systemPrompt: string; userMessage: string; sessionId: string }): Promise<CallResult> {
+  return call({
+    companyId: args.companyId,
+    expectJson: true,
+    maxTokens: 3000,
+    systemPrompt: args.systemPrompt,
+    userContent: args.userMessage,
+    controlExempt: true,
+    engine: "rss_playbook_draft",
+    sessionId: args.sessionId,
+  });
+}
+
 /** Revenue Phase 12a (0409): the account brief over an account's calls. Day-1 (controlExempt), like the deal brief. */
 export async function accountBriefCoach(args: { companyId?: string; systemPrompt: string; userMessage: string; sessionId: string }): Promise<CallResult> {
   return call({
