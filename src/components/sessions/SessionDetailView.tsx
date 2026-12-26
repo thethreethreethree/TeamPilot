@@ -28,6 +28,7 @@ import { LoadingButton } from "@/components/sales-coach/ui/LoadingButton";
 import { LinkProgress } from "@/components/sales-coach/ui/NavigationProgress";
 import { SessionRecordingUpload } from "@/components/sales-coach/SessionRecordingUpload";
 import { LiveCoachingPanel } from "@/components/sales-coach/LiveCoachingPanel";
+import { LiveListen } from "@/components/remote-sales/LiveListen";
 import { LearningHint } from "@/components/learning/LearningHint";
 import { speakerName } from "@/lib/coach/v5/speakerName";
 import { isSalesCall } from "@/lib/coach/v5/salesOnly";
@@ -963,6 +964,8 @@ export function SessionDetailView({ module }: { module: SessionModule }) {
         {/* Which prospect this call belongs to — in the full view too (2026-11-23); before, only Macro Mode had it. */}
         {!coachingView && !loading && module === "remote_sales" && session && isRemoteContext(session.context) && !macroLiveRep && <CallPipelineLink sessionId={id} />}
         {!coachingView && !loading && module === "remote_sales" && session && isRemoteContext(session.context) && !macroLiveRep && <CallContacts sessionId={id} />}
+        {/* C-CI-34 (2026-12-26): someone watching another rep's live remote call can listen in, about 15 seconds behind. */}
+        {!loading && session && watcher && session.status === "active" && isRemoteContext(session.context) && <LiveListen sessionId={id} />}
         {/* F17.3: a manager turns this call into a practice scenario (drafted by AI, edited, saved linked to the call). */}
         {!coachingView && !loading && module === "remote_sales" && session && isRemoteContext(session.context) && session.status !== "active" && <ScenarioFromCallLink sessionId={id} />}
         {/* F3.8 (0336): company admins give one teammate access to this call; renders nothing for anyone else. */}

@@ -41,6 +41,11 @@ describe("cx62: an Ask answer saved nowhere on a call", () => {
     // The first answer was paid for and is saved nowhere: it must still be on screen and still marked.
     await waitFor(() => expect(screen.queryByText(/Name the price earlier/)).not.toBeNull());
     expect(hasUnsentTyping()).toBe(true);
+    // With the question it answers (cross-exam round 63, mutation M30): an answer kept without its question reads as the
+    // answer to whatever turn is above it.
+    const coach = screen.getByText(/Name the price earlier/);
+    const before = coach.closest("li, div")?.previousElementSibling?.textContent ?? "";
+    expect(before).toMatch(/How did I handle price\?/);
   });
   it("the canned no-transcript line (no AI run) does not hold the update", async () => {
     vi.stubGlobal("fetch", vi.fn(async (url: string) => {

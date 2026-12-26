@@ -34,7 +34,7 @@ describe("FeedbackRequest: typing while it sends (supervisor round 62)", () => {
     fireEvent.click(screen.getByRole("button", { name: /send request/i }));
     fireEvent.change(box, { target: { value: "The price part, and the close at 6:20" } });
     await act(async () => { release()(); });
-    expect(screen.getByText(/Typed after pressing Send, kept here and not sent: “The price part, and the close at 6:20”/)).toBeTruthy();
+    expect(screen.getByText(/Typed after pressing Send, kept here and not sent: “and the close at 6:20”/)).toBeTruthy();
     expect(screen.getByText(/What you typed after pressing Send is kept here and was not sent/)).toBeTruthy();
     expect(hasUnsentTyping()).toBe(true);
     fireEvent.click(screen.getByRole("button", { name: "Clear it" }));

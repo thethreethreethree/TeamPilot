@@ -5,6 +5,7 @@ import LoadFailedLine from "@/components/ui/LoadFailedLine";
 import { MessageSquarePlus } from "lucide-react";
 import { sendJson } from "@/lib/http/fetchJson";
 import { UnsavedResult } from "@/components/system/UnsavedResult";
+import { noteLeftAfterSend } from "@/lib/coach/remote/engage/draftKeep";
 
 /**
  * "Request feedback" on a finished phone/video call (RSS Phase 4, Gong F16.1; docs/rss/docs/06-UI-SPEC.md).
@@ -25,6 +26,8 @@ type Wire = { available: false } | { available: true; mine: boolean; requests: R
 
 const when = (iso: string) => new Date(iso).toLocaleString(undefined, { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
 
+const KEPT_AFTER_SEND = "What you typed after pressing Send is kept here and was not sent.";
+
 export function FeedbackRequest({ sessionId }: { sessionId: string }) {
   const [wire, setWire] = useState<Wire | null>(null);
   const [writing, setWriting] = useState(false);
@@ -33,12 +36,16 @@ export function FeedbackRequest({ sessionId }: { sessionId: string }) {
   // that was sent, so they stay, with the form open, instead of being wiped with it.
   const noteRef = useRef(note);
   noteRef.current = note;
+  // Words added after the sent note keep only what was added (cross-exam round 63): the sent part is the request's note,
+  // shown above as "Your note", and calling it "typed after pressing Send, not sent" was untrue.
   const closeIfSent = (sent: string) => {
-    if (noteRef.current.trim() === sent) {
+    const left = noteLeftAfterSend(noteRef.current, sent);
+    if (!left.trim()) {
       setNote("");
       setWriting(false);
       return true;
     }
+    if (left !== noteRef.current) setNote(left);
     return false;
   };
   const [to, setTo] = useState<string>("");
@@ -52,6 +59,8 @@ export function FeedbackRequest({ sessionId }: { sessionId: string }) {
   // manager, and the rep may want the same note). `still`: a Try again whose read failed again.
   const [unsure, setUnsure] = useState<{ key: string; note: string; before: Set<string>; read: "absent" | "failed"; still: boolean } | null>(null);
   const [info, setInfo] = useState<string | null>(null);
+  // The kept words' sentence holds only while words are kept (cross-exam round 63): after Clear it nothing is.
+  const shownInfo = info && !note.trim() ? info.replace(` ${KEPT_AFTER_SEND}`, "") : info;
   const [rechecking, setRechecking] = useState(false);
 
   useEffect(() => {
@@ -108,7 +117,7 @@ export function FeedbackRequest({ sessionId }: { sessionId: string }) {
       setWire(fresh);
       setUnsure(null);
       const closed = closeIfSent(h.note);
-      return setInfo(closed ? "The server did not answer, but the request was sent." : "The server did not answer, but the request was sent. What you typed after pressing Send is kept here and was not sent.");
+      return setInfo(closed ? "The server did not answer, but the request was sent." : `The server did not answer, but the request was sent. ${KEPT_AFTER_SEND}`);
     }
     setUnsure({ ...h, read: "absent", still: false });
   };
@@ -141,7 +150,7 @@ export function FeedbackRequest({ sessionId }: { sessionId: string }) {
       if (r.ok && !j.request) {
         setUnsure(null);
         const closed = closeIfSent(h.note);
-        if (!closed) setInfo("Sent. What you typed after pressing Send is kept here and was not sent.");
+        if (!closed) setInfo(`Sent. ${KEPT_AFTER_SEND}`);
         const fresh = await readRequests();
         if (fresh) return setWire(fresh);
         return setInfo("Sent. The requests could not be read again, so it is not shown yet.");
@@ -158,7 +167,7 @@ export function FeedbackRequest({ sessionId }: { sessionId: string }) {
       }
       setWire({ ...wire, requests: [...wire.requests, j.request!] });
       setUnsure(null);
-      if (!closeIfSent(h.note)) setInfo("Sent. What you typed after pressing Send is kept here and was not sent.");
+      if (!closeIfSent(h.note)) setInfo(`Sent. ${KEPT_AFTER_SEND}`);
     } catch {
       setErr("Couldn't reach the server. Try again.");
     } finally {
@@ -272,7 +281,7 @@ export function FeedbackRequest({ sessionId }: { sessionId: string }) {
           )}
         </p>
       )}
-      {info && <p role="status" className="text-xs text-secondary">{info}</p>}
+      {shownInfo && <p role="status" className="text-xs text-secondary">{shownInfo}</p>}
     </section>
   );
 }

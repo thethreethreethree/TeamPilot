@@ -407,9 +407,11 @@
   "importance": "MEDIUM",
   "evidence_code": [
    "src/components/sessions/SessionDetailView.tsx",
-   "src/components/remote-sales/RemoteCallsList.tsx"
+   "src/components/remote-sales/RemoteCallsList.tsx",
+   "src/components/remote-sales/LiveListen.tsx",
+   "src/app/api/coach/remote/[id]/live-audio/route.ts"
   ],
-  "missing": "A manager can open an in-progress call and read its live transcript, but cannot hear live audio or join.",
+  "missing": "A manager can open an in-progress call, read its live transcript and listen to it about 15 seconds behind, but cannot join or speak into it.",
   "note": "docs/ZOOM-TEST-CHECKLIST.md manager's side."
  },
  {

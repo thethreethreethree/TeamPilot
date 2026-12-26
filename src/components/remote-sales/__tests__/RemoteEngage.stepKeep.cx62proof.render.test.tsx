@@ -5,6 +5,7 @@ import { render, screen, cleanup, fireEvent, waitFor, act } from "@testing-libra
 vi.mock("@/lib/hooks/useCurrentUserRole", () => ({ useIsSalesCoachManager: () => false }));
 vi.mock("next/navigation", () => ({ useRouter: () => ({ push: vi.fn(), replace: vi.fn() }), usePathname: () => "/", useSearchParams: () => new URLSearchParams() }));
 import { RemoteEngage } from "../RemoteEngage";
+import { hasUnsentTyping } from "@/lib/ui/unsentTyping";
 
 const PREFIX = "elostate-engage-draft:";
 type Over = { paused?: boolean; enrolmentId?: string; prospectId?: string; dealName?: string; stepCount?: number; title?: string };
@@ -51,7 +52,8 @@ describe("cx62: Engage keeps a step's words", () => {
     await screen.findByText(/Coming up and paused/);
     await new Promise((r) => setTimeout(r, 50));
     // The paused card has no Note box (supervisor round 62): the words left are said there and kept, not sent.
-    expect(screen.getByText(/Your note is kept and not sent: “Out of office, back Monday”/)).toBeTruthy();
+    // Only the words added are kept (supervisor round 63): "Out of office" was saved with the pause.
+    expect(screen.getByText(/Your note is kept and not sent: “back Monday”/)).toBeTruthy();
   });
 
   it("a paid draft kept for step 1 is still read back after a step is added at the end of the flow (stepCount 2 -> 3)", async () => {
@@ -76,5 +78,17 @@ describe("cx62: Engage keeps a step's words", () => {
     const raw = JSON.parse(window.sessionStorage.getItem(`${PREFIX}e1:0`) ?? "{}") as { draft?: string; step?: string };
     // The draft written for "Step 1" must not now be kept (and shown after a reload) as "Break-up email"'s draft.
     expect(raw.draft === "Kept draft" && (raw.step === "email|Break-up email" || raw.step === "email|Break-up email|2")).toBe(false);
+  });
+  it("a paid draft on screen for a step renamed in the flow holds the update, since a reload no longer finds it (supervisor round 63)", async () => {
+    window.sessionStorage.setItem(`${PREFIX}e1:0`, kept("email|Step 1"));
+    let renamed = false;
+    const gets = { n: 0 };
+    serve(() => { gets.n += 1; return [item({ title: renamed ? "Break-up email" : "Step 1" }), item({ enrolmentId: "e2", prospectId: "d2", dealName: "Beta" })]; }, (b) => { if (b.kind === "skip_step") renamed = true; });
+    render(<RemoteEngage />);
+    await screen.findByDisplayValue("Kept draft");
+    expect(hasUnsentTyping()).toBe(false);
+    fireEvent.click(screen.getAllByRole("button", { name: "Skip this step" })[1]!);
+    await waitFor(() => expect(gets.n).toBeGreaterThanOrEqual(2));
+    await waitFor(() => expect(hasUnsentTyping()).toBe(true));
   });
 });

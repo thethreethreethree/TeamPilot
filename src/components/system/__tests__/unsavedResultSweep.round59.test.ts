@@ -33,7 +33,7 @@ const MARKS: Record<string, string[]> = {
   "src/components/remote-sales/DealBrief.tsx": ["!!brief"],
   "src/components/remote-sales/DealEmailDraft.tsx": ["!!draft?.trim()"],
   "src/components/remote-sales/BriefTemplatePreview.tsx": ["!!answers && answers.length > 0"],
-  "src/components/remote-sales/RemoteEngage.tsx": ["draft !== null && paidShown && !draftKept", "aiDrafted && steps.length > 0", 'editing && !!start?.key.startsWith("draft-")'],
+  "src/components/remote-sales/RemoteEngage.tsx": ["draft !== null && paidShown && (!draftKept || stepSignature(item.step) !== stepSig)", "aiDrafted && steps.length > 0", 'editing && !!start?.key.startsWith("draft-")'],
   "src/components/sessions/SessionDetailView.tsx": ["prep.hasContent", "prepAnswer.hasAnswer && !prepAnswer.failed"],
   "src/app/dashboard/sales-coach/training/page.tsx": ["!loading && !materialRun.holds.material && !refusal && !!material"],
   "src/app/dashboard/sales-coach/roleplay/page.tsx": ["!!practiceFocus && !!scenario && !assignment && !dealRun && !testRun"],
@@ -52,7 +52,7 @@ const MARKS: Record<string, string[]> = {
   "src/components/chats/GuideMyResponseModal.tsx": ["ready"],
   "src/components/sales-coach/PivotAndScores.tsx": ["!result.stored"],
   "src/components/sales-coach/TeamTrainingBriefPanel.tsx": ["briefUnsaved && !!brief?.ok"],
-  "src/components/remote-sales/AskCalls.tsx": ["!!answer && (!!ranAgent || answerUnsaved)"],
+  "src/components/remote-sales/AskCalls.tsx": ["!!answer && answerUnsaved"],
   // Review round 61: an Ask answer whose best-effort save failed (saved: false, or no chat named).
   "src/components/sales-coach/SessionCoachTools.tsx": ["turns.some((t) => t.unsaved)"],
 };

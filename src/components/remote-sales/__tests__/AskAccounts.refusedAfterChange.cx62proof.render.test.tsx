@@ -26,6 +26,8 @@ describe("cx62: AskAccounts, a question refused after the accounts in view chang
     rerender(<AskAccounts scope="team" ids={["1"]} />);
     await act(async () => { release!(); });
     await waitFor(() => expect(screen.queryAllByRole("alert").concat(screen.queryAllByRole("status")).some((el) => /Which are quiet|Try again|not answer|couldn/i.test(el.textContent ?? ""))).toBe(true), { timeout: 1000 });
+    // The server's own reason, not a claim that answers are switched off (cross-exam round 63, mutation M13).
+    expect(screen.getByText("The answer to “Which are quiet?” was not given: Couldn't read these accounts just now. Try again.")).toBeTruthy();
   });
   it("an answer switched off after the accounts in view changed says so too (review round 62)", async () => {
     let release: (() => void) | null = null;

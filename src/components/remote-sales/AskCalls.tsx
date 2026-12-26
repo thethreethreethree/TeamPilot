@@ -276,6 +276,7 @@ export function AskCalls({ title, calls, starters = [], onDemand = false, dealId
     setNotice(null);
     setAnswer(null);
     setLastAsk(null);
+    setAnswerUnsaved(false);
     setRanAgent(name);
     const run = startLostRun(AGENT_MAX_S);
     try {
@@ -297,6 +298,8 @@ export function AskCalls({ title, calls, starters = [], onDemand = false, dealId
       }
       if (!res.ok || !j) return setErr(j?.error ?? "The coach couldn't answer.");
       setAnswer({ text: j.answer ?? "The coach isn't answering on this account right now.", citations: j.citations ?? [] });
+      // Only a real answer is paid for and saved nowhere (supervisor round 63): a switched-off reply holds nothing.
+      setAnswerUnsaved(!!j.answer);
     } finally {
       agentPressing.current.delete(agentId);
       setBusy(false);
@@ -441,8 +444,8 @@ export function AskCalls({ title, calls, starters = [], onDemand = false, dealId
       {notice && <p role="status" className="mt-1 text-[11px] text-muted">{notice}</p>}
       {/* An agent's answer and a deep answer are saved nowhere, so the page waits for them before an update or a
           sign-out redirect (review round 59 follow-up); a plain Ask is saved and read back. */}
-      <UnsavedResult shown={!!answer && (!!ranAgent || answerUnsaved)} />
-      {answer && ranAgent && <p className="mt-1 text-[11px] text-muted">{ranAgent} · not saved</p>}
+      <UnsavedResult shown={!!answer && answerUnsaved} />
+      {answer && ranAgent && answerUnsaved && <p className="mt-1 text-[11px] text-muted">{ranAgent} · not saved</p>}
       {answer?.recordLeftOut && <p className="mt-1 text-[11px] text-muted">From the calls only: this {recordWord}&apos;s record isn&apos;t open to you.</p>}
       {answer && <CitedAnswer text={answer.text} citations={answer.citations} labelFor={(c) => unique.find((x) => x.sessionId === c.sessionId)?.label ?? "call"} /* a deep answer cites calls past the newest 10 */ />}
       {answer && <CopyAnswer text={citedPlainText(answer.text, answer.citations, (c) => unique.find((x) => x.sessionId === c.sessionId)?.label ?? undefined)} />}

@@ -29,7 +29,7 @@ import { CATEGORY_REASONS, CATEGORY_WORD, DEAL_CATEGORIES, REASON_WORD, type Cat
 import { sendJson } from "@/lib/http/fetchJson";
 import { freedRunLine, heldRunLine, usePaidRunHold } from "@/lib/http/usePaidRunHold";
 import { UnsavedResult } from "@/components/system/UnsavedResult";
-import { forgetDraft, keepDraft, readKeptDraft, stepSignature } from "@/lib/coach/remote/engage/draftKeep";
+import { forgetDraft, keepDraft, noteLeftAfterSend, readKeptDraft, stepSignature } from "@/lib/coach/remote/engage/draftKeep";
 import { errorText } from "@/lib/http/errorText";
 import { useLatestOnly } from "@/lib/hooks/useLatestOnly";
 import { countOf } from "@/lib/format/countOf";
@@ -374,7 +374,9 @@ function StepCard({ item, outcomes, onDone, templates = [], reasons }: { item: I
         // Review round 61: a note sent with this step (a pause) is saved on it, so it is not kept to be sent a second time.
         // Kept now, not on the next render, because the card this step moves to may mount before this one renders again.
         // Words typed while it saved stay (supervisor round 62): only a box still holding the note sent is cleared.
-        const left = noteRef.current.trim() === withNote.note ? "" : noteRef.current;
+        // Words added after the sent note keep only what was added (supervisor round 63): the sent part is saved on the
+        // step, and keeping it too sent it a second time on Resume and Mark sent.
+        const left = noteLeftAfterSend(noteRef.current, withNote.note);
         setNote(left);
         keepDraft(keepKey, { draft, subject, paidShown, beforeRephrase, paidBeforeRephrase, draftOpened, templateUsed, note: left, step: stepSig });
       }
@@ -415,7 +417,9 @@ function StepCard({ item, outcomes, onDone, templates = [], reasons }: { item: I
   const openScript = scriptId ? templates.find((t) => t.id === scriptId && t.kind === "script") ?? null : null;
   return (
     <li className={`rounded-xl border bg-surface p-3 text-xs ${item.overdue && item.state === "active" ? "border-amber-500/50" : "border-default"}`}>
-      <UnsavedResult shown={draft !== null && paidShown && !draftKept} />
+      {/* A step renamed in the flow while this card is open (supervisor round 63): its draft stays kept under the step it was
+          written for, which a reload no longer finds, so a paid draft then counts as saved nowhere. */}
+      <UnsavedResult shown={draft !== null && paidShown && (!draftKept || stepSignature(item.step) !== stepSig)} />
       <div className="flex flex-wrap items-baseline justify-between gap-2">
         <span className="min-w-0">
           <span className="inline-flex items-center gap-1 font-semibold text-primary">
@@ -592,7 +596,7 @@ function StepCard({ item, outcomes, onDone, templates = [], reasons }: { item: I
       {!noteShown && note.trim() && (item.state === "active" || item.state === "paused") && (
         // Supervisor round 62: a note kept from when the step was active is said, not hidden, and is not sent from here.
         <p className="mt-2 text-[11px] text-secondary">
-          Your note is kept and not sent: “{note.trim()}”{" "}
+          Your note is kept and not sent: “{note.trim()}”. Taking them out of this flow drops it.{" "}
           <button type="button" onClick={() => setNote("")} className="text-primary underline-offset-2 hover:underline">Clear it</button>
         </p>
       )}

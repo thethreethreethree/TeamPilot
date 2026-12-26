@@ -23,6 +23,11 @@ type Card = { competitor: string; days?: number; busy: boolean; text?: string; c
 const BATTLECARD_MAX_S = 60;
 /** A written card's place among the kept ones: its competitor and the period it was written for (cross-exam round 62). */
 const readyKey = (c: { competitor: string; days?: number }) => `${c.competitor}|${c.days ?? 0}`;
+// The competitor and period a key names (a competitor's name may itself hold a "|", so the period is after the last).
+const keyParts = (k: string) => {
+  const at = k.lastIndexOf("|");
+  return at < 0 ? { competitor: k, days: 0 } : { competitor: k.slice(0, at), days: Number(k.slice(at + 1)) || 0 };
+};
 const pct = (r: number | null) => (r === null ? "—" : `${Math.round(r * 100)}%`);
 
 /** Whether the company already has a tracker with this name (case and outer spaces ignored); false when it can't be read. */
@@ -84,7 +89,7 @@ export function MarketView({ module }: { module: "remote_sales" | "sales_coach" 
     // while this one was written, is not replaced by it.
     if (shown && readyKey(shown) !== readyKey(next)) {
       if (next.text) setReady((r) => ({ ...r, [readyKey(next)]: next }));
-      else if (next.error) setMissed((m) => ({ ...m, [next.competitor]: next.error! }));
+      else if (next.error) setMissed((m) => ({ ...m, [readyKey(next)]: next.error! }));
       return;
     }
     setCard(next);
@@ -92,20 +97,23 @@ export function MarketView({ module }: { module: "remote_sales" | "sales_coach" 
   const battlecard = async (competitor: string) => {
     const key = readyKey({ competitor, days });
     if (ready[key]) return showReady(key);
-    if (battleRun.held(competitor)) return;
-    // A new run for this competitor replaces the line saying its last one failed.
+    // Runs are held per competitor and period (supervisor round 63), as kept cards are: held by competitor alone, a press
+    // for the other period was skipped and left its "Reading the calls" card on screen for good.
+    if (battleRun.held(key)) return;
+    // A new run for this competitor and period replaces the line saying its last one failed.
     setMissed((m) => {
-      if (!(competitor in m)) return m;
+      if (!(key in m)) return m;
       const rest = { ...m };
-      delete rest[competitor];
+      delete rest[key];
       return rest;
     });
     keepShown();
     setCard({ competitor, days, busy: true });
-    const out = await battleRun.send<{ answer?: string | null; citations?: Citation[]; calls?: number; error?: string; suppressed?: boolean; labels?: Record<string, string> }>(competitor, () =>
+    const out = await battleRun.send<{ answer?: string | null; citations?: Citation[]; calls?: number; error?: string; suppressed?: boolean; labels?: Record<string, string> }>(key, () =>
       fetch("/api/coach/remote/market/battlecard", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ competitor, module, days }) }));
     if (out.kind === "skipped") return;
-    if (out.kind === "held") return setCard((c) => (c?.competitor === competitor ? null : c));
+    // Only this run's own card is cleared (supervisor round 63): a kept card for the other period, opened meanwhile, stays.
+    if (out.kind === "held") return setCard((c) => (c && readyKey(c) === key ? null : c));
     if (out.kind === "refused") return land({ competitor, days, busy: false, error: out.body?.error ?? "Couldn't write the battlecard." });
     const j = out.body;
     if (j.suppressed || !j.answer) return land({ competitor, days, busy: false, error: "The coach isn't answering on this account right now." });
@@ -152,11 +160,20 @@ export function MarketView({ module }: { module: "remote_sales" | "sales_coach" 
   // failed or found no competitor), the card is drawn below instead, so a paid card is never hidden (cross-exam round 59).
   const tableDrawn = !failed && !!res && res.withIntel > 0 && res.competitors.length > 0;
   const readyNames = Object.keys(ready).filter((k) => !card || k !== readyKey(card));
+  // A competitor, with its period when that is not the one chosen now, or when a card of the same competitor for another
+  // period is on screen or kept (cross-exam round 63): "the battlecard for Spectrum was not written" beside a Spectrum card
+  // read as that card having failed.
+  const keyLabel = (k: string) => {
+    const p = keyParts(k);
+    const twin = (o: string) => o !== k && keyParts(o).competitor === p.competitor;
+    const named = p.days !== days || (!!card && twin(readyKey(card))) || Object.keys(ready).some(twin);
+    return p.days && named ? `${p.competitor} (last ${p.days} days)` : p.competitor;
+  };
   const missedNames = Object.keys(missed);
   const missedLine = missedNames.length > 0 && (
     <div role="alert" className="mt-2 space-y-0.5 text-xs text-amber-700 dark:text-amber-300">
       {missedNames.map((n) => (
-        <p key={n}>The battlecard for {n} was not written: {missed[n]}</p>
+        <p key={n}>The battlecard for {keyLabel(n)} was not written: {missed[n]}</p>
       ))}
     </div>
   );
@@ -270,7 +287,7 @@ export function MarketView({ module }: { module: "remote_sales" | "sales_coach" 
                           </span>
                         </td>
                         <td className="py-1.5 pl-2 text-right">
-                          <button type="button" disabled={card?.busy || battleRun.held(c.name)} onClick={() => void battlecard(c.name)} className="whitespace-nowrap text-[11px] text-secondary underline-offset-2 hover:text-primary hover:underline disabled:opacity-50">Battlecard</button>
+                          <button type="button" disabled={card?.busy || battleRun.held(readyKey({ competitor: c.name, days }))} onClick={() => void battlecard(c.name)} className="whitespace-nowrap text-[11px] text-secondary underline-offset-2 hover:text-primary hover:underline disabled:opacity-50">Battlecard</button>
                         </td>
                       </tr>
                     ))}
@@ -280,9 +297,9 @@ export function MarketView({ module }: { module: "remote_sales" | "sales_coach" 
                 {tableDrawn && readyLine}
                 {tableDrawn && missedLine}
                 {Object.entries(battleRun.holds).map(([name, hold]) => (
-                  <p key={name} role="status" className="mt-1 text-xs text-amber-700 dark:text-amber-300">{heldRunLine(hold, `The battlecard for ${name}`, "its button stays off")}</p>
+                  <p key={name} role="status" className="mt-1 text-xs text-amber-700 dark:text-amber-300">{heldRunLine(hold, `The battlecard for ${keyLabel(name)}`, "its button stays off")}</p>
                 ))}
-                {battleRun.freed && !battleRun.held(battleRun.freed) && <p role="alert" className="mt-1 text-xs text-amber-700 dark:text-amber-300">{freedRunLine(`The battlecard for ${battleRun.freed}`)}</p>}
+                {battleRun.freed && !battleRun.held(battleRun.freed) && <p role="alert" className="mt-1 text-xs text-amber-700 dark:text-amber-300">{freedRunLine(`The battlecard for ${keyLabel(battleRun.freed)}`)}</p>}
                 <p className="mt-1 text-[10px] text-muted">Win rate = sold ÷ (sold + no sale). Shown only with at least 5 closed calls; “—” means too few to judge.</p>
               </div>
             )}

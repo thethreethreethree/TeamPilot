@@ -13,9 +13,11 @@ describe("draftKeep step signature", () => {
     expect(stepSignature(null)).toBe("none");
   });
   it("allowed: an entry kept by the previous release (with its step count) reads back for the same step", () => {
-    keepDraft("e3:0", d({ step: "email|Intro|3" }));
+    // Written as that release wrote it: no "sig" (cross-exam round 63).
+    const old = (key: string, step: string) => window.sessionStorage.setItem(`elostate-engage-draft:${key}`, JSON.stringify({ ...d({ step }), savedAt: Date.now() }));
+    old("e3:0", "email|Intro|3");
     expect(readKeptDraft("e3:0", Date.now(), "email|Intro")?.draft).toBe("A draft");
-    keepDraft("e4:0", d({ step: "email|Intro|x" }));
+    old("e4:0", "email|Intro|x");
     expect(readKeptDraft("e4:0", Date.now(), "email|Intro")).toBeNull();
   });
   it("allowed: read back for the same step, and when either side names no step", () => {

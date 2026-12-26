@@ -24,6 +24,11 @@ export type KeptDraft = {
    * is kept can put another step at that position. An entry for a different step is not read back. Absent: not checked.
    */
   step?: string;
+  /**
+   * Set on every draft kept since the step count left the signature (cross-exam round 63). Only a draft without it may be
+   * read as the old "kind|title|count" format: a current step titled "Follow-up|2" is not the step renamed "Follow-up".
+   */
+  sig?: 2;
 };
 
 /**
@@ -60,6 +65,7 @@ function parse(raw: string | null, now: number): KeptDraft | null {
       templateUsed: strOrNull(p.templateUsed),
       note,
       ...(typeof p.step === "string" ? { step: p.step } : {}),
+      ...(p.sig === 2 ? { sig: 2 as const } : {}),
     };
   } catch {
     return null;
@@ -76,10 +82,13 @@ function sweep(now: number): void {
   for (const k of stale) sessionStorage.removeItem(k);
 }
 
-/** True when a kept signature names this step; the previous release added "|<step count>", which is read as the same step. */
-function sameStep(kept: string, step: string): boolean {
+/**
+ * True when a kept signature names this step. A draft kept by the previous release (no `sig`) added "|<step count>", which
+ * is read as the same step; a draft kept since must match exactly.
+ */
+function sameStep(kept: string, step: string, current: boolean): boolean {
   if (kept === step) return true;
-  return kept.startsWith(`${step}|`) && /^\d+$/.test(kept.slice(step.length + 1));
+  return !current && kept.startsWith(`${step}|`) && /^\d+$/.test(kept.slice(step.length + 1));
 }
 
 /** The card's kept draft, if one was kept in the last day for this step (a draft kept for another step is not). */
@@ -88,7 +97,7 @@ export function readKeptDraft(key: string, now: number = Date.now(), step?: stri
     if (typeof sessionStorage === "undefined") return null;
     sweep(now);
     const kept = parse(sessionStorage.getItem(PREFIX + key), now);
-    if (kept && step !== undefined && kept.step !== undefined && !sameStep(kept.step, step)) return null;
+    if (kept && step !== undefined && kept.step !== undefined && !sameStep(kept.step, step, kept.sig === 2)) return null;
     return kept;
   } catch {
     return null;
@@ -106,7 +115,7 @@ export function keepDraft(key: string, d: KeptDraft, now: number = Date.now()): 
       sessionStorage.removeItem(PREFIX + key);
       return true;
     }
-    sessionStorage.setItem(PREFIX + key, JSON.stringify({ ...d, savedAt: now }));
+    sessionStorage.setItem(PREFIX + key, JSON.stringify({ ...d, ...(d.step !== undefined ? { sig: 2 } : {}), savedAt: now }));
     return true;
   } catch {
     return false;
@@ -120,4 +129,19 @@ export function forgetDraft(key: string): void {
   } catch {
     /* unavailable: nothing was kept */
   }
+}
+
+/**
+ * What stays in a note box after the note `sent` was saved with a step (a pause): nothing when the box still holds just
+ * that note, only the words added when the box begins with it, and otherwise the box as it is (it was changed, so its
+ * words were not the ones sent).
+ */
+export function noteLeftAfterSend(box: string, sent: string): string {
+  const now = box.trim();
+  const was = sent.trim();
+  if (now === was) return "";
+  if (!was) return box;
+  // Only at a word's end: "Out of office" then "s are shut" was a different word, not words added.
+  if (now.startsWith(was) && /^[\s.,;:!?-]/.test(now.slice(was.length))) return now.slice(was.length).replace(/^[\s.,;:!?-]+/, "");
+  return box;
 }
