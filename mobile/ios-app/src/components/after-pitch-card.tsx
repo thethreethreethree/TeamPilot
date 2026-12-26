@@ -199,7 +199,7 @@ export function AfterPitchCard({
   const make = useCallback(async () => {
     const pressedAt = Date.now();
     setPhase('working');
-    const result = await generateAfterPitch(sessionId, pressedAt);
+    const result = await generateAfterPitch(sessionId, pressedAt, online);
     if (result.ok) {
       holdUntilRef.current = null;
       setSummary(result.summary);
@@ -237,7 +237,7 @@ export function AfterPitchCard({
     }
     setMessage(result.message ?? null);
     setPhase('error');
-  }, [sessionId]);
+  }, [sessionId, online]);
 
   /**
    * Read the saved recording a second time, to recover the side that was never transcribed.

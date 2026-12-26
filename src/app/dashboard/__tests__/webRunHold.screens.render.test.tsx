@@ -190,7 +190,7 @@ describe("the briefing streams", () => {
     const paid = serve(briefing, async () => sseResponse([["delta", { text: '{"todaysQuestions":["Wh' }]], { cut: true }));
     await briefing.show();
     fireEvent.click(await briefing.button());
-    expect((await screen.findByText(heldRunLine({ busy: false, stopped: true }, "The briefing"))).getAttribute("role")).toBe("status");
+    expect((await screen.findByText(heldRunLine({ busy: false, stopped: true }, "The briefing"), { exact: false })).getAttribute("role")).toBe("status");
     expect((await briefing.button()).disabled).toBe(true);
     expect(paid).toHaveLength(1);
     // Past the route's own minute plus the margin, when a plain lost answer is freed, it is still held.

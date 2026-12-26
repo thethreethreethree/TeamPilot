@@ -89,10 +89,10 @@ describe("Prep me when its answer was lost", () => {
     fireEvent.click(await prepButton());
     // Built from lostAnswer's sentence, not heldRunLine, so a held line that lost its stopped words fails here.
     const stopped = stoppedRunLine(WHAT, "the button stays off");
-    expect((await screen.findByText(stopped)).getAttribute("role")).toBe("status");
+    expect((await screen.findByText(stopped, { exact: false })).getAttribute("role")).toBe("status");
     await act(async () => { vi.advanceTimersByTime(60_000 + LOST_MARGIN_MS + 5_000); });
     expect((await prepButton()).disabled).toBe(true);
-    expect(screen.getByText(stopped)).toBeTruthy();
+    expect(screen.getByText(stopped, { exact: false })).toBeTruthy();
     await act(async () => { vi.advanceTimersByTime(claimStaleMs(60) - 60_000 - 5_000 + 1_000); });
     expect((await screen.findByText(freedRunLine(WHAT))).getAttribute("role")).toBe("alert");
     expect((await prepButton()).disabled).toBe(false);

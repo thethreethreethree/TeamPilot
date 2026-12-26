@@ -261,7 +261,12 @@ export function contactRecordText(r: ContactRecordInput): string {
   return out.join("\n");
 }
 
-export async function loadContactRecord(db: Db, cid: string): Promise<{ text: string } | "hidden" | "failed"> {
+/**
+ * `empty` (C-AI-36, 2026-12-26): nothing is on record for the person beyond their name, title and account: no deal
+ * they are on that the reader can see, no deal or title/account change, nothing logged with them. Ask about someone with
+ * no calls answers from the record alone, so with an empty record there is nothing to read and no AI is run.
+ */
+export async function loadContactRecord(db: Db, cid: string): Promise<{ text: string; empty: boolean } | "hidden" | "failed"> {
   try {
     const d = await contactDetail(db, cid);
     if (!d) return "hidden";
@@ -269,7 +274,9 @@ export async function loadContactRecord(db: Db, cid: string): Promise<{ text: st
     const acts = await db.from("deal_activities").select("kind, occurred_at, source, prospect_id").eq("contact_id", cid).order("occurred_at", { ascending: false }).order("id", { ascending: false }).limit(CONTACT_LIMITS.activities + 1);
     if (acts.error) return "failed";
     const rows = (acts.data ?? []) as ContactRecordInput["activities"];
+    const moments = (d.timeline as ContactMoment[]).some((i) => i.kind === "deal" || (i.kind === "change" && (i.what === "title" || i.what === "account")));
     return {
+      empty: d.deals.length === 0 && !moments && rows.length === 0,
       text: contactRecordText({
         contact: { name: d.contact.name, title: d.contact.title },
         account: d.account,

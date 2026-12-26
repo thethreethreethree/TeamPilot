@@ -52,7 +52,8 @@ export function answerTimedOut(e: unknown): boolean {
  * hold, when the route said a run is already going or the answer was lost, else null (an ordinary failure). `what`
  * names the run in the held line.
  */
-export function holdAfterFailure(key: string, e: unknown, pressedAt: number, maxDurationS: number, what: string): PhoneRunHold | null {
+export function holdAfterFailure(key: string, e: unknown, pressedAt: number, maxDurationS: number, what: string, online: boolean | null = null): PhoneRunHold | null {
+  if (neverSent(e, online)) return null;
   const busy = busyRunMessage(e);
   if (!busy && answerTimedOut(e)) {
     // The server keeps the stopped run's claim until it goes stale; a press before then would only be told it is busy.
@@ -69,6 +70,18 @@ export function holdAfterFailure(key: string, e: unknown, pressedAt: number, max
   return hold;
 }
 
+/**
+ * A press made while the phone says it has no network (`online` is useOnline's reading; null, not yet known, counts as
+ * online) that failed with no answer at all never left the phone (cross-exam round 49): holding it said the run "may
+ * still be being written" when nothing was sent, and blocked the retry once the phone was back online. The screen's own
+ * offline sentence says it instead.
+ */
+function neverSent(e: unknown, online: boolean | null): boolean {
+  const status = (e as { status?: unknown } | null)?.status;
+  // use-online's isOffline rule (online === false), not imported: that module loads a native one, and this file stays testable.
+  return online === false && typeof status !== 'number';
+}
+
 function stoppedLine(what: string): string {
   return `${what} stopped before it finished, so it is not asked for again until the server has let go of that run, and nothing is paid for twice.`;
 }
@@ -83,8 +96,9 @@ function lostLine(what: string): string {
  * withAiRunClaim's holderMaxSeconds); any other lost answer is held for the route's own time. A busy answer or a refusal
  * is null: the screen says those itself.
  */
-export function lostRunHold(e: unknown, pressedAt: number, maxDurationS: number, holderMaxS: number, what: string): PhoneRunHold | null {
-  if (busyRunMessage(e)) return null;
+export function lostRunHold(e: unknown, pressedAt: number, maxDurationS: number, holderMaxS: number, what: string, online: boolean | null = null): PhoneRunHold | null {
+  // A busy answer (409) is neither timed out nor lost, so it comes out null below; the screen says it.
+  if (neverSent(e, online)) return null;
   if (answerTimedOut(e)) return { line: stoppedLine(what), until: stoppedHoldUntil(pressedAt, Math.max(maxDurationS, holderMaxS)) };
   if (!answerLost(e)) return null;
   return { line: lostLine(what), until: busyHoldUntil(pressedAt, maxDurationS) };

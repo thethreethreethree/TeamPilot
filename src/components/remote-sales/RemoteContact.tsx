@@ -7,6 +7,7 @@ import { ArrowLeft, Building2, Loader2, Pencil, Phone, TrendingUp, User } from "
 import { SubjectNotes } from "./SubjectNotes";
 import { ContactFlows } from "./ContactFlows";
 import { AskCalls } from "./AskCalls";
+import { AskRecord } from "./AskRecord";
 import { ContactBrief } from "./DealBrief";
 import { PERSONA_FEW_CALLS, PersonaResearch } from "./PersonaResearch";
 import { sendJson } from "@/lib/http/fetchJson";
@@ -248,6 +249,12 @@ export function RemoteContact({ id }: { id: string }) {
               onDemand
               contactId={c.id}
             />
+          </div>
+        )}
+        {/* C-AI-36 (2026-12-26): no calls with them yet, so Ask reads their record alone instead of not being offered. */}
+        {calls.length === 0 && (
+          <div className="space-y-4 lg:col-span-2 lg:row-start-2">
+            <AskRecord contactId={c.id} name={c.name} />
           </div>
         )}
 

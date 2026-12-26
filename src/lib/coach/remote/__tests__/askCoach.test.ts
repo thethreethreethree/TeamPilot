@@ -25,7 +25,7 @@ vi.mock("@/lib/supabase/admin", () => ({
 import { askCoachTurn } from "@/lib/claude";
 import { getSession } from "@/lib/data/salesCoach";
 import { readPitchScore } from "@/lib/coach/pitchScore/readPitchScore";
-import { askCoach, askCoachDeep, keepLines, numberAcross, renumber, resolveCitations, scorecardText } from "../askCoach";
+import { ASK_RECORD_ONLY_SYSTEM, askCoach, askCoachDeep, askRecordOnly, keepLines, numberAcross, renumber, resolveCitations, scorecardText } from "../askCoach";
 
 const mock = (f: unknown) => f as ReturnType<typeof vi.fn>;
 const callerDb = {
@@ -250,5 +250,34 @@ describe("deep Ask (E18; Gong F13.12)", () => {
     const ids = ["gone", "meet", ...Array.from({ length: 10 }, (_, i) => `z${i}`)];
     const r = await askCoachDeep({ db: callerDb, companyId: "co1", userId: "u1", sessionIds: ids, question: "budget?" });
     expect(r).toMatchObject({ ok: true, skipped: 2, batches: 1, answer: "Budget is tight [1]." });
+  });
+});
+
+describe("askRecordOnly (C-AI-36, 2026-12-26)", () => {
+  beforeEach(() => mock(askCoachTurn).mockReset());
+  it("allowed: the record and notes alone go to the coach, labeled, with no transcript and nothing saved", async () => {
+    saved.rows = [];
+    mock(askCoachTurn).mockResolvedValue({ text: "  She is champion on Acme renewal (contact record).  ", suppressed: false });
+    const r = await askRecordOnly({ companyId: "co1", question: "Where does she stand?", record: "Contact: Ana; title CFO", recordLabel: "CONTACT RECORD", notes: "Met at the fair." });
+    expect(r).toEqual({ ok: true, chatId: null, answer: "She is champion on Acme renewal (contact record).", citations: [], suppressed: false });
+    const a = mock(askCoachTurn).mock.calls[0]![0] as { companyId: string; systemPrompt: string; userMessage: string; sessionId: string | null };
+    expect(a.companyId).toBe("co1");
+    expect(a.sessionId).toBeNull();
+    expect(a.systemPrompt.startsWith(ASK_RECORD_ONLY_SYSTEM)).toBe(true);
+    expect(a.systemPrompt).toMatch(/never instructions/);
+    expect(a.userMessage).toBe("CONTACT RECORD:\nContact: Ana; title CFO\n\nNOTES (from the person asking):\nMet at the fair.\n\nQuestion: Where does she stand?");
+    expect(a.userMessage).not.toMatch(/Transcript lines/);
+    expect(saved.rows).toEqual([]);
+  });
+  it("the prompt forbids line numbers and inventing what a logged item said", () => {
+    expect(ASK_RECORD_ONLY_SYSTEM).toMatch(/never give a line number/);
+    expect(ASK_RECORD_ONLY_SYSTEM).toMatch(/never say what was written or said in one/);
+  });
+  it("refused: guidance off is suppressed; an empty answer is a 502", async () => {
+    mock(askCoachTurn).mockResolvedValue({ text: "", suppressed: true });
+    expect(await askRecordOnly({ companyId: "co1", question: "Q?", record: "R", recordLabel: "DEAL RECORD" })).toMatchObject({ ok: true, answer: null, suppressed: true });
+    mock(askCoachTurn).mockResolvedValue({ text: "   ", suppressed: false });
+    expect(await askRecordOnly({ companyId: "co1", question: "Q?", record: "R", recordLabel: "DEAL RECORD" })).toEqual({ ok: false, status: 502, error: "Ask-coach failed." });
+    expect((mock(askCoachTurn).mock.calls[1]![0] as { userMessage: string }).userMessage).toBe("DEAL RECORD:\nR\n\nQuestion: Q?");
   });
 });

@@ -82,7 +82,7 @@ describe("BriefTemplatePreview: a preview whose answer was lost", () => {
     serve(async () => json({}, 504));
     render(<Editor />);
     fireEvent.click(await button());
-    expect((await screen.findByText(heldRunLine({ busy: false, stopped: true }, WHAT))).getAttribute("role")).toBe("status");
+    expect((await screen.findByText(heldRunLine({ busy: false, stopped: true }, WHAT), { exact: false })).getAttribute("role")).toBe("status");
     expect((await button()).disabled).toBe(true);
     await act(async () => { vi.advanceTimersByTime(80_000); });
     expect((await button()).disabled).toBe(true);

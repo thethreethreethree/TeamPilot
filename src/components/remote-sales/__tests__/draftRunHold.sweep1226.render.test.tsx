@@ -89,7 +89,7 @@ describe("the tone rewrite in a step's email", () => {
     // Review round 47: the platform stopped the run before it released its claim, so the control stays held until that
     // claim goes stale (60 s + 60 s from the press, plus the margin), past the old minute-and-a-quarter.
     fireEvent.change(tone(), { target: { value: "formal" } });
-    expect((await screen.findByText(heldRunLine({ busy: false, stopped: true }, WHAT, OFF))).getAttribute("role")).toBe("status");
+    expect((await screen.findByText(heldRunLine({ busy: false, stopped: true }, WHAT, OFF), { exact: false })).getAttribute("role")).toBe("status");
     expect(tone().disabled).toBe(true);
     await act(async () => { vi.advanceTimersByTime((60 + 15 + 5) * 1000); });
     expect(tone().disabled).toBe(true);
@@ -152,7 +152,7 @@ describe("the flow draft", () => {
     // Review round 47: the platform stopped the run before it released its claim, so the control stays held until that
     // claim goes stale (60 s + 60 s from the press, plus the margin), past the old minute-and-a-quarter.
     fireEvent.click(button());
-    expect((await screen.findByText(heldRunLine({ busy: false, stopped: true }, WHAT))).getAttribute("role")).toBe("status");
+    expect((await screen.findByText(heldRunLine({ busy: false, stopped: true }, WHAT), { exact: false })).getAttribute("role")).toBe("status");
     expect(button().disabled).toBe(true);
     await act(async () => { vi.advanceTimersByTime((60 + 15 + 5) * 1000); });
     expect(button().disabled).toBe(true);
@@ -197,7 +197,7 @@ describe("the agent draft", () => {
     // Review round 47: the platform stopped the run before it released its claim, so the control stays held until that
     // claim goes stale (60 s + 60 s from the press, plus the margin), past the old minute-and-a-quarter.
     fireEvent.click(button());
-    expect((await screen.findByText(heldRunLine({ busy: false, stopped: true }, WHAT))).getAttribute("role")).toBe("status");
+    expect((await screen.findByText(heldRunLine({ busy: false, stopped: true }, WHAT), { exact: false })).getAttribute("role")).toBe("status");
     expect(button().disabled).toBe(true);
     await act(async () => { vi.advanceTimersByTime((60 + 15 + 5) * 1000); });
     expect(button().disabled).toBe(true);

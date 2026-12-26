@@ -76,7 +76,7 @@ describe("CourseManager: a course draft whose answer was lost", () => {
     // Review round 47: the platform stopped the run before it released its claim, so the control stays held until that
     // claim goes stale (90 s + 60 s from the press, plus the margin), past the old minute-and-a-quarter.
     fireEvent.click(button());
-    expect((await screen.findByText(heldRunLine({ busy: false, stopped: true }, WHAT))).getAttribute("role")).toBe("status");
+    expect((await screen.findByText(heldRunLine({ busy: false, stopped: true }, WHAT), { exact: false })).getAttribute("role")).toBe("status");
     expect(button().disabled).toBe(true);
     await act(async () => { vi.advanceTimersByTime((90 + 15 + 5) * 1000); });
     expect(button().disabled).toBe(true);
@@ -136,7 +136,7 @@ describe("TrainingManager: a scenario draft whose answer was lost", () => {
     // Review round 47: the platform stopped the run before it released its claim, so the control stays held until that
     // claim goes stale (60 s + 60 s from the press, plus the margin), past the old minute-and-a-quarter.
     fireEvent.click(await screen.findByRole("button", { name: "Draft it from the call" }));
-    expect((await screen.findByText(heldRunLine({ busy: false, stopped: true }, WHAT))).getAttribute("role")).toBe("status");
+    expect((await screen.findByText(heldRunLine({ busy: false, stopped: true }, WHAT), { exact: false })).getAttribute("role")).toBe("status");
     expect(button().disabled).toBe(true);
     await act(async () => { vi.advanceTimersByTime((60 + 15 + 5) * 1000); });
     expect(button().disabled).toBe(true);

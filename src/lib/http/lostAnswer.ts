@@ -75,8 +75,20 @@ export function markStreamCutOff(run: LostRun, claimed = true): LostRun {
  * What a held paid button says when the platform stopped its run (review round 48). `what` names the run ("The brief"),
  * `off` says what stays off ("Write stays off").
  */
-export function stoppedRunLine(what: string, off: string): string {
-  return `${what} stopped before it finished, so ${off} until the server has let go of that run, and nothing is paid for twice.`;
+export function stoppedRunLine(what: string, off: string, endsAt?: number, now: number = Date.now()): string {
+  const line = `${what} stopped before it finished, so ${off} until the server has let go of that run, and nothing is paid for twice.`;
+  // When the hold's end is known (review round 49), the line says when the button comes back, as the extensions do.
+  return endsAt === undefined ? line : `${line} It comes back ${backAtWords(endsAt, now)}.`;
+}
+
+/**
+ * When a held button comes back, in words (review round 46): "in about a minute" when that is a minute or less away,
+ * otherwise "by" the clock time, rounded up to the minute so it is never early.
+ */
+export function backAtWords(endsAt: number | undefined, now: number = Date.now()): string {
+  if (endsAt === undefined || endsAt - now <= 60_000) return "in about a minute";
+  const at = new Date(Math.ceil(endsAt / 60_000) * 60_000);
+  return `by ${at.toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" })}`;
 }
 
 /**

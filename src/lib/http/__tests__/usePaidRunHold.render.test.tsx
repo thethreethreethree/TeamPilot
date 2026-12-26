@@ -57,7 +57,8 @@ describe("usePaidRunHold", () => {
     await act(async () => { again = await result.current.send("j", post); });
     expect(again).toEqual({ kind: "skipped" });
     expect(post).toHaveBeenCalledTimes(1);
-    expect(heldRunLine(result.current.holds.j!, "The draft")).toBe("The draft stopped before it finished, so the button stays off until the server has let go of that run, and nothing is paid for twice.");
+    // With when it comes back (review round 49).
+    expect(heldRunLine(result.current.holds.j!, "The draft")).toBe(`The draft stopped before it finished, so the button stays off until the server has let go of that run, and nothing is paid for twice. It comes back ${backAtWords(result.current.holds.j!.endsAt)}.`);
     // Past the route's own window (when a plain lost answer is freed) it is still held.
     await act(async () => { vi.advanceTimersByTime(60_000 + LOST_MARGIN_MS + 1_000); });
     expect(result.current.held("j")).toBe(true);
@@ -80,7 +81,8 @@ describe("usePaidRunHold", () => {
     expect(out).toEqual({ kind: "held" });
     expect(result.current.holds.s).toEqual({ busy: false, stopped: true, endsAt: expect.any(Number) });
     expect(Math.abs(result.current.holds.s!.endsAt! - (pressed + claimStaleMs(60) + LOST_MARGIN_MS + 250))).toBeLessThan(500);
-    expect(heldRunLine(result.current.holds.s!, "The briefing")).toBe("The briefing stopped before it finished, so the button stays off until the server has let go of that run, and nothing is paid for twice.");
+    // With when it comes back (review round 49).
+    expect(heldRunLine(result.current.holds.s!, "The briefing")).toBe(`The briefing stopped before it finished, so the button stays off until the server has let go of that run, and nothing is paid for twice. It comes back ${backAtWords(result.current.holds.s!.endsAt)}.`);
     await act(async () => { vi.advanceTimersByTime(60_000 + LOST_MARGIN_MS + 1_000); });
     expect(result.current.held("s")).toBe(true);
     await act(async () => { vi.advanceTimersByTime(60_000); });

@@ -22,6 +22,7 @@ import { localDate } from '@/lib/doors/knock-store';
 import {
   CATEGORY_LABEL,
   FORECAST_NOT_SHOWN,
+  FORECAST_UNCHECKED,
   amountText,
   dueText,
   forecastLanded,
@@ -100,7 +101,8 @@ export default function ForecastScreen() {
             setNotice({ ok: true, text: `${CATEGORY_LABEL[category]} saved: ${amountText(amount)}.` });
           } else setNotice({ ok: false, text: FORECAST_NOT_SHOWN });
         } catch {
-          setNotice({ ok: false, text: FORECAST_NOT_SHOWN });
+          // The read back failed: the history was not seen, so it is not said to be missing from it.
+          setNotice({ ok: false, text: FORECAST_UNCHECKED });
         }
         return;
       }

@@ -2,6 +2,7 @@ import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
 import { CareRadialHome } from "@/components/care/mobile/CareRadialHome";
 import { SessionWatch } from "@/components/system/SessionWatch";
+import { VersionWatcher } from "@/components/system/VersionWatcher";
 
 /**
  * Mobile C.A.R.E — radial home (founder 2026-07-25).
@@ -26,10 +27,13 @@ export default async function CareMobilePage() {
     data: { user },
   } = await sb.auth.getUser();
   if (!user) redirect("/login?next=%2Fcare%2Fmobile"); // back here after sign-in, as the middleware sends it
-  // The phone screen follows the browser session too (SessionWatch, as the dashboard does).
+  // The phone screen follows the browser session too (SessionWatch, as the dashboard does), and the deployed version
+  // (VersionWatcher, review round 49): a phone left open across an update kept the old bundle, its old Summarize and
+  // Dissect, and was never offered the reload. It holds a reload while a reply is typed or a call is recording.
   return (
     <>
       <SessionWatch userId={user.id} signedInAt={user.last_sign_in_at ?? null} />
+      <VersionWatcher />
       <CareRadialHome />
     </>
   );

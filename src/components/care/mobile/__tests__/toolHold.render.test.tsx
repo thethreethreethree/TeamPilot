@@ -106,3 +106,27 @@ describe.each(TOOLS)("phone $tool: a paid run that is never saved", (t) => {
     expect(await screen.findByText(t.shown)).toBeTruthy();
   });
 });
+
+describe("phone Summarize after a reload within the hold (review round 49)", () => {
+  it("a stopped run is still held after a reload: the stopped line with its time, and a press sends nothing", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const paid = serve("summarize", async () => new Response("", { status: 504 }));
+    await start();
+    await screen.findByRole("button", { name: "Summarize" });
+    press("summarize");
+    const held = await screen.findByRole("status");
+    expect(held.textContent).toMatch(/^The summary stopped before it finished, .* It comes back by .+\.$/);
+    // The reload: the page goes and comes back in the same tab.
+    cleanup();
+    await start();
+    await screen.findByRole("button", { name: "Summarize" });
+    press("summarize");
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(1000);
+    });
+    expect(paid.length).toBe(1);
+    const again = await screen.findByRole("status");
+    expect(again.textContent).toMatch(/^The summary stopped before it finished/);
+    expect(again.textContent).not.toMatch(/already being written/);
+  });
+});

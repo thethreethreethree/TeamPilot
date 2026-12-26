@@ -100,3 +100,10 @@ export function forecastLanded(before: string | null, after: ForecastData, categ
 /** Said when the answer was lost and the read back does not show the number yet: the typed number is kept. */
 export const FORECAST_NOT_SHOWN =
   'The server did not answer, and your forecast is not in your history yet. Pull down to check again before you submit it, so it is not saved twice.';
+
+/**
+ * Said when the answer was lost and the read back failed too (cross-exam round 49): the history was never read, so it
+ * cannot say the forecast is missing from it. The typed number is kept.
+ */
+export const FORECAST_UNCHECKED =
+  'The server did not answer, and your history could not be read to see whether your forecast was saved. Pull down to check before you submit it again, so it is not saved twice.';

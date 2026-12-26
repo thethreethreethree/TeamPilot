@@ -101,7 +101,7 @@ test('Training: a held guide asks for nothing on reopening, and a failed press i
   const post = src.indexOf("coachPost<unknown>('/api/coach/sales-session/coaching-material'");
   assert.ok(held > 0 && post > held, 'the hold is checked before the paid press');
   assert.match(src.slice(held, post), /if \(held\) \{\s*setHeldLine\(held\.line\);\s*return;\s*\}/);
-  assert.match(src, /\} catch \(e\) \{\s*const hold = holdAfterFailure\(key, e, pressedAt, COACHING_MATERIAL_MAX_S, 'The guide'\);\s*if \(hold\) \{\s*setHeldLine\(hold\.line\);/);
+  assert.match(src, /\} catch \(e\) \{\s*const hold = holdAfterFailure\(key, e, pressedAt, COACHING_MATERIAL_MAX_S, 'The guide', online\);\s*if \(hold\) \{\s*setHeldLine\(hold\.line\);/);
   assert.match(src, /heldLine \? \(\s*<Text\s*accessibilityLiveRegion="polite"/);
 });
 
@@ -170,9 +170,32 @@ test('the after-pitch build holds a lost or stopped press for its own 300 s rout
   assert.ok(gen.indexOf('lostRunHold(e, pressedAt, AFTER_PITCH_MAX_S, AFTER_PITCH_MAX_S') > 0);
   assert.ok(gen.indexOf('lostRunHold(') < gen.indexOf('return classify(e);'));
   const card = readFileSync(join(process.cwd(), 'src/components/after-pitch-card.tsx'), 'utf8');
-  assert.match(card, /generateAfterPitch\(sessionId, pressedAt\)/);
+  assert.match(card, /generateAfterPitch\(sessionId, pressedAt, online\)/);
   assert.match(card, /result\.reason === 'lost'\) \{\s+\/\/[^\n]*\n[^\n]*\n\s+holdUntilRef\.current = result\.until;/);
   const T = 1_000_000;
   assert.equal(lostRunHold({ status: 504, message: 'HTTP 504' }, T, 300, 300, 'Your debrief')?.until, T + (300 + 60 + 15) * 1000);
   assert.equal(lostRunHold(new TypeError('Network request failed'), T, 300, 300, 'Your debrief')?.until, T + (300 + 15) * 1000);
+});
+
+test('an offline press that failed with no answer was never sent: not held, so the screen says it is offline (cross-exam round 49)', () => {
+  const T = 1_000_000;
+  const none = new TypeError('Network request failed');
+  assert.equal(lostRunHold(none, T, 60, 300, 'Your read', false), null);
+  assert.equal(holdAfterFailure('k-offline', none, T, 60, 'The guide', false), null);
+  assert.equal(runHeld('k-offline', T), null);
+  // Online, or not yet known, it may have been sent: held as before.
+  assert.ok(lostRunHold(none, T, 60, 300, 'Your read', true));
+  assert.ok(lostRunHold(none, T, 60, 300, 'Your read', null));
+  assert.ok(holdAfterFailure('k-online', none, T, 60, 'The guide', true));
+  // A status means a server answered, so it was sent, whatever the phone says now.
+  assert.ok(lostRunHold({ status: 504, message: 'HTTP 504' }, T, 60, 300, 'Your read', false));
+  assert.ok(holdAfterFailure('k-504-off', { status: 504, message: 'HTTP 504' }, T, 60, 'The guide', false));
+});
+
+test('every caller passes the phone\'s online reading to its hold (cross-exam round 49)', () => {
+  const read = (f: string) => readFileSync(join(process.cwd(), f), 'utf8');
+  assert.ok(read('src/components/session-read-card.tsx').includes("lostRunHold(e, pressedAt, DISSECT_MAX_S, SESSION_RUN_HOLDER_MAX_S, 'Your read', online)"));
+  assert.ok(read('src/lib/after-pitch.ts').includes("lostRunHold(e, pressedAt, AFTER_PITCH_MAX_S, AFTER_PITCH_MAX_S, 'Your debrief', online)"));
+  assert.ok(read('src/components/after-pitch-card.tsx').includes('await generateAfterPitch(sessionId, pressedAt, online)'));
+  assert.ok(read('src/app/(app)/(tabs)/roleplay.tsx').includes('"The practice rebuilt from this pitch", onlineRef.current)'));
 });

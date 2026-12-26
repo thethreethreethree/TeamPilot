@@ -3,7 +3,7 @@ import { callerScopedDb } from "@/lib/api/callerScopedDb";
 import { createClient } from "@/lib/supabase/server";
 import { rateLimit } from "@/lib/api/rateLimit";
 import { resolveApiAuth } from "@/lib/api/resolveApiAuth";
-import { ASK_NOTES_MAX, askCoach, askCoachDeep, DEEP_BATCH, DEEP_MAX, listChats, listRecentChats } from "@/lib/coach/remote/askCoach";
+import { ASK_NOTES_MAX, askCoach, askCoachDeep, askRecordOnly, DEEP_BATCH, DEEP_MAX, listChats, listRecentChats } from "@/lib/coach/remote/askCoach";
 import { loadAccountRecord, loadContactRecord, loadDealRecord } from "@/lib/coach/remote/revenue/dealRecord";
 import { askRunKey } from "@/lib/coach/remote/askRunKey";
 import { withAiRunClaim } from "@/lib/api/aiRunClaim";
@@ -23,6 +23,9 @@ import { readJsonObject } from "@/lib/api/readJsonObject";
  * C-AI-29: `notes` (1 to 8000 characters) adds the asker's own notes to this one question, beside the calls; not stored.
  * C-AI-36 (Gong builder 4): `contactId` adds that contact's record (dealRecord.loadContactRecord: their deals and role,
  * when that changed, emails / messages / meetings logged with them), read the same way. One of the three, not two.
+ * C-AI-36 (2026-12-26): no `sessionIds` with one of the three asks about the record alone (askRecordOnly), for someone
+ * with no calls the asker can open: 403 when the record isn't open to them, 409 when a person has nothing on record, and
+ * no AI run for either. The answer is not saved and cites no lines: `{ answer, chatId: null, citations: [], recordOnly }`.
  * Every POST holds a run claim while it answers (askRunKey, aiRunClaim): the same question pressed again while the first
  * is still being answered is a 409 with `building: true`, and nothing is paid for twice.
  */
@@ -66,22 +69,24 @@ export async function POST(req: NextRequest) {
   if (body.notes !== undefined && (notes === undefined || notes.length < 1 || notes.length > ASK_NOTES_MAX)) return NextResponse.json({ error: `Notes are 1 to ${ASK_NOTES_MAX} characters.` }, { status: 400 });
   const sessionIds = Array.isArray(body.sessionIds) ? body.sessionIds.filter((x): x is string => typeof x === "string") : [];
   const chatId = typeof body.chatId === "string" ? body.chatId : null;
+  // C-AI-36: one record at most — a deal's, an account's or a contact's.
+  const scopes = ([["deal", body.prospectId], ["account", body.accountId], ["contact", body.contactId]] as const).filter(([, v]) => v !== undefined);
+  if (scopes.length > 1) return NextResponse.json({ error: "Ask about one deal, account or contact at a time." }, { status: 400 });
+  // C-AI-36 (2026-12-26): no calls named, with a record, asks about the record alone.
+  const recordOnly = body.deep !== true && !chatId && sessionIds.length === 0 && scopes.length === 1;
   // Validate the call count (and spend the deep limit) before reading any record (review fix): a refused request costs
   // no record reads.
   if (body.deep === true) {
     if (sessionIds.length <= DEEP_BATCH || sessionIds.length > DEEP_MAX) return NextResponse.json({ error: `A deep question reads ${DEEP_BATCH + 1} to ${DEEP_MAX} calls.` }, { status: 400 });
     const deepLimited = rateLimit(req, { id: "remote-ask-deep", windowMs: 60_000, max: 3 });
     if (deepLimited) return deepLimited;
-  } else if (!chatId && (sessionIds.length < 1 || sessionIds.length > 10)) return NextResponse.json({ error: "Ask about 1 to 10 calls." }, { status: 400 });
+  } else if (!chatId && !recordOnly && (sessionIds.length < 1 || sessionIds.length > 10)) return NextResponse.json({ error: "Ask about 1 to 10 calls." }, { status: 400 });
   const db = callerScopedDb(req) ?? (await createClient());
   // R25a: the deal's record, read as the caller, before any AI call.
   let record: string | undefined;
   let recordIncluded: boolean | undefined;
   let recordLabel: RecordLabel | undefined;
   const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-  // C-AI-36: one record at most — a deal's, an account's or a contact's.
-  const scopes = ([["deal", body.prospectId], ["account", body.accountId], ["contact", body.contactId]] as const).filter(([, v]) => v !== undefined);
-  if (scopes.length > 1) return NextResponse.json({ error: "Ask about one deal, account or contact at a time." }, { status: 400 });
   let scope: { kind: "deal" | "account" | "contact"; id: string } | undefined;
   if (scopes.length === 1) {
     const [kind, id] = scopes[0]!;
@@ -93,10 +98,19 @@ export async function POST(req: NextRequest) {
     record = rec === "hidden" ? undefined : rec.text;
     recordIncluded = rec !== "hidden";
     scope = { kind, id };
+    // With no calls the record is all there is: one the asker can't open, or a person with nothing on it, runs no AI.
+    if (recordOnly && rec === "hidden") return NextResponse.json({ error: `This ${word}'s record isn't open to you, and there are no calls to read.` }, { status: 403 });
+    if (recordOnly && rec !== "hidden" && "empty" in rec && rec.empty) return NextResponse.json({ error: "Nothing is on record for this person yet: no deal you can see, no change and nothing logged. Add them to a deal or log a call first." }, { status: 409 });
   }
   const deep = body.deep === true;
   const key = askRunKey(ctx.userId, { question, sessionIds, chatId, deep, notes, scope });
   return withAiRunClaim({ key, companyId: ctx.companyId, maxDurationSeconds: maxDuration, label: "remote-ask" }, async () => {
+    if (recordOnly && record !== undefined && recordLabel) {
+      const r = await askRecordOnly({ companyId: ctx.companyId, question, record, recordLabel, notes });
+      if (!r.ok) return NextResponse.json({ error: r.error }, { status: r.status });
+      if (r.suppressed) return NextResponse.json({ answer: null, suppressed: true });
+      return NextResponse.json({ answer: r.answer, chatId: null, citations: [], recordIncluded: true, recordOnly: true });
+    }
     // Engage plan E18 (Gong F13.12): deep — 11 to 50 calls, 10 at a time, combined; not saved.
     if (deep) {
       const r = await askCoachDeep({ db, companyId: ctx.companyId, userId: ctx.userId, sessionIds, question, record, recordLabel, notes });

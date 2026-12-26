@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { answerMayHaveLanded } from "@/lib/http/fetchJson";
 import { busyRunSentence, lostRunEndsAt, markLost, markStreamCutOff, startLostRun, stoppedRunLine } from "@/lib/http/lostAnswer";
 import { SseRunCutOff } from "@/lib/http/sseRun";
+import { clearHold, readHolds, saveHold } from "@/lib/http/heldRunStore";
 
 /**
  * A paid AI run whose answer is never saved (sweep 2026-12-25): a draft, a battlecard, a detractor read, an accounts or
@@ -30,12 +31,31 @@ export type PaidRun<T> =
   | { kind: "held" }
   | { kind: "skipped" };
 
-export function usePaidRunHold(maxDurationS: number) {
+// scope (review round 49): when given, each hold is also kept in this tab's sessionStorage under it (heldRunStore), so a
+// reload within the hold shows it again and sends nothing, instead of pressing into the server's claim and calling a
+// stopped run "already being written". A scope is the screen's own name: two screens' keys never meet.
+export function usePaidRunHold(maxDurationS: number, scope?: string) {
   const [holds, setHolds] = useState<Record<string, RunHold>>({});
   const holdsRef = useRef<Record<string, RunHold>>({});
   const [freed, setFreed] = useState<string | null>(null);
   const pressing = useRef(new Set<string>());
   const timers = useRef(new Map<string, ReturnType<typeof setTimeout>>());
+  const putHolds = useCallback((next: Record<string, RunHold>) => {
+    holdsRef.current = next;
+    setHolds(next);
+  }, []);
+  // Frees `key` after `wait` ms: off the screen, out of storage, and said once (`freed`).
+  const armFree = useCallback((key: string, wait: number) => {
+    clearTimeout(timers.current.get(key));
+    timers.current.set(key, setTimeout(() => {
+      timers.current.delete(key);
+      const rest = { ...holdsRef.current };
+      delete rest[key];
+      putHolds(rest);
+      if (scope) clearHold(scope, key);
+      setFreed(key);
+    }, wait));
+  }, [putHolds, scope]);
   useEffect(() => {
     const t = timers.current;
     return () => {
@@ -43,12 +63,23 @@ export function usePaidRunHold(maxDurationS: number) {
       t.clear();
     };
   }, []);
+  // A reload within a hold: the holds this tab kept come back, each freed when its own time is up.
+  useEffect(() => {
+    if (!scope) return;
+    const now = Date.now();
+    const kept = readHolds(scope, now);
+    const keys = Object.keys(kept);
+    if (keys.length === 0) return;
+    const next = { ...holdsRef.current };
+    for (const k of keys) {
+      const h = kept[k]!;
+      next[k] = { busy: h.busy === true, endsAt: h.endsAt, ...(h.stopped ? { stopped: true } : {}) };
+      armFree(k, h.endsAt - now);
+    }
+    putHolds(next);
+  }, [scope, armFree, putHolds]);
   const send = useCallback(
     async <T,>(key: string, post: () => Promise<Response>): Promise<PaidRun<T>> => {
-      const putHolds = (next: Record<string, RunHold>) => {
-        holdsRef.current = next;
-        setHolds(next);
-      };
       if (pressing.current.has(key) || holdsRef.current[key]) return { kind: "skipped" };
       pressing.current.add(key);
       setFreed((f) => (f === key ? null : f));
@@ -76,14 +107,8 @@ export function usePaidRunHold(maxDurationS: number) {
           const wait = Math.max(0, endsAt - Date.now()) + 250;
           const hold: RunHold = timedOut ? { busy: false, endsAt: Date.now() + wait, stopped: true } : { busy: busy !== null, endsAt: Date.now() + wait };
           putHolds({ ...holdsRef.current, [key]: hold });
-          clearTimeout(timers.current.get(key));
-          timers.current.set(key, setTimeout(() => {
-            timers.current.delete(key);
-            const rest = { ...holdsRef.current };
-            delete rest[key];
-            putHolds(rest);
-            setFreed(key);
-          }, wait));
+          if (scope) saveHold(scope, key, { endsAt: hold.endsAt!, ...(hold.busy ? { busy: true } : {}), ...(hold.stopped ? { stopped: true } : {}) });
+          armFree(key, wait);
           return { kind: "held" };
         }
         if (!res.ok) return { kind: "refused", status: res.status, body };
@@ -92,7 +117,7 @@ export function usePaidRunHold(maxDurationS: number) {
         pressing.current.delete(key);
       }
     },
-    [maxDurationS],
+    [maxDurationS, scope, putHolds, armFree],
   );
 
   return { send, holds, held: (key: string) => Boolean(holds[key]), freed };
@@ -100,7 +125,9 @@ export function usePaidRunHold(maxDurationS: number) {
 
 /** The held line: a lost answer that may still be on its way, or the route's busy answer. `off` names what is held. */
 export function heldRunLine(hold: RunHold, what: string, off = "the button stays off"): string {
-  if (hold.stopped) return stoppedRunLine(what, off);
+  // When the button comes back (review round 49): a stopped hold can last six minutes, and a disabled button with no time
+  // left the person guessing.
+  if (hold.stopped) return stoppedRunLine(what, off, hold.endsAt);
   return hold.busy
     ? `${what} is already being written, so ${off} until that run has had time to finish, and nothing is paid for twice.`
     : `${what} did not come back and may still be being written, so ${off} until that run has had time to finish, and nothing is paid for twice.`;
@@ -111,12 +138,5 @@ export function freedRunLine(what: string): string {
   return `${what} did not come back here, and that run has had time to finish, and it isn't saved, so you can ask for it again.`;
 }
 
-/**
- * When a held button comes back, in words (review round 46): "in about a minute" when that is a minute or less away,
- * otherwise "by" the clock time, rounded up to the minute so it is never early.
- */
-export function backAtWords(endsAt: number | undefined, now: number = Date.now()): string {
-  if (endsAt === undefined || endsAt - now <= 60_000) return "in about a minute";
-  const at = new Date(Math.ceil(endsAt / 60_000) * 60_000);
-  return `by ${at.toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" })}`;
-}
+// backAtWords moved to lostAnswer.ts (review round 49), where stoppedRunLine also uses it; kept importable from here.
+export { backAtWords } from "@/lib/http/lostAnswer";

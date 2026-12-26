@@ -86,7 +86,7 @@ export async function readAfterPitch(sessionId: string): Promise<AfterPitchResul
   }
 }
 
-export async function generateAfterPitch(sessionId: string, pressedAt: number = Date.now()): Promise<AfterPitchResult> {
+export async function generateAfterPitch(sessionId: string, pressedAt: number = Date.now(), online: boolean | null = null): Promise<AfterPitchResult> {
   try {
     const data = await coachPost<{ summary: AfterPitch | null; isOwner: boolean }>(
       `/api/coach/sales-session/${sessionId}/after-pitch`,
@@ -94,7 +94,7 @@ export async function generateAfterPitch(sessionId: string, pressedAt: number = 
     );
     return { ok: true, summary: data?.summary ?? null, isOwner: Boolean(data?.isOwner) };
   } catch (e) {
-    const lost = lostRunHold(e, pressedAt, AFTER_PITCH_MAX_S, AFTER_PITCH_MAX_S, 'Your debrief');
+    const lost = lostRunHold(e, pressedAt, AFTER_PITCH_MAX_S, AFTER_PITCH_MAX_S, 'Your debrief', online);
     if (lost) return { ok: false, reason: 'lost', message: lost.line, until: lost.until };
     return classify(e);
   }

@@ -5,7 +5,7 @@ import { NextRequest } from "next/server";
  * R25a: Ask about a deal gives the coach the deal's record, read as the caller, before any AI call. A record the caller
  * can't see is left out and said (recordIncluded: false); a failed read stops with no AI call; no prospectId = calls only.
  */
-const st = vi.hoisted(() => ({ rec: { text: "Now: stage Proposal" } as unknown, ask: vi.fn(), deep: vi.fn(), load: vi.fn(), keys: [] as string[], held: new Set<string>() }));
+const st = vi.hoisted(() => ({ rec: { text: "Now: stage Proposal" } as unknown, ask: vi.fn(), deep: vi.fn(), only: vi.fn(), load: vi.fn(), keys: [] as string[], held: new Set<string>() }));
 // Gong builder 4: the run claim, as aiRunClaim answers it — a key another press holds is a 409 with nothing paid for.
 vi.mock("@/lib/api/aiRunClaim", async () => {
   const { NextResponse } = await import("next/server");
@@ -34,6 +34,7 @@ vi.mock("@/lib/coach/remote/askCoach", () => ({
   listChats: vi.fn(),
   listRecentChats: (...a: unknown[]) => (st.load("recent", ...a), Promise.resolve({ available: true, chats: [] })),
   askCoach: (a: unknown) => (st.ask(a), Promise.resolve({ ok: true, answer: "A.", chatId: null, citations: [], suppressed: false })),
+  askRecordOnly: (a: unknown) => (st.only(a), Promise.resolve({ ok: true, answer: "R.", chatId: null, citations: [], suppressed: false })),
   askCoachDeep: (a: unknown) => (st.deep(a), Promise.resolve({ ok: true, answer: "D.", chatId: null, citations: [], suppressed: false, batches: 2, skipped: 0 })),
 }));
 import { POST } from "../route";
@@ -43,6 +44,7 @@ beforeEach(() => {
   st.rec = { text: "Now: stage Proposal" };
   st.ask.mockClear();
   st.deep.mockClear();
+  st.only.mockClear();
   st.load.mockClear();
   st.keys = [];
   st.held.clear();
@@ -61,7 +63,8 @@ describe("ask route with a deal's record (R25a)", () => {
   });
   // Review fix: a request refused for its call count reads no record.
   it("refused: a wrong call count is refused before the record is read, normal and deep", async () => {
-    expect((await post({ question: "What's blocking?", sessionIds: [], prospectId: PID })).status).toBe(400);
+    // No calls with a record is the record-only Ask (C-AI-36, 2026-12-26), so the refused count here is too many.
+    expect((await post({ question: "What's blocking?", sessionIds: Array.from({ length: 11 }, (_, i) => `s${i}`), prospectId: PID })).status).toBe(400);
     expect((await post({ question: "What's blocking?", sessionIds: Array.from({ length: 60 }, (_, i) => `s${i}`), deep: true, prospectId: PID })).status).toBe(400);
     expect(st.load).not.toHaveBeenCalled();
   });
@@ -176,5 +179,62 @@ describe("ask route run claim (Gong builder 4)", () => {
     st.deep.mockClear();
     expect((await post({ question: "Who decides?", sessionIds: ids, deep: true })).status).toBe(409);
     expect(st.deep).not.toHaveBeenCalled();
+  });
+});
+
+describe("ask route about a record alone, no calls (C-AI-36, 2026-12-26)", () => {
+  it("allowed: a contact with no calls is answered from their record, read as the caller, not saved and citing nothing", async () => {
+    st.rec = { text: "Contact: Ana; title CFO", empty: false };
+    const r = await post({ question: "Where do her deals stand?", contactId: PID, notes: "Met at the fair." });
+    expect(r.status).toBe(200);
+    const j = await r.json();
+    expect(j).toMatchObject({ answer: "R.", chatId: null, citations: [], recordIncluded: true, recordOnly: true });
+    expect(st.load).toHaveBeenCalledWith("contact", { caller: true }, PID);
+    expect(st.only.mock.calls[0]![0]).toMatchObject({ companyId: "co1", question: "Where do her deals stand?", record: "Contact: Ana; title CFO", recordLabel: "CONTACT RECORD", notes: "Met at the fair." });
+    expect(st.ask).not.toHaveBeenCalled();
+    expect(st.deep).not.toHaveBeenCalled();
+  });
+  it("allowed: a deal or an account with no calls too", async () => {
+    expect((await (await post({ question: "What's next?", prospectId: PID })).json()).recordOnly).toBe(true);
+    expect((await (await post({ question: "What's next?", accountId: PID })).json()).recordOnly).toBe(true);
+    expect(st.only.mock.calls.map((c) => (c[0] as { recordLabel: string }).recordLabel)).toEqual(["DEAL RECORD", "ACCOUNT RECORD"]);
+  });
+  it("refused: a record the caller can't open is a 403, with no AI run", async () => {
+    st.rec = "hidden";
+    const r = await post({ question: "Where do her deals stand?", contactId: PID });
+    expect(r.status).toBe(403);
+    expect((await r.json()).error).toMatch(/isn't open to you, and there are no calls to read/);
+    expect(st.only).not.toHaveBeenCalled();
+    expect(st.keys).toEqual([]);
+  });
+  it("refused: a person with nothing on record is a 409 with no building flag, and no AI run", async () => {
+    st.rec = { text: "Contact: Ana", empty: true };
+    const r = await post({ question: "Where do her deals stand?", contactId: PID });
+    expect(r.status).toBe(409);
+    const j = await r.json();
+    expect(j.building).toBeUndefined();
+    expect(j.error).toMatch(/Nothing is on record for this person yet/);
+    expect(st.only).not.toHaveBeenCalled();
+  });
+  it("refused: a failed record read is a 500 with no AI run; no record and no calls is still a 400", async () => {
+    st.rec = "failed";
+    expect((await post({ question: "Where do her deals stand?", contactId: PID })).status).toBe(500);
+    expect(st.only).not.toHaveBeenCalled();
+    expect((await post({ question: "Where do her deals stand?", sessionIds: [] })).status).toBe(400);
+  });
+  it("the same question pressed again while the first answers is a 409 building, and nothing is paid twice", async () => {
+    st.rec = { text: "Contact: Ana; title CFO", empty: false };
+    await post({ question: "Where do her deals stand?", contactId: PID });
+    st.held.add(st.keys[0]!);
+    const r = await post({ question: "Where do her deals stand?", contactId: PID });
+    expect(r.status).toBe(409);
+    expect((await r.json()).building).toBe(true);
+    expect(st.only).toHaveBeenCalledTimes(1);
+  });
+  it("a deep question or a chat with no calls is not the record-only Ask", async () => {
+    expect((await post({ question: "Where do her deals stand?", contactId: PID, deep: true })).status).toBe(400);
+    await post({ question: "And then?", contactId: PID, chatId: "c1" });
+    expect(st.only).not.toHaveBeenCalled();
+    expect(st.ask).toHaveBeenCalledTimes(1);
   });
 });

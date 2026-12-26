@@ -193,7 +193,7 @@ export function CareRadialHome() {
   // Summarize and Dissect save nothing, and their routes take a run claim (sweep 2026-12-26, A21): a lost answer was
   // freed at once with "Couldn't reach the server.", which may be false (the run may be going, and paid for). It is now
   // held as the desktop holds it, by the same hook and window, until that run has had time to finish.
-  const toolHold = usePaidRunHold(CARE_TOOL_MAX_S);
+  const toolHold = usePaidRunHold(CARE_TOOL_MAX_S, "care-mobile-tool");
 
   const [reply, setReply] = useState<{
     text: string;

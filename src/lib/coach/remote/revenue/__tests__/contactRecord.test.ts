@@ -92,3 +92,20 @@ describe("loadContactRecord", () => {
     expect(await loadContactRecord(fakeDb({ data: [], error: null }).db, "c1")).toBe("failed");
   });
 });
+
+describe("loadContactRecord empty (C-AI-36, 2026-12-26)", () => {
+  const bare = { ...DETAIL, deals: [], timeline: [{ kind: "call", at: "2026-12-10T10:00:00Z", sessionId: "s1", label: null, channel: null }, { kind: "change", at: "2026-12-05T10:00:00Z", what: "phone" }], timelineTotal: 2 };
+  it("empty: no deal, no deal or title/account change and nothing logged; a phone edit or a call is not a record to ask about", async () => {
+    st.detail = bare;
+    expect(await loadContactRecord(fakeDb({ data: [], error: null }).db, "c1")).toMatchObject({ empty: true });
+  });
+  it("not empty: any one of a deal, a deal moment, a title change or a logged item", async () => {
+    expect(await loadContactRecord(fakeDb({ data: [], error: null }).db, "c1")).toMatchObject({ empty: false });
+    st.detail = { ...bare, timeline: [{ kind: "deal", at: "2026-12-01T10:00:00Z", dealId: "d2", role: "removed" }] };
+    expect(await loadContactRecord(fakeDb({ data: [], error: null }).db, "c1")).toMatchObject({ empty: false });
+    st.detail = { ...bare, timeline: [{ kind: "change", at: "2026-12-04T10:00:00Z", what: "title" }] };
+    expect(await loadContactRecord(fakeDb({ data: [], error: null }).db, "c1")).toMatchObject({ empty: false });
+    st.detail = bare;
+    expect(await loadContactRecord(fakeDb({ data: [{ kind: "meeting", occurred_at: "2026-12-06T09:00:00Z", source: "Calendar", prospect_id: "d1" }], error: null }).db, "c1")).toMatchObject({ empty: false });
+  });
+});

@@ -52,6 +52,7 @@ import {
 } from "@/lib/roleplay";
 import { pitchFailure, roleplaySeed, type RoleplaySeed } from "@/lib/roleplay-seed";
 import { FROM_PITCH_MAX_S, holdAfterFailure, runHeld } from "@/lib/paid-run-hold";
+import { useOnline } from "@/lib/use-online";
 import { C } from "@/lib/theme";
 import { authFailureMessage } from "@/lib/auth-failure";
 import { blockedState } from "@/lib/blocked-state";
@@ -85,6 +86,12 @@ export default function RoleplayScreen() {
   );
   /** null while a pitch is still being rebuilt; set once the answer is known. */
   const [seed, setSeed] = useState<RoleplaySeed | null>(null);
+  // Read inside the rebuild's effect without re-running it (cross-exam round 49).
+  const online = useOnline();
+  const onlineRef = useRef(online);
+  useEffect(() => {
+    onlineRef.current = online;
+  }, [online]);
   const [started, setStarted] = useState(false);
   const [messages, setMessages] = useState<RoleplayMessage[]>([]);
   const [draft, setDraft] = useState("");
@@ -120,7 +127,8 @@ export default function RoleplayScreen() {
     void scenarioFromPitch(pitchId).then((res) => {
       // The hold is kept even when the screen has gone, so coming back to it asks for nothing inside the window.
       const failed = pitchFailure(res);
-      const hold = failed ? holdAfterFailure(key, failed.failed, pressedAt, FROM_PITCH_MAX_S, "The practice rebuilt from this pitch") : null;
+      // A failure while the phone said it was offline was never sent (cross-exam round 49), so it is not held.
+      const hold = failed ? holdAfterFailure(key, failed.failed, pressedAt, FROM_PITCH_MAX_S, "The practice rebuilt from this pitch", onlineRef.current) : null;
       if (!live) return;
       const built: RoleplaySeed = hold
         ? { kind: "plain", reason: `${hold.line} A general practice works now.` }

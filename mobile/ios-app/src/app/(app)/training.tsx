@@ -303,6 +303,8 @@ function FocusLine({
    * reopening asks for nothing until that run has had time to finish, and this line says why.
    */
   const [heldLine, setHeldLine] = useState<string | null>(null);
+  // A guide asked for while offline was never sent, so it is not held (cross-exam round 49).
+  const online = useOnline();
 
   const toggle = useCallback(async () => {
     const next = !open;
@@ -326,7 +328,7 @@ function FocusLine({
       });
       setMaterial(readCoachingMaterial(res));
     } catch (e) {
-      const hold = holdAfterFailure(key, e, pressedAt, COACHING_MATERIAL_MAX_S, 'The guide');
+      const hold = holdAfterFailure(key, e, pressedAt, COACHING_MATERIAL_MAX_S, 'The guide', online);
       if (hold) {
         setHeldLine(hold.line);
         setMaterial(undefined);
@@ -346,7 +348,7 @@ function FocusLine({
     } finally {
       setLoading(false);
     }
-  }, [open, loading, material, text]);
+  }, [open, loading, material, text, online]);
 
   return (
     <View className="gap-2">

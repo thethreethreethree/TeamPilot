@@ -145,7 +145,7 @@ describe("RemoteContact", () => {
     render(<RemoteContact id="k1" />);
     expect(await screen.findByText(/Couldn.t load this contact/)).toBeTruthy();
   });
-  it("C-AI-36: Ask about this person over the calls they were on; no box without calls", async () => {
+  it("C-AI-36: Ask about this person over the calls they were on; without calls, Ask reads their record alone (2026-12-26)", async () => {
     const asks: Array<Record<string, unknown>> = [];
     let data: unknown = DATA;
     vi.stubGlobal("fetch", vi.fn(async (u: string, init?: RequestInit) => {
@@ -168,7 +168,8 @@ describe("RemoteContact", () => {
     data = { ...DATA, timeline: DATA.timeline.filter((i) => i.kind !== "call") };
     render(<RemoteContact id="k1" />);
     await screen.findByText("Timeline");
-    expect(screen.queryByText("Ask about Dana")).toBeNull();
+    expect(screen.queryByText(/and the contact's record/)).toBeNull();
+    expect(screen.getByText(/No calls with Dana yet, so this reads their record only/)).toBeTruthy();
   });
 
   it("C-ACCT-12: Research before you reach out shows for a contact with fewer than 3 calls, reading only, never paying on open", async () => {

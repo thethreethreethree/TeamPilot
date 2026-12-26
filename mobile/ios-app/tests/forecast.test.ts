@@ -10,6 +10,8 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 import {
+  FORECAST_NOT_SHOWN,
+  FORECAST_UNCHECKED,
   forecastLanded,
   amountText,
   dueText,
@@ -119,4 +121,17 @@ test('the forecast screen reads back a lost submission before saying nothing was
   assert.ok(lost > 0);
   assert.ok(lost < screen.indexOf('Nothing was sent; try again.'));
   assert.ok(screen.indexOf('forecastLanded(before, d, category, amount)') > lost);
+});
+
+test('a read back that fails says the history was not read, never that the forecast is missing from it (cross-exam round 49)', () => {
+  const screen = readFileSync(join(process.cwd(), 'src/app/(app)/forecast.tsx'), 'utf8');
+  const landed = screen.indexOf('forecastLanded(before, d, category, amount)');
+  const fail = screen.indexOf('} catch {', landed);
+  assert.ok(landed > 0 && fail > landed);
+  assert.ok(screen.indexOf('FORECAST_UNCHECKED', fail) > fail);
+  assert.ok(screen.indexOf('FORECAST_UNCHECKED', fail) < screen.indexOf('return;', fail));
+  assert.ok(screen.lastIndexOf('FORECAST_NOT_SHOWN', fail) > landed);
+  assert.match(FORECAST_UNCHECKED, /could not be read/);
+  assert.doesNotMatch(FORECAST_UNCHECKED, /not in your history/);
+  assert.notEqual(FORECAST_UNCHECKED, FORECAST_NOT_SHOWN);
 });
