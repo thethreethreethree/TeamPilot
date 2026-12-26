@@ -19,6 +19,11 @@ import TopBar from "@/components/layout/TopBar";
 import { useToast } from "@/components/ui/toast";
 import { MentionText } from "@/components/ui/MentionText";
 import { LearningHint } from "@/components/learning/LearningHint";
+import { SupportReplyBox, SupportThreadView } from "@/components/feedback/SupportThread";
+import { SUPPORT_STATUS_LABELS, type SupportThread } from "@/lib/support/supportRequests";
+import { markAnswerSeen } from "@/lib/support/supportWaiting";
+import { sendJson } from "@/lib/http/fetchJson";
+import { screenshotSrc } from "@/lib/feedback/screenshotSrc";
 
 /**
  * /dashboard/feedback — tester-facing "My feedback" view.
@@ -65,6 +70,8 @@ type FeedbackRow = {
   resolution_note: string | null;
   duplicate_of: string | null;
   created_at: string;
+  /** Sent to EloState support (C-COM-14, 2026-12-26): its thread, or null when not sent. */
+  support?: SupportThread | null;
 };
 
 const KIND_ICONS: Record<
@@ -112,6 +119,8 @@ function MyFeedbackInner() {
   const [rows, setRows] = useState<FeedbackRow[]>([]);
   // A failed load must not read as "you haven't filed any feedback yet".
   const [loadError, setLoadError] = useState(false);
+  // Whether reports were sent to EloState support could not be read: never shown as "not sent".
+  const [supportFailed, setSupportFailed] = useState(false);
   const [attempt, setAttempt] = useState(0);
   const [expanded, setExpanded] = useState<string | null>(null);
   // Compose panel state — opens immediately when the page is
@@ -146,9 +155,10 @@ function MyFeedbackInner() {
           setLoadError(true);
           return;
         }
-        const data = (await res.json()) as { feedback: FeedbackRow[] };
+        const data = (await res.json()) as { feedback: FeedbackRow[]; supportFailed?: boolean };
         if (!live) return;
         setRows(data.feedback);
+        setSupportFailed(!!data.supportFailed);
       } catch {
         if (!live) return;
         // Network throw / non-JSON body — the toast branch above never fired,
@@ -163,6 +173,29 @@ function MyFeedbackInner() {
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [statusFilter, attempt]);
+
+  // Read the list again in place after a support send or reply (no spinner, the open row stays open). Null on failure.
+  const readMine = async (): Promise<FeedbackRow[] | null> => {
+    try {
+      const params = new URLSearchParams({ mine: "1" });
+      if (statusFilter !== "all") params.set("status", statusFilter);
+      const res = await fetch(`/api/feedback?${params.toString()}`, { cache: "no-store" });
+      if (!res.ok) return null;
+      const data = (await res.json()) as { feedback?: FeedbackRow[]; supportFailed?: boolean };
+      if (!Array.isArray(data.feedback) || data.supportFailed) return null;
+      return data.feedback;
+    } catch {
+      return null;
+    }
+  };
+  const refresh = async () => {
+    const next = await readMine();
+    if (next) {
+      setRows(next);
+      setSupportFailed(false);
+    }
+    return next;
+  };
 
   const counts = useMemo(() => {
     const c: Record<FeedbackStatus, number> = {
@@ -333,6 +366,8 @@ function MyFeedbackInner() {
               <MyFeedbackRow
                 key={row.id}
                 row={row}
+                supportFailed={supportFailed}
+                refresh={refresh}
                 expanded={expanded === row.id}
                 onToggle={() =>
                   setExpanded((curr) => (curr === row.id ? null : row.id))
@@ -356,13 +391,17 @@ function MyFeedbackRow({
   row,
   expanded,
   onToggle,
+  supportFailed,
+  refresh,
 }: {
   row: FeedbackRow;
   expanded: boolean;
   onToggle: () => void;
+  supportFailed: boolean;
+  refresh: () => Promise<FeedbackRow[] | null>;
 }) {
   const Icon = KIND_ICONS[row.kind];
-  const screenshot = row.payload["screenshot_data_url"] as string | undefined;
+  const screenshot = screenshotSrc(row.payload);
   const annotations = row.payload["screenshot_annotations"] as
     | number
     | undefined;
@@ -396,6 +435,11 @@ function MyFeedbackRow({
             >
               {STATUS_LABELS[row.status]}
             </span>
+            {row.support && (
+              <span className="rounded border border-brand/40 bg-brand/10 px-2 py-0.5 text-[10px] font-bold uppercase tracking-widest text-brand">
+                EloState: {row.support.status ? SUPPORT_STATUS_LABELS[row.support.status] : "Sent"}
+              </span>
+            )}
           </div>
           <div className="flex items-center gap-2 text-[10px] text-muted font-mono">
             <span>{row.kind.replace("_", " ")}</span>
@@ -443,6 +487,8 @@ function MyFeedbackRow({
             </div>
           )}
 
+          <SupportSection row={row} supportFailed={supportFailed} refresh={refresh} />
+
           {/* Journey timeline — surfaces the §3.6 "the chain knows"
               moment: even just three timestamps (filed, triaged,
               resolved) is enough to prove the report wasn't ignored. */}
@@ -486,5 +532,90 @@ function MyFeedbackRow({
         </div>
       )}
     </div>
+  );
+}
+
+/**
+ * Send a report to EloState support, or follow what support says about it (C-COM-14, 2026-12-26). Sending is safe to
+ * press again (a report goes to support once), so a lost answer just says so. A reply adds a note, so a lost reply is
+ * read back first (SupportReplyBox).
+ */
+function SupportSection({ row, supportFailed, refresh }: { row: FeedbackRow; supportFailed: boolean; refresh: () => Promise<FeedbackRow[] | null> }) {
+  const [busy, setBusy] = useState(false);
+  const [line, setLine] = useState<{ text: string; alert: boolean; reread?: boolean } | null>(null);
+  const [still, setStill] = useState(false);
+  // The thread is on screen: its latest support answer is seen, so the count on "My feedback" drops (C-COM-14
+  // notifications, 2026-12-26).
+  const lastAnswer = row.support?.events.filter((e) => e.bySupport).at(-1)?.at ?? null;
+  useEffect(() => {
+    if (lastAnswer) markAnswerSeen(row.id, lastAnswer);
+  }, [row.id, lastAnswer]);
+  const retry = async () => {
+    if (busy) return;
+    setBusy(true);
+    try {
+      const ok = !!(await refresh());
+      setStill(!ok);
+      if (ok) setLine(null);
+    } finally {
+      setBusy(false);
+    }
+  };
+  const send = async () => {
+    if (busy) return;
+    setBusy(true);
+    setLine(null);
+    try {
+      const res = await sendJson(`/api/feedback/${row.id}/support`, { method: "POST" });
+      if (res.ok) {
+        if (!(await refresh())) setLine({ text: "Sent to EloState support. The list could not be read again, so the thread is not shown yet.", alert: false, reread: true });
+        return;
+      }
+      if (res.unknown) return setLine({ text: "The server did not answer, so it may have been sent. Pressing again is safe: a report goes to EloState support only once.", alert: true });
+      setLine({ text: (res.j as { error?: string }).error ?? "Couldn't send it to EloState support. Try again.", alert: true });
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <section aria-label="EloState support" className="space-y-2 rounded-lg border border-default p-3">
+      <p className="text-[10px] font-bold uppercase tracking-widest text-muted">EloState support</p>
+      {supportFailed ? (
+        <p role="alert" className="text-xs text-secondary">
+          Couldn&apos;t read whether this was sent to EloState support.{still ? " It still did not load." : ""}{" "}
+          <button type="button" disabled={busy} onClick={() => void retry()} className="underline">Try again</button>
+        </p>
+      ) : row.support ? (
+        <>
+          <SupportThreadView events={row.support.events} sentAt={row.support.sentAt} supportSide={false} />
+          <SupportReplyBox
+            url={`/api/feedback/${row.id}/support/reply`}
+            bySupport={false}
+            readBack={async () => (await refresh())?.find((r) => r.id === row.id)?.support?.events ?? null}
+            onDone={async () => Boolean(await refresh())}
+          />
+        </>
+      ) : line?.reread ? null : (
+        // Sent, but the list could not be read again: the line below says so. The unsent text and the Send button would
+        // contradict it (cross-exam round 50).
+        <>
+          <p className="text-xs text-secondary">Only your company sees this report. Send it to EloState support and they see it too, with its screenshot and the page it was filed on, and answer here.</p>
+          <button type="button" onClick={() => void send()} disabled={busy} className="rounded-lg bg-brand px-3 py-1.5 text-xs font-semibold text-black disabled:opacity-50">
+            {busy ? "Sending…" : "Send to EloState support"}
+          </button>
+        </>
+      )}
+      {line && (
+        <p role={line.alert ? "alert" : "status"} className="text-xs text-secondary">
+          {line.text}
+          {line.reread && (
+            <>
+              {still ? " It still did not load." : ""}{" "}
+              <button type="button" disabled={busy} onClick={() => void retry()} className="underline">Try again</button>
+            </>
+          )}
+        </p>
+      )}
+    </section>
   );
 }

@@ -10,6 +10,8 @@ import { PERSONA_FREED, PERSONA_READ_FAILED, PERSONA_SCAN_FAILED, PERSONA_SOURCE
  * alert; a failed title scan still shows the record (review round 46).
  */
 afterEach(() => {
+  // Holds are kept in this tab's sessionStorage (review round 49): each test starts with none.
+  window.sessionStorage.clear();
   cleanup();
   vi.unstubAllGlobals();
   vi.useRealTimers();

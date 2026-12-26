@@ -48,6 +48,8 @@ afterEach(() => {
   cleanup();
   vi.useRealTimers();
   vi.unstubAllGlobals();
+  // Holds are kept in this tab's sessionStorage (review round 49): each test starts with none.
+  window.sessionStorage.clear();
 });
 
 const json = (b: unknown, status = 200) => new Response(JSON.stringify(b), { status });
@@ -217,5 +219,32 @@ describe("the briefing streams", () => {
     fireEvent.click(await briefing.button());
     expect((await screen.findByText("The AI is busy right now.")).getAttribute("role")).toBe("alert");
     await waitFor(async () => expect((await briefing.button()).disabled).toBe(false));
+  });
+});
+
+// Review round 49: a hold lived in memory only, so a reload within a stopped run's hold freed the button; the next press
+// met the server's claim (409, nothing paid) and the screen called the stopped run "already being written".
+describe.each(SCREENS)("$name: a reload within a stopped run's hold", (s) => {
+  it("the hold comes back after a reload: the stopped line with when it comes back, and a press sends nothing", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const paid = serve(s, async () => new Response("", { status: 504 }));
+    await s.show();
+    fireEvent.click(await s.button());
+    const stopped = await lineStarting(`${s.what} stopped before it finished`);
+    expect(stopped.textContent).toMatch(/ It comes back (in about a minute|by .+)\.$/);
+    // The reload: the page goes and comes back in the same tab.
+    cleanup();
+    await s.show();
+    const again = await lineStarting(`${s.what} stopped before it finished`);
+    expect(again.getAttribute("role")).toBe("status");
+    expect((await s.button()).disabled).toBe(true);
+    fireEvent.click(await s.button());
+    await act(async () => { await vi.advanceTimersByTimeAsync(1_000); });
+    expect(paid).toHaveLength(1);
+    expect(screen.queryByText(/already being written/)).toBeNull();
+    // Freed when the server lets go of the run, counted from the first press: (60 + 60) s, plus the margin.
+    await act(async () => { vi.advanceTimersByTime(136_000); });
+    expect((await lineStarting(freedRunLine(s.what))).getAttribute("role")).toBe("alert");
+    expect((await s.button()).disabled).toBe(false);
   });
 });

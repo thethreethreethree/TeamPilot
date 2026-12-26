@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { SUPERSEDED, useLatestOnly } from "@/lib/hooks/useLatestOnly";
 import LoadFailedLine from "@/components/ui/LoadFailedLine";
 import { BRIEF_WINDOWS, BRIEF_WINDOW_WORD, type BriefWindow } from "@/lib/coach/remote/revenue/briefWindow";
@@ -16,7 +16,7 @@ import type { ContactBriefBody } from "@/lib/coach/remote/revenue/contactBrief";
 import type { ReportCite, ReportPoint } from "@/lib/coach/remote/revenue/researchReportShape";
 import { backAtWords, usePaidRunHold, type RunHold } from "@/lib/http/usePaidRunHold";
 import { answerMayHaveLanded } from "@/lib/http/fetchJson";
-import { BUSY_RUN_UNREAD, busyRunSentence, stoppedRunLine } from "@/lib/http/lostAnswer";
+import { BUSY_RUN_UNREAD, busyRunSentence, comesBackSentence, lostRunEndsAt, stoppedRunLine, type LostRun } from "@/lib/http/lostAnswer";
 import { madeSincePress } from "@/lib/http/madeSincePress";
 import { useHeldRun } from "@/lib/hooks/useHeldRun";
 import StillRunningLine from "@/components/ui/StillRunningLine";
@@ -113,7 +113,7 @@ export function ContactBrief({ contactId, name }: { contactId: string; name: str
   const [read, setRead] = useState<{ calls: number; recordIncluded: boolean } | null>(null);
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<string | null>(null);
-  const briefRun = usePaidRunHold(CONTACT_BRIEF_MAX_S);
+  const briefRun = usePaidRunHold(CONTACT_BRIEF_MAX_S, `contact-brief:${contactId}`);
   const held = briefRun.holds.brief;
   const write = async () => {
     if (held || busy) return;
@@ -297,8 +297,7 @@ function BriefPanel({ url: baseUrl, addTodo, stepsUrl: baseStepsUrl, words, extr
 
   // The read after a lost or busy write: "new" when it shows a brief made since the press, true when it worked without
   // one, false when it failed. It never replaces the panel with the failed line: the hold says so itself.
-  const pressedAtRef = useRef(0);
-  const readBack = useCallback(async (): Promise<boolean | "new"> => {
+  const readBack = useCallback(async (run: LostRun): Promise<boolean | "new"> => {
     const isLatest = beginRead();
     try {
       const r = await fetch(url, { cache: "no-store" });
@@ -307,17 +306,16 @@ function BriefPanel({ url: baseUrl, addTodo, stepsUrl: baseStepsUrl, words, extr
       if (!isLatest()) return true;
       setData(j);
       setFailed(false);
-      return j?.brief && madeSincePress(j.createdAt, pressedAtRef.current) ? "new" : true;
+      return j?.brief && madeSincePress(j.createdAt, run.pressedAt) ? "new" : true;
     } catch {
       return false;
     }
   }, [url, beginRead]);
-  const { held, freed, start, lose, settle } = useHeldRun({ maxDurationS: BRIEF_PANEL_MAX_S, freedLine: BRIEF_PANEL_FREED, read: readBack });
+  const { held, freed, start, lose, settle } = useHeldRun({ maxDurationS: BRIEF_PANEL_MAX_S, freedLine: BRIEF_PANEL_FREED, read: readBack, store: { scope: "brief-panel", key: baseUrl } });
 
   const write = async () => {
     if (held) return;
     const run = start();
-    pressedAtRef.current = run.pressedAt;
     const isLatest = beginRead();
     setBusy(true);
     setMsg(null);
@@ -511,7 +509,7 @@ function BriefPanel({ url: baseUrl, addTodo, stepsUrl: baseStepsUrl, words, extr
         <LoadFailedLine key="held-failed" onRetry={settle} className="mt-1 text-[11px] text-amber-700 dark:text-amber-300">{held.busy ? BUSY_RUN_UNREAD : BRIEF_PANEL_UNREAD}</LoadFailedLine>
       )}
       {!busy && held && held.state === "running" && (
-        <StillRunningLine key="held-running" onCheck={settle} className="mt-1 text-[11px] text-amber-700 dark:text-amber-300">{held.busy ?? (held.run.timedOut ? BRIEF_PANEL_STOPPED : BRIEF_PANEL_RUNNING)}</StillRunningLine>
+        <StillRunningLine key="held-running" onCheck={settle} className="mt-1 text-[11px] text-amber-700 dark:text-amber-300">{held.busy ?? (held.run.timedOut ? `${BRIEF_PANEL_STOPPED} ${comesBackSentence(lostRunEndsAt(held.run))}` : BRIEF_PANEL_RUNNING)}</StillRunningLine>
       )}
       {freed && !held && <p role="status" className="mt-1 text-xs text-amber-700 dark:text-amber-300">{freed}</p>}
       {msg && <p role="status" className="mt-1 text-xs text-amber-700 dark:text-amber-300">{msg}</p>}

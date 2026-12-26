@@ -13,7 +13,7 @@ vi.mock("@/components/learning/LearningHint", () => ({ LearningHint: ({ children
 vi.mock("@/components/ui/Modal", () => ({ default: ({ open, children }: { open: boolean; children: React.ReactNode }) => (open ? <div>{children}</div> : null) }));
 import TaskRefinementPanel, { SPAWN_MAX_S } from "../TaskRefinementPanel";
 
-afterEach(() => { cleanup(); vi.unstubAllGlobals(); vi.useRealTimers(); });
+afterEach(() => { window.sessionStorage.clear(); cleanup(); vi.unstubAllGlobals(); vi.useRealTimers(); });
 
 const TASK = { title: "Call the vendor", description: "Ask about the delay.", steps: ["Find the number"] };
 const ok = (body: unknown) => new Response(JSON.stringify(body), { status: 200, headers: { "Content-Type": "application/json" } });

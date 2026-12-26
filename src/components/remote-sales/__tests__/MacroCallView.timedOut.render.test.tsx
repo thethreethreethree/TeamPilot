@@ -44,7 +44,7 @@ beforeEach(() => {
   vi.setSystemTime(new Date("2026-12-25T10:00:00Z"));
   serve();
 });
-afterEach(() => { cleanup(); vi.unstubAllGlobals(); vi.useRealTimers(); });
+afterEach(() => { window.sessionStorage.clear(); cleanup(); vi.unstubAllGlobals(); vi.useRealTimers(); });
 
 const control = (text: string, root: HTMLElement = document.body, kind = "button") => {
   const el = within(root).getAllByText(text).map((n) => n.closest(kind)).find(Boolean);
@@ -52,7 +52,7 @@ const control = (text: string, root: HTMLElement = document.body, kind = "button
   return el as HTMLButtonElement;
 };
 const findControl = (text: string, root?: HTMLElement, kind?: string) => waitFor(() => control(text, root, kind));
-const statusOf = async (text: string) => (await screen.findByText(text)).closest('[role="status"]') as HTMLElement;
+const statusOf = async (text: string) => (await screen.findByText(text, { exact: false })).closest('[role="status"]') as HTMLElement;
 /** Move the clock (and every timer due by then) forward to `ms` after the press. */
 let pressedAt = 0;
 const advanceTo = async (ms: number) => {
@@ -74,14 +74,14 @@ describe("MacroCallView: a paid run the platform stopped (504)", () => {
     await press("Prepare it now");
     expect(await statusOf(PREP_LOST_STOPPED)).toBeTruthy();
     await advanceTo(60_000 + LOST_MARGIN_MS + 5_000);
-    expect(screen.getByText(PREP_LOST_STOPPED).closest('[role="status"]')).toBeTruthy();
+    expect(screen.getByText(PREP_LOST_STOPPED, { exact: false }).closest('[role="status"]')).toBeTruthy();
     expect(control("Prepare it now").disabled).toBe(true);
     // The route's own claim window is not enough: the post-call run's window still holds the claim.
     await advanceTo(claimStaleMs(60) + LOST_MARGIN_MS + 5_000);
     expect(control("Prepare it now").disabled).toBe(true);
     await advanceTo(claimStaleMs(SESSION_RUN_HOLDER_MAX_S) + LOST_MARGIN_MS + 1_000);
     await waitFor(() => expect(control("Prepare it again anyway").disabled).toBe(false));
-    expect(screen.queryByText(PREP_LOST_STOPPED)).toBeNull();
+    expect(screen.queryByText(PREP_LOST_STOPPED, { exact: false })).toBeNull();
     expect(st.briefPosts).toBe(1);
   });
 
@@ -132,7 +132,7 @@ describe("MacroCallView: a paid run the platform stopped (504)", () => {
     await press("Draft an email");
     expect(await statusOf(followupLostStopped("email"))).toBeTruthy();
     await advanceTo(60_000 + LOST_MARGIN_MS + 5_000);
-    expect(screen.getByText(followupLostStopped("email")).closest('[role="status"]')).toBeTruthy();
+    expect(screen.getByText(followupLostStopped("email"), { exact: false }).closest('[role="status"]')).toBeTruthy();
     expect(control("Draft an email").disabled).toBe(true);
     await advanceTo(claimStaleMs(60) + LOST_MARGIN_MS - 1_000);
     expect(control("Draft an email").disabled).toBe(true);
@@ -156,5 +156,41 @@ describe("MacroCallView: a paid run the platform stopped (504)", () => {
     expect(await screen.findByText("The server did not answer, and no coaching was saved. Prepare it again when you are ready.")).toBeTruthy();
     await waitFor(() => expect(control("Prepare my coaching").disabled).toBe(false));
     expect(st.reviewPosts).toBe(1);
+  });
+});
+
+// Review round 49: each stopped hold is kept in this tab per call, so a reload inside its window keeps the button off and
+// says when it comes back, instead of offering a press the server would refuse while it still holds the claim.
+describe("MacroCallView: a stopped run is still held after a reload (review round 49)", () => {
+  const cases: Array<{ name: string; button: string; line: string; tab?: string; posts: () => number }> = [
+    { name: "Prepare it now", button: "Prepare it now", line: PREP_LOST_STOPPED, posts: () => st.briefPosts },
+    { name: "Rewrite it shorter", button: "Rewrite it shorter", line: BRIEF_LOST_STOPPED, posts: () => st.rewritePosts },
+    { name: "Draft an email", button: "Draft an email", line: followupLostStopped("email"), posts: () => st.followupPosts },
+    { name: "Prepare my coaching (the 300 s route)", button: "Prepare my coaching", line: COACHING_LOST_STOPPED, tab: "Coaching", posts: () => st.reviewPosts },
+  ];
+  it.each(cases)("$name", async ({ button, line, tab, posts }) => {
+    const open = async () => {
+      render(<MacroCallView sessionId="s1" onFullView={() => {}} />);
+      if (tab) fireEvent.click(await findControl(tab, undefined, '[role="tab"]'));
+    };
+    await open();
+    await press(button);
+    expect(await statusOf(line)).toBeTruthy();
+    cleanup();
+    await open();
+    const again = await statusOf(line);
+    expect(again.textContent).toContain("It comes back");
+    await waitFor(() => expect(control(button).disabled).toBe(true));
+    expect(posts()).toBe(1);
+  });
+
+  it("a stopped hold on one call does not hold the same button on another call", async () => {
+    render(<MacroCallView sessionId="s1" onFullView={() => {}} />);
+    await press("Draft an email");
+    expect(await statusOf(followupLostStopped("email"))).toBeTruthy();
+    cleanup();
+    render(<MacroCallView sessionId="s2" onFullView={() => {}} />);
+    await waitFor(() => expect(control("Draft an email").disabled).toBe(false));
+    expect(screen.queryByText(followupLostStopped("email"), { exact: false })).toBeNull();
   });
 });

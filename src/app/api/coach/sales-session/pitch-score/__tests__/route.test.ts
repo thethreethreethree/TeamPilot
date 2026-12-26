@@ -17,6 +17,25 @@ import { describe, it, expect, vi, beforeEach } from "vitest";
  *      fails the CHECK and loses the whole write AFTER the LLM has been paid for.
  */
 
+// The run claim (review round 49): a stand-in for withAiRunClaim that holds a key while its run goes.
+const claim = vi.hoisted(() => ({ keys: [] as string[], live: new Set<string>(), max: [] as number[], holder: [] as Array<number | undefined> }));
+vi.mock("@/lib/api/aiRunClaim", async () => {
+  const { NextResponse } = await import("next/server");
+  return {
+    withAiRunClaim: async (a: { key: string; maxDurationSeconds: number; holderMaxSeconds?: number }, run: (c: string) => Promise<unknown>) => {
+      claim.keys.push(a.key);
+      claim.max.push(a.maxDurationSeconds);
+      claim.holder.push(a.holderMaxSeconds);
+      if (claim.live.has(a.key)) return NextResponse.json({ error: "This is still being worked on. Check again in a minute.", building: true }, { status: 409 });
+      claim.live.add(a.key);
+      try {
+        return await run("won");
+      } finally {
+        claim.live.delete(a.key);
+      }
+    },
+  };
+});
 // Score visibility (0401): stubbed per test; by default every score is visible to the caller.
 const scoreVis = vi.hoisted(() => ({ hidden: new Set<string>() }));
 vi.mock("@/lib/coach/pitchScore/scoreVisibility", async (orig) => ({
@@ -121,6 +140,10 @@ beforeEach(() => {
   asMock(generatePitchScore).mockResolvedValue(SCORE);
   asMock(storePitchScore).mockResolvedValue({ ok: true, pitchId: "pitch-1" });
   vi.spyOn(console, "error").mockImplementation(() => {});
+  claim.keys = [];
+  claim.max = [];
+  claim.holder = [];
+  claim.live.clear();
 });
 
 const storedArgs = () => asMock(storePitchScore).mock.calls[0]![0] as Record<string, unknown>;
@@ -430,5 +453,33 @@ describe("GET readback", () => {
     asMock(readPitchScore).mockResolvedValue(null);
     await GET(getReq(SID));
     expect(asMock(readPitchScore).mock.calls[0]![1]).toBeTruthy();
+  });
+});
+
+describe("one grading of a call at a time (review round 49)", () => {
+  it("a grading of this call already going is a 409 building: nothing archived, nothing paid; the first press runs", async () => {
+    claim.live.add(`pitch_score:${SID}`);
+    const held = await POST(postReq());
+    expect(held.status).toBe(409);
+    expect(await held.json()).toMatchObject({ building: true });
+    expect(generatePitchScore).not.toHaveBeenCalled();
+    expect(storePitchScore).not.toHaveBeenCalled();
+    claim.live.clear();
+    const first = await POST(postReq());
+    expect(first.status).toBe(200);
+    expect(generatePitchScore).toHaveBeenCalledTimes(1);
+    expect(claim.keys).toEqual([`pitch_score:${SID}`, `pitch_score:${SID}`]);
+    expect(claim.max).toEqual([60, 60]);
+    // The server's own gradings hold the same key for up to 300 s (review round 50): a stale claim is cleared by that.
+    expect(claim.holder).toEqual([300, 300]);
+  });
+
+  it("a manager's re-score while a grading is going archives nothing and pays nothing", async () => {
+    existingPitch.mockResolvedValue({ data: { id: "pitch-1" }, error: null });
+    claim.live.add(`pitch_score:${SID}`);
+    const held = await POST(postReq({ sessionId: SID, reason: "audio was re-uploaded" }));
+    expect(held.status).toBe(409);
+    expect(archivePitchScore).not.toHaveBeenCalled();
+    expect(generatePitchScore).not.toHaveBeenCalled();
   });
 });

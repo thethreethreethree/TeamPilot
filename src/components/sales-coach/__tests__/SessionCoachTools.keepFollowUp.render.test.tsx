@@ -5,6 +5,8 @@ import { SessionCoachTools } from "../SessionCoachTools";
 
 /** A follow-up typed while the coach answered was wiped when the answer came (sweep 2026-12-25). */
 afterEach(() => {
+  // Holds are kept in this tab's sessionStorage (review round 49): each test starts with none.
+  window.sessionStorage.clear();
   cleanup();
   vi.unstubAllGlobals();
 });

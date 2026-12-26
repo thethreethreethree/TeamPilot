@@ -49,7 +49,7 @@ export function SummarizeModal({
   onCheck?: () => Promise<"posted" | "not-posted" | "unsure">;
   run?: SummarizeRun;
 }) {
-  const ownRun = usePaidRunHold(CHAT_SUMMARIZE_MAX_S);
+  const ownRun = usePaidRunHold(CHAT_SUMMARIZE_MAX_S, "chat-summarize");
   const summaryRun = pageRun ?? ownRun;
   const runKey = `summarize:${topic.id}`;
   const hold = summaryRun.holds[runKey];

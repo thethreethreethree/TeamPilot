@@ -10,7 +10,9 @@ import { CALL_COMMENTS_CHANGED } from "@/lib/coach/remote/callCommentsEvent";
 import { errorText } from "@/lib/http/errorText";
 import { sendJson } from "@/lib/http/fetchJson";
 import { madeSincePress } from "@/lib/http/madeSincePress";
-import { lostRunEndsAt, lostVerdict, markLost, startLostRun, type LostRead, type LostRun } from "@/lib/http/lostAnswer";
+import { BUSY_RUN_LINE, BUSY_RUN_NONE, BUSY_RUN_UNREAD, busyRunSentence, lostRunEndsAt, lostVerdict, markLost, startLostRun, stoppedRunLine, type LostRead, type LostRun } from "@/lib/http/lostAnswer";
+import { keepRun, readHold, runOfHold } from "@/lib/http/heldRunStore";
+import { RUN_CLAIMS } from "@/lib/http/webRunWindows";
 import { COMMENT_ROUTE_MAX_S } from "@/lib/coach/remote/commentRouteWindow";
 import StillRunningLine from "@/components/ui/StillRunningLine";
 import { TRANSCRIPT_EDIT_MAX_S } from "@/lib/coach/remote/transcriptEditBudget";
@@ -30,6 +32,17 @@ import LoadFailedLine from "@/components/ui/LoadFailedLine";
  * Editable transcripts (2026-11-23, migration 0311): the call's rep and their managers can correct a line (pencil on
  * the line). A correction is a new transcript version — the original words stay, and an "edited" mark shows them.
  */
+
+/** Whether a notes refresh takes a run claim (RUN_CLAIMS, review round 49): a 504 there is held until the claim goes stale. */
+const REFRESH_CLAIMED = RUN_CLAIMS["PUT coach/sales-session/[id]/transcript-edit"].claimed;
+/**
+ * A notes refresh the platform stopped (504/408), or one held behind another press's refresh (409 `building`), is kept in
+ * this tab (review round 50), per call and per set of corrections, as the route's run claim is (notesRefreshRunKey: the
+ * call and its correction count; a new correction is a new key). The newest correction's time stands for the set here,
+ * since a new correction always moves it. A reload inside the hold keeps Refresh off and says the same line.
+ */
+export const REFRESH_HOLD_SCOPE = "notes-refresh";
+export const refreshHoldKey = (sessionId: string, latestEditAt: string | null) => `${sessionId}:${latestEditAt ?? ""}`;
 
 type Seg = { speaker: "agent" | "customer" | "unknown"; text: string; seq: number; spoken_at: string | null };
 type Mark = { seq: number; original: string; editedAt: string; editedByName: string | null; count: number };
@@ -240,8 +253,12 @@ export function SessionTranscript({
   // may still be going and only a read-only Check again is offered; "none": read, not rewritten, and the time is up, so
   // "Refresh again anyway" is offered; "failed": the read failed. It used to offer "Refresh again anyway" a few seconds
   // after the press, while the first refresh (about a minute, several paid AI calls, no guard against a second) ran.
-  const [refreshUnsure, setRefreshUnsure] = useState<{ builtAt: string | null; read: "running" | "none" | "failed" } | null>(null);
+  // `busy`: the route's sentence when the refresh was answered 409 `building` (fixer 34 follow-up, review round 50).
+  // `stoppedAt`: when a refresh the platform stopped is let go of by the server, for its line (review round 50).
+  const [refreshUnsure, setRefreshUnsure] = useState<{ builtAt: string | null; read: "running" | "none" | "failed"; busy?: string; stoppedAt?: number } | null>(null);
   const refreshRun = useRef<LostRun | null>(null);
+  // The kept hold's key for the refresh pressed (or restored), so its check keeps or clears the same one.
+  const refreshKey = useRef("");
   const refreshSending = useRef(false);
   const readNotes = async (builtAt: string | null): Promise<{ read: LostRead; now: string | null }> => {
     try {
@@ -253,9 +270,13 @@ export function SessionTranscript({
       return { read: "failed", now: null };
     }
   };
-  const checkNotes = async (builtAt: string | null): Promise<void> => {
+  const checkNotes = async (builtAt: string | null, busy?: string): Promise<void> => {
     const { read, now } = await readNotes(builtAt);
     const v = lostVerdict(read, refreshRun.current);
+    const run = refreshRun.current;
+    const stopped = (v === "running" || v === "failed") && run?.timedOut === true ? run : null;
+    const held = (v === "running" || v === "failed") && (stopped !== null || !!busy) ? run : null;
+    if (refreshKey.current) keepRun(REFRESH_HOLD_SCOPE, refreshKey.current, held, !!busy && !stopped);
     if (v === "new") {
       refreshRun.current = null;
       setNotesBuiltAt(now);
@@ -263,7 +284,7 @@ export function SessionTranscript({
       setNote("The AI notes were rewritten from the corrected transcript. They show the next time this call is opened.");
       return;
     }
-    setRefreshUnsure({ builtAt, read: v });
+    setRefreshUnsure({ builtAt, read: v, ...(busy ? { busy } : {}), ...(stopped ? { stoppedAt: lostRunEndsAt(stopped) } : {}) });
   };
   const refreshNotes = async () => {
     if (refreshSending.current) return;
@@ -271,6 +292,7 @@ export function SessionTranscript({
     setRefreshing("sending");
     setNote(null);
     const builtAt = notesBuiltAt;
+    refreshKey.current = refreshHoldKey(sessionId, latestEditAt);
     const run = startLostRun(TRANSCRIPT_EDIT_MAX_S);
     const r = await sendJson(`/api/coach/sales-session/${sessionId}/transcript-edit`, { method: "PUT" });
     refreshSending.current = false;
@@ -279,11 +301,21 @@ export function SessionTranscript({
     // is up a read that shows nothing new only offers Check again (review round 43). The route answers before the AI runs
     // (it works after the response), so a 2xx cut off does not mean the refresh has stopped; only a 504 or 408 does.
     if (r.unknown) {
-      // The transcript-edit route takes no run claim, so a 504 only says it ended (review round 48).
-      refreshRun.current = markLost(run, r.status && (r.status < 200 || r.status >= 300) ? r.status : null, false);
+      // A refresh holds a run claim until its run settles, so a 504 is held until that claim goes stale (review round 49).
+      refreshRun.current = markLost(run, r.status && (r.status < 200 || r.status >= 300) ? r.status : null, REFRESH_CLAIMED);
       setRefreshUnsure({ builtAt, read: "running" });
       setRefreshing("sent");
       await checkNotes(builtAt);
+      return;
+    }
+    // Another press's refresh holds the route's claim: nothing was paid for, and that refresh rewrites the notes. Read
+    // them, and hold Refresh until that refresh could have finished (fixer 34 follow-up, review round 50).
+    const busyLine = busyRunSentence(r.status, r.j);
+    if (busyLine) {
+      refreshRun.current = run;
+      setRefreshUnsure({ builtAt, read: "running", busy: busyLine });
+      setRefreshing("sent");
+      await checkNotes(builtAt, busyLine);
       return;
     }
     refreshRun.current = null;
@@ -320,6 +352,20 @@ export function SessionTranscript({
       setAiNotes(e?.aiNotes !== false);
       setCanEdit(!!e?.canEdit);
       setMarks(new Map((e?.edits ?? []).map((m) => [m.seq, m])));
+      // A stopped or busy refresh held before a reload (review round 50): held again for the same corrections, with the
+      // same line, unless the notes were rebuilt after its press.
+      const key = refreshHoldKey(sessionId, (e as { latestEditAt?: string } | null)?.latestEditAt ?? null);
+      const kept = e && !refreshRun.current ? readHold(REFRESH_HOLD_SCOPE, key) : null;
+      if (kept && (kept.stopped || kept.busy)) {
+        const builtAfter = !!e?.notesBuiltAt && Date.parse(e.notesBuiltAt) > (kept.pressedAt ?? kept.endsAt);
+        if (builtAfter) keepRun(REFRESH_HOLD_SCOPE, key, null);
+        else {
+          refreshKey.current = key;
+          refreshRun.current = runOfHold(kept);
+          setRefreshUnsure({ builtAt: e?.notesBuiltAt ?? null, read: "running", ...(kept.stopped ? { stoppedAt: kept.endsAt } : { busy: BUSY_RUN_LINE }) });
+          setRefreshing("sent");
+        }
+      }
     } catch {
       setError(true);
     } finally {
@@ -440,16 +486,18 @@ export function SessionTranscript({
                 </p>
               )}
               {refreshUnsure && (refreshUnsure.read === "failed" ? (
-                <LoadFailedLine onRetry={() => checkNotes(refreshUnsure.builtAt)} className="text-xs text-amber-700 dark:text-amber-300">
-                  The server did not answer, so the notes may be refreshing already, and they could not be read to check. Each refresh is several paid AI calls, so asking again could pay twice.
+                <LoadFailedLine onRetry={() => checkNotes(refreshUnsure.builtAt, refreshUnsure.busy)} className="text-xs text-amber-700 dark:text-amber-300">
+                  {refreshUnsure.busy ? BUSY_RUN_UNREAD : "The server did not answer, so the notes may be refreshing already, and they could not be read to check. Each refresh is several paid AI calls, so asking again could pay twice."}
                 </LoadFailedLine>
               ) : refreshUnsure.read === "running" ? (
-                <StillRunningLine onCheck={() => checkNotes(refreshUnsure.builtAt)} className="text-xs text-amber-700 dark:text-amber-300">
-                  The server did not answer, so the notes may be refreshing already. A refresh takes about a minute and is several paid AI calls, so asking again waits until it has had time to finish: use Check again to read whether they were rewritten.
+                <StillRunningLine onCheck={() => checkNotes(refreshUnsure.builtAt, refreshUnsure.busy)} className="text-xs text-amber-700 dark:text-amber-300">
+                  {refreshUnsure.stoppedAt
+                    ? stoppedRunLine("The notes refresh", "Refresh the AI notes stays off", refreshUnsure.stoppedAt)
+                    : (refreshUnsure.busy ?? "The server did not answer, so the notes may be refreshing already. A refresh takes about a minute and is several paid AI calls, so asking again waits until it has had time to finish: use Check again to read whether they were rewritten.")}
                 </StillRunningLine>
               ) : (
                 <div role="alert" className="flex flex-wrap items-center gap-2 text-xs text-amber-700 dark:text-amber-300">
-                  <span>The server did not answer, and the notes read again have not been rewritten after the time a refresh takes, so it probably did not run. Press Refresh again anyway to ask once more.</span>
+                  <span>{refreshUnsure.busy ? BUSY_RUN_NONE : "The server did not answer, and the notes read again have not been rewritten after the time a refresh takes, so it probably did not run. Press Refresh again anyway to ask once more."}</span>
                   <button type="button" onClick={() => void refreshNotes()} className="rounded-lg border border-default px-2 py-0.5 text-primary hover:bg-base">
                     Refresh again anyway
                   </button>

@@ -68,6 +68,10 @@ describe("requireVendorAdmin — the route gate", () => {
     const res = await requireVendorAdmin();
     expect(res).toBeInstanceOf(NextResponse);
     expect((res as NextResponse).status).toBe(403);
+    // The CRM routes keep their own sentence; a caller passing its own refusal gets that one (cross-exam round 50).
+    expect(await (res as NextResponse).json()).toEqual({ error: "CRM is vendor-side back-office only." });
+    const own = await requireVendorAdmin("The support inbox is for EloState staff only.");
+    expect(await (own as NextResponse).json()).toEqual({ error: "The support inbox is for EloState staff only." });
   });
 
   it("returns the AuthContext (NOT a NextResponse) for a real vendor admin", async () => {

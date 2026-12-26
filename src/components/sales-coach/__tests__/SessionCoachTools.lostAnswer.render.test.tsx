@@ -10,6 +10,8 @@ import { SessionCoachTools } from "../SessionCoachTools";
  * that works and shows nothing new says so and lets you run it again; a read that fails holds the run behind Try again.
  */
 afterEach(() => {
+  // Holds are kept in this tab's sessionStorage (review round 49): each test starts with none.
+  window.sessionStorage.clear();
   cleanup();
   vi.unstubAllGlobals();
   vi.useRealTimers();

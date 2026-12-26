@@ -53,7 +53,8 @@ type HashedRunKind =
   | "flow-draft"
   | "rephrase"
   | "course-draft"
-  | "scenario-draft";
+  | "scenario-draft"
+  | "debrief";
 function hashedRunKey(kind: HashedRunKind, userId: string, parts: unknown[]): string {
   return `${kind}:${userId}:${createHash("sha256").update(JSON.stringify(parts)).digest("hex")}`;
 }
@@ -124,4 +125,13 @@ export function scenarioDraftRunKey(userId: string, sessionId: string): string {
  */
 export function topicDecisionRunKey(decisionId: string): string {
   return `topic-decision:${decisionId}`;
+}
+
+/**
+ * A rep's Meeting Debrief and the coach's paid answer to it (review round 49): the call and the rep's words, trimmed (as
+ * the route reads them). The same words sent again while the first answer is being written are held; new words are
+ * another key, so a rewritten debrief is never held. "debrief:" with a uuid and a hash is 109 characters.
+ */
+export function debriefRunKey(userId: string, run: { sessionId: string; text: string }): string {
+  return hashedRunKey("debrief", userId, [run.sessionId, run.text.trim()]);
 }

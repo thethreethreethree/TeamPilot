@@ -83,7 +83,11 @@ beforeEach(() => {
   });
   vi.stubGlobal("fetch", fetchMock);
 });
-afterEach(cleanup);
+afterEach(() => {
+  // Holds are kept in this tab's sessionStorage (review round 49): each test starts with none.
+  window.sessionStorage.clear();
+  cleanup();
+});
 
 describe("the five states stay distinct", () => {
   it("offers to score a pitch that has none", async () => {

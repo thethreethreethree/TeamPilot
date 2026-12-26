@@ -59,8 +59,10 @@ export function isVendorAdmin(
  *   const gate = await requireVendorAdmin();
  *   if (gate instanceof NextResponse) return gate;
  *   const ctx = gate;
+ *
+ * `refusal` is the 403 sentence; the support inbox passes its own (C-COM-14, 2026-12-26).
  */
-export async function requireVendorAdmin(): Promise<AuthContext | NextResponse> {
+export async function requireVendorAdmin(refusal = "CRM is vendor-side back-office only."): Promise<AuthContext | NextResponse> {
   const ctx = await getCurrentAuthContext();
   if (!ctx) {
     return NextResponse.json({ error: "Not authenticated." }, { status: 401 });
@@ -69,10 +71,7 @@ export async function requireVendorAdmin(): Promise<AuthContext | NextResponse> 
     // Deliberately identical message + status whether the caller is a non-admin
     // or an admin of the wrong company — don't leak which axis failed, and don't
     // confirm to a customer admin that a vendor CRM exists they can't reach.
-    return NextResponse.json(
-      { error: "CRM is vendor-side back-office only." },
-      { status: 403 }
-    );
+    return NextResponse.json({ error: refusal }, { status: 403 });
   }
   return ctx;
 }

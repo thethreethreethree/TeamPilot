@@ -21,6 +21,8 @@ const json = (body: unknown) =>
   Promise.resolve({ ok: true, status: 200, json: () => Promise.resolve(body), text: () => Promise.resolve(JSON.stringify(body)) });
 
 afterEach(() => {
+  // Holds are kept in this tab's sessionStorage (review round 49): each test starts with none.
+  window.sessionStorage.clear();
   cleanup();
   vi.unstubAllGlobals();
 });

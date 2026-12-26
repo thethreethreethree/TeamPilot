@@ -8,7 +8,8 @@ import { PromptLibrary } from "./PromptLibrary";
 import LoadFailedLine from "@/components/ui/LoadFailedLine";
 import { answerMayHaveLanded, sendJson } from "@/lib/http/fetchJson";
 import StillRunningLine from "@/components/ui/StillRunningLine";
-import { busyRunSentence, lostRunEndsAt, lostVerdict, markLost, startLostRun, stoppedRunLine, type LostRead, type LostRun } from "@/lib/http/lostAnswer";
+import { BUSY_RUN_LINE, busyRunSentence, comesBackSentence, lostRunEndsAt, lostVerdict, markLost, startLostRun, stoppedRunLine, type LostRead, type LostRun } from "@/lib/http/lostAnswer";
+import { keepRun, readHold, runOfHold } from "@/lib/http/heldRunStore";
 import { answerIn, askSearchTerm, findLostChat, savedFor, type SavedQuestion } from "@/lib/coach/remote/askLost";
 import { madeSincePress } from "@/lib/http/madeSincePress";
 
@@ -48,6 +49,18 @@ const ASK_MAX_S = 120;
  */
 const AGENT_MAX_S = 60;
 type LostAsk = { q: string; askedIds: string[]; deep: boolean; before: Set<string> | null; run: LostRun; hold: "failed" | "running"; busy: string | null; agent: { id: string; name: string } | null };
+/**
+ * Held runs kept in this tab (review round 49), so a reload inside a hold pays for nothing more. An agent's run saves
+ * nothing, so its hold is only its end: kept whatever its phase, and held again on opening. A question is kept when its
+ * answer is not saved (deep) or when the platform stopped it (a stopped run saved nothing, so the saved questions read
+ * on the next press are the ones a new answer is told apart from); asking it again reads instead of paying. The keys
+ * follow the server's claim keys (askRunKey, agentRunKey): the agent and the calls; the question, the calls, deep and
+ * the record. A question's key leaves out the notes, so it is never narrower than the server's.
+ */
+const AGENT_HOLD_SCOPE = "ask-calls-agent";
+const ASK_HOLD_SCOPE = "ask-calls";
+const callsKey = (ids: string[]) => [...new Set(ids)].sort().join(",");
+const agentHoldKey = (agentId: string, ids: string[]) => `${agentId}|${callsKey(ids)}`;
 const lostKey = (l: Pick<LostAsk, "q" | "agent">) => (l.agent ? `agent ${l.agent.id}` : `ask ${l.q}`);
 export const agentLostRunning = (name: string) => `${name} did not answer and may still be running, so its button stays off until that run has had time to finish, and nothing is run twice.`;
 /** The platform stopped the run (504/408): held until the server lets go of it (review round 48). */
@@ -149,6 +162,22 @@ export function AskCalls({ title, calls, starters = [], onDemand = false, dealId
       timers.clear();
     };
   }, []);
+  const recordKey = dealId ? `deal:${dealId}` : accountId ? `account:${accountId}` : contactId ? `contact:${contactId}` : null;
+  const askHoldKey = (question: string, ids: string[], deepAsk: boolean) => JSON.stringify([question.trim(), callsKey(ids), deepAsk, recordKey]);
+  // Agents held before a reload are held again once the agents are listed (review round 49).
+  const askedCalls = callsKey(asked.map((c) => c.sessionId));
+  useEffect(() => {
+    const ids = askedCalls ? askedCalls.split(",") : [];
+    for (const a of agents) {
+      if (lostRef.current.some((l) => l.agent?.id === a.id)) continue;
+      const kept = readHold(AGENT_HOLD_SCOPE, agentHoldKey(a.id, ids));
+      if (!kept) continue;
+      const entry: LostAsk = { q: "", askedIds: ids, deep: false, before: null, run: runOfHold(kept), hold: "running", busy: kept.busy ? BUSY_RUN_LINE : null, agent: { id: a.id, name: a.name } };
+      putLost([...lostRef.current, entry]);
+      void settle(entry);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- settle and putLost read the holds from their ref
+  }, [agents, askedCalls]);
   // An agent press still waiting for its first answer, so a double press cannot send it twice.
   const agentPressing = useRef(new Set<string>());
   const qRef = useRef("");
@@ -195,6 +224,9 @@ export function AskCalls({ title, calls, starters = [], onDemand = false, dealId
       if (reply && found) shown = { text: reply.content, citations: reply.citations ?? [], sessionIds: found.chat.sessionIds, unclear: found.unclear };
     }
     const v = lostVerdict(read, entry.run);
+    const held = v === "failed" || v === "running";
+    if (entry.agent) keepRun(AGENT_HOLD_SCOPE, agentHoldKey(entry.agent.id, entry.askedIds), held ? entry.run : null, entry.busy != null);
+    else keepRun(ASK_HOLD_SCOPE, askHoldKey(entry.q, entry.askedIds, entry.deep), held && (entry.deep || entry.run.timedOut) ? entry.run : null, entry.busy != null);
     const rest = lostRef.current.filter((l) => lostKey(l) !== lostKey(entry));
     if (shown) {
       setAnswer({ text: shown.text, citations: shown.citations });
@@ -281,6 +313,14 @@ export function AskCalls({ title, calls, starters = [], onDemand = false, dealId
       // The saved questions with these words before the press, so a lost answer's own copy can be told apart.
       const saved = deepAsk ? null : await readSaved(question);
       const before = saved ? savedFor(question, saved) : null;
+      // This question's run kept from before a reload (review round 49): read, never pay.
+      const kept = readHold(ASK_HOLD_SCOPE, askHoldKey(question, askedIds, deepAsk));
+      if (kept) {
+        const entry: LostAsk = { q: question, askedIds, deep: deepAsk, before, run: runOfHold(kept), hold: "running", busy: kept.busy ? BUSY_RUN_LINE : null, agent: null };
+        putLost([...lostRef.current.filter((l) => lostKey(l) !== lostKey(entry)), entry]);
+        await settle(entry);
+        return;
+      }
       let res: Response | null = null;
       type AskAnswer = { answer?: string | null; citations?: Citation[]; error?: string; skipped?: number; recordIncluded?: boolean; building?: boolean };
       let j: AskAnswer | null = null;
@@ -382,11 +422,11 @@ export function AskCalls({ title, calls, starters = [], onDemand = false, dealId
       {err && <p role="alert" className="mt-1 text-amber-700 dark:text-amber-300">{err}</p>}
       {!busy && lost.map((l) =>
         l.agent ? (
-          <p key={lostKey(l)} role="status" className="mt-1 text-[11px] text-amber-700 dark:text-amber-300">{l.busy ? agentBusy(l.agent.name) : l.run.timedOut ? agentLostStopped(l.agent.name) : agentLostRunning(l.agent.name)}</p>
+          <p key={lostKey(l)} role="status" className="mt-1 text-[11px] text-amber-700 dark:text-amber-300">{l.busy ? agentBusy(l.agent.name) : l.run.timedOut ? `${agentLostStopped(l.agent.name)} ${comesBackSentence(lostRunEndsAt(l.run))}` : agentLostRunning(l.agent.name)}</p>
         ) : l.hold === "failed" ? (
           <LoadFailedLine key={lostKey(l)} onRetry={() => settle(l)} className="mt-1 text-[11px] text-amber-700 dark:text-amber-300">{ASK_LOST_UNREAD}</LoadFailedLine>
         ) : (
-          <StillRunningLine key={lostKey(l)} onCheck={() => settle(l)} className="mt-1 text-[11px] text-amber-700 dark:text-amber-300">{l.busy ?? (l.run.timedOut ? ASK_LOST_STOPPED : l.deep ? ASK_LOST_DEEP : ASK_LOST_RUNNING)}</StillRunningLine>
+          <StillRunningLine key={lostKey(l)} onCheck={() => settle(l)} className="mt-1 text-[11px] text-amber-700 dark:text-amber-300">{l.busy ?? (l.run.timedOut ? `${ASK_LOST_STOPPED} ${comesBackSentence(lostRunEndsAt(l.run))}` : l.deep ? ASK_LOST_DEEP : ASK_LOST_RUNNING)}</StillRunningLine>
         ),
       )}
       {notice && <p role="status" className="mt-1 text-[11px] text-muted">{notice}</p>}

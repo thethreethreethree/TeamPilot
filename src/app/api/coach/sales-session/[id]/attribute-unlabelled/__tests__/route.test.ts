@@ -25,6 +25,15 @@ vi.mock("@/lib/supabase/auth-helpers", () => ({ getCurrentCompanyId: vi.fn(async
 vi.mock("@/lib/coach/v5/generateSessionArtifacts", () => ({
   generateSessionArtifacts: vi.fn(async () => ({})),
 }));
+// The run claim a press of Score this pitch takes (review round 50): free unless a test holds the call's key.
+const runClaim = vi.hoisted(() => ({ held: new Set<string>(), asked: [] as Array<{ key: string; staleMs: number }> }));
+vi.mock("@/lib/api/aiRunClaim", async (orig) => ({
+  ...(await orig<typeof import("@/lib/api/aiRunClaim")>()),
+  claimServerRun: vi.fn(async (a: { key: string; staleMs: number }) => {
+    runClaim.asked.push({ key: a.key, staleMs: a.staleMs });
+    return runClaim.held.has(a.key) ? null : async () => {};
+  }),
+}));
 vi.mock("@/lib/coach/pitchScore/scoreSession", () => ({
   scoreSession: vi.fn(async () => ({ ok: true, pitchId: "p1", alreadyScored: false })),
 }));
@@ -184,7 +193,7 @@ describe("POST attribute-unlabelled", () => {
   // Audit 2026-11-21: the answer is what makes the call scoreable — score it, as /finalize and /label-transcript do.
   it("scores the call after regenerating, with the owner's own client and skipIfScored", async () => {
     await POST(req({ mine: true }), ctx);
-    expect(scoreSession).toHaveBeenCalledTimes(1);
+    await vi.waitFor(() => expect(scoreSession).toHaveBeenCalledTimes(1));
     const [arg] = mk(scoreSession).mock.calls[0] ?? [];
     expect(arg).toMatchObject({ sessionId: "sess1", companyId: "co1", skipIfScored: true });
     expect((arg as { db: { auth: unknown } }).db.auth).toBeDefined(); // the caller's client, not the admin one
@@ -194,7 +203,7 @@ describe("POST attribute-unlabelled", () => {
   it("still scores when generation fails, and never scores a customer-only answer", async () => {
     mk(generateSessionArtifacts).mockRejectedValueOnce(new Error("engine down"));
     await POST(req({ mine: true }), ctx);
-    expect(scoreSession).toHaveBeenCalledTimes(1);
+    await vi.waitFor(() => expect(scoreSession).toHaveBeenCalledTimes(1));
     vi.clearAllMocks();
     setupAdmin();
     setAuth("rep1");
@@ -202,6 +211,29 @@ describe("POST attribute-unlabelled", () => {
     mk(getSessionTranscript).mockResolvedValue(unknownTranscript);
     await POST(req({ mine: false }), ctx);
     expect(scoreSession).not.toHaveBeenCalled();
+  });
+
+  // Review round 50: the grading takes the call's pitch_score claim; while a press or another server run grades the call,
+  // this one is skipped, not paid for twice.
+  it("grades under the call's pitch_score claim, by the longest holder's window, and skips while another run holds it", async () => {
+    runClaim.asked = [];
+    await POST(req({ mine: true }), ctx);
+    await vi.waitFor(() => expect(scoreSession).toHaveBeenCalledTimes(1));
+    expect(runClaim.asked).toEqual([{ key: "pitch_score:sess1", staleMs: (300 + 60) * 1000 }]);
+    vi.clearAllMocks();
+    setupAdmin();
+    setAuth("rep1");
+    mk(getSession).mockResolvedValue({ id: "sess1", agentId: "rep1", sessionKind: "sales", startedAt: "2026-09-10T07:52:00Z" });
+    mk(getSessionTranscript).mockResolvedValue(unknownTranscript);
+    runClaim.held.add("pitch_score:sess1");
+    try {
+      await POST(req({ mine: true }), ctx);
+      await vi.waitFor(() => expect(runClaim.asked).toHaveLength(2));
+      await new Promise((r) => setTimeout(r, 0));
+      expect(scoreSession).not.toHaveBeenCalled();
+    } finally {
+      runClaim.held.clear();
+    }
   });
 
   it("does not claim success when the write failed", async () => {

@@ -1,7 +1,8 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { LOST_MARGIN_MS, lostVerdict, markLost, startLostRun, type LostRun } from "@/lib/http/lostAnswer";
+import { BUSY_RUN_LINE, LOST_MARGIN_MS, lostVerdict, markLost, startLostRun, type LostRun } from "@/lib/http/lostAnswer";
+import { keepRun, readHold, runOfHold } from "@/lib/http/heldRunStore";
 
 /**
  * A paid AI run that is never stored, whose answer was lost (sweep 2026-12-25): no answer came, a gateway answered with
@@ -16,11 +17,18 @@ import { LOST_MARGIN_MS, lostVerdict, markLost, startLostRun, type LostRun } fro
  * not load." on a second failure).
  * A run that is saved (sweep 2026-12-26) has `read` answer "new" when the read shows a copy made since the press: the
  * panel shows it, and the hold ends with no freed line.
+ *
+ * `store` (review round 49): the hold is also kept in this tab (heldRunStore) under the screen's scope and the record's
+ * key, and comes back on the next mount with its press time and its end, so a reload inside it neither frees the button
+ * nor lets a press meet the server's claim and call a stopped run "already being written". `read` is given the held run,
+ * so a read after a reload judges the saved copy against the real press.
  */
 export type HeldRun = { run: LostRun; state: "running" | "failed"; busy: string | null };
 
-export function useHeldRun(opts: { maxDurationS: number; freedLine: string; read?: () => Promise<boolean | "new"> }) {
+export function useHeldRun(opts: { maxDurationS: number; freedLine: string; read?: (run: LostRun) => Promise<boolean | "new">; store?: { scope: string; key: string } }) {
   const { maxDurationS, freedLine, read } = opts;
+  const scope = opts.store?.scope;
+  const storeKey = opts.store?.key;
   const [held, setHeld] = useState<HeldRun | null>(null);
   const [freed, setFreed] = useState<string | null>(null);
   const heldRef = useRef<HeldRun | null>(null);
@@ -31,13 +39,20 @@ export function useHeldRun(opts: { maxDurationS: number; freedLine: string; read
   const put = useCallback((h: HeldRun | null) => {
     heldRef.current = h;
     setHeld(h);
-  }, []);
+    if (scope && storeKey) keepRun(scope, storeKey, h ? h.run : null, h?.busy != null);
+  }, [scope, storeKey]);
+  // A reload inside a hold: it comes back running, and is judged when its time is up or on Check again.
+  useEffect(() => {
+    if (!scope || !storeKey || heldRef.current) return;
+    const kept = readHold(scope, storeKey);
+    if (kept) put({ run: runOfHold(kept), state: "running", busy: kept.busy ? BUSY_RUN_LINE : null });
+  }, [scope, storeKey, put]);
 
   /** Judge the hold against the clock, after a read when the panel has one. */
   const settle = useCallback(async (): Promise<void> => {
     const h = heldRef.current;
     if (!h) return;
-    const ok = readRef.current ? await readRef.current() : true;
+    const ok = readRef.current ? await readRef.current(h.run) : true;
     if (heldRef.current !== h) return;
     if (ok === "new") {
       put(null);

@@ -15,3 +15,17 @@ export const trimRunKey = (sessionId: string, startMs: number, endMs: number) =>
 export const objectionsRecentRunKey = (companyId: string) => `objections_recent:${companyId}`;
 export const objectionReadRunKey = (sessionId: string, version: number) => `objection_read:${sessionId}:${version}`;
 export const followThroughRunKey = (sessionId: string, version: number) => `follow_through:${sessionId}:${version}`;
+/**
+ * A call's paid runs whose result is stored once for the call and shared by everyone who can open it (review round 49),
+ * so a press by anyone while one is running is the same run paid twice. Ids and numbers only.
+ *
+ *   topic_sections:<call>:<version>      the call split by topic, once per transcript version.
+ *   custom_brief:<call>:<template>       a brief template run on the call (stored once per call, template and version).
+ *   pitch_score:<call>                   the call's pitch score, a first score or a re-score.
+ *   notes_refresh:<call>:<corrections>   "Refresh AI notes with corrections" for this many corrections; a new
+ *                                        correction is a new key, so a refresh on the newer words is never held.
+ */
+export const topicSectionsRunKey = (sessionId: string, version: number) => `topic_sections:${sessionId}:${version}`;
+export const customBriefRunKey = (sessionId: string, templateId: string) => `custom_brief:${sessionId}:${templateId}`;
+export const pitchScoreRunKey = (sessionId: string) => `pitch_score:${sessionId}`;
+export const notesRefreshRunKey = (sessionId: string, corrections: number) => `notes_refresh:${sessionId}:${corrections}`;

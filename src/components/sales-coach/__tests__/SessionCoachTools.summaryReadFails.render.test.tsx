@@ -9,6 +9,8 @@ import { SessionCoachTools } from "../SessionCoachTools";
  * couldn't load, and Try again re-reads.
  */
 afterEach(() => {
+  // Holds are kept in this tab's sessionStorage (review round 49): each test starts with none.
+  window.sessionStorage.clear();
   cleanup();
   vi.unstubAllGlobals();
 });

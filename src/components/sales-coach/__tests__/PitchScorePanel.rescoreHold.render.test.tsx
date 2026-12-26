@@ -10,7 +10,10 @@ import { describe, it, expect, vi, afterEach } from "vitest";
 import { render, screen, fireEvent, cleanup, act, within, waitFor } from "@testing-library/react";
 
 vi.mock("@/lib/hooks/useCurrentUserRole", () => ({ useIsSalesCoachManager: () => true }));
-import { PitchScorePanel } from "../PitchScorePanel";
+import { PitchScorePanel, RESCORE_LOST_STOPPED, RESCORE_HOLD_SCOPE } from "../PitchScorePanel";
+import { keepRun } from "@/lib/http/heldRunStore";
+import { BUSY_RUN_LINE, claimStaleMs, LOST_MARGIN_MS, markLost, startLostRun } from "@/lib/http/lostAnswer";
+import { PITCH_SCORE_HOLDER_MAX_S } from "@/lib/coach/v5/sessionRunWindow";
 
 const SCORED = {
   id: "p1", repId: "rep1", sessionId: "sess1", recordedAt: "2026-09-18T16:12:00.000Z", durationS: 660, audioUrl: null,
@@ -22,6 +25,8 @@ const SCORED = {
 const json = (body: unknown, status = 200) => Promise.resolve(new Response(JSON.stringify(body), { status }));
 
 afterEach(() => {
+  // Holds are kept in this tab's sessionStorage (review round 49): each test starts with none.
+  window.sessionStorage.clear();
   cleanup();
   vi.unstubAllGlobals();
   vi.useRealTimers();
@@ -123,14 +128,65 @@ describe("Re-score whose answer was lost", () => {
     expect(st.posts).toBe(1);
   });
 
-  it("a 504 (the platform stopped it) is read at once: unchanged means not re-scored", async () => {
+  // The pitch-score route takes a run claim (review round 49), so a 504 holds Re-score until the claim goes stale.
+  it("a 504 (the platform stopped it): held until the run claim goes stale, then unchanged means not re-scored", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    const t0 = Date.now();
     const st = serve(() => Promise.resolve(new Response("<html>timeout</html>", { status: 504 })));
     await open();
     fireEvent.click(go());
     await act(async () => { st.release(); });
+    const line = (await screen.findByText(/^The re-score stopped before it finished, so Re-score this pitch stays off until the server has let go of that run.* It comes back /)).closest('[role="status"]') as HTMLElement;
+    expect(go().disabled).toBe(true);
+    // Past the route's own time and margin, but not the claim's: still held.
+    vi.setSystemTime(t0 + 60_000 + LOST_MARGIN_MS + 1_000);
+    fireEvent.click(within(line).getByRole("button", { name: "Check again" }));
+    await within(line).findByText(/Nothing new yet\./);
+    expect(go().disabled).toBe(true);
+    // Past this route's claim window too, but not the server grading's (review round 50): still held.
+    vi.setSystemTime(t0 + claimStaleMs(60) + LOST_MARGIN_MS + 1_000);
+    fireEvent.click(within(line).getByRole("button", { name: "Check again" }));
+    await new Promise((r) => setTimeout(r, 30));
+    expect(go().disabled).toBe(true);
+    expect(screen.queryByText(/it was not re-scored/)).toBeNull();
+    vi.setSystemTime(t0 + claimStaleMs(PITCH_SCORE_HOLDER_MAX_S) + LOST_MARGIN_MS + 1_000);
+    fireEvent.click(within(line).getByRole("button", { name: "Check again" }));
     expect(await screen.findByText(/it was not re-scored/)).toBeTruthy();
-    expect(screen.queryByText(/may still be running/)).toBeNull();
     expect(go().textContent).toBe("Re-score again anyway");
+    expect(st.posts).toBe(1);
+  });
+});
+
+describe("Re-score answered 409 building (review round 50)", () => {
+  it("held with the route's sentence; once the time is up, unchanged frees it with the busy line, nothing run twice", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    const st = serve(() => json({ error: "This is still being worked on. Check again in a minute.", building: true }, 409));
+    await open();
+    fireEvent.click(go());
+    await act(async () => { st.release(); });
+    const line = (await screen.findByText("This is still being worked on. Check again in a minute.")).closest('[role="status"]') as HTMLElement;
+    expect(go().disabled).toBe(true);
+    expect(screen.queryByText(/The server did not answer/)).toBeNull();
+    // Past the press route's own time: the run holding the claim may be the server's grading (review round 50), held.
+    const t0 = Date.now();
+    later(60_000 + LOST_MARGIN_MS + 1_000);
+    fireEvent.click(within(line).getByRole("button", { name: "Check again" }));
+    await within(line).findByText(/Nothing new yet\./);
+    expect(go().disabled).toBe(true);
+    vi.setSystemTime(t0 + PITCH_SCORE_HOLDER_MAX_S * 1000 + LOST_MARGIN_MS + 1_000);
+    fireEvent.click(within(line).getByRole("button", { name: "Check again" }));
+    expect(await screen.findByText("Nothing new has been saved yet. You can run it again; if the earlier run is still going, you will be told, and nothing is run twice.")).toBeTruthy();
+    expect((screen.getByRole("button", { name: "Re-score again anyway" }) as HTMLButtonElement).disabled).toBe(false);
+    expect(st.posts).toBe(1);
+  });
+  it("a read that fails holds Re-score behind Try again with the busy sentence", async () => {
+    const st = serve(() => json({ error: "This is still being worked on. Check again in a minute.", building: true }, 409));
+    await open();
+    fireEvent.click(go());
+    st.readOk = false;
+    await act(async () => { st.release(); });
+    expect(await screen.findByText(/Couldn't check whether the run already going has saved anything/)).toBeTruthy();
+    expect(go().disabled).toBe(true);
   });
 });
 
@@ -171,5 +227,51 @@ describe("A score that could not be read", () => {
     fireEvent.click(again);
     expect(await screen.findByRole("button", { name: /Re-score this pitch/ })).toBeTruthy();
     expect(st.posts).toBe(0);
+  });
+});
+
+// Review round 49: a stopped re-score is kept in this tab per call, so a reload inside its hold keeps Re-score off and says
+// when it comes back.
+describe("Re-score: a stopped re-score after a reload (review round 49)", () => {
+  it("is held with the stopped line, and the score on screen then is the one a new score is told apart from", async () => {
+    const st = serve(dropped);
+    keepRun(RESCORE_HOLD_SCOPE, "s1", markLost(startLostRun(60), 504));
+    render(<PitchScorePanel sessionId="s1" />);
+    const line = (await screen.findByText(RESCORE_LOST_STOPPED, { exact: false })).closest('[role="status"]') as HTMLElement;
+    expect(line.textContent).toContain("It comes back");
+    expect((screen.getByRole("button", { name: /Re-score this pitch/ }) as HTMLButtonElement).disabled).toBe(true);
+    st.pitch = { ...SCORED, scoredAt: "2026-09-18T17:00:00.000Z" };
+    fireEvent.click(within(line).getByRole("button", { name: "Check again" }));
+    expect(await screen.findByText(/Re-scored\. The new score is shown above/)).toBeTruthy();
+    expect(st.posts).toBe(0);
+  });
+});
+
+describe("Re-score: a busy re-score after a reload (review round 50)", () => {
+  it("is held with the busy line, not as one that did not answer, and nothing is run", async () => {
+    const st = serve(() => json({ error: BUSY_RUN_LINE, building: true }, 409));
+    await open();
+    fireEvent.click(go());
+    await act(async () => { st.release(); });
+    await screen.findByText(BUSY_RUN_LINE);
+    cleanup();
+    render(<PitchScorePanel sessionId="s1" />);
+    expect(await screen.findByText(BUSY_RUN_LINE)).toBeTruthy();
+    expect(screen.queryByText(/The server has not answered yet/)).toBeNull();
+    expect((screen.getByRole("button", { name: /Re-score this pitch/ }) as HTMLButtonElement).disabled).toBe(true);
+    expect(st.posts).toBe(1);
+  });
+  it("is not held when the score on screen after the reload was stored after its press", async () => {
+    const st = serve(() => json({ error: BUSY_RUN_LINE, building: true }, 409));
+    await open();
+    fireEvent.click(go());
+    await act(async () => { st.release(); });
+    await screen.findByText(BUSY_RUN_LINE);
+    cleanup();
+    st.pitch = { ...SCORED, scoredAt: new Date(Date.now() + 5_000).toISOString() };
+    render(<PitchScorePanel sessionId="s1" />);
+    expect((await screen.findByRole("button", { name: /Re-score this pitch/ }) as HTMLButtonElement).disabled).toBe(false);
+    expect(screen.queryByText(BUSY_RUN_LINE)).toBeNull();
+    expect(window.sessionStorage.getItem("elostate-held-run:pitch-rescore")).toBeNull();
   });
 });

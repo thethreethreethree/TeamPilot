@@ -134,7 +134,7 @@ export default function DecisionsPage() {
   const loadingRef = useRef(false);
   // The System's reply is not saved by the server, so a lost answer holds Ask the System until that run has had time to
   // finish, and the route's busy answer does the same (sweep 2026-12-26): a second press paid for a second reply.
-  const replyRun = usePaidRunHold(DECISION_DIALOGUE_MAX_S);
+  const replyRun = usePaidRunHold(DECISION_DIALOGUE_MAX_S, "decision-dialogue");
   const replyHold = replyRun.holds.reply;
   const [persistedDecisionId, setPersistedDecisionId] = useState<string | null>(
     null

@@ -26,6 +26,15 @@ vi.mock("@/lib/coach/v5/skillAccess", () => ({ isSalesCoachManager: vi.fn(() => 
 vi.mock("@/lib/coach/remote/teamScope", () => ({ teamFromRequest: vi.fn(async () => ({ ok: true, members: null })) }));
 vi.mock("@/lib/supabase/admin", () => ({ createAdminClient: vi.fn() }));
 vi.mock("@/lib/api/treeAccess", () => ({ treeAllowsRepChecked: vi.fn(async () => true) }));
+// The run claim a press of Score this pitch takes (review round 50): free unless a test holds a call's key.
+const runClaim = vi.hoisted(() => ({ held: new Set<string>(), asked: [] as string[] }));
+vi.mock("@/lib/api/aiRunClaim", async (orig) => ({
+  ...(await orig<typeof import("@/lib/api/aiRunClaim")>()),
+  claimServerRun: vi.fn(async (a: { key: string }) => {
+    runClaim.asked.push(a.key);
+    return runClaim.held.has(a.key) ? null : async () => {};
+  }),
+}));
 vi.mock("@/lib/coach/pitchScore/scoreSession", async () => {
   const actual = await vi.importActual<typeof import("@/lib/coach/pitchScore/scoreSession")>(
     "@/lib/coach/pitchScore/scoreSession"
@@ -493,5 +502,41 @@ describe("one manager's team (?team=, 2026-12-06)", () => {
     expect((await POST(new Request("http://t/api?team=x", { method: "POST" }) as never)).status).toBe(404);
     expect(fetchAllPaged).not.toHaveBeenCalled();
     expect(scoreSession).not.toHaveBeenCalled();
+  });
+});
+
+// Review round 50: each grading takes the call's pitch_score claim. A recording another run is grading (a press, or the
+// server's grading after the call) is skipped, not paid for twice, and the window steps past it.
+describe("a recording another run is already grading", () => {
+  it("is skipped and counted, the rest are scored, and the window steps past it", async () => {
+    serve([], ["s1", "s2", "s3"]);
+    asMock(scoreSession).mockResolvedValue(scored());
+    runClaim.asked = [];
+    runClaim.held.add("pitch_score:s2");
+    try {
+      const body = (await (await POST(req())).json()) as { scored: number; beingScored: number; nextOffset: number; note: string | null };
+      expect(runClaim.asked).toEqual(["pitch_score:s1", "pitch_score:s2", "pitch_score:s3"]);
+      expect(asMock(scoreSession).mock.calls.map((c) => (c[0] as { sessionId: string }).sessionId)).toEqual(["s1", "s3"]);
+      expect(body.scored).toBe(2);
+      expect(body.beingScored).toBe(1);
+      expect(body.nextOffset).toBe(1);
+    } finally {
+      runClaim.held.clear();
+    }
+  });
+  it("a pass that meets only those still moves, and says nothing failed", async () => {
+    serve([], ["s1", "s2"]);
+    runClaim.held.add("pitch_score:s1");
+    runClaim.held.add("pitch_score:s2");
+    try {
+      const body = (await (await POST(req())).json()) as { scored: number; beingScored: number; nextOffset: number; more: boolean; note: string | null };
+      expect(scoreSession).not.toHaveBeenCalled();
+      expect(body.beingScored).toBe(2);
+      expect(body.nextOffset).toBe(2);
+      expect(body.note).toBeNull();
+      expect(body.more).toBe(false);
+    } finally {
+      runClaim.held.clear();
+    }
   });
 });

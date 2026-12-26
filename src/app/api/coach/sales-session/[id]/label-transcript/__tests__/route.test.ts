@@ -13,6 +13,15 @@ vi.mock("@/lib/supabase/auth-helpers", () => ({ getCurrentCompanyId: vi.fn(async
 vi.mock("@/lib/coach/v5/generateSessionArtifacts", () => ({
   generateSessionArtifacts: vi.fn(async () => ({})),
 }));
+// The run claim a press of Score this pitch takes (review round 50): free unless a test holds the call's key.
+const runClaim = vi.hoisted(() => ({ held: new Set<string>(), asked: [] as Array<{ key: string; staleMs: number }> }));
+vi.mock("@/lib/api/aiRunClaim", async (orig) => ({
+  ...(await orig<typeof import("@/lib/api/aiRunClaim")>()),
+  claimServerRun: vi.fn(async (a: { key: string; staleMs: number }) => {
+    runClaim.asked.push({ key: a.key, staleMs: a.staleMs });
+    return runClaim.held.has(a.key) ? null : async () => {};
+  }),
+}));
 vi.mock("@/lib/coach/pitchScore/scoreSession", () => ({
   scoreSession: vi.fn(async () => ({ ok: true, pitchId: "p1", alreadyScored: false })),
 }));
@@ -228,7 +237,7 @@ describe("scores an uploaded call (parity with /finalize)", () => {
     twoLines();
     const res = await POST(req(BODY), ctx);
     expect(res.status).toBe(200);
-    expect(scoreSession).toHaveBeenCalledTimes(1);
+    await vi.waitFor(() => expect(scoreSession).toHaveBeenCalledTimes(1));
     const [arg] = (scoreSession as unknown as ReturnType<typeof vi.fn>).mock.calls[0] ?? [];
     expect(arg).toMatchObject({ sessionId: "sess1", companyId: "co1", skipIfScored: true });
     // the same client the route's owner check read through (createClient → the signed-in rep)
@@ -243,7 +252,24 @@ describe("scores an uploaded call (parity with /finalize)", () => {
     (generateSessionArtifacts as unknown as ReturnType<typeof vi.fn>).mockRejectedValueOnce(new Error("engine down"));
     const res = await POST(req(BODY), ctx);
     expect(res.status).toBe(200);
-    expect(scoreSession).toHaveBeenCalledTimes(1);
+    await vi.waitFor(() => expect(scoreSession).toHaveBeenCalledTimes(1));
+  });
+  // Review round 50: the grading takes the call's pitch_score claim; while a press or another server run grades the
+  // call, this one is skipped, not paid for twice.
+  it("grades under the call's pitch_score claim, and skips while another run holds it", async () => {
+    setAuth("rep1");
+    twoLines();
+    runClaim.asked = [];
+    runClaim.held.add("pitch_score:sess1");
+    try {
+      const res = await POST(req(BODY), ctx);
+      expect(res.status).toBe(200);
+      await vi.waitFor(() => expect(runClaim.asked).toEqual([{ key: "pitch_score:sess1", staleMs: (300 + 60) * 1000 }]));
+      await new Promise((r) => setTimeout(r, 0));
+      expect(scoreSession).not.toHaveBeenCalled();
+    } finally {
+      runClaim.held.clear();
+    }
   });
   it("never scores on the 409 double-write path", async () => {
     setAuth("rep1");

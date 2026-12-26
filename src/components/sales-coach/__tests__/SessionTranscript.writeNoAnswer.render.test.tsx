@@ -15,10 +15,13 @@ vi.mock("@/lib/hooks/useCurrentUserRole", () => ({
   isCompanyAdminRole: () => false,
 }));
 import { SessionTranscript } from "../SessionTranscript";
+import { claimStaleMs, LOST_MARGIN_MS } from "@/lib/http/lostAnswer";
 import { COMMENT_ROUTE_MAX_S } from "@/lib/coach/remote/commentRouteWindow";
 import { CALL_COMMENTS_CHANGED } from "@/lib/coach/remote/callCommentsEvent";
 
 afterEach(() => {
+  // Holds are kept in this tab's sessionStorage (review round 50): each test starts with none.
+  window.sessionStorage.clear();
   cleanup();
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
@@ -341,12 +344,110 @@ describe("Transcript writes with no clear answer", () => {
       expect(seen.puts).toBe(1);
     });
 
-    it("a 504 says the function stopped, so a read that shows nothing offers Refresh again anyway at once", async () => {
-      const seen = stubRefresh(async () => new Response("<html>Gateway Timeout</html>", { status: 504 }));
+    // Another press's refresh holds the claim (fixer 34 follow-up, review round 50): nothing paid, the button is held.
+    const BUSY = "This is still being worked on. Check again in a minute.";
+    const pressBusy = async () => {
       render(<SessionTranscript sessionId="s1" />);
       fireEvent.click(screen.getByRole("button", { name: /Full transcript/ }));
       fireEvent.click(await screen.findByRole("button", { name: "Refresh the AI notes with these corrections" }));
+      return (await screen.findByText(BUSY)).closest("[role]") as HTMLElement;
+    };
+    it("a 409 building: held with the route's sentence; after the window a read with nothing frees it with the busy line", async () => {
+      const seen = stubRefresh(async () => new Response(JSON.stringify({ error: BUSY, building: true }), { status: 409 }));
+      const line = await pressBusy();
+      expect(line.getAttribute("role")).toBe("status");
+      expect(screen.queryByText(/The server did not answer/)).toBeNull();
+      expect(screen.queryByRole("button", { name: "Refresh again anyway" })).toBeNull();
+      clock = T0 + 316_000;
+      fireEvent.click(screen.getByRole("button", { name: "Check again" }));
+      const freed = await screen.findByText("Nothing new has been saved yet. You can run it again; if the earlier run is still going, you will be told, and nothing is run twice.");
+      expect(freed.closest("[role=alert]")).toBeTruthy();
+      expect(screen.getByRole("button", { name: "Refresh again anyway" })).toBeTruthy();
+      expect(seen.puts).toBe(1);
+    });
+    it("a 409 building whose read fails: held behind Try again with the busy sentence", async () => {
+      const seen = stubRefresh(async () => new Response(JSON.stringify({ error: BUSY, building: true }), { status: 409 }));
+      render(<SessionTranscript sessionId="s1" />);
+      fireEvent.click(screen.getByRole("button", { name: /Full transcript/ }));
+      const btn = await screen.findByRole("button", { name: "Refresh the AI notes with these corrections" });
+      seen.getFails = true;
+      fireEvent.click(btn);
+      expect(await screen.findByText(/Couldn't check whether the run already going has saved anything/)).toBeTruthy();
+      expect(screen.queryByRole("button", { name: "Refresh again anyway" })).toBeNull();
+    });
+
+    // A refresh holds a run claim until its run settles (review round 49), so a 504 is held until that claim goes stale.
+    const STOPPED = /^The notes refresh stopped before it finished, so Refresh the AI notes stays off until the server has let go of that run, and nothing is paid for twice\. It comes back /;
+    const pressStopped = async () => {
+      render(<SessionTranscript sessionId="s1" />);
+      fireEvent.click(screen.getByRole("button", { name: /Full transcript/ }));
+      fireEvent.click(await screen.findByRole("button", { name: "Refresh the AI notes with these corrections" }));
+      return screen.findByText(STOPPED);
+    };
+    it("a 504: held until the run claim goes stale, then a read that shows nothing offers Refresh again anyway", async () => {
+      const seen = stubRefresh(async () => new Response("<html>Gateway Timeout</html>", { status: 504 }));
+      // The platform stopped it (review round 50): the stopped line, with when the button comes back.
+      await pressStopped();
+      expect(screen.queryByText(/notes may be refreshing already/)).toBeNull();
+      clock = T0 + 316_000; // past maxDuration (300 s) plus the 15 s margin, but not the claim's minute
+      fireEvent.click(screen.getByRole("button", { name: "Check again" }));
+      expect(await screen.findByText(/Nothing new yet\./)).toBeTruthy();
+      expect(screen.getByText(STOPPED)).toBeTruthy();
+      expect(screen.queryByRole("button", { name: "Refresh again anyway" })).toBeNull();
+      clock = T0 + claimStaleMs(300) + LOST_MARGIN_MS + 1_000;
+      fireEvent.click(screen.getByRole("button", { name: "Check again" }));
       expect(await screen.findByRole("button", { name: "Refresh again anyway" })).toBeTruthy();
+      expect(seen.puts).toBe(1);
+    });
+
+    // Review round 50: a stopped or busy refresh is kept in this tab per call and set of corrections, so a reload inside
+    // the hold keeps Refresh off with the same line.
+    const reopen = async () => {
+      cleanup();
+      render(<SessionTranscript sessionId="s1" />);
+      fireEvent.click(screen.getByRole("button", { name: /Full transcript/ }));
+    };
+    it("a reload inside a stopped refresh's hold holds it again with the stopped line, and nothing is sent", async () => {
+      const seen = stubRefresh(async () => new Response("<html>Gateway Timeout</html>", { status: 504 }));
+      await pressStopped();
+      await reopen();
+      expect(await screen.findByText(STOPPED)).toBeTruthy();
+      expect(screen.queryByRole("button", { name: "Refresh the AI notes with these corrections" })).toBeNull();
+      expect(screen.queryByRole("button", { name: "Refresh again anyway" })).toBeNull();
+      expect(seen.puts).toBe(1);
+    });
+    it("a reload after the notes were rebuilt past the stopped refresh's press holds nothing", async () => {
+      const seen = stubRefresh(async () => new Response("<html>Gateway Timeout</html>", { status: 504 }));
+      await pressStopped();
+      seen.built = new Date(T0 + 30_000).toISOString();
+      clock = T0 + 60_000;
+      await reopen();
+      await screen.findByText("anything else you need");
+      expect(screen.queryByText(STOPPED)).toBeNull();
+      expect(window.sessionStorage.length).toBe(0);
+    });
+    it("a reload inside a busy refresh's hold holds it again with the busy line, not as one that did not answer", async () => {
+      const seen = stubRefresh(async () => new Response(JSON.stringify({ error: BUSY, building: true }), { status: 409 }));
+      await pressBusy();
+      await reopen();
+      expect(await screen.findByText(BUSY)).toBeTruthy();
+      expect(screen.queryByText(/notes may be refreshing already/)).toBeNull();
+      expect(screen.queryByRole("button", { name: "Refresh the AI notes with these corrections" })).toBeNull();
+      expect(seen.puts).toBe(1);
+    });
+    // Review round 50 (cross-exam B13): Try again on a busy refresh's failed read keeps the busy sentence.
+    it("a 409 building whose read fails, then Try again whose read works: still the busy sentence", async () => {
+      const seen = stubRefresh(async () => new Response(JSON.stringify({ error: BUSY, building: true }), { status: 409 }));
+      render(<SessionTranscript sessionId="s1" />);
+      fireEvent.click(screen.getByRole("button", { name: /Full transcript/ }));
+      const btn = await screen.findByRole("button", { name: "Refresh the AI notes with these corrections" });
+      seen.getFails = true;
+      fireEvent.click(btn);
+      await screen.findByText(/Couldn't check whether the run already going has saved anything/);
+      seen.getFails = false;
+      fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+      expect(await screen.findByText(BUSY)).toBeTruthy();
+      expect(screen.queryByText(/notes may be refreshing already/)).toBeNull();
       expect(seen.puts).toBe(1);
     });
   });

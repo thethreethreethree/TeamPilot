@@ -216,6 +216,15 @@ describe("ask route about a record alone, no calls (C-AI-36, 2026-12-26)", () =>
     expect(j.error).toMatch(/Nothing is on record for this person yet/);
     expect(st.only).not.toHaveBeenCalled();
   });
+  it("refused: an account with nothing on record is a 409 naming the account, and no AI run (review round 50)", async () => {
+    st.rec = { text: "Account: Acme. 0 deals you can see.", empty: true };
+    const r = await post({ question: "Where does this account stand?", accountId: PID });
+    expect(r.status).toBe(409);
+    const j = await r.json();
+    expect(j.building).toBeUndefined();
+    expect(j.error).toBe("Nothing is on record for this account yet: no deal you can see and nothing logged. Add a deal to it or log a call first.");
+    expect(st.only).not.toHaveBeenCalled();
+  });
   it("refused: a failed record read is a 500 with no AI run; no record and no calls is still a 400", async () => {
     st.rec = "failed";
     expect((await post({ question: "Where do her deals stand?", contactId: PID })).status).toBe(500);

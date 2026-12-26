@@ -18,6 +18,8 @@ import { generateSessionArtifacts } from "@/lib/coach/v5/generateSessionArtifact
 import { isSalesCall } from "@/lib/coach/v5/salesOnly";
 import { redactionForStorage } from "@/lib/coach/remote/redactionSettings";
 import { readJsonObject } from "@/lib/api/readJsonObject";
+import { claimRunPastAnswer } from "@/lib/api/claimRunPastAnswer";
+import { notesRefreshRunKey } from "@/lib/coach/remote/macroRunKeys";
 import { fetchAllPagedInResult, fetchAllPagedResult } from "@/lib/supabase/paginate";
 
 /**
@@ -211,6 +213,11 @@ export async function PUT(req: NextRequest, { params }: { params: Promise<{ id: 
   }
   if (!count) return NextResponse.json({ error: "This call has no corrections — its notes already match its transcript." }, { status: 409 });
 
+  // One refresh of these corrections at a time, whoever presses it (review round 49): the refresh pays for the whole
+  // post-call generation after the answer, and a second press (a lost answer, the rep and their manager, a second tab)
+  // paid for it again on the same words. The claim is held until that run has settled; a new correction is a new key.
+  const held = await claimRunPastAnswer({ key: notesRefreshRunKey(id, count), companyId: a.session.companyId, maxDurationSeconds: maxDuration, label: "transcript-refresh-notes" });
+  if (held instanceof NextResponse) return held;
   const admin = createAdminClient();
   await recordAudit(admin, { companyId: a.ctx.companyId, actorId: a.ctx.userId, action: "transcript.refresh_notes", objectType: "coaching_session", objectId: id, meta: { corrections: count } });
   const session = a.session;
@@ -220,6 +227,8 @@ export async function PUT(req: NextRequest, { params }: { params: Promise<{ id: 
       await generateSessionArtifacts({ companyId: a.ctx.companyId, actorId: a.ctx.userId, sessionId: id, session, segments });
     } catch (err) {
       console.error(`[transcript-edit] notes refresh failed session=${id}:`, err);
+    } finally {
+      await held.release();
     }
   });
   return NextResponse.json({ ok: true, refreshing: true });

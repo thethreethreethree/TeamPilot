@@ -6,7 +6,11 @@
  * only, gone when it closes, and every read drops a hold whose time has passed. Each screen names its own `scope`, so two
  * screens' keys never meet. Storage that is unavailable (private mode, full) just keeps the hold in memory, as before.
  */
-export type StoredHold = { endsAt: number; busy?: boolean; stopped?: boolean };
+import { LOST_MARGIN_MS, lostRunEndsAt, type LostRun } from "@/lib/http/lostAnswer";
+
+// pressedAt (review round 49): when the paid button was pressed, kept by screens that read a saved copy back and judge
+// it against the press; restored holds from usePaidRunHold leave it out.
+export type StoredHold = { endsAt: number; busy?: boolean; stopped?: boolean; pressedAt?: number };
 const PREFIX = "elostate-held-run:";
 const storeKey = (scope: string) => `${PREFIX}${scope}`;
 
@@ -17,8 +21,11 @@ function readAll(scope: string): Record<string, StoredHold> {
     if (!parsed || typeof parsed !== "object") return {};
     const out: Record<string, StoredHold> = {};
     for (const [k, v] of Object.entries(parsed as Record<string, unknown>)) {
-      const h = v as { endsAt?: unknown; busy?: unknown; stopped?: unknown };
-      if (h && typeof h.endsAt === "number" && Number.isFinite(h.endsAt)) out[k] = { endsAt: h.endsAt, ...(h.busy === true ? { busy: true } : {}), ...(h.stopped === true ? { stopped: true } : {}) };
+      const h = v as { endsAt?: unknown; busy?: unknown; stopped?: unknown; pressedAt?: unknown };
+      if (h && typeof h.endsAt === "number" && Number.isFinite(h.endsAt)) {
+        const pressedAt = typeof h.pressedAt === "number" && Number.isFinite(h.pressedAt) && h.pressedAt <= h.endsAt ? { pressedAt: h.pressedAt } : {};
+        out[k] = { endsAt: h.endsAt, ...(h.busy === true ? { busy: true } : {}), ...(h.stopped === true ? { stopped: true } : {}), ...pressedAt };
+      }
     }
     return out;
   } catch {
@@ -54,4 +61,29 @@ export function clearHold(scope: string, key: string, now: number = Date.now()):
   if (!(key in rest)) return;
   delete rest[key];
   writeAll(scope, rest);
+}
+
+/** One key's hold, if it is still running at `now` (review round 49). */
+export function readHold(scope: string, key: string, now: number = Date.now()): StoredHold | null {
+  return readHolds(scope, now)[key] ?? null;
+}
+
+/**
+ * A screen's held paid run, as kept (review round 49): it ends when the run's window does (lostRunEndsAt), it is stopped
+ * when the platform stopped it (timedOut), and busy when the route said another run holds it.
+ */
+export function holdOfRun(run: LostRun, busy = false): StoredHold {
+  return { endsAt: lostRunEndsAt(run), pressedAt: run.pressedAt, ...(busy ? { busy: true } : {}), ...(run.timedOut ? { stopped: true } : {}) };
+}
+
+/** The run a kept hold stands for: pressed when it was, and its window ends at the same moment (lostRunEndsAt). */
+export function runOfHold(h: StoredHold): LostRun {
+  const pressedAt = h.pressedAt ?? h.endsAt - LOST_MARGIN_MS;
+  return { pressedAt, budgetMs: Math.max(0, h.endsAt - LOST_MARGIN_MS - pressedAt), stopped: false, ...(h.stopped ? { timedOut: true } : {}) };
+}
+
+/** Keeps a held run under `key`, or (null) lets it go. */
+export function keepRun(scope: string, key: string, run: LostRun | null, busy = false): void {
+  if (run) saveHold(scope, key, holdOfRun(run, busy));
+  else clearHold(scope, key);
 }

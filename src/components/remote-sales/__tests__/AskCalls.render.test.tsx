@@ -5,6 +5,8 @@ import { AskCalls } from "../AskCalls";
 
 /** Ask about a deal or account (revenue Phase 5): at most the 10 newest calls, once each; a starter asks at once; a failure says so. */
 afterEach(() => {
+  // Holds are kept in this tab's sessionStorage (review round 49): each test starts with none.
+  window.sessionStorage.clear();
   cleanup();
   vi.unstubAllGlobals();
 });

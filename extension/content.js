@@ -630,16 +630,28 @@
     }
     return (a >>> 0).toString(16).padStart(8, "0") + (b >>> 0).toString(16).padStart(8, "0") + "." + s.length;
   }
-  const holdKeyFor = (tool, text) => tool.key + "|" + threadKey(text);
+  // A tool that takes text (Ask Coach's draft, Formulate's intent) is held on that text too (review round 49): the
+  // server's claim for Ask Coach is keyed on the conversation AND the draft (careCoachRunKey), so a hold on the
+  // conversation alone kept an edited draft off for up to 135 s although the server would take it. The text is the
+  // trimmed one the press sends.
+  const threadHoldKey = (tool, text) => tool.key + "|" + threadKey(text);
+  const holdKeyFor = (tool, text, input) =>
+    tool.input ? threadHoldKey(tool, text) + "|" + threadKey(String(input == null ? "" : input).trim()) : threadHoldKey(tool, text);
+  // What is typed in a tool's box now, as a press would send it.
+  const currentInput = (tool) => (tool.input ? String(toolInputs[tool.key] || "").trim() : "");
   const toolOfHoldKey = (key) => toolByKey(String(key).split("|")[0]);
   const liveHold = (h) => (h && typeof h.until === "number" && h.until > Date.now() ? h : null);
-  // The hold on this tool for the conversation that is read now (or an earlier version's hold on every thread).
-  function heldFor(tool, text = currentSelection) {
-    const mine = liveHold(toolHolds[holdKeyFor(tool, text)]);
-    const every = liveHold(toolHolds[tool.key]);
-    if (mine && every) return mine.until >= every.until ? mine : every;
-    return mine || every;
+  // The hold on this tool for the conversation that is read now and the text typed, or an earlier version's hold: on the
+  // conversation alone (a tool that takes text, before review round 49), or on every thread (the bare tool key).
+  function heldFor(tool, text = currentSelection, input = currentInput(tool)) {
+    const found = [toolHolds[holdKeyFor(tool, text, input)], tool.input ? toolHolds[threadHoldKey(tool, text)] : null, toolHolds[tool.key]]
+      .map(liveHold)
+      .filter(Boolean);
+    return found.reduce((a, b) => (a && a.until >= b.until ? a : b), null);
   }
+  // Whether a hold stored under `key` is one heldFor reads for the conversation read now and the text typed.
+  const holdShownNow = (tool, key) =>
+    key === tool.key || key === holdKeyFor(tool, currentSelection, currentInput(tool)) || (!!tool.input && key === threadHoldKey(tool, currentSelection));
   function heldUntil(tool) {
     const h = heldFor(tool);
     return h ? h.until : 0;
@@ -731,7 +743,7 @@
     holdTimers[key] = setTimeout(() => {
       if (toolHolds[key] !== h) return;
       // Said only when this hold was the one shown for the conversation read now.
-      const shown = (key === tool.key || key === holdKeyFor(tool, currentSelection));
+      const shown = holdShownNow(tool, key);
       delete toolHolds[key];
       void storeHold(key, null, h);
       paintHold(tool);
@@ -740,17 +752,29 @@
       setHoldLine(tool, next ? heldLine(tool, next) : freedLine(tool), !!next);
     }, Math.max(0, h.until - Date.now()));
   }
-  // `text` is the conversation the press sent; `stopped` is a 504 or 408 on a claimed route (review round 48).
-  function holdTool(tool, pressedAt, busy, text, stopped) {
-    const key = holdKeyFor(tool, text);
+  // `text` is the conversation the press sent; `stopped` is a 504 or 408 on a claimed route (review round 48); `input` is
+  // the text a tool that takes text sent (review round 49).
+  function holdTool(tool, pressedAt, busy, text, stopped, input) {
+    const key = holdKeyFor(tool, text, input);
     const h = stopped
       ? { until: pressedAt + STOPPED_HOLD_MS, busy: false, stopped: true }
       : { until: pressedAt + RUN_HOLD_MS, busy: !!busy };
     toolHolds[key] = h;
     void storeHold(key, h);
     paintHold(tool);
-    if (text === currentSelection) setHoldLine(tool, heldLine(tool, h), true);
+    if (holdShownNow(tool, key)) setHoldLine(tool, heldLine(tool, h), true);
     scheduleFree(key);
+  }
+  // The text in a tool's box changed (review round 49): its Run and its line follow the hold on that text.
+  function repaintHold(tool) {
+    if (stale) return;
+    paintHold(tool);
+    const h = heldFor(tool);
+    if (h) setHoldLine(tool, heldLine(tool, h), true);
+    else {
+      const line = $("holdInfo") && $("holdInfo").querySelector(`[data-hold="${tool.key}"]`);
+      if (line && line.dataset.held === "1") line.remove();
+    }
   }
   // A hold from a panel that was closed inside its window comes back with this one; one whose time has passed is gone.
   const holdsLoaded = (async () => {
@@ -815,9 +839,9 @@
     }
     if (!tool.input && primary) hideInputForm();
     // Held: an earlier press may still be running and would be paid for again (sweep 2026-12-26).
-    if (heldUntil(tool)) {
+    if (heldFor(tool, currentSelection, inputValue)) {
       paintHold(tool);
-      setHoldLine(tool, heldLine(tool, heldFor(tool)), true);
+      setHoldLine(tool, heldLine(tool, heldFor(tool, currentSelection, inputValue)), true);
       if (primary) release();
       return;
     }
@@ -852,14 +876,14 @@
       // The worker may have sent it before the channel closed: held, never "couldn't reach" (sweep 2026-12-26).
       out.classList.add("hide");
       out.innerHTML = "";
-      holdTool(tool, pressedAt, false, sentText);
+      holdTool(tool, pressedAt, false, sentText, false, inputValue);
       return;
     }
     if (stale) return;
     if (!resp || resp.status === 0) {
       out.classList.add("hide");
       out.innerHTML = "";
-      holdTool(tool, pressedAt, false, sentText);
+      holdTool(tool, pressedAt, false, sentText, false, inputValue);
       return;
     }
 
@@ -892,7 +916,7 @@
     if (busyRun || ((status >= 500 || status === 408) && !sentenceOf(data)) || (status >= 200 && status < 300 && !answered(data))) {
       out.classList.add("hide");
       out.innerHTML = "";
-      holdTool(tool, pressedAt, busyRun, sentText, !busyRun && !!tool.claimed && (status === 504 || status === 408));
+      holdTool(tool, pressedAt, busyRun, sentText, !busyRun && !!tool.claimed && (status === 504 || status === 408), inputValue);
       return;
     }
     if (status < 200 || status >= 300) {
@@ -959,6 +983,7 @@
           if (!alive()) return;
           toolInputs[tool.key] = ta.value;
           saveDrafts(tool.key);
+          repaintHold(tool);
         });
       }
       if (runBtn) runBtn.addEventListener("click", () => {

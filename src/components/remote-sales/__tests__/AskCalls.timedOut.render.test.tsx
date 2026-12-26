@@ -31,6 +31,8 @@ beforeEach(() => {
   }));
 });
 afterEach(() => {
+  // Holds are kept in this tab's sessionStorage (review round 49): each test starts with none.
+  window.sessionStorage.clear();
   cleanup();
   vi.unstubAllGlobals();
   vi.useRealTimers();
@@ -51,7 +53,7 @@ describe("AskCalls: a run the platform stopped (504)", () => {
     fireEvent.change(screen.getByPlaceholderText(/budget/), { target: { value: Q } });
     pressedAt = Date.now();
     fireEvent.click(askBtn());
-    const line = (await screen.findByText(ASK_LOST_STOPPED)).closest('[role="status"]') as HTMLElement;
+    const line = (await screen.findByText(ASK_LOST_STOPPED, { exact: false })).closest('[role="status"]') as HTMLElement;
     expect(line).toBeTruthy();
     await advanceTo(ASK_MAX_S * 1000 + LOST_MARGIN_MS + 5_000);
     fireEvent.click(screen.getByRole("button", { name: "Check again" }));
@@ -71,15 +73,47 @@ describe("AskCalls: a run the platform stopped (504)", () => {
     const agent = (await screen.findByRole("button", { name: "Risks raised" })) as HTMLButtonElement;
     pressedAt = Date.now();
     fireEvent.click(agent);
-    expect((await screen.findByText(agentLostStopped("Risks raised"))).closest('[role="status"]')).toBeTruthy();
+    expect((await screen.findByText(agentLostStopped("Risks raised"), { exact: false })).closest('[role="status"]')).toBeTruthy();
     await advanceTo(AGENT_MAX_S * 1000 + LOST_MARGIN_MS + 5_000);
-    expect(screen.getByText(agentLostStopped("Risks raised")).closest('[role="status"]')).toBeTruthy();
+    expect(screen.getByText(agentLostStopped("Risks raised"), { exact: false }).closest('[role="status"]')).toBeTruthy();
     expect(btn("Risks raised").disabled).toBe(true);
     await advanceTo(claimStaleMs(AGENT_MAX_S) + LOST_MARGIN_MS - 1_000);
     expect(btn("Risks raised").disabled).toBe(true);
     await advanceTo(claimStaleMs(AGENT_MAX_S) + LOST_MARGIN_MS + 1_000);
     await waitFor(() => expect(screen.getByRole("alert").textContent).toBe(agentLostNone("Risks raised")));
     expect(btn("Risks raised").disabled).toBe(false);
+    expect(posts).toBe(1);
+  });
+
+  // Review round 49: a stopped run is kept in this tab, so a reload inside its window pays for nothing more.
+  it("after a reload, the agent's button is held again with the line that says when it comes back", async () => {
+    render(<AskCalls title="Ask about the deal" calls={calls} onDemand />);
+    fireEvent.click(await screen.findByRole("button", { name: "Risks raised" }));
+    await screen.findByText(agentLostStopped("Risks raised"), { exact: false });
+    cleanup();
+    render(<AskCalls title="Ask about the deal" calls={calls} onDemand />);
+    const line = (await screen.findByText(agentLostStopped("Risks raised"), { exact: false })).closest('[role="status"]') as HTMLElement;
+    expect(line.textContent).toContain("It comes back");
+    expect(btn("Risks raised").disabled).toBe(true);
+    cleanup();
+    // Other calls are another run: not held.
+    render(<AskCalls title="Ask about the deal" calls={[{ sessionId: "s3", label: "Call 3" }]} onDemand />);
+    expect(((await screen.findByRole("button", { name: "Risks raised" })) as HTMLButtonElement).disabled).toBe(false);
+    expect(posts).toBe(1);
+  });
+
+  it("after a reload, asking the stopped question again reads instead of paying, and says when it comes back", async () => {
+    const ask = async () => {
+      render(<AskCalls title="Ask about Dana" calls={calls} />);
+      fireEvent.change(screen.getByPlaceholderText(/budget/), { target: { value: Q } });
+      fireEvent.click(askBtn());
+      return (await screen.findByText(ASK_LOST_STOPPED, { exact: false })).closest('[role="status"]') as HTMLElement;
+    };
+    await ask();
+    cleanup();
+    const line = await ask();
+    expect(line.textContent).toContain("It comes back");
+    expect(askBtn().disabled).toBe(true);
     expect(posts).toBe(1);
   });
 });

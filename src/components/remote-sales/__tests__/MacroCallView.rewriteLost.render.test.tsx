@@ -38,7 +38,7 @@ function serve(post: () => Promise<unknown>, reads: Array<"fail" | string>) {
   }));
 }
 beforeEach(() => window.localStorage.clear());
-afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
+afterEach(() => { window.sessionStorage.clear(); cleanup(); vi.unstubAllGlobals(); });
 
 async function press() {
   render(<MacroCallView sessionId="s1" onFullView={() => {}} />);
@@ -65,7 +65,7 @@ describe("MacroCallView: a rewrite whose answer was lost", () => {
   it("a gateway timeout with no sentence, and a read that shows the same brief: held with the stopped line, not freed", async () => {
     serve(() => res(null, 504), [LONG, LONG]);
     await press();
-    const line = await screen.findByText(BRIEF_LOST_STOPPED);
+    const line = await screen.findByText(BRIEF_LOST_STOPPED, { exact: false });
     expect(line.closest('[role="status"]')).toBeTruthy();
     expect((screen.getByRole("button", { name: "Rewrite it shorter" }) as HTMLButtonElement).disabled).toBe(true);
     expect(screen.queryByText(/the brief was not rewritten/)).toBeNull();

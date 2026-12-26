@@ -47,7 +47,7 @@ export function MarketView({ module }: { module: "remote_sales" | "sales_coach" 
   const [card, setCard] = useState<{ competitor: string; busy: boolean; text?: string; citations?: Citation[]; calls?: number; error?: string; copied?: boolean; labels?: Record<string, string> } | null>(null);
   // A card whose answer was lost, or that the route says is already being written, holds that competitor's button until
   // the run has had time to finish (usePaidRunHold, sweep 2026-12-25): the card isn't saved, so one press pays once.
-  const battleRun = usePaidRunHold(BATTLECARD_MAX_S);
+  const battleRun = usePaidRunHold(BATTLECARD_MAX_S, `market-battlecard:${module}`);
   const battlecard = async (competitor: string) => {
     if (battleRun.held(competitor)) return;
     setCard({ competitor, busy: true });

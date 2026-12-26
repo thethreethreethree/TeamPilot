@@ -100,7 +100,9 @@ export async function POST(req: NextRequest) {
     scope = { kind, id };
     // With no calls the record is all there is: one the asker can't open, or a person with nothing on it, runs no AI.
     if (recordOnly && rec === "hidden") return NextResponse.json({ error: `This ${word}'s record isn't open to you, and there are no calls to read.` }, { status: 403 });
-    if (recordOnly && rec !== "hidden" && "empty" in rec && rec.empty) return NextResponse.json({ error: "Nothing is on record for this person yet: no deal you can see, no change and nothing logged. Add them to a deal or log a call first." }, { status: 409 });
+    if (recordOnly && rec !== "hidden" && "empty" in rec && rec.empty) {
+      return NextResponse.json({ error: kind === "account" ? "Nothing is on record for this account yet: no deal you can see and nothing logged. Add a deal to it or log a call first." : "Nothing is on record for this person yet: no deal you can see, no change and nothing logged. Add them to a deal or log a call first." }, { status: 409 });
+    }
   }
   const deep = body.deep === true;
   const key = askRunKey(ctx.userId, { question, sessionIds, chatId, deep, notes, scope });

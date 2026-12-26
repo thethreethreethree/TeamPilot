@@ -198,11 +198,20 @@ export function accountRecordText(d: { account: { name: string }; deals: Account
   return out.join("\n");
 }
 
-export async function loadAccountRecord(db: Db, aid: string): Promise<{ text: string } | "hidden" | "failed"> {
+/** No deal the asker can see and nothing on the account's timeline but calls (which Ask reads from the transcripts). Pure. */
+export function accountRecordEmpty(d: { deals: unknown[]; timeline: Array<{ kind: string }> }): boolean {
+  return d.deals.length === 0 && !d.timeline.some((i) => i.kind !== "call");
+}
+
+/**
+ * `empty` (review round 50): no deal the asker can see and nothing logged on the account. Ask on an account with no calls
+ * answers from the record alone, so with an empty record there is nothing to read and no AI is run.
+ */
+export async function loadAccountRecord(db: Db, aid: string): Promise<{ text: string; empty: boolean } | "hidden" | "failed"> {
   try {
     const d = await accountDetail(db, aid);
     if (!d) return "hidden";
-    return { text: accountRecordText(d as never) };
+    return { text: accountRecordText(d as never), empty: accountRecordEmpty(d as unknown as { deals: unknown[]; timeline: Array<{ kind: string }> }) };
   } catch (e) {
     if (!(e instanceof AccountReadError)) console.error("[accountRecord] read threw:", e);
     return "failed";

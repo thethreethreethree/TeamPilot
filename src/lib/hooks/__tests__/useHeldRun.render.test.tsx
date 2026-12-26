@@ -2,7 +2,7 @@
 import { describe, it, expect, vi, afterEach } from "vitest";
 import { act, cleanup, renderHook } from "@testing-library/react";
 import { useHeldRun } from "../useHeldRun";
-import { LOST_MARGIN_MS, claimStaleMs } from "@/lib/http/lostAnswer";
+import { BUSY_RUN_LINE, LOST_MARGIN_MS, claimStaleMs } from "@/lib/http/lostAnswer";
 
 /**
  * Review round 48. useHeldRun holds a lost paid run's button: a run with no answer until the route's time plus the margin
@@ -13,6 +13,7 @@ const MAX = 60;
 const FREED = "Nothing new was saved, so you can run it again.";
 
 afterEach(() => {
+  window.sessionStorage.clear();
   cleanup();
   vi.useRealTimers();
 });
@@ -86,5 +87,34 @@ describe("useHeldRun", () => {
     });
     expect(result.current.held?.state).toBe("failed");
     expect(result.current.freed).toBeNull();
+  });
+
+  // Review round 50 (cross-exam H5): a busy hold kept across a reload comes back busy, so the panel says another run is
+  // going rather than "did not come back".
+  it("a busy hold comes back busy after a reload; a lost one comes back not busy", async () => {
+    const store = { scope: "h5-test", key: "k1" };
+    const read = vi.fn(async () => true as const);
+    const first = renderHook(() => useHeldRun({ maxDurationS: MAX, freedLine: FREED, read, store }));
+    const run = first.result.current.start();
+    await act(async () => {
+      await first.result.current.lose(run, null, "Another run is going.");
+    });
+    expect(first.result.current.held?.busy).toBe("Another run is going.");
+    first.unmount();
+    const again = renderHook(() => useHeldRun({ maxDurationS: MAX, freedLine: FREED, read, store }));
+    expect(again.result.current.held?.state).toBe("running");
+    expect(again.result.current.held?.busy).toBe(BUSY_RUN_LINE);
+    again.unmount();
+
+    const lostStore = { scope: "h5-test", key: "k2" };
+    const lost = renderHook(() => useHeldRun({ maxDurationS: MAX, freedLine: FREED, read, store: lostStore }));
+    const run2 = lost.result.current.start();
+    await act(async () => {
+      await lost.result.current.lose(run2, null, null);
+    });
+    lost.unmount();
+    const lostAgain = renderHook(() => useHeldRun({ maxDurationS: MAX, freedLine: FREED, read, store: lostStore }));
+    expect(lostAgain.result.current.held?.state).toBe("running");
+    expect(lostAgain.result.current.held?.busy).toBeNull();
   });
 });

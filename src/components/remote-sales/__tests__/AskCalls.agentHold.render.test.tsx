@@ -9,6 +9,8 @@ import { AskCalls, agentBusy, agentLostNone, agentLostRunning } from "../AskCall
  * said. Other agents and the Ask box are not held, and what the rep typed stays.
  */
 afterEach(() => {
+  // Holds are kept in this tab's sessionStorage (review round 49): each test starts with none.
+  window.sessionStorage.clear();
   cleanup();
   vi.useRealTimers();
   vi.unstubAllGlobals();

@@ -19,7 +19,7 @@ vi.mock("@/components/schedule/AssistantPanel", () => ({ AssistantPanel: () => n
 import ImportPage from "../page";
 import { PROPOSE_MAX_S, proposeRequest } from "@/lib/schedule/proposeHold";
 
-afterEach(() => { cleanup(); vi.unstubAllGlobals(); vi.useRealTimers(); });
+afterEach(() => { window.sessionStorage.clear(); cleanup(); vi.unstubAllGlobals(); vi.useRealTimers(); });
 
 function serve(propose: () => Promise<Response>) {
   const calls = vi.fn(propose);

@@ -14,6 +14,9 @@ import { archivePitchScore } from "@/lib/coach/pitchScore/scoreHistory";
 import { resolveScoreRequest, RescoreRefused } from "@/lib/coach/remote/rescore";
 import { recordAudit } from "@/lib/audit/recordAudit";
 import { companyVisibility, scorecardOfChannel, visiblePitchIds } from "@/lib/coach/pitchScore/scoreVisibility";
+import { withAiRunClaim } from "@/lib/api/aiRunClaim";
+import { pitchScoreRunKey } from "@/lib/coach/remote/macroRunKeys";
+import { PITCH_SCORE_HOLDER_MAX_S } from "@/lib/coach/v5/sessionRunWindow";
 
 /**
  * POST /api/coach/sales-session/pitch-score  { sessionId }
@@ -171,77 +174,84 @@ export async function POST(req: NextRequest) {
     );
   }
 
-  // D3: keep the old version. Nothing is re-scored unless the copy landed.
-  let earlierOverrides: number | null = null;
-  if (decision.archiveFirst && existing?.id) {
-    const archived = await archivePitchScore(createAdminClient(), {
-      pitchId: String(existing.id),
-      companyId,
-      archivedBy: auth.user.id,
-      reason: body.reason ?? "",
-    });
-    if (!archived.ok) {
-      const [status, error] =
-        archived.cause === "not_applied"
-          ? [503, "Re-scoring is not available on this account yet. Nothing was changed."]
-          : archived.cause === "not_found"
-            ? [404, "This pitch's score was not found."]
-            : [500, "Couldn't keep a copy of the current score, so it was not re-scored. Nothing was changed."];
-      return NextResponse.json({ error, failure: "archive_failed" }, { status });
+  // One grading of a call at a time, whoever presses it (review round 49): a second press, a second tab or a manager's
+  // re-score while the first grading was still running found no score yet and paid for the whole grading again (and a
+  // re-score archived the same score twice). Held from the archive, so neither the copy nor the grading is made twice.
+  // holderMaxSeconds (review round 50): the server's own gradings (scoreSessionOnce, in routes allowed 300 s) hold the
+  // same key, so a claim one of them holds is not cleared as stale by this route's shorter window.
+  return withAiRunClaim({ key: pitchScoreRunKey(body.sessionId), companyId, maxDurationSeconds: maxDuration, holderMaxSeconds: PITCH_SCORE_HOLDER_MAX_S, label: "pitch-score" }, async () => {
+    // D3: keep the old version. Nothing is re-scored unless the copy landed.
+    let earlierOverrides: number | null = null;
+    if (decision.archiveFirst && existing?.id) {
+      const archived = await archivePitchScore(createAdminClient(), {
+        pitchId: String(existing.id),
+        companyId,
+        archivedBy: auth.user.id,
+        reason: body.reason ?? "",
+      });
+      if (!archived.ok) {
+        const [status, error] =
+          archived.cause === "not_applied"
+            ? [503, "Re-scoring is not available on this account yet. Nothing was changed."]
+            : archived.cause === "not_found"
+              ? [404, "This pitch's score was not found."]
+              : [500, "Couldn't keep a copy of the current score, so it was not re-scored. Nothing was changed."];
+        return NextResponse.json({ error, failure: "archive_failed" }, { status });
+      }
+      earlierOverrides = archived.earlierOverrides;
     }
-    earlierOverrides = archived.earlierOverrides;
-  }
 
-  /**
-   * ONE authority, consumed as a verdict (§2.2).
-   *
-   * This route used to hold the whole sequence inline — session read, kind check, transcript,
-   * grading, store, detection. It is now one of THREE callers (this button, the session-close
-   * path, the backlog drain), and three inline copies of "can this be scored?" is the duplicated
-   * condition that drifts: one gains a term, the others do not, and a caller either scores
-   * something it should have refused or throws away a result it has already paid for.
-   */
-  const outcome = await scoreSession({
-    sessionId: body.sessionId,
-    companyId,
-    db: supabase,
-    skipIfScored: decision.skipIfScored,
-    ...(decision.archiveFirst ? { rescoredBy: auth.user.id } : {}),
-  });
-
-  if (!outcome.ok) {
-    return NextResponse.json(
-      // The authority's own sentence — see scoreSession's note on why this is not rebuilt here.
-      { error: outcome.humanMessage, failure: outcome.reason },
-      { status: STATUS_FOR[outcome.reason] }
-    );
-  }
-
-  if (decision.archiveFirst) {
-    await recordAudit(createAdminClient(), {
+    /**
+     * ONE authority, consumed as a verdict (§2.2).
+     *
+     * This route used to hold the whole sequence inline — session read, kind check, transcript,
+     * grading, store, detection. It is now one of THREE callers (this button, the session-close
+     * path, the backlog drain), and three inline copies of "can this be scored?" is the duplicated
+     * condition that drifts: one gains a term, the others do not, and a caller either scores
+     * something it should have refused or throws away a result it has already paid for.
+     */
+    const outcome = await scoreSession({
+      sessionId: body.sessionId,
       companyId,
-      actorId: auth.user.id,
-      action: "score.rescore",
-      objectType: "coaching_session",
-      objectId: body.sessionId,
-      meta: { pitchId: outcome.pitchId, score: outcome.score, reason: body.reason ?? "", earlierOverrides },
+      db: supabase,
+      skipIfScored: decision.skipIfScored,
+      ...(decision.archiveFirst ? { rescoredBy: auth.user.id } : {}),
     });
-  }
 
-  // 0402 (review): a first score on a scorecard hidden from the caller (a rep under "managers only", a manager under
-  // "admins only") is stored, but its numbers don't come back to them.
-  const seesIt = await visiblePitchIds(createAdminClient(), auth.user.id, [String(outcome.pitchId)]).then((v) => v.size > 0, () => false);
-  if (!seesIt) {
-    return NextResponse.json({ pitchId: outcome.pitchId, hidden: true, rescored: decision.archiveFirst });
-  }
-  return NextResponse.json({
-    pitchId: outcome.pitchId,
-    score: outcome.score,
-    timestampsUnavailable: outcome.timestampsUnavailable,
-    rescored: decision.archiveFirst,
-    // D3: earlier manager overrides are NOT re-applied to the new grading. The count is handed back so the
-    // manager sees there are some to review, rather than finding out from a total that no longer matches.
-    ...(earlierOverrides !== null ? { earlierOverrides } : {}),
+    if (!outcome.ok) {
+      return NextResponse.json(
+        // The authority's own sentence — see scoreSession's note on why this is not rebuilt here.
+        { error: outcome.humanMessage, failure: outcome.reason },
+        { status: STATUS_FOR[outcome.reason] }
+      );
+    }
+
+    if (decision.archiveFirst) {
+      await recordAudit(createAdminClient(), {
+        companyId,
+        actorId: auth.user.id,
+        action: "score.rescore",
+        objectType: "coaching_session",
+        objectId: body.sessionId,
+        meta: { pitchId: outcome.pitchId, score: outcome.score, reason: body.reason ?? "", earlierOverrides },
+      });
+    }
+
+    // 0402 (review): a first score on a scorecard hidden from the caller (a rep under "managers only", a manager under
+    // "admins only") is stored, but its numbers don't come back to them.
+    const seesIt = await visiblePitchIds(createAdminClient(), auth.user.id, [String(outcome.pitchId)]).then((v) => v.size > 0, () => false);
+    if (!seesIt) {
+      return NextResponse.json({ pitchId: outcome.pitchId, hidden: true, rescored: decision.archiveFirst });
+    }
+    return NextResponse.json({
+      pitchId: outcome.pitchId,
+      score: outcome.score,
+      timestampsUnavailable: outcome.timestampsUnavailable,
+      rescored: decision.archiveFirst,
+      // D3: earlier manager overrides are NOT re-applied to the new grading. The count is handed back so the
+      // manager sees there are some to review, rather than finding out from a total that no longer matches.
+      ...(earlierOverrides !== null ? { earlierOverrides } : {}),
+    });
   });
 }
 

@@ -332,7 +332,7 @@ export default function SalesCoachRoleplayPage() {
   // The scenario is a paid run that is never saved (sweep 2026-12-26): a lost answer, or the route's busy answer, holds
   // "New scenario" for that focus until the run has had time to finish, so one press pays for one scenario. The plain
   // focus seed (and any scenario already shown) stays, so practice still works meanwhile.
-  const scenarioRun = usePaidRunHold(SCENARIO_MAX_S);
+  const scenarioRun = usePaidRunHold(SCENARIO_MAX_S, "roleplay-scenario");
   const sendScenario = scenarioRun.send;
   const loadScenario = useCallback(async (focus: string) => {
     setScenarioLoading(true);
@@ -618,7 +618,7 @@ export default function SalesCoachRoleplayPage() {
           <div className="flex-1 overflow-y-auto px-4 md:px-8 py-6 max-w-2xl mx-auto w-full space-y-4">
             {fromPitch?.run?.state === "held" && (
               <p role="status" className="text-xs text-amber-700 dark:text-amber-300">
-                {heldRunLine({ busy: fromPitch.run.busy, stopped: fromPitch.run.stopped }, FROM_PITCH_WHAT, "it is not asked for again")} A general practice works now.
+                {heldRunLine({ busy: fromPitch.run.busy, stopped: fromPitch.run.stopped, endsAt: fromPitch.run.until }, FROM_PITCH_WHAT, "it is not asked for again")} A general practice works now.
               </p>
             )}
             {(fromPitch?.run?.state === "freed" || fromPitch?.run?.state === "refused") && (

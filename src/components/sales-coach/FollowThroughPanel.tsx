@@ -4,7 +4,8 @@ import { useEffect, useRef, useState } from "react";
 import LoadFailedLine from "@/components/ui/LoadFailedLine";
 import StillRunningLine from "@/components/ui/StillRunningLine";
 import { answerMayHaveLanded } from "@/lib/http/fetchJson";
-import { busyRunSentence, holdForHolder, lostRunEndsAt, lostVerdict, markLost, startLostRun, stoppedRunLine, type LostRun } from "@/lib/http/lostAnswer";
+import { busyRunSentence, comesBackSentence, holdForHolder, lostRunEndsAt, lostVerdict, markLost, startLostRun, stoppedRunLine, type LostRun } from "@/lib/http/lostAnswer";
+import { keepRun, readHold, runOfHold } from "@/lib/http/heldRunStore";
 import { SESSION_RUN_HOLDER_MAX_S } from "@/lib/coach/v5/sessionRunWindow";
 import { CalendarCheck, Loader2 } from "lucide-react";
 import { useBusyLatch } from "@/lib/hooks/useSubmitLatch";
@@ -60,6 +61,13 @@ export function FollowThroughPanel({ sessionId, onSeek }: { sessionId: string; o
   // panel reads it back before offering another paid read: "running" holds Read this call (a read-only Check again) until
   // the route has had time to finish, "failed" holds it behind Try again, "none" says it may be read again.
   const [lost, setLost] = useState<{ run: LostRun; busy: boolean; phase: "running" | "failed" | "none" } | null>(null);
+  // The hold is kept in this tab per call (review round 49), so a reload inside it keeps Read this call off with its
+  // line instead of pressing into the server's claim. The read is judged by whether a saved read shows, so a kept hold
+  // is judged the same after a reload.
+  const putLost = (next: { run: LostRun; busy: boolean; phase: "running" | "failed" | "none" } | null) => {
+    setLost(next);
+    keepRun("follow-through", sessionId, next && next.phase !== "none" ? next.run : null, next?.busy === true);
+  };
   const lostTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const mounted = useRef(true);
   useEffect(() => {
@@ -82,19 +90,29 @@ export function FollowThroughPanel({ sessionId, onSeek }: { sessionId: string; o
       w = null;
     }
     if (!mounted.current) return;
-    if (!w || typeof w.available !== "boolean") return setLost({ run, busy, phase: "failed" });
+    if (!w || typeof w.available !== "boolean") return putLost({ run, busy, phase: "failed" });
     if (!w.available || !w.remote || w.read) {
-      setLost(null);
+      putLost(null);
       setWire(w);
       return;
     }
     if (lostVerdict("none", run) === "running") {
-      setLost({ run, busy, phase: "running" });
+      putLost({ run, busy, phase: "running" });
       lostTimer.current = setTimeout(() => void checkLost(run, busy), lostRunEndsAt(run) - Date.now() + 250);
       return;
     }
-    setLost({ run, busy, phase: "none" });
+    putLost({ run, busy, phase: "none" });
   };
+
+  // A hold kept from before a reload comes back running, and is checked when its time is up.
+  useEffect(() => {
+    const kept = readHold("follow-through", sessionId);
+    if (!kept) return;
+    const run = runOfHold(kept);
+    setLost({ run, busy: kept.busy === true, phase: "running" });
+    lostTimer.current = setTimeout(() => void checkLost(run, kept.busy === true), lostRunEndsAt(run) - Date.now() + 250);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- once per call: checkLost reads the url, which follows sessionId
+  }, [sessionId]);
 
   useEffect(() => {
     let live = true;
@@ -128,7 +146,7 @@ export function FollowThroughPanel({ sessionId, onSeek }: { sessionId: string; o
     if (busy || lost?.phase === "running" || lost?.phase === "failed") return;
     setBusy(true);
     setErr(null);
-    setLost(null);
+    putLost(null);
     const run = startLostRun(FOLLOW_THROUGH_MAX_S);
     try {
       let r: Response | null = null;
@@ -190,7 +208,7 @@ export function FollowThroughPanel({ sessionId, onSeek }: { sessionId: string; o
               {lost.busy
                 ? "This call is already being read, so Read this call stays off until that read has had time to finish, and it is not paid for twice."
                 : lost.run.timedOut
-                  ? FOLLOW_THROUGH_STOPPED
+                  ? `${FOLLOW_THROUGH_STOPPED} ${comesBackSentence(lostRunEndsAt(lost.run))}`
                   : "The server did not answer, so the call may still be being read. Read this call stays off until that read has had time to finish, and it is not paid for twice."}
             </StillRunningLine>
           )}

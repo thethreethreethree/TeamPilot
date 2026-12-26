@@ -38,6 +38,8 @@ const READ = { hasSignal: true, primaryDriver: "Price came before value.", evide
 const HYP = "They were not the decision maker.";
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status });
 afterEach(() => {
+  // Holds are kept in this tab's sessionStorage (review round 49): each test starts with none.
+  window.sessionStorage.clear();
   cleanup();
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
@@ -134,7 +136,14 @@ describe("the coach's read of a call's why that the platform stopped (504)", () 
     const { WHY_FREED, WHY_STOPPED } = await import("../SessionDetailView");
     const st = serve({ posts: [() => new Response("", { status: 504 }), () => json({ repHypothesis: HYP, systemWhy: READ })], reads: [() => json({ outcome: "no_sale", repHypothesis: HYP, systemWhy: null })] });
     await ask();
-    expect((await screen.findByText(WHY_STOPPED)).closest("[role=status]")).toBeTruthy();
+    expect((await screen.findByText(WHY_STOPPED, { exact: false })).closest("[role=status]")).toBeTruthy();
+    expect(askButton().disabled).toBe(true);
+    // A reload inside the hold (review round 49): still held, saying when it comes back, and judged from the real press.
+    expect(document.body.textContent).toContain(`${WHY_STOPPED} It comes back`);
+    cleanup();
+    const { SessionDetailView } = await import("../SessionDetailView");
+    render(<SessionDetailView module="sales_coach" />);
+    expect((await screen.findByText(WHY_STOPPED, { exact: false })).closest("[role=status]")).toBeTruthy();
     expect(askButton().disabled).toBe(true);
     now = PRESS + (60 + 15 + 5) * 1000;
     fireEvent.click(screen.getByRole("button", { name: "Check again" }));

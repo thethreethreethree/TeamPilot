@@ -1,6 +1,20 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 
 vi.mock("next/server", async (orig) => ({ ...(await orig<typeof import("next/server")>()), after: (fn: () => unknown) => void fn() }));
+// The run claim held past the answer (review round 49): a stand-in for claimRunPastAnswer over a set of held keys.
+const claim = vi.hoisted(() => ({ keys: [] as string[], live: new Set<string>(), max: [] as number[] }));
+vi.mock("@/lib/api/claimRunPastAnswer", async () => {
+  const { NextResponse } = await import("next/server");
+  return {
+    claimRunPastAnswer: async (a: { key: string; maxDurationSeconds: number }) => {
+      claim.keys.push(a.key);
+      claim.max.push(a.maxDurationSeconds);
+      if (claim.live.has(a.key)) return NextResponse.json({ error: "This is still being worked on. Check again in a minute.", building: true }, { status: 409 });
+      claim.live.add(a.key);
+      return { release: async () => void claim.live.delete(a.key) };
+    },
+  };
+});
 vi.mock("@/lib/api/rateLimit", () => ({ rateLimit: () => null }));
 vi.mock("@/lib/api/resolveApiAuth", () => ({ resolveApiAuth: vi.fn() }));
 vi.mock("@/lib/api/requireSalesCoachManager", async () => (await import("@/test/salesCoachManagerMock")).salesCoachManagerMock(vi.fn()));
@@ -59,6 +73,9 @@ beforeEach(() => {
   st.rpc.mockResolvedValue({ data: 2, error: null });
   st.edits = { data: [], error: null };
   st.lines = null;
+  claim.keys = [];
+  claim.max = [];
+  claim.live.clear();
 });
 
 describe("POST transcript-edit", () => {
@@ -168,6 +185,38 @@ describe("GET transcript-edit", () => {
       st.edits = { data: null, error: null, count: 2 };
       expect((await put()).status).toBe(403);
       expect(generateSessionArtifacts).not.toHaveBeenCalled();
+    });
+    it("review round 49: a refresh of these corrections already going is a 409 building: nothing audited, nothing paid", async () => {
+      st.edits = { data: null, error: null, count: 2 };
+      claim.live.add("notes_refresh:s1:2");
+      const held = await put();
+      expect(held.status).toBe(409);
+      expect(await held.json()).toMatchObject({ building: true });
+      expect(recordAudit).not.toHaveBeenCalled();
+      expect(generateSessionArtifacts).not.toHaveBeenCalled();
+    });
+    it("review round 49: the first press runs and holds the claim until the notes run after the answer has settled", async () => {
+      st.edits = { data: null, error: null, count: 2 };
+      let settle: () => void = () => {};
+      vi.mocked(generateSessionArtifacts).mockImplementationOnce(() => new Promise((res) => (settle = () => res({} as never))));
+      const first = await put();
+      expect(first.status).toBe(200);
+      await vi.waitFor(() => expect(generateSessionArtifacts).toHaveBeenCalledTimes(1));
+      // Answered, but the paid run is still going: a second press is held, not paid again.
+      expect((await put()).status).toBe(409);
+      expect(generateSessionArtifacts).toHaveBeenCalledTimes(1);
+      settle();
+      await vi.waitFor(() => expect(claim.live.size).toBe(0));
+      expect((await put()).status).toBe(200);
+      await vi.waitFor(() => expect(generateSessionArtifacts).toHaveBeenCalledTimes(2));
+      expect(claim.keys).toEqual(["notes_refresh:s1:2", "notes_refresh:s1:2", "notes_refresh:s1:2"]);
+      expect(claim.max).toEqual([300, 300, 300]);
+    });
+    it("review round 49: a new correction is a new key, so a refresh on the newer words is never held", async () => {
+      st.edits = { data: null, error: null, count: 3 };
+      claim.live.add("notes_refresh:s1:2");
+      expect((await put()).status).toBe(200);
+      await vi.waitFor(() => expect(generateSessionArtifacts).toHaveBeenCalledTimes(1));
     });
   });
 });

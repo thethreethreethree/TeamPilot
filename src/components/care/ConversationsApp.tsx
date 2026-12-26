@@ -508,7 +508,7 @@ export function ConversationsApp({
   // Summarize and Dissect run when their panel opens, and neither answer is saved (sweep 2026-12-26). Their hold lives
   // here, not in the panel, so closing and opening the panel again neither pays twice nor loses track: a run still going
   // is waited on (the same promise, by key), and a lost answer stays held until that run has had time to finish.
-  const careToolHold = usePaidRunHold(CARE_TOOL_MAX_S);
+  const careToolHold = usePaidRunHold(CARE_TOOL_MAX_S, "care-desktop-tool");
   const careToolSend = careToolHold.send;
   const careToolFlights = useRef(new Map<string, Promise<PaidRun<unknown>>>());
   const runCareTool = useCallback(

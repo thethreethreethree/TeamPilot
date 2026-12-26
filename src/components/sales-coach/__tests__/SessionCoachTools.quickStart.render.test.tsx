@@ -6,6 +6,8 @@ import { CALL_QUICK_START } from "@/lib/coach/remote/promptLibrary";
 
 /** C-CI-27: a call's Ask shows three quick-start chips while empty; one click asks it; they go once a chat starts. */
 afterEach(() => {
+  // Holds are kept in this tab's sessionStorage (review round 49): each test starts with none.
+  window.sessionStorage.clear();
   cleanup();
   vi.unstubAllGlobals();
 });

@@ -2,10 +2,13 @@
 import { describe, it, expect, vi, afterEach } from "vitest";
 import { render, screen, cleanup, fireEvent, waitFor } from "@testing-library/react";
 import { MeetingDebrief } from "../MeetingDebrief";
+import { claimStaleMs, LOST_MARGIN_MS } from "@/lib/http/lostAnswer";
 
 /** Action Mode edits (2026-12-15): the rep writes how the meeting went, presses Enter, and reads the coach's feedback. */
 const json = (body: unknown, status = 200) => Promise.resolve({ ok: status < 400, status, json: () => Promise.resolve(body), text: () => Promise.resolve(JSON.stringify(body)) });
 afterEach(() => {
+  // Holds are kept in this tab's sessionStorage (review round 50): each test starts with none.
+  window.sessionStorage.clear();
   cleanup();
   vi.unstubAllGlobals();
 });
@@ -92,6 +95,7 @@ describe("MeetingDebrief", () => {
 
 describe("MeetingDebrief — a send whose answer was lost (sweep 2026-12-26)", () => {
   const WORDS = "They liked the price lock a lot.";
+  const STOPPED = /^Getting feedback stopped before it finished, so Get feedback stays off until the server has let go of that run, and nothing is paid for twice\. It comes back /;
   // read: what each debrief read after the first gives (null → the read fails).
   function serve(post: () => Promise<unknown>, read: () => unknown | null) {
     const calls = { posts: 0, reads: 0 };
@@ -123,17 +127,64 @@ describe("MeetingDebrief — a send whose answer was lost (sweep 2026-12-26)", (
     expect(screen.queryByRole("alert")).toBeNull();
   });
 
-  // The debrief route takes no run claim, so a 504 still means the function ended and frees the button (review round 48).
-  it("a gateway timeout and no feedback saved: probably not through, and Get feedback again anyway sends once", async () => {
-    const calls = serve(() => json({}, 504), () => ({ debrief: null, feedback: null, isOwner: true }));
+  // The debrief route takes a run claim (review round 49), so a 504 holds the button until the claim goes stale.
+  it("a gateway timeout and no feedback saved: held until the run claim goes stale, then Get feedback again anyway sends once", async () => {
+    let now = 1_000_000_000;
+    const clock = vi.spyOn(Date, "now").mockImplementation(() => now);
+    try {
+      const calls = serve(() => json({}, 504), () => ({ debrief: null, feedback: null, isOwner: true }));
+      await write();
+      // The platform stopped it (review round 50): the stopped line, with when the button comes back.
+      await screen.findByText(STOPPED);
+      expect(screen.queryByText(/may still be on its way/)).toBeNull();
+      expect((screen.getByRole("button", { name: "Get feedback" }) as HTMLButtonElement).disabled).toBe(true);
+      // Past the route's own time and margin, but not the claim's: still held.
+      now += 60_000 + LOST_MARGIN_MS + 1_000;
+      fireEvent.click(screen.getByRole("button", { name: "Check again" }));
+      await new Promise((r) => setTimeout(r, 30));
+      expect(screen.getByText(STOPPED)).toBeTruthy();
+      now += claimStaleMs(60) - 60_000;
+      fireEvent.click(screen.getByRole("button", { name: "Check again" }));
+      expect((await screen.findByRole("alert")).textContent).toBe(
+        "The server did not answer, and no feedback on this debrief has been saved, so it probably did not go through. Press Get feedback again anyway to send it.",
+      );
+      expect((screen.getByLabelText("Your debrief") as HTMLTextAreaElement).value).toBe(WORDS);
+      fireEvent.click(screen.getByRole("button", { name: "Get feedback again anyway" }));
+      await new Promise((r) => setTimeout(r, 30));
+      expect(calls.posts).toBe(2);
+    } finally {
+      clock.mockRestore();
+    }
+  });
+
+  // Another press's run holds the claim (fixer 34 follow-up, review round 50): nothing was paid, so the button is held.
+  it("a 409 building: held with the route's sentence, the read only reads, then freed with nothing run twice", async () => {
+    let now = 1_000_000_000;
+    const clock = vi.spyOn(Date, "now").mockImplementation(() => now);
+    try {
+      const calls = serve(() => json({ error: "This is still being worked on. Check again in a minute.", building: true }, 409), () => ({ debrief: null, feedback: null, isOwner: true }));
+      await write();
+      const line = await screen.findByText("This is still being worked on. Check again in a minute.");
+      expect(line.closest("[role=status]")).toBeTruthy();
+      expect((screen.getByRole("button", { name: "Get feedback" }) as HTMLButtonElement).disabled).toBe(true);
+      expect(screen.queryByText(/The server did not answer/)).toBeNull();
+      now += 60_000 + LOST_MARGIN_MS + 1_000;
+      fireEvent.click(screen.getByRole("button", { name: "Check again" }));
+      expect((await screen.findByRole("alert")).textContent).toBe(
+        "Nothing new has been saved yet. You can run it again; if the earlier run is still going, you will be told, and nothing is run twice.",
+      );
+      expect(calls.posts).toBe(1);
+      expect((screen.getByRole("button", { name: "Get feedback again anyway" }) as HTMLButtonElement).disabled).toBe(false);
+    } finally {
+      clock.mockRestore();
+    }
+  });
+
+  it("a 409 building whose read fails: held behind Try again with the busy sentence", async () => {
+    serve(() => json({ error: "This is still being worked on. Check again in a minute.", building: true }, 409), () => null);
     await write();
-    expect((await screen.findByRole("alert")).textContent).toBe(
-      "The server did not answer, and no feedback on this debrief has been saved, so it probably did not go through. Press Get feedback again anyway to send it.",
-    );
-    expect((screen.getByLabelText("Your debrief") as HTMLTextAreaElement).value).toBe(WORDS);
-    fireEvent.click(screen.getByRole("button", { name: "Get feedback again anyway" }));
-    await new Promise((r) => setTimeout(r, 30));
-    expect(calls.posts).toBe(2);
+    expect(await screen.findByText(/Couldn't check whether the run already going has saved anything/)).toBeTruthy();
+    expect((screen.getByRole("button", { name: "Get feedback" }) as HTMLButtonElement).disabled).toBe(true);
   });
 
   it("no answer and no feedback yet: it may still be on its way, the button waits, and Check again only reads", async () => {
@@ -160,5 +211,51 @@ describe("MeetingDebrief — a send whose answer was lost (sweep 2026-12-26)", (
     await new Promise((r) => setTimeout(r, 30));
     expect(calls.posts).toBe(1);
     expect(screen.getByRole("alert").textContent).toContain("It still did not load.");
+  });
+
+  // Review round 50: a held send is kept in this tab, so a reload inside the hold keeps Get feedback off with its line.
+  describe("a reload inside the hold", () => {
+    async function reopen() {
+      cleanup();
+      render(<MeetingDebrief sessionId="s1" />);
+      fireEvent.click(screen.getByRole("button", { name: "Expand Meeting Debrief" }));
+      await new Promise((r) => setTimeout(r, 30));
+    }
+    it("a stopped send is held again for its words, with the stopped line, and nothing is sent", async () => {
+      const calls = serve(() => json({}, 504), () => ({ debrief: null, feedback: null, isOwner: true }));
+      await write();
+      await screen.findByText(STOPPED);
+      // The reload's first read is the page's own read of the debrief, which shows no feedback yet.
+      calls.reads = 1;
+      await reopen();
+      expect(await screen.findByText(STOPPED)).toBeTruthy();
+      expect((screen.getByLabelText("Your debrief") as HTMLTextAreaElement).value).toBe(WORDS);
+      expect((screen.getByRole("button", { name: "Get feedback" }) as HTMLButtonElement).disabled).toBe(true);
+      expect(calls.posts).toBe(1);
+    });
+    it("a stopped send whose feedback landed before the reload is not held", async () => {
+      let landed = false;
+      vi.stubGlobal("fetch", vi.fn((_u: string, init?: { method?: string }) =>
+        init?.method === "POST" ? json({}, 504) : json(landed ? { debrief: WORDS, feedback: FEEDBACK, isOwner: true } : { debrief: null, feedback: null, isOwner: true })));
+      await write();
+      await screen.findByText(STOPPED);
+      landed = true;
+      await reopen();
+      expect(await screen.findByText("The price lock landed.")).toBeTruthy();
+      expect(screen.queryByText(STOPPED)).toBeNull();
+      expect(window.sessionStorage.length).toBe(0);
+    });
+    it("a busy send is held again with the busy line, not as one that did not answer", async () => {
+      const BUSY = "This is still being worked on. Check again in a minute.";
+      const calls = serve(() => json({ error: BUSY, building: true }, 409), () => ({ debrief: null, feedback: null, isOwner: true }));
+      await write();
+      await screen.findByText(BUSY);
+      calls.reads = 1;
+      await reopen();
+      expect(await screen.findByText(BUSY)).toBeTruthy();
+      expect(screen.queryByText(/may still be on its way/)).toBeNull();
+      expect((screen.getByRole("button", { name: "Get feedback" }) as HTMLButtonElement).disabled).toBe(true);
+      expect(calls.posts).toBe(1);
+    });
   });
 });

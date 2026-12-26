@@ -14,10 +14,14 @@ import { REMOTE_RUBRIC_VERSION } from "@/lib/coach/pitchScore/rubricRemote";
 import { RUBRIC_VERSION } from "@/lib/coach/pitchScore/rubric";
 import { VISIBILITY_BADGE, VISIBILITY_LABEL, type ScoreVisibility } from "@/lib/coach/pitchScore/scoreVisibility";
 import { answerMayHaveLanded, sendJson } from "@/lib/http/fetchJson";
-import { lostVerdict, markLost, startLostRun, type LostRead, type LostRun } from "@/lib/http/lostAnswer";
+import { BUSY_RUN_LINE, BUSY_RUN_NONE, BUSY_RUN_UNREAD, busyRunSentence, lostVerdict, markLost, startLostRun, type LostRead, type LostRun } from "@/lib/http/lostAnswer";
+import { RUN_CLAIMS } from "@/lib/http/webRunWindows";
 import { isSignedOut, SIGNED_OUT } from "@/lib/http/signedOut";
 import LoadFailedLine from "@/components/ui/LoadFailedLine";
 import StillRunningLine from "@/components/ui/StillRunningLine";
+import { comesBackSentence, holdForHolder, lostRunEndsAt, stoppedRunLine } from "@/lib/http/lostAnswer";
+import { PITCH_SCORE_HOLDER_MAX_S } from "@/lib/coach/v5/sessionRunWindow";
+import { keepRun, readHold, runOfHold } from "@/lib/http/heldRunStore";
 
 /**
  * The Pitch Score, on the session it came from.
@@ -45,12 +49,24 @@ type State =
   | { kind: "failed"; message: string; retryable: boolean; reread?: boolean }
   // A first score whose answer was lost (review round 43): it may have been stored, or may still be running. The paid
   // button is held behind a read-only Check again ("running") or Try again ("unread") until a read settles it.
-  | { kind: "lost"; phase: "running" | "unread"; signedOut?: boolean }
+  // `busy`: the route's sentence when the press was answered 409 `building` (fixer 34 follow-up, review round 50).
+  | { kind: "lost"; phase: "running" | "unread"; signedOut?: boolean; busy?: string }
   | { kind: "scored"; pitch: StoredPitch };
 
 const ENDPOINT = "/api/coach/sales-session/pitch-score";
+/** Whether the pitch-score route takes a run claim (RUN_CLAIMS, review round 49): a 504 there is held until the claim goes stale. */
+const SCORE_CLAIMED = RUN_CLAIMS["POST coach/sales-session/pitch-score"].claimed;
 /** The pitch-score route's maxDuration (src/app/api/coach/sales-session/pitch-score/route.ts). */
 const SCORE_MAX_S = 60;
+/**
+ * The run holding the call's pitch_score claim may be the server's own grading after the call (scoreSessionOnce, in a
+ * route allowed PITCH_SCORE_HOLDER_MAX_S), and the route clears a stale claim by that window (review round 50). So a busy
+ * answer is held that long from the press, and a timeout (504/408) until the claim goes stale by it.
+ */
+function scoreHeldByServer(run: LostRun, status: number | null): LostRun {
+  const lost = markLost(run, status, SCORE_CLAIMED);
+  return lost.timedOut ? markLost(holdForHolder(run, PITCH_SCORE_HOLDER_MAX_S), status, SCORE_CLAIMED) : lost;
+}
 const SCORE_LOST_RUNNING =
   "The server has not answered yet, so this pitch may still be being scored. Use Check again in a minute to read the score before scoring again, so it is not scored twice.";
 const SCORE_LOST_UNREAD =
@@ -59,6 +75,14 @@ const SCORE_LOST_NONE = "The server did not answer, and the pitch was not scored
 /** The read after a lost score was refused for the sign-in (review round 45): Try again alone cannot work. */
 const SCORE_LOST_SIGNED_OUT = `${SIGNED_OUT} This pitch may have been scored: once you have, use Try again to read the score before scoring again, so it is not scored twice.`;
 type ReadBody = { pitch: StoredPitch | null; visibility?: ScoreVisibility; hidden?: { visibility: ScoreVisibility } };
+/** The platform stopped the scoring run (504/408) on a route that holds a run claim: held until the server lets it go. */
+export const SCORE_LOST_STOPPED = stoppedRunLine("Scoring this pitch", "Score this pitch stays off");
+/**
+ * A held first score is kept in this tab per call (review round 49), so a reload inside its hold keeps Score this pitch
+ * off instead of pressing into the server's claim. Any score read back is the one asked for, so a kept hold is judged the
+ * same after a reload.
+ */
+export const SCORE_HOLD_SCOPE = "pitch-score";
 
 export function PitchScorePanel({
   sessionId,
@@ -103,8 +127,18 @@ export function PitchScorePanel({
   const load = useCallback(async () => {
     // A failed READ is not an unscored pitch. Showing "Not scored yet" here would invite the
     // rep to spend an LLM call re-scoring a pitch that is already scored and simply unreadable.
-    if (!(await reread())) setState({ kind: "failed", message: "Could not load this pitch's score.", retryable: true, reread: true });
-  }, [reread]);
+    const body = await reread();
+    if (!body) return setState({ kind: "failed", message: "Could not load this pitch's score.", retryable: true, reread: true });
+    // A first score held before a reload (review round 49): still unscored, so it is held again until it settles.
+    const kept = body.pitch || body.hidden || lostRunRef.current ? null : readHold(SCORE_HOLD_SCOPE, sessionId);
+    if (kept) {
+      lostRunRef.current = runOfHold(kept);
+      // A busy hold comes back busy (review round 50): it was another press's run, not this one's lost answer.
+      busyRef.current = kept.busy ? BUSY_RUN_LINE : null;
+      setScoreStopped(lostRunRef.current.timedOut ? kept.endsAt : false);
+      setState({ kind: "lost", phase: "running", ...(kept.busy ? { busy: BUSY_RUN_LINE } : {}) });
+    } else if (body.pitch || body.hidden) keepRun(SCORE_HOLD_SCOPE, sessionId, null);
+  }, [reread, sessionId]);
 
   useEffect(() => {
     // A call started without the rubric has no score to read.
@@ -114,6 +148,10 @@ export function PitchScorePanel({
   // After a first score whose answer was lost: a read that shows a score (or a hidden one) settles it; a read that shows
   // none before the route's time is up means it may still be running, after it that nothing was stored.
   const lostRunRef = useRef<LostRun | null>(null);
+  // When a stopped run's hold ends, for its line, or false (review round 49).
+  const [scoreStopped, setScoreStopped] = useState<number | false>(false);
+  // Another press's score held the route's claim when this press was answered: its sentence, or null (review round 50).
+  const busyRef = useRef<string | null>(null);
   const settleLost = useCallback(async () => {
     let seen: LostRead;
     let signedOut = false;
@@ -132,12 +170,17 @@ export function PitchScorePanel({
       seen = "failed";
     }
     const v = lostVerdict(seen, lostRunRef.current);
+    const run = lostRunRef.current;
+    keepRun(SCORE_HOLD_SCOPE, sessionId, v === "running" || v === "failed" ? run : null, busyRef.current !== null);
+    setScoreStopped(run?.timedOut ? lostRunEndsAt(run) : false);
     if (v === "new") return;
-    if (v === "none") return setState({ kind: "failed", message: SCORE_LOST_NONE, retryable: true });
-    setState({ kind: "lost", phase: v === "running" ? "running" : "unread", signedOut });
-  }, [sessionId, show]);
+    const busy = busyRef.current ?? undefined;
+    if (v === "none") return setState({ kind: "failed", message: busy ? BUSY_RUN_NONE : SCORE_LOST_NONE, retryable: true });
+    setState({ kind: "lost", phase: v === "running" ? "running" : "unread", signedOut, ...(busy ? { busy } : {}) });
+  }, [sessionId, show, setScoreStopped]);
   const score = async () => {
     setState({ kind: "scoring" });
+    busyRef.current = null;
     lostRunRef.current = startLostRun(SCORE_MAX_S);
     let res: Response;
     try {
@@ -153,9 +196,18 @@ export function PitchScorePanel({
     }
     try {
       const body = (await res.json().catch(() => null)) as { error?: string; failure?: string } | null;
+      // Another press's score for this call holds the route's claim: nothing was paid for, and that run stores the
+      // score. Read it, and hold Score this pitch until that run could have finished (review round 50).
+      const busyLine = busyRunSentence(res.status, body);
+      if (busyLine) {
+        busyRef.current = busyLine;
+        if (lostRunRef.current) lostRunRef.current = holdForHolder(lostRunRef.current, PITCH_SCORE_HOLDER_MAX_S);
+        await settleLost();
+        return;
+      }
       if ((res.ok && !body) || answerMayHaveLanded(res.status, body)) {
-        // The pitch-score route takes no run claim, so a 504 only says the function ended (review round 48).
-        if (lostRunRef.current) lostRunRef.current = markLost(lostRunRef.current, res.status, false);
+        // A 504 on the pitch-score route is held until its run claim goes stale (review round 49).
+        if (lostRunRef.current) lostRunRef.current = scoreHeldByServer(lostRunRef.current, res.status);
         await settleLost();
         return;
       }
@@ -234,10 +286,10 @@ export function PitchScorePanel({
       )}
 
       {state.kind === "lost" && state.phase === "running" && (
-        <StillRunningLine onCheck={settleLost} className="text-xs text-amber-700 dark:text-amber-300">{SCORE_LOST_RUNNING}</StillRunningLine>
+        <StillRunningLine onCheck={settleLost} className="text-xs text-amber-700 dark:text-amber-300">{scoreStopped ? `${SCORE_LOST_STOPPED} ${comesBackSentence(scoreStopped)}` : (state.busy ?? SCORE_LOST_RUNNING)}</StillRunningLine>
       )}
       {state.kind === "lost" && state.phase === "unread" && (
-        <LoadFailedLine onRetry={settleLost} className="text-xs text-amber-700 dark:text-amber-300">{state.signedOut ? SCORE_LOST_SIGNED_OUT : SCORE_LOST_UNREAD}</LoadFailedLine>
+        <LoadFailedLine onRetry={settleLost} className="text-xs text-amber-700 dark:text-amber-300">{state.signedOut ? SCORE_LOST_SIGNED_OUT : state.busy ? BUSY_RUN_UNREAD : SCORE_LOST_UNREAD}</LoadFailedLine>
       )}
 
       {state.kind === "scoring" && (
@@ -338,6 +390,16 @@ const RESCORE_LOST_NONE =
   "The server did not answer, and the score was read again: it was not re-scored. Re-score again anyway to run it once more, with the current score kept in its history.";
 /** The pitch-score route's maxDuration (src/app/api/coach/sales-session/pitch-score/route.ts). */
 const RESCORE_MAX_S = 60;
+/** A re-score the platform stopped (504/408) on a route that holds a run claim: held until the server lets it go. */
+export const RESCORE_LOST_STOPPED = stoppedRunLine("The re-score", "Re-score this pitch stays off");
+/**
+ * A stopped re-score is kept in this tab per call (review round 49), so a reload inside its hold keeps Re-score off. A
+ * stopped run stored nothing, so the score on screen after the reload is the one a new score is told apart from. A
+ * re-score held behind another run (409 `building`) is kept too, with its busy line (review round 50), unless the score on
+ * screen after the reload was stored after its press. A re-score that may still be going is not kept: its score shows
+ * when it lands.
+ */
+export const RESCORE_HOLD_SCOPE = "pitch-rescore";
 
 function RescoreControl({
   sessionId,
@@ -360,11 +422,24 @@ function RescoreControl({
   // held behind a read-only Try again / Check again; only a read that works and shows it did not land, after the route's
   // time is up, offers "Re-score again anyway". The hold lives here and the panel keeps this control on screen while a
   // read fails, so it is never lost (it was, when the read after a re-score failed). A ref stops a double click.
-  const [lost, setLost] = useState<{ phase: "failed" | "running" | "none"; reason: string } | null>(null);
+  // `busy`: the route's sentence when the re-score was answered 409 `building` (review round 50).
+  const [lost, setLost] = useState<{ phase: "failed" | "running" | "none"; reason: string; busy?: string } | null>(null);
   const lostRef = useRef<{ before: string | null; run: LostRun } | null>(null);
   const [reloadFailed, setReloadFailed] = useState(false);
   const sending = useRef(false);
   const held = lost !== null && lost.phase !== "none";
+  // When a stopped re-score's hold ends, for its line, or false (review round 49).
+  const [stoppedAt, setStoppedAt] = useState<number | false>(false);
+  useEffect(() => {
+    const kept = lostRef.current ? null : readHold(RESCORE_HOLD_SCOPE, sessionId);
+    if (!kept || !(kept.stopped || kept.busy)) return;
+    // The score on screen was stored after the press: the run it was held for has landed.
+    if (scoredAt && kept.pressedAt !== undefined && Date.parse(scoredAt) > kept.pressedAt) return keepRun(RESCORE_HOLD_SCOPE, sessionId, null);
+    lostRef.current = { before: scoredAt, run: runOfHold(kept) };
+    setStoppedAt(kept.stopped ? kept.endsAt : false);
+    setLost({ phase: "running", reason: "", ...(kept.stopped ? {} : { busy: BUSY_RUN_LINE }) });
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- once per call: the score shown then is the one to compare
+  }, [sessionId]);
 
   if (!isManager) return null;
 
@@ -374,8 +449,13 @@ function RescoreControl({
     const now = body.pitch?.scoredAt ?? null;
     return now && now !== (lostRef.current?.before ?? null) ? "new" : "none";
   };
-  const settle = (seen: LostRead, sent: string) => {
+  const settle = (seen: LostRead, sent: string, busyLine?: string) => {
     const v = lostVerdict(seen, lostRef.current?.run ?? null);
+    const run = lostRef.current?.run ?? null;
+    const stopped = (v === "running" || v === "failed") && run?.timedOut === true;
+    const keep = stopped || ((v === "running" || v === "failed") && !!busyLine);
+    keepRun(RESCORE_HOLD_SCOPE, sessionId, keep ? run : null, keep && !stopped);
+    setStoppedAt(stopped && run ? lostRunEndsAt(run) : false);
     if (v === "new") {
       lostRef.current = null;
       setLost(null);
@@ -384,11 +464,11 @@ function RescoreControl({
       setMsg("Re-scored. The new score is shown above, and the previous one is kept in its history.");
       return;
     }
-    setLost({ phase: v, reason: sent });
+    setLost({ phase: v, reason: sent, ...(busyLine ? { busy: busyLine } : {}) });
   };
   const checkLost = async () => {
     if (!lost) return;
-    settle(await readLost(), lost.reason);
+    settle(await readLost(), lost.reason, lost.busy);
   };
 
   const submit = async () => {
@@ -412,9 +492,17 @@ function RescoreControl({
       });
       const body = res.j as { error?: string; earlierOverrides?: number };
       if (res.unknown) {
-        // No run claim on this route: a 504 says the function ended, so it is read at once (review round 48).
-        lostRef.current = { before, run: markLost(run, res.status, false) };
+        // A 504 on the pitch-score route is held until its run claim goes stale (review round 49).
+        lostRef.current = { before, run: scoreHeldByServer(run, res.status) };
         settle(await readLost(), sent);
+        return;
+      }
+      // Another press's re-score holds the route's claim: nothing was paid for, and that run stores its score. Read it,
+      // and hold Re-score until that run could have finished (fixer 34 follow-up, review round 50).
+      const busyLine = busyRunSentence(res.status, body);
+      if (busyLine) {
+        lostRef.current = { before, run: holdForHolder(run, PITCH_SCORE_HOLDER_MAX_S) };
+        settle(await readLost(), sent, busyLine);
         return;
       }
       if (!res.ok) {
@@ -489,14 +577,14 @@ function RescoreControl({
         </LoadFailedLine>
       )}
       {lost?.phase === "failed" && !busy && (
-        <LoadFailedLine onRetry={checkLost} className="mt-2 text-[11px] text-amber-700 dark:text-amber-300">{RESCORE_LOST_UNREAD}</LoadFailedLine>
+        <LoadFailedLine onRetry={checkLost} className="mt-2 text-[11px] text-amber-700 dark:text-amber-300">{lost.busy ? BUSY_RUN_UNREAD : RESCORE_LOST_UNREAD}</LoadFailedLine>
       )}
       {lost?.phase === "running" && !busy && (
-        <StillRunningLine onCheck={checkLost} className="mt-2 text-[11px] text-amber-700 dark:text-amber-300">{RESCORE_LOST_RUNNING}</StillRunningLine>
+        <StillRunningLine onCheck={checkLost} className="mt-2 text-[11px] text-amber-700 dark:text-amber-300">{stoppedAt ? `${RESCORE_LOST_STOPPED} ${comesBackSentence(stoppedAt)}` : (lost.busy ?? RESCORE_LOST_RUNNING)}</StillRunningLine>
       )}
       {lost?.phase === "none" && !busy && (
         <p className="mt-2 text-[11px] text-amber-700 dark:text-amber-300" role="status">
-          {RESCORE_LOST_NONE}
+          {lost.busy ? BUSY_RUN_NONE : RESCORE_LOST_NONE}
         </p>
       )}
     </div>

@@ -29,7 +29,8 @@ import { LearningHint } from "@/components/learning/LearningHint";
 import type { CoachContextPayload } from "@/lib/coach/v5/types";
 import { errorText } from "@/lib/http/errorText";
 import LoadFailedLine from "@/components/ui/LoadFailedLine";
-import { lostRunEndsAt, lostVerdict, markLost, startLostRun, stoppedRunLine, type LostRun } from "@/lib/http/lostAnswer";
+import { BUSY_RUN_LINE, comesBackSentence, lostRunEndsAt, lostVerdict, markLost, startLostRun, stoppedRunLine, type LostRun } from "@/lib/http/lostAnswer";
+import { keepRun, readHold, runOfHold } from "@/lib/http/heldRunStore";
 // The respond route's maxDuration (seconds), for how long a lost answer may still be on its way; a drift test reads the route.
 import { RESPOND_MAX_S } from "@/lib/http/webRunWindows";
 
@@ -232,10 +233,18 @@ export function InThreadDecisionDialogue({
   // A lost answer's hold on Ask the System, and the line once it is freed (sweep 2026-12-26).
   const [systemHold, setSystemHoldState] = useState<SystemHold | null>(null);
   const systemHoldRef = useRef<SystemHold | null>(null);
+  // Kept in this tab per dialogue (review round 49), so a reload inside the hold keeps Ask the System off. A dialogue holds
+  // one response, so a kept hold is judged the same after a reload.
   const setSystemHold = useCallback((h: SystemHold | null) => {
     systemHoldRef.current = h;
     setSystemHoldState(h);
-  }, []);
+    keepRun("decision-system", decision.id, h ? h.run : null, h?.busy != null);
+  }, [decision.id]);
+  useEffect(() => {
+    const kept = decision.systemResponse || systemHoldRef.current ? null : readHold("decision-system", decision.id);
+    if (kept) setSystemHold({ run: runOfHold(kept), state: "running", busy: kept.busy ? BUSY_RUN_LINE : null });
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- once per dialogue, on opening
+  }, [decision.id]);
   const [systemFreed, setSystemFreed] = useState(false);
   const onChangeRef = useRef(onChange);
   useEffect(() => {
@@ -470,7 +479,7 @@ export function InThreadDecisionDialogue({
             )}
             {phase === "elicit" && systemHold?.state === "running" && !askingSystem && (
               <div className="mt-2 flex flex-wrap items-center gap-2">
-                <p role="status" className="text-[11px] text-amber-700 dark:text-amber-300">{systemHold.busy ?? (systemHold.run.timedOut ? SYSTEM_STOPPED_LINE : SYSTEM_HELD_LINE)}</p>
+                <p role="status" className="text-[11px] text-amber-700 dark:text-amber-300">{systemHold.busy ?? (systemHold.run.timedOut ? `${SYSTEM_STOPPED_LINE} ${comesBackSentence(lostRunEndsAt(systemHold.run))}` : SYSTEM_HELD_LINE)}</p>
                 <button type="button" onClick={() => void checkSystem()} className="rounded-lg border border-default px-2 py-0.5 text-[11px] text-primary hover:bg-surface-raised">
                   Check again
                 </button>

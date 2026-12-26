@@ -40,6 +40,8 @@ beforeEach(() => {
   }));
 });
 afterEach(() => {
+  // Holds are kept in this tab's sessionStorage (review round 49): each test starts with none.
+  window.sessionStorage.clear();
   cleanup();
   vi.unstubAllGlobals();
   vi.useRealTimers();
@@ -68,16 +70,16 @@ describe("RemoteCallPanel: a trim the platform stopped (504)", () => {
     fireEvent.click(screen.getByText(/Trim this section/));
     pressedAt = Date.now();
     fireEvent.click(control("Trim it"));
-    expect((await screen.findByText(TRIM_STOPPED)).closest('[role="status"]')).toBeTruthy();
+    expect((await screen.findByText(TRIM_STOPPED, { exact: false })).closest('[role="status"]')).toBeTruthy();
     expect(screen.queryByText(/Nothing was changed/)).toBeNull();
     await advanceTo(MAX_S * 1000 + LOST_MARGIN_MS + 5_000);
-    expect(screen.getByText(TRIM_STOPPED).closest('[role="status"]')).toBeTruthy();
+    expect(screen.getByText(TRIM_STOPPED, { exact: false }).closest('[role="status"]')).toBeTruthy();
     expect(control("Trim it").disabled).toBe(true);
     await advanceTo(claimStaleMs(MAX_S) + LOST_MARGIN_MS - 1_000);
     expect(control("Trim it").disabled).toBe(true);
     await advanceTo(claimStaleMs(MAX_S) + LOST_MARGIN_MS + 1_000);
     await waitFor(() => expect(control("Trim it again anyway").disabled).toBe(false));
-    expect(screen.queryByText(TRIM_STOPPED)).toBeNull();
+    expect(screen.queryByText(TRIM_STOPPED, { exact: false })).toBeNull();
     expect(st.posts).toBe(1);
   });
 
@@ -89,5 +91,31 @@ describe("RemoteCallPanel: a trim the platform stopped (504)", () => {
     await waitFor(() => expect(control("Restore again anyway").disabled).toBe(false));
     expect(screen.queryByText(TRIM_STOPPED)).toBeNull();
     expect(st.posts).toBe(1);
+  });
+
+  it("a stopped trim is still held after a reload, says when it comes back, and holds Restore too (review round 49)", async () => {
+    const { container } = render(<RemoteCallPanel sessionId="s1" />);
+    await waitFor(() => expect(container.querySelector("audio")).not.toBeNull());
+    const audio = container.querySelector("audio")!;
+    fireEvent.click(await screen.findByText(/Start a clip at 0:00/));
+    Object.defineProperty(audio, "currentTime", { value: 5, configurable: true, writable: true });
+    fireEvent.timeUpdate(audio);
+    fireEvent.click(await screen.findByText(/End clip at 0:05/));
+    fireEvent.click(screen.getByText(/Trim this section/));
+    pressedAt = Date.now();
+    fireEvent.click(control("Trim it"));
+    await screen.findByText(TRIM_STOPPED, { exact: false });
+    cleanup();
+    st.trims = [TRIMMED];
+    render(<RemoteCallPanel sessionId="s1" />);
+    const line = (await screen.findByText(TRIM_STOPPED, { exact: false })).closest('[role="status"]') as HTMLElement;
+    expect(line.textContent).toContain("It comes back");
+    await waitFor(() => expect(control("Restore").disabled).toBe(true));
+    expect(st.posts).toBe(1);
+    cleanup();
+    st.trims = [];
+    render(<RemoteCallPanel sessionId="s2" />);
+    await waitFor(() => expect(container.querySelector("audio")).toBeNull());
+    expect(screen.queryByText(TRIM_STOPPED, { exact: false })).toBeNull();
   });
 });

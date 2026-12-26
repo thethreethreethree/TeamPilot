@@ -27,7 +27,9 @@ import {
   BUSY_RUN_NONE,
   BUSY_RUN_UNREAD,
   busyRunSentence,
+  comesBackSentence,
   holdForHolder,
+  lostRunEndsAt,
   lostVerdict,
   markLost,
   stableKey,
@@ -37,6 +39,7 @@ import {
   type LostRun,
 } from "@/lib/http/lostAnswer";
 import { SESSION_RUN_HOLDER_MAX_S } from "@/lib/coach/v5/sessionRunWindow";
+import { keepRun, readHold, runOfHold } from "@/lib/http/heldRunStore";
 import StillRunningLine from "@/components/ui/StillRunningLine";
 import { plainBrief } from "@/lib/coach/v5/briefText";
 import { namingSignedOut } from "@/lib/http/signedOut";
@@ -223,6 +226,20 @@ const DISSECT_MAX_S = 60;
  * ask-coach routes clear a stale claim by their holder's window (withAiRunClaim's holderMaxSeconds), so the hold lasts
  * claimStaleMs of that window from the press. Any other loss keeps the press's own window.
  */
+/**
+ * A stopped dissect or summary is kept in this tab per call (review round 49), so a reload inside its hold keeps the
+ * button off and says when it comes back. Only a stopped run is kept: it stored nothing, so what is stored when the page
+ * loads again is what a new copy is told apart from. A run that may still be going is not kept: its copy shows when it
+ * lands, and a press meanwhile gets the route's true "still being worked on".
+ */
+export const DISSECT_HOLD_SCOPE = "session-dissect";
+export const SUMMARY_HOLD_SCOPE = "session-summary";
+/**
+ * A stopped Ask Coach question is kept the same way, per call and question (review round 49). A reload forgets which
+ * questions were held, so asking a kept question again reads the saved chats instead of paying, and shows the held line.
+ */
+export const ASK_HOLD_SCOPE = "session-ask";
+
 function markLostHeld(run: LostRun, status: number | null, holderMaxS: number): LostRun {
   const lost = markLost(run, status);
   return lost.timedOut ? holdForHolder(lost, holderMaxS) : lost;
@@ -255,8 +272,9 @@ function DissectPanel({ sessionId }: { sessionId: string }) {
   const lostBeforeRef = useRef<string>(dissectKey(null));
   const lostRunRef = useRef<LostRun | null>(null);
   const [lostHold, setLostHold] = useState<null | "failed" | "running">(null);
-  // The platform stopped this press's run (504/408): the held line says so rather than "may still be running" (review round 48).
-  const [lostTimedOut, setLostTimedOut] = useState(false);
+  // The platform stopped this press's run (504/408): the held line says so rather than "may still be running" (review
+  // round 48), and when it comes back: this is the hold's end, or false (review round 49).
+  const [lostTimedOut, setLostTimedOut] = useState<number | false>(false);
   // Another press's run is still going (review round 43): the route's sentence, held behind a read-only Check again in
   // place of the lost-answer lines, since this press paid for nothing. Null when the hold is a lost answer.
   const busyRef = useRef<string | null>(null);
@@ -276,6 +294,13 @@ function DissectPanel({ sessionId }: { sessionId: string }) {
       storedKeyRef.current = dissectKey(d?.dissect ?? null);
       if (d?.dissect) setDissect(d.dissect as DissectView);
       setReadFailed(false);
+      const kept = lostRunRef.current ? null : readHold(DISSECT_HOLD_SCOPE, sessionId);
+      if (kept?.stopped) {
+        lostBeforeRef.current = storedKeyRef.current;
+        lostRunRef.current = runOfHold(kept);
+        setLostTimedOut(kept.endsAt);
+        setLostHold("running");
+      }
     } catch {
       if (!isLatest()) return SUPERSEDED;
       setReadFailed(true);
@@ -315,15 +340,18 @@ function DissectPanel({ sessionId }: { sessionId: string }) {
     if (v === "new" || v === "none") {
       busyRef.current = null;
       setBusyLine(null);
+      keepRun(DISSECT_HOLD_SCOPE, sessionId, null);
     }
-  }, []);
+  }, [sessionId]);
   const lose = useCallback(async (status: number | null) => {
     busyRef.current = null;
     setBusyLine(null);
     if (lostRunRef.current) lostRunRef.current = markLostHeld(lostRunRef.current, status, SESSION_RUN_HOLDER_MAX_S);
-    setLostTimedOut(lostRunRef.current?.timedOut === true);
+    const stopped = lostRunRef.current?.timedOut ? lostRunRef.current : null;
+    setLostTimedOut(stopped ? lostRunEndsAt(stopped) : false);
+    keepRun(DISSECT_HOLD_SCOPE, sessionId, stopped);
     settleLost(await readLost());
-  }, [readLost, settleLost]);
+  }, [sessionId, readLost, settleLost]);
   // The held line's Try again / Check again: a read only, never a run. Still failing keeps the line, which then says so.
   const checkLost = useCallback(async () => {
     const seen = await readLost();
@@ -417,7 +445,7 @@ function DissectPanel({ sessionId }: { sessionId: string }) {
         <LoadFailedLine onRetry={checkLost} className="text-xs text-amber-300">{busyLine ? BUSY_RUN_UNREAD : DISSECT_LOST_UNREAD}</LoadFailedLine>
       )}
       {lostHold === "running" && !loading && (
-        <StillRunningLine onCheck={checkLost} className="text-xs text-amber-300">{busyLine ?? (lostTimedOut ? DISSECT_STOPPED : DISSECT_LOST_RUNNING)}</StillRunningLine>
+        <StillRunningLine onCheck={checkLost} className="text-xs text-amber-300">{busyLine ?? (lostTimedOut ? `${DISSECT_STOPPED} ${comesBackSentence(lostTimedOut)}` : DISSECT_LOST_RUNNING)}</StillRunningLine>
       )}
 
       {readFailed && !hasContent && !loading && !error && (
@@ -565,8 +593,9 @@ function SummarizePanel({ sessionId }: { sessionId: string }) {
   const lostBeforeRef = useRef<string>(summaryKey({}));
   const lostRunRef = useRef<LostRun | null>(null);
   const [lostHold, setLostHold] = useState<null | "failed" | "running">(null);
-  // The platform stopped this press's run (504/408): the held line says so (review round 48).
-  const [lostTimedOut, setLostTimedOut] = useState(false);
+  // The platform stopped this press's run (504/408): the held line says so (review round 48), and when it comes back:
+  // this is the hold's end, or false (review round 49).
+  const [lostTimedOut, setLostTimedOut] = useState<number | false>(false);
   // Another press's run is still going (review round 43): its sentence, held behind a read-only Check again.
   const busyRef = useRef<string | null>(null);
   const [busyLine, setBusyLine] = useState<string | null>(null);
@@ -604,15 +633,18 @@ function SummarizePanel({ sessionId }: { sessionId: string }) {
     if (v === "new" || v === "none") {
       busyRef.current = null;
       setBusyLine(null);
+      keepRun(SUMMARY_HOLD_SCOPE, sessionId, null);
     }
-  }, []);
+  }, [sessionId]);
   const lose = useCallback(async (status: number | null) => {
     busyRef.current = null;
     setBusyLine(null);
     if (lostRunRef.current) lostRunRef.current = markLostHeld(lostRunRef.current, status, SESSION_RUN_HOLDER_MAX_S);
-    setLostTimedOut(lostRunRef.current?.timedOut === true);
+    const stopped = lostRunRef.current?.timedOut ? lostRunRef.current : null;
+    setLostTimedOut(stopped ? lostRunEndsAt(stopped) : false);
+    keepRun(SUMMARY_HOLD_SCOPE, sessionId, stopped);
     settleLost(await readLost());
-  }, [readLost, settleLost]);
+  }, [sessionId, readLost, settleLost]);
   // The held line's Try again reads, it never summarizes. Still failing keeps the line, which then says so.
   const checkLost = useCallback(async () => {
     settleLost(await readLost());
@@ -695,6 +727,18 @@ function SummarizePanel({ sessionId }: { sessionId: string }) {
         setReadFailed(false);
         const d = await res.json();
         if (cancelled) return;
+        // A stopped run kept from before a reload (review round 49): held again, and never summarized on opening, since
+        // the server still holds that run's claim.
+        const kept = lostRunRef.current ? null : readHold(SUMMARY_HOLD_SCOPE, sessionId);
+        if (kept?.stopped) {
+          if (hasStoredSummary(d)) apply(d);
+          lostBeforeRef.current = hasStoredSummary(d) ? summaryKey(d) : summaryKey({});
+          lostRunRef.current = runOfHold(kept);
+          setLostTimedOut(kept.endsAt);
+          setLostHold("running");
+          setLoading(false);
+          return;
+        }
         if (hasStoredSummary(d)) {
           apply(d);
           setLoading(false);
@@ -752,7 +796,7 @@ function SummarizePanel({ sessionId }: { sessionId: string }) {
         <LoadFailedLine onRetry={checkLost} className="text-xs text-amber-300">{busyLine ? BUSY_RUN_UNREAD : SUMMARY_LOST_UNREAD}</LoadFailedLine>
       )}
       {lostHold === "running" && !loading && (
-        <StillRunningLine onCheck={checkLost} className="text-xs text-amber-300">{busyLine ?? (lostTimedOut ? SUMMARY_STOPPED : SUMMARY_LOST_RUNNING)}</StillRunningLine>
+        <StillRunningLine onCheck={checkLost} className="text-xs text-amber-300">{busyLine ?? (lostTimedOut ? `${SUMMARY_STOPPED} ${comesBackSentence(lostTimedOut)}` : SUMMARY_LOST_RUNNING)}</StillRunningLine>
       )}
       {summary && (
         <p className="text-xs text-secondary leading-relaxed whitespace-pre-wrap">
@@ -955,10 +999,13 @@ function AskCoachPanel({ sessionId, onSeek }: { sessionId: string; onSeek?: (sec
     }
     const rest = lostRef.current.filter((l) => l.q !== q);
     if (v === "failed" || v === "running") putLost([...rest, { ...entry, hold: v }]);
-    else putLost(rest);
+    else {
+      putLost(rest);
+      keepRun(ASK_HOLD_SCOPE, `${sessionId}:${q}`, null);
+    }
     if (v === "none" && !found) setError(entry.busy ? BUSY_RUN_NONE : questionRef.current.trim() === q ? ASK_LOST_NONE : ASK_LOST_NONE_ELSEWHERE);
     else if (v !== "none") setError(null);
-  }, [putLost]);
+  }, [sessionId, putLost]);
   const checkLost = useCallback(async (q: string) => {
     settle(q, await readChats());
   }, [readChats, settle]);
@@ -985,6 +1032,13 @@ function AskCoachPanel({ sessionId, onSeek }: { sessionId: string; onSeek?: (sec
     };
     type AskAnswer = { answer?: string | null; chatId?: string | null; citations?: Citation[]; suppressed?: boolean; error?: string };
     try {
+      // A stopped run of this question kept from before a reload (review round 49): read the saved chats, never pay.
+      const kept = readHold(ASK_HOLD_SCOPE, `${sessionId}:${q}`);
+      if (kept?.stopped) {
+        putLost([...lostRef.current.filter((l) => l.q !== q), { ...entry, run: runOfHold(kept), hold: "running" }]);
+        settle(q, await readChats());
+        return;
+      }
       let res: Response | null = null;
       let body: AskAnswer | null = null;
       try {
@@ -1002,7 +1056,9 @@ function AskCoachPanel({ sessionId, onSeek }: { sessionId: string; onSeek?: (sec
       // this showed "HTTP 504" or a parser error).
       if (!res || (res.ok && !body) || (!res.ok && answerMayHaveLanded(res.status, body))) {
         // A 504/408 is held until the claim goes stale, by the cross-call Ask's window that shares the key (review round 48).
-        putLost([...lostRef.current.filter((l) => l.q !== q), { ...entry, run: markLostHeld(entry.run, res?.status ?? null, ASK_HOLDER_MAX_S) }]);
+        const run = markLostHeld(entry.run, res?.status ?? null, ASK_HOLDER_MAX_S);
+        if (run.timedOut) keepRun(ASK_HOLD_SCOPE, `${sessionId}:${q}`, run);
+        putLost([...lostRef.current.filter((l) => l.q !== q), { ...entry, run }]);
         settle(q, await readChats());
         return;
       }
@@ -1095,7 +1151,7 @@ function AskCoachPanel({ sessionId, onSeek }: { sessionId: string; onSeek?: (sec
       {!loading && lost.map((l) =>
         l.hold === "running" ? (
           <StillRunningLine key={l.q} onCheck={() => checkLost(l.q)} className="text-xs text-amber-300 mt-2">
-            {l.busy ?? (l.run.timedOut ? askStoppedLine(l.q) : `The coach has not answered “${l.q}” yet, so the answer may still be on its way. Use Check again in a minute to look before asking again, so it is not asked twice.`)}
+            {l.busy ?? (l.run.timedOut ? `${askStoppedLine(l.q)} ${comesBackSentence(lostRunEndsAt(l.run))}` : `The coach has not answered “${l.q}” yet, so the answer may still be on its way. Use Check again in a minute to look before asking again, so it is not asked twice.`)}
           </StillRunningLine>
         ) : (
           <LoadFailedLine key={l.q} onRetry={() => checkLost(l.q)} className="text-xs text-amber-300 mt-2">

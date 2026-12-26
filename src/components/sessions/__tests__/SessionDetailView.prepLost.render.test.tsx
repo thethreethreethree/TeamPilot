@@ -10,7 +10,8 @@ import { claimStaleMs, LOST_MARGIN_MS, stoppedRunLine } from "@/lib/http/lostAns
  * answer, or the route's 409 busy answer, holds Prep me with a role="status" line until the route's minute plus the
  * margin has passed, then frees it with one role="alert" sentence; a refusal with a sentence is said with role="alert".
  */
-vi.mock("next/navigation", () => ({ useParams: () => ({ id: "s1" }), useRouter: () => ({ push: vi.fn(), replace: vi.fn() }) }));
+const route = vi.hoisted(() => ({ id: "s1" }));
+vi.mock("next/navigation", () => ({ useParams: () => ({ id: route.id }), useRouter: () => ({ push: vi.fn(), replace: vi.fn() }) }));
 vi.mock("@/components/experience/ExperienceModeProvider", () => ({ useExperienceMode: () => ({ isStandard: false, mode: "expert" }) }));
 vi.mock("@/lib/hooks/useRemoteMacroMode", () => ({ useRemoteMacroMode: () => ({ enabled: false }) }));
 vi.mock("@/lib/hooks/useCurrentUserId", () => ({ useCurrentUserId: () => "rep1" }));
@@ -39,13 +40,14 @@ const json = (status: number, body: unknown) => new Response(JSON.stringify(body
 const WHAT = "The prep";
 const PREP = { hasContent: true, opening: "Start with the street.", likelyObjections: [], keyValue: "Speed.", failed: false };
 
-afterEach(() => { cleanup(); vi.unstubAllGlobals(); vi.useRealTimers(); });
+afterEach(() => { cleanup(); vi.unstubAllGlobals(); vi.useRealTimers(); window.sessionStorage.clear(); route.id = "s1"; });
 
 function serve(post: () => Promise<Response>) {
   const state = { posts: 0 };
   vi.stubGlobal("fetch", vi.fn(async (url: string, init?: RequestInit) => {
-    if (url === "/api/coach/sales-session/s1") return json(200, { session: SESSION, transcript: [{ id: "t1", speaker: "agent", text: "hi", seq: 1 }] });
-    if (url === "/api/coach/sales-session/s1/prep" && init?.method === "POST") { state.posts += 1; return post(); }
+    const call = /^\/api\/coach\/sales-session\/(s1|s2)(\/prep)?$/.exec(url);
+    if (call && !call[2]) return json(200, { session: { ...SESSION, id: call[1] }, transcript: [{ id: "t1", speaker: "agent", text: "hi", seq: 1 }] });
+    if (call && init?.method === "POST") { state.posts += 1; return post(); }
     if (url.includes("/review?")) return json(200, { review: null });
     return json(200, {});
   }));
@@ -96,6 +98,37 @@ describe("Prep me when its answer was lost", () => {
     await act(async () => { vi.advanceTimersByTime(claimStaleMs(60) - 60_000 - 5_000 + 1_000); });
     expect((await screen.findByText(freedRunLine(WHAT))).getAttribute("role")).toBe("alert");
     expect((await prepButton()).disabled).toBe(false);
+    expect(state.posts).toBe(1);
+  });
+  // Review round 49: the hold is kept in this tab per call, so a reload inside it shows the stopped line and pays nothing.
+  it("a stopped prep is still held after a reload, and a press sends nothing", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const state = serve(async () => new Response("<html>timeout</html>", { status: 504 }));
+    await show();
+    fireEvent.click(await prepButton());
+    const stopped = stoppedRunLine(WHAT, "the button stays off");
+    expect(await screen.findByText(stopped, { exact: false })).toBeTruthy();
+    cleanup();
+    await show();
+    expect((await screen.findByText(stopped, { exact: false })).getAttribute("role")).toBe("status");
+    const button = await prepButton();
+    expect(button.disabled).toBe(true);
+    button.disabled = false;
+    fireEvent.click(button);
+    await act(async () => { await vi.advanceTimersByTimeAsync(1_000); });
+    expect(state.posts).toBe(1);
+    expect(screen.queryByText(/already being written/)).toBeNull();
+  });
+  it("a stopped prep on one call does not hold Prep me on another call (review round 49)", async () => {
+    const state = serve(async () => new Response("<html>timeout</html>", { status: 504 }));
+    await show();
+    fireEvent.click(await prepButton());
+    expect(await screen.findByText(stoppedRunLine(WHAT, "the button stays off"), { exact: false })).toBeTruthy();
+    cleanup();
+    route.id = "s2";
+    await show();
+    await waitFor(async () => expect((await prepButton()).disabled).toBe(false));
+    expect(screen.queryByText(stoppedRunLine(WHAT, "the button stays off"), { exact: false })).toBeNull();
     expect(state.posts).toBe(1);
   });
   it("a gateway's error with no sentence holds it the same way", async () => {

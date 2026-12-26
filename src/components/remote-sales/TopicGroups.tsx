@@ -38,7 +38,7 @@ export function TopicGroups({ module, onChanged }: { module: "remote_sales" | "s
   const [loadReason, setLoadReason] = useState<string | null>(null);
   const [drafts, setDrafts] = useState<Draft[] | null>(null);
   const [asking, setAsking] = useState(false);
-  const suggestRun = usePaidRunHold(SUGGEST_MAX_S);
+  const suggestRun = usePaidRunHold(SUGGEST_MAX_S, "topic-groups-suggest");
   const suggestHold = suggestRun.holds[module];
   // `alert`: the note is a refusal, announced as one; a note that only informs is a status (sweep 2026-12-25: every note
   // was a status, so a refusal was never announced).

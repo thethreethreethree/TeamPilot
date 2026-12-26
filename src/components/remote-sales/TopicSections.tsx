@@ -6,7 +6,9 @@ import { errorText } from "@/lib/http/errorText";
 import LoadFailedLine from "@/components/ui/LoadFailedLine";
 import { sendJson } from "@/lib/http/fetchJson";
 import StillRunningLine from "@/components/ui/StillRunningLine";
-import { lostVerdict, markLost, startLostRun, type LostRun } from "@/lib/http/lostAnswer";
+import { BUSY_RUN_LINE, BUSY_RUN_NONE, BUSY_RUN_UNREAD, busyRunSentence, lostRunEndsAt, lostVerdict, markLost, startLostRun, stoppedRunLine, type LostRun } from "@/lib/http/lostAnswer";
+import { RUN_CLAIMS } from "@/lib/http/webRunWindows";
+import { keepRun, readHold, runOfHold } from "@/lib/http/heldRunStore";
 
 /**
  * Topic sections on the call page (Gong F11.11; founder picker 2026-11-27 "On request per call"; topicSections.ts).
@@ -21,6 +23,8 @@ const mmss = (ms: number) => `${Math.floor(ms / 60000)}:${String(Math.floor((ms 
 const BAND = ["bg-brand/70", "bg-brand/35", "bg-brand/55", "bg-brand/20"];
 /** The topic-sections route's maxDuration (src/app/api/coach/remote/[id]/topic-sections/route.ts). */
 export const TOPIC_SECTIONS_MAX_S = 60;
+/** Whether the topic-sections route takes a run claim (RUN_CLAIMS, review round 49): a 504 there is held until the claim goes stale. */
+const TOPIC_SECTIONS_CLAIMED = RUN_CLAIMS["POST coach/remote/[id]/topic-sections"].claimed;
 const LOST_FAILED =
   "The server did not answer, so this call may have been split already, and its sections could not be read again. Show topic sections waits until Try again reads them, so the call is not split twice.";
 const LOST_RUNNING =
@@ -28,6 +32,14 @@ const LOST_RUNNING =
 const LOST_NONE =
   "The server did not answer, and the sections read just now show none, so the split probably did not run. Press Show topic sections again anyway to split it.";
 const LOST_LANDED = "The server did not answer, but the call was split: its sections are below.";
+/** The split already going when this press was answered 409 `building` has finished (review round 50). */
+const BUSY_LANDED = "The split that was already running has finished: its sections are below.";
+/**
+ * A split the platform stopped (504/408), or one held behind another press's split (409 `building`), is kept in this tab
+ * per call (review round 50), so a reload inside the hold keeps Show topic sections off, with the same line. The route's claim is per call and transcript version
+ * (topicSectionsRunKey); a reload shows the same version, so the call is the key here.
+ */
+export const TOPIC_SECTIONS_HOLD_SCOPE = "topic-sections";
 
 export function TopicSections({ sessionId, onSeek }: { sessionId: string; onSeek?: (seconds: number) => void }) {
   const [state, setState] = useState<{ sections: Section[] | null; lines: number | null; of: number | null; hasTranscript: boolean } | "loading" | "failed">("loading");
@@ -48,15 +60,43 @@ export function TopicSections({ sessionId, onSeek }: { sessionId: string; onSeek
   // "again anyway"), "landed" (the sections are there). Any read that works settles it. `lostRun` is the press.
   const [lost, setLost] = useState<"failed" | "running" | "none" | "landed" | null>(null);
   const lostRun = useRef<LostRun | null>(null);
+  // The route's sentence when the split was answered 409 `building`: another press's split holds the claim, nothing was
+  // paid for, and that split saves the sections (fixer 34 follow-up, review round 50). The held lines then say so.
+  const [busyLine, setBusyLine] = useState<string | null>(null);
+  // The same sentence, for the callbacks that keep the hold (review round 50).
+  const busyNow = useRef<string | null>(null);
+  // When a split the platform stopped is let go of by the server, for its line, or false (review round 50).
+  const [stoppedAt, setStoppedAt] = useState<number | false>(false);
+  // A held split is kept in this tab while it is a stopped or busy one that may still be held (review round 50).
+  const keep = useCallback((run: LostRun | null): void => {
+    const stopped = run?.timedOut === true ? run : null;
+    const busy = busyNow.current !== null;
+    keepRun(TOPIC_SECTIONS_HOLD_SCOPE, sessionId, stopped || busy ? run : null, busy && !stopped);
+    setStoppedAt(stopped ? lostRunEndsAt(stopped) : false);
+  }, [sessionId]);
+  // A stopped or busy split held before a reload: held again, as the press left it, until a read settles it.
+  const restore = useCallback((): void => {
+    if (lostRun.current) return;
+    const kept = readHold(TOPIC_SECTIONS_HOLD_SCOPE, sessionId);
+    if (!kept || !(kept.stopped || kept.busy)) return;
+    lostRun.current = runOfHold(kept);
+    if (kept.busy) {
+      busyNow.current = BUSY_RUN_LINE;
+      setBusyLine(BUSY_RUN_LINE);
+    }
+  }, [sessionId]);
   const settleLost = useCallback((sections: Section[] | null): void => {
     const run = lostRun.current;
     if (!run) return;
     if (sections && sections.length > 0) {
       lostRun.current = null;
+      keep(null);
       return setLost("landed");
     }
-    setLost(lostVerdict("none", run) === "running" ? "running" : "none");
-  }, []);
+    const running = lostVerdict("none", run) === "running";
+    keep(running ? run : null);
+    setLost(running ? "running" : "none");
+  }, [keep]);
 
   // Resolves to whether the sections were read, so a line after a lost answer says "read again" only when it was.
   // `isLive` lets the effect drop an answer for a call no longer shown.
@@ -70,17 +110,24 @@ export function TopicSections({ sessionId, onSeek }: { sessionId: string; onSeek
       setCanRename(j.canRename === true);
       setTitlesFailed(j.titlesFailed === true);
       setRefreshFailed(false);
-      settleLost(Array.isArray(j.sections) ? j.sections : null);
+      const sections = Array.isArray(j.sections) ? j.sections : null;
+      if (sections && sections.length > 0) keepRun(TOPIC_SECTIONS_HOLD_SCOPE, sessionId, null);
+      else restore();
+      settleLost(sections);
       return true;
     } catch {
       if (!isLive()) return false;
       setState((prev) => (typeof prev === "object" ? prev : "failed"));
       setRefreshFailed(true);
       // A held split whose read failed waits behind Try again; "none" was shown by a read that worked, and stays.
-      if (lostRun.current) setLost((l) => (l === "none" ? l : "failed"));
+      restore();
+      if (lostRun.current) {
+        keep(lostRun.current);
+        setLost((l) => (l === "none" ? l : "failed"));
+      }
       return false;
     }
-  }, [sessionId, settleLost]);
+  }, [sessionId, settleLost, restore, keep]);
   useEffect(() => {
     let live = true;
     void read(() => live);
@@ -113,6 +160,9 @@ export function TopicSections({ sessionId, onSeek }: { sessionId: string; onSeek
     setBusy(true);
     setMsg(null);
     setLost(null);
+    setBusyLine(null);
+    busyNow.current = null;
+    setStoppedAt(false);
     lostRun.current = null;
     const press = startLostRun(TOPIC_SECTIONS_MAX_S);
     try {
@@ -121,8 +171,17 @@ export function TopicSections({ sessionId, onSeek }: { sessionId: string; onSeek
       // No answer: the split may have run (it is billed), or may still be running, so the saved sections are read again
       // and the button waits for what they show (sweep 2026-12-25).
       if (r.unknown) {
-        // The topic-sections route takes no run claim, so a 504 only says it ended (review round 48).
-        lostRun.current = markLost(press, r.status, false);
+        // A 504 on the topic-sections route is held until its run claim goes stale (review round 49).
+        lostRun.current = markLost(press, r.status, TOPIC_SECTIONS_CLAIMED);
+        setLost("failed");
+        await read();
+        return;
+      }
+      const busySaid = busyRunSentence(r.status, r.j);
+      if (busySaid) {
+        lostRun.current = press;
+        busyNow.current = busySaid;
+        setBusyLine(busySaid);
         setLost("failed");
         await read();
         return;
@@ -202,13 +261,13 @@ export function TopicSections({ sessionId, onSeek }: { sessionId: string; onSeek
       {/* Every message here is a refusal (sweep 2026-12-25: they were role="status", so none was announced). */}
       {msg && <p role="alert" className="text-xs text-amber-700 dark:text-amber-300">{msg}</p>}
       {lost === "failed" && !busy && (
-        <LoadFailedLine onRetry={() => read()} className="text-xs text-amber-700 dark:text-amber-300">{LOST_FAILED}</LoadFailedLine>
+        <LoadFailedLine onRetry={() => read()} className="text-xs text-amber-700 dark:text-amber-300">{busyLine ? BUSY_RUN_UNREAD : LOST_FAILED}</LoadFailedLine>
       )}
       {lost === "running" && (
-        <StillRunningLine onCheck={() => read()} className="text-xs text-amber-700 dark:text-amber-300">{LOST_RUNNING}</StillRunningLine>
+        <StillRunningLine onCheck={() => read()} className="text-xs text-amber-700 dark:text-amber-300">{stoppedAt ? stoppedRunLine("The split", "Show topic sections stays off", stoppedAt) : (busyLine ?? LOST_RUNNING)}</StillRunningLine>
       )}
-      {lost === "none" && <p role="status" className="text-xs text-amber-700 dark:text-amber-300">{LOST_NONE}</p>}
-      {lost === "landed" && <p role="status" className="text-xs text-muted">{LOST_LANDED}</p>}
+      {lost === "none" && <p role="status" className="text-xs text-amber-700 dark:text-amber-300">{busyLine ? BUSY_RUN_NONE : LOST_NONE}</p>}
+      {lost === "landed" && <p role="status" className="text-xs text-muted">{busyLine ? BUSY_LANDED : LOST_LANDED}</p>}
       {/* The split line whose read failed says the same and holds its own Try again (sweep 2026-12-25). */}
       {refreshFailed && lost !== "failed" && <LoadFailedLine onRetry={() => read()} className="text-xs text-amber-700 dark:text-amber-300">The last refresh of the topic sections did not finish. What is shown is from the last load and may be out of date.</LoadFailedLine>}
     </section>

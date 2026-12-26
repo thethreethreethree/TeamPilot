@@ -1,4 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
+import { readdirSync, readFileSync } from "node:fs";
+import path from "node:path";
 
 /**
  * Review round 48: requireSalesCoachManager answered null for both "not signed in" and "not a manager", and the routes
@@ -14,6 +16,10 @@ vi.mock("@/lib/supabase/auth-helpers", () => ({
 }));
 vi.mock("@/lib/supabase/admin", () => ({ createAdminClient: vi.fn() }));
 vi.mock("@/lib/api/rateLimit", () => ({ rateLimit: () => null }));
+// Signed out on every path a route may ask (review round 49): no cookie session, and a server client with no user.
+vi.mock("@/lib/supabase/server", () => ({
+  createClient: vi.fn(async () => ({ auth: { getUser: async () => ({ data: { user: null }, error: null }) } })),
+}));
 
 import { getCurrentAuthContext } from "@/lib/supabase/auth-helpers";
 import { createAdminClient } from "@/lib/supabase/admin";
@@ -105,5 +111,62 @@ describe("salesCoachManagerOrRefusal and the verdict it consumes", () => {
     setAuth(null);
     await salesCoachManagerOrRefusal(new Request("http://localhost/x"));
     expect(createAdminClient).not.toHaveBeenCalled();
+  });
+});
+
+/**
+ * Every route, not a sample (review round 49). Five routes were driven above, and a route put back on
+ * requireSalesCoachManager with its own 403 (assignments' POST) still passed. So every route file that uses the
+ * manager helpers is read from disk, and every handler it exports is called signed out: each must answer 401
+ * "Not authenticated.", never "Managers only." or another refusal that sign-in cannot fix.
+ */
+const API = path.resolve(__dirname, "../../../app/api");
+const HANDLER = /export\s+(?:async\s+)?function\s+(GET|POST|PUT|PATCH|DELETE)\s*\(|export\s+const\s+(GET|POST|PUT|PATCH|DELETE)\s*=/g;
+function routeFiles(dir: string): string[] {
+  return readdirSync(dir, { withFileTypes: true }).flatMap((e) => {
+    const p = path.join(dir, e.name);
+    if (e.isDirectory()) return e.name === "__tests__" ? [] : routeFiles(p);
+    return e.name === "route.ts" ? [p] : [];
+  });
+}
+const MANAGER_ROUTES = routeFiles(API)
+  .map((f) => ({ f, src: readFileSync(f, "utf8") }))
+  .filter(({ src }) => /\bsalesCoachManagerOrRefusal\(/.test(src))
+  .flatMap(({ f, src }) => {
+    const rel = path.relative(API, path.dirname(f)).split(path.sep).join("/");
+    return [...new Set([...src.matchAll(HANDLER)].map((m) => (m[1] ?? m[2])!))].map((method) => ({ name: `${method} ${rel}`, file: f, rel, method }));
+  });
+
+// The routes that check the body's shape before the caller (a bad body is a 400 to anyone): a well-formed one, so the
+// signed-out caller reaches the sign-in check.
+const BODIES: Record<string, unknown> = {
+  "POST coach/sales-session/pitch-score/disputes": { pitchId: "11111111-1111-4111-8111-111111111111", note: "Agreed, it was a hit." },
+  "POST coach/sales-session/pitch-score/override": {
+    pitchId: "11111111-1111-4111-8111-111111111111",
+    itemType: "element",
+    itemId: "introduction",
+    newValue: "hit",
+    reason: "Heard it at 0:40.",
+  },
+};
+
+describe("every route that uses salesCoachManagerOrRefusal: each handler signed out is 401 (review round 49)", () => {
+  it("finds the routes, assignments' POST among them", () => {
+    expect(MANAGER_ROUTES.length).toBeGreaterThan(40);
+    expect(MANAGER_ROUTES.map((r) => r.name)).toContain("POST coach/remote/assignments");
+  });
+
+  it.each(MANAGER_ROUTES)("$name signed out answers 401 Not authenticated.", async ({ file, rel, method }) => {
+    setAuth(null);
+    const mod = (await import(/* @vite-ignore */ file)) as Record<string, (req: unknown, ctx: unknown) => Promise<Response>>;
+    const UUID = "11111111-1111-4111-8111-111111111111";
+    // Every dynamic segment of the path a well-formed id, so a route that checks its ids first still reaches auth.
+    const params: Record<string, string> = {};
+    for (const m of rel.matchAll(/\[(\w+)\]/g)) params[m[1]!] = UUID;
+    const url = `http://localhost/api/${rel.replace(/\[(\w+)\]/g, UUID)}`;
+    const init: { method?: string; headers?: Record<string, string>; body?: string } = method === "GET" ? {} : { method, headers: { "Content-Type": "application/json" }, body: JSON.stringify(BODIES[`${method} ${rel}`] ?? {}) };
+    const { NextRequest } = await import("next/server");
+    const res = await mod[method]!(new NextRequest(url, init), { params: Promise.resolve(params) });
+    expect({ status: res.status, body: await res.json() }).toEqual({ status: 401, body: { error: "Not authenticated." } });
   });
 });

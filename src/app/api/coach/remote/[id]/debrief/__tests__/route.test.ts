@@ -15,6 +15,24 @@ const st = vi.hoisted(() => ({
   insertError: null as null | { message: string },
   inserts: [] as Array<Record<string, unknown>>,
 }));
+// The run claim (review round 49): a stand-in for withAiRunClaim that holds a key while its run goes.
+const claim = vi.hoisted(() => ({ keys: [] as string[], live: new Set<string>(), max: [] as number[] }));
+vi.mock("@/lib/api/aiRunClaim", async () => {
+  const { NextResponse } = await import("next/server");
+  return {
+    withAiRunClaim: async (a: { key: string; maxDurationSeconds: number }, run: (c: string) => Promise<unknown>) => {
+      claim.keys.push(a.key);
+      claim.max.push(a.maxDurationSeconds);
+      if (claim.live.has(a.key)) return NextResponse.json({ error: "This is still being worked on. Check again in a minute.", building: true }, { status: 409 });
+      claim.live.add(a.key);
+      try {
+        return await run("won");
+      } finally {
+        claim.live.delete(a.key);
+      }
+    },
+  };
+});
 vi.mock("@/lib/api/rateLimit", () => ({ rateLimit: () => null }));
 vi.mock("@/lib/api/resolveApiAuth", () => ({ resolveApiAuth: vi.fn(async () => ({ userId: st.user, companyId: "co1" })) }));
 vi.mock("@/lib/supabase/server", () => ({ createClient: vi.fn() }));
@@ -50,6 +68,7 @@ vi.mock("@/lib/supabase/admin", () => ({
 
 import { meetingDebriefCoach } from "@/lib/claude";
 import { GET, POST } from "../route";
+import { debriefRunKey } from "@/lib/coach/remote/askRunKey";
 
 const CALL = "11111111-1111-4111-8111-111111111111";
 const ctx = { params: Promise.resolve({ id: CALL }) };
@@ -70,6 +89,9 @@ beforeEach(() => {
   st.inserts = [];
   gate.tree = true;
   gate.hidden = false;
+  claim.keys = [];
+  claim.max = [];
+  claim.live.clear();
   ai.mockResolvedValue({
     suppressed: false,
     text: JSON.stringify({
@@ -173,5 +195,33 @@ describe("GET — the rep and their managers only", () => {
   it("a failed read is 500, never 'no debrief yet'", async () => {
     st.readError = { message: "down" };
     expect((await get()).status).toBe(500);
+  });
+});
+
+describe("POST — one answer per debrief at a time (review round 49)", () => {
+  it("the same words sent while the first answer is being written are a 409 building: nothing saved twice, nothing paid; the first press runs", async () => {
+    const key = debriefRunKey("rep-1", { sessionId: CALL, text: DEBRIEF });
+    claim.live.add(key);
+    const held = await post(DEBRIEF);
+    expect(held.status).toBe(409);
+    expect(await held.json()).toMatchObject({ building: true });
+    expect(st.inserts).toEqual([]);
+    expect(ai).not.toHaveBeenCalled();
+    claim.live.clear();
+    const first = await post(DEBRIEF);
+    expect(first.status).toBe(200);
+    expect(ai).toHaveBeenCalledTimes(1);
+    expect(claim.keys).toEqual([key, key]);
+    expect(claim.max).toEqual([60, 60]);
+  });
+
+  it("the key holds the call's and the rep's ids and a hash, never the rep's words, and other words are another key", () => {
+    const key = debriefRunKey("rep-1", { sessionId: CALL, text: DEBRIEF });
+    expect(key).toMatch(new RegExp(`^debrief:rep-1:[0-9a-f]{64}$`));
+    expect(key).not.toContain("price");
+    expect(debriefRunKey("rep-1", { sessionId: CALL, text: `  ${DEBRIEF} ` })).toBe(key);
+    expect(debriefRunKey("rep-1", { sessionId: CALL, text: `${DEBRIEF} More.` })).not.toBe(key);
+    expect(debriefRunKey("rep-1", { sessionId: "22222222-2222-4222-8222-222222222222", text: DEBRIEF })).not.toBe(key);
+    expect(debriefRunKey("11111111-1111-4111-8111-111111111111", { sessionId: CALL, text: DEBRIEF }).length).toBeLessThanOrEqual(200);
   });
 });

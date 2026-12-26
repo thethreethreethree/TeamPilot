@@ -225,7 +225,19 @@ export const FeedbackCreateSchema = z.object({
   viewport: z.record(z.string(), z.unknown()).optional().default({}),
   payload: z.record(z.string(), z.unknown()).optional().default({}),
   parent_id: z.string().uuid().optional().nullable(),
+  /** Also send this report to EloState support (C-COM-14, 2026-12-26; off unless the person ticks it). */
+  to_support: z.boolean().optional().default(false),
 });
+
+/** A sender's reply on their support request (C-COM-14, 2026-12-26; 0602 caps a note at 4000). */
+export const SupportReplySchema = z.object({ note: z.string().trim().min(1).max(4000) });
+/** EloState support's answer: a status, a note, or both (0602). */
+export const SupportUpdateSchema = z
+  .object({
+    status: z.enum(["received", "looking_into_it", "need_more_info", "fixed", "wont_fix"]).optional(),
+    note: z.string().trim().max(4000).optional().default(""),
+  })
+  .refine((v) => v.status !== undefined || v.note.length > 0, { message: "Choose a status or write a note." });
 
 export const FeedbackStatusPatchSchema = z.object({
   status: z.enum(FEEDBACK_STATUSES),

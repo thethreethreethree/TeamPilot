@@ -40,7 +40,7 @@ export function AskAccounts({ scope, ids, waiting = false }: { scope: "mine" | "
     setBusy(false);
   }, [scope, idsKey]);
 
-  const askRun = usePaidRunHold(ASK_ACCOUNTS_MAX_S);
+  const askRun = usePaidRunHold(ASK_ACCOUNTS_MAX_S, `ask-accounts:${scope}`);
   const ask = async (question: string) => {
     const text = question.trim();
     if (text.length < 3 || busy || waiting || askRun.held(text)) return;

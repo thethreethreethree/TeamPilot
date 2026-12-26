@@ -45,7 +45,7 @@ export default function DissectPage() {
   // A dissect is not saved until Save the topic, so a lost answer holds Dissect until that run has had time to finish,
   // and the route's busy answer does the same (sweep 2026-12-26): a second press paid for a second dissect. The hold
   // outlives Close the topic, because the run it waits on goes on either way.
-  const analyzeRun = usePaidRunHold(DISSECT_ANALYZE_MAX_S);
+  const analyzeRun = usePaidRunHold(DISSECT_ANALYZE_MAX_S, "dissect-analyze");
   const analyzeHold = analyzeRun.holds.dissect;
 
   // Ask Coach thread (ephemeral).

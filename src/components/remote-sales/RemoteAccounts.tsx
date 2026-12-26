@@ -252,7 +252,8 @@ export function RemoteAccounts() {
         // A search narrows `rows` on the server, so it counts as narrowing too (review 2026-12-15): without it the
         // question covered every account while the screen showed the searched few.
         // While a reload runs the rows on screen are the old search's (Accounts review 2026-12-21): Ask waits for the new ones.
-        return kept.length > 0 ? <AskAccounts scope={scope} ids={kept.length < rows.length || q.trim() ? kept.map((a) => a.id) : undefined} waiting={state === "loading"} /> : null;
+        // key (review round 50): a new panel per Mine/Team, so a hold or an answer from one is never shown under the other.
+        return kept.length > 0 ? <AskAccounts key={scope} scope={scope} ids={kept.length < rows.length || q.trim() ? kept.map((a) => a.id) : undefined} waiting={state === "loading"} /> : null;
       })()}
 
       {/* A reload (after a search, or saving the onboarding steps) that fails keeps the accounts shown and says so. */}

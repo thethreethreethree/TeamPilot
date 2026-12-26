@@ -12,6 +12,8 @@ import { audioBaseIso } from "@/lib/coach/v5/segmentTiming";
 import { CONVERSATION_IS_DATA } from "@/lib/care/toolPrompts";
 import { topicSectionsCoach } from "@/lib/claude";
 import { requireSalesCoachManager } from "@/lib/api/requireSalesCoachManager";
+import { withAiRunClaim } from "@/lib/api/aiRunClaim";
+import { topicSectionsRunKey } from "@/lib/coach/remote/macroRunKeys";
 import { fetchAllPagedResult } from "@/lib/supabase/paginate";
 import { currentTitles, withTitles } from "@/lib/coach/remote/topicTitles";
 import { coveredLines, parseSections, SECTION_LINES, TOPIC_SECTIONS_SYSTEM, type TopicSection } from "@/lib/coach/remote/topicSections";
@@ -102,31 +104,40 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
   if (!isRemoteContext(o.session.context) || !isSalesCall(o.session.sessionKind ?? "sales")) return NextResponse.json({ error: "Topic sections are for phone and video sales calls." }, { status: 400 });
   if (!o.loaded) return NextResponse.json({ error: "Couldn't read this call's transcript — try again." }, { status: 500 });
   if (o.loaded.lines.length < 6) return NextResponse.json({ error: "This call's transcript is too short to split into topics." }, { status: 409 });
-  const already = await stored(o.db, id, o.loaded.version);
-  if (already === "failed") return NextResponse.json({ error: "Couldn't read this call's topic sections." }, { status: 500 });
-  if (already) return NextResponse.json({ ...(await titled(req, o.db, already.sections)), lines: already.lines, of: already.of, stored: true });
-  const lines = o.loaded.lines.slice(0, SECTION_LINES).map((l) => ({ ...l, text: l.text.slice(0, 240) }));
-  const ai = await topicSectionsCoach({
-    companyId: ctx.companyId,
-    systemPrompt: TOPIC_SECTIONS_SYSTEM + CONVERSATION_IS_DATA,
-    userMessage: `Transcript:\n${numberedTranscript(lines)}`,
-    sessionId: id,
+  const loaded = o.loaded;
+  const first = await stored(o.db, id, loaded.version);
+  if (first === "failed") return NextResponse.json({ error: "Couldn't read this call's topic sections." }, { status: 500 });
+  if (first) return NextResponse.json({ ...(await titled(req, o.db, first.sections)), lines: first.lines, of: first.of, stored: true });
+  // One split per transcript version at a time, whoever presses it (review round 49): the split is stored once for the
+  // call and version and shown to everyone who can open it, so a second press while the first was still reading found
+  // nothing stored and paid again. Read again inside the hold, so a press that came in as the first one finished finds it.
+  return withAiRunClaim({ key: topicSectionsRunKey(id, loaded.version), companyId: o.session.companyId, maxDurationSeconds: maxDuration, label: "topic-sections" }, async () => {
+    const already = await stored(o.db, id, loaded.version);
+    if (already === "failed") return NextResponse.json({ error: "Couldn't read this call's topic sections." }, { status: 500 });
+    if (already) return NextResponse.json({ ...(await titled(req, o.db, already.sections)), lines: already.lines, of: already.of, stored: true });
+    const lines = loaded.lines.slice(0, SECTION_LINES).map((l) => ({ ...l, text: l.text.slice(0, 240) }));
+    const ai = await topicSectionsCoach({
+      companyId: ctx.companyId,
+      systemPrompt: TOPIC_SECTIONS_SYSTEM + CONVERSATION_IS_DATA,
+      userMessage: `Transcript:\n${numberedTranscript(lines)}`,
+      sessionId: id,
+    });
+    if (ai.suppressed) return NextResponse.json({ error: "The coach isn't answering on this account right now." }, { status: 409 });
+    const sections = ai.text.trim() ? parseSections(ai.text, lines) : null;
+    if (!sections) return NextResponse.json({ error: "The topic split didn't come back usable — try again." }, { status: 502 });
+    // `lines`: how much of the call the sections cover (they may stop before the last line sent); `of`: the whole call.
+    const payload: Stored = { sections, transcript_version: loaded.version, lines: coveredLines(sections, lines), of: loaded.lines.length };
+    const { error } = await createAdminClient().from("events").insert({
+      company_id: o.session.companyId,
+      actor: ctx.userId,
+      kind: KIND,
+      subject: `sales_session:${id}`,
+      payload,
+    });
+    if (error) {
+      console.error(`[topic-sections] store failed session=${id}: ${error.message}`);
+      return NextResponse.json({ error: "The topic split couldn't be saved — try again." }, { status: 500 });
+    }
+    return NextResponse.json({ ...(await titled(req, o.db, sections)), lines: payload.lines, of: payload.of, stored: false });
   });
-  if (ai.suppressed) return NextResponse.json({ error: "The coach isn't answering on this account right now." }, { status: 409 });
-  const sections = ai.text.trim() ? parseSections(ai.text, lines) : null;
-  if (!sections) return NextResponse.json({ error: "The topic split didn't come back usable — try again." }, { status: 502 });
-  // `lines`: how much of the call the sections cover (they may stop before the last line sent); `of`: the whole call.
-  const payload: Stored = { sections, transcript_version: o.loaded.version, lines: coveredLines(sections, lines), of: o.loaded.lines.length };
-  const { error } = await createAdminClient().from("events").insert({
-    company_id: o.session.companyId,
-    actor: ctx.userId,
-    kind: KIND,
-    subject: `sales_session:${id}`,
-    payload,
-  });
-  if (error) {
-    console.error(`[topic-sections] store failed session=${id}: ${error.message}`);
-    return NextResponse.json({ error: "The topic split couldn't be saved — try again." }, { status: 500 });
-  }
-  return NextResponse.json({ ...(await titled(req, o.db, sections)), lines: payload.lines, of: payload.of, stored: false });
 }

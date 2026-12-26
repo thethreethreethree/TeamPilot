@@ -33,7 +33,8 @@ import { speakerName } from "@/lib/coach/v5/speakerName";
 import { isSalesCall } from "@/lib/coach/v5/salesOnly";
 import LoadFailedLine from "@/components/ui/LoadFailedLine";
 import StillRunningLine from "@/components/ui/StillRunningLine";
-import { BUSY_RUN_NONE, BUSY_RUN_UNREAD, busyRunSentence, lostVerdict, markLost, stableKey, startLostRun, stoppedRunLine, type LostRead, type LostRun } from "@/lib/http/lostAnswer";
+import { BUSY_RUN_NONE, BUSY_RUN_UNREAD, busyRunSentence, comesBackSentence, lostRunEndsAt, lostVerdict, markLost, stableKey, startLostRun, stoppedRunLine, type LostRead, type LostRun } from "@/lib/http/lostAnswer";
+import { keepRun, readHold, runOfHold } from "@/lib/http/heldRunStore";
 import { useLatestOnly } from "@/lib/hooks/useLatestOnly";
 import { useHeldRun } from "@/lib/hooks/useHeldRun";
 import { madeSincePress } from "@/lib/http/madeSincePress";
@@ -152,6 +153,13 @@ const REVIEW_LOST_RUNNING =
 const REVIEW_LOST_NEW = "The review the server wrote is shown below.";
 /** The platform stopped the review's run (504/408): held until the server lets go of it (review round 48). */
 export const REVIEW_STOPPED = stoppedRunLine("The review", "generating another stays off");
+/**
+ * A stopped review is kept in this tab per call (review round 49), so a reload inside its hold keeps Generate off
+ * instead of pressing into the server's claim. Only a stopped run is kept: it saved nothing, so the review the page
+ * reads on mount is the one to judge against. A run that may still be going is not kept: after a reload its review
+ * shows when it lands, and a press meanwhile gets the route's true "still being worked on".
+ */
+const REVIEW_HOLD_SCOPE = "session-review";
 
 /**
  * The coach's read of a call's why, whose answer was lost (sweep 2026-12-26). The read is saved once per outcome, so it
@@ -259,6 +267,15 @@ export function SessionDetailView({ module }: { module: SessionModule }) {
         const rj = await rRes.json();
         if (!isLatest()) return;
         setReview(rj.review);
+        // A stopped review kept from before a reload (review round 49): held again, judged against the review read now.
+        const kept = reviewLostRef.current ? null : readHold(REVIEW_HOLD_SCOPE, id);
+        if (kept) {
+          const keptRun = runOfHold(kept);
+          reviewLostRef.current = { before: rj.review ?? null, run: keptRun };
+          setReviewTimedOut(lostRunEndsAt(keptRun));
+          setReviewBusy(null);
+          setReviewRunning(true);
+        }
       }
       if (sumRes && sumRes.ok) {
         const sj = await sumRes.json();
@@ -392,7 +409,8 @@ export function SessionDetailView({ module }: { module: SessionModule }) {
   const reviewLostRef = useRef<{ before: Review | null; run: LostRun; busy?: string } | null>(null);
   const [reviewRunning, setReviewRunning] = useState(false);
   // The platform stopped this press's review (504/408): its line says so, not "may still be being written" (review round 48).
-  const [reviewTimedOut, setReviewTimedOut] = useState(false);
+  // Holds when the hold ends (review round 49), so the line can say when Generate comes back; false when not stopped.
+  const [reviewTimedOut, setReviewTimedOut] = useState<number | false>(false);
   const [reviewBusy, setReviewBusy] = useState<string | null>(null);
   const [reviewNote, setReviewNote] = useState<string | null>(null);
   const generateReview = async () => {
@@ -430,7 +448,8 @@ export function SessionDetailView({ module }: { module: SessionModule }) {
       // written. The review on screen stays while it is read back.
       // A 504/408 is held until the review's run claim goes stale: markLost lengthens its window (review round 48).
       reviewLostRef.current = { before, run: markLost(run, res.status) };
-      setReviewTimedOut(reviewLostRef.current.run.timedOut === true);
+      setReviewTimedOut(reviewLostRef.current.run.timedOut ? lostRunEndsAt(reviewLostRef.current.run) : false);
+      if (reviewLostRef.current.run.timedOut) keepRun(REVIEW_HOLD_SCOPE, id, reviewLostRef.current.run);
       settleLostReview(await readReviewBack());
     } finally {
       setGenerating(false);
@@ -463,7 +482,10 @@ export function SessionDetailView({ module }: { module: SessionModule }) {
     const v = lostVerdict(seen, reviewLostRef.current?.run ?? null);
     const busy = reviewLostRef.current?.busy ?? null;
     setReviewRunning(v === "running");
-    if (v === "new" || v === "none") reviewLostRef.current = null;
+    if (v === "new" || v === "none") {
+      reviewLostRef.current = null;
+      keepRun(REVIEW_HOLD_SCOPE, id, null);
+    }
     setReviewBusy(v === "new" || v === "none" ? null : busy);
     setReviewNote(v === "new" ? (busy ? null : REVIEW_LOST_NEW) : null);
     setError(v === "none" ? (busy ? BUSY_RUN_NONE : REVIEW_LOST_NONE) : v === "failed" ? (busy ? BUSY_RUN_UNREAD : REVIEW_LOST_UNREAD) : null);
@@ -534,7 +556,7 @@ export function SessionDetailView({ module }: { module: SessionModule }) {
   const [prepping, setPrepping] = useState(false);
   // The prep is a paid run that is never stored (sweep 2026-12-26): an answer that was lost, or the route's busy answer,
   // holds Prep me until that run has had time to finish, so one press pays for one prep.
-  const prepRun = usePaidRunHold(PREP_MAX_S);
+  const prepRun = usePaidRunHold(PREP_MAX_S, `session-prep:${id}`);
   const prepHold = prepRun.holds.prep;
   const getPrep = async () => {
     setPrepping(true);
@@ -562,7 +584,7 @@ export function SessionDetailView({ module }: { module: SessionModule }) {
   const [prepQABusy, setPrepQABusy] = useState(false);
   // The answer is a paid run that is never stored (sweep 2026-12-26): an answer that was lost, or the route's busy
   // answer, holds Ask for that question until that run has had time to finish, so one press pays for one answer.
-  const prepQaRun = usePaidRunHold(PREP_QA_MAX_S);
+  const prepQaRun = usePaidRunHold(PREP_QA_MAX_S, `session-prep-qa:${id}`);
   const [prepQaRefusal, setPrepQaRefusal] = useState<string | null>(null);
   const prepQaKey = `qa:${prepQuestion.trim()}`;
   const prepQaHold = prepQaRun.holds[prepQaKey];
@@ -709,15 +731,14 @@ export function SessionDetailView({ module }: { module: SessionModule }) {
   // The read after a lost or busy ask (sweep 2026-12-26): "new" when it shows a coach's read saved since the press, true
   // when it worked without one, false when it failed. The rep's own read it shows is kept, so the composer is not
   // offered again for a second copy.
-  const whyPressedAt = useRef(0);
-  const readWhyBack = useCallback(async (): Promise<boolean | "new"> => {
+  const readWhyBack = useCallback(async (run: LostRun): Promise<boolean | "new"> => {
     try {
       const r = await fetch(`/api/coach/sales-session/${id}/why`, { cache: "no-store" });
       if (!r.ok) return false;
       const w = await r.json();
       if (!w || typeof w !== "object") return false;
       if (w.repHypothesis) setRepHypothesis(w.repHypothesis);
-      if (w.systemWhy && madeSincePress(w.systemWhyAt, whyPressedAt.current)) {
+      if (w.systemWhy && madeSincePress(w.systemWhyAt, run.pressedAt)) {
         setSystemWhy(w.systemWhy);
         return "new";
       }
@@ -726,7 +747,7 @@ export function SessionDetailView({ module }: { module: SessionModule }) {
       return false;
     }
   }, [id]);
-  const whyHold = useHeldRun({ maxDurationS: WHY_MAX_S, freedLine: WHY_FREED, read: readWhyBack });
+  const whyHold = useHeldRun({ maxDurationS: WHY_MAX_S, freedLine: WHY_FREED, read: readWhyBack, store: { scope: "session-why", key: id } });
   const whyAskLabel = whyHold.freed && !whyHold.held ? "Get the coach's read again anyway" : "Get the coach's read";
   const submitWhy = async (hypothesisArg?: string) => {
     const h = (hypothesisArg ?? whyDraft).trim();
@@ -734,7 +755,6 @@ export function SessionDetailView({ module }: { module: SessionModule }) {
     if (whySubmitRef.current || whyHold.held) return;
     whySubmitRef.current = true;
     const run = whyHold.start();
-    whyPressedAt.current = run.pressedAt;
     setWhyBusy(true);
     setError(null);
     let res: Response | null = null;
@@ -1120,7 +1140,7 @@ export function SessionDetailView({ module }: { module: SessionModule }) {
                 <LoadFailedLine onRetry={reloadReview} className="self-center text-[11px] text-muted">Couldn&apos;t load this call&apos;s review, so generating one waits until it loads.</LoadFailedLine>
               )}
               {!isStandard && reviewRunning && !partFailed.review && (
-                <StillRunningLine onCheck={checkLostReview} className="self-center text-[11px] text-amber-700 dark:text-amber-300">{reviewBusy ?? (reviewTimedOut ? REVIEW_STOPPED : REVIEW_LOST_RUNNING)}</StillRunningLine>
+                <StillRunningLine onCheck={checkLostReview} className="self-center text-[11px] text-amber-700 dark:text-amber-300">{reviewBusy ?? (reviewTimedOut ? `${REVIEW_STOPPED} ${comesBackSentence(reviewTimedOut)}` : REVIEW_LOST_RUNNING)}</StillRunningLine>
               )}
               {/* After Pitch Summary — the rep's private "between doors" debrief
                   (timeline + private scores + one focus + Start Next Door). L3
@@ -1528,7 +1548,7 @@ export function SessionDetailView({ module }: { module: SessionModule }) {
                   <LoadFailedLine key="why-held-failed" onRetry={whyHold.settle} className="text-[11px] text-amber-700 dark:text-amber-300">{whyHold.held.busy ? BUSY_RUN_UNREAD : WHY_UNREAD}</LoadFailedLine>
                 )}
                 {!whyBusy && whyHold.held && whyHold.held.state === "running" && (
-                  <StillRunningLine key="why-held-running" onCheck={whyHold.settle} className="text-[11px] text-amber-700 dark:text-amber-300">{whyHold.held.busy ?? (whyHold.held.run.timedOut ? WHY_STOPPED : WHY_RUNNING)}</StillRunningLine>
+                  <StillRunningLine key="why-held-running" onCheck={whyHold.settle} className="text-[11px] text-amber-700 dark:text-amber-300">{whyHold.held.busy ?? (whyHold.held.run.timedOut ? `${WHY_STOPPED} ${comesBackSentence(lostRunEndsAt(whyHold.held.run))}` : WHY_RUNNING)}</StillRunningLine>
                 )}
                 {whyHold.freed && !whyHold.held && !systemWhy && (
                   <p role="status" className="text-[11px] text-amber-700 dark:text-amber-300">{whyHold.freed}</p>

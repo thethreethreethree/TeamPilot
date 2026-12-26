@@ -10,6 +10,24 @@ const st = vi.hoisted(() => ({
   stored: [] as Array<{ transcript_version: number; answers: unknown; created_at: string }>,
   eqs: [] as Array<[string, unknown]>,
 }));
+// The run claim (review round 49): a stand-in for withAiRunClaim that holds a key while its run goes.
+const claim = vi.hoisted(() => ({ keys: [] as string[], live: new Set<string>(), max: [] as number[] }));
+vi.mock("@/lib/api/aiRunClaim", async () => {
+  const { NextResponse } = await import("next/server");
+  return {
+    withAiRunClaim: async (a: { key: string; maxDurationSeconds: number }, run: (c: string) => Promise<unknown>) => {
+      claim.keys.push(a.key);
+      claim.max.push(a.maxDurationSeconds);
+      if (claim.live.has(a.key)) return NextResponse.json({ error: "This is still being worked on. Check again in a minute.", building: true }, { status: 409 });
+      claim.live.add(a.key);
+      try {
+        return await run("won");
+      } finally {
+        claim.live.delete(a.key);
+      }
+    },
+  };
+});
 vi.mock("@/lib/coach/remote/followThrough", () => ({ loadLines: vi.fn(async () => (st.linesFail ? null : { lines: [], version: st.version })) }));
 vi.mock("@/lib/api/rateLimit", () => ({ rateLimit: () => null }));
 vi.mock("@/lib/api/resolveApiAuth", () => ({ resolveApiAuth: vi.fn(async () => ({ userId: "rep1", companyId: "co1" })) }));
@@ -52,6 +70,9 @@ beforeEach(() => {
   st.template = { id: TID, sections: [{ question: "Budget?", instructions: "" }], retired_at: null };
   st.run = { answers: [{ question: "Budget?", answer: "Ten thousand.", seqs: [1] }], transcriptVersion: 2, createdAt: "x" };
   vi.mocked(runBriefTemplate).mockClear();
+  claim.keys = [];
+  claim.max = [];
+  claim.live.clear();
 });
 
 describe("custom brief", () => {
@@ -96,5 +117,23 @@ describe("custom brief", () => {
     st.eqs = [];
     st.version = 2;
     expect((await (await get()).json()).brief.answers[0].answer).toBe("quote from a trimmed part");
+  });
+  it("review round 49: a run of this template on this call already going is a 409 building, and nothing is paid for; the first press runs", async () => {
+    claim.live.add(`custom_brief:${ID}:${TID}`);
+    const held = await run();
+    expect(held.status).toBe(409);
+    expect(await held.json()).toMatchObject({ building: true });
+    expect(runBriefTemplate).not.toHaveBeenCalled();
+    claim.live.clear();
+    const first = await run();
+    expect(first.status).toBe(200);
+    expect(runBriefTemplate).toHaveBeenCalledTimes(1);
+    expect(claim.keys).toEqual([`custom_brief:${ID}:${TID}`, `custom_brief:${ID}:${TID}`]);
+    expect(claim.max).toEqual([60, 60]);
+  });
+  it("review round 49: another template on the same call is another key, so it is never held", async () => {
+    claim.live.add(`custom_brief:${ID}:33333333-3333-4333-8333-333333333333`);
+    expect((await run()).status).toBe(200);
+    expect(runBriefTemplate).toHaveBeenCalledTimes(1);
   });
 });

@@ -20,6 +20,8 @@ vi.mock("@/components/ui/toast", () => ({ useToast: () => ({ success: vi.fn(), e
 import { ConversationsApp } from "../ConversationsApp";
 
 afterEach(() => {
+  // Holds are kept in this tab's sessionStorage (review round 49): each test starts with none.
+  window.sessionStorage.clear();
   cleanup();
   vi.useRealTimers();
   vi.unstubAllGlobals();

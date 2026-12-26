@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { accountRecordText, dealRecordText, loadAccountRecord, loadDealRecord } from "../dealRecord";
+import { accountRecordEmpty, accountRecordText, dealRecordText, loadAccountRecord, loadDealRecord } from "../dealRecord";
 import { contactsText, researchBasis } from "../researchReport";
 
 /**
@@ -229,6 +229,15 @@ describe("accountRecordText (R25b)", () => {
   });
 });
 
+describe("accountRecordEmpty (review round 50)", () => {
+  it("empty only with no deal and nothing but calls on the timeline", () => {
+    expect(accountRecordEmpty({ deals: [], timeline: [] })).toBe(true);
+    expect(accountRecordEmpty({ deals: [], timeline: [{ kind: "call" }] })).toBe(true);
+    expect(accountRecordEmpty({ deals: [{ id: "d1" }], timeline: [] })).toBe(false);
+    expect(accountRecordEmpty({ deals: [], timeline: [{ kind: "activity" }] })).toBe(false);
+  });
+});
+
 describe("loadAccountRecord (R25b)", () => {
   const db = (acc: Res) => ({ from: (t: string) => {
     const q: Record<string, unknown> = {};
@@ -241,6 +250,8 @@ describe("loadAccountRecord (R25b)", () => {
   it("allowed: the account the caller can see gives its record", async () => {
     const r = await loadAccountRecord(db({ data: { id: "a1", name: "Acme", created_at: "2026-11-01T00:00:00Z" }, error: null }) as never, "a1");
     expect((r as { text: string }).text).toContain("Account: Acme. 0 deals you can see.");
+    // No deal and nothing logged: empty, so Ask with no calls runs no AI (review round 50).
+    expect((r as { empty: boolean }).empty).toBe(true);
   });
   it("refused: an account the caller can't see is hidden; a failed read is failed", async () => {
     expect(await loadAccountRecord(db({ data: null, error: null }) as never, "a1")).toBe("hidden");

@@ -35,7 +35,8 @@ export async function POST(req: NextRequest) {
   if (limited) return limited;
 
   const ctx = await resolveApiAuth(req);
-  if (!ctx) return NextResponse.json({ error: "Sign in first." }, { status: 401 });
+  // The 401 sentence every manager route gives a signed-out caller (review round 49).
+  if (!ctx) return NextResponse.json({ error: "Not authenticated." }, { status: 401 });
 
   let body: { pitchId?: unknown; kind?: unknown; note?: unknown };
   try {

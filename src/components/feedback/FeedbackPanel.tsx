@@ -111,6 +111,8 @@ export function FeedbackPanel({ onClose }: { onClose: () => void }) {
   } | null>(null);
   const [capturing, setCapturing] = useState(false);
   const [submitting, setSubmitting] = useState(false);
+  // Also send this report to EloState support (C-COM-14, 2026-12-26): off unless ticked; only the company sees it otherwise.
+  const [toSupport, setToSupport] = useState(false);
   // Re-entrancy latch: `submitting` state + `disabled` both need a re-render to take effect, so two
   // fast clicks run the SAME render's `submit` closure (which still sees submitting===false) and BOTH
   // POST → duplicate rows in the append-only `feedback` table (unrecoverable). A ref updates
@@ -256,7 +258,7 @@ export function FeedbackPanel({ onClose }: { onClose: () => void }) {
     if (since.includes(true)) {
       setUnsure(null);
       setDone(true);
-      toast.success("Feedback received", "The server did not answer, but it is on the record in My feedback.");
+      toast.success("Feedback received", "The server did not answer, but it is on the record in My feedback." + (toSupport ? " Check there whether it reached EloState support; sending it again from there is safe." : ""));
       return;
     }
     setUnsure({ ...h, read: since.includes(null) ? "unclear" : "absent", still: false });
@@ -327,6 +329,7 @@ export function FeedbackPanel({ onClose }: { onClose: () => void }) {
           page_path: pathname,
           viewport,
           payload: { ...payload, source_context: sourceContext },
+          ...(toSupport ? { to_support: true } : {}),
         }),
       });
       // No answer, or a gateway page with no sentence: the feedback may be on the record, and sending again would file it
@@ -347,6 +350,7 @@ export function FeedbackPanel({ onClose }: { onClose: () => void }) {
       // returns it; otherwise stays generic. Async, non-blocking.
       const submitted = res.j as {
         id?: string;
+        supportSent?: boolean;
       };
       const fbSubject = submitted.id
         ? `feedback:${submitted.id}`
@@ -356,7 +360,8 @@ export function FeedbackPanel({ onClose }: { onClose: () => void }) {
       );
       setUnsure(null);
       setDone(true);
-      toast.success("Feedback received", "Thanks — it's now on the record.");
+      if (submitted.supportSent === false) toast.error("Saved, but not sent to EloState support", "Open it in My feedback and press Send to EloState support.");
+      else toast.success("Feedback received", submitted.supportSent ? "It's on the record, and EloState support has it too." : "Thanks — it's now on the record.");
     } catch (err) {
       toast.error(
         "Network error",
@@ -557,6 +562,11 @@ export function FeedbackPanel({ onClose }: { onClose: () => void }) {
               />
             </div>
             </LearningHint>
+
+            <label className="flex items-start gap-2 text-xs text-secondary">
+              <input type="checkbox" checked={toSupport} onChange={(e) => setToSupport(e.currentTarget.checked)} className="mt-0.5" />
+              <span>Also send to EloState support. Your company sees every report; EloState sees this one too, with its screenshot and page, and answers in My feedback.</span>
+            </label>
 
             {/* Screenshot */}
             <LearningHint

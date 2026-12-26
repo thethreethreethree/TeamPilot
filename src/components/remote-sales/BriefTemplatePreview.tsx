@@ -28,7 +28,7 @@ export function BriefTemplatePreview({ sections }: { sections: Array<{ question:
   // `alert`: a refusal, announced as one; a note that only informs is a status.
   const [note, setNote] = useState<{ text: string; alert: boolean } | null>(null);
   const [busy, setBusy] = useState(false);
-  const previewRun = usePaidRunHold(PREVIEW_MAX_S);
+  const previewRun = usePaidRunHold(PREVIEW_MAX_S, "brief-template-preview");
 
   useEffect(() => {
     let live = true;

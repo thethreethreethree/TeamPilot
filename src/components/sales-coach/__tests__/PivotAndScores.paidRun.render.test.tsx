@@ -1,7 +1,8 @@
 // @vitest-environment jsdom
 import { describe, it, expect, vi, afterEach } from "vitest";
 import { render, screen, cleanup, fireEvent, waitFor, act } from "@testing-library/react";
-import { PivotAndScores, SCORES_FREED, SCORES_HELD_BUSY, SCORES_HELD_LOST, SCORES_HELD_STOPPED } from "../PivotAndScores";
+import { PivotAndScores, SCORES_FREED, SCORES_HELD_BUSY, SCORES_HELD_LOST, SCORES_HELD_STOPPED, SCORES_HOLD_SCOPE } from "../PivotAndScores";
+import { readHold, saveHold } from "@/lib/http/heldRunStore";
 import { claimStaleMs, LOST_MARGIN_MS } from "@/lib/http/lostAnswer";
 
 /**
@@ -13,6 +14,8 @@ import { claimStaleMs, LOST_MARGIN_MS } from "@/lib/http/lostAnswer";
  * has no typed text. Each test uses its own call id, because the cache is the module's.
  */
 afterEach(() => {
+  // Holds are kept in this tab's sessionStorage (review round 49): each test starts with none.
+  window.sessionStorage.clear();
   cleanup();
   vi.useRealTimers();
   vi.unstubAllGlobals();
@@ -78,16 +81,30 @@ describe("PivotAndScores: scores whose answer was lost", () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     const paid = serve(async () => json({}, 504));
     const first = show("stopped-1");
-    expect((await screen.findByText(SCORES_HELD_STOPPED)).getAttribute("role")).toBe("status");
+    expect((await screen.findByText(SCORES_HELD_STOPPED, { exact: false })).getAttribute("role")).toBe("status");
     expect(screen.queryByText(SCORES_FREED)).toBeNull();
     first.unmount();
     await act(async () => { vi.advanceTimersByTime(80_000); });
     show("stopped-1");
-    expect(await screen.findByText(SCORES_HELD_STOPPED)).toBeTruthy();
+    expect(await screen.findByText(SCORES_HELD_STOPPED, { exact: false })).toBeTruthy();
     expect(paid).toHaveLength(1);
     await act(async () => { vi.advanceTimersByTime(claimStaleMs(60) + LOST_MARGIN_MS - 80_000 + 2000); });
     expect((await screen.findByText(SCORES_FREED)).getAttribute("role")).toBe("alert");
     expect(screen.getByRole("button", { name: "Score this call" })).toBeTruthy();
+    expect(paid).toHaveLength(1);
+  });
+  // Review round 49: the hold is kept in this tab's sessionStorage, so a reload (which empties the module's map) inside the
+  // hold still pays for nothing, and a stopped run's line says when Score this call comes back.
+  it("a hold kept from before a reload is shown and pays for nothing; a stopped one says when it comes back", async () => {
+    const paid = serve(async () => json({}, 504));
+    show("stopped-2");
+    await screen.findByText(SCORES_HELD_STOPPED, { exact: false });
+    expect(readHold(SCORES_HOLD_SCOPE, "stopped-2")?.stopped).toBe(true);
+    cleanup();
+    saveHold(SCORES_HOLD_SCOPE, "kept-1", { endsAt: Date.now() + 90_000, stopped: true });
+    show("kept-1");
+    const line = await screen.findByText(SCORES_HELD_STOPPED, { exact: false });
+    expect(line.textContent).toContain("It comes back");
     expect(paid).toHaveLength(1);
   });
   it("a refusal with a sentence is said as an alert with Try again; a manager's 403 and a meeting show nothing", async () => {

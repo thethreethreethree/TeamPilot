@@ -15,6 +15,8 @@ const OLD = "2026-12-01T10:00:00Z";
 const NEW = "2026-12-26T12:00:30Z";
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status });
 afterEach(() => {
+  // Holds are kept in this tab's sessionStorage (review round 49): each test starts with none.
+  window.sessionStorage.clear();
   cleanup();
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
@@ -191,7 +193,13 @@ describe("an AI fields fill that the platform stopped (504)", () => {
     const st = serve(fieldsWith(OLD, true), { posts: [() => new Response("", { status: 504 }), () => json({ ok: true, found: 1, of: 1, calls: 2 })], reads: [() => json(fieldsWith(OLD, true))] });
     render(<DealAiFields dealId="d1" />);
     fireEvent.click(await screen.findByRole("button", { name: /Fill from calls/ }));
-    expect((await screen.findByText(AI_FIELDS_STOPPED)).closest("[role=status]")).toBeTruthy();
+    expect((await screen.findByText(AI_FIELDS_STOPPED, { exact: false })).closest("[role=status]")).toBeTruthy();
+    expect(fillButton().disabled).toBe(true);
+    // A reload inside the hold (review round 49): still held, saying when it comes back, and judged from the real press.
+    expect(document.body.textContent).toContain(`${AI_FIELDS_STOPPED} It comes back`);
+    cleanup();
+    render(<DealAiFields dealId="d1" />);
+    expect((await screen.findByText(AI_FIELDS_STOPPED, { exact: false })).closest("[role=status]")).toBeTruthy();
     expect(fillButton().disabled).toBe(true);
     now = PRESS + (90 + 15 + 5) * 1000;
     fireEvent.click(screen.getByRole("button", { name: "Check again" }));
@@ -217,7 +225,13 @@ describe("a playbook review that the platform stopped (504)", () => {
     const st = serve(playbookWith(null, false), { posts: [() => new Response("", { status: 504 }), () => json({ ok: true, found: 0, of: 2, calls: 1 })], reads: [() => json(playbookWith(null, false))] });
     render(<DealPlaybook dealId="d1" />);
     fireEvent.click(await screen.findByRole("button", { name: /Review with AI/ }));
-    expect((await screen.findByText(PLAYBOOK_STOPPED)).closest("[role=status]")).toBeTruthy();
+    expect((await screen.findByText(PLAYBOOK_STOPPED, { exact: false })).closest("[role=status]")).toBeTruthy();
+    expect(reviewButton().disabled).toBe(true);
+    // A reload inside the hold (review round 49): still held, saying when it comes back, and judged from the real press.
+    expect(document.body.textContent).toContain(`${PLAYBOOK_STOPPED} It comes back`);
+    cleanup();
+    render(<DealPlaybook dealId="d1" />);
+    expect((await screen.findByText(PLAYBOOK_STOPPED, { exact: false })).closest("[role=status]")).toBeTruthy();
     expect(reviewButton().disabled).toBe(true);
     now = PRESS + (90 + 15 + 5) * 1000;
     fireEvent.click(screen.getByRole("button", { name: "Check again" }));

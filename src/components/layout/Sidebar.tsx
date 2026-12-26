@@ -4,6 +4,7 @@ import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { isAdminRole } from "@/lib/roles";
 import { SecurityWaitingBadge } from "./SecurityWaitingBadge";
+import { SupportAnswersBadge, SupportWaitingBadge } from "./SupportBadges";
 import { useEffect, useState } from "react";
 import {
   LayoutDashboard,
@@ -32,6 +33,7 @@ import {
   FolderOpen,
   Coins,
   ShieldAlert,
+  LifeBuoy,
   Eye,
   Search as SearchIcon,
   Mic,
@@ -438,6 +440,19 @@ const adminNav: Array<{
       how: "Pick a company, then a session, to read its transcript. New customers are NOT auto-included; a company is added to the allowlist deliberately. Access is logged (actor, company, session).",
       principle:
         "Cross-tenant access, when sanctioned, is contained and audited — never silent. Oversight the monitored party could in principle see is honest; surveillance it can't is not.",
+    },
+  },
+  {
+    label: "Support requests",
+    href: "/dashboard/admin/support",
+    icon: LifeBuoy,
+    vendorOnly: true,
+    hint: {
+      whatItIs:
+        "Reports customers chose to send to EloState from their feedback (Also send to EloState support, or Send to EloState support in My feedback). EloState staff only; a customer company sees only its own reports.",
+      why: "A customer's bug report used to reach only their own admins. Now the ones they send reach us, and they can follow what we say in My feedback.",
+      how: "Open a request, read it (screenshot and page included), and answer with a status, a note, or both. Each answer is added to the thread the customer reads; nothing is edited.",
+      principle: "A customer who tells us something is answered on the record, where they can see it.",
     },
   },
   {
@@ -929,6 +944,7 @@ export default function Sidebar() {
                     )}
                   </span>
                   {item.label}
+                  {item.href === "/dashboard/feedback" && <SupportAnswersBadge refreshKey={pathname} />}
                 </Link>
               </LearningHint>
             );
@@ -997,6 +1013,7 @@ export default function Sidebar() {
                     />
                     {item.label}
                     {item.href === "/dashboard/admin/security" && <SecurityWaitingBadge refreshKey={pathname} />}
+                    {item.href === "/dashboard/admin/support" && <SupportWaitingBadge refreshKey={pathname} />}
                   </Link>
                 </LearningHint>
               );

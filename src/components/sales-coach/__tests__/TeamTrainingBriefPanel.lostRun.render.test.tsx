@@ -13,6 +13,8 @@ const UNTRUE = /Couldn.t build a brief from the current signal/;
 const BRIEF = { ok: true, brief: { themes: [{ title: "Ask for the close", why: "Three reps stopped at price." }], drill: { title: "", steps: [] }, repFocus: [] }, dissectCount: 6, repCount: 3, periodLabel: "the last 7 days" };
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status });
 afterEach(() => {
+  // Holds are kept in this tab's sessionStorage (review round 49): each test starts with none.
+  window.sessionStorage.clear();
   cleanup();
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
@@ -34,7 +36,8 @@ function serve(opts: { posts: Answer[]; reads: Answer[] }) {
   }));
   return state;
 }
-const buildButton = () => screen.getByRole("button", { name: /^Build/ }) as HTMLButtonElement;
+// "Rebuild" once a saved brief is shown, as it is after a reload (review round 49).
+const buildButton = () => screen.getByRole("button", { name: /^(Build|Rebuild)/ }) as HTMLButtonElement;
 
 describe("a team brief build whose answer was lost", () => {
   it("is held behind a read-only Check again, and never says the signal was not enough", async () => {
@@ -110,7 +113,13 @@ describe("a team training brief that the platform stopped (504)", () => {
     const st = serve({ posts: [() => new Response("", { status: 504 }), () => json(BRIEF)], reads: [() => json({ cached: { result: BRIEF, periodDays: 7, generatedAt: "2026-12-20T03:00:00Z" } })] });
     render(<TeamTrainingBriefPanel />);
     fireEvent.click(await screen.findByRole("button", { name: "Build" }));
-    expect((await screen.findByText(TEAM_BRIEF_STOPPED)).closest("[role=status]")).toBeTruthy();
+    expect((await screen.findByText(TEAM_BRIEF_STOPPED, { exact: false })).closest("[role=status]")).toBeTruthy();
+    expect(buildButton().disabled).toBe(true);
+    // A reload inside the hold (review round 49): still held, saying when it comes back, and judged from the real press.
+    expect(document.body.textContent).toContain(`${TEAM_BRIEF_STOPPED} It comes back`);
+    cleanup();
+    render(<TeamTrainingBriefPanel />);
+    expect((await screen.findByText(TEAM_BRIEF_STOPPED, { exact: false })).closest("[role=status]")).toBeTruthy();
     expect(buildButton().disabled).toBe(true);
     now = PRESS + (300 + 15 + 5) * 1000;
     fireEvent.click(screen.getByRole("button", { name: "Check again" }));

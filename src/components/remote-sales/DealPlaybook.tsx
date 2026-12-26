@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { CheckCircle2, Loader2, Sparkles } from "lucide-react";
 import type { Element, NoteState, NoteView } from "@/lib/coach/remote/revenue/playbook";
@@ -8,7 +8,7 @@ import { errorText } from "@/lib/http/errorText";
 import LoadFailedLine from "@/components/ui/LoadFailedLine";
 import StillRunningLine from "@/components/ui/StillRunningLine";
 import { answerMayHaveLanded } from "@/lib/http/fetchJson";
-import { BUSY_RUN_UNREAD, busyRunSentence, stoppedRunLine } from "@/lib/http/lostAnswer";
+import { BUSY_RUN_UNREAD, busyRunSentence, comesBackSentence, lostRunEndsAt, stoppedRunLine, type LostRun } from "@/lib/http/lostAnswer";
 import { madeSincePress } from "@/lib/http/madeSincePress";
 import { namingSignedOut } from "@/lib/http/signedOut";
 import { useHeldRun } from "@/lib/hooks/useHeldRun";
@@ -62,28 +62,26 @@ export function DealPlaybook({ dealId }: { dealId: string }) {
 
   // The read after a lost or busy review: "new" when a letter shows evidence saved since the press, true when it worked
   // without any, false when it failed. It never replaces the panel with the failed line: the hold says so itself.
-  const pressedAtRef = useRef(0);
-  const readBack = useCallback(async (): Promise<boolean | "new"> => {
+  const readBack = useCallback(async (run: LostRun): Promise<boolean | "new"> => {
     try {
       const r = await fetch(`/api/coach/remote/prospects/${dealId}/playbook`, { cache: "no-store" });
       if (!r.ok) return false;
       const j = (await r.json()) as PanelData;
       setData(j);
       setFailed(false);
-      const landed = (j?.notes ?? []).some((n) => n.ai !== null && madeSincePress(n.at, pressedAtRef.current));
+      const landed = (j?.notes ?? []).some((n) => n.ai !== null && madeSincePress(n.at, run.pressedAt));
       if (landed) setMsg(PLAYBOOK_LANDED);
       return landed ? "new" : true;
     } catch {
       return false;
     }
   }, [dealId]);
-  const { held, freed, start, lose, settle } = useHeldRun({ maxDurationS: PLAYBOOK_MAX_S, freedLine: PLAYBOOK_FREED, read: readBack });
+  const { held, freed, start, lose, settle } = useHeldRun({ maxDurationS: PLAYBOOK_MAX_S, freedLine: PLAYBOOK_FREED, read: readBack, store: { scope: "deal-playbook", key: dealId } });
 
   // Review with AI is a paid AI run: a lost answer is read back before it is offered again.
   const review = async () => {
     if (held) return;
     const run = start();
-    pressedAtRef.current = run.pressedAt;
     setBusy(true);
     setMsg(null);
     type Body = { error?: string; found?: number; of?: number; calls?: number; changed?: boolean; building?: boolean };
@@ -210,7 +208,7 @@ export function DealPlaybook({ dealId }: { dealId: string }) {
         <LoadFailedLine key="held-failed" onRetry={settle} className="mt-1 text-[11px] text-amber-700 dark:text-amber-300">{held.busy ? BUSY_RUN_UNREAD : PLAYBOOK_UNREAD}</LoadFailedLine>
       )}
       {!busy && held && held.state === "running" && (
-        <StillRunningLine key="held-running" onCheck={settle} className="mt-1 text-[11px] text-amber-700 dark:text-amber-300">{held.busy ?? (held.run.timedOut ? PLAYBOOK_STOPPED : PLAYBOOK_RUNNING)}</StillRunningLine>
+        <StillRunningLine key="held-running" onCheck={settle} className="mt-1 text-[11px] text-amber-700 dark:text-amber-300">{held.busy ?? (held.run.timedOut ? `${PLAYBOOK_STOPPED} ${comesBackSentence(lostRunEndsAt(held.run))}` : PLAYBOOK_RUNNING)}</StillRunningLine>
       )}
       {freed && !held && <p role="status" className="mt-1 text-xs text-amber-700 dark:text-amber-300">{freed}</p>}
       {msg && <p role="status" className="mt-1 text-xs text-secondary">{msg}</p>}

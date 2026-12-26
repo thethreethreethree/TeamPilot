@@ -532,6 +532,9 @@ export function CareRadialHome() {
       window.location.href = `/dashboard/care/conversations/${current.id}`;
       return;
     }
+    // Held per tool and conversation (review round 49). The routes' claim is the conversation and its newest visible
+    // message (careToolRunKey), which the phone's inbox does not carry, so this key is that claim or broader, never
+    // narrower: a message that arrives during a hold keeps that one conversation's tool held until the hold ends.
     const key = `${tool}:${current.id}`;
     setSheet({ tool, label, loading: true, result: null, error: null, key });
     const { url, body } = toolRequest(tool, current.id);

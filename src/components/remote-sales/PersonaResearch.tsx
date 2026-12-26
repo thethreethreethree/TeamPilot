@@ -104,7 +104,7 @@ export function PersonaResearch({ contactId, name, account }: { contactId: strin
   useEffect(() => {
     void load();
   }, [load]);
-  const researchRun = usePaidRunHold(PERSONA_MAX_S);
+  const researchRun = usePaidRunHold(PERSONA_MAX_S, `persona-research:${contactId}`);
   const held = researchRun.holds.research;
 
   const runResearch = async () => {

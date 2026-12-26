@@ -2,11 +2,13 @@
 import { describe, it, expect, vi, afterEach } from "vitest";
 import { render, screen, cleanup, fireEvent, waitFor, within, act } from "@testing-library/react";
 import { TopicSections, TOPIC_SECTIONS_MAX_S } from "../TopicSections";
-import { LOST_MARGIN_MS } from "@/lib/http/lostAnswer";
+import { claimStaleMs, LOST_MARGIN_MS } from "@/lib/http/lostAnswer";
 import { maxDuration as routeMaxDuration } from "@/app/api/coach/remote/[id]/topic-sections/route";
 
 /** Topic sections on the call page: nothing runs until asked; each section plays the call from where it starts. */
 afterEach(() => {
+  // Holds are kept in this tab's sessionStorage (review round 50): each test starts with none.
+  window.sessionStorage.clear();
   cleanup();
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
@@ -160,11 +162,65 @@ describe("TopicSections", () => {
     expect(st.posts).toBe(2);
   });
 
-  it("a gateway timeout (the platform stopped the split) and no sections: again anyway straight away", async () => {
-    lostSplit({ reads: () => "none", post: () => new Response("<html>timeout</html>", { status: 504 }) });
+  // Another press's split holds the claim (fixer 34 follow-up, review round 50): nothing was paid, so the button is held.
+  const BUSY = () => new Response(JSON.stringify({ error: "This is still being worked on. Check again in a minute.", building: true }), { status: 409 });
+  it("a 409 building: held with the route's sentence; when that split's sections arrive they show, and nothing splits twice", async () => {
+    const st = lostSplit({ reads: (n) => (n === 2 ? "none" : "sections"), post: BUSY });
     render(<TopicSections sessionId="s1" />);
     fireEvent.click(await screen.findByRole("button", { name: /Show topic sections/ }));
-    expect(await screen.findByRole("button", { name: "Show topic sections again anyway" })).toBeTruthy();
+    const line = (await screen.findByText("This is still being worked on. Check again in a minute.")).closest("[role]") as HTMLElement;
+    expect(line.getAttribute("role")).toBe("status");
+    expect(show().disabled).toBe(true);
+    expect(screen.queryByRole("alert")).toBeNull();
+    fireEvent.click(within(line).getByRole("button", { name: "Check again" }));
+    expect(await screen.findByText("The split that was already running has finished: its sections are below.")).toBeTruthy();
+    expect(screen.getByText("Pricing")).toBeTruthy();
+    expect(st.posts).toBe(1);
+  });
+  it("a 409 building with nothing after its time: freed with the busy sentence, not \"the server did not answer\"", async () => {
+    lostSplit({ reads: () => "none", post: BUSY });
+    const t0 = Date.now();
+    render(<TopicSections sessionId="s1" />);
+    fireEvent.click(await screen.findByRole("button", { name: /Show topic sections/ }));
+    const line = (await screen.findByText("This is still being worked on. Check again in a minute.")).closest("[role]") as HTMLElement;
+    vi.spyOn(Date, "now").mockReturnValue(t0 + TOPIC_SECTIONS_MAX_S * 1000 + LOST_MARGIN_MS + 1000);
+    fireEvent.click(within(line).getByRole("button", { name: "Check again" }));
+    expect(await screen.findByText("Nothing new has been saved yet. You can run it again; if the earlier run is still going, you will be told, and nothing is run twice.")).toBeTruthy();
+    expect(screen.queryByText(/The server did not answer/)).toBeNull();
+    expect(show().disabled).toBe(false);
+  });
+  it("a 409 building whose read fails: held behind Try again with the busy sentence", async () => {
+    lostSplit({ reads: () => "fail", post: BUSY });
+    render(<TopicSections sessionId="s1" />);
+    fireEvent.click(await screen.findByRole("button", { name: /Show topic sections/ }));
+    expect(await screen.findByText(/Couldn't check whether the run already going has saved anything/)).toBeTruthy();
+    expect(show().disabled).toBe(true);
+  });
+
+  const STOPPED = /^The split stopped before it finished, so Show topic sections stays off until the server has let go of that run, and nothing is paid for twice\. It comes back /;
+  // The topic-sections route takes a run claim (review round 49), so a 504 holds the button until the claim goes stale.
+  it("a gateway timeout (the platform stopped the split) and no sections: held until the run claim goes stale, then again anyway", async () => {
+    let now = 1_000_000_000;
+    const clock = vi.spyOn(Date, "now").mockImplementation(() => now);
+    try {
+      lostSplit({ reads: () => "none", post: () => new Response("<html>timeout</html>", { status: 504 }) });
+      render(<TopicSections sessionId="s1" />);
+      fireEvent.click(await screen.findByRole("button", { name: /Show topic sections/ }));
+      // The platform stopped it (review round 50): the stopped line, with when the button comes back.
+      const line = (await screen.findByText(STOPPED)).closest("[role]") as HTMLElement;
+      expect(screen.queryByText(/the split may still be running/)).toBeNull();
+      expect(show().disabled).toBe(true);
+      // Past the route's own time and margin, but not the claim's: still held.
+      now += TOPIC_SECTIONS_MAX_S * 1000 + LOST_MARGIN_MS + 1_000;
+      fireEvent.click(within(line).getByRole("button", { name: "Check again" }));
+      await waitFor(() => expect(line.textContent).toMatch(/Nothing new yet\./));
+      expect(screen.queryByRole("button", { name: "Show topic sections again anyway" })).toBeNull();
+      now += claimStaleMs(TOPIC_SECTIONS_MAX_S) - TOPIC_SECTIONS_MAX_S * 1000;
+      fireEvent.click(within(line).getByRole("button", { name: "Check again" }));
+      expect(await screen.findByRole("button", { name: "Show topic sections again anyway" })).toBeTruthy();
+    } finally {
+      clock.mockRestore();
+    }
   });
 
   it("a split with no answer whose re-read fails: Show topic sections waits; Try again only reads, says so when it fails again, then settles", async () => {
@@ -216,6 +272,62 @@ describe("TopicSections", () => {
     fireEvent.click(within(line).getByRole("button", { name: "Try again" }));
     await waitFor(() => expect(line.textContent).toMatch(/It still did not load\./));
     expect(screen.getByText("Introductions")).toBeTruthy();
+  });
+
+  // Review round 50 (cross-exam B8): a new press clears the busy sentence of the last one.
+  it("a busy press, then after its time a press with no answer, says the split may still be running, not the busy sentence", async () => {
+    let n = 0;
+    lostSplit({ reads: () => "none", post: () => (++n === 1 ? BUSY() : (() => { throw new TypeError("Failed to fetch"); })()) });
+    const t0 = Date.now();
+    render(<TopicSections sessionId="s1" />);
+    fireEvent.click(await screen.findByRole("button", { name: /Show topic sections/ }));
+    const line = (await screen.findByText("This is still being worked on. Check again in a minute.")).closest("[role]") as HTMLElement;
+    vi.spyOn(Date, "now").mockReturnValue(t0 + TOPIC_SECTIONS_MAX_S * 1000 + LOST_MARGIN_MS + 1000);
+    fireEvent.click(within(line).getByRole("button", { name: "Check again" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Show topic sections again anyway" }));
+    expect(await screen.findByText(/the split may still be running/)).toBeTruthy();
+    expect(screen.queryByText("This is still being worked on. Check again in a minute.")).toBeNull();
+    expect(n).toBe(2);
+  });
+
+  // Review round 50: a stopped or busy split is kept in this tab, so a reload inside the hold keeps the button off with
+  // the same line.
+  it("a reload inside a stopped split's hold holds it again with the stopped line, and nothing splits", async () => {
+    const st = lostSplit({ reads: () => "none", post: () => new Response("<html>timeout</html>", { status: 504 }) });
+    render(<TopicSections sessionId="s1" />);
+    fireEvent.click(await screen.findByRole("button", { name: /Show topic sections/ }));
+    await screen.findByText(STOPPED);
+    cleanup();
+    render(<TopicSections sessionId="s1" />);
+    expect(await screen.findByText(STOPPED)).toBeTruthy();
+    expect(show().disabled).toBe(true);
+    expect(st.posts).toBe(1);
+  });
+  it("a reload after the stopped split's sections landed shows them and holds nothing", async () => {
+    let landed = false;
+    lostSplit({ reads: () => (landed ? "sections" : "none"), post: () => new Response("<html>timeout</html>", { status: 504 }) });
+    render(<TopicSections sessionId="s1" />);
+    fireEvent.click(await screen.findByRole("button", { name: /Show topic sections/ }));
+    await screen.findByText(STOPPED);
+    cleanup();
+    landed = true;
+    render(<TopicSections sessionId="s1" />);
+    expect(await screen.findByText("Pricing")).toBeTruthy();
+    expect(screen.queryByText(STOPPED)).toBeNull();
+    expect(screen.queryByText(/The server did not answer/)).toBeNull();
+    expect(window.sessionStorage.length).toBe(0);
+  });
+  it("a reload inside a busy split's hold holds it again with the busy line, not as one that did not answer", async () => {
+    const st = lostSplit({ reads: () => "none", post: BUSY });
+    render(<TopicSections sessionId="s1" />);
+    fireEvent.click(await screen.findByRole("button", { name: /Show topic sections/ }));
+    await screen.findByText("This is still being worked on. Check again in a minute.");
+    cleanup();
+    render(<TopicSections sessionId="s1" />);
+    expect(await screen.findByText("This is still being worked on. Check again in a minute.")).toBeTruthy();
+    expect(screen.queryByText(/the split may still be running/)).toBeNull();
+    expect(show().disabled).toBe(true);
+    expect(st.posts).toBe(1);
   });
 
   it("the split's time is the route's maxDuration", () => {

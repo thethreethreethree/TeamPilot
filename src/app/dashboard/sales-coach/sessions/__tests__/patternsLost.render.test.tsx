@@ -26,6 +26,8 @@ const SET = { hasEnoughData: true, whysAnalyzed: 6, patterns: [{ pattern: "You s
 const NONE = { stored: null, storedAt: null, whysAvailable: 6, gateMet: true, stale: false };
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status });
 afterEach(() => {
+  // Holds are kept in this tab's sessionStorage (review round 49): each test starts with none.
+  window.sessionStorage.clear();
   cleanup();
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
@@ -116,7 +118,13 @@ describe("why patterns that the platform stopped (504)", () => {
     const st = serve({ posts: [() => new Response("", { status: 504 }), () => json({ patterns: SET })], reads: [() => json(NONE)] });
     render(<Page />);
     fireEvent.click(await screen.findByRole("button", { name: /See what I.m learning/ }));
-    expect((await screen.findByText(PATTERNS_STOPPED)).closest("[role=status]")).toBeTruthy();
+    expect((await screen.findByText(PATTERNS_STOPPED, { exact: false })).closest("[role=status]")).toBeTruthy();
+    expect(buildButton().disabled).toBe(true);
+    // A reload inside the hold (review round 49): still held, saying when it comes back, and judged from the real press.
+    expect(document.body.textContent).toContain(`${PATTERNS_STOPPED} It comes back`);
+    cleanup();
+    render(<Page />);
+    expect((await screen.findByText(PATTERNS_STOPPED, { exact: false })).closest("[role=status]")).toBeTruthy();
     expect(buildButton().disabled).toBe(true);
     now = PRESS + (60 + 15 + 5) * 1000;
     fireEvent.click(screen.getByRole("button", { name: "Check again" }));

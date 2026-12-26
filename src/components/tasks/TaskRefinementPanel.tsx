@@ -67,7 +67,7 @@ export default function TaskRefinementPanel({
   const [adjustmentPrompt, setAdjustmentPrompt] = useState("");
   // A draft is never saved until Save, so a lost answer holds the draft buttons until that run has had time to finish
   // (sweep 2026-12-26): a second press used to pay for a second draft while the first was still being written.
-  const draftRun = usePaidRunHold(SPAWN_MAX_S);
+  const draftRun = usePaidRunHold(SPAWN_MAX_S, "task-refine-draft");
   // The last request sent and its hold key (review round 47). Each request is held by its own key, the server claim's
   // inputs, so a lost draft from one opening never holds the next opening's draft of other messages; and "Draft it
   // again" and Retry resend that request, so a lost or refused Refine is not replaced by a fresh draft.

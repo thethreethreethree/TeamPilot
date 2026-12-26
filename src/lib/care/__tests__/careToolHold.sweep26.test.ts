@@ -359,6 +359,71 @@ describe("C.A.R.E panel: a lost answer holds that tool's Run (sweep 2026-12-26)"
     expect(holdKeys()).toEqual([]);
   });
 
+  // Review round 49: the server's Ask Coach claim is keyed on the conversation and the draft (careCoachRunKey), so the
+  // hold is too. An edited draft is a different run the server takes; the draft that was lost stays held.
+  it("Ask Coach is held on the draft sent: an edited draft runs, and the lost draft is still held", async () => {
+    mount();
+    await flush();
+    await press("Ask Coach");
+    const ta = () => $("toolInput") as HTMLTextAreaElement;
+    const run = () => $("toolRun") as HTMLButtonElement;
+    type(ta(), "Sorry for the wait, your refund is on its way");
+    answers.push({ status: 504 });
+    run().click();
+    await flush();
+    expect(toolCalls()).toBe(1);
+    expect(run().disabled).toBe(true);
+    expect(holdLine("coach")?.textContent).toMatch(/^Ask Coach stopped before it finished/);
+    // Stored under the tool, a key of the conversation and a key of the draft, never their words.
+    expect(holdKeys()).toHaveLength(1);
+    expect(holdKeys()[0]).toMatch(/^coach\|[0-9a-f]{16}\.\d+\|[0-9a-f]{16}\.\d+$/);
+    expect(JSON.stringify(store.careToolHolds)).not.toContain("refund");
+    type(ta(), "Your refund was sent today and lands in five days");
+    await flush();
+    expect(run().disabled).toBe(false);
+    expect(holdLine("coach")).toBeNull();
+    answers.push({ status: 200, data: { coach: { classification: "correct", affirmation: "Warm and clear." } } });
+    run().click();
+    await flush();
+    expect(toolCalls()).toBe(2);
+    expect($("result")?.textContent).toContain("Warm and clear.");
+    // The same words as the lost press, with spaces around them as a press trims them: held again, and nothing is sent.
+    type(ta(), "  Sorry for the wait, your refund is on its way ");
+    await flush();
+    expect(run().disabled).toBe(true);
+    expect(holdLine("coach")?.textContent).toMatch(/^Ask Coach stopped before it finished/);
+    run().disabled = false;
+    run().click();
+    await flush();
+    expect(toolCalls()).toBe(2);
+    // Summarize takes no text: its hold stays on the conversation alone.
+    answers.push(undefined);
+    await press("Summarize");
+    expect(holdKeys().find((k) => k.startsWith("summarize|"))).toMatch(/^summarize\|[0-9a-f]{16}\.\d+$/);
+  });
+
+  it("an Ask Coach hold an earlier version stored on the conversation alone still holds every draft on it", async () => {
+    mount();
+    await flush();
+    await press("Ask Coach");
+    type($("toolInput") as HTMLTextAreaElement, "Sorry for the wait");
+    answers.push(undefined);
+    ($("toolRun") as HTMLButtonElement).click();
+    await flush();
+    const [key] = holdKeys();
+    const held = (store.careToolHolds as Record<string, unknown>)[key!];
+    // The same hold as the older version wrote it: on the tool and the conversation, no draft.
+    store.careToolHolds = { [key!.split("|").slice(0, 2).join("|")]: held };
+    ($("closeBtn") as HTMLButtonElement).click();
+    mount();
+    await flush();
+    await press("Ask Coach");
+    type($("toolInput") as HTMLTextAreaElement, "A different draft altogether");
+    await flush();
+    expect(($("toolRun") as HTMLButtonElement).disabled).toBe(true);
+    expect(holdLine("coach")?.textContent).toMatch(/^Ask Coach did not answer/);
+  });
+
   // Cross-exam M37: every answer shape a tool gives back is shown and holds nothing.
   it.each([
     ["Ask Coach", "coach", { coach: { classification: "correct", affirmation: "Warm and clear." } }, "Warm and clear."],

@@ -38,7 +38,7 @@ const SESSION = { id: "s1", status: "ended", context: "door", sessionKind: "sale
 const json = (status: number, body: unknown) => new Response(JSON.stringify(body), { status });
 const WHAT = "The coach's answer";
 
-afterEach(() => { cleanup(); vi.unstubAllGlobals(); vi.useRealTimers(); });
+afterEach(() => { window.sessionStorage.clear(); cleanup(); vi.unstubAllGlobals(); vi.useRealTimers(); });
 
 function serve(post: () => Promise<Response>) {
   const state = { posts: 0 };

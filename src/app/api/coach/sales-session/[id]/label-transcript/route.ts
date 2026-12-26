@@ -11,7 +11,8 @@ import {
   replaceSessionTranscript,
 } from "@/lib/data/salesCoach";
 import { generateSessionArtifacts } from "@/lib/coach/v5/generateSessionArtifacts";
-import { scoreSession, NOT_SCORED_BY_DESIGN } from "@/lib/coach/pitchScore/scoreSession";
+import { NOT_SCORED_BY_DESIGN } from "@/lib/coach/pitchScore/scoreSession";
+import { scoreSessionOnce } from "@/lib/coach/pitchScore/scoreSessionOnce";
 import { spokenAtFor } from "@/lib/coach/v5/segmentTiming";
 
 /**
@@ -210,8 +211,10 @@ export async function POST(
           // a retried label never bills twice, and scoreSession returns a verdict — never throws — and records a
           // remote call's refusal reason itself, so a call that cannot be scored shows why instead of "Scoring".
           // Independent of the generation above (scoring reads the transcript, not the artifacts).
-          const scored = await scoreSession({ sessionId: id, companyId, db: supabase, skipIfScored: true });
-          if (!scored.ok && !NOT_SCORED_BY_DESIGN.has(scored.reason)) {
+          // Under the call's pitch_score claim (review round 50): skipped (null) while a press or another server run
+          // grades this call, which stores the score, rather than paid for twice.
+          const scored = await scoreSessionOnce({ sessionId: id, companyId, db: supabase, skipIfScored: true });
+          if (scored && !scored.ok && !NOT_SCORED_BY_DESIGN.has(scored.reason)) {
             console.error(`[label-transcript] session=${id} was not scored: ${scored.reason} — ${scored.humanMessage}`);
           }
         });

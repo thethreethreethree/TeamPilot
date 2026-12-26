@@ -8,7 +8,8 @@ import { rateLimit } from "@/lib/api/rateLimit";
 import { getSession, getSessionTranscript } from "@/lib/data/salesCoach";
 import { answerableSpeaker } from "@/lib/coach/v5/transcriptRecovery";
 import { generateSessionArtifacts } from "@/lib/coach/v5/generateSessionArtifacts";
-import { scoreSession, NOT_SCORED_BY_DESIGN } from "@/lib/coach/pitchScore/scoreSession";
+import { NOT_SCORED_BY_DESIGN } from "@/lib/coach/pitchScore/scoreSession";
+import { scoreSessionOnce } from "@/lib/coach/pitchScore/scoreSessionOnce";
 import { transcriptVoices } from "@/lib/coach/v5/transcriptVoices";
 import { readJsonObject } from "@/lib/api/readJsonObject";
 
@@ -206,8 +207,10 @@ export async function POST(req: NextRequest, context: { params: Promise<{ id: st
         // SCORE IT, as /finalize and /label-transcript do (audit 2026-11-21): before this answer the call had no
         // agent turns, so it could not be scored; now it can. The owner's own client (line ~123 refused anyone
         // else), skipIfScored, and scoreSession's verdict — it never throws and records a remote call's refusal.
-        const scored = await scoreSession({ sessionId: id, companyId, db, skipIfScored: true });
-        if (!scored.ok && !NOT_SCORED_BY_DESIGN.has(scored.reason)) {
+        // Under the call's pitch_score claim (review round 50): skipped (null) while a press or another server run
+        // grades this call, which stores the score, rather than paid for twice.
+        const scored = await scoreSessionOnce({ sessionId: id, companyId, db, skipIfScored: true });
+        if (scored && !scored.ok && !NOT_SCORED_BY_DESIGN.has(scored.reason)) {
           // eslint-disable-next-line no-console
           console.error(`[attribute-unlabelled] session=${id} was not scored: ${scored.reason} — ${scored.humanMessage}`);
         }

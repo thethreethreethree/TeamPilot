@@ -1,10 +1,10 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import LoadFailedLine from "@/components/ui/LoadFailedLine";
 import StillRunningLine from "@/components/ui/StillRunningLine";
 import { answerMayHaveLanded } from "@/lib/http/fetchJson";
-import { BUSY_RUN_UNREAD, busyRunSentence, stoppedRunLine } from "@/lib/http/lostAnswer";
+import { BUSY_RUN_UNREAD, busyRunSentence, comesBackSentence, lostRunEndsAt, stoppedRunLine, type LostRun } from "@/lib/http/lostAnswer";
 import { madeSincePress } from "@/lib/http/madeSincePress";
 import { namingSignedOut } from "@/lib/http/signedOut";
 import { useHeldRun } from "@/lib/hooks/useHeldRun";
@@ -68,14 +68,13 @@ export function TeamTrainingBriefPanel() {
   const [error, setError] = useState<string | null>(null);
   // The read after a lost or busy build: "new" when it shows a brief saved since the press, true when it worked without
   // one, false when it failed.
-  const pressedAtRef = useRef(0);
-  const readBack = useCallback(async (): Promise<boolean | "new"> => {
+  const readBack = useCallback(async (run: LostRun): Promise<boolean | "new"> => {
     try {
       const r = await fetch("/api/coach/sales-session/team-training-brief", { cache: "no-store" });
       if (!r.ok) return false;
       const d = (await r.json()) as { cached: CachedTeamBrief | null; scoped?: boolean } | null;
       if (!d) return false;
-      if (d.cached && madeSincePress(d.cached.generatedAt, pressedAtRef.current)) {
+      if (d.cached && madeSincePress(d.cached.generatedAt, run.pressedAt)) {
         setBrief(d.cached.result);
         setGeneratedAt(d.cached.generatedAt || null);
         return "new";
@@ -85,12 +84,11 @@ export function TeamTrainingBriefPanel() {
       return false;
     }
   }, []);
-  const { held, freed, start, lose, settle } = useHeldRun({ maxDurationS: TEAM_BRIEF_MAX_S, freedLine: TEAM_BRIEF_FREED, read: readBack });
+  const { held, freed, start, lose, settle } = useHeldRun({ maxDurationS: TEAM_BRIEF_MAX_S, freedLine: TEAM_BRIEF_FREED, read: readBack, store: { scope: "team-training-brief", key: "brief" } });
 
   const run = async () => {
     if (held) return;
     const press = start();
-    pressedAtRef.current = press.pressedAt;
     setLoading(true);
     setError(null);
     let res: Response | null = null;
@@ -164,7 +162,7 @@ export function TeamTrainingBriefPanel() {
         <LoadFailedLine key="held-failed" onRetry={settle} className="mb-3 text-[11px] text-amber-700 dark:text-amber-300">{held.busy ? BUSY_RUN_UNREAD : TEAM_BRIEF_UNREAD}</LoadFailedLine>
       )}
       {!loading && held && held.state === "running" && (
-        <StillRunningLine key="held-running" onCheck={settle} className="mb-3 text-[11px] text-amber-700 dark:text-amber-300">{held.busy ?? (held.run.timedOut ? TEAM_BRIEF_STOPPED : TEAM_BRIEF_RUNNING)}</StillRunningLine>
+        <StillRunningLine key="held-running" onCheck={settle} className="mb-3 text-[11px] text-amber-700 dark:text-amber-300">{held.busy ?? (held.run.timedOut ? `${TEAM_BRIEF_STOPPED} ${comesBackSentence(lostRunEndsAt(held.run))}` : TEAM_BRIEF_RUNNING)}</StillRunningLine>
       )}
       {freed && !held && <p role="status" className="mb-3 text-[11px] text-amber-700 dark:text-amber-300">{freed}</p>}
       {error && <p role="alert" className="mb-3 text-[11px] text-amber-700 dark:text-amber-300">{error}</p>}

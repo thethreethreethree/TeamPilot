@@ -40,7 +40,7 @@ const R1 = { hasSignal: true, strengths: [{ point: "You named the street first."
 const R2 = { hasSignal: true, strengths: [{ point: "You let the silence work.", example: "After the price." }], growthAreas: [], closing: "Keep the second question short." };
 const json = (status: number, body: unknown) => new Response(JSON.stringify(body), { status });
 
-afterEach(() => { cleanup(); vi.unstubAllGlobals(); vi.useRealTimers(); });
+afterEach(() => { window.sessionStorage.clear(); cleanup(); vi.unstubAllGlobals(); vi.useRealTimers(); });
 
 function serve(opts: { first: unknown; post: () => Promise<Response>; reads: Array<() => Response> }) {
   const state = { posts: 0, reads: 0 };
@@ -271,22 +271,30 @@ describe("Generate growth review: a run the platform stopped", () => {
     const { SessionDetailView, REVIEW_STOPPED } = await import("../SessionDetailView");
     render(<SessionDetailView module="sales_coach" />);
     fireEvent.click(await generateButton());
-    const line = (await screen.findByText(REVIEW_STOPPED)).closest('[role="status"]') as HTMLElement;
-    expect(line).toBeTruthy();
+    const first = (await screen.findByText(REVIEW_STOPPED, { exact: false })).closest('[role="status"]') as HTMLElement;
+    expect(first).toBeTruthy();
+    expect(first.textContent).toContain(`${REVIEW_STOPPED} It comes back`);
     expect(screen.queryByText(/may still be being written/)).toBeNull();
+    await waitFor(() => expect(genDisabled()).toBe(true));
+    // A reload inside the hold (review round 49): still held with the stopped line, and nothing more is paid for.
+    cleanup();
+    render(<SessionDetailView module="sales_coach" />);
+    const line = (await screen.findByText(REVIEW_STOPPED, { exact: false })).closest('[role="status"]') as HTMLElement;
+    expect(line).toBeTruthy();
     await waitFor(() => expect(genDisabled()).toBe(true));
     for (const t of [300_000 + LOST_MARGIN_MS + 5_000, claimStaleMs(300) + LOST_MARGIN_MS - 1]) {
       vi.setSystemTime(T0 + t);
       fireEvent.click(within(line).getByRole("button", { name: "Check again" }));
       await within(line).findByRole("button", { name: "Check again" });
-      expect(line.textContent).toContain(`${REVIEW_STOPPED} Nothing new yet.`);
+      expect(line.textContent).toContain(`${REVIEW_STOPPED} It comes back`);
+      expect(line.textContent).toContain("Nothing new yet.");
       expect(genDisabled()).toBe(true);
     }
     vi.setSystemTime(T0 + claimStaleMs(300) + LOST_MARGIN_MS);
     fireEvent.click(within(line).getByRole("button", { name: "Check again" }));
     expect(await screen.findByText(/no new review was saved/)).toBeTruthy();
     await waitFor(() => expect(genDisabled()).toBe(false));
-    expect(screen.queryByText(REVIEW_STOPPED)).toBeNull();
+    expect(screen.queryByText(REVIEW_STOPPED, { exact: false })).toBeNull();
     expect(state.posts).toBe(1);
   });
 
@@ -300,7 +308,7 @@ describe("Generate growth review: a run the platform stopped", () => {
     await screen.findByText(/may have been written\. Use Try again to read it/);
     const line = (await screen.findByText(/Couldn.t load this call.s review/)).closest('[role="alert"]') as HTMLElement;
     fireEvent.click(within(line).getByRole("button", { name: "Try again" }));
-    expect((await screen.findByText(REVIEW_STOPPED)).closest('[role="status"]')).toBeTruthy();
+    expect((await screen.findByText(REVIEW_STOPPED, { exact: false })).closest('[role="status"]')).toBeTruthy();
     expect(screen.queryByText(/no new review was saved/)).toBeNull();
     expect(genDisabled()).toBe(true);
   });

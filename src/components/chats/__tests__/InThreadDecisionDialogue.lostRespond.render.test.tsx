@@ -53,6 +53,8 @@ beforeEach(() => {
   api.save.mockImplementation(async () => decision);
 });
 afterEach(() => {
+  // Holds are kept in this tab's sessionStorage (review round 49): each test starts with none.
+  window.sessionStorage.clear();
   cleanup();
   vi.useRealTimers();
 });
@@ -115,16 +117,32 @@ describe("InThreadDecisionDialogue: a lost answer from Ask the System", () => {
     const pressedAt = Date.now();
     await press();
     const advanceTo = (ms: number) => act(async () => { await vi.advanceTimersByTimeAsync(Math.max(0, pressedAt + ms - Date.now())); });
-    expect((await screen.findByText(SYSTEM_STOPPED_LINE)).getAttribute("role")).toBe("status");
+    expect((await screen.findByText(SYSTEM_STOPPED_LINE, { exact: false })).getAttribute("role")).toBe("status");
     expect(screen.queryByText(HELD)).toBeNull();
     await advanceTo(60_000 + LOST_MARGIN_MS + 5_000);
-    expect(screen.getByText(SYSTEM_STOPPED_LINE)).toBeTruthy();
+    expect(screen.getByText(SYSTEM_STOPPED_LINE, { exact: false })).toBeTruthy();
     expect(askButton().disabled).toBe(true);
     await advanceTo(claimStaleMs(60) + LOST_MARGIN_MS - 1_000);
     expect(askButton().disabled).toBe(true);
     await advanceTo(claimStaleMs(60) + LOST_MARGIN_MS + 1_000);
     expect((await screen.findByText(FREED)).getAttribute("role")).toBe("alert");
     expect(askButton().disabled).toBe(false);
+    expect(api.ask).toHaveBeenCalledTimes(1);
+  });
+
+  // Review round 49: the hold is kept in this tab per dialogue, so a reload inside it keeps Ask the System off and says when
+  // it comes back.
+  it("a 504 is still held after a reload, with the line that says when it comes back", async () => {
+    api.ask.mockResolvedValue({ kind: "lost", status: 504 });
+    api.read.mockResolvedValue(decision);
+    show();
+    await press();
+    await screen.findByText(SYSTEM_STOPPED_LINE, { exact: false });
+    cleanup();
+    show();
+    const line = await screen.findByText(SYSTEM_STOPPED_LINE, { exact: false });
+    expect(line.textContent).toContain("It comes back");
+    expect(askButton().disabled).toBe(true);
     expect(api.ask).toHaveBeenCalledTimes(1);
   });
 

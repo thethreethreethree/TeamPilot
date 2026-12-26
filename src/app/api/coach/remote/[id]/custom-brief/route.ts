@@ -12,6 +12,8 @@ import { loadLines } from "@/lib/coach/remote/followThrough";
 import { audioBaseIso } from "@/lib/coach/v5/segmentTiming";
 import type { Answer, Section } from "@/lib/coach/remote/briefTemplates";
 import { readJsonObject } from "@/lib/api/readJsonObject";
+import { withAiRunClaim } from "@/lib/api/aiRunClaim";
+import { customBriefRunKey } from "@/lib/coach/remote/macroRunKeys";
 
 export const maxDuration = 60;
 
@@ -87,14 +89,19 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
     return NextResponse.json({ error: "Couldn't run that brief." }, { status: 500 });
   }
   if (!t || t.retired_at) return NextResponse.json({ error: "Template not found." }, { status: 404 });
-  const r = await runBriefTemplate(admin, {
-    companyId: ctx.companyId,
-    userId: ctx.userId,
-    session: { id: session.id, companyId: session.companyId, agentId: session.agentId, startedAt: session.startedAt, audioStartedAt: session.audioStartedAt },
-    template: { id: String(t.id), sections: t.sections as Section[] },
+  // One run of a template on a call at a time, whoever presses it (review round 49): the answers are stored once for the
+  // call, template and transcript version and shown to everyone who can open the call, so a second press while the first
+  // was still answering paid for the same brief again. runBriefTemplate answers a stored run without paying, inside the hold.
+  return withAiRunClaim({ key: customBriefRunKey(session.id, String(t.id)), companyId: session.companyId, maxDurationSeconds: maxDuration, label: "custom-brief" }, async () => {
+    const r = await runBriefTemplate(admin, {
+      companyId: ctx.companyId,
+      userId: ctx.userId,
+      session: { id: session.id, companyId: session.companyId, agentId: session.agentId, startedAt: session.startedAt, audioStartedAt: session.audioStartedAt },
+      template: { id: String(t.id), sections: t.sections as Section[] },
+    });
+    if (r === "empty") return NextResponse.json({ error: "This call has no transcript to brief yet." }, { status: 409 });
+    if (r === "suppressed") return NextResponse.json({ error: "The coach isn't answering on this account right now." }, { status: 409 });
+    if (!r) return NextResponse.json({ error: "Couldn't run that brief — try again." }, { status: 502 });
+    return NextResponse.json({ brief: r });
   });
-  if (r === "empty") return NextResponse.json({ error: "This call has no transcript to brief yet." }, { status: 409 });
-  if (r === "suppressed") return NextResponse.json({ error: "The coach isn't answering on this account right now." }, { status: 409 });
-  if (!r) return NextResponse.json({ error: "Couldn't run that brief — try again." }, { status: 502 });
-  return NextResponse.json({ brief: r });
 }

@@ -24,7 +24,7 @@ vi.mock("@/components/experience/ExperienceModeProvider", () => ({
 }));
 import AfterPitchPage from "../page";
 
-afterEach(() => { cleanup(); vi.unstubAllGlobals(); toastError.mockReset(); });
+afterEach(() => { window.sessionStorage.clear(); cleanup(); vi.unstubAllGlobals(); toastError.mockReset(); });
 
 const SESSION = {
   id: "sess-1", context: "in_person", clientLabel: "Door 17", audioDurationSeconds: 163, audioAssetUrl: null, territory: null,

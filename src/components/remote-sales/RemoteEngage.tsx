@@ -262,7 +262,7 @@ function StepCard({ item, outcomes, onDone, templates = [], reasons }: { item: I
   const s = item.step;
   // A draft whose answer was lost, or that the route says is already being written, holds this button until that run
   // has had time to finish (usePaidRunHold, sweep 2026-12-25): the draft isn't saved, so one press pays for one draft.
-  const draftRun = usePaidRunHold(DRAFT_MAX_S);
+  const draftRun = usePaidRunHold(DRAFT_MAX_S, `engage-draft:${item.enrolmentId}`);
   const writeDraft = async () => {
     setDrafting(true);
     setDraftNote(null);
@@ -287,7 +287,7 @@ function StepCard({ item, outcomes, onDone, templates = [], reasons }: { item: I
   // A rewrite whose answer was lost, or that the route says is already running, holds the tone menu until that run has
   // had time to finish (usePaidRunHold, sweep 2026-12-26): a rewrite isn't saved, so one press pays for one rewrite.
   // The rep's email is never touched by a lost answer, and words changed while it was rewritten are kept.
-  const rephraseRun = usePaidRunHold(REPHRASE_MAX_S);
+  const rephraseRun = usePaidRunHold(REPHRASE_MAX_S, `engage-rephrase:${item.enrolmentId}`);
   const rephraseHold = rephraseRun.holds.rephrase;
   const bodyNow = useRef(bodyText);
   useEffect(() => {
@@ -647,7 +647,7 @@ function FlowEditor({ canCompany, onSaved, onMaybeSaved, onCancel }: { canCompan
   const [draftNote, setDraftNote] = useState<string | null>(null);
   // A draft whose answer was lost, or that the route says is already being written, holds Draft it until that run has
   // had time to finish (usePaidRunHold, sweep 2026-12-26): the draft isn't saved, so one press pays for one draft.
-  const draftRun = usePaidRunHold(FLOW_DRAFT_MAX_S);
+  const draftRun = usePaidRunHold(FLOW_DRAFT_MAX_S, "engage-flow-draft");
   const draftHold = draftRun.holds["flow-draft"];
   const draft = async () => {
     setDrafting(true);
@@ -1082,7 +1082,7 @@ function Agents() {
   // A draft whose answer was lost, or that the route says is already being written, holds Draft it until that run has
   // had time to finish (usePaidRunHold, sweep 2026-12-26): the draft isn't saved, so one press pays for one draft. The
   // words in the box stay as typed.
-  const draftRun = usePaidRunHold(AGENT_DRAFT_MAX_S);
+  const draftRun = usePaidRunHold(AGENT_DRAFT_MAX_S, "engage-agent-draft");
   const draftHold = draftRun.holds["agent-draft"];
   const draftAgent = async () => {
     const sent = describe;

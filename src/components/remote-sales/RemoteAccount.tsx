@@ -5,6 +5,7 @@ import Link from "next/link";
 import { ArrowLeft, Building2, CheckSquare, Loader2, Mail, Phone, TrendingUp, UserPlus } from "lucide-react";
 import { AddContact } from "./DealAccountContacts";
 import { AskCalls } from "./AskCalls";
+import { AskRecord } from "./AskRecord";
 import { ResearchReport } from "./ResearchReport";
 import { AccountBrief } from "./DealBrief";
 import { AccountWhitespace } from "./AccountWhitespace";
@@ -160,6 +161,8 @@ export function RemoteAccount({ id }: { id: string }) {
         Search this account&apos;s calls
       </Link>
 
+      {/* C-AI-36 (2026-12-26): with no calls, Ask reads the account's record alone instead of not being offered. */}
+      {!callItems.some((i) => i.kind === "call") && <AskRecord subject={{ kind: "account", id, name: d.account.name }} />}
       <AskCalls
         title="Ask about this account"
         calls={callItems.filter((i): i is Extract<Item, { kind: "call" }> => i.kind === "call").map((i) => ({ sessionId: i.sessionId, label: `${day(i.at)}${i.label ? ` · ${i.label}` : ""}`, at: i.at }))}

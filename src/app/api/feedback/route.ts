@@ -4,6 +4,7 @@ import { supabaseEnabled } from "@/lib/supabase/config";
 import { readBody, FeedbackCreateSchema } from "@/lib/api/validate";
 import { rateLimit } from "@/lib/api/rateLimit";
 import { emitMentionEvents } from "@/lib/mentions/emit";
+import { loadThreads, sendToSupport } from "@/lib/support/supportRequests";
 
 /**
  * POST /api/feedback — submit a new feedback record.
@@ -20,6 +21,11 @@ import { emitMentionEvents } from "@/lib/mentions/emit";
  *
  * GET /api/feedback — list feedback for the current company. Used by
  * the admin inbox + by users to see the journey of their own reports.
+ *
+ * Support requests (C-COM-14, 2026-12-26): `to_support: true` also sends the new report to EloState support
+ * (lib/support/supportRequests, 0602). The report is saved either way; `supportSent` says whether the send landed, so
+ * the screen can say so and offer the send again from My feedback. GET adds each report's support thread (`support`),
+ * or `supportFailed: true` when that read failed, so a failed read is never shown as "not sent".
  */
 
 async function getCompanyContext() {
@@ -98,10 +104,19 @@ export async function POST(req: NextRequest) {
     sourceId: data.id,
   });
 
+  // Sent after the report is saved: a failed send keeps the report and says so (supportSent false), and the send is
+  // safe to press again from My feedback (one request per report).
+  let supportSent: boolean | undefined;
+  if (body.to_support) {
+    const sent = await sendToSupport(ctx.supabase, { companyId: ctx.companyId, userId: ctx.userId, feedbackId: data.id });
+    supportSent = sent === "sent" || sent === "already";
+  }
+
   return NextResponse.json({
     id: data.id,
     status: data.status,
     created_at: data.created_at,
+    ...(supportSent === undefined ? {} : { supportSent }),
   });
 }
 
@@ -134,5 +149,8 @@ export async function GET(req: NextRequest) {
     console.error("[feedback GET] failed to load feedback:", error);
     return NextResponse.json({ error: "Couldn't load feedback." }, { status: 500 });
   }
-  return NextResponse.json({ feedback: data ?? [] });
+  const rows = (data ?? []) as Array<{ id: string }>;
+  const threads = await loadThreads(ctx.supabase, rows.map((r) => r.id));
+  if (threads === "failed") return NextResponse.json({ feedback: rows, supportFailed: true });
+  return NextResponse.json({ feedback: rows.map((r) => ({ ...r, support: threads.get(r.id) ?? null })) });
 }

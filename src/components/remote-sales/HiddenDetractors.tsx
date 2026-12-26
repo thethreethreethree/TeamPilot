@@ -21,7 +21,7 @@ export function HiddenDetractors({ dealId }: { dealId: string }) {
   const [note, setNote] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
-  const lookRun = usePaidRunHold(DETRACTORS_MAX_S);
+  const lookRun = usePaidRunHold(DETRACTORS_MAX_S, `hidden-detractors:${dealId}`);
   const hold = lookRun.holds.run;
 
   const run = async () => {

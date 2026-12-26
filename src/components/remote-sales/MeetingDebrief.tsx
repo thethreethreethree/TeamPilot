@@ -7,7 +7,9 @@ import { useBusyLatch } from "@/lib/hooks/useSubmitLatch";
 import LoadFailedLine from "@/components/ui/LoadFailedLine";
 import StillRunningLine from "@/components/ui/StillRunningLine";
 import { answerMayHaveLanded } from "@/lib/http/fetchJson";
-import { lostVerdict, markLost, startLostRun, type LostRead, type LostRun } from "@/lib/http/lostAnswer";
+import { BUSY_RUN_LINE, BUSY_RUN_NONE, BUSY_RUN_UNREAD, busyRunSentence, lostRunEndsAt, lostVerdict, markLost, startLostRun, stoppedRunLine, type LostRead, type LostRun } from "@/lib/http/lostAnswer";
+import { RUN_CLAIMS } from "@/lib/http/webRunWindows";
+import { keepRun, readHolds, runOfHold, type StoredHold } from "@/lib/http/heldRunStore";
 
 /**
  * Meeting Debrief (Action Mode edits, 2026-12-15): under the call's player, the rep writes how they think the meeting
@@ -29,12 +31,26 @@ type Res = { debrief: string | null; feedback: DebriefFeedback | null; isOwner: 
  */
 /** The debrief route's maxDuration (src/app/api/coach/remote/[id]/debrief/route.ts). */
 const DEBRIEF_MAX_S = 60;
+/** Whether the debrief route takes a run claim (RUN_CLAIMS, review round 49): a 504 there is held until the claim goes stale. */
+const DEBRIEF_CLAIMED = RUN_CLAIMS["POST coach/remote/[id]/debrief"].claimed;
 const SEND_LOST_NONE =
   "The server did not answer, and no feedback on this debrief has been saved, so it probably did not go through. Press Get feedback again anyway to send it.";
 const SEND_LOST_RUNNING =
   "The server has not answered yet, so your feedback may still be on its way. Use Check again in a minute to read it before sending again, so it is not run twice.";
 const SEND_LOST_UNREAD =
   "The server did not answer, so your debrief may have been saved with feedback, and it could not be read. Use Try again to read it before sending again, so it is not run twice.";
+/**
+ * A send the platform stopped (504/408), or one held behind another press's run (409 `building`), is kept in this tab
+ * (review round 50), per call and per words sent, as the route's run claim is (debriefRunKey: the call and the text): a
+ * reload inside the hold keeps Get feedback off for those words, with the same line, instead of pressing into its claim.
+ */
+export const DEBRIEF_HOLD_SCOPE = "meeting-debrief";
+const holdScope = (sessionId: string) => `${DEBRIEF_HOLD_SCOPE}:${sessionId}`;
+/** The words of a stopped or busy send kept for this call, and its hold, if one is still running. */
+function keptSend(sessionId: string): { text: string; hold: StoredHold } | null {
+  const found = Object.entries(readHolds(holdScope(sessionId))).find(([, h]) => h.stopped || h.busy);
+  return found ? { text: found[0], hold: found[1] } : null;
+}
 
 export function MeetingDebrief({ sessionId }: { sessionId: string }) {
   const [state, setState] = useState<Res | "hidden" | "failed" | null>(null);
@@ -46,7 +62,9 @@ export function MeetingDebrief({ sessionId }: { sessionId: string }) {
   const [attempt, setAttempt] = useState(0);
   const latch = useBusyLatch();
   // A send whose answer was lost: the words sent, and what the read after it showed (sweep 2026-12-26).
-  const [lost, setLost] = useState<null | { text: string; verdict: "none" | "running" | "failed" }>(null);
+  // `busy`: the route's sentence when the send was answered 409 `building` (another press's run is going; nothing paid).
+  // `stoppedAt`: when a run the platform stopped is let go of by the server, for its line (review round 50).
+  const [lost, setLost] = useState<null | { text: string; verdict: "none" | "running" | "failed"; busy?: string; stoppedAt?: number }>(null);
   const lostRunRef = useRef<LostRun | null>(null);
 
   useEffect(() => {
@@ -57,7 +75,17 @@ export function MeetingDebrief({ sessionId }: { sessionId: string }) {
         if (!live) return;
         if (r.status === 404 || r.status === 400 || r.status === 409) return setState("hidden");
         if (!r.ok) return setState("failed");
-        setState((await r.json()) as Res);
+        const j = (await r.json()) as Res;
+        if (!live) return;
+        setState(j);
+        // A stopped or busy send held before a reload (review round 50): held again for its words, with the same line,
+        // unless its feedback landed.
+        const kept = lostRunRef.current ? null : keptSend(sessionId);
+        if (!kept) return;
+        if (j.debrief === kept.text && j.feedback) return keepRun(holdScope(sessionId), kept.text, null);
+        lostRunRef.current = runOfHold(kept.hold);
+        setText(kept.text);
+        setLost({ text: kept.text, verdict: "running", ...(kept.hold.stopped ? { stoppedAt: kept.hold.endsAt } : { busy: BUSY_RUN_LINE }) });
       })
       .catch(() => live && setState("failed"));
     return () => {
@@ -80,19 +108,25 @@ export function MeetingDebrief({ sessionId }: { sessionId: string }) {
       return "failed";
     }
   };
-  const settleLost = (sent: string, seen: LostRead) => {
+  const settleLost = (sent: string, seen: LostRead, busy?: string) => {
     const v = lostVerdict(seen, lostRunRef.current);
+    const run = lostRunRef.current;
+    // A run the platform stopped stays claimed on the server until its claim goes stale, and a busy one is another
+    // press's run: both are kept across a reload, and said.
+    const stopped = (v === "running" || v === "failed") && run?.timedOut === true ? run : null;
+    const held = (v === "running" || v === "failed") && (stopped !== null || !!busy) ? run : null;
+    keepRun(holdScope(sessionId), sent, held, !!busy && !stopped);
     if (v === "new") {
       setLost(null);
       setErr(null);
       setEditing(false);
       return;
     }
-    setLost({ text: sent, verdict: v });
-    setErr(v === "none" ? SEND_LOST_NONE : null);
+    setLost({ text: sent, verdict: v, ...(busy ? { busy } : {}), ...(stopped ? { stoppedAt: lostRunEndsAt(stopped) } : {}) });
+    setErr(v === "none" ? (busy ? BUSY_RUN_NONE : SEND_LOST_NONE) : null);
   };
   const checkLost = async () => {
-    if (lost) settleLost(lost.text, await readLost(lost.text));
+    if (lost) settleLost(lost.text, await readLost(lost.text), lost.busy);
   };
   const held = !!lost && lost.text === text.trim() && (lost.verdict === "running" || lost.verdict === "failed");
 
@@ -121,10 +155,17 @@ export function MeetingDebrief({ sessionId }: { sessionId: string }) {
           return;
         }
         const j = (await r.json().catch(() => ({}))) as Partial<Res> & { error?: string };
+        // Another press's run for this call holds the route's claim (fixer 34 follow-up, review round 50): nothing was
+        // paid for, and that run saves its feedback. Read it, and hold Get feedback until that run could have finished.
+        const busyLine = busyRunSentence(r.status, j);
+        if (busyLine) {
+          settleLost(sent, await readLost(sent), busyLine);
+          return;
+        }
         // A 2xx cut off before its debrief, or a gateway page or timeout with no sentence: it may have gone through.
         if ((r.ok && !j.debrief) || (!r.ok && !j.debrief && answerMayHaveLanded(r.status, j))) {
-          // The debrief route takes no run claim, so a 504 there only says the function ended (review round 48).
-          if (lostRunRef.current) lostRunRef.current = markLost(lostRunRef.current, r.status, false);
+          // A 504 on the debrief route is held until its run claim goes stale (review round 49).
+          if (lostRunRef.current) lostRunRef.current = markLost(lostRunRef.current, r.status, DEBRIEF_CLAIMED);
           settleLost(sent, await readLost(sent));
           return;
         }
@@ -217,10 +258,10 @@ export function MeetingDebrief({ sessionId }: { sessionId: string }) {
           )}
           {err && <p role="alert" className="mt-2 text-xs text-amber-700 dark:text-amber-300">{err}</p>}
           {held && !latch.busy && lost.verdict === "failed" && (
-            <LoadFailedLine onRetry={checkLost} className="mt-2 text-xs text-amber-700 dark:text-amber-300">{SEND_LOST_UNREAD}</LoadFailedLine>
+            <LoadFailedLine onRetry={checkLost} className="mt-2 text-xs text-amber-700 dark:text-amber-300">{lost.busy ? BUSY_RUN_UNREAD : SEND_LOST_UNREAD}</LoadFailedLine>
           )}
           {held && !latch.busy && lost.verdict === "running" && (
-            <StillRunningLine onCheck={checkLost} className="mt-2 text-xs text-amber-700 dark:text-amber-300">{SEND_LOST_RUNNING}</StillRunningLine>
+            <StillRunningLine onCheck={checkLost} className="mt-2 text-xs text-amber-700 dark:text-amber-300">{lost.stoppedAt ? stoppedRunLine("Getting feedback", "Get feedback stays off", lost.stoppedAt) : (lost.busy ?? SEND_LOST_RUNNING)}</StillRunningLine>
           )}
         </>
       )}

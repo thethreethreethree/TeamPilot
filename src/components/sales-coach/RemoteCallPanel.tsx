@@ -14,7 +14,8 @@ import { NEW_TAB_TITLE, SIGNED_OUT } from "@/lib/http/signedOut";
 import LoadFailedLine from "@/components/ui/LoadFailedLine";
 import { answerMayHaveLanded } from "@/lib/http/fetchJson";
 import StillRunningLine from "@/components/ui/StillRunningLine";
-import { busyRunSentence, lostRunEndsAt, lostVerdict, markLost, startLostRun, stoppedRunLine, type LostRead, type LostRun } from "@/lib/http/lostAnswer";
+import { BUSY_RUN_LINE, busyRunSentence, comesBackSentence, lostRunEndsAt, lostVerdict, markLost, startLostRun, stoppedRunLine, type LostRead, type LostRun } from "@/lib/http/lostAnswer";
+import { keepRun, readHolds, runOfHold } from "@/lib/http/heldRunStore";
 
 /** The trim route's maxDuration (src/app/api/coach/remote/[id]/trim/route.ts). */
 const TRIM_ROUTE_MAX_S = 300;
@@ -30,10 +31,25 @@ type TrimTarget = { kind: "trim"; startMs: number; endMs: number } | { kind: "re
 type TrimHold = { target: TrimTarget; run: LostRun; phase: "running" | "failed" | "none"; busy: string | null; done: string };
 /** The platform stopped the trim's run (504/408): held until the server lets go of it (review round 48). */
 export const TRIM_STOPPED = stoppedRunLine("The trim", "Trim it stays off");
+const TRIM_DONE = "Trimmed. The AI's reads of this call are being redone without it.";
+const RESTORE_DONE = "Restored. The AI's reads of this call are being redone with it.";
+/**
+ * A held trim or restore is kept in this tab per call (review round 49), so a reload inside its hold keeps Trim it and
+ * Restore off. Its key names what was pressed, since the read-back looks for that section or that trim, not for a change
+ * from what was on screen; so a kept hold is judged the same after a reload.
+ */
+const trimHoldScope = (sessionId: string) => `call-trim:${sessionId}`;
+const trimHoldKey = (t: TrimTarget) => (t.kind === "trim" ? `trim:${t.startMs}:${t.endMs}` : `restore:${t.trimId}`);
+function trimTargetOf(key: string): TrimTarget | null {
+  const [kind, a, b] = key.split(":");
+  if (kind === "trim" && Number.isFinite(Number(a)) && Number.isFinite(Number(b))) return { kind: "trim", startMs: Number(a), endMs: Number(b) };
+  if (kind === "restore" && a) return { kind: "restore", trimId: key.slice("restore:".length) };
+  return null;
+}
 const trimHeldLine = (h: TrimHold): string => {
   const trim = h.target.kind === "trim";
   if (h.phase === "running") {
-    return h.busy ?? (h.run.timedOut ? TRIM_STOPPED : trim
+    return h.busy ?? (h.run.timedOut ? `${TRIM_STOPPED} ${comesBackSentence(lostRunEndsAt(h.run))}` : trim
       ? "The server has not answered yet, so the section may already be trimmed. Use Check again in a minute to read the trims before trimming it again, so it is not done twice."
       : "The server has not answered yet, so the section may already be restored. Use Check again in a minute to read the trims before restoring it again, so it is not done twice.");
   }
@@ -481,9 +497,24 @@ export function RemoteCallPanel({
   }, [trims]);
 
   const putTrimHold = (h: TrimHold | null) => {
+    const before = trimHoldRef.current;
     trimHoldRef.current = h;
     setTrimHold(h);
+    if (before && (!h || trimHoldKey(before.target) !== trimHoldKey(h.target))) keepRun(trimHoldScope(sessionId), trimHoldKey(before.target), null);
+    if (h) keepRun(trimHoldScope(sessionId), trimHoldKey(h.target), h.phase !== "none" ? h.run : null, h.busy != null);
   };
+  useEffect(() => {
+    if (trimHoldRef.current) return;
+    const kept = Object.entries(readHolds(trimHoldScope(sessionId)));
+    for (const [key, hold] of kept) {
+      const target = trimTargetOf(key);
+      if (!target) continue;
+      const h: TrimHold = { target, run: runOfHold(hold), phase: "running", busy: hold.busy ? BUSY_RUN_LINE : null, done: target.kind === "trim" ? TRIM_DONE : RESTORE_DONE };
+      trimHoldRef.current = h;
+      setTrimHold(h);
+      return;
+    }
+  }, [sessionId]);
   // A trim or restore that went through: the trims as they now stand, its sentence, and the audio link read again.
   const trimApplied = (list: Array<{ id: string; startMs: number; endMs: number }>, done: string, target: TrimTarget) => {
     setTrims(list);
@@ -864,7 +895,7 @@ export function RemoteCallPanel({
                   <span className="inline-flex items-center gap-1">
                     <span className="text-secondary">Remove this section from playback, the transcript and the AI&apos;s reads?</span>
                     <button type="button" disabled={trimBusy || trimHeld}
-                      onClick={() => void sendTrim({ kind: "trim", startMs: Math.round(clipStart * 1000), endMs: Math.round(clipEnd * 1000) }, "Trimmed. The AI's reads of this call are being redone without it.")}
+                      onClick={() => void sendTrim({ kind: "trim", startMs: Math.round(clipStart * 1000), endMs: Math.round(clipEnd * 1000) }, TRIM_DONE)}
                       className="rounded-lg bg-ember-400 px-2 py-1 font-medium text-ink-950 disabled:opacity-50">
                       {trimBusy
                         ? "Trimming…"
@@ -1043,7 +1074,7 @@ export function RemoteCallPanel({
                   <span>Trimmed {mmss(t.startMs)}–{mmss(t.endMs)}: skipped in playback, left out of the transcript and the AI&apos;s reads</span>
                   {isManager && !simple && (
                     <button type="button" disabled={trimBusy || trimHeld}
-                      onClick={() => void sendTrim({ kind: "restore", trimId: t.id }, "Restored. The AI's reads of this call are being redone with it.")}
+                      onClick={() => void sendTrim({ kind: "restore", trimId: t.id }, RESTORE_DONE)}
                       className="ml-auto inline-flex items-center gap-1 text-brand hover:underline disabled:opacity-50">
                       <Undo2 className="h-3.5 w-3.5" aria-hidden /> {trimHold?.phase === "none" && trimHold.target.kind === "restore" && trimHold.target.trimId === t.id ? "Restore again anyway" : "Restore"}
                     </button>

@@ -249,6 +249,10 @@ const ALLOWLIST = new Map([
   ["personal_deal_field_sets.delete", "0600 append-only (DB rule): an older list stays on record; a removed field is left off the newer list."],
   ["personal_deal_field_values.update", "0600 append-only (DB rule, yields only to erasure, 0285's pattern): the current value is the latest row."],
   ["personal_deal_field_values.delete", "0600 append-only except legal erasure (which blanks the words and keeps the row)."],
+  ["support_requests.update", "0602 append-only through RLS (no update policy, no rule so a removed person's set-null and a removed company's cascade still work): a report is sent once."],
+  ["support_requests.delete", "0602 append-only through RLS: a sent report stays sent; it goes only with its report or its company (cascade)."],
+  ["support_request_events.update", "0602 append-only through RLS: what support said, and the sender's replies, are never changed; the latest status is the current one."],
+  ["support_request_events.delete", "0602 append-only through RLS: a status or a reply is never removed; it goes only with its request (cascade)."],
   ["coaching_plans.insert", "0509 written by /api/coach/remote/coaching-plans after the manager and tree checks (treeAllowsRepChecked); a client insert could plan for a rep outside the manager's team."],
   ["coaching_plans.update", "0509 §3.1 append-only (DB rule): a changed plan is a new plan and the old one is ended."],
   ["coaching_plans.delete", "0509 §3.1 append-only (DB rule): a plan is never removed."],
@@ -1232,6 +1236,11 @@ const TENANT_PIN_EXEMPT = new Map([
   [
     "vendor_monitoring_access_log - select@vendor_monitoring_access_log",
     "Vendor-global audit trail (0214 exemption): reads gated on is_vendor_super_admin() — the founders reviewing their OWN monitoring access. Not a cross-tenant read: no customer user can read it, and company_id names the monitored company, not a tenant to cross into. Same class as crm_accounts_select.",
+  ],
+  // ── 0602 support requests (Gong C-COM-14): a report its author chose to send to EloState support ──
+  [
+    "feedback - support reads sent@feedback",
+    "0602: EloState support (is_vendor_super_admin(), 0089) reads a feedback row only when its author sent it (a support_requests row for that report exists, written only by the report's author in their own company). Not blanket cross-tenant access: nothing a customer did not send is readable, in keeping with 0214's founder constraint. The tenant's own read stays the separate company_id policy.",
   ],
 ]);
 

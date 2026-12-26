@@ -49,8 +49,8 @@ beforeEach(() => {
   vi.useFakeTimers({ toFake: ["Date"] });
   vi.setSystemTime(new Date("2026-12-25T10:00:00Z"));
 });
-afterEach(() => { cleanup(); vi.unstubAllGlobals(); vi.useRealTimers(); });
-const statusOf = async (text: string) => (await screen.findByText(text)).closest('[role="status"]') as HTMLElement;
+afterEach(() => { window.sessionStorage.clear(); cleanup(); vi.unstubAllGlobals(); vi.useRealTimers(); });
+const statusOf = async (text: string) => (await screen.findByText(text, { exact: false })).closest('[role="status"]') as HTMLElement;
 /*
   Controls are found by their text, not by role (review round 45). This file timed out under a loaded machine: a role
   query works out every element's computed style in jsdom, and a findBy re-runs its query on every change to the page, so

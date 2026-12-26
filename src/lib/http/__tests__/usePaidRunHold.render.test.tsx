@@ -5,6 +5,8 @@ import { usePaidRunHold, heldRunLine, freedRunLine, backAtWords } from "../usePa
 import { claimStaleMs, LOST_MARGIN_MS } from "../lostAnswer";
 import { sseRunAnswer } from "../sseRun";
 import { sseResponse } from "@/test/sse";
+import { readdirSync, readFileSync, statSync } from "node:fs";
+import { join } from "node:path";
 
 /**
  * usePaidRunHold (sweep 2026-12-25): one press pays for one run of a paid AI route whose answer is never saved. A second
@@ -16,6 +18,7 @@ import { sseResponse } from "@/test/sse";
 afterEach(() => {
   cleanup();
   vi.useRealTimers();
+  window.sessionStorage.clear();
 });
 const json = (b: unknown, status = 200) => new Response(JSON.stringify(b), { status });
 
@@ -143,5 +146,44 @@ describe("usePaidRunHold", () => {
     const at = new Date(Date.parse("2026-12-26T15:02:00Z")).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" });
     expect(backAtWords(Date.parse("2026-12-26T15:01:55Z"), now)).toBe(`by ${at}`);
     expect(backAtWords(Date.parse("2026-12-26T15:02:00Z"), now)).toBe(`by ${at}`);
+  });
+});
+
+// Review round 49: with a scope, a hold is kept in this tab, so a reload inside it holds the key again with its time.
+describe("usePaidRunHold with a scope", () => {
+  it("a stopped run's hold comes back on the next mount of the same scope, sends nothing, and is freed at its own time", async () => {
+    vi.useFakeTimers();
+    const post = vi.fn(async () => new Response("", { status: 504 }));
+    const first = renderHook(() => usePaidRunHold(60, "screen-a"));
+    await act(async () => { await first.result.current.send("k", post); });
+    const endsAt = first.result.current.holds.k!.endsAt!;
+    first.unmount();
+    const again = renderHook(() => usePaidRunHold(60, "screen-a"));
+    expect(again.result.current.holds.k).toEqual({ busy: false, stopped: true, endsAt });
+    let out: unknown;
+    await act(async () => { out = await again.result.current.send("k", post); });
+    expect(out).toEqual({ kind: "skipped" });
+    expect(post).toHaveBeenCalledTimes(1);
+    expect(heldRunLine(again.result.current.holds.k!, "The draft")).toMatch(/^The draft stopped before it finished.* It comes back by .+\.$/);
+    // Another screen's scope holds nothing.
+    const other = renderHook(() => usePaidRunHold(60, "screen-b"));
+    expect(other.result.current.held("k")).toBe(false);
+    await act(async () => { vi.advanceTimersByTime(endsAt - Date.now() + 1); });
+    expect(again.result.current.held("k")).toBe(false);
+    expect(again.result.current.freed).toBe("k");
+    expect(window.sessionStorage.getItem("elostate-held-run:screen-a")).toBeNull();
+  });
+
+  it("every screen that holds a paid run names its scope, so its holds outlive a reload", () => {
+    const walk = (dir: string): string[] =>
+      readdirSync(dir).flatMap((n) => {
+        const p = join(dir, n);
+        return statSync(p).isDirectory() ? (n === "__tests__" ? [] : walk(p)) : /\.tsx?$/.test(n) ? [p] : [];
+      });
+    const calls = walk(join(process.cwd(), "src"))
+      .filter((f) => !f.endsWith("usePaidRunHold.ts"))
+      .flatMap((f) => [...readFileSync(f, "utf8").matchAll(/usePaidRunHold\(([^)]*)\)/g)].map((m) => ({ f, args: m[1]! })));
+    expect(calls.length).toBeGreaterThan(25);
+    expect(calls.filter((c) => !c.args.includes(",")).map((c) => c.f)).toEqual([]);
   });
 });

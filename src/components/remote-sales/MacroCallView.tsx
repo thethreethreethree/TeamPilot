@@ -16,7 +16,8 @@ import { BaseBySection } from "@/components/sales-coach/PitchDetail";
 import type { StoredPitch } from "@/lib/coach/pitchScore/readPitchScore";
 import LoadFailedLine from "@/components/ui/LoadFailedLine";
 import StillRunningLine from "@/components/ui/StillRunningLine";
-import { BUSY_RUN_NONE, BUSY_RUN_UNREAD, busyRunSentence, holdForHolder, lostRunEndsAt, lostVerdict, markLost, startLostRun, stoppedRunLine, type LostRead, type LostRun } from "@/lib/http/lostAnswer";
+import { BUSY_RUN_LINE, BUSY_RUN_NONE, BUSY_RUN_UNREAD, busyRunSentence, comesBackSentence, holdForHolder, lostRunEndsAt, lostVerdict, markLost, startLostRun, stoppedRunLine, type LostRead, type LostRun } from "@/lib/http/lostAnswer";
+import { keepRun, readHold, runOfHold } from "@/lib/http/heldRunStore";
 import { SESSION_RUN_HOLDER_MAX_S } from "@/lib/coach/v5/sessionRunWindow";
 import { madeSincePress } from "@/lib/http/madeSincePress";
 import { useLatestOnly, SUPERSEDED } from "@/lib/hooks/useLatestOnly";
@@ -122,10 +123,20 @@ export function MacroCallView({ sessionId, onFullView, onSeek }: { sessionId: st
   // brief is read back: there → shown; not yet → the button is held until the route's time from the press is up.
   const [prepHold, setPrepHold] = useState<PrepHold | null>(null);
   const prepHoldRef = useRef<PrepHold | null>(null);
+  // Kept in this tab per call (review round 49), so a reload inside the hold keeps Prepare it now off instead of pressing
+  // into the server's claim. Any brief read back is the one asked for, so a kept hold is judged the same after a reload.
   const putPrepHold = (h: PrepHold | null) => {
     prepHoldRef.current = h;
     setPrepHold(h);
+    keepRun("macro-prep", sessionId, h && h.phase !== "none" ? h.run : null, h?.busy != null);
   };
+  useEffect(() => {
+    const kept = readHold("macro-prep", sessionId);
+    if (!kept || prepHoldRef.current) return;
+    const h: PrepHold = { run: runOfHold(kept), phase: "running", busy: kept.busy ? BUSY_RUN_LINE : null };
+    prepHoldRef.current = h;
+    setPrepHold(h);
+  }, [sessionId]);
   const preparingRef = useRef(false);
   const readPrep = async (): Promise<LostRead> => {
     try {
@@ -263,7 +274,7 @@ function NoBrief({ prep, reason }: { prep: Prep; reason?: string }) {
       <p>The key points, next steps and next-meeting plan are prepared once the call is transcribed.</p>
       {reason && <p role="alert" className="mt-1 text-amber-700 dark:text-amber-300">{reason}</p>}
       {hold?.phase === "running" && !briefing && (
-        <StillRunningLine onCheck={onCheck} className="mt-1 text-amber-700 dark:text-amber-300">{hold.busy ?? (hold.run.timedOut ? PREP_LOST_STOPPED : PREP_LOST_RUNNING)}</StillRunningLine>
+        <StillRunningLine onCheck={onCheck} className="mt-1 text-amber-700 dark:text-amber-300">{hold.busy ?? (hold.run.timedOut ? `${PREP_LOST_STOPPED} ${comesBackSentence(lostRunEndsAt(hold.run))}` : PREP_LOST_RUNNING)}</StillRunningLine>
       )}
       {hold?.phase === "failed" && !briefing && (
         <LoadFailedLine onRetry={onCheck} className="mt-1 text-amber-700 dark:text-amber-300">{hold.busy ? BUSY_RUN_UNREAD : PREP_LOST_UNREAD}</LoadFailedLine>
@@ -410,8 +421,22 @@ function CallBriefText({ sessionId, text, onRewritten }: { sessionId: string; te
   const lostRunRef = useRef<LostRun | null>(null);
   const busyRef = useRef<string | null>(null);
   const [busyLine, setBusyLine] = useState<string | null>(null);
-  // The platform stopped the run (504/408), so the held line says so (review round 48).
-  const [lostStopped, setLostStopped] = useState(false);
+  // The platform stopped the run (504/408), so the held line says so (review round 48), and when it comes back: this is
+  // the hold's end, or false (review round 49).
+  const [lostStopped, setLostStopped] = useState<number | false>(false);
+  // A stopped rewrite is kept in this tab per call (review round 49), so a reload inside its hold keeps Rewrite it
+  // shorter off. Only a stopped run is kept: it rewrote nothing, so the brief on screen after the reload is the one a new
+  // brief is told apart from. A rewrite that may still be going is not kept: its brief shows when it lands, and a press
+  // meanwhile gets the route's true "still being worked on".
+  useEffect(() => {
+    const kept = readHold("macro-brief-rewrite", sessionId);
+    if (!kept || lostRunRef.current) return;
+    lostRunRef.current = runOfHold(kept);
+    lostBeforeRef.current = text;
+    setLostStopped(lostRunEndsAt(lostRunRef.current));
+    setLostHeld("running");
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- once per call: the brief shown then is the one to compare
+  }, [sessionId]);
   const readLost = async (): Promise<"new" | "none" | "failed"> => {
     try {
       const r = await fetch(`/api/coach/sales-session/${encodeURIComponent(sessionId)}/summarize`, { cache: "no-store" });
@@ -433,6 +458,7 @@ function CallBriefText({ sessionId, text, onRewritten }: { sessionId: string; te
     if (v === "new" || v === "none") {
       busyRef.current = null;
       setBusyLine(null);
+      keepRun("macro-brief-rewrite", sessionId, null);
     }
     setRewriteSaid(v === "none" ? (busy ? BUSY_RUN_NONE : BRIEF_LOST_NONE) : v === "new" ? "The brief was rewritten." : null);
   };
@@ -471,7 +497,8 @@ function CallBriefText({ sessionId, text, onRewritten }: { sessionId: string; te
       // A 2xx whose body was cut off, or a gateway page or timeout with no sentence: the brief may have been written.
       else if (r.ok || answerMayHaveLanded(r.status, d)) {
         if (lostRunRef.current) lostRunRef.current = markLostHeldByServer(lostRunRef.current, r.status);
-        setLostStopped(lostRunRef.current?.timedOut === true);
+        setLostStopped(lostRunRef.current?.timedOut ? lostRunEndsAt(lostRunRef.current) : false);
+        if (lostRunRef.current?.timedOut) keepRun("macro-brief-rewrite", sessionId, lostRunRef.current);
         settleLost(await readLost());
       }
       // A sign-in that ended says the one signed-out sentence every screen uses, not the route's "Not authenticated."
@@ -504,7 +531,7 @@ function CallBriefText({ sessionId, text, onRewritten }: { sessionId: string; te
         <LoadFailedLine onRetry={checkLost} className="mt-1 text-xs text-amber-700 dark:text-amber-300">{busyLine ? BUSY_RUN_UNREAD : BRIEF_LOST_UNREAD}</LoadFailedLine>
       )}
       {lostHeld === "running" && !rewriting && (
-        <StillRunningLine onCheck={checkLost} className="mt-1 text-xs text-amber-700 dark:text-amber-300">{busyLine ?? (lostStopped ? BRIEF_LOST_STOPPED : BRIEF_LOST_RUNNING)}</StillRunningLine>
+        <StillRunningLine onCheck={checkLost} className="mt-1 text-xs text-amber-700 dark:text-amber-300">{busyLine ?? (lostStopped ? `${BRIEF_LOST_STOPPED} ${comesBackSentence(lostStopped)}` : BRIEF_LOST_RUNNING)}</StillRunningLine>
       )}
     </div>
   );
@@ -659,13 +686,25 @@ function FollowUp({ sessionId }: { sessionId: string }) {
   type Holds = Partial<Record<"email" | "text", DraftHold>>;
   const [holds, setHolds] = useState<Holds>({});
   const holdsRef = useRef<Holds>({});
+  // Kept in this tab per call and channel (review round 49), so a reload inside a hold keeps that button off. A kept hold
+  // comes back without the drafts listed before the press, so a draft's creation time against the press decides.
   const putHold = (c: "email" | "text", h: DraftHold | null) => {
     const next = { ...holdsRef.current };
     if (h) next[c] = h;
     else delete next[c];
     holdsRef.current = next;
     setHolds(next);
+    keepRun("macro-followup", `${sessionId}:${c}`, h && h.phase !== "none" ? h.run : null, h?.busy != null);
   };
+  useEffect(() => {
+    const next = { ...holdsRef.current };
+    for (const c of ["email", "text"] as const) {
+      const kept = next[c] ? null : readHold("macro-followup", `${sessionId}:${c}`);
+      if (kept) next[c] = { channel: c, run: runOfHold(kept), before: null, phase: "running", busy: kept.busy ? BUSY_RUN_LINE : null };
+    }
+    holdsRef.current = next;
+    setHolds(next);
+  }, [sessionId]);
   const writingRef = useRef(false);
   const readDrafts = async (h: DraftHold): Promise<LostRead> => {
     try {
@@ -775,7 +814,7 @@ function FollowUp({ sessionId }: { sessionId: string }) {
         const h = holds[c];
         if (!h || busy === c) return null;
         return h.phase === "running" ? (
-          <StillRunningLine key={c} onCheck={() => checkHold(c)} className="mt-2 text-xs text-amber-700 dark:text-amber-300">{h.busy ?? (h.run.timedOut ? followupLostStopped(c) : followupLostRunning(c))}</StillRunningLine>
+          <StillRunningLine key={c} onCheck={() => checkHold(c)} className="mt-2 text-xs text-amber-700 dark:text-amber-300">{h.busy ?? (h.run.timedOut ? `${followupLostStopped(c)} ${comesBackSentence(lostRunEndsAt(h.run))}` : followupLostRunning(c))}</StillRunningLine>
         ) : h.phase === "failed" ? (
           <LoadFailedLine key={c} onRetry={() => checkHold(c)} className="mt-2 text-xs text-amber-700 dark:text-amber-300">{h.busy ? BUSY_RUN_UNREAD : followupLostUnread(c)}</LoadFailedLine>
         ) : (
@@ -834,6 +873,9 @@ const COACHING_LOST_RUNNING =
   "The server has not answered yet, so your coaching may still be being written. Use Check again in a minute to read it before preparing it again, so it is not run twice.";
 /** The platform stopped the coaching run (504/408): held until the server lets go of it (review round 48). */
 export const COACHING_LOST_STOPPED = stoppedRunLine("Writing your coaching", "Prepare my coaching stays off");
+/** The held line for a run that may still be going, or that stopped, with when it comes back (review round 49). */
+const coachingRunningLine = (run: LostRun | null) =>
+  run?.timedOut ? `${COACHING_LOST_STOPPED} ${comesBackSentence(lostRunEndsAt(run))}` : COACHING_LOST_RUNNING;
 
 /** isOwner (pre-Zoom review 2026-12-01): a manager reading a rep's call sees neutral wording and no "Prepare my coaching"
  *  — a paid AI run the rep starts for their own call. */
@@ -910,8 +952,18 @@ function Coaching({ sessionId, isOwner, onSeek }: { sessionId: string; isOwner: 
       return "failed";
     }
   };
+  // Kept in this tab per call (review round 49), so a reload inside the hold keeps Prepare my coaching off. Any coaching
+  // read back is new (the page shows none before the press), so a kept hold is judged the same after a reload.
+  const keepCoaching = (held: boolean, busy: boolean) => keepRun("macro-coaching", sessionId, held ? holdRunRef.current : null, busy);
+  useEffect(() => {
+    const kept = readHold("macro-coaching", sessionId);
+    if (!kept || holdRunRef.current) return;
+    holdRunRef.current = runOfHold(kept);
+    setHold({ phase: "running", busy: kept.busy === true, line: kept.busy ? BUSY_RUN_LINE : coachingRunningLine(holdRunRef.current) });
+  }, [sessionId]);
   const settleHold = (seen: LostRead, wasBusy: boolean, busyLine: string) => {
     const v = lostVerdict(seen, holdRunRef.current);
+    keepCoaching(v === "running" || v === "failed", wasBusy);
     if (v === "new") return setHold(null);
     if (v === "none") {
       setHold(null);
@@ -921,7 +973,7 @@ function Coaching({ sessionId, isOwner, onSeek }: { sessionId: string; isOwner: 
     setHold({
       phase: v,
       busy: wasBusy,
-      line: v === "failed" ? (wasBusy ? BUSY_RUN_UNREAD : COACHING_LOST_UNREAD) : wasBusy ? busyLine : holdRunRef.current?.timedOut ? COACHING_LOST_STOPPED : COACHING_LOST_RUNNING,
+      line: v === "failed" ? (wasBusy ? BUSY_RUN_UNREAD : COACHING_LOST_UNREAD) : wasBusy ? busyLine : coachingRunningLine(holdRunRef.current),
     });
   };
   const checkHold = async () => {

@@ -12,7 +12,7 @@ import { FollowThroughPanel } from "../FollowThroughPanel";
 const unread = { available: true, remote: true, read: null };
 const readWire = { available: true, remote: true, read: { id: "f1", repOutcome: null, suggested: null, callbacks: [{ what: "Send the quote", due: null, quote: "send me the quote", seq: 1, atMs: null, taskId: null }] } };
 const settle = () => act(async () => { await new Promise((r) => setTimeout(r, 20)); });
-afterEach(() => { cleanup(); vi.unstubAllGlobals(); vi.restoreAllMocks(); });
+afterEach(() => { window.sessionStorage.clear(); cleanup(); vi.unstubAllGlobals(); vi.restoreAllMocks(); });
 
 function stub(post: () => Promise<Response>, afterPost: unknown) {
   let posted = false;

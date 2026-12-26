@@ -28,7 +28,7 @@ function serve(postAnswers: Array<() => Promise<unknown>>, reads: string[]) {
   }));
 }
 beforeEach(() => window.localStorage.clear());
-afterEach(() => { cleanup(); vi.unstubAllGlobals(); vi.useRealTimers(); });
+afterEach(() => { window.sessionStorage.clear(); cleanup(); vi.unstubAllGlobals(); vi.useRealTimers(); });
 
 describe("MacroCallView: a second rewrite (review round 42)", () => {
   it("M5: after one rewrite, a second with no answer whose read shows the same brief says it was not rewritten", async () => {

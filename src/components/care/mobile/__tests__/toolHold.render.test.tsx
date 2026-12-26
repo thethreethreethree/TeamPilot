@@ -130,3 +130,54 @@ describe("phone Summarize after a reload within the hold (review round 49)", () 
     expect(again.textContent).not.toMatch(/already being written/);
   });
 });
+
+describe("phone Summarize is held per conversation (review round 49)", () => {
+  it("a stopped run on conversation A does not hold Summarize on conversation B, before or after a reload", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const paid: string[] = [];
+    vi.stubGlobal("fetch", vi.fn(async (u: string, init?: RequestInit) => {
+      const url = String(u);
+      if (init?.method === "POST") {
+        paid.push(url);
+        return url.endsWith("/a/summarize") ? new Response("", { status: 504 }) : ok({ summary: "Bravo wants a refund." });
+      }
+      if (url.startsWith("/api/care/agent/inbox")) {
+        return ok({
+          conversations: [
+            { id: "a", subject: "Order for Alpha", customer: { name: "Alpha" }, status: "open", priority: "normal" },
+            { id: "b", subject: "Refund for Bravo", customer: { name: "Bravo" }, status: "open", priority: "normal" },
+          ],
+        });
+      }
+      return ok({});
+    }));
+    const toB = () => {
+      const center = screen.getByRole("button", { name: /Conversations — tap to activate/ });
+      fireEvent.touchStart(center, { touches: [{ clientY: 300 }] });
+      fireEvent.touchEnd(center, { changedTouches: [{ clientY: 200 }] });
+    };
+    await start();
+    await screen.findByText("Order for Alpha");
+    press("summarize");
+    expect((await screen.findByRole("status")).textContent).toMatch(/^The summary stopped before it finished/);
+    fireEvent.click(screen.getByRole("button", { name: "Close" }));
+    toB();
+    await screen.findByText("Refund for Bravo");
+    press("summarize");
+    expect(await screen.findByText("Bravo wants a refund.")).toBeTruthy();
+    expect(paid).toEqual(["/api/care/agent/conversations/a/summarize", "/api/care/agent/conversations/b/summarize"]);
+    // The reload: A is still held, and B still runs.
+    cleanup();
+    await start();
+    await screen.findByText("Order for Alpha");
+    press("summarize");
+    expect((await screen.findByRole("status")).textContent).toMatch(/^The summary stopped before it finished/);
+    fireEvent.click(screen.getByRole("button", { name: "Close" }));
+    toB();
+    await screen.findByText("Refund for Bravo");
+    press("summarize");
+    expect(await screen.findByText("Bravo wants a refund.")).toBeTruthy();
+    expect(paid).toHaveLength(3);
+    expect(paid[2]).toBe("/api/care/agent/conversations/b/summarize");
+  });
+});

@@ -15,6 +15,8 @@ beforeEach(() => {
   vi.setSystemTime(new Date("2026-12-25T10:00:00Z"));
 });
 afterEach(() => {
+  // Holds are kept in this tab's sessionStorage (review round 49): each test starts with none.
+  window.sessionStorage.clear();
   cleanup();
   vi.unstubAllGlobals();
   vi.useRealTimers();

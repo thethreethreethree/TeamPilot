@@ -1,10 +1,10 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import LoadFailedLine from "@/components/ui/LoadFailedLine";
 import StillRunningLine from "@/components/ui/StillRunningLine";
 import { answerMayHaveLanded } from "@/lib/http/fetchJson";
-import { BUSY_RUN_UNREAD, busyRunSentence } from "@/lib/http/lostAnswer";
+import { BUSY_RUN_UNREAD, busyRunSentence, comesBackSentence, lostRunEndsAt, type LostRun } from "@/lib/http/lostAnswer";
 import { madeSincePress } from "@/lib/http/madeSincePress";
 import { namingSignedOut } from "@/lib/http/signedOut";
 import { useHeldRun } from "@/lib/hooks/useHeldRun";
@@ -264,25 +264,23 @@ export default function SalesCoachSessionsPage() {
 
   // The read after a lost or busy build (sweep 2026-12-26): "new" when it shows a set saved since the press, true when it
   // worked without one, false when it failed.
-  const patternsPressedAt = useRef(0);
-  const readPatternsBack = useCallback(async (): Promise<boolean | "new"> => {
+  const readPatternsBack = useCallback(async (run: LostRun): Promise<boolean | "new"> => {
     try {
       const r = await fetch("/api/coach/sales-session/why-patterns", { cache: "no-store" });
       if (!r.ok) return false;
       const p = await r.json();
       if (!p || typeof p !== "object") return false;
       setPatternsState(p);
-      return p.stored && madeSincePress(p.storedAt, patternsPressedAt.current) ? "new" : true;
+      return p.stored && madeSincePress(p.storedAt, run.pressedAt) ? "new" : true;
     } catch {
       return false;
     }
   }, []);
-  const patternsHold = useHeldRun({ maxDurationS: PATTERNS_MAX_S, freedLine: PATTERNS_FREED, read: readPatternsBack });
+  const patternsHold = useHeldRun({ maxDurationS: PATTERNS_MAX_S, freedLine: PATTERNS_FREED, read: readPatternsBack, store: { scope: "why-patterns", key: "build" } });
 
   const refreshPatterns = async () => {
     if (patternsHold.held) return;
     const run = patternsHold.start();
-    patternsPressedAt.current = run.pressedAt;
     setPatternsBusy(true);
     setPatternsError(null);
     let res: Response | null = null;
@@ -467,7 +465,7 @@ export default function SalesCoachSessionsPage() {
               <LoadFailedLine key="held-failed" onRetry={patternsHold.settle} className="text-[11px] text-amber-700 dark:text-amber-300 mb-2">{patternsHold.held.busy ? BUSY_RUN_UNREAD : PATTERNS_UNREAD}</LoadFailedLine>
             )}
             {!patternsBusy && patternsHold.held && patternsHold.held.state === "running" && (
-              <StillRunningLine key="held-running" onCheck={patternsHold.settle} className="text-[11px] text-amber-700 dark:text-amber-300 mb-2">{patternsHold.held.busy ?? (patternsHold.held.run.timedOut ? PATTERNS_STOPPED : PATTERNS_RUNNING)}</StillRunningLine>
+              <StillRunningLine key="held-running" onCheck={patternsHold.settle} className="text-[11px] text-amber-700 dark:text-amber-300 mb-2">{patternsHold.held.busy ?? (patternsHold.held.run.timedOut ? `${PATTERNS_STOPPED} ${comesBackSentence(lostRunEndsAt(patternsHold.held.run))}` : PATTERNS_RUNNING)}</StillRunningLine>
             )}
             {patternsHold.freed && !patternsHold.held && (
               <p role="status" className="text-[11px] text-amber-700 dark:text-amber-300 mb-2">{patternsHold.freed}</p>

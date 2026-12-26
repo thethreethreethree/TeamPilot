@@ -70,7 +70,7 @@ beforeEach(() => {
   vi.setSystemTime(new Date("2026-12-25T10:00:00Z"));
   serve();
 });
-afterEach(() => { cleanup(); vi.unstubAllGlobals(); vi.useRealTimers(); });
+afterEach(() => { window.sessionStorage.clear(); cleanup(); vi.unstubAllGlobals(); vi.useRealTimers(); });
 const control = (text: string, root: HTMLElement = document.body) => {
   const el = within(root).getAllByText(text).map((n) => n.closest("button")).find(Boolean);
   if (!el) throw new Error(`No button reads "${text}"`);

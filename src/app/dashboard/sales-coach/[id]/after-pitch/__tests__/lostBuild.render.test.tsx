@@ -25,7 +25,7 @@ vi.mock("@/components/experience/ExperienceModeProvider", () => ({
 }));
 import AfterPitchPage from "../page";
 
-afterEach(() => { cleanup(); vi.unstubAllGlobals(); vi.useRealTimers(); });
+afterEach(() => { window.sessionStorage.clear(); cleanup(); vi.unstubAllGlobals(); vi.useRealTimers(); });
 
 const SESSION = {
   id: "sess-1", context: "in_person", clientLabel: "Door 17", audioDurationSeconds: 163, audioAssetUrl: null, territory: null,
@@ -206,7 +206,7 @@ describe("After Pitch: a build the platform stopped", () => {
     render(<AfterPitchPage />);
     const title = await screen.findByText(AFTER_PITCH_STOPPED.title, undefined, { timeout: 8000 });
     expect(title.closest('[role="status"]')).toBeTruthy();
-    expect(screen.getByText(AFTER_PITCH_STOPPED.detail)).toBeTruthy();
+    expect(screen.getByText(AFTER_PITCH_STOPPED.detail, { exact: false }).textContent).toContain("It comes back");
     expect(screen.queryByText("Your review may still be building")).toBeNull();
     expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
     for (const [n, t] of [300_000 + LOST_MARGIN_MS + 5_000, claimStaleMs(300) + LOST_MARGIN_MS - 1].entries()) {
@@ -214,13 +214,29 @@ describe("After Pitch: a build the platform stopped", () => {
       fireEvent.click(screen.getByRole("button", { name: "Check again" }));
       await waitFor(() => expect(state.readsAfterLoad).toBe(n + 2));
       await act(async () => {});
-      expect(await screen.findByText(`${AFTER_PITCH_STOPPED.detail} Nothing new yet.`)).toBeTruthy();
+      expect(await screen.findByText((t) => t.startsWith(`${AFTER_PITCH_STOPPED.detail} It comes back`) && t.endsWith(" Nothing new yet."))).toBeTruthy();
       expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
     }
     vi.setSystemTime(T0 + claimStaleMs(300) + LOST_MARGIN_MS);
     fireEvent.click(screen.getByRole("button", { name: "Check again" }));
     expect(await screen.findByText("No new review was saved")).toBeTruthy();
     expect(screen.getByRole("button", { name: "Try again" })).toBeTruthy();
+    expect(state.posts).toBe(1);
+  });
+
+  // Review round 49: the stopped build is kept in this tab per call, so a reload inside its hold shows it again, says when
+  // building comes back, and starts no automatic build.
+  it("is still held after a reload, says when it comes back, and builds nothing on opening", async () => {
+    stubBrowserApis();
+    const state = serve([gateway], [nothing, nothing]);
+    render(<AfterPitchPage />);
+    await screen.findByText(AFTER_PITCH_STOPPED.title, undefined, { timeout: 8000 });
+    cleanup();
+    render(<AfterPitchPage />);
+    expect(await screen.findByText(AFTER_PITCH_STOPPED.title, undefined, { timeout: 8000 })).toBeTruthy();
+    expect(screen.getByText(AFTER_PITCH_STOPPED.detail, { exact: false }).textContent).toContain("It comes back");
+    expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
+    expect(screen.getByRole("button", { name: "Check again" })).toBeTruthy();
     expect(state.posts).toBe(1);
   });
 });

@@ -26,11 +26,18 @@ describe("EngageDealAsk", () => {
     expect(asks[0]).toMatchObject({ sessionIds: ["c2", "c1"], prospectId: PID, question: "What did we promise to do?" });
     expect(screen.getByText(/Ask about Acme renewal/)).toBeTruthy();
   });
-  it("a deal with no calls says so; a failed read says so and links the deal", async () => {
-    vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify({ calls: [] }))));
+  it("a deal with no calls is asked about from its record (C-AI-36, 2026-12-26); a failed read says so and links the deal", async () => {
+    const asks: unknown[] = [];
+    vi.stubGlobal("fetch", vi.fn(async (u: string, init?: RequestInit) => {
+      if (String(u) === `/api/coach/remote/prospects/${PID}`) return new Response(JSON.stringify({ calls: [] }));
+      asks.push(JSON.parse(String(init!.body)));
+      return new Response(JSON.stringify({ answer: "At Demo since Dec 4.", chatId: null, citations: [], recordOnly: true }));
+    }));
     render(<EngageDealAsk prospectId={PID} dealName="Acme" />);
-    expect(await screen.findByText(/No calls on/)).toBeTruthy();
-    expect(screen.queryByRole("button", { name: "Ask" })).toBeNull();
+    expect(await screen.findByText(/No calls on Acme yet, so this reads the deal's record only/)).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "What is still to do on this deal?" }));
+    expect(await screen.findByText("At Demo since Dec 4.")).toBeTruthy();
+    expect(asks).toEqual([{ question: "What is still to do on this deal?", prospectId: PID }]);
     cleanup();
     vi.stubGlobal("fetch", vi.fn(async () => new Response("{}", { status: 500 })));
     render(<EngageDealAsk prospectId={PID} dealName="Acme" />);

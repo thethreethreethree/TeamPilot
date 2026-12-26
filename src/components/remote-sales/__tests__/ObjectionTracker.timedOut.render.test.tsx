@@ -29,6 +29,8 @@ beforeEach(() => {
   }));
 });
 afterEach(() => {
+  // Holds are kept in this tab's sessionStorage (review round 49): each test starts with none.
+  window.sessionStorage.clear();
   cleanup();
   vi.unstubAllGlobals();
   vi.useRealTimers();
@@ -52,15 +54,27 @@ describe("ObjectionTracker: Read recent calls stopped by the platform (504)", ()
     const btn = await waitFor(() => control("Read recent calls"));
     pressedAt = Date.now();
     fireEvent.click(btn);
-    expect((await screen.findByText(READ_LOST_STOPPED)).closest('[role="status"]')).toBeTruthy();
+    expect((await screen.findByText(READ_LOST_STOPPED, { exact: false })).closest('[role="status"]')).toBeTruthy();
+    // A reload inside the hold (review round 49): still held, saying when it comes back, and a press sends nothing.
+    expect(document.body.textContent).toContain(`${READ_LOST_STOPPED} It comes back by`);
+    cleanup();
+    render(<ObjectionTracker />);
+    expect((await screen.findByText(READ_LOST_STOPPED, { exact: false })).closest('[role="status"]')).toBeTruthy();
+    const held = control("Read recent calls");
+    expect(held.disabled).toBe(true);
+    held.disabled = false;
+    fireEvent.click(held);
+    await act(async () => { await vi.advanceTimersByTimeAsync(100); });
+    expect(posts).toBe(1);
+    held.disabled = true;
     await advanceTo(MAX_S * 1000 + LOST_MARGIN_MS + 5_000);
-    expect(screen.getByText(READ_LOST_STOPPED).closest('[role="status"]')).toBeTruthy();
+    expect(screen.getByText(READ_LOST_STOPPED, { exact: false }).closest('[role="status"]')).toBeTruthy();
     expect(control("Read recent calls").disabled).toBe(true);
     await advanceTo(claimStaleMs(MAX_S) + LOST_MARGIN_MS - 1_000);
     expect(control("Read recent calls").disabled).toBe(true);
     await advanceTo(claimStaleMs(MAX_S) + LOST_MARGIN_MS + 1_000);
     await waitFor(() => expect(control("Read recent calls again anyway").disabled).toBe(false));
-    expect(screen.queryByText(READ_LOST_STOPPED)).toBeNull();
+    expect(screen.queryByText(READ_LOST_STOPPED, { exact: false })).toBeNull();
     expect(posts).toBe(1);
   });
 });

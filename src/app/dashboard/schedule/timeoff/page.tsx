@@ -91,7 +91,7 @@ export default function TimeOffReviewPage() {
   // The advisory proposal is not saved, so a lost evaluation holds Evaluate impact for the same person and days until
   // that run has had time to finish, and the route's busy answer does the same (sweep 2026-12-26): a second press paid
   // for a second proposal. Another person or other days is another run, and is not held.
-  const evalRun = usePaidRunHold(TIMEOFF_EVALUATE_MAX_S);
+  const evalRun = usePaidRunHold(TIMEOFF_EVALUATE_MAX_S, "schedule-timeoff-evaluate");
   const evalKey = JSON.stringify([employeeId, start, end]);
   const evalHold = evalRun.holds[evalKey];
   const canEval = employeeId && start && end && !reversed && busy === null && !evalHold;

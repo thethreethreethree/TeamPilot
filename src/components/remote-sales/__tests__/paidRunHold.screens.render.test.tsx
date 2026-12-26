@@ -22,6 +22,8 @@ afterEach(() => {
   cleanup();
   vi.useRealTimers();
   vi.unstubAllGlobals();
+  // Holds are kept in this tab's sessionStorage (review round 49): each test starts with none.
+  window.sessionStorage.clear();
 });
 
 const json = (b: unknown, status = 200) => new Response(JSON.stringify(b), { status });
@@ -108,5 +110,29 @@ describe.each(SCREENS)("$name: a paid run whose answer was lost", (s) => {
     expect(await screen.findByText("That isn't available right now.")).toBeTruthy();
     await waitFor(async () => expect((await (s.again ?? s.button)()).disabled).toBe(false));
     expect(screen.queryByText(held(false))).toBeNull();
+  });
+});
+
+// Review round 49: a hold lived in memory only, so a reload within a stopped run's hold freed the button; the next press
+// met the server's claim (409, nothing paid) and the screen called the stopped run "already being written".
+describe.each(SCREENS)("$name: a reload within a stopped run's hold", (s) => {
+  it("the hold comes back after a reload: the stopped line with when it comes back, and a press sends nothing", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const paid = serve(s, async () => new Response("", { status: 504 }));
+    s.show();
+    fireEvent.click(await s.button());
+    const stopped = await screen.findByText((_, el) => el?.getAttribute("role") === "status" && (el.textContent ?? "").startsWith(`${s.what} stopped before it finished`));
+    expect(stopped.textContent).toMatch(/ It comes back (in about a minute|by .+)\.$/);
+    cleanup();
+    s.show();
+    const again = await screen.findByText((_, el) => el?.getAttribute("role") === "status" && (el.textContent ?? "").startsWith(`${s.what} stopped before it finished`));
+    expect(again.getAttribute("role")).toBe("status");
+    const button = await s.button();
+    expect(button.disabled).toBe(true);
+    button.disabled = false;
+    fireEvent.click(button);
+    await act(async () => { await vi.advanceTimersByTimeAsync(1_000); });
+    expect(paid).toHaveLength(1);
+    expect(screen.queryByText(/already being written/)).toBeNull();
   });
 });

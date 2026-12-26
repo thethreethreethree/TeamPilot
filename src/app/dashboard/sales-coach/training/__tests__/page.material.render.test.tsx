@@ -13,6 +13,8 @@ import { freedRunLine, heldRunLine } from "@/lib/http/usePaidRunHold";
  */
 vi.mock("@/components/sales-coach/TeamTrainingBriefPanel", () => ({ TeamTrainingBriefPanel: () => null }));
 afterEach(() => {
+  // Holds are kept in this tab's sessionStorage (review round 49): each test starts with none.
+  window.sessionStorage.clear();
   cleanup();
   vi.useRealTimers();
   vi.unstubAllGlobals();

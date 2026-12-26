@@ -23,6 +23,7 @@ import { DealAiFields } from "./DealAiFields";
 import { DealMyFields } from "./DealMyFields";
 import { DealBrief } from "./DealBrief";
 import { AskCalls } from "./AskCalls";
+import { AskRecord } from "./AskRecord";
 import { ResearchReport } from "./ResearchReport";
 import { fieldChanges, type HistoryEvent } from "@/lib/coach/remote/revenue/fieldHistory";
 import { DealSplit } from "./DealSplit";
@@ -1199,6 +1200,8 @@ function ProspectDetail({ id, listed, all, onChanged, onClose, day }: { id: stri
           />
           {/* C-AI-31 / C-AI-11: a deeper research report from the deal's calls and its record, saved on the deal. */}
           <ResearchReport subject="deal" id={p.id} />
+          {/* C-AI-36 (2026-12-26): with no calls, Ask reads the deal's record alone instead of not being offered. */}
+          {d.calls.length === 0 && <AskRecord subject={{ kind: "deal", id: p.id, name: p.name ?? "this deal" }} />}
           <AskCalls
             title="Ask about this deal"
             calls={d.calls.map((c) => ({ sessionId: c.id, label: `${shortDate(c.startedAt)}${c.label ? ` · ${c.label}` : ""}`, at: c.startedAt }))}
@@ -1272,7 +1275,7 @@ export function AskPipeline({ scope, onOpen, initial }: { scope: string; onOpen:
 
   // An answer that was lost, or that the route says is already being worked on, holds that question until its run has
   // had time to finish (usePaidRunHold, sweep 2026-12-25): nothing is saved to read back, so one press pays once.
-  const askRun = usePaidRunHold(ASK_PIPELINE_MAX_S);
+  const askRun = usePaidRunHold(ASK_PIPELINE_MAX_S, `ask-pipeline:${scope}`);
   const ask = async (question: string) => {
     const text = question.trim();
     if (text.length < 3 || busy || askRun.held(text)) return;

@@ -199,7 +199,7 @@ function FocusItem({ text, practiceable }: { text: string; practiceable: boolean
   const [material, setMaterial] = useState<CoachingMaterial | null | undefined>(undefined);
   const [loading, setLoading] = useState(false);
   const [refusal, setRefusal] = useState<string | null>(null);
-  const materialRun = usePaidRunHold(MATERIAL_MAX_S);
+  const materialRun = usePaidRunHold(MATERIAL_MAX_S, `training-material:${text}`);
   const sendMaterial = materialRun.send;
 
   // Try again on the guide's failure line asks once more, as reopening it does (2026-12-24 sweep: the line said only

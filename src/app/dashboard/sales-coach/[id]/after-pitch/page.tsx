@@ -59,7 +59,8 @@ import { CONTEXT_LABEL, isRemoteContext, micHearsRepOnly, type SalesContext } fr
 import { errorText } from "@/lib/http/errorText";
 import { isSignedOut, namingSignedOut, SIGNED_OUT } from "@/lib/http/signedOut";
 import { sendJson, UNSURE_TITLE, MAY_HAVE_GONE_THROUGH, answerMayHaveLanded } from "@/lib/http/fetchJson";
-import { BUSY_RUN_NONE, BUSY_RUN_UNREAD, busyRunSentence, lostVerdict, markLost, stableKey, startLostRun, type LostRead, type LostRun } from "@/lib/http/lostAnswer";
+import { BUSY_RUN_NONE, BUSY_RUN_UNREAD, busyRunSentence, comesBackSentence, lostRunEndsAt, lostVerdict, markLost, stableKey, startLostRun, type LostRead, type LostRun } from "@/lib/http/lostAnswer";
+import { keepRun, readHold, runOfHold } from "@/lib/http/heldRunStore";
 import LoadFailedLine from "@/components/ui/LoadFailedLine";
 import { composing } from "@/components/ui/useDialog";
 
@@ -163,8 +164,17 @@ const STILL_BUILDING = {
   checkFirst: true,
   running: true,
 };
-/** A build the platform stopped (504/408): held until its run claim goes stale, and said so (review round 48). */
-const STOPPED_BUILDING = { ...AFTER_PITCH_STOPPED, checkFirst: true, running: true };
+/**
+ * A build the platform stopped (504/408): held until its run claim goes stale, and said so (review round 48), with when
+ * building comes back (review round 49).
+ */
+const stoppedBuilding = (endsAt: number) => ({ ...AFTER_PITCH_STOPPED, detail: `${AFTER_PITCH_STOPPED.detail} ${comesBackSentence(endsAt)}`, checkFirst: true, running: true });
+/**
+ * A stopped build is kept in this tab per call (review round 49), so a reload inside its hold keeps building off and
+ * starts no automatic build. Only a stopped run is kept: it saved nothing, so the review read on opening is the one a
+ * new review is told apart from. A build that may still be going is not kept: its review shows when it lands.
+ */
+const BUILD_HOLD_SCOPE = "after-pitch-build";
 
 export default function AfterPitchPage() {
   const params = useParams<{ id: string }>();
@@ -384,6 +394,7 @@ export default function AfterPitchPage() {
     // A 504/408 is held until the build's run claim goes stale: markLost lengthens its window (review round 48).
     if (lostRunRef.current) lostRunRef.current = markLost(lostRunRef.current, status);
     const seen = lostVerdict(await readBuilt(before), lostRunRef.current);
+    keepRun(BUILD_HOLD_SCOPE, id, seen !== "new" && seen !== "none" && lostRunRef.current?.timedOut ? lostRunRef.current : null);
     if (seen === "new") return summaryRef.current;
     if (seen === "none") {
       setGenError(ifNone);
@@ -391,13 +402,13 @@ export default function AfterPitchPage() {
     }
     // Only a build of this press lands here, and generate clears any earlier busy answer first, so these are the lost
     // build's own words: an earlier press's busy sentence would describe a run this press did not wait on (review round 45).
-    setGenError(seen === "running" ? (lostRunRef.current?.timedOut ? STOPPED_BUILDING : STILL_BUILDING) : {
+    setGenError(seen === "running" ? (lostRunRef.current?.timedOut ? stoppedBuilding(lostRunEndsAt(lostRunRef.current)) : STILL_BUILDING) : {
       title: "Your review may have been built",
       detail: "The answer was lost, and the review could not be read just now. Tap Check again to look before building another, so it is not built twice.",
       checkFirst: true,
     });
     return null;
-  }, [readBuilt]);
+  }, [id, readBuilt]);
   const checkBuilt = useCallback(async () => {
     if (generatingRef.current) return;
     generatingRef.current = true;
@@ -406,12 +417,15 @@ export default function AfterPitchPage() {
     try {
       const seen = lostVerdict(await readBuilt(lostBeforeRef.current), lostRunRef.current);
       const busy = busyBuildRef.current;
-      if (seen === "new" || seen === "none") busyBuildRef.current = null;
+      if (seen === "new" || seen === "none") {
+        busyBuildRef.current = null;
+        keepRun(BUILD_HOLD_SCOPE, id, null);
+      }
       if (seen === "new") setGenError(null);
       else if (seen === "none") setGenError(busy ? { title: BUSY_RUN_NONE, detail: "" } : { title: "No new review was saved", detail: "Your recording is safe. Tap Try again to build the review." });
       else if (busy) setGenError(seen === "running" ? { title: busy, detail: "Nothing new yet.", checkFirst: true, running: true } : { title: BUSY_RUN_UNREAD, detail: "It still did not load.", checkFirst: true });
       else if (seen === "running") {
-        const held = lostRunRef.current?.timedOut ? STOPPED_BUILDING : STILL_BUILDING;
+        const held = lostRunRef.current?.timedOut ? stoppedBuilding(lostRunEndsAt(lostRunRef.current)) : STILL_BUILDING;
         setGenError({ ...held, detail: `${held.detail} Nothing new yet.` });
       }
       else setGenError({
@@ -424,7 +438,7 @@ export default function AfterPitchPage() {
       setGenerating(false);
       setCheckingBuilt(false);
     }
-  }, [readBuilt]);
+  }, [id, readBuilt]);
 
   const generate = useCallback(async (): Promise<Summary | null> => {
     // Synchronous latch: /after-pitch runs the LLM and appends a
@@ -582,6 +596,15 @@ export default function AfterPitchPage() {
       setApReadFailed(false);
       showSummary(existing);
       setLoading(false);
+      // A stopped build kept from before a reload (review round 49): held again with Check again, and no automatic build
+      // or re-transcribe on this look, since the server still holds that run's claim.
+      const kept = lostRunRef.current ? null : readHold(BUILD_HOLD_SCOPE, id);
+      if (kept?.stopped) {
+        lostBeforeRef.current = existing;
+        lostRunRef.current = runOfHold(kept);
+        setGenError(stoppedBuilding(kept.endsAt));
+        return;
+      }
       // Auto-generate on arrival if none stored yet — "ready before the next
       // driveway" (AMD-006 L3). Cheap no-op if the transcript is too thin
       // (assembler returns hasSignal:false). Guarded to fire ONCE per id so a

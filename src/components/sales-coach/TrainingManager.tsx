@@ -197,7 +197,7 @@ export function TrainingManager() {
   const [draftNote, setDraftNote] = useState<string | null>(null);
   // A draft whose answer was lost, or that the route says is already being written, holds Draft it from the call until
   // that run has had time to finish (usePaidRunHold, sweep 2026-12-26): the draft isn't saved, so one press pays for one.
-  const draftRun = usePaidRunHold(SCENARIO_DRAFT_MAX_S);
+  const draftRun = usePaidRunHold(SCENARIO_DRAFT_MAX_S, "scenario-draft");
   const draftHold = draftRun.holds["scenario-draft"];
   const draftFromCall = async () => {
     setDrafting(true);

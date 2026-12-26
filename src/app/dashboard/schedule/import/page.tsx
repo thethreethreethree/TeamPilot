@@ -106,7 +106,7 @@ export default function ScheduleImportPage() {
   const [busy, setBusy] = useState<null | "propose" | "preview" | "commit">(null);
   // The reading is never saved, so a lost answer holds Analyze for that file until the run has had time to finish
   // (sweep 2026-12-26): a second press used to pay for a second reading while the first was still going.
-  const proposeRun = usePaidRunHold(PROPOSE_MAX_S);
+  const proposeRun = usePaidRunHold(PROPOSE_MAX_S, "schedule-import-propose");
   const [error, setError] = useState<string | null>(null);
   const [done, setDone] = useState<Done | null>(null);
 

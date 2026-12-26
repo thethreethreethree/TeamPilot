@@ -78,7 +78,12 @@ export function markStreamCutOff(run: LostRun, claimed = true): LostRun {
 export function stoppedRunLine(what: string, off: string, endsAt?: number, now: number = Date.now()): string {
   const line = `${what} stopped before it finished, so ${off} until the server has let go of that run, and nothing is paid for twice.`;
   // When the hold's end is known (review round 49), the line says when the button comes back, as the extensions do.
-  return endsAt === undefined ? line : `${line} It comes back ${backAtWords(endsAt, now)}.`;
+  return endsAt === undefined ? line : `${line} ${comesBackSentence(endsAt, now)}`;
+}
+
+/** The sentence a held line ends with to say when its button comes back (review round 49), as stoppedRunLine does. */
+export function comesBackSentence(endsAt: number, now: number = Date.now()): string {
+  return `It comes back ${backAtWords(endsAt, now)}.`;
 }
 
 /**

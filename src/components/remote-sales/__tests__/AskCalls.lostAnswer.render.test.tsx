@@ -8,6 +8,8 @@ import { AskCalls, ASK_LOST_NONE, ASK_LOST_RUNNING, ASK_LOST_UNREAD, ASK_FOUND_U
  * offered again before a read of the saved questions shows no answer landed — so one press pays for one answer.
  */
 afterEach(() => {
+  // Holds are kept in this tab's sessionStorage (review round 49): each test starts with none.
+  window.sessionStorage.clear();
   cleanup();
   vi.unstubAllGlobals();
   vi.restoreAllMocks();

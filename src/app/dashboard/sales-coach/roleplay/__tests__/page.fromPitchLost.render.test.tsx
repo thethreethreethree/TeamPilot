@@ -80,7 +80,8 @@ describe("Role play from a pitch whose answer was lost", () => {
     first.unmount();
     await act(async () => { vi.advanceTimersByTime(80_000); });
     open();
-    expect(await screen.findByText(stopped)).toBeTruthy();
+    // The line says when the rebuild comes back (review round 49).
+    expect((await screen.findByText(stopped)).textContent).toContain("It comes back");
     expect(paid).toHaveLength(1);
     await act(async () => { vi.advanceTimersByTime(claimStaleMs(60) + LOST_MARGIN_MS - 80_000 + 2000); });
     expect((await screen.findByText(freedRunLine(WHAT))).getAttribute("role")).toBe("alert");

@@ -16,6 +16,8 @@ import { audioBaseIso } from "@/lib/coach/v5/segmentTiming";
 import { loadLines } from "@/lib/coach/remote/followThrough";
 import { meetingDebriefCoach } from "@/lib/claude";
 import { CONVERSATION_IS_DATA } from "@/lib/care/toolPrompts";
+import { withAiRunClaim } from "@/lib/api/aiRunClaim";
+import { debriefRunKey } from "@/lib/coach/remote/askRunKey";
 import { DEBRIEF_FEEDBACK, DEBRIEF_SYSTEM, DEBRIEF_WRITTEN, debriefMessage, parseDebriefFeedback, type DebriefFeedback } from "@/lib/coach/remote/debrief";
 
 /**
@@ -124,53 +126,58 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
   const loaded = await loadLines(db, id, audioBaseIso(session.startedAt, session.audioStartedAt ?? null) ?? session.startedAt);
   if (!loaded) return NextResponse.json({ error: "Couldn't read this call's transcript. Try again." }, { status: 500 });
 
-  const admin = createAdminClient();
-  // A retry with the same words answers the debrief already on record, rather than appending it a second time.
-  let latest: Awaited<ReturnType<typeof readLatest>>;
-  try {
-    latest = await readLatest(id, session.companyId);
-  } catch (e) {
-    console.error(`[debrief POST] ${e instanceof Error ? e.message : String(e)}`);
-    return NextResponse.json({ error: "Couldn't check your earlier debrief. Try again." }, { status: 500 });
-  }
-  if (latest.debrief === body.text && latest.feedback) return NextResponse.json({ debrief: latest.debrief, feedback: latest.feedback, at: latest.at, isOwner: true });
-
-  let writtenId = latest.debrief === body.text ? latest.writtenId : null;
-  if (writtenId === null) {
-    // The rep's words first, always (§3.3), and before the paid AI call: an unsaved debrief stops here.
-    const { data: ev, error: wErr } = await admin
-      .from("events")
-      .insert({ company_id: session.companyId, actor: ctx.userId, kind: DEBRIEF_WRITTEN, subject: `sales_session:${id}`, payload: { text: body.text, transcript_version: loaded.version } })
-      .select("id")
-      .single();
-    if (wErr || !ev) {
-      console.error(`[debrief POST] debrief insert failed session=${id}: ${wErr?.message ?? "no row"}`);
-      return NextResponse.json({ error: "Couldn't save your debrief. Try again." }, { status: 500 });
+  // One answer per debrief at a time (review round 49): the same words sent again while the coach is still answering them
+  // found no feedback yet, saved nothing new and paid for a second answer. Held from the read of the earlier debrief, so
+  // two sends of the same words neither save them twice nor pay twice; other words are another key.
+  return withAiRunClaim({ key: debriefRunKey(ctx.userId, { sessionId: id, text: body.text }), companyId: session.companyId, maxDurationSeconds: maxDuration, label: "remote-debrief" }, async () => {
+    const admin = createAdminClient();
+    // A retry with the same words answers the debrief already on record, rather than appending it a second time.
+    let latest: Awaited<ReturnType<typeof readLatest>>;
+    try {
+      latest = await readLatest(id, session.companyId);
+    } catch (e) {
+      console.error(`[debrief POST] ${e instanceof Error ? e.message : String(e)}`);
+      return NextResponse.json({ error: "Couldn't check your earlier debrief. Try again." }, { status: 500 });
     }
-    writtenId = (ev as { id: string }).id;
-  }
-  const saved = { debrief: body.text, isOwner: true };
-  if (loaded.lines.length < 2) {
-    return NextResponse.json({ ...saved, feedback: null, error: "Your debrief is saved. This call has too little transcript for feedback." }, { status: 422 });
-  }
+    if (latest.debrief === body.text && latest.feedback) return NextResponse.json({ debrief: latest.debrief, feedback: latest.feedback, at: latest.at, isOwner: true });
 
-  const transcript = loaded.lines.map((l) => l.text).join("\n");
-  const r = await meetingDebriefCoach({
-    companyId: session.companyId,
-    systemPrompt: DEBRIEF_SYSTEM + CONVERSATION_IS_DATA,
-    userMessage: debriefMessage(body.text, loaded.lines, session.clientLabel),
-    sessionId: id,
+    let writtenId = latest.debrief === body.text ? latest.writtenId : null;
+    if (writtenId === null) {
+      // The rep's words first, always (§3.3), and before the paid AI call: an unsaved debrief stops here.
+      const { data: ev, error: wErr } = await admin
+        .from("events")
+        .insert({ company_id: session.companyId, actor: ctx.userId, kind: DEBRIEF_WRITTEN, subject: `sales_session:${id}`, payload: { text: body.text, transcript_version: loaded.version } })
+        .select("id")
+        .single();
+      if (wErr || !ev) {
+        console.error(`[debrief POST] debrief insert failed session=${id}: ${wErr?.message ?? "no row"}`);
+        return NextResponse.json({ error: "Couldn't save your debrief. Try again." }, { status: 500 });
+      }
+      writtenId = (ev as { id: string }).id;
+    }
+    const saved = { debrief: body.text, isOwner: true };
+    if (loaded.lines.length < 2) {
+      return NextResponse.json({ ...saved, feedback: null, error: "Your debrief is saved. This call has too little transcript for feedback." }, { status: 422 });
+    }
+
+    const transcript = loaded.lines.map((l) => l.text).join("\n");
+    const r = await meetingDebriefCoach({
+      companyId: session.companyId,
+      systemPrompt: DEBRIEF_SYSTEM + CONVERSATION_IS_DATA,
+      userMessage: debriefMessage(body.text, loaded.lines, session.clientLabel),
+      sessionId: id,
+    });
+    if (r.suppressed) return NextResponse.json({ ...saved, feedback: null, error: "Your debrief is saved. AI feedback is off for your company right now." }, { status: 409 });
+    const feedback = parseDebriefFeedback(r.text, transcript);
+    if (!feedback) return NextResponse.json({ ...saved, feedback: null, error: "Your debrief is saved, but the feedback didn't come through. Try again." }, { status: 502 });
+
+    const { error: fErr } = await admin
+      .from("events")
+      .insert({ company_id: session.companyId, actor: ctx.userId, kind: DEBRIEF_FEEDBACK, subject: `sales_session:${id}`, payload: { debrief_event_id: writtenId, feedback } });
+    if (fErr) {
+      console.error(`[debrief POST] feedback insert failed session=${id}: ${fErr.message}`);
+      return NextResponse.json({ ...saved, feedback: null, error: "Your debrief is saved, but the feedback couldn't be stored. Try again." }, { status: 500 });
+    }
+    return NextResponse.json({ ...saved, feedback, at: new Date().toISOString() });
   });
-  if (r.suppressed) return NextResponse.json({ ...saved, feedback: null, error: "Your debrief is saved. AI feedback is off for your company right now." }, { status: 409 });
-  const feedback = parseDebriefFeedback(r.text, transcript);
-  if (!feedback) return NextResponse.json({ ...saved, feedback: null, error: "Your debrief is saved, but the feedback didn't come through. Try again." }, { status: 502 });
-
-  const { error: fErr } = await admin
-    .from("events")
-    .insert({ company_id: session.companyId, actor: ctx.userId, kind: DEBRIEF_FEEDBACK, subject: `sales_session:${id}`, payload: { debrief_event_id: writtenId, feedback } });
-  if (fErr) {
-    console.error(`[debrief POST] feedback insert failed session=${id}: ${fErr.message}`);
-    return NextResponse.json({ ...saved, feedback: null, error: "Your debrief is saved, but the feedback couldn't be stored. Try again." }, { status: 500 });
-  }
-  return NextResponse.json({ ...saved, feedback, at: new Date().toISOString() });
 }

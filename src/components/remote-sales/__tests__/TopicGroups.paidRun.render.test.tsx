@@ -11,6 +11,8 @@ import { TopicGroups } from "../TopicGroups";
  * it with one role="alert" sentence; a refusal with a sentence is said with role="alert"; a renamed suggestion stays.
  */
 afterEach(() => {
+  // Holds are kept in this tab's sessionStorage (review round 49): each test starts with none.
+  window.sessionStorage.clear();
   cleanup();
   vi.useRealTimers();
   vi.unstubAllGlobals();

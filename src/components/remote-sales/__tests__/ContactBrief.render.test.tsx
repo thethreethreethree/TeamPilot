@@ -9,6 +9,7 @@ afterEach(() => {
   vi.unstubAllGlobals();
   vi.useRealTimers();
   vi.restoreAllMocks();
+  window.sessionStorage.clear();
 });
 const cite = { sessionId: "s2", seq: 1, atMs: 1000 };
 
@@ -83,6 +84,37 @@ describe("ContactBrief", () => {
     expect(screen.getByText(BRIEF_FREED).getAttribute("role")).toBe("alert");
     expect((screen.getByRole("button", { name: /Write a brief/ }) as HTMLButtonElement).disabled).toBe(false);
     expect(f).toHaveBeenCalledTimes(1);
+  });
+  // Review round 49: the hold is kept in this tab per contact, so a reload inside it neither pays nor calls the stopped
+  // run "already being written", and another contact's brief is not held by it.
+  it("a stopped brief is still held after a reload, for that contact only", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
+    const f = vi.fn(async (url: string) =>
+      url.includes("/c1/") ? new Response("", { status: 504 }) : new Response(JSON.stringify({ brief: { standing: "", happened: [{ text: "Owns the budget.", cites: [cite] }], risks: [], next: [] }, writtenAt: "2026-12-12T10:00:00Z" })));
+    vi.stubGlobal("fetch", f);
+    render(<ContactBrief contactId="c1" name="Dana" />);
+    fireEvent.click(screen.getByRole("button", { name: /Write a brief/ }));
+    await act(async () => { await vi.advanceTimersByTimeAsync(10); });
+    expect(screen.getByText(/^The brief stopped before it finished/)).toBeTruthy();
+    cleanup();
+    render(<ContactBrief contactId="c1" name="Dana" />);
+    await act(async () => { await vi.advanceTimersByTimeAsync(10); });
+    expect(screen.getByText(/^The brief stopped before it finished/).getAttribute("role")).toBe("status");
+    const write = screen.getByRole("button", { name: /Write a brief/ }) as HTMLButtonElement;
+    expect(write.disabled).toBe(true);
+    write.disabled = false;
+    fireEvent.click(write);
+    await act(async () => { await vi.advanceTimersByTimeAsync(10); });
+    expect(f).toHaveBeenCalledTimes(1);
+    expect(screen.queryByText(/already being written/)).toBeNull();
+    cleanup();
+    render(<ContactBrief contactId="c2" name="Eli" />);
+    await act(async () => { await vi.advanceTimersByTimeAsync(10); });
+    expect(screen.queryByText(/stopped before it finished/)).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: /Write a brief/ }));
+    await act(async () => { await vi.advanceTimersByTimeAsync(10); });
+    expect(screen.getByText("Owns the budget.")).toBeTruthy();
+    expect(f).toHaveBeenLastCalledWith("/api/coach/remote/contacts/c2/brief", { method: "POST" });
   });
   it("a second press's 409 building holds the button with the busy line and no Check again", async () => {
     vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify({ error: "This is still being worked on. Check again in a minute.", building: true }), { status: 409 })));

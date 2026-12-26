@@ -13,6 +13,8 @@ const cite = { sessionId: "s1", seq: 1, atMs: 1000 };
 const BRIEF = { standing: "Wants March.", happened: [{ text: "Set a March deadline.", cites: [cite] }], risks: [], next: [] };
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status });
 afterEach(() => {
+  // Holds are kept in this tab's sessionStorage (review round 49): each test starts with none.
+  window.sessionStorage.clear();
   cleanup();
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
@@ -119,7 +121,13 @@ describe("a deal brief that the platform stopped (504)", () => {
     const st = serve({ posts: [() => new Response("", { status: 504 }), () => json({ brief: BRIEF, createdAt: "2026-12-26T12:03:00Z" })], reads: [() => json({ available: true, brief: null })] });
     render(<DealBrief dealId="d1" addTodo={async () => null} />);
     fireEvent.click(await screen.findByRole("button", { name: /Write a brief/ }));
-    expect((await screen.findByText(BRIEF_PANEL_STOPPED)).closest("[role=status]")).toBeTruthy();
+    expect((await screen.findByText(BRIEF_PANEL_STOPPED, { exact: false })).closest("[role=status]")).toBeTruthy();
+    expect(writeButton().disabled).toBe(true);
+    // A reload inside the hold (review round 49): still held, saying when it comes back, and judged from the real press.
+    expect(document.body.textContent).toContain(`${BRIEF_PANEL_STOPPED} It comes back`);
+    cleanup();
+    render(<DealBrief dealId="d1" addTodo={async () => null} />);
+    expect((await screen.findByText(BRIEF_PANEL_STOPPED, { exact: false })).closest("[role=status]")).toBeTruthy();
     expect(writeButton().disabled).toBe(true);
     now = PRESS + (90 + 15 + 5) * 1000;
     fireEvent.click(screen.getByRole("button", { name: "Check again" }));

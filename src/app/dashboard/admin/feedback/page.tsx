@@ -22,6 +22,8 @@ import { AskCoachButton } from "@/components/chats/AskCoachButton";
 import type { CoachContextPayload } from "@/lib/coach/v5/types";
 import { useCoachEnabled } from "@/lib/coach/useCoachEnabled";
 import { sendJson, UNSURE_TITLE } from "@/lib/http/fetchJson";
+import { SUPPORT_STATUS_LABELS, type SupportThread } from "@/lib/support/supportRequests";
+import { screenshotSrc } from "@/lib/feedback/screenshotSrc";
 
 /**
  * /dashboard/admin/feedback
@@ -68,6 +70,8 @@ type FeedbackRow = {
   resolution_note: string | null;
   duplicate_of: string | null;
   created_at: string;
+  /** Its author sent it to EloState support (C-COM-14, 2026-12-26): the company sees that, and support's status. */
+  support?: SupportThread | null;
 };
 
 const KIND_ICONS: Record<
@@ -299,7 +303,7 @@ function FeedbackRowCard({
     [row.kind]
   );
   const Icon = KIND_ICONS[row.kind];
-  const screenshot = row.payload["screenshot_data_url"] as string | undefined;
+  const screenshot = screenshotSrc(row.payload);
   const { enabled: coachEnabled } = useCoachEnabled();
 
   return (
@@ -320,6 +324,12 @@ function FeedbackRowCard({
             >
               {row.status.replace("_", " ")}
             </span>
+            {row.support && (
+              <span title="Its author sent this report to EloState support" className="rounded border border-brand/40 bg-brand/10 px-2 py-0.5 text-[10px] font-bold uppercase tracking-widest text-brand">
+                {/* An admin reading this is often not the sender: "Needs more from you" would name the wrong person (review round 50). */}
+                EloState: {row.support.status === "need_more_info" ? "Needs more from the sender" : row.support.status ? SUPPORT_STATUS_LABELS[row.support.status] : "Sent"}
+              </span>
+            )}
           </div>
           <div className="flex items-center gap-2 text-[10px] text-muted font-mono">
             <span>{row.kind}</span>

@@ -15,7 +15,8 @@ import {
 import { ExpertOnly } from "@/components/experience/ExpertOnly";
 import { Collapsible } from "@/components/ui/Collapsible";
 import { answerMayHaveLanded } from "@/lib/http/fetchJson";
-import { busyRunSentence, lostRunEndsAt, markLost, startLostRun } from "@/lib/http/lostAnswer";
+import { busyRunSentence, comesBackSentence, lostRunEndsAt, markLost, startLostRun } from "@/lib/http/lostAnswer";
+import { clearHold, readHold, saveHold } from "@/lib/http/heldRunStore";
 import { SCORES_MAX_S } from "@/lib/http/webRunWindows";
 
 /**
@@ -80,12 +81,24 @@ const scoresCache = new Map<string, Promise<ScoresResult>>();
  * maxDuration plus the margin has passed since the press, a mount shows the held line and asks for nothing.
  */
 const scoresHolds = new Map<string, { busy: boolean; until: number; stopped?: boolean }>();
+/**
+ * The same holds, kept in this tab's sessionStorage (review round 49): the map above is lost on a reload, and a reload
+ * inside the hold paid for the whole run again. These scores are never read back, so a kept hold is only its end.
+ */
+export const SCORES_HOLD_SCOPE = "summary-scores";
+function heldScores(sessionId: string): { busy: boolean; until: number; stopped?: boolean } | null {
+  const inTab = scoresHolds.get(sessionId);
+  if (inTab) return inTab;
+  const kept = readHold(SCORES_HOLD_SCOPE, sessionId);
+  return kept ? { busy: kept.busy === true, until: kept.endsAt, ...(kept.stopped ? { stopped: true } : {}) } : null;
+}
 
 function fetchScores(sessionId: string): Promise<ScoresResult> {
-  const hold = scoresHolds.get(sessionId);
+  const hold = heldScores(sessionId);
   if (hold) {
     if (Date.now() < hold.until) return Promise.resolve({ state: "held", ...hold });
     scoresHolds.delete(sessionId);
+    clearHold(SCORES_HOLD_SCOPE, sessionId);
   }
   const cached = scoresCache.get(sessionId);
   if (cached) return cached;
@@ -107,6 +120,7 @@ function fetchScores(sessionId: string): Promise<ScoresResult> {
       // A timeout (504/408) is held until the run's claim goes stale: markLost lengthens its window (review round 48).
       const held = lost.timedOut ? { busy: false, stopped: true, until: lostRunEndsAt(lost) } : { busy, until: lostRunEndsAt(lost) };
       scoresHolds.set(sessionId, held);
+      saveHold(SCORES_HOLD_SCOPE, sessionId, { endsAt: held.until, ...(held.busy ? { busy: true } : {}), ...("stopped" in held ? { stopped: true } : {}) });
       return { state: "held", ...held };
     }
     if (!res.ok) {
@@ -418,7 +432,7 @@ function ScoresSection({ sessionId }: { sessionId: string }) {
   }
   if (result.state === "forbidden") return null;
   if (result.state === "held") {
-    return <p role="status" className="text-[11px] text-amber-700 dark:text-amber-300">{result.stopped ? SCORES_HELD_STOPPED : result.busy ? SCORES_HELD_BUSY : SCORES_HELD_LOST}</p>;
+    return <p role="status" className="text-[11px] text-amber-700 dark:text-amber-300">{result.stopped ? `${SCORES_HELD_STOPPED} ${comesBackSentence(result.until)}` : result.busy ? SCORES_HELD_BUSY : SCORES_HELD_LOST}</p>;
   }
   if (result.state === "freed" || result.state === "refused") {
     return (

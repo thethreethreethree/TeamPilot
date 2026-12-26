@@ -17,6 +17,25 @@ const st = vi.hoisted(() => ({
   titlesErr: null as unknown,
   ai: { text: JSON.stringify({ sections: [{ label: "Introductions", from: 1, to: 4 }, { label: "Pricing", from: 5, to: 8 }] }) } as { text: string; suppressed?: boolean },
 }));
+// The run claim (review round 49): a stand-in for withAiRunClaim that holds a key while its run goes.
+const claim = vi.hoisted(() => ({ keys: [] as string[], live: new Set<string>(), max: [] as number[], onClaim: null as null | (() => void) }));
+vi.mock("@/lib/api/aiRunClaim", async () => {
+  const { NextResponse } = await import("next/server");
+  return {
+    withAiRunClaim: async (a: { key: string; maxDurationSeconds: number }, run: (c: string) => Promise<unknown>) => {
+      claim.keys.push(a.key);
+      claim.max.push(a.maxDurationSeconds);
+      if (claim.live.has(a.key)) return NextResponse.json({ error: "This is still being worked on. Check again in a minute.", building: true }, { status: 409 });
+      claim.live.add(a.key);
+      claim.onClaim?.();
+      try {
+        return await run("won");
+      } finally {
+        claim.live.delete(a.key);
+      }
+    },
+  };
+});
 vi.mock("@/lib/api/rateLimit", () => ({ rateLimit: () => null }));
 vi.mock("@/lib/api/resolveApiAuth", () => ({ resolveApiAuth: vi.fn(async () => ({ userId: "u1", companyId: "co1" })) }));
 vi.mock("@/lib/supabase/server", () => ({ createClient: vi.fn() }));
@@ -45,6 +64,10 @@ beforeEach(() => {
   st.aiCalls = 0;
   st.titles = [];
   st.titlesErr = null;
+  claim.keys = [];
+  claim.max = [];
+  claim.live.clear();
+  claim.onClaim = null;
 });
 
 describe("topic sections route", () => {
@@ -89,5 +112,33 @@ describe("topic sections route", () => {
     const k = await (await GET(new NextRequest("http://x/api"), P)).json();
     expect(k.sections[0].label).toBe("Pricing");
     expect(k.titlesFailed).toBe(true);
+  });
+  it("review round 49: a split of this transcript version already going is a 409 building, and nothing is paid for; the first press runs", async () => {
+    const key = "topic_sections:11111111-1111-4111-8111-111111111111:3";
+    claim.live.add(key);
+    const held = await POST(new NextRequest("http://x/api", { method: "POST" }), P);
+    expect(held.status).toBe(409);
+    expect(await held.json()).toMatchObject({ building: true });
+    expect(st.aiCalls).toBe(0);
+    expect(st.inserted).toEqual([]);
+    claim.live.clear();
+    const first = await POST(new NextRequest("http://x/api", { method: "POST" }), P);
+    expect(first.status).toBe(200);
+    expect(st.aiCalls).toBe(1);
+    expect(claim.keys).toEqual([key, key]);
+    expect(claim.max).toEqual([60, 60]);
+  });
+  it("review round 49: a split stored as the hold was taken (the first press just finished) is answered as stored, not paid again", async () => {
+    claim.onClaim = () => {
+      st.stored = { sections: [{ label: "Pricing", fromSeq: 1, toSeq: 8, startMs: 0, endMs: 1, share: 1 }], transcript_version: 3, lines: 8, of: 8 };
+    };
+    const j = await (await POST(new NextRequest("http://x/api", { method: "POST" }), P)).json();
+    expect(j.stored).toBe(true);
+    expect(st.aiCalls).toBe(0);
+  });
+  it("review round 49: a split already stored is answered without taking the hold", async () => {
+    st.stored = { sections: [{ label: "Pricing", fromSeq: 1, toSeq: 8, startMs: 0, endMs: 1, share: 1 }], transcript_version: 3, lines: 8, of: 8 };
+    expect((await (await POST(new NextRequest("http://x/api", { method: "POST" }), P)).json()).stored).toBe(true);
+    expect(claim.keys).toEqual([]);
   });
 });

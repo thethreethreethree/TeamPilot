@@ -12,11 +12,11 @@ import { MIN_AGENT_SEGMENTS, repWordCount } from "@/lib/coach/pitchScore/generat
 import { SCORING_FLOOR } from "@/lib/coach/remote/decisions";
 import type { CallModule } from "@/lib/coach/sessionContext";
 import {
-  scoreSession,
   PERMANENT_REFUSALS,
   REFUSAL_MESSAGE,
   type ScoreRefusal,
 } from "@/lib/coach/pitchScore/scoreSession";
+import { scoreSessionOnce } from "@/lib/coach/pitchScore/scoreSessionOnce";
 
 /**
  * GET  /api/coach/sales-session/pitch-score/backfill  — how many recordings have never been scored
@@ -292,6 +292,12 @@ export async function POST(req: NextRequest) {
   const refused: Partial<Record<ScoreRefusal, number>> = {};
   let haltedBy: ScoreRefusal | null = null;
   let ranOutOfTime = false;
+  /**
+   * Candidates another run was grading when this pass reached them (review round 50): a press of Score this pitch, or
+   * the server's own grading after a call. Skipped, not paid for twice; that run stores the score. The window steps past
+   * them like a refusal, so a pass that meets only these still moves.
+   */
+  let beingScored = 0;
   /** Database refusals in a row, reset by anything else — see the store_failed stop below. */
   let storeFailedRun = 0;
 
@@ -315,13 +321,17 @@ export async function POST(req: NextRequest) {
       ranOutOfTime = true;
       break;
     }
-    const outcome = await scoreSession({
+    const outcome = await scoreSessionOnce({
       sessionId,
       companyId: r.companyId,
       db: r.db,
       // A drain must never re-bill a recording that already has a score.
       skipIfScored: true,
     });
+    if (!outcome) {
+      beingScored += 1;
+      continue;
+    }
 
     if (outcome.ok) {
       storeFailedRun = 0;
@@ -381,7 +391,7 @@ export async function POST(req: NextRequest) {
   const remaining = Math.max(0, candidates.length - scored);
   /** Refused sessions stay in the candidate list, so the window must step over them. */
   const refusedCount = Object.values(refused).reduce((t, n) => t + (n ?? 0), 0);
-  const nextOffset = offset + refusedCount;
+  const nextOffset = offset + refusedCount + beingScored;
   /**
    * A PASS THAT MOVES NOTHING MUST END THE RUN (2026-09-29).
    *
@@ -392,7 +402,7 @@ export async function POST(req: NextRequest) {
    * production — but skipping past such recordings would silently drop real ones, so the safe answer is
    * to stop and say what was seen.
    */
-  const progressed = scored > 0 || refusedCount > 0 || ranOutOfTime;
+  const progressed = scored > 0 || refusedCount > 0 || beingScored > 0 || ranOutOfTime;
 
   /**
    * The line a human reads. §1.5.3: an unmet precondition must fail LOUD.
@@ -412,7 +422,7 @@ export async function POST(req: NextRequest) {
       ? null // not a stopping point — the caller keeps going; see `more` below.
       : !progressed && alreadyScored > 0
       ? `${alreadyScored} recording(s) are listed as unscored but already have a score, so the run stopped rather than repeat them. This is a data mismatch on our side, not your recordings.`
-      : scored === 0 && remaining > 0
+      : scored === 0 && remaining > 0 && !(refusedCount === 0 && beingScored > 0)
       ? `Nothing in this batch could be scored. ${remaining} recording(s) remain, and the reasons are listed — re-running will not change a permanent one.`
       : null;
 
@@ -420,6 +430,8 @@ export async function POST(req: NextRequest) {
     scored,
     remaining,
     refused,
+    /** Recordings another run was already grading, skipped here (review round 50). */
+    beingScored,
     /**
      * True while another POST is worth making. The caller loops on THIS, not on `remaining`.
      *

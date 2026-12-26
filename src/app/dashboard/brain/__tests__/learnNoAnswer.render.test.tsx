@@ -16,7 +16,7 @@ vi.mock("@/components/learning/LearningHint", () => ({ LearningHint: ({ children
 vi.mock("@/components/brain/LearningVisibleSection", () => ({ LearningVisibleSection: () => null }));
 import BrainPage from "../page";
 
-afterEach(() => { cleanup(); vi.unstubAllGlobals(); vi.useRealTimers(); });
+afterEach(() => { window.sessionStorage.clear(); cleanup(); vi.unstubAllGlobals(); vi.useRealTimers(); });
 
 const state = {
   brain: { version: 3, systemPromptAddendum: "", knownPatterns: [], disabledSuggestions: [], validatedMethods: [], lastLearningAt: null, lastLearningSummary: null, updatedAt: "2026-12-01T00:00:00Z" },

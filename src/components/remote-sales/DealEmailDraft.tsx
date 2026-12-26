@@ -43,7 +43,7 @@ export function DealEmailDraft({ dealId, contacts, endpoint, words }: { dealId: 
     setDraft(v);
   };
 
-  const draftRun = usePaidRunHold(DRAFT_MAX_S);
+  const draftRun = usePaidRunHold(DRAFT_MAX_S, `deal-email-draft:${endpoint}:${dealId}`);
   const hold = draftRun.holds.draft;
 
   const run = async () => {
