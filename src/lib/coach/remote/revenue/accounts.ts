@@ -278,7 +278,27 @@ export async function accountDetail(db: SupabaseClient, accountId: string) {
   const dealsCapped = (ds ?? []).length > ACCOUNT_DETAIL_DEALS;
   const deals = (ds ?? []).slice(0, ACCOUNT_DETAIL_DEALS) as Array<Record<string, unknown> & { id: string; rep_id: string }>;
   const dealIds = deals.map((d) => d.id);
-  const contacts = await contactsOfAccount(db, accountId);
+  const people = await contactsOfAccount(db, accountId);
+  // C-ENG-25 (2026-12-26): which of the account's deals each person is on now, so the account page can put them in a flow
+  // (an enrolment names a deal, and only someone on it, E38). Every deal, won and lost included, as the deal panel offers
+  // (review round 54: a flow is not limited to open deals), open ones first. null = the read failed: the page says it
+  // couldn't check, never that they're on no deal.
+  const rank = new Map(deals.map((d, i) => [d.id, (d.status === "open" ? 0 : deals.length) + i]));
+  let onDeals: Map<string, string[]> | null = new Map();
+  if (dealIds.length && people.length) {
+    try {
+      const links = await fetchAllPagedIn<{ prospect_id: string; contact_id: string; role: string }>(
+        dealIds,
+        (chunk, from, to) => db.from("deal_contacts_current").select("prospect_id, contact_id, role").in("prospect_id", chunk).neq("role", "removed").order("prospect_id").order("contact_id").range(from, to),
+        { label: "account deal people" },
+      );
+      for (const l of links) onDeals.set(String(l.contact_id), [...(onDeals.get(String(l.contact_id)) ?? []), String(l.prospect_id)]);
+    } catch (e) {
+      console.error(`[account] deal people read failed id=${accountId}: ${e instanceof Error ? e.message : String(e)}`);
+      onDeals = null;
+    }
+  }
+  const contacts = people.map((c) => ({ ...c, dealIds: onDeals ? (onDeals.get(c.id) ?? []).sort((a, b) => (rank.get(a) ?? 0) - (rank.get(b) ?? 0)) : null }));
   const timeline: TimelineItem[] = [];
   // The call links read stop at ACCOUNT_CALL_LINKS (Accounts review 2026-12-21): said to the page, which promised "every call".
   let callsCapped = false;

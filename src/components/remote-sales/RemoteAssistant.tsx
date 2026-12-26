@@ -60,7 +60,7 @@ export function RemoteAssistant() {
           <Sparkles className="h-4 w-4 text-brand" aria-hidden /> Assistant
         </h2>
         <div className="flex flex-wrap items-center gap-2">
-          <div role="group" aria-label="Ask about" className="inline-flex overflow-hidden rounded-lg border border-default">
+          <div role="group" aria-label="Ask about" className="inline-flex flex-wrap overflow-hidden rounded-lg border border-default">
             {(["pipeline", "accounts"] as const).map((o) => (
               <button key={o} type="button" aria-pressed={over === o} onClick={() => setOver(o)} className={pill(over === o)}>
                 {o === "pipeline" ? "Pipeline" : "Accounts"}
@@ -68,7 +68,7 @@ export function RemoteAssistant() {
             ))}
           </div>
           {isManager && (
-            <div role="group" aria-label="Whose" className="inline-flex overflow-hidden rounded-lg border border-default">
+            <div role="group" aria-label="Whose" className="inline-flex flex-wrap overflow-hidden rounded-lg border border-default">
               {(["mine", "team"] as const).map((w) => (
                 <button key={w} type="button" aria-pressed={whose === w} onClick={() => setWhose(w)} className={pill(whose === w)}>
                   {w === "mine" ? "Mine" : "Team"}

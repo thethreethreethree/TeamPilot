@@ -72,7 +72,7 @@ export function AdoptionBoard({ onOpen, canManage = false }: { onOpen: (trackerI
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h3 className="text-sm font-semibold text-primary">How often each message is said</h3>
         <div className="flex items-center gap-2">
-        <div role="group" aria-label="View" className="inline-flex overflow-hidden rounded-lg border border-default text-xs">
+        <div role="group" aria-label="View" className="inline-flex flex-wrap overflow-hidden rounded-lg border border-default text-xs">
           {/* By deal (Phase 17b) is open to everyone — it counts only the calls and deals the reader can see. */}
           {((canManage ? ["all", "deals", "team", "rep"] : ["all", "deals"]) as Array<"all" | "deals" | "team" | "rep">).map((v) => (
             <button key={v} type="button" aria-pressed={view === v} onClick={() => setView(v)} className={`px-2 py-0.5 ${view === v ? "bg-brand/15 font-semibold text-primary" : "text-secondary"}`}>
@@ -80,7 +80,7 @@ export function AdoptionBoard({ onOpen, canManage = false }: { onOpen: (trackerI
             </button>
           ))}
         </div>
-        <div role="group" aria-label="Period" className="inline-flex overflow-hidden rounded-lg border border-default text-xs">
+        <div role="group" aria-label="Period" className="inline-flex flex-wrap overflow-hidden rounded-lg border border-default text-xs">
           {([30, 90] as const).map((d) => (
             <button key={d} type="button" aria-pressed={days === d} onClick={() => setDays(d)} className={`px-2 py-0.5 ${days === d ? "bg-brand/15 font-semibold text-primary" : "text-secondary"}`}>
               {d} days

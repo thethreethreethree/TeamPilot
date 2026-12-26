@@ -496,7 +496,7 @@ function ContactReach({ dealId, contact, onSaved }: { dealId: string; contact: D
       const r = await fetch("/api/coach/remote/engage/enrolments", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "enrol", flowId, prospectId: dealId, contactId: contact.id }) });
       const j = (namingSignedOut(r.status, await r.json().catch(() => ({})))) as { error?: string };
       if (!r.ok) throw new Error(j.error ?? "Couldn't add them to the flow.");
-      setMsg("Added. Their steps are on Engage → Today.");
+      setMsg("Added. Their steps are on Engage → Today for the deal's rep; if that isn't you, look under Team.");
       setFlowId("");
     } catch (e) {
       setMsg(errorText(e, "Couldn't add them to the flow."));

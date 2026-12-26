@@ -48,6 +48,8 @@ describe("/l/<token> page", () => {
     // React puts <meta> in the document's head.
     const metas = [...document.querySelectorAll('meta[name="referrer"]')].map((m) => m.getAttribute("content"));
     expect(metas).toEqual(["same-origin"]);
+    // The robots rule lives in the /l layout's metadata, not as a second tag beside the root layout's (sweep 2026-12-26).
+    expect(document.querySelectorAll('meta[name="robots"]').length).toBe(0);
   });
 
   it("a token that is not one never reaches the database; an unknown one, or a stored link that is not https, leads nowhere", async () => {

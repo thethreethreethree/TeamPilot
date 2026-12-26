@@ -77,6 +77,9 @@ const CALLS: LibraryPrompt[] = [
   { id: "s-best", group: "Build from these calls", title: "What the strongest calls do", text: "Compare these calls: what do the ones where the customer agreed to a next step do that the others don't? Name the behaviours, each with a quoted example and its call." },
   { id: "s-themes", group: "Across these calls", title: "What customers keep raising", text: "Across these calls, what do customers keep asking for, worrying about or comparing us with? Group the themes, count the calls behind each and quote one line for each." },
   { id: "s-open", group: "Across these calls", title: "Promises still open", text: "List every commitment made on these calls, by us or the customer, quoted, with who owns it, any date said and its call. Don't add anything that wasn't said." },
+  // C-ACCT-11 (2026-12-26; Gong's AE-to-CSM handover brief, F13.4): the account story for whoever looks after the customer
+  // next, from these calls only. Gong's usage and support sections need data EloState doesn't hold, so they aren't asked.
+  { id: "s-handover", group: "Across these calls", title: "Handover brief for customer success", text: "Write a handover brief for the person who will look after this customer next, from these calls only: what they are buying and why, in their words; who is involved and their role; what we promised them and what they expect, with any dates said; the concerns or risks still open; and the agreed next steps. Quote each point with its call. Where the calls don't say, write that it is unknown rather than filling it in. If these calls are with more than one customer, write a separate brief for each customer and never mix them." },
 ];
 
 export const PROMPT_LIBRARY: Record<PromptScope, LibraryPrompt[]> = { call: CALL, pipeline: PIPELINE, accounts: ACCOUNTS, calls: CALLS };

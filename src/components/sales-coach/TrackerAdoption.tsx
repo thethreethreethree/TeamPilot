@@ -78,7 +78,7 @@ export function TrackerAdoption({ trackerId }: { trackerId: string }) {
     <div className="mt-1 w-full rounded-lg border border-default bg-base p-3 text-xs">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <p className="font-semibold text-primary">How often it&apos;s said</p>
-        <div role="group" aria-label="Period" className="inline-flex overflow-hidden rounded-lg border border-default">
+        <div role="group" aria-label="Period" className="inline-flex flex-wrap overflow-hidden rounded-lg border border-default">
           {([30, 90] as const).map((d) => (
             <button key={d} type="button" aria-pressed={days === d} onClick={() => setDays(d)} className={`px-2 py-0.5 ${days === d ? "bg-brand/15 font-semibold text-primary" : "text-secondary"}`}>
               {d} days

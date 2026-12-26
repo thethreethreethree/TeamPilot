@@ -30,7 +30,6 @@ export default async function CollateralLinkPage({ params }: { params: Promise<{
   const info = await readInfo(token);
   return (
     <main className="flex min-h-screen items-center justify-center bg-base p-6">
-      <meta name="robots" content="noindex" />
       {/* same-origin, never no-referrer: under no-referrer a browser sends "Origin: null" on Continue's own POST and the
           open route could not tell it from another site (review round 52). The hop to the outside site carries
           Referrer-Policy: no-referrer on the 303, so the token never leaves either way. */}

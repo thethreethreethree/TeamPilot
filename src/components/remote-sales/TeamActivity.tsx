@@ -81,7 +81,7 @@ export function TeamActivity() {
       <div className="mt-2 space-y-2">
       <div className="flex flex-wrap items-center justify-end gap-2">
         {isManager && (
-          <div role="group" aria-label="Whose activity" className="inline-flex overflow-hidden rounded-lg border border-default">
+          <div role="group" aria-label="Whose activity" className="inline-flex flex-wrap overflow-hidden rounded-lg border border-default">
             {(["mine", "team"] as const).map((s) => (
               <button key={s} type="button" aria-pressed={scope === s} onClick={() => setScope(s)} className={`px-2 py-0.5 text-[11px] ${scope === s ? "bg-brand/15 font-semibold text-primary" : "text-secondary hover:text-primary"}`}>
                 {s === "mine" ? "Mine" : "Team"}

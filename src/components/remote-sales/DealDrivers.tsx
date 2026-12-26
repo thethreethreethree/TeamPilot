@@ -49,7 +49,7 @@ export function DealDrivers({ deals, nameOf, today, whose = "team" }: { deals: D
     };
   }, [when, read, dropPending]);
   const picker = (
-    <div role="group" aria-label="When" className="inline-flex overflow-hidden rounded-lg border border-default text-[11px]">
+    <div role="group" aria-label="When" className="inline-flex flex-wrap overflow-hidden rounded-lg border border-default text-[11px]">
       {(["now", 30, 90] as const).map((w) => (
         <button key={w} type="button" aria-pressed={when === w} onClick={() => setWhen(w)} className={`px-2 py-1 ${when === w ? "bg-brand/15 font-semibold text-primary" : "text-secondary hover:text-primary"}`}>
           {w === "now" ? "Now" : `${w} days ago`}

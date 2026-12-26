@@ -11,6 +11,7 @@ import { AccountBrief } from "./DealBrief";
 import { AccountWhitespace } from "./AccountWhitespace";
 import { SubjectNotes } from "./SubjectNotes";
 import { AccountOnboarding } from "./AccountOnboarding";
+import { AccountContactFlow } from "./AccountContactFlow";
 import { activityWord } from "@/lib/coach/remote/dealActivities";
 import { sendJson } from "@/lib/http/fetchJson";
 import LoadFailedLine from "@/components/ui/LoadFailedLine";
@@ -22,7 +23,7 @@ import LoadFailedLine from "@/components/ui/LoadFailedLine";
  * lives (the deal in Pipeline, the call page), so the account is a hub, not a dead end.
  */
 type Deal = { id: string; name: string | null; status: string; stage_label: string | null; amount: number | null; close_date: string | null; last_call_at: string | null; next_call_date: string | null };
-type Contact = { id: string; name: string; title: string | null; rank: string; /** 0465: optOut.ts's verdict; null = unchecked. */ doNotContact?: boolean | null };
+type Contact = { id: string; name: string; title: string | null; rank: string; /** 0465: optOut.ts's verdict; null = unchecked. */ doNotContact?: boolean | null; /** C-ENG-25: the deals they are on now, open first; null = couldn't be read. */ dealIds?: string[] | null };
 type Item =
   | { kind: "call"; at: string; sessionId: string; label: string | null; channel: string | null; dealId: string | null; contactIds?: string[] }
   | { kind: "deal"; at: string; dealId: string; what: string; value: Record<string, unknown> }
@@ -109,6 +110,12 @@ export function RemoteAccount({ id }: { id: string }) {
   if (!d) return <LoadFailedLine onRetry={() => load()} className="text-xs text-secondary">Couldn&apos;t load this account.</LoadFailedLine>;
 
   const dealName = new Map(d.deals.map((x) => [x.id, x.name ?? "A deal"]));
+  // A won or lost deal is named with its status in the flow picker (review round 54), so nobody takes it for an open one.
+  const dealStatus = new Map(d.deals.map((x) => [x.id, x.status]));
+  const flowDealName = (id: string) => {
+    const st = dealStatus.get(id);
+    return `${dealName.get(id) ?? "A deal"}${st && st !== "open" ? ` (${STATUS[st]?.toLowerCase() ?? st})` : ""}`;
+  };
   // The account's calls are read apart from the timeline's newest-300 cut (review 2026-12-20): calls only, or one person's
   // calls, come from that list, so a run of logged emails can't push them off the page, Ask or the person filter.
   const callItems = d.calls ?? d.timeline.filter((i) => i.kind === "call");
@@ -262,9 +269,21 @@ export function RemoteAccount({ id }: { id: string }) {
                   {c.doNotContact === true && <span className="rounded-full border border-amber-500/40 px-1.5 py-0.5 text-[10px] font-semibold text-amber-700 dark:text-amber-300">Do not contact</span>}
                   {/* 0465: null = the opt-out check failed — say so, never let an unchecked contact read as contactable (same as DealAccountContacts). */}
                   {c.doNotContact === null && <span className="text-[10px] text-muted">couldn&apos;t check contact preference</span>}
+                  {/* C-ENG-25 (2026-12-26): into a flow from here, on a deal they are on (won and lost too, with the status
+                      named, review round 54); never for someone who asked not to be contacted or whose preference couldn't be
+                      checked. */}
+                  {c.dealIds === null && <span className="text-[10px] text-muted">couldn&apos;t check their deals</span>}
+                  {c.doNotContact === false && (c.dealIds ?? []).length > 0 && (
+                    <AccountContactFlow contactId={c.id} contactName={c.name} deals={(c.dealIds ?? []).map((x) => ({ id: x, name: flowDealName(x) }))} />
+                  )}
                 </li>
               ))}
             </ul>
+            {d.contacts.some((c) => c.doNotContact === false && Array.isArray(c.dealIds) && c.dealIds.length === 0) && (
+              <p className="mt-1 text-[11px] text-muted">
+                {d.deals.length ? "To put someone else in a flow, add them to one of this account's deals first." : "Flows run on a deal: add a deal for this account to put its people in a flow."}
+              </p>
+            )}
             {adding ? (
               <AddContact
                 accountId={d.account.id}

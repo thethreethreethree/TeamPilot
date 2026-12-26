@@ -41,6 +41,9 @@ function fromThisSite(req: NextRequest): boolean {
   }
 }
 
+/** PostgREST / Postgres codes for a function that is not there (as src/lib/api/treeAccess.ts). */
+const MISSING_FUNCTION = new Set(["PGRST202", "42883"]);
+
 export async function POST(req: NextRequest, { params }: { params: Promise<{ token: string }> }) {
   const limited = rateLimit(req, { id: "collateral-open", windowMs: 60_000, max: 60 });
   if (limited) return limited;
@@ -54,10 +57,18 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ tok
   try {
     const db = await createClient();
     const { data, error } = await db.rpc("record_collateral_open_counted", { p_token: token });
-    if (error) return plain(LATER, 503);
-    const got = data && typeof data === "object" ? (data as { url?: unknown; counted?: unknown }) : null;
-    url = typeof got?.url === "string" ? got.url : null;
-    counted = got?.counted === true;
+    if (error && MISSING_FUNCTION.has(String(error.code))) {
+      // 0607 not applied (code deployed before db:apply, or a rollback; cross-exam round 54): 0605's function still counts
+      // the open and returns the link, so the buyer goes on. Whether this press counted is unknown, so no agents run.
+      const old = await db.rpc("record_collateral_open", { p_token: token });
+      if (old.error) return plain(LATER, 503);
+      url = typeof old.data === "string" ? old.data : null;
+    } else {
+      if (error) return plain(LATER, 503);
+      const got = data && typeof data === "object" ? (data as { url?: unknown; counted?: unknown }) : null;
+      url = typeof got?.url === "string" ? got.url : null;
+      counted = got?.counted === true;
+    }
   } catch {
     return plain(LATER, 503);
   }

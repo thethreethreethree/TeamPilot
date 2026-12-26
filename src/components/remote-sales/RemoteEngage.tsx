@@ -101,7 +101,7 @@ export function RemoteEngage() {
     <section aria-label="Engage" className="space-y-3">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h2 className="flex items-center gap-1.5 text-sm font-semibold text-primary"><ListChecks className="h-4 w-4 text-brand" aria-hidden /> Engage</h2>
-        <div role="tablist" aria-label="Engage" className="inline-flex overflow-hidden rounded-lg border border-default">
+        <div role="tablist" aria-label="Engage" className="inline-flex flex-wrap overflow-hidden rounded-lg border border-default">
           {(isLead ? (["today", "flows", "templates", "analytics", "agents"] as const) : (["today", "flows", "templates", "analytics"] as const)).map((t) => (
             <button key={t} role="tab" type="button" aria-selected={tab === t} onClick={() => setTab(t)} className={`px-2.5 py-1 text-xs ${tab === t ? "bg-brand/15 font-semibold text-primary" : "text-secondary hover:text-primary"}`}>
               {t === "today" ? "Today" : t === "flows" ? "Flows" : t === "templates" ? "Templates" : t === "agents" ? "Agents" : "Analytics"}
@@ -158,7 +158,7 @@ function Today() {
     <div className="space-y-3">
       {failed && <LoadFailedLine onRetry={() => load()} className="text-xs text-amber-700 dark:text-amber-300">The last refresh did not finish. What is shown is from the last load and may be out of date.</LoadFailedLine>}
       {isManager && (
-        <div role="group" aria-label="Whose steps" className="inline-flex overflow-hidden rounded-lg border border-default">
+        <div role="group" aria-label="Whose steps" className="inline-flex flex-wrap overflow-hidden rounded-lg border border-default">
           {(["mine", "team"] as const).map((s) => (
             <button key={s} type="button" aria-pressed={scope === s} onClick={() => setScope(s)} className={`px-2.5 py-1 text-xs ${scope === s ? "bg-brand/15 font-semibold text-primary" : "text-secondary hover:text-primary"}`}>{s === "mine" ? "Mine" : "Team"}</button>
           ))}
@@ -173,7 +173,7 @@ function Today() {
           <div className="flex flex-wrap items-center justify-between gap-2">
             <p className="text-xs font-semibold text-primary">Due now and today ({due.length})</p>
             {due.length > 1 && (
-              <div role="group" aria-label="Order" className="inline-flex overflow-hidden rounded-lg border border-default text-[11px]">
+              <div role="group" aria-label="Order" className="inline-flex flex-wrap overflow-hidden rounded-lg border border-default text-[11px]">
                 {(["due", "important", "deal", "account"] as const).map((o) => (
                   <button key={o} type="button" aria-pressed={order === o} onClick={() => setOrder(o)} className={`px-2 py-0.5 ${order === o ? "bg-brand/15 font-semibold text-primary" : "text-secondary hover:text-primary"}`}>{o === "due" ? "By due time" : o === "important" ? "Most important first" : o === "deal" ? "By deal" : "By account"}</button>
                 ))}
@@ -914,7 +914,7 @@ function Analytics() {
   );
   return (
     <div className="space-y-3">
-      <div role="group" aria-label="Period" className="inline-flex overflow-hidden rounded-lg border border-default">
+      <div role="group" aria-label="Period" className="inline-flex flex-wrap overflow-hidden rounded-lg border border-default">
         {([30, 90] as const).map((d) => (
           <button key={d} type="button" aria-pressed={days === d} onClick={() => setDays(d)} className={`px-2.5 py-1 text-xs ${days === d ? "bg-brand/15 font-semibold text-primary" : "text-secondary hover:text-primary"}`}>{d} days</button>
         ))}

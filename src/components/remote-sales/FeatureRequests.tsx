@@ -66,7 +66,7 @@ export function FeatureRequests() {
     <section aria-label="Feature requests from calls" className="space-y-2 rounded-xl border border-default bg-surface p-3 text-xs">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <p className="flex items-center gap-1.5 font-semibold text-primary"><Lightbulb className="h-4 w-4 text-brand" aria-hidden /> Feature requests from calls</p>
-        <div role="group" aria-label="Feature request period" className="inline-flex overflow-hidden rounded-lg border border-default">
+        <div role="group" aria-label="Feature request period" className="inline-flex flex-wrap overflow-hidden rounded-lg border border-default">
           {([90, 365] as const).map((n) => (
             <button key={n} type="button" aria-pressed={days === n} onClick={() => setDays(n)} className={`px-2 py-0.5 ${days === n ? "bg-brand/15 font-semibold text-primary" : "text-secondary hover:text-primary"}`}>{n === 90 ? "90 days" : "A year"}</button>
           ))}

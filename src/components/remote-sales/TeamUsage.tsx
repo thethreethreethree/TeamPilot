@@ -72,7 +72,7 @@ export function TeamUsage({ team }: { team?: string } = {}) {
         <h2 className="flex items-center gap-1.5 text-sm font-semibold text-primary">
           <Activity className="h-4 w-4 text-brand" aria-hidden /> Team usage
         </h2>
-        <div role="group" aria-label="Period" className="inline-flex overflow-hidden rounded-lg border border-default">
+        <div role="group" aria-label="Period" className="inline-flex flex-wrap overflow-hidden rounded-lg border border-default">
           {(["last7", "last30"] as const).map((k) => (
             <button key={k} type="button" aria-pressed={range === k} onClick={() => setRange(k)} className={`px-2.5 py-1 text-xs ${range === k ? "bg-brand/15 font-semibold text-primary" : "text-secondary hover:text-primary"}`}>
               {k === "last7" ? "7 days" : "30 days"}

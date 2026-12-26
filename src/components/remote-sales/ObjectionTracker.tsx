@@ -209,7 +209,7 @@ export function ObjectionTracker() {
               {busy ? "Starting…" : hold?.phase === "none" ? "Read recent calls again anyway" : "Read recent calls"}
             </button>
           )}
-          <div role="group" aria-label="Period" className="inline-flex overflow-hidden rounded-lg border border-default text-xs">
+          <div role="group" aria-label="Period" className="inline-flex flex-wrap overflow-hidden rounded-lg border border-default text-xs">
             {([30, 90] as const).map((d) => (
               <button key={d} type="button" aria-pressed={days === d} onClick={() => setDays(d)} className={`px-2 py-0.5 ${days === d ? "bg-brand/15 font-semibold text-primary" : "text-secondary"}`}>
                 {d} days

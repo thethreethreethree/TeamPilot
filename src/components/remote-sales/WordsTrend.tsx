@@ -45,7 +45,7 @@ export function WordsTrend({ q, saidBy }: { q: string; saidBy: "all" | "rep" | "
     <section aria-label="Words trend" className="space-y-2 rounded-xl border border-default bg-surface p-3 text-xs">
       <div className="flex flex-wrap items-center gap-2">
         <span className="font-semibold text-primary">Trend: “{q}”{who}</span>
-        <div role="group" aria-label="Weeks" className="inline-flex overflow-hidden rounded-lg border border-default text-[11px]">
+        <div role="group" aria-label="Weeks" className="inline-flex flex-wrap overflow-hidden rounded-lg border border-default text-[11px]">
           {WEEKS.map((n) => (
             <button key={n} type="button" aria-pressed={weeks === n} onClick={() => { setWeeks(n); if (data) void load(n); }} className={`px-2 py-0.5 ${weeks === n ? "bg-brand/15 font-semibold text-primary" : "text-secondary hover:text-primary"}`}>
               {n} weeks

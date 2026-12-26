@@ -104,7 +104,7 @@ export function MarketView({ module }: { module: "remote_sales" | "sales_coach" 
           <h2 className="text-base font-semibold text-primary">Market</h2>
           <p className="text-xs text-secondary">Competitors and topics customers bring up, added up across your calls.</p>
         </div>
-        <div role="group" aria-label="Period" className="inline-flex overflow-hidden rounded-lg border border-default text-xs">
+        <div role="group" aria-label="Period" className="inline-flex flex-wrap overflow-hidden rounded-lg border border-default text-xs">
           {([30, 90] as const).map((d) => (
             <button key={d} type="button" aria-pressed={days === d} onClick={() => setDays(d)} className={`px-2.5 py-1 ${days === d ? "bg-brand/15 font-semibold text-primary" : "text-secondary"}`}>
               {d} days

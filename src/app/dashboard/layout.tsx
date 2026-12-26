@@ -11,6 +11,7 @@ import { AskJeffPanel } from "@/components/learning/AskJeffPanel";
 import { VersionWatcher } from "@/components/system/VersionWatcher";
 import { BrowserOwner } from "@/components/system/BrowserOwner";
 import { SessionWatch } from "@/components/system/SessionWatch";
+import { OutageNotice } from "@/components/system/OutageNotice";
 import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
 import { supabaseEnabled } from "@/lib/supabase/config";
@@ -179,6 +180,7 @@ export default async function DashboardLayout({
                 time (missing-suspense-with-csr-bailout) — which is CI-visible even where a secretless build
                 keeps the route static. This boundary covers every /dashboard/** page, including those whose
                 useSearchParams lives in a nested component and so isn't obvious at the page level. */}
+            <OutageNotice />
             <BrowserOwner userId={signedInId} />
             <SessionWatch userId={signedInId} signedInAt={signedInAt} />
             <Suspense fallback={null}>{children}</Suspense>

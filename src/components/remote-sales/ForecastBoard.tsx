@@ -285,7 +285,7 @@ export function ForecastBoard({ deals, people, isManager, nameOf, today, timeZon
             <span className="text-[11px] text-secondary">Due every {WEEKDAYS[data.dueWeekday ?? 1]}</span>
           )}
         </div>
-        <div role="group" aria-label="Quarter" className="inline-flex overflow-hidden rounded-lg border border-default text-[11px]">
+        <div role="group" aria-label="Quarter" className="inline-flex flex-wrap overflow-hidden rounded-lg border border-default text-[11px]">
           {[-1, 0, 1].map((k) => {
             const p = shiftPeriod(periodOf(today), k);
             return (

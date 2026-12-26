@@ -47,4 +47,11 @@ describe("prompt library", () => {
     const ids = Object.values(PROMPT_LIBRARY).flat().map((p) => p.id);
     expect(new Set(ids).size).toBe(ids.length);
   });
+  it("C-ACCT-11: the handover brief asks for the account story from the calls, quoted, and an honest unknown, never usage or tickets", () => {
+    const h = PROMPT_LIBRARY.calls.find((p) => p.id === "s-handover")!;
+    expect(h.group).toBe("Across these calls");
+    expect(h.title).toBe("Handover brief for customer success");
+    for (const part of [/what they are buying and why/, /who is involved and their role/, /what we promised them/, /risks still open/, /agreed next steps/, /Quote each point with its call/, /unknown rather than filling it in/]) expect(h.text).toMatch(part);
+    expect(h.text).not.toMatch(/\b(usage|ticket|support case|CRM)\b/i);
+  });
 });

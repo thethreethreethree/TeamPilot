@@ -46,3 +46,13 @@ export function byPriority<T extends A>(rows: T[], now = Date.now()): T[] {
   const p = new Map(rows.map((r) => [r, accountPriority(r, now).points]));
   return [...rows].sort((x, y) => p.get(y)! - p.get(x)! || y.openAmount - x.openAmount || x.name.localeCompare(y.name));
 }
+
+/**
+ * C-ENG-25 (2026-12-26; Gong's Engage Accounts list "sort by score"): the accounts most engaged first, by the activity
+ * score the list's Activity column shows (activity.ts: two-way calls over 90 days). An account with no score read sorts
+ * last, below a real 0. Ties go to more two-way calls, then the name. A copy; pure.
+ */
+export function byActivity<T extends { name: string; activity?: { score?: number; calls90?: number } }>(rows: T[]): T[] {
+  const s = (r: T) => (typeof r.activity?.score === "number" ? r.activity.score : -1);
+  return [...rows].sort((x, y) => s(y) - s(x) || (y.activity?.calls90 ?? 0) - (x.activity?.calls90 ?? 0) || x.name.localeCompare(y.name));
+}

@@ -439,7 +439,7 @@ export default function KpiAnalyticsPage() {
         </div>
         <div className="flex shrink-0 items-center gap-2">
           {/* F23.8: the period switch. It changes the outcome numbers only; each card says which window it uses. */}
-          <div role="group" aria-label="Period" className="inline-flex items-center rounded-md border border-default overflow-hidden text-[11px] font-semibold">
+          <div role="group" aria-label="Period" className="inline-flex flex-wrap items-center rounded-md border border-default overflow-hidden text-[11px] font-semibold">
             {([null, 90, 30] as const).map((p, i) => (
               <button
                 key={String(p)}
@@ -456,7 +456,7 @@ export default function KpiAnalyticsPage() {
               200, which it only does for managers). Company pools the whole business's outcomes so Layer-1 shows
               real numbers; Mine is the individual's own view. (Founder 2026-08-29.) */}
           {team !== null && data?.canPool !== false && (
-            <div className="inline-flex items-center rounded-md border border-default overflow-hidden text-[11px] font-semibold">
+            <div className="inline-flex flex-wrap items-center rounded-md border border-default overflow-hidden text-[11px] font-semibold">
               <button
                 type="button"
                 onClick={() => setScope("company")}

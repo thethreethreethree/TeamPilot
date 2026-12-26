@@ -76,7 +76,7 @@ export function RemoteProfile() {
         <h2 className="flex items-center gap-2 text-sm font-semibold text-primary">
           <UserRound className="h-4 w-4 text-brand" aria-hidden /> Your profile
         </h2>
-        <div role="group" aria-label="Period" className="inline-flex overflow-hidden rounded-lg border border-default text-xs">
+        <div role="group" aria-label="Period" className="inline-flex flex-wrap overflow-hidden rounded-lg border border-default text-xs">
           {PERIODS.map(([p, w]) => (
             <button key={p} type="button" aria-pressed={period === p} onClick={() => setPeriod(p)} className={`px-2.5 py-1 ${period === p ? "bg-brand/15 font-semibold text-primary" : "text-secondary"}`}>
               {w}

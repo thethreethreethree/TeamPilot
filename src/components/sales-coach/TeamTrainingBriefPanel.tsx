@@ -128,7 +128,7 @@ export function TeamTrainingBriefPanel() {
         <h2 className="text-sm font-semibold text-primary">Team training brief</h2>
         <div className="flex items-center gap-2 shrink-0">
           {/* Day / week look-back toggle (founder 2026-08-27). Sets the window the next build looks over. */}
-          <div className="inline-flex rounded-lg border border-default overflow-hidden text-[11px] font-semibold">
+          <div className="inline-flex flex-wrap rounded-lg border border-default overflow-hidden text-[11px] font-semibold">
             {(["day", "week"] as const).map((p) => (
               <button
                 key={p}

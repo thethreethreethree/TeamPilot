@@ -4,7 +4,7 @@ import { ChurnReasons } from "./ChurnReasons";
 import { ActivityByTier } from "./ActivityByTier";
 import { isChurnRisk } from "@/lib/coach/remote/revenue/churnRisk";
 import { isTarget, targetReasons } from "@/lib/coach/remote/revenue/targetAccounts";
-import { accountPriority, byPriority } from "@/lib/coach/remote/revenue/accountPriority";
+import { accountPriority, byActivity, byPriority } from "@/lib/coach/remote/revenue/accountPriority";
 import type { HealthVerdict } from "@/lib/coach/remote/revenue/accountBrief";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { SUPERSEDED } from "@/lib/hooks/useLatestOnly";
@@ -82,7 +82,7 @@ export function RemoteAccounts() {
   const retry = () => new Promise<unknown>((res) => { retryDone.current = res; setReload((n) => n + 1); });
   const [f, setF] = useState<Filters>({});
   // C-ACCT-14: the list as the server orders it, or work-first (accountPriority's stated points).
-  const [sort, setSort] = useState<"recent" | "priority">("recent");
+  const [sort, setSort] = useState<"recent" | "priority" | "activity">("recent");
   const [views, setViews] = useState<Array<{ name: string; filters: Filters }> | null>(null);
   const [viewName, setViewName] = useState("");
   const [viewMsg, setViewMsg] = useState<string | null>(null);
@@ -176,7 +176,7 @@ export function RemoteAccounts() {
             <input value={q} onChange={(e) => setQ(e.currentTarget.value)} placeholder="Search accounts" className="rounded-lg border border-default bg-base py-1 pl-7 pr-2 text-xs text-primary" />
           </label>
           {isManager && (
-            <div role="group" aria-label="Whose accounts" className="inline-flex overflow-hidden rounded-lg border border-default">
+            <div role="group" aria-label="Whose accounts" className="inline-flex flex-wrap overflow-hidden rounded-lg border border-default">
               {(["mine", "team"] as const).map((s) => (
                 <button key={s} type="button" aria-pressed={scope === s} onClick={() => setScope(s)} className={`px-2.5 py-1 text-xs ${scope === s ? "bg-brand/15 font-semibold text-primary" : "text-secondary hover:text-primary"}`}>
                   {s === "mine" ? "Mine" : "Team"}
@@ -314,12 +314,13 @@ export function RemoteAccounts() {
         )}
         <div role="group" aria-label="Order accounts" className="flex flex-wrap items-center gap-1 text-[11px] text-secondary">
           Order
-          {(["recent", "priority"] as const).map((k) => (
+          {(["recent", "priority", "activity"] as const).map((k) => (
             <button key={k} type="button" aria-pressed={sort === k} onClick={() => setSort(k)} className={`rounded-md border border-default px-2 py-0.5 ${sort === k ? "bg-brand/15 font-semibold text-primary" : "hover:text-primary"}`}>
-              {k === "recent" ? "Most recent" : "Work first"}
+              {k === "recent" ? "Most recent" : k === "priority" ? "Work first" : "Most active"}
             </button>
           ))}
           {sort === "priority" && <span className="text-muted">Churn risk 3 · open deals with weak health 2 · disengaging 2 · ready for a deal 2 · openings to sell more 1</span>}
+          {sort === "activity" && <span className="text-muted">By activity score: two-way calls in the last 90 days, recent ones counting more</span>}
         </div>
         <div className="overflow-x-auto rounded-xl border border-default bg-surface">
           <table className="w-full text-xs">
@@ -336,7 +337,7 @@ export function RemoteAccounts() {
               </tr>
             </thead>
             <tbody>
-              {(sort === "priority" ? byPriority(applyAccountFilters(rows ?? [], f)) : applyAccountFilters(rows ?? [], f)).map((a) => (
+              {(sort === "priority" ? byPriority(applyAccountFilters(rows ?? [], f)) : sort === "activity" ? byActivity(applyAccountFilters(rows ?? [], f)) : applyAccountFilters(rows ?? [], f)).map((a) => (
                 <tr key={a.id} className="border-b border-default last:border-0 hover:bg-base/60">
                   <td className="px-3 py-2"><Link href={`/dashboard/remote-sales/accounts/${a.id}`} className="font-medium text-primary hover:underline">{a.name}</Link>
                     {sort === "priority" && (() => {
@@ -360,7 +361,7 @@ export function RemoteAccounts() {
                   <td className="px-3 py-2">
                     {a.activity && (
                       <span title={`${a.activity.calls90} two-way call${a.activity.calls90 === 1 ? "" : "s"} in 90 days`} className={`rounded-full px-1.5 py-0.5 text-[10px] font-semibold ${a.activity.level === "high" ? "bg-brand/20 text-primary" : a.activity.level === "medium" ? "bg-base text-primary" : "text-muted"}`}>
-                        {LEVEL_WORD[a.activity.level]}
+                        {LEVEL_WORD[a.activity.level]}{sort === "activity" && ` · ${a.activity.score}`}
                       </span>
                     )}
                   </td>

@@ -81,7 +81,7 @@ export function TeamCoverage({ team }: { team?: string } = {}) {
             {data!.reps!.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
           </select>
         )}
-        <div role="group" aria-label="Period" className="inline-flex overflow-hidden rounded-lg border border-default">
+        <div role="group" aria-label="Period" className="inline-flex flex-wrap overflow-hidden rounded-lg border border-default">
           {([7, 30, 90] as const).map((d) => (
             <button key={d} type="button" aria-pressed={days === d} onClick={() => setDays(d)} className={`px-2.5 py-1 text-xs ${days === d ? "bg-brand/15 font-semibold text-primary" : "text-secondary hover:text-primary"}`}>
               {d} days

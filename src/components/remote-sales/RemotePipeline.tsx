@@ -330,7 +330,7 @@ export function RemotePipeline() {
                 ))}
             </select>
           )}
-          {!simple && <div role="group" aria-label="View" className="inline-flex overflow-hidden rounded-lg border border-default">
+          {!simple && <div role="group" aria-label="View" className="inline-flex flex-wrap overflow-hidden rounded-lg border border-default">
             {(["board", "calendar", "forecast"] as const).map((v) => (
               <button
                 key={v}
@@ -1580,7 +1580,7 @@ function ByCloseMonth({ prospects: saved, today: t }: { prospects: Prospect[]; t
     <section aria-label="By expected close month" className="rounded-xl border border-default bg-surface p-3">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <p className="text-xs font-semibold text-primary">By expected close {quarters ? "quarter" : "month"}</p>
-        <div role="group" aria-label="Group by" className="inline-flex overflow-hidden rounded-lg border border-default text-[11px]">
+        <div role="group" aria-label="Group by" className="inline-flex flex-wrap overflow-hidden rounded-lg border border-default text-[11px]">
           {([false, true] as const).map((q) => (
             <button key={String(q)} type="button" aria-pressed={quarters === q} onClick={() => setQuarters(q)} className={`px-2 py-0.5 ${quarters === q ? "bg-brand/15 font-semibold text-primary" : "text-secondary"}`}>
               {q ? "Quarters" : "Months"}
@@ -1701,7 +1701,7 @@ function PipelineChanges({ whose, onOpen }: { whose: string; onOpen: (id: string
     <section aria-label="Pipeline changes" className="mt-3 rounded-xl border border-default bg-surface p-3">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <p className="text-xs font-semibold text-primary">What changed {week === 0 ? "this week" : "last week"}</p>
-        <div role="group" aria-label="Week" className="inline-flex overflow-hidden rounded-lg border border-default text-[11px]">
+        <div role="group" aria-label="Week" className="inline-flex flex-wrap overflow-hidden rounded-lg border border-default text-[11px]">
           {([0, 1] as const).map((w) => (
             <button key={w} type="button" aria-pressed={week === w} onClick={() => setWeek(w)} className={`px-2 py-0.5 ${week === w ? "bg-brand/15 font-semibold text-primary" : "text-secondary"}`}>
               {w === 0 ? "This week" : "Last week"}
