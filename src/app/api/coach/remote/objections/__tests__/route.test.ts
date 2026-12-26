@@ -6,9 +6,34 @@ import { describe, it, expect, vi, beforeEach } from "vitest";
  */
 vi.mock("@/lib/api/rateLimit", () => ({ rateLimit: () => null }));
 vi.mock("@/lib/api/resolveApiAuth", () => ({ resolveApiAuth: vi.fn(async () => ({ userId: "m1", companyId: "co1" })) }));
-const st = vi.hoisted(() => ({ manager: true, failReads: false, queued: [] as string[], noTranscript: new Set<string>() }));
+const st = vi.hoisted(() => ({ manager: true, failReads: false, queued: [] as string[], noTranscript: new Set<string>(), holdRead: null as null | Promise<void> }));
 vi.mock("@/lib/api/requireSalesCoachManager", () => ({ requireSalesCoachManager: vi.fn(async () => (st.manager ? { userId: "m1", companyId: "co1" } : null)) }));
-vi.mock("@/lib/coach/remote/objectionRead", () => ({ readCallObjections: vi.fn(async (id: string) => (st.queued.push(id), 0)) }));
+vi.mock("@/lib/coach/remote/objectionRead", () => ({
+  readCallObjections: vi.fn(async (id: string) => {
+    st.queued.push(id);
+    if (st.holdRead) await st.holdRead;
+    return 0;
+  }),
+}));
+// The company's Read recent calls claim (sweep 2026-12-26), as a stand-in that holds the key until the run after the
+// answer gives it back, as once_claims does.
+const claims = vi.hoisted(() => ({ keys: [] as string[], live: new Set<string>(), released: 0 }));
+vi.mock("@/lib/api/claimRunPastAnswer", async () => {
+  const { NextResponse } = await import("next/server");
+  return {
+    claimRunPastAnswer: async (a: { key: string }) => {
+      claims.keys.push(a.key);
+      if (claims.live.has(a.key)) return NextResponse.json({ error: "This is still being worked on. Check again in a minute.", building: true }, { status: 409 });
+      claims.live.add(a.key);
+      return {
+        release: async () => {
+          claims.released++;
+          claims.live.delete(a.key);
+        },
+      };
+    },
+  };
+});
 vi.mock("next/server", async (orig) => ({ ...(await orig<typeof import("next/server")>()), after: (fn: () => unknown) => void fn() }));
 const DATA: Record<string, unknown[]> = {
   coaching_sessions: [
@@ -62,6 +87,10 @@ beforeEach(() => {
   st.failReads = false;
   st.noTranscript = new Set();
   st.queued = [];
+  st.holdRead = null;
+  claims.keys = [];
+  claims.live.clear();
+  claims.released = 0;
 });
 
 describe("objection tracker", () => {
@@ -99,5 +128,28 @@ describe("objection tracker", () => {
     const post = () => POST(new NextRequest("http://x/api/coach/remote/objections", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "read_recent" }) }));
     expect(await (await post()).json()).toMatchObject({ queued: 0, remaining: 0, reading: 0 });
     expect(st.queued).toEqual([]);
+  });
+});
+
+describe("Read recent calls — one run per company at a time, on any server (sweep 2026-12-26)", () => {
+  const post = () => POST(new NextRequest("http://x/api/coach/remote/objections", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "read_recent" }) }));
+  it("a second press while the first run's reads are still going is a 409 building, and no call is read twice", async () => {
+    let let_go: () => void = () => {};
+    st.holdRead = new Promise<void>((res) => (let_go = res));
+    expect((await post()).status).toBe(200);
+    expect(st.queued).toEqual(["b"]);
+    const second = await post();
+    expect(second.status).toBe(409);
+    expect(await second.json()).toMatchObject({ building: true });
+    expect(st.queued).toEqual(["b"]);
+    expect(claims.released).toBe(0);
+    let_go();
+    await vi.waitFor(() => expect(claims.released).toBe(1));
+    expect(claims.keys).toEqual(["objections_recent:co1", "objections_recent:co1"]);
+  });
+  it("the claim is given back once the reads have settled, so the next press runs", async () => {
+    expect((await post()).status).toBe(200);
+    await vi.waitFor(() => expect(claims.released).toBe(1));
+    expect((await post()).status).toBe(200);
   });
 });

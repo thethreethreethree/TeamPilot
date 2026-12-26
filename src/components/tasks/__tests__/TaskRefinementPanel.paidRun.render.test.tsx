@@ -53,6 +53,61 @@ describe("Task panel: a draft whose answer was lost", () => {
     expect((screen.getByLabelText("What should change in the next revision?") as HTMLTextAreaElement).value).toBe("Shorter");
   });
 
+  // Review round 47 (a): "Draft it again" called a fresh draft, so after a lost Refine it dropped the refinement.
+  it("after a lost Refine has had time to finish, Draft it again resends that Refine", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const bodies: Array<Record<string, unknown>> = [];
+    vi.stubGlobal("fetch", vi.fn(async (url: string, init?: RequestInit) => {
+      if (url !== "/api/tasks/spawn") return ok({});
+      bodies.push(JSON.parse(String(init?.body)));
+      if (bodies.length === 1) return ok({ task: TASK });
+      if (bodies.length === 2) throw new TypeError("Failed to fetch");
+      return ok({ task: { ...TASK, title: "Call the vendor today" } });
+    }));
+    render(panel());
+    await screen.findByDisplayValue("Call the vendor");
+    fireEvent.change(screen.getByLabelText("What should change in the next revision?"), { target: { value: "Shorter" } });
+    fireEvent.click(screen.getByRole("button", { name: /Refine/ }));
+    await screen.findByRole("status");
+    await act(async () => { vi.advanceTimersByTime((SPAWN_MAX_S + 16) * 1000); });
+    fireEvent.click(await screen.findByRole("button", { name: "Draft it again" }));
+    await screen.findByDisplayValue("Call the vendor today");
+    expect(bodies).toHaveLength(3);
+    expect(bodies[2]).toEqual(bodies[1]);
+    expect(bodies[2]).toMatchObject({ previousTaskDraft: TASK, adjustmentPrompt: "Shorter" });
+  });
+
+  // Review round 47 (b): the hold key was fixed, so a lost draft from one opening held the next opening's other messages.
+  it("a draft held from one opening does not hold the next opening with other messages", async () => {
+    const bodies: Array<Record<string, unknown>> = [];
+    vi.stubGlobal("fetch", vi.fn(async (url: string, init?: RequestInit) => {
+      if (url !== "/api/tasks/spawn") return ok({});
+      bodies.push(JSON.parse(String(init?.body)));
+      if (bodies.length === 1) throw new TypeError("Failed to fetch");
+      return ok({ task: TASK });
+    }));
+    const props = { onClose: vi.fn(), onSaved: vi.fn(), contextType: "decision" as const };
+    const { rerender } = render(<TaskRefinementPanel open {...props} contextPayload={{ decisionId: "d1" }} />);
+    expect((await screen.findByRole("status")).textContent).toContain("The draft did not come back");
+    rerender(<TaskRefinementPanel open={false} {...props} contextPayload={{ decisionId: "d1" }} />);
+    rerender(<TaskRefinementPanel open {...props} contextPayload={{ decisionId: "d2" }} />);
+    await screen.findByDisplayValue("Call the vendor");
+    expect(bodies.map((b) => (b.contextPayload as { decisionId: string }).decisionId)).toEqual(["d1", "d2"]);
+    expect(screen.queryByRole("status")).toBeNull();
+  });
+
+  it("the same opening again is still held: nothing is sent", async () => {
+    const spawn = vi.fn(async () => { throw new TypeError("Failed to fetch"); });
+    vi.stubGlobal("fetch", vi.fn(async (url: string) => (url === "/api/tasks/spawn" ? spawn() : ok({}))));
+    const props = { onClose: vi.fn(), onSaved: vi.fn(), contextType: "decision" as const, contextPayload: { decisionId: "d1" } };
+    const { rerender } = render(<TaskRefinementPanel open {...props} />);
+    await screen.findByRole("status");
+    rerender(<TaskRefinementPanel open={false} {...props} />);
+    rerender(<TaskRefinementPanel open {...props} />);
+    expect((await screen.findByRole("status")).textContent).toContain("The draft did not come back");
+    expect(spawn).toHaveBeenCalledTimes(1);
+  });
+
   it("a refusal says the route's sentence and leaves Retry on", async () => {
     vi.stubGlobal("fetch", vi.fn(async (url: string) =>
       url === "/api/tasks/spawn" ? new Response(JSON.stringify({ error: "Your account is not on a team." }), { status: 403 }) : ok({})));

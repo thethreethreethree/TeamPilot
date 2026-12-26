@@ -8,6 +8,15 @@ vi.mock("server-only", () => ({}));
 const ai = vi.hoisted(() => ({ text: "", suppressed: false, calls: 0 }));
 vi.mock("@/lib/claude", () => ({ objectionReadCoach: vi.fn(async () => (ai.calls++, { text: ai.text, suppressed: ai.suppressed, provider: "x", model: "y" })) }));
 vi.mock("@/lib/care/toolPrompts", () => ({ CONVERSATION_IS_DATA: "" }));
+// The read's run claim (sweep 2026-12-26), as a stand-in: a key in `held` is another run's, so this run is skipped.
+const claim = vi.hoisted(() => ({ keys: [] as string[], held: new Set<string>(), released: 0 }));
+vi.mock("@/lib/api/aiRunClaim", () => ({
+  aiRunStaleMs: (s: number) => (s + 60) * 1000,
+  claimServerRun: vi.fn(async (a: { key: string }) => {
+    claim.keys.push(a.key);
+    return claim.held.has(a.key) ? null : async () => void claim.released++;
+  }),
+}));
 
 import { readCallObjections } from "../objectionRead";
 
@@ -40,6 +49,9 @@ beforeEach(() => {
   ai.text = "";
   ai.suppressed = false;
   ai.calls = 0;
+  claim.keys = [];
+  claim.held.clear();
+  claim.released = 0;
   db = { session: S, lines: LINES, reads: [], objCount: 0, inserts: [] };
 });
 
@@ -97,5 +109,27 @@ describe("reading a call's objections", () => {
     let paid = 0;
     await readCallObjections("s1", fake(db), { onAiRead: () => void (paid += 1) });
     expect(paid).toBe(1);
+  });
+});
+
+describe("one read of a transcript version at a time, across servers (sweep 2026-12-26)", () => {
+  it("claims the call's version before the paid read and gives it back after", async () => {
+    ai.text = JSON.stringify({ objections: [] });
+    await readCallObjections("s1", fake(db));
+    expect(claim.keys).toEqual(["objection_read:s1:2"]);
+    expect(ai.calls).toBe(1);
+    expect(claim.released).toBe(1);
+  });
+  it("a version another run is reading now is left to it: no AI read, nothing written", async () => {
+    claim.held.add("objection_read:s1:2");
+    ai.text = JSON.stringify({ objections: [{ type: "price", line: 2, handled: false }] });
+    expect(await readCallObjections("s1", fake(db))).toBe(0);
+    expect(ai.calls).toBe(0);
+    expect(db.inserts).toEqual([]);
+  });
+  it("the claim is given back even when the AI did not answer", async () => {
+    ai.text = "";
+    await readCallObjections("s1", fake(db));
+    expect(claim.released).toBe(1);
   });
 });

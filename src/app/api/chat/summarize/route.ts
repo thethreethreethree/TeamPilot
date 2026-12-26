@@ -7,6 +7,8 @@ import { rateLimit } from "@/lib/api/rateLimit";
 import { LlmError } from "@/lib/llm/errors";
 import { llmPublicMessage } from "@/lib/llm/publicMessage";
 import { readJsonObject } from "@/lib/api/readJsonObject";
+import { claimAiRunStream } from "@/lib/api/aiRunStreamClaim";
+import { chatSummarizeRunKey } from "@/lib/api/webRunKeys";
 
 /**
  * POST /api/chat/summarize
@@ -106,6 +108,12 @@ export async function POST(req: NextRequest) {
   // No company (signed out of a team, or removed): refuse before any paid AI call. Leaving companyId
   // out would skip the §3.4 control gate and bill nobody (review 2026-12-14).
   if (!companyId) return NextResponse.json({ error: "Your account is not on a team." }, { status: 403 });
+  // One paid summary at a time per person and thread (sweep 2026-12-26): the summary is never saved, so a second press
+  // (or the modal opened again) while the first was still streaming found nothing and paid again. It now gets the 409
+  // busy answer. The key hashes the prompt (the topic and every message), so a new message is a new summary. The claim
+  // is held for the whole stream and given back in its finally (claimAiRunStream), not when the Response returns.
+  const hold = await claimAiRunStream({ key: chatSummarizeRunKey(_authData.user.id, userTurn), companyId, maxDurationSeconds: maxDuration, label: "chat/summarize" });
+  if (hold instanceof NextResponse) return hold;
   const encoder = new TextEncoder();
 
   const stream = new ReadableStream<Uint8Array>({
@@ -113,42 +121,50 @@ export async function POST(req: NextRequest) {
       const send = (event: string, data: unknown) =>
         controller.enqueue(encoder.encode(sse(event, data)));
       try {
-        if (companyId) {
-          const gen = runBrainStream({ engine: "chat_summarize",
-            companyId,
-            basePrompt: SYSTEM_PROMPT,
-            messages: [{ role: "user", content: userTurn }],
-            maxTokens: 600,
-          });
-          let next = await gen.next();
-          while (!next.done) {
-            send("delta", { text: next.value });
-            next = await gen.next();
+        try {
+          if (companyId) {
+            const gen = runBrainStream({ engine: "chat_summarize",
+              companyId,
+              basePrompt: SYSTEM_PROMPT,
+              messages: [{ role: "user", content: userTurn }],
+              maxTokens: 600,
+            });
+            let next = await gen.next();
+            while (!next.done) {
+              send("delta", { text: next.value });
+              next = await gen.next();
+            }
+            const gate: ControlGate = next.value.gate;
+            if (next.value.suppressed) {
+              // consume the verdict, don't re-derive the gate (§2.2/AMD-010)
+              send("gate", { suppressed: true, reason: gate.reason });
+            }
+          } else {
+            for await (const delta of llmStream({ attribution: { engine: "chat_summarize", companyId: companyId ?? null, },
+              systemPrompt: SYSTEM_PROMPT,
+              messages: [{ role: "user", content: userTurn }],
+              maxTokens: 600,
+            })) {
+              send("delta", { text: delta });
+            }
           }
-          const gate: ControlGate = next.value.gate;
-          if (next.value.suppressed) {
-            // consume the verdict, don't re-derive the gate (§2.2/AMD-010)
-            send("gate", { suppressed: true, reason: gate.reason });
+          // The paid run is over: the claim goes back before the last event, so a press the moment the screen frees its
+          // button is never told the run is still going.
+          await hold.release();
+          send("done", {});
+          controller.close();
+        } catch (err) {
+          await hold.release();
+          if (err instanceof LlmError) {
+            send("error", { error: llmPublicMessage(err), kind: err.kind });
+          } else {
+            console.error("[chat/summarize] non-LLM stream failure:", err);
+            send("error", { error: "Couldn't generate a summary." });
           }
-        } else {
-          for await (const delta of llmStream({ attribution: { engine: "chat_summarize", companyId: companyId ?? null, },
-            systemPrompt: SYSTEM_PROMPT,
-            messages: [{ role: "user", content: userTurn }],
-            maxTokens: 600,
-          })) {
-            send("delta", { text: delta });
-          }
+          controller.close();
         }
-        send("done", {});
-        controller.close();
-      } catch (err) {
-        if (err instanceof LlmError) {
-          send("error", { error: llmPublicMessage(err), kind: err.kind });
-        } else {
-          console.error("[chat/summarize] non-LLM stream failure:", err);
-          send("error", { error: "Couldn't generate a summary." });
-        }
-        controller.close();
+      } finally {
+        await hold.release();
       }
     },
   });

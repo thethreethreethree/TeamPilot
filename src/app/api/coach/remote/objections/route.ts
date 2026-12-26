@@ -12,6 +12,8 @@ import { NON_SALES_KINDS } from "@/lib/coach/v5/nonSalesSubjects";
 import { objectionSummary, type ObjectionRow, type ReadRow } from "@/lib/coach/remote/objections";
 import { readCallObjections } from "@/lib/coach/remote/objectionRead";
 import { audioBaseIso } from "@/lib/coach/v5/segmentTiming";
+import { claimRunPastAnswer } from "@/lib/api/claimRunPastAnswer";
+import { objectionsRecentRunKey } from "@/lib/coach/remote/macroRunKeys";
 
 export const maxDuration = 300;
 
@@ -197,6 +199,11 @@ export async function POST(req: NextRequest) {
     }
     for (const x of (data ?? []) as Array<string | { rss_calls_with_transcript?: string }>) readable.add(typeof x === "string" ? x : String(x.rss_calls_with_transcript ?? ""));
   }
+  // One Read recent calls per company at a time, on any server (sweep 2026-12-26): IN_FLIGHT is this server's alone, so a
+  // second press that reached another server read (and paid for) the same calls again. The claim is held until the reads
+  // after the answer have settled; a press meanwhile is told the run is still going.
+  const held = await claimRunPastAnswer({ key: objectionsRecentRunKey(mgr.companyId), companyId: mgr.companyId, maxDurationSeconds: maxDuration, label: "objections" });
+  if (held instanceof NextResponse) return held;
   const unread = notRead.filter((id) => readable.has(id) && !IN_FLIGHT.has(id));
   const candidates = unread.slice(0, READ_RECENT * 6);
   for (const id of candidates) IN_FLIGHT.add(id);
@@ -209,6 +216,7 @@ export async function POST(req: NextRequest) {
       }
     } finally {
       for (const id of candidates) IN_FLIGHT.delete(id);
+      await held.release();
     }
   });
   // `reading`: calls a run in this server is still reading — so a second click says so, not "all read" (review 2026-12-01).

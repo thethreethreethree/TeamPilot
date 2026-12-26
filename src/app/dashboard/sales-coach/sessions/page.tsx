@@ -1,7 +1,14 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import LoadFailedLine from "@/components/ui/LoadFailedLine";
+import StillRunningLine from "@/components/ui/StillRunningLine";
+import { answerMayHaveLanded } from "@/lib/http/fetchJson";
+import { BUSY_RUN_UNREAD, busyRunSentence } from "@/lib/http/lostAnswer";
+import { madeSincePress } from "@/lib/http/madeSincePress";
+import { namingSignedOut } from "@/lib/http/signedOut";
+import { useHeldRun } from "@/lib/hooks/useHeldRun";
+import { PATTERNS_FREED, PATTERNS_MAX_S, PATTERNS_RUNNING, PATTERNS_UNREAD } from "@/lib/coach/v5/whyPatternsHold";
 import { OutcomeBadge } from "@/components/sales-coach/OutcomeBadge";
 import Link from "next/link";
 import {
@@ -222,6 +229,7 @@ export default function SalesCoachSessionsPage() {
   const [attempt, setAttempt] = useState(0);
   const [patternsState, setPatternsState] = useState<{
     stored: WhyPatternSet | null;
+    storedAt?: string | null;
     whysAvailable: number;
     gateMet: boolean;
     stale: boolean;
@@ -254,19 +262,48 @@ export default function SalesCoachSessionsPage() {
     };
   }, [attempt]);
 
+  // The read after a lost or busy build (sweep 2026-12-26): "new" when it shows a set saved since the press, true when it
+  // worked without one, false when it failed.
+  const patternsPressedAt = useRef(0);
+  const readPatternsBack = useCallback(async (): Promise<boolean | "new"> => {
+    try {
+      const r = await fetch("/api/coach/sales-session/why-patterns", { cache: "no-store" });
+      if (!r.ok) return false;
+      const p = await r.json();
+      if (!p || typeof p !== "object") return false;
+      setPatternsState(p);
+      return p.stored && madeSincePress(p.storedAt, patternsPressedAt.current) ? "new" : true;
+    } catch {
+      return false;
+    }
+  }, []);
+  const patternsHold = useHeldRun({ maxDurationS: PATTERNS_MAX_S, freedLine: PATTERNS_FREED, read: readPatternsBack });
+
   const refreshPatterns = async () => {
+    if (patternsHold.held) return;
+    const run = patternsHold.start();
+    patternsPressedAt.current = run.pressedAt;
     setPatternsBusy(true);
     setPatternsError(null);
+    let res: Response | null = null;
+    type Built = { error?: string; building?: boolean; patterns?: WhyPatternSet };
+    let d: Built | null = null;
     try {
-      const res = await fetch("/api/coach/sales-session/why-patterns", {
-        method: "POST",
-      });
-      if (!res.ok) {
-        setPatternsError("Couldn't build your patterns.");
+      try {
+        res = await fetch("/api/coach/sales-session/why-patterns", {
+          method: "POST",
+        });
+        d = namingSignedOut(res.status, await res.json().catch(() => null)) as Built | null;
+      } catch {
+        res = null;
+      }
+      const busyLine = res ? busyRunSentence(res.status, d) : null;
+      if (!res || (res.ok && !d) || (!res.ok && answerMayHaveLanded(res.status, d)) || busyLine) return await patternsHold.lose(run, res?.status ?? null, busyLine);
+      if (!res.ok || !d) {
+        setPatternsError(d?.error ?? "Couldn't build your patterns.");
         return;
       }
-      const d = await res.json();
-      const p = d.patterns as WhyPatternSet | undefined;
+      const p = d.patterns;
       if (p?.failed) {
         setPatternsError("Couldn't build your patterns right now — try again.");
       } else if (p?.hasEnoughData) {
@@ -277,8 +314,6 @@ export default function SalesCoachSessionsPage() {
           stale: false,
         });
       }
-    } catch {
-      setPatternsError("Couldn't build your patterns.");
     } finally {
       setPatternsBusy(false);
     }
@@ -413,12 +448,13 @@ export default function SalesCoachSessionsPage() {
                 >
                   <DeckGhostButton
                     pending={patternsBusy}
+                    disabled={!!patternsHold.held}
                     onClick={() => void refreshPatterns()}
                     active={patternsState.stale || !patternsState.stored}
                     icon={<Brain className="w-3 h-3" aria-hidden />}
                     className="!px-2.5 !py-1 !text-[11px]"
                   >
-                    {patternsState.stored ? "Refresh" : "See what I'm learning"}
+                    {patternsHold.freed && !patternsHold.held ? "Build again anyway" : patternsState.stored ? "Refresh" : "See what I'm learning"}
                   </DeckGhostButton>
                 </LearningHint>
               )}
@@ -426,6 +462,15 @@ export default function SalesCoachSessionsPage() {
 
             {patternsError && (
               <p role="alert" className="text-[11px] text-amber-700 dark:text-amber-300 mb-2">{patternsError}</p>
+            )}
+            {!patternsBusy && patternsHold.held && patternsHold.held.state === "failed" && (
+              <LoadFailedLine key="held-failed" onRetry={patternsHold.settle} className="text-[11px] text-amber-700 dark:text-amber-300 mb-2">{patternsHold.held.busy ? BUSY_RUN_UNREAD : PATTERNS_UNREAD}</LoadFailedLine>
+            )}
+            {!patternsBusy && patternsHold.held && patternsHold.held.state === "running" && (
+              <StillRunningLine key="held-running" onCheck={patternsHold.settle} className="text-[11px] text-amber-700 dark:text-amber-300 mb-2">{patternsHold.held.busy ?? PATTERNS_RUNNING}</StillRunningLine>
+            )}
+            {patternsHold.freed && !patternsHold.held && (
+              <p role="status" className="text-[11px] text-amber-700 dark:text-amber-300 mb-2">{patternsHold.freed}</p>
             )}
 
             {patternsState.stored && patternsState.stored.patterns.length > 0 ? (

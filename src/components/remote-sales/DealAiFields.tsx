@@ -1,12 +1,18 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { CheckCircle2, Loader2, Sparkles } from "lucide-react";
 import { valueWord, type AiField, type FieldValue, type FieldView } from "@/lib/coach/remote/revenue/aiFields";
 import type { NoteState } from "@/lib/coach/remote/revenue/playbook";
 import { errorText } from "@/lib/http/errorText";
 import LoadFailedLine from "@/components/ui/LoadFailedLine";
+import StillRunningLine from "@/components/ui/StillRunningLine";
+import { answerMayHaveLanded } from "@/lib/http/fetchJson";
+import { BUSY_RUN_UNREAD, busyRunSentence } from "@/lib/http/lostAnswer";
+import { madeSincePress } from "@/lib/http/madeSincePress";
+import { namingSignedOut } from "@/lib/http/signedOut";
+import { useHeldRun } from "@/lib/hooks/useHeldRun";
 
 /**
  * A deal's AI fields (0470; Gong gap C-AI-09), in the deal panel under the playbook. One row per field the company set
@@ -18,6 +24,18 @@ const STATE_WORD: Record<NoteState, string> = { empty: "nothing yet", ai_found: 
 const mmss = (ms: number) => `${Math.floor(ms / 60000)}:${String(Math.floor((ms % 60000) / 1000)).padStart(2, "0")}`;
 const field = "rounded-lg border border-default bg-base px-2 py-1 text-xs text-primary";
 
+/**
+ * A fill whose answer was lost (sweep 2026-12-26): its answers are saved, so the fields are read back. An answer saved
+ * since the press is shown. Until then, and until the route's time is up since the press, Fill is held behind a
+ * read-only Check again; after that, a read that worked and showed none frees it as "Fill again anyway". A second press
+ * while one is reading is the route's 409 `building`, held the same way. The route's maxDuration.
+ */
+export const AI_FIELDS_MAX_S = 90;
+export const AI_FIELDS_RUNNING = "The fill has not come back yet and may still be reading the calls, so Fill stays off until its answers are saved or its time is up.";
+export const AI_FIELDS_UNREAD = "Couldn't check whether the fill saved any answers, so Fill stays off. Use Try again to read the fields.";
+export const AI_FIELDS_FREED = "No new answers were saved, so you can fill the fields again.";
+export const AI_FIELDS_LANDED = "The fill finished: the answers it found are shown below.";
+
 /** The editor's draft for a value: what the input shows, as a string. */
 function draftOf(v: FieldValue | null): string {
   if (!v) return "";
@@ -26,8 +44,10 @@ function draftOf(v: FieldValue | null): string {
   return valueWord(v);
 }
 
+type PanelData = { available: boolean; fields: AiField[] | null; values: FieldView[]; canValidate?: boolean };
+
 export function DealAiFields({ dealId }: { dealId: string }) {
-  const [data, setData] = useState<{ available: boolean; fields: AiField[] | null; values: FieldView[]; canValidate?: boolean } | null>(null);
+  const [data, setData] = useState<PanelData | null>(null);
   const [failed, setFailed] = useState(false);
   const [open, setOpen] = useState<string | null>(null);
   const [draft, setDraft] = useState("");
@@ -48,12 +68,58 @@ export function DealAiFields({ dealId }: { dealId: string }) {
     void load();
   }, [load]);
 
+  // The read after a lost or busy fill: "new" when a field shows an AI answer saved since the press, true when it worked
+  // without one, false when it failed. It never replaces the panel with the failed line: the hold says so itself.
+  const pressedAtRef = useRef(0);
+  const readBack = useCallback(async (): Promise<boolean | "new"> => {
+    try {
+      const r = await fetch(`/api/coach/remote/prospects/${dealId}/ai-fields`, { cache: "no-store" });
+      if (!r.ok) return false;
+      const j = (await r.json()) as PanelData;
+      setData(j);
+      setFailed(false);
+      const landed = (j?.values ?? []).some((v) => v.ai !== null && madeSincePress(v.at, pressedAtRef.current));
+      if (landed) setMsg(AI_FIELDS_LANDED);
+      return landed ? "new" : true;
+    } catch {
+      return false;
+    }
+  }, [dealId]);
+  const { held, freed, start, lose, settle } = useHeldRun({ maxDurationS: AI_FIELDS_MAX_S, freedLine: AI_FIELDS_FREED, read: readBack });
+
+  // Fill from calls is a paid AI run: a lost answer is read back before it is offered again.
+  const fill = async () => {
+    if (held) return;
+    const run = start();
+    pressedAtRef.current = run.pressedAt;
+    setBusy(true);
+    setMsg(null);
+    type Body = { error?: string; found?: number; of?: number; calls?: number; building?: boolean };
+    let res: Response | null = null;
+    let j: Body | null = null;
+    try {
+      try {
+        res = await fetch(`/api/coach/remote/prospects/${dealId}/ai-fields`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "fill" }) });
+        j = namingSignedOut(res.status, await res.json().catch(() => null)) as Body | null;
+      } catch {
+        res = null;
+      }
+      const busyLine = res ? busyRunSentence(res.status, j) : null;
+      if (!res || (res.ok && !j) || (!res.ok && answerMayHaveLanded(res.status, j)) || busyLine) return await lose(run, res?.status ?? null, busyLine);
+      if (!res.ok || !j) return setMsg(j?.error ?? "Couldn't fill the fields.");
+      setMsg(`Read ${j.calls} call${j.calls === 1 ? "" : "s"}: answers for ${j.found} of ${j.of} fields.`);
+      await load();
+    } finally {
+      setBusy(false);
+    }
+  };
+
   const post = async (body: Record<string, unknown>) => {
     setBusy(true);
     setMsg(null);
     try {
       const r = await fetch(`/api/coach/remote/prospects/${dealId}/ai-fields`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
-      const j = (await r.json().catch(() => ({}))) as { error?: string; found?: number; of?: number; calls?: number; changed?: boolean };
+      const j = (await r.json().catch(() => ({}))) as { error?: string; changed?: boolean };
       // Changed since it was opened: read the fields again here and say so, rather than asking for a page refresh.
       if (j.changed) {
         await load();
@@ -61,7 +127,6 @@ export function DealAiFields({ dealId }: { dealId: string }) {
         return false;
       }
       if (!r.ok) throw new Error(j.error ?? "Couldn't save that.");
-      if (body.action === "fill") setMsg(`Read ${j.calls} call${j.calls === 1 ? "" : "s"}: answers for ${j.found} of ${j.of} fields.`);
       await load();
       return true;
     } catch (e) {
@@ -87,8 +152,8 @@ export function DealAiFields({ dealId }: { dealId: string }) {
     <div>
       <div className="mb-1 flex flex-wrap items-center justify-between gap-2">
         <p className="text-[11px] font-semibold uppercase tracking-wider text-muted">AI fields</p>
-        <button type="button" disabled={busy} onClick={() => void post({ action: "fill" })} className="inline-flex items-center gap-1 rounded-lg border border-default px-2 py-1 text-[11px] text-primary disabled:opacity-50">
-          {busy ? <Loader2 className="h-3 w-3 animate-spin" aria-hidden /> : <Sparkles className="h-3 w-3 text-brand" aria-hidden />} Fill from calls
+        <button type="button" disabled={busy || !!held} onClick={() => void fill()} className="inline-flex items-center gap-1 rounded-lg border border-default px-2 py-1 text-[11px] text-primary disabled:opacity-50">
+          {busy ? <Loader2 className="h-3 w-3 animate-spin" aria-hidden /> : <Sparkles className="h-3 w-3 text-brand" aria-hidden />} {freed && !held ? "Fill again anyway" : "Fill from calls"}
         </button>
       </div>
       <ul className="divide-y divide-default rounded-lg border border-default text-xs">
@@ -156,6 +221,13 @@ export function DealAiFields({ dealId }: { dealId: string }) {
           );
         })}
       </ul>
+      {!busy && held && held.state === "failed" && (
+        <LoadFailedLine key="held-failed" onRetry={settle} className="mt-1 text-[11px] text-amber-700 dark:text-amber-300">{held.busy ? BUSY_RUN_UNREAD : AI_FIELDS_UNREAD}</LoadFailedLine>
+      )}
+      {!busy && held && held.state === "running" && (
+        <StillRunningLine key="held-running" onCheck={settle} className="mt-1 text-[11px] text-amber-700 dark:text-amber-300">{held.busy ?? AI_FIELDS_RUNNING}</StillRunningLine>
+      )}
+      {freed && !held && <p role="status" className="mt-1 text-xs text-amber-700 dark:text-amber-300">{freed}</p>}
       {msg && <p role="status" className="mt-1 text-xs text-secondary">{msg}</p>}
     </div>
   );

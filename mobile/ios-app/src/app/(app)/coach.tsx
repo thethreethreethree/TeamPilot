@@ -57,6 +57,13 @@ import {
   isPlanBlocked,
   planBlockedMessage,
 } from '@/lib/chat/dissect-view';
+import {
+  DISSECT_FREED_LINE,
+  dissectHeld,
+  dissectHoldAfterFailure,
+  holdDissectLost,
+  type DissectHold,
+} from '@/lib/coach-dissect-hold';
 
 type Phase = 'idle' | 'streaming' | 'done' | 'error';
 type Mode = 'suggest' | 'dissect';
@@ -109,6 +116,23 @@ export default function CoachScreen() {
   const userId = user?.id ?? null;
   /** One slot per session, plus a scratch slot for pasted text with no session. */
   const slot = sessionId ?? SCRATCH_SLOT;
+
+  // "Read the prospect" held while an earlier press may still be running (sweep 2026-12-26): kept in coach-dissect-hold,
+  // so leaving the screen and coming back inside the window finds it still held. Freed with one sentence.
+  // Read from the module on every render, so the person's hold is found whenever their id arrives; `holdTick` only
+  // makes the screen render again when a hold starts or ends.
+  const holdKey = `${userId ?? ''}:${slot}`;
+  const [, setHoldTick] = useState(0);
+  const dissectHold: DissectHold | null = dissectHeld(holdKey);
+  const [holdFreed, setHoldFreed] = useState(false);
+  useEffect(() => {
+    if (!dissectHold) return;
+    const t = setTimeout(() => {
+      setHoldTick((n) => n + 1);
+      setHoldFreed(true);
+    }, Math.max(0, dissectHold.until - Date.now()));
+    return () => clearTimeout(t);
+  }, [dissectHold]);
 
   const abortRef = useRef<AbortController | null>(null);
   const alive = useRef(true);
@@ -314,6 +338,12 @@ export default function CoachScreen() {
     if (phase === 'streaming') return;
     const text = conversation.trim();
     if (!text) return;
+    if (dissectHeld(holdKey)) {
+      setHoldTick((n) => n + 1);
+      return;
+    }
+    setHoldFreed(false);
+    const pressedAt = Date.now();
 
     asked.current = true;
     setPhase('streaming');
@@ -328,7 +358,6 @@ export default function CoachScreen() {
       const result = await coachPost<unknown>('/api/coach/extension/dissect', {
         conversation: text,
       });
-      if (!alive.current) return;
       /**
        * NEVER `JSON.stringify` AT A REP.
        *
@@ -344,6 +373,16 @@ export default function CoachScreen() {
        * the sentence. `dissect-view.ts` now owns the whole rule.
        */
       const view = dissectView(result);
+      // A 2xx whose body could not be read was cut off on the way: the read may have run, so it is held, even when the
+      // rep has left the screen, so coming back finds it held.
+      if (view.kind !== 'read' && view.kind !== 'no-signal') {
+        holdDissectLost(holdKey, pressedAt);
+        if (!alive.current) return;
+        setHoldTick((n) => n + 1);
+        setPhase('idle');
+        return;
+      }
+      if (!alive.current) return;
       setIntel(
         view.kind === 'read'
           ? view.text
@@ -353,7 +392,15 @@ export default function CoachScreen() {
       );
       setPhase('done');
     } catch (e) {
+      // No answer, a gateway failure with no sentence, or the route's 409: held, never "couldn't reach", and held even
+      // when the rep has left the screen, so coming back finds it held (sweep 2026-12-26).
+      const held = dissectHoldAfterFailure(holdKey, e, pressedAt);
       if (!alive.current) return;
+      if (held) {
+        setHoldTick((n) => n + 1);
+        setPhase('idle');
+        return;
+      }
       setError(
         (e as { authFailure?: string })?.authFailure === 'signed-out'
           ? authFailureMessage('signed-out')
@@ -366,7 +413,7 @@ export default function CoachScreen() {
       );
       setPhase('error');
     }
-  }, [conversation, phase, online]);
+  }, [conversation, phase, online, holdKey]);
 
   // Persist once the answer settles. Written from the rendered state rather
   // than inside each branch, so a stream, a one-shot fallback, a partial answer
@@ -515,14 +562,23 @@ export default function CoachScreen() {
           {/* Secondary, so it never competes with the one primary action. */}
           <Pressable
             onPress={askDissect}
-            disabled={!canAsk}
+            disabled={!canAsk || !!dissectHold}
             accessibilityRole="button"
             accessibilityLabel="Read the prospect"
-            accessibilityState={{ disabled: !canAsk }}
+            accessibilityState={{ disabled: !canAsk || !!dissectHold }}
             className="mt-2 min-h-7 items-center justify-center rounded-md border border-border-control px-5 disabled:opacity-50 active:opacity-70"
           >
             <Text className="font-emphasis text-base text-foreground">Read the prospect</Text>
           </Pressable>
+
+          {dissectHold || holdFreed ? (
+            <Text
+              accessibilityLiveRegion="polite"
+              className="mt-3 font-body text-sm leading-relaxed text-muted-foreground"
+            >
+              {dissectHold ? dissectHold.line : DISSECT_FREED_LINE}
+            </Text>
+          ) : null}
 
           {/* One live region for status, so a screen reader hears "writing" and
               "ready" rather than every token as it lands. */}

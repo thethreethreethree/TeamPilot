@@ -1,8 +1,17 @@
-import { describe, it, expect, vi } from "vitest";
+import { describe, it, expect, vi, beforeEach } from "vitest";
 
 vi.mock("server-only", () => ({}));
 vi.mock("@/lib/claude", () => ({ followThroughCoach: vi.fn() }));
 vi.mock("@/lib/supabase/admin", () => ({ createAdminClient: vi.fn() }));
+// Sweep 2026-12-26: the read holds a server run claim per transcript version; a stand-in records it.
+const claim = vi.hoisted(() => ({ taken: false, keys: [] as Array<{ key: string; staleMs: number }>, released: 0 }));
+vi.mock("@/lib/api/aiRunClaim", () => ({
+  aiRunStaleMs: (s: number) => (s + 60) * 1000,
+  claimServerRun: vi.fn(async (a: { key: string; staleMs: number }) => {
+    claim.keys.push({ key: a.key, staleMs: a.staleMs });
+    return claim.taken ? null : async () => { claim.released += 1; };
+  }),
+}));
 
 import { numberedTranscript, parseFollowThrough, runFollowThrough, type Line } from "../followThrough";
 import { followThroughCoach } from "@/lib/claude";
@@ -82,5 +91,53 @@ describe("runFollowThrough tells the AI the call's day in the company zone (revi
     expect((coach.mock.calls.at(-1)![0] as { userMessage: string }).userMessage).toMatch(/^Call date: 2026-12-07\n/);
     await runFollowThrough("s1", db(null) as never);
     expect((coach.mock.calls.at(-1)![0] as { userMessage: string }).userMessage).toMatch(/^Call date: 2026-12-08\n/);
+  });
+});
+
+describe("runFollowThrough holds one read of a transcript version at a time (sweep 2026-12-26)", () => {
+  const db = (existing: boolean) => ({
+    from: (t: string) => {
+      const b: Record<string, unknown> = {};
+      for (const m of ["select", "eq", "order"]) b[m] = () => b;
+      b.maybeSingle = async () =>
+        t === "coaching_sessions"
+          ? { data: { id: "s1", company_id: "co1", agent_id: "r", context: "phone", session_kind: "sales", started_at: "2026-12-08T18:00:00Z", audio_started_at: null }, error: null }
+          : t === "session_follow_through" && existing
+            ? { data: { id: "ft9" }, error: null }
+            : { data: null, error: null };
+      b.range = async (a: number) => ({ data: a > 0 ? [] : [{ seq: 1, speaker: "agent", text: "Hi", spoken_at: null, version: 3 }, { seq: 2, speaker: "customer", text: "Call me tomorrow", spoken_at: null, version: 3 }], error: null });
+      return b;
+    },
+  });
+  const coach = () => followThroughCoach as unknown as ReturnType<typeof vi.fn>;
+  beforeEach(() => { claim.taken = false; claim.keys = []; claim.released = 0; coach().mockReset(); coach().mockResolvedValue({ suppressed: true, text: "" }); });
+
+  it("a read another run holds is left to it: no AI call, and the caller is told", async () => {
+    claim.taken = true;
+    const onBusy = vi.fn();
+    expect(await runFollowThrough("s1", db(false) as never, { onBusy })).toBeNull();
+    expect(onBusy).toHaveBeenCalledTimes(1);
+    expect(coach()).not.toHaveBeenCalled();
+  });
+
+  it("claims the version's key with the post-call run's window, and gives it back after the read", async () => {
+    const onBusy = vi.fn();
+    await runFollowThrough("s1", db(false) as never, { onBusy });
+    expect(claim.keys).toEqual([{ key: "follow_through:s1:3", staleMs: 360_000 }]);
+    expect(coach()).toHaveBeenCalledTimes(1);
+    expect(claim.released).toBe(1);
+    expect(onBusy).not.toHaveBeenCalled();
+  });
+
+  it("gives the claim back when the AI call throws", async () => {
+    coach().mockRejectedValue(new Error("down"));
+    expect(await runFollowThrough("s1", db(false) as never)).toBeNull();
+    expect(claim.released).toBe(1);
+  });
+
+  it("a version already read takes no claim and pays nothing", async () => {
+    expect(await runFollowThrough("s1", db(true) as never)).toBe("ft9");
+    expect(claim.keys).toEqual([]);
+    expect(coach()).not.toHaveBeenCalled();
   });
 });

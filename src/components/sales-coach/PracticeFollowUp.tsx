@@ -1,6 +1,11 @@
 "use client";
 
 import { useState } from "react";
+import { answerMayHaveLanded } from "@/lib/http/fetchJson";
+
+// No answer, or a gateway page with no sentence. practice-ask stores nothing (practice-ask/route.ts), so there is nothing
+// to read back: the answer simply did not come back, and the question stays in the box (sweep 2026-12-26).
+const ASK_NO_ANSWER = "The server did not answer, so no answer came back; your question is still here to ask again.";
 
 /**
  * "Ask the coach about this practice" — the follow-up chat under a role-play review (RSS Phase 7, Gong F17.8). The
@@ -28,12 +33,12 @@ export function PracticeFollowUp({ messages, focus, reviewSummary }: { messages:
         body: JSON.stringify({ messages, focus: focus ?? undefined, reviewSummary: reviewSummary || undefined, history: history.slice(-10), question }),
       });
       const j = (await r.json().catch(() => ({}))) as { answer?: string | null; error?: string };
-      if (!r.ok) return setErr(j.error ?? "The coach couldn't answer.");
+      if (!r.ok) return setErr(answerMayHaveLanded(r.status, j) ? ASK_NO_ANSWER : j.error ?? "The coach couldn't answer.");
       setHistory((h) => [...h, { q: question, a: j.answer ?? "The coach isn't answering on this account right now." }]);
       // Only a box still holding the question asked is cleared: a follow-up typed while the coach answered stays.
       setQ((cur) => (cur.trim() === question ? "" : cur));
     } catch {
-      setErr("Couldn't reach the server.");
+      setErr(ASK_NO_ANSWER);
     } finally {
       setBusy(false);
     }

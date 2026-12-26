@@ -3,6 +3,11 @@
 import { useState } from "react";
 import { Loader2, CalendarX2, Check, Plus, X } from "lucide-react";
 import type { Availability } from "@/lib/schedule/types";
+import { answerMayHaveLanded } from "@/lib/http/fetchJson";
+
+// No answer, or a gateway page with no sentence: the availability may have been saved. AVAILABILITY_SET replaces the
+// employee's availability wholesale (deriveState.ts AVAILABILITY_SET), so saving again is safe (sweep 2026-12-26).
+const SAVE_NO_ANSWER = "The server did not answer, so the availability may or may not have been saved. Saving it again is safe.";
 
 /**
  * Schedule Management System — Phase 6, manager-entered availability editor. The manager sets, for one
@@ -63,8 +68,11 @@ export function AvailabilityEditor({ employeeId, initial, onSaved }: {
         body: JSON.stringify({ type: "AVAILABILITY_SET", payload: { employeeId, weekly, unavailableDates: dates } }),
       });
       if (res.ok) { setSaved(true); onSaved?.(); }
-      else setError(res.status === 403 ? "Only a manager can set availability." : "Couldn't save. Try again.");
-    } catch { setError("Couldn't reach the server."); }
+      else {
+        const j: unknown = await res.json().catch(() => ({}));
+        setError(res.status === 403 ? "Only a manager can set availability." : answerMayHaveLanded(res.status, j) ? SAVE_NO_ANSWER : "Couldn't save. Try again.");
+      }
+    } catch { setError(SAVE_NO_ANSWER); }
     finally { setSaving(false); }
   };
 

@@ -2,6 +2,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { render, screen, cleanup, fireEvent, waitFor, configure, within } from "@testing-library/react";
 import RecordingsTab from "../RecordingsTab";
+import { COMMENT_ROUTE_MAX_S } from "@/lib/coach/remote/commentRouteWindow";
 
 // Two reads before the comment box shows; the full gate is slow (see RecordingsTab.render.test.tsx).
 configure({ asyncUtilTimeout: 4000 });
@@ -22,10 +23,20 @@ let post: () => Promise<Response>;
 let detailReads = 0;
 let later: typeof detail | null = null;
 let rereadFails = false;
+// Sweep 2026-12-26: a read that does not show the comment holds Save until the route's time (10 s) plus the margin
+// has passed since the press. Most cases here are about what happens after that, so each re-read moves the clock past
+// it; the "still on its way" cases set onReread to choose the clock themselves.
+let offset = 0;
+const WINDOW_MS = (COMMENT_ROUTE_MAX_S + 15) * 1000; // the route's time plus the margin (review round 47)
+let onReread: (n: number) => void = () => { offset += WINDOW_MS + 5000; };
+const realNow = Date.now.bind(Date);
 beforeEach(() => {
   detailReads = 0;
   later = null;
   rereadFails = false;
+  offset = 0;
+  onReread = () => { offset += WINDOW_MS + 5000; };
+  vi.spyOn(Date, "now").mockImplementation(() => realNow() + offset);
   fetchMock.mockReset();
   fetchMock.mockImplementation(async (input: unknown, init?: RequestInit) => {
     const url = String(input);
@@ -33,6 +44,7 @@ beforeEach(() => {
     if (url.startsWith("/api/team")) return json({ members: [] });
     if (url.includes("pitchId=")) {
       detailReads += 1;
+      if (detailReads > 1) onReread(detailReads);
       if (detailReads > 1 && rereadFails) return json({ error: "Server error." }, 500);
       return json(detailReads > 1 && later ? later : detail);
     }
@@ -40,7 +52,7 @@ beforeEach(() => {
   });
   vi.stubGlobal("fetch", fetchMock);
 });
-afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
+afterEach(() => { cleanup(); vi.unstubAllGlobals(); vi.restoreAllMocks(); });
 
 async function typeComment() {
   render(<RecordingsTab repId="rep1" isManager />);
@@ -345,5 +357,59 @@ describe("RecordingsTab: a comment with no answer", () => {
     } finally {
       detail.audioUrl = null;
     }
+  });
+
+  // Sweep 2026-12-26 (as RemoteCallComments, review round 46): a read straight after a lost answer can come before the
+  // insert still in flight, so "not there" holds both Save buttons behind a read-only Check again until the time is up.
+  describe("a read that comes before the comment could have arrived", () => {
+    const stillLine = () => screen.getAllByRole("status").map((x) => x.textContent).join(" ");
+
+    it("holds both Save buttons with Check again; once the time is up, Check again offers again anyway", async () => {
+      let posts = 0;
+      post = () => { posts += 1; return Promise.reject(new TypeError("Failed to fetch")); };
+      onReread = () => {};
+      const box = await typeComment();
+      fireEvent.click(screen.getByRole("button", { name: "Save privately" }));
+      await waitFor(() => expect(stillLine()).toMatch(/does not show this comment yet, but it may still be on its\s+way/));
+      expect(stillLine()).not.toMatch(/probably not saved/);
+      const priv = screen.getByRole("button", { name: "Save privately again anyway" }) as HTMLButtonElement;
+      expect(priv.disabled).toBe(true);
+      expect((screen.getByRole("button", { name: "Save and send to rep again anyway" }) as HTMLButtonElement).disabled).toBe(true);
+      fireEvent.click(priv);
+      expect(posts).toBe(1);
+      expect(box.value).toBe("Slow down here");
+      offset = WINDOW_MS + 5000;
+      fireEvent.click(screen.getByRole("button", { name: "Check again" }));
+      await waitFor(() => expect(line()).toMatch(/so it was probably not saved/));
+      expect((screen.getByRole("button", { name: "Save privately again anyway" }) as HTMLButtonElement).disabled).toBe(false);
+      expect(posts).toBe(1);
+    });
+
+    it("Check again inside the time that still shows nothing keeps the hold", async () => {
+      post = () => Promise.reject(new TypeError("Failed to fetch"));
+      onReread = () => {};
+      await typeComment();
+      fireEvent.click(screen.getByRole("button", { name: "Save privately" }));
+      await waitFor(() => expect(stillLine()).toMatch(/may still be on its\s+way/));
+      const reads = detailReads;
+      fireEvent.click(screen.getByRole("button", { name: "Check again" }));
+      await waitFor(() => expect(detailReads).toBe(reads + 1));
+      await waitFor(() => expect(stillLine()).toMatch(/may still be on its\s+way/));
+      expect((screen.getByRole("button", { name: "Save privately again anyway" }) as HTMLButtonElement).disabled).toBe(true);
+    });
+
+    it("reads again by itself when the time is up, and a comment that arrived meanwhile counts as saved", async () => {
+      post = () => Promise.reject(new TypeError("Failed to fetch"));
+      // The first re-read lands just inside the time, so the next read is set for about half a second later.
+      onReread = (n) => {
+        if (n === 2) offset = WINDOW_MS - 400;
+        if (n === 3) later = { ...detail, moments: [{ id: "c1", kind: "comment", atSeconds: 0, label: "Comment", detail: "Slow down here", points: null, authorId: "mgr1" }] } as never;
+      };
+      const box = await typeComment();
+      fireEvent.click(screen.getByRole("button", { name: "Save privately" }));
+      await waitFor(() => expect(stillLine()).toMatch(/may still be on its\s+way/));
+      await waitFor(() => expect(line()).toBe("The server did not answer, but the comment was saved: the call read again shows it."), { timeout: 4000 });
+      expect(box.value).toBe("");
+    });
   });
 });

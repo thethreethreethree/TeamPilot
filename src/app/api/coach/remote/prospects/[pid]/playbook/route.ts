@@ -12,6 +12,8 @@ import { notOpenableBy } from "@/lib/coach/remote/revenue/briefAccess";
 import { reviewPlaybook } from "@/lib/coach/remote/revenue/playbookReview";
 import { loadDealPlaybook, type PlaybookRow } from "@/lib/coach/remote/revenue/playbookSet";
 import type { DealType } from "@/lib/coach/remote/revenue/dealType";
+import { withAiRunClaim } from "@/lib/api/aiRunClaim";
+import { playbookRunKey } from "@/lib/coach/paidRunKeys";
 import {
   allowed, replayNotes, REVIEW_CALLS, REVIEW_LINES, withoutHiddenReads,
   type Element, type NoteEvent,
@@ -31,6 +33,8 @@ export const maxDuration = 90;
  * the reviewer only reads calls this person may open. A person's note goes through the caller's client (0373's policy:
  * only the deal's rep or a manager the tree allows validates); the AI's read is written with the service role after
  * those reads, and only for elements it found evidence for (a cited line); the rest come back as "not found".
+ * A review holds a run claim per deal (sweep 2026-12-26): a second press while one is still reading is a 409
+ * `building`, never paid twice.
  */
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const MISSING = new Set(["PGRST205", "42P01", "42883"]);
@@ -150,10 +154,13 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ pid
   const calls = dc.calls;
   if (!calls.length) return NextResponse.json({ error: "This deal's calls have no transcripts to review yet." }, { status: 409 });
   // One run, shared with the agent action (E12): pinned to the company, evidence-only, never over a person's note.
-  const rr = await reviewPlaybook(createAdminClient(), { companyId: r.deal.company_id, prospectId: pid, actorId: ctx.userId, calls });
-  if (rr === "suppressed") return NextResponse.json({ error: "The coach isn't answering on this account right now." }, { status: 409 });
-  if (rr === "unusable") return NextResponse.json({ error: "The review didn't come back usable — try again." }, { status: 502 });
-  if (rr === "no_playbook") return NextResponse.json({ error: "Your company hasn't chosen a playbook yet." }, { status: 409 });
-  if (rr === "failed" || rr === "unchanged") return NextResponse.json({ error: "The review ran but couldn't be saved — try again." }, { status: 500 });
-  return NextResponse.json({ ok: true, found: rr.found, of: rr.of, calls: rr.calls });
+  const companyId = r.deal.company_id;
+  return withAiRunClaim({ key: playbookRunKey(pid), companyId: String(companyId), maxDurationSeconds: maxDuration, label: "deal-playbook" }, async () => {
+    const rr = await reviewPlaybook(createAdminClient(), { companyId, prospectId: pid, actorId: ctx.userId, calls });
+    if (rr === "suppressed") return NextResponse.json({ error: "The coach isn't answering on this account right now." }, { status: 409 });
+    if (rr === "unusable") return NextResponse.json({ error: "The review didn't come back usable — try again." }, { status: 502 });
+    if (rr === "no_playbook") return NextResponse.json({ error: "Your company hasn't chosen a playbook yet." }, { status: 409 });
+    if (rr === "failed" || rr === "unchanged") return NextResponse.json({ error: "The review ran but couldn't be saved — try again." }, { status: 500 });
+    return NextResponse.json({ ok: true, found: rr.found, of: rr.of, calls: rr.calls });
+  });
 }

@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Sales Coach — coach the sales conversation you're viewing",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "description": "Sales coaching on the conversation you're viewing: read the room, coach your reply, catch up, and draft the next message.",
   "icons": {
     "16": "icons/icon16.png",

@@ -31,7 +31,7 @@ function mount(opts: { post?: Mode; getFails?: number; keyCheck?: Array<"yes" | 
       if (opts.post === "refused") return new Response(JSON.stringify({ error: "Give a real date." }), { status: 400 });
       if (opts.post !== "drop") {
         if (b.action === "add") { st.listId = (st.listId ?? 0) + 1; st.fields = [...st.fields, { id: `p${String(b.key).replace(/-/g, "").slice(0, 31)}`, name: b.name, type: b.type }]; }
-        if (b.action === "write") st.values = [{ fieldId: b.fieldId, value: { text: b.value }, at: "t" }];
+        if (b.action === "write") st.values = [{ fieldId: b.fieldId, value: typeof b.value === "number" ? { number: b.value } : typeof b.value === "boolean" ? { yes: b.value } : { text: b.value }, at: "t" }];
       }
       if (opts.post === "drop" || opts.post === "drop-landed") throw new TypeError("Failed to fetch");
       return new Response(JSON.stringify({ ok: true }));
@@ -72,7 +72,7 @@ describe("My fields on a deal", () => {
     const promise = screen.getByText(/Only you see these/).textContent ?? "";
     // A customer data copy includes a matching text value, so the panel never promises "not exports" (review round 46).
     expect(promise).not.toMatch(/export/i);
-    expect(promise).toContain("If an admin makes a copy of a customer's data for that customer, text you wrote that names them is in it.");
+    expect(promise).toContain("If an admin makes a copy of a customer's data for that customer, a value you typed here that names them is in it; the names of your fields are not.");
     expect(addBtn().disabled).toBe(true);
   });
 
@@ -153,6 +153,42 @@ describe("My fields on a deal", () => {
     await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Try again" })); });
     expect(await screen.findByRole("button", { name: /Save again anyway/ })).toBeTruthy();
     expect(st.posts).toHaveLength(1);
+  });
+
+  // Review round 47: "1,000" saves 1000 and reads back "1000"; it counts as saved, so Save does not light up again.
+  it("a number typed with a comma counts as saved once it lands, so Save is not offered again", async () => {
+    const st = mount({ post: "ok", fields: [{ id: "f1", name: "Seats", type: "number" }] });
+    const input = (await screen.findByLabelText("Seats (number)")) as HTMLInputElement;
+    fireEvent.change(input, { target: { value: " 1,000 " } });
+    await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Save" })); });
+    expect((await screen.findByRole("status")).textContent).toBe("Saved.");
+    expect(st.posts[0]).toMatchObject({ action: "write", fieldId: "f1", value: 1000 });
+    expect((screen.getByLabelText("Seats (number)") as HTMLInputElement).value).toBe("1000");
+    expect((screen.getByRole("button", { name: "Save" }) as HTMLButtonElement).disabled).toBe(true);
+    // Typing the saved number another way is not a change either.
+    fireEvent.change(screen.getByLabelText("Seats (number)"), { target: { value: "1,000" } });
+    expect((screen.getByRole("button", { name: "Save" }) as HTMLButtonElement).disabled).toBe(true);
+    fireEvent.change(screen.getByLabelText("Seats (number)"), { target: { value: "1,001" } });
+    expect((screen.getByRole("button", { name: "Save" }) as HTMLButtonElement).disabled).toBe(false);
+  });
+
+  it("a number typed with a comma and held after no answer is sent again with the SAME key", async () => {
+    const st = mount({ post: "drop", keyCheck: ["no"], fields: [{ id: "f1", name: "Seats", type: "number" }] });
+    fireEvent.change(await screen.findByLabelText("Seats (number)"), { target: { value: "1,000" } });
+    await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Save" })); });
+    const again = (await screen.findByRole("button", { name: "Save again anyway" })) as HTMLButtonElement;
+    await act(async () => { fireEvent.click(again); });
+    expect(st.posts).toHaveLength(2);
+    expect(st.posts[1]!.key).toBe(st.posts[0]!.key);
+  });
+
+  it("a number held after no answer that the read shows landed lets the typed value go", async () => {
+    mount({ post: "drop-landed", keyCheck: ["yes"], fields: [{ id: "f1", name: "Seats", type: "number" }] });
+    fireEvent.change(await screen.findByLabelText("Seats (number)"), { target: { value: "2,500" } });
+    await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Save" })); });
+    expect((await screen.findByRole("status")).textContent).toMatch(/It did go through. Saved./);
+    expect((screen.getByLabelText("Seats (number)") as HTMLInputElement).value).toBe("2500");
+    expect((screen.getByRole("button", { name: "Save" }) as HTMLButtonElement).disabled).toBe(true);
   });
 
   it("a typed value survives a re-read", async () => {

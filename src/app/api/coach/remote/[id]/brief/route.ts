@@ -7,6 +7,9 @@ import { resolveApiAuth } from "@/lib/api/resolveApiAuth";
 import { getSession } from "@/lib/data/salesCoach";
 import { isRemoteContext } from "@/lib/coach/sessionContext";
 import { briefFromRow, runCallBrief } from "@/lib/coach/remote/callBrief";
+import { withAiRunClaim } from "@/lib/api/aiRunClaim";
+import { callBriefRunKey } from "@/lib/coach/remote/macroRunKeys";
+import { SESSION_RUN_HOLDER_MAX_S } from "@/lib/coach/v5/sessionRunWindow";
 
 export const maxDuration = 60;
 
@@ -115,10 +118,21 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
   const session = await getSession(id, db);
   if (!session) return NextResponse.json({ error: "Call not found." }, { status: 404 });
   if (!isRemoteContext(session.context)) return NextResponse.json({ error: "Only phone and video calls have a call brief." }, { status: 400 });
-  const briefId = await runCallBrief(id);
-  if (!briefId) {
-    return NextResponse.json({ error: "Couldn't brief this call — it may have too little transcript yet." }, { status: 422 });
-  }
-  const r = await read(req, id, ctx.userId);
-  return NextResponse.json(r.body, { status: r.status });
+  // A brief already stored for the current transcript is answered as it is: nothing to pay for (sweep 2026-12-26).
+  const stored = await read(req, id, ctx.userId);
+  if (stored.status === 200 && "brief" in stored.body && stored.body.brief) return NextResponse.json(stored.body);
+  // One brief run per call at a time (sweep 2026-12-26): a second press, or a press while the post-call generation is
+  // briefing the call, is told it is still being worked on instead of paying for the same brief again. The post-call run
+  // holds the same key for up to its own window, so a claim is cleared as stale by that window.
+  return withAiRunClaim(
+    { key: callBriefRunKey(id), companyId: session.companyId, maxDurationSeconds: maxDuration, holderMaxSeconds: SESSION_RUN_HOLDER_MAX_S, label: "call-brief" },
+    async () => {
+      const briefId = await runCallBrief(id);
+      if (!briefId) {
+        return NextResponse.json({ error: "Couldn't brief this call — it may have too little transcript yet." }, { status: 422 });
+      }
+      const r = await read(req, id, ctx.userId);
+      return NextResponse.json(r.body, { status: r.status });
+    },
+  );
 }

@@ -8,12 +8,13 @@ vi.mock("@/lib/supabase/auth-helpers", () => ({ getCurrentAuthContext: vi.fn() }
 vi.mock("@/lib/api/rateLimit", () => ({ rateLimit: () => null }));
 vi.mock("@/lib/schedule/ai", () => ({ proposeImportMapping: vi.fn() }));
 vi.mock("@/lib/supabase/server", () => ({ createClient: vi.fn(async () => ({})) }));
-const claims = vi.hoisted(() => ({ keys: [] as string[], held: new Set<string>() }));
+const claims = vi.hoisted(() => ({ keys: [] as string[], windows: [] as number[], held: new Set<string>() }));
 vi.mock("@/lib/api/aiRunClaim", async () => {
   const { NextResponse } = await import("next/server");
   return {
     withAiRunClaim: async (a: { key: string; maxDurationSeconds: number }, run: () => Promise<unknown>) => {
       claims.keys.push(a.key);
+      claims.windows.push(a.maxDurationSeconds);
       if (claims.held.has(a.key)) return NextResponse.json({ error: "This is still being worked on. Check again in a minute.", building: true }, { status: 409 });
       claims.held.add(a.key);
       try { return await run(); } finally { claims.held.delete(a.key); }
@@ -27,7 +28,7 @@ vi.mock("@/lib/schedule/settings", async (orig) => {
 
 import { getCurrentAuthContext } from "@/lib/supabase/auth-helpers";
 import { proposeImportMapping } from "@/lib/schedule/ai";
-import { POST } from "../route";
+import { POST, maxDuration } from "../route";
 
 const asMock = (fn: unknown) => fn as ReturnType<typeof vi.fn>;
 function req(body: unknown): Parameters<typeof POST>[0] {
@@ -35,9 +36,18 @@ function req(body: unknown): Parameters<typeof POST>[0] {
 }
 const CSV = ["NAME,d1,d2", "ALICE,6-3,OFF", "ABRIL,6-3,GY"].join("\n");
 
-beforeEach(() => { vi.clearAllMocks(); claims.keys = []; claims.held.clear(); });
+beforeEach(() => { vi.clearAllMocks(); claims.keys = []; claims.windows = []; claims.held.clear(); });
 
 describe("POST /api/schedule/upload/propose", () => {
+  // Review round 47: the claim's stale window is the route's maxDuration, the window the import page holds Analyze for.
+  it("claims the run for the route's own maxDuration", async () => {
+    asMock(getCurrentAuthContext).mockResolvedValue({ userId: "u1", companyId: "c1", role: "admin", isAdmin: true });
+    asMock(proposeImportMapping).mockResolvedValue({ headerDates: ["", ""], codeMap: {}, notes: "" });
+    await POST(req({ csv: CSV }));
+    expect(claims.windows).toEqual([maxDuration]);
+    expect(maxDuration).toBe(60);
+  });
+
   it("a manager gets a proposal; distinct codes are handed to the proposer", async () => {
     asMock(getCurrentAuthContext).mockResolvedValue({ userId: "u1", companyId: "c1", role: "admin", isAdmin: true });
     asMock(proposeImportMapping).mockResolvedValue({ headerDates: ["2026-08-16", "2026-08-17"], codeMap: { OFF: "off" }, notes: "" });

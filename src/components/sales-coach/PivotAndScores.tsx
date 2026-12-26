@@ -14,6 +14,8 @@ import {
 } from "lucide-react";
 import { ExpertOnly } from "@/components/experience/ExpertOnly";
 import { Collapsible } from "@/components/ui/Collapsible";
+import { answerMayHaveLanded } from "@/lib/http/fetchJson";
+import { busyRunSentence, claimStaleMs, LOST_MARGIN_MS, lossTimedOut, lostRunEndsAt, markLost, startLostRun } from "@/lib/http/lostAnswer";
 
 /**
  * PivotAndScores — the two additions the founder asked to append to the summary
@@ -50,40 +52,79 @@ export type {
 
 type ScoresResult =
   | { state: "ok"; scores: ScoreCategory[]; hasSignal: boolean; rubricOff?: boolean }
-  | { state: "forbidden" } // §A18 — caller is not the owner
-  | { state: "error" };
+  | { state: "forbidden" } // §A18 — caller is not the owner (or not a sales call): nothing to show
+  | { state: "refused"; message: string } // the route said why, in a sentence
+  | { state: "held"; busy: boolean; until: number; stopped?: boolean } // the answer was lost, or a run is already going
+  | { state: "freed" }; // a lost run has had time to finish
+
+/** The summary-scores route's maxDuration (src/app/api/coach/sales-session/[id]/summary-scores/route.ts). */
+const SCORES_MAX_S = 60;
+export const SCORES_HELD_LOST =
+  "Your scores did not come back and may still be being worked out, so they are not asked for again until that run has had time to finish, and nothing is paid for twice.";
+export const SCORES_HELD_BUSY =
+  "Your scores for this call are already being worked out, so they are not asked for again until that run has had time to finish, and nothing is paid for twice.";
+// Review round 47: a 504 or 408 is the platform stopping the run before it let go of its claim, which stays until it
+// goes stale; freed at once, the next mount only got the busy answer.
+export const SCORES_HELD_STOPPED =
+  "Scoring this call stopped before it finished, so your scores are not asked for again until the server has let go of that run, and nothing is paid for twice.";
+export const SCORES_FREED =
+  "Your scores did not come back here, and that run has had time to finish, and they aren't saved, so you can ask for them again.";
 
 // Module-level per-session cache so the two on-page instances (Summarize panel +
 // Conversation-summary card) share ONE owner-gated fetch instead of each firing
 // its own LLM scoring call. Keyed by sessionId; holds the in-flight promise.
 const scoresCache = new Map<string, Promise<ScoresResult>>();
+/**
+ * A scoring run whose answer was lost, or that the route says is already going (sweep 2026-12-26). These scores are
+ * scored fresh and never stored when the call has no After Pitch, so the panel mounting again (a remount, the second
+ * instance, a return to the page) paid for the whole run again while the first was still on its way. Until the route's
+ * maxDuration plus the margin has passed since the press, a mount shows the held line and asks for nothing.
+ */
+const scoresHolds = new Map<string, { busy: boolean; until: number; stopped?: boolean }>();
 
 function fetchScores(sessionId: string): Promise<ScoresResult> {
+  const hold = scoresHolds.get(sessionId);
+  if (hold) {
+    if (Date.now() < hold.until) return Promise.resolve({ state: "held", ...hold });
+    scoresHolds.delete(sessionId);
+  }
   const cached = scoresCache.get(sessionId);
   if (cached) return cached;
   const p = (async (): Promise<ScoresResult> => {
+    const run = startLostRun(SCORES_MAX_S);
+    let res: Response | null = null;
+    let d: { scores?: unknown; hasSignal?: unknown; rubricOff?: unknown; error?: unknown; status?: unknown } | null = null;
     try {
-      const res = await fetch(
-        `/api/coach/sales-session/${sessionId}/summary-scores`,
-        { method: "POST" }
-      );
-      if (res.status === 403) return { state: "forbidden" };
-      if (!res.ok) return { state: "error" };
-      const d = await res.json();
-      return {
-        state: "ok",
-        scores: Array.isArray(d.scores) ? d.scores : [],
-        hasSignal: !!d.hasSignal,
-        rubricOff: d.rubricOff === true,
-      };
+      res = await fetch(`/api/coach/sales-session/${sessionId}/summary-scores`, { method: "POST" });
+      d = await res.json().catch(() => null);
     } catch {
-      return { state: "error" };
+      res = null;
     }
+    if (res?.status === 403) return { state: "forbidden" };
+    const busy = res ? busyRunSentence(res.status, d) !== null : false;
+    if (!res || (res.ok && !d) || (!res.ok && answerMayHaveLanded(res.status, d)) || busy) {
+      const lost = busy ? run : markLost(run, res?.status ?? null);
+      const timedOut = !busy && lossTimedOut(res?.status);
+      if (lost.stopped && !timedOut) return { state: "freed" };
+      const held = timedOut ? { busy: false, stopped: true, until: run.pressedAt + claimStaleMs(SCORES_MAX_S) + LOST_MARGIN_MS } : { busy, until: lostRunEndsAt(lost) };
+      scoresHolds.set(sessionId, held);
+      return { state: "held", ...held };
+    }
+    if (!res.ok) {
+      // Not a sales call: there are no scores to show here, as before.
+      if (d?.status === "not-a-sales-call") return { state: "forbidden" };
+      return { state: "refused", message: typeof d?.error === "string" && d.error.trim() ? d.error.trim() : "Couldn't load the scores. Try again." };
+    }
+    return {
+      state: "ok",
+      scores: Array.isArray(d?.scores) ? (d.scores as ScoreCategory[]) : [],
+      hasSignal: !!d?.hasSignal,
+      rubricOff: d?.rubricOff === true,
+    };
   })().then((r) => {
-    // Cache only settled, meaningful results (ok / forbidden). A transient
-    // ERROR must NOT stick — otherwise one failed fetch would hide the owner's
-    // scores until a full page reload. Evicting on error lets a remount retry.
-    if (r.state === "error") scoresCache.delete(sessionId);
+    // Cache only settled, meaningful results (ok / forbidden). A refusal must NOT stick — otherwise one failed fetch
+    // would hide the owner's scores until a full page reload — and a held or freed run is decided by scoresHolds.
+    if (r.state !== "ok" && r.state !== "forbidden") scoresCache.delete(sessionId);
     return r;
   });
   scoresCache.set(sessionId, p);
@@ -340,6 +381,7 @@ function PivotCard({ pivot }: { pivot: PivotMoment }) {
 function ScoresSection({ sessionId }: { sessionId: string }) {
   const [result, setResult] = useState<ScoresResult | null>(null);
   const [showReview, setShowReview] = useState(false);
+  const [asks, setAsks] = useState(0);
 
   useEffect(() => {
     let cancelled = false;
@@ -349,10 +391,22 @@ function ScoresSection({ sessionId }: { sessionId: string }) {
     return () => {
       cancelled = true;
     };
-  }, [sessionId]);
+  }, [sessionId, asks]);
 
-  // §A18 — a non-owner (manager) gets 403; render NOTHING for scores. Errors
-  // also render nothing rather than a broken shell.
+  // A held run is freed, and said once, when the route's time plus the margin has passed since the press.
+  const heldUntil = result?.state === "held" ? result.until : null;
+  useEffect(() => {
+    if (heldUntil === null) return;
+    const t = setTimeout(() => setResult({ state: "freed" }), Math.max(0, heldUntil - Date.now()) + 250);
+    return () => clearTimeout(t);
+  }, [heldUntil]);
+
+  const askAgain = () => {
+    setResult(null);
+    setAsks((n) => n + 1);
+  };
+
+  // §A18 — a non-owner (manager) gets 403; render NOTHING for scores.
   if (!result) {
     // Neutral loading text: a MANAGER also mounts this briefly before the 403
     // resolves to "forbidden" (→ nothing). "Loading your scores…" would wrongly
@@ -363,7 +417,20 @@ function ScoresSection({ sessionId }: { sessionId: string }) {
       </div>
     );
   }
-  if (result.state === "forbidden" || result.state === "error") return null;
+  if (result.state === "forbidden") return null;
+  if (result.state === "held") {
+    return <p role="status" className="text-[11px] text-amber-700 dark:text-amber-300">{result.stopped ? SCORES_HELD_STOPPED : result.busy ? SCORES_HELD_BUSY : SCORES_HELD_LOST}</p>;
+  }
+  if (result.state === "freed" || result.state === "refused") {
+    return (
+      <div className="flex flex-wrap items-center gap-2 text-[11px]">
+        <p role="alert" className="text-amber-700 dark:text-amber-300">{result.state === "freed" ? SCORES_FREED : result.message}</p>
+        <button type="button" onClick={askAgain} className="rounded-lg border border-default px-2 py-0.5 text-primary hover:bg-surface-raised">
+          {result.state === "freed" ? "Score this call" : "Try again"}
+        </button>
+      </div>
+    );
+  }
   if (result.rubricOff) {
     return (
       <p className="text-[11px] text-tertiary">

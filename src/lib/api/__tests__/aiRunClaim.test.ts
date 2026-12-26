@@ -12,6 +12,7 @@ const admin = vi.hoisted(() => ({ tag: "admin" }));
 vi.mock("@/lib/supabase/admin", () => ({ createAdminClient: vi.fn(() => admin) }));
 
 import { withAiRunClaim, claimServerRun, aiRunStaleMs, AI_RUN_BUSY, AI_RUN_CANT_START } from "../aiRunClaim";
+import { claimStaleMs } from "@/lib/http/lostAnswer";
 
 const args = { key: "sales_review:s1", companyId: "co1", maxDurationSeconds: 300, label: "t" };
 const claim = { scope: "ai_run", key: "sales_review:s1", companyId: "co1" };
@@ -38,6 +39,10 @@ describe("withAiRunClaim (sweep 2026-12-25)", () => {
   it("the busy sentence says the run is still going and to check, not to try again", () => {
     expect(AI_RUN_BUSY).toBe("This is still being worked on. Check again in a minute.");
     expect(aiRunStaleMs(60)).toBe(120_000);
+  });
+  // Review round 47: a screen holds a 504'd run until the server clears its claim, so the two windows are one.
+  it("the server's stale window is the one the screens wait out after a 504", () => {
+    for (const s of [30, 60, 90, 120, 300]) expect(aiRunStaleMs(s)).toBe(claimStaleMs(s));
   });
 
   // Review round 45: a 60 s press route clearing a claim the server's 300 s post-call run still holds paid twice.

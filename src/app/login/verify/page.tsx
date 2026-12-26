@@ -6,6 +6,12 @@ import { Loader2, ShieldCheck } from "lucide-react";
 import { createClient, supabaseEnabled } from "@/lib/supabase/client";
 import { safeRelativePath } from "@/lib/nav/safeRedirect";
 import { prepareSignOut } from "@/lib/auth/prepareSignOut";
+import { answerMayHaveLanded } from "@/lib/http/fetchJson";
+
+// No answer, or a gateway page with no sentence: the code may have been accepted. Checking a code again lifts the same
+// session again and changes nothing else, so pressing Continue again is safe (sweep 2026-12-26).
+const CODE_NO_ANSWER =
+  "The server did not answer, so your code may or may not have been accepted; pressing Continue again is safe, with the newest code if this one has changed.";
 
 /**
  * /login/verify — the code step of multi-factor sign-in (2026-11-23). The guards send a signed-in person here when
@@ -27,6 +33,10 @@ function VerifyInner() {
       const r = await fetch("/api/me/mfa/verify", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ code }) });
       const j = (await r.json().catch(() => ({}))) as { error?: string };
       if (!r.ok) {
+        if (answerMayHaveLanded(r.status, j)) {
+          setErr(CODE_NO_ANSWER);
+          return;
+        }
         if (r.status === 401) {
           router.replace(`/login?next=${encodeURIComponent(next)}`);
           return;
@@ -37,7 +47,7 @@ function VerifyInner() {
       router.replace(next);
       router.refresh();
     } catch {
-      setErr("Couldn't reach the server. Check your connection.");
+      setErr(CODE_NO_ANSWER);
     } finally {
       setBusy(false);
     }

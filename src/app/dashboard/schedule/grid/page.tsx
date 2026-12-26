@@ -15,6 +15,9 @@ import { buildTablePdf, buildImagePdf } from "@/lib/schedule/writePdf";
 import { ScheduleNav } from "@/components/schedule/ScheduleNav";
 import { useCompanyName } from "@/lib/hooks/useCompany";
 import { sendJson, readAgainShows } from "@/lib/http/fetchJson";
+import { lostRunEndsAt, lostVerdict, markLost, startLostRun, type LostRun } from "@/lib/http/lostAnswer";
+import { SCHEDULE_EVENTS_MAX_S } from "@/lib/schedule/eventsRouteWindow";
+import StillRunningLine from "@/components/ui/StillRunningLine";
 
 /**
  * Schedule Management System — the grid schedule view (Phase 5, the founder's chosen primary layout).
@@ -121,12 +124,45 @@ export default function ScheduleGridPage() {
   const [unassigning, setUnassigning] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
   const busyRef = useRef(false);
+  // An unassign whose answer was lost and that a read still shows undone, before the route could have finished (review
+  // round 47): the read may have come before the write, so "They are still on this shift" could be false. The line
+  // says it may still be landing, with a Check again that only reads, and that cell's Unassign stays off; at the
+  // route's time plus the margin from the press the schedule is read once more and the page decides.
+  const [landing, setLanding] = useState<{ shiftId: string; empId: string; empName: string; run: LostRun } | null>(null);
+  const landingTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  useEffect(() => () => { if (landingTimer.current) clearTimeout(landingTimer.current); }, []);
+  const settleUnassign = useCallback(async (p: { shiftId: string; empId: string; empName: string; run: LostRun }) => {
+    const stillOn = await readAgainShows("/api/schedule/events", (j: EventsResponse) =>
+      !!j?.state?.shifts?.[p.shiftId]?.assigned?.includes(p.empId));
+    const running = stillOn === true && lostVerdict("none", p.run) === "running";
+    if (!running) {
+      if (landingTimer.current) clearTimeout(landingTimer.current);
+      landingTimer.current = null;
+      setLanding(null);
+    }
+    if (stillOn === false) { await load(); return; }
+    if (running) {
+      setLanding(p);
+      if (!landingTimer.current) {
+        landingTimer.current = setTimeout(() => {
+          landingTimer.current = null;
+          void settleUnassign(p);
+        }, Math.max(0, lostRunEndsAt(p.run) - Date.now()) + 250);
+      }
+      return;
+    }
+    setActionError(stillOn
+      ? `Couldn't unassign ${p.empName}. They are still on this shift. Try again.`
+      : `The server did not answer, so ${p.empName} may already be off this shift, and the schedule could not be read to check. Pressing Unassign again is safe: it never removes anyone twice.`);
+  }, [load]);
   const unassign = useCallback(async (shiftId: string, empId: string, empName: string) => {
     if (busyRef.current) return;
+    if (landing && landing.shiftId === shiftId && landing.empId === empId) return;
     if (!(await confirm({ title: `Unassign ${empName}?`, description: "They come off this shift. The change is kept in the schedule history.", confirmLabel: "Unassign" }))) return;
     busyRef.current = true;
     setActionError(null);
     setUnassigning(`${shiftId}:${empId}`);
+    const run = startLostRun(SCHEDULE_EVENTS_MAX_S);
     try {
       const res = await sendJson("/api/schedule/events", {
         method: "POST",
@@ -137,18 +173,16 @@ export default function ScheduleGridPage() {
       // full-screen error card (that would lose the manager's view for a transient click failure).
       if (res.unknown) {
         // No answer, so the unassign may have landed (sweep 2026-12-26). Read the schedule before saying anything:
-        // "Couldn't" was untrue when it had gone through, and the grid still showed the person on the shift.
-        const stillOn = await readAgainShows("/api/schedule/events", (j: EventsResponse) =>
-          !!j?.state?.shifts?.[shiftId]?.assigned?.includes(empId));
-        if (stillOn === false) { await load(); return; }
-        setActionError(stillOn
-          ? `Couldn't unassign ${empName}. They are still on this shift. Try again.`
-          : `The server did not answer, so ${empName} may already be off this shift, and the schedule could not be read to check. Pressing Unassign again is safe: it never removes anyone twice.`);
+        // "Couldn't" was untrue when it had gone through, and the grid still showed the person on the shift. A 504
+        // says the route stopped, so its read is final; with no answer the read is judged against the route's time.
+        await settleUnassign({ shiftId, empId, empName, run: markLost(run, res.status) });
         return;
       }
       if (!res.ok) {
         const why = typeof res.j?.error === "string" && res.j.error ? ` ${res.j.error}` : " Try again.";
         setActionError(`Couldn't unassign ${empName}.${why}`);
+        // The shift is gone (review round 47): the reason is shown and the schedule read again, so the stale cell goes.
+        if (res.j?.gone === true) await load();
         return;
       }
       await load();
@@ -156,7 +190,7 @@ export default function ScheduleGridPage() {
       busyRef.current = false;
       setUnassigning(null);
     }
-  }, [load, confirm]);
+  }, [load, confirm, landing, settleUnassign]);
 
   const dayLabel = (iso: string) => { const [, m, d] = iso.split("-"); return `${m}/${d}`; };
   const shiftWeek = (n: number) => setWeekStart((w) => addDaysIso(w, n) ?? w);
@@ -512,6 +546,14 @@ export default function ScheduleGridPage() {
         </div>
       )}
 
+      {landing && (
+        <div className="mb-3 rounded-lg border border-amber-400/30 bg-amber-400/10 px-3 py-2">
+          <StillRunningLine onCheck={() => settleUnassign(landing)} className="text-xs text-amber-300">
+            The server did not answer, and the schedule still shows {landing.empName} on this shift, but the unassign may still be landing, so Unassign stays off for it until that has had time to finish.
+          </StillRunningLine>
+        </div>
+      )}
+
       {actionError && (
         <div role="alert" className="flex items-center justify-between gap-3 mb-3 rounded-lg border border-red-500/30 bg-red-500/10 px-3 py-2">
           <span className="text-xs text-red-300">{actionError}</span>
@@ -566,12 +608,13 @@ export default function ScheduleGridPage() {
                             <span className="inline-flex flex-col gap-0.5">
                               {c.segments.map((seg) => {
                                 const segBusy = unassigning === `${seg.shiftId}:${emp.id}`;
+                                const segLanding = landing?.shiftId === seg.shiftId && landing.empId === emp.id;
                                 return (
                                   <button
                                     key={seg.shiftId}
                                     type="button"
                                     onClick={() => unassign(seg.shiftId, emp.id, emp.name)}
-                                    disabled={segBusy}
+                                    disabled={segBusy || segLanding}
                                     title={seg.off ? `${emp.name} has APPROVED time off on this day — they won't work this shift. Click to unassign.` : `Unassign ${emp.name} from this shift`}
                                     className={`rounded px-1.5 py-0.5 hover:bg-white/10 disabled:opacity-50 transition-colors ${seg.off ? "text-amber-300 line-through decoration-amber-300/70" : ""}`}
                                   >

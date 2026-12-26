@@ -245,7 +245,9 @@ describe("C.A.R.E panel round 23 fix: a stream or request cut by an update", () 
     expect(shadow.textContent).not.toContain("Check your connection");
   }, 10000);
 
-  it("a request that fails while the extension is still there still says so", async () => {
+  // Sweep 2026-12-26: the worker may have sent the run before the channel closed, so it is held as a lost answer rather
+  // than "Couldn't reach C.A.R.E. Check your connection." (careToolHold.sweep26.test.ts holds the whole rule).
+  it("a request that fails while the extension is still there is held as a lost answer, not an update", async () => {
     store.careToken = jwt("person-a");
     mount();
     await flush();
@@ -255,7 +257,8 @@ describe("C.A.R.E panel round 23 fix: a stream or request cut by an update", () 
     };
     tool("Summarize").click();
     await vi.advanceTimersByTimeAsync(1200);
-    expect($("result")!.textContent).toContain("Couldn't reach C.A.R.E. Check your connection.");
+    expect(shadow.textContent).toContain("Summarize did not answer, so it may still be working.");
+    expect(shadow.textContent).not.toContain("Check your connection");
     expect(shadow.textContent).not.toContain("was just updated");
   }, 10000);
 });

@@ -1,7 +1,10 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import LoadFailedLine from "@/components/ui/LoadFailedLine";
+import StillRunningLine from "@/components/ui/StillRunningLine";
+import { answerMayHaveLanded } from "@/lib/http/fetchJson";
+import { busyRunSentence, lostRunEndsAt, lostVerdict, markLost, startLostRun, type LostRun } from "@/lib/http/lostAnswer";
 import { CalendarCheck, Loader2 } from "lucide-react";
 import { useBusyLatch } from "@/lib/hooks/useSubmitLatch";
 import { useRemoteConfined } from "@/components/remote-sales/RemoteConfined";
@@ -22,6 +25,8 @@ type Wire = { available: false; reason: string } | { available: true; remote: bo
 
 const OUTCOME: Record<string, string> = { sold: "Sold", follow_up: "Follow-up", no_sale: "No sale", undecided: "Undecided" };
 const mmss = (ms: number) => `${Math.floor(ms / 60000)}:${String(Math.floor((ms % 60000) / 1000)).padStart(2, "0")}`;
+// POST /api/coach/remote/:id/follow-through's maxDuration (a test reads the route).
+const FOLLOW_THROUGH_MAX_S = 60;
 const day = (d: string) => new Date(`${d}T12:00:00Z`).toLocaleDateString(undefined, { weekday: "short", month: "short", day: "numeric" });
 
 export function FollowThroughPanel({ sessionId, onSeek }: { sessionId: string; onSeek?: (seconds: number) => void }) {
@@ -39,6 +44,45 @@ export function FollowThroughPanel({ sessionId, onSeek }: { sessionId: string; o
   // Try again asks once more (2026-12-24 sweep: the line said to reload).
   const [attempt, setAttempt] = useState(0);
   const url = `/api/coach/remote/${encodeURIComponent(sessionId)}/follow-through`;
+  // A read whose answer was lost, or that another run is already doing (sweep 2026-12-26). The read is saved, so the
+  // panel reads it back before offering another paid read: "running" holds Read this call (a read-only Check again) until
+  // the route has had time to finish, "failed" holds it behind Try again, "none" says it may be read again.
+  const [lost, setLost] = useState<{ run: LostRun; busy: boolean; phase: "running" | "failed" | "none" } | null>(null);
+  const lostTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const mounted = useRef(true);
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+      if (lostTimer.current) clearTimeout(lostTimer.current);
+    };
+  }, []);
+  const checkLost = async (run: LostRun, busy: boolean): Promise<void> => {
+    if (lostTimer.current) {
+      clearTimeout(lostTimer.current);
+      lostTimer.current = null;
+    }
+    let w: Wire | null = null;
+    try {
+      const r = await fetch(url);
+      if (r.ok) w = (await r.json().catch(() => null)) as Wire | null;
+    } catch {
+      w = null;
+    }
+    if (!mounted.current) return;
+    if (!w || typeof w.available !== "boolean") return setLost({ run, busy, phase: "failed" });
+    if (!w.available || !w.remote || w.read) {
+      setLost(null);
+      setWire(w);
+      return;
+    }
+    if (lostVerdict("none", run) === "running") {
+      setLost({ run, busy, phase: "running" });
+      lostTimer.current = setTimeout(() => void checkLost(run, busy), lostRunEndsAt(run) - Date.now() + 250);
+      return;
+    }
+    setLost({ run, busy, phase: "none" });
+  };
 
   useEffect(() => {
     let live = true;
@@ -69,20 +113,31 @@ export function FollowThroughPanel({ sessionId, onSeek }: { sessionId: string; o
   if (!wire.remote) return null;
 
   const readNow = async () => {
+    if (busy || lost?.phase === "running" || lost?.phase === "failed") return;
     setBusy(true);
     setErr(null);
+    setLost(null);
+    const run = startLostRun(FOLLOW_THROUGH_MAX_S);
     try {
-      const r = await fetch(url, { method: "POST" });
-      const j = (namingSignedOut(r.status, await r.json().catch(() => null))) as (Wire & { error?: string }) | null;
+      let r: Response | null = null;
+      try {
+        r = await fetch(url, { method: "POST" });
+      } catch {
+        r = null;
+      }
+      const raw = r ? await r.json().catch(() => null) : null;
+      // No answer, a gateway's page with no sentence, or another run already reading this call: the read may still be
+      // going and is saved when it ends, so it is read back before Read this call is offered again (no second payment).
+      const isBusy = r ? busyRunSentence(r.status, raw) !== null : false;
+      if (!r || isBusy || answerMayHaveLanded(r.status, raw)) {
+        await checkLost(isBusy ? run : markLost(run, r?.status ?? null), isBusy);
+        return;
+      }
+      const j = namingSignedOut(r.status, raw) as (Wire & { error?: string }) | null;
       if (!r.ok) setErr(typeof j?.error === "string" ? j.error : "Couldn't read the call.");
       // Read, but the answer was cut off on the way back: the saved read is fetched again rather than shown broken.
       else if (!j || typeof j.available !== "boolean") setAttempt((n) => n + 1);
       else setWire(j);
-    } catch {
-      // No answer had no catch: the button stopped and nothing was said (2026-12-24). The read may have finished on the
-      // server, so the panel is fetched again to show it rather than inviting a second read.
-      setErr("The server could not be reached, so the call may have been read anyway. If it was, it shows here; if not, read it again.");
-      setAttempt((n) => n + 1);
     } finally {
       setBusy(false);
     }
@@ -114,9 +169,25 @@ export function FollowThroughPanel({ sessionId, onSeek }: { sessionId: string; o
       {!read ? (
         <div className="text-xs text-muted space-y-2">
           <p>This call hasn&apos;t been read for callbacks yet.</p>
-          <button type="button" disabled={busy} onClick={readNow} className="inline-flex items-center gap-1 rounded-lg border border-default px-2 py-1 text-secondary hover:text-primary disabled:opacity-60">
+          <button type="button" disabled={busy || lost?.phase === "running" || lost?.phase === "failed"} onClick={readNow} className="inline-flex items-center gap-1 rounded-lg border border-default px-2 py-1 text-secondary hover:text-primary disabled:opacity-60">
             {busy && <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden />} Read this call
           </button>
+          {lost?.phase === "running" && (
+            <StillRunningLine onCheck={() => checkLost(lost.run, lost.busy)}>
+              {lost.busy
+                ? "This call is already being read, so Read this call stays off until that read has had time to finish, and it is not paid for twice."
+                : "The server did not answer, so the call may still be being read. Read this call stays off until that read has had time to finish, and it is not paid for twice."}
+            </StillRunningLine>
+          )}
+          {lost?.phase === "failed" && (
+            <LoadFailedLine onRetry={() => checkLost(lost.run, lost.busy)} className="text-xs text-muted">
+              The server did not answer, and the follow-through could not be read again to check. Read this call waits until
+              Try again reads it, so it is not paid for twice.
+            </LoadFailedLine>
+          )}
+          {lost?.phase === "none" && (
+            <p role="alert">That read has had time to finish and the follow-through still shows none, so you can read this call again.</p>
+          )}
         </div>
       ) : (
         <>

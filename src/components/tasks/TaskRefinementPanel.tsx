@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { Loader2, RefreshCw, Sparkles, ListChecks, X } from "lucide-react";
 import Modal from "@/components/ui/Modal";
 import { useToast } from "@/components/ui/toast";
@@ -13,10 +13,10 @@ import { LearningHint } from "@/components/learning/LearningHint";
 import { errorText } from "@/lib/http/errorText";
 import { sendJson } from "@/lib/http/fetchJson";
 import { freedRunLine, heldRunLine, usePaidRunHold } from "@/lib/http/usePaidRunHold";
+import { draftRunKey, type DraftRequest } from "@/lib/taskSpawn/draftRunKey";
 
 /** /api/tasks/spawn's maxDuration: how long a draft whose answer was lost may still be being written. */
 export const SPAWN_MAX_S = 60;
-const DRAFT_KEY = "draft";
 
 /**
  * TaskRefinementPanel — shared review surface for the Task Spawn
@@ -68,26 +68,28 @@ export default function TaskRefinementPanel({
   // A draft is never saved until Save, so a lost answer holds the draft buttons until that run has had time to finish
   // (sweep 2026-12-26): a second press used to pay for a second draft while the first was still being written.
   const draftRun = usePaidRunHold(SPAWN_MAX_S);
-  const hold = draftRun.holds[DRAFT_KEY];
+  // The last request sent and its hold key (review round 47). Each request is held by its own key, the server claim's
+  // inputs, so a lost draft from one opening never holds the next opening's draft of other messages; and "Draft it
+  // again" and Retry resend that request, so a lost or refused Refine is not replaced by a fresh draft.
+  const [last, setLast] = useState<{ key: string; req: DraftRequest } | null>(null);
+  const hold = last ? draftRun.holds[last.key] : undefined;
+  const refineKey = useMemo(
+    () => (draft ? draftRunKey({ contextType, contextPayload, previousTaskDraft: draft, adjustmentPrompt }) : null),
+    [contextType, contextPayload, draft, adjustmentPrompt],
+  );
 
-  const generate = useCallback(
-    async (opts?: { withAdjustment?: boolean }) => {
+  const sendDraft = useCallback(
+    async (req: DraftRequest) => {
+      const key = draftRunKey(req);
+      setLast({ key, req });
       setGenerating(true);
       setError(null);
       try {
-        const body: Record<string, unknown> = {
-          contextType,
-          contextPayload,
-        };
-        if (opts?.withAdjustment && draft) {
-          body.previousTaskDraft = draft;
-          body.adjustmentPrompt = adjustmentPrompt;
-        }
-        const out = await draftRun.send<{ task?: SpawnedTaskDraft; suppressed?: boolean; reason?: string; error?: string }>(DRAFT_KEY, () =>
+        const out = await draftRun.send<{ task?: SpawnedTaskDraft; suppressed?: boolean; reason?: string; error?: string }>(key, () =>
           fetch("/api/tasks/spawn", {
             method: "POST",
             headers: { "Content-Type": "application/json" },
-            body: JSON.stringify(body),
+            body: JSON.stringify(req),
           }),
         );
         // No answer, a gateway page or a cut-off answer: the hold line says so (and frees it once the run has had time to
@@ -112,7 +114,7 @@ export default function TaskRefinementPanel({
         // The save allows 200 characters (TaskCreateSchema); a longer drafted title used to fail at Save with a 400.
         const t = json.task as SpawnedTaskDraft;
         setDraft({ ...t, title: t.title.slice(0, 200) });
-        if (opts?.withAdjustment) setAdjustmentPrompt("");
+        if (req.previousTaskDraft) setAdjustmentPrompt("");
       } catch (e) {
         const msg = errorText(e);
         setError(msg);
@@ -120,8 +122,20 @@ export default function TaskRefinementPanel({
         setGenerating(false);
       }
     },
-    [contextType, contextPayload, draft, adjustmentPrompt, draftRun]
+    [draftRun]
   );
+
+  const generate = useCallback(
+    (opts?: { withAdjustment?: boolean }) =>
+      sendDraft(
+        opts?.withAdjustment && draft
+          ? { contextType, contextPayload, previousTaskDraft: draft, adjustmentPrompt }
+          : { contextType, contextPayload },
+      ),
+    [sendDraft, contextType, contextPayload, draft, adjustmentPrompt]
+  );
+  // Resend the last request as it was: a lost Refine is drafted again as that Refine (review round 47).
+  const sendAgain = () => void (last ? sendDraft(last.req) : generate());
 
   // First-mount generation. Re-runs only when the panel is opened
   // fresh — we deliberately key on `open` so closing + reopening
@@ -212,12 +226,12 @@ export default function TaskRefinementPanel({
         </p>
       )}
 
-      {draftRun.freed === DRAFT_KEY && !hold && !generating && (
+      {last && draftRun.freed === last.key && !hold && !generating && (
         <div role="alert" className="mb-4 rounded-md border border-amber-500/30 bg-amber-500/10 p-3 text-sm text-primary">
           {freedRunLine("The draft")}
           <button
             type="button"
-            onClick={() => void generate()}
+            onClick={sendAgain}
             className="ml-2 underline hover:text-white"
           >
             Draft it again
@@ -230,7 +244,7 @@ export default function TaskRefinementPanel({
           {error}
           <button
             type="button"
-            onClick={() => void generate()}
+            onClick={sendAgain}
             disabled={!!hold}
             className="ml-2 underline hover:text-white disabled:opacity-40 disabled:cursor-not-allowed"
           >
@@ -382,7 +396,7 @@ export default function TaskRefinementPanel({
               type="button"
               onClick={() => void generate({ withAdjustment: true })}
               disabled={
-                generating || saving || !!hold || !adjustmentPrompt.trim()
+                generating || saving || !!(refineKey && draftRun.holds[refineKey]) || !adjustmentPrompt.trim()
               }
               className="mt-2 inline-flex items-center gap-1.5 rounded-md bg-white/5 hover:bg-white/10 border border-white/10 px-3 py-1.5 text-xs text-primary disabled:opacity-40 disabled:cursor-not-allowed"
             >

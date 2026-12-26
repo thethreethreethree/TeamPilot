@@ -42,3 +42,21 @@ describe("EngageBookingLink", () => {
     expect(await screen.findByText(/Couldn't read your booking link/)).toBeTruthy();
   });
 });
+
+describe("EngageBookingLink — no answer (sweep 2026-12-26)", () => {
+  for (const [what, post] of [
+    ["the request never answered", () => Promise.reject(new TypeError("Failed to fetch"))],
+    ["a gateway page with no sentence", () => json({}, 504)],
+  ] as const) {
+    it(`${what}: says the link may have been saved, saving again is safe, and the link typed stays`, async () => {
+      vi.stubGlobal("fetch", vi.fn((_u: string, init?: { method?: string }) => (init?.method === "POST" ? post() : json({ url: null }))));
+      render(<EngageBookingLink />);
+      fireEvent.change(await screen.findByLabelText("Booking link"), { target: { value: "https://calendly.com/rae" } });
+      fireEvent.click(screen.getByRole("button", { name: "Save" }));
+      expect((await screen.findByRole("status")).textContent).toBe(
+        "The server did not answer, so your booking link may or may not have been saved. Saving it again is safe.",
+      );
+      expect((screen.getByLabelText("Booking link") as HTMLInputElement).value).toBe("https://calendly.com/rae");
+    });
+  }
+});

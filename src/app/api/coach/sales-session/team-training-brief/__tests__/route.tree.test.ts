@@ -1,4 +1,21 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
+// The run claim (sweep 2026-12-26), held in memory: a key held by a run still going answers 409 `building`.
+const claim = vi.hoisted(() => ({ held: new Set<string>(), keys: [] as string[] }));
+vi.mock("@/lib/api/aiRunClaim", async () => {
+  const { NextResponse } = await import("next/server");
+  return {
+    withAiRunClaim: async (a: { key: string }, run: (c: string) => Promise<unknown>) => {
+      claim.keys.push(a.key);
+      if (claim.held.has(a.key)) return NextResponse.json({ error: "This is still being worked on. Check again in a minute.", building: true }, { status: 409 });
+      claim.held.add(a.key);
+      try {
+        return await run("won");
+      } finally {
+        claim.held.delete(a.key);
+      }
+    },
+  };
+});
 
 /**
  * Review 2026-12-21: the team brief named every rep in the company to any manager, outside their reporting tree,
@@ -57,5 +74,29 @@ describe("team training brief and the reporting tree", () => {
     vi.spyOn(console, "error").mockImplementation(() => {});
     expect((await POST(req({}))).status).toBe(500);
     expect(generateTeamTrainingBrief).not.toHaveBeenCalled();
+  });
+});
+
+describe("a second build while the first is going (sweep 2026-12-26)", () => {
+  it("is a 409 building, and the brief is built once; a manager of part of the company has a key of their own", async () => {
+    asMock(treeFilterRepsChecked).mockResolvedValue(["r1", "r2", "r3"]);
+    let release!: () => void;
+    const gate = new Promise<void>((r) => (release = r));
+    asMock(generateTeamTrainingBrief).mockImplementationOnce(async () => {
+      await gate;
+      return { ok: true, brief: {}, dissectCount: 5, repCount: 1, periodLabel: "week" };
+    });
+    const first = POST(req({ period: "week" }));
+    await vi.waitFor(() => expect(generateTeamTrainingBrief).toHaveBeenCalledTimes(1));
+    const second = await POST(req({ period: "week" }));
+    expect(second.status).toBe(409);
+    expect(await second.json()).toMatchObject({ building: true });
+    release();
+    expect((await first).status).toBe(200);
+    expect(generateTeamTrainingBrief).toHaveBeenCalledTimes(1);
+    expect(claim.keys.at(-1)).toBe("team_brief:c1:7:all");
+    asMock(treeFilterRepsChecked).mockResolvedValue(["r1"]);
+    await POST(req({ period: "day" }));
+    expect(claim.keys.at(-1)).toBe("team_brief:c1:1:m1");
   });
 });

@@ -1,4 +1,21 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
+// The run claim (sweep 2026-12-26), held in memory: a key held by a run still going answers 409 `building`.
+const claim = vi.hoisted(() => ({ held: new Set<string>(), keys: [] as string[] }));
+vi.mock("@/lib/api/aiRunClaim", async () => {
+  const { NextResponse } = await import("next/server");
+  return {
+    withAiRunClaim: async (a: { key: string }, run: (c: string) => Promise<unknown>) => {
+      claim.keys.push(a.key);
+      if (claim.held.has(a.key)) return NextResponse.json({ error: "This is still being worked on. Check again in a minute.", building: true }, { status: 409 });
+      claim.held.add(a.key);
+      try {
+        return await run("won");
+      } finally {
+        claim.held.delete(a.key);
+      }
+    },
+  };
+});
 
 /**
  * /api/coach/remote/prospects/:pid/ai-fields (0470; C-AI-09). Pinned: a person's value is stored in the field's type
@@ -47,6 +64,7 @@ vi.mock("@/lib/coach/remote/engage/agents", async (orig) => ({ changeFireKey: (a
 vi.mock("next/server", async (orig) => ({ ...(await orig<typeof import("next/server")>()), after: (fn: () => unknown) => void fn() }));
 import { runAgentsForFieldChanged } from "@/lib/coach/remote/engage/agents";
 import { GET, POST } from "../route";
+import { fillAiFields } from "@/lib/coach/remote/revenue/aiFieldsRun";
 
 const PID = "11111111-1111-4111-8111-111111111111";
 const req = (method: string, body?: unknown) => new Request(`http://x/api/coach/remote/prospects/${PID}/ai-fields`, { method, ...(body ? { body: JSON.stringify(body), headers: { "content-type": "application/json" } } : {}) }) as never;
@@ -150,5 +168,28 @@ describe("0550 (C-AI-19): a person's change runs the agents watching the field",
     st.insertError = { code: "42501", message: "denied" };
     expect((await post({ action: "write", fieldId: "size", value: "Large" })).status).toBe(403);
     expect(runAgentsForFieldChanged).not.toHaveBeenCalled();
+  });
+});
+
+describe("a second fill while the first is reading (sweep 2026-12-26)", () => {
+  it("is a 409 building, and the fill runs once; a write is never held", async () => {
+    let release!: () => void;
+    const gate = new Promise<void>((r) => (release = r));
+    vi.mocked(fillAiFields).mockClear();
+    vi.mocked(fillAiFields).mockImplementationOnce(async () => {
+      await gate;
+      return st.fill as never;
+    });
+    const first = post({ action: "fill" });
+    await vi.waitFor(() => expect(fillAiFields).toHaveBeenCalledTimes(1));
+    const second = await post({ action: "fill" });
+    expect(second.status).toBe(409);
+    expect(await second.json()).toMatchObject({ building: true });
+    // A person's value is not a paid run: it is saved while the fill is still reading.
+    expect((await post({ action: "write", fieldId: "size", value: "Large" })).status).toBe(200);
+    release();
+    expect((await first).status).toBe(200);
+    expect(fillAiFields).toHaveBeenCalledTimes(1);
+    expect(claim.keys).toContain(`ai_fields:${PID}`);
   });
 });

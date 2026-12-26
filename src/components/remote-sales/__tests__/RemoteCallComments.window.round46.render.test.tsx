@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { describe, it, expect, vi, afterEach, beforeEach } from "vitest";
 import { render, screen, cleanup, fireEvent, waitFor, within, act } from "@testing-library/react";
+import { readFileSync } from "node:fs";
 
 /**
  * Review round 46.
@@ -8,13 +9,14 @@ import { render, screen, cleanup, fireEvent, waitFor, within, act } from "@testi
  * (b) Cancel while a held edit waits closes the editor and puts the comment's words back, so the line that follows a
  *     read never says "Press Save again" with no editor holding the change.
  * (c) A comment or reply whose answer was lost: the comment route checks hidden calls and mentions before its insert, so
- *     a read straight after the press can race the insert. "Again anyway" is offered only once the route's time (10 s)
- *     plus the margin has passed since the press with a read that worked and showed nothing; before that the words are
+ *     a read straight after the press can race the insert. "Again anyway" is offered only once the route's time
+ *     (COMMENT_ROUTE_MAX_S, 60 s since review round 47) plus the margin has passed since the press with a read that worked and showed nothing; before that the words are
  *     held behind a role="status" line with a Check again that only reads, and the hold reads once more by itself when
  *     the time is up.
  */
 vi.mock("@/lib/hooks/useCurrentUserRole", () => ({ useIsSalesCoachManager: () => true, useCurrentUserRole: () => "Member", isCompanyAdminRole: () => false }));
 import { RemoteCallComments } from "../RemoteCallComments";
+import { COMMENT_ROUTE_MAX_S } from "@/lib/coach/remote/commentRouteWindow";
 
 const READ = "/api/coach/sales-session/pitch-recordings/comment?sessionId=";
 type M = Record<string, unknown>;
@@ -137,7 +139,7 @@ describe("(c) a comment whose answer was lost, read inside the route's time", ()
     await within(line).findByText(/Nothing new yet\./);
     expect(toRep().disabled).toBe(true);
     expect(st.posts).toHaveLength(1);
-    clock += 16_000;
+    clock += (COMMENT_ROUTE_MAX_S + 6) * 1000;
     fireEvent.click(within(line).getByRole("button", { name: "Check again" }));
     expect((await screen.findByText(/probably was not saved\. Press a Save button again anyway/)).getAttribute("role")).toBe("alert");
     expect(screen.queryByText(RUNNING)).toBeNull();
@@ -170,7 +172,7 @@ describe("(c) a comment whose answer was lost, read inside the route's time", ()
     await act(async () => { await vi.advanceTimersByTimeAsync(10); });
     expect(screen.getByText(RUNNING)).toBeTruthy();
     const reads = st.reads;
-    await act(async () => { await vi.advanceTimersByTimeAsync(24_000); });
+    await act(async () => { await vi.advanceTimersByTimeAsync((COMMENT_ROUTE_MAX_S + 14) * 1000); });
     expect(screen.getByText(RUNNING)).toBeTruthy();
     expect(st.reads).toBe(reads);
     await act(async () => { await vi.advanceTimersByTimeAsync(1_500); });
@@ -178,6 +180,42 @@ describe("(c) a comment whose answer was lost, read inside the route's time", ()
     expect(screen.getByText(/probably was not saved\. Press a Save button again anyway/)).toBeTruthy();
     expect(toRep().disabled).toBe(false);
     expect(st.posts).toHaveLength(1);
+  });
+});
+
+// Review round 47: the routes export no maxDuration was the old assumption (10 s); they export 60 now, and the comment
+// route runs the tagged agents after its insert. Each route file is read, so the screen's window cannot drift from it.
+describe("the comment and reply routes' maxDuration is COMMENT_ROUTE_MAX_S", () => {
+  it.each(["comment", "reply"])("pitch-recordings/%s exports it", (name) => {
+    const route = readFileSync(`src/app/api/coach/sales-session/pitch-recordings/${name}/route.ts`, "utf8");
+    expect(Number(route.match(/^export const maxDuration = (\d+);/m)?.[1])).toBe(COMMENT_ROUTE_MAX_S);
+  });
+  it("a read 30 s after the press still holds the words (the old 10 s window freed them)", async () => {
+    const st = stub([], [[]]);
+    fireEvent.change(await screen.findByPlaceholderText("What should the rep hear here?"), { target: { value: "Ask about budget" } });
+    fireEvent.click(toRep());
+    const line = (await screen.findByText(RUNNING)).closest("[role=status]") as HTMLElement;
+    expect(line.textContent).toContain("wait up to about a minute and a quarter from the press");
+    clock += 30_000;
+    fireEvent.click(within(line).getByRole("button", { name: "Check again" }));
+    await within(line).findByText(/Nothing new yet\./);
+    expect(screen.queryByText(/again anyway/)).toBeNull();
+    expect(toRep().disabled).toBe(true);
+    expect(st.posts).toHaveLength(1);
+  });
+  it("a reply read 30 s after the press still holds Send reply (the old 10 s window freed it)", async () => {
+    const st = stub([mine("Slow down here")], [[mine("Slow down here")]]);
+    fireEvent.click(await screen.findByRole("button", { name: "Reply" }));
+    fireEvent.change(screen.getByLabelText("Reply"), { target: { value: "Thanks" } });
+    fireEvent.click(screen.getByRole("button", { name: /Send reply/ }));
+    const line = (await screen.findByText(REPLY_RUNNING)).closest("[role=status]") as HTMLElement;
+    expect(line.textContent).toContain("waits up to about a minute and a quarter from the press");
+    clock += 30_000;
+    fireEvent.click(within(line).getByRole("button", { name: "Check again" }));
+    await within(line).findByText(/Nothing new yet\./);
+    expect(screen.queryByText(/again anyway/)).toBeNull();
+    expect((screen.getByRole("button", { name: /Send reply/ }) as HTMLButtonElement).disabled).toBe(true);
+    expect(st.posts).toEqual(["Thanks"]);
   });
 });
 
@@ -199,7 +237,7 @@ describe("(c) a reply whose answer was lost, read inside the route's time", () =
     fireEvent.click(within(line).getByRole("button", { name: "Check again" }));
     await within(line).findByText(/Nothing new yet\./);
     expect(send().disabled).toBe(true);
-    clock += 26_000;
+    clock += (COMMENT_ROUTE_MAX_S + 16) * 1000;
     fireEvent.click(within(line).getByRole("button", { name: "Check again" }));
     expect((await screen.findByText(/probably was not sent\. Press Send reply again anyway/)).getAttribute("role")).toBe("alert");
     expect(send().disabled).toBe(false);

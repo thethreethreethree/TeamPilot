@@ -19,6 +19,8 @@ const st = vi.hoisted(() => ({
   ownerEq: [] as Array<{ t: string; owner: unknown }>,
   insertErr: null as null | { code: string; message: string },
   failRead: "" as string,
+  failCode: "XX",
+  insertLands: false,
 }));
 vi.mock("@/lib/api/rateLimit", () => ({ rateLimit: () => null }));
 vi.mock("@/lib/api/resolveApiAuth", () => ({ resolveApiAuth: vi.fn(async () => st.auth) }));
@@ -33,7 +35,7 @@ const callerDb = {
       return src.filter((r) => filters.every(([c, v]) => (Array.isArray(v) ? v.includes(r[c]) : r[c] === v)));
     };
     const result = () => {
-      if (st.failRead === t) return { data: null, error: { code: "XX", message: "boom" } };
+      if (st.failRead === t) return { data: null, error: { code: st.failCode, message: "boom" } };
       if (t === "remote_prospects_current") return { data: st.deal, error: null };
       if (t === "personal_deal_fields_current") {
         const mine = st.sets.filter((r) => filters.every(([c, v]) => r[c] === v)).sort((a, b) => Number(b.id) - Number(a.id))[0];
@@ -61,6 +63,9 @@ const callerDb = {
     b.then = (res: (v: unknown) => unknown) => Promise.resolve(ins ? null : result()).then(res);
     b.insert = async (row: Row) => {
       ins = [row];
+      const list0 = t === "personal_deal_field_sets" ? st.sets : st.values;
+      // The same press sent twice at once: the other copy's row is there, and this insert hits the unique key.
+      if (st.insertErr && st.insertLands) list0.push({ id: list0.length + 1, ...row });
       if (st.insertErr) return { error: st.insertErr };
       st.inserts.push({ t, row });
       const list = t === "personal_deal_field_sets" ? st.sets : st.values;
@@ -95,6 +100,8 @@ beforeEach(() => {
   st.ownerEq = [];
   st.insertErr = null;
   st.failRead = "";
+  st.failCode = "XX";
+  st.insertLands = false;
 });
 
 describe("my-fields route", () => {
@@ -157,6 +164,37 @@ describe("my-fields route", () => {
     const r = await post({ action: "remove", key: K2, base: 1, fieldId: fieldIdOfKey(K1) });
     expect(r.status).toBe(200);
     expect(st.inserts[1]!.row).toMatchObject({ prev_id: 1, fields: [] });
+  });
+
+  // Review round 47 (mutation survivors F9, F3, F7, F10).
+  it("a deal shows only its own values, never the same field's value on another deal", async () => {
+    await post({ action: "add", key: K1, base: null, name: "Champion", type: "text" });
+    const f = fieldIdOfKey(K1);
+    st.values.push({ id: 90, company_id: "co1", owner_id: "u1", prospect_id: "22222222-2222-4222-8222-222222222222", field_id: f, field_type: "text", action: "write", value: { text: "Other deal" }, created_at: "t2" });
+    expect((await get()).j.values).toEqual([]);
+    await post({ action: "write", key: K2, fieldId: f, value: "This deal" });
+    expect((await get()).j.values).toEqual([{ fieldId: f, value: { text: "This deal" }, at: undefined }]);
+  });
+
+  it("a value press sent twice at once: the copy that hits the unique key answers already, not changed", async () => {
+    await post({ action: "add", key: K1, base: null, name: "Champion", type: "text" });
+    st.insertErr = { code: "23505", message: "dup" };
+    st.insertLands = true;
+    expect(await post({ action: "write", key: K2, fieldId: fieldIdOfKey(K1), value: "x" })).toEqual({ status: 200, j: { ok: true, already: true } });
+  });
+
+  it("the read-back finds a saved value's press, not only a list change", async () => {
+    await post({ action: "add", key: K1, base: null, name: "Champion", type: "text" });
+    expect((await get(`?key=${K2}`)).j).toEqual({ landed: false });
+    await post({ action: "write", key: K2, fieldId: fieldIdOfKey(K1), value: "x" });
+    expect((await get(`?key=${K2}`)).j).toEqual({ landed: true });
+  });
+
+  it("before the tables exist the panel is not offered (available: false), and a save says so", async () => {
+    st.failRead = "personal_deal_fields_current";
+    st.failCode = "PGRST205";
+    expect(await get()).toEqual({ status: 200, j: { available: false } });
+    expect(await post({ action: "add", key: K1, base: null, name: "Champion", type: "text" })).toEqual({ status: 503, j: { error: "Your own fields are not available on this account yet." } });
   });
 
   it("a failed read is a 500, never an empty list", async () => {

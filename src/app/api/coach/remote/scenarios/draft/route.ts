@@ -10,6 +10,8 @@ import { getSession } from "@/lib/data/salesCoach";
 import { isRemoteContext } from "@/lib/coach/sessionContext";
 import { isSalesCall } from "@/lib/coach/v5/salesOnly";
 import { dissectCoachV5 } from "@/lib/claude";
+import { withAiRunClaim } from "@/lib/api/aiRunClaim";
+import { scenarioDraftRunKey } from "@/lib/coach/remote/askRunKey";
 import { CONVERSATION_IS_DATA } from "@/lib/care/toolPrompts";
 import { buildCallScenarioSystemPrompt, buildCallScenarioUserMessage, parseCallScenarioDraft } from "@/lib/coach/v5/practiceScenario";
 
@@ -20,7 +22,9 @@ import { buildCallScenarioSystemPrompt, buildCallScenarioUserMessage, parseCallS
  * scenario form, which saves through POST /api/coach/remote/scenarios linked to the call (so erasure retires it, 0317).
  * The draft holds no personal details (prompt + stripPersonalDetails). Sales Coach AI runs from day 1 (the recorded
  * decision every sales engine follows: dissectCoachV5 is controlExempt), so drafting isn't held back in a company's
- * control month; `suppressed` is still consumed as the verdict (§2.2) in case that ever changes.
+ * control month; `suppressed` is still consumed as the verdict (§2.2) in case that ever changes. The same call pressed
+ * again while the first draft is written is a 409 busy answer, not a second paid draft (askRunKey.scenarioDraftRunKey,
+ * sweep 2026-12-26), claimed after the cheap checks and the transcript read.
  */
 export const maxDuration = 60;
 const Body = z.object({ sessionId: z.string().uuid() });
@@ -65,16 +69,18 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: "This call has no customer lines to build from. Write the scenario by hand." }, { status: 409 });
   }
 
-  const r = await dissectCoachV5({
-    companyId: mgr.companyId,
-    systemPrompt: buildCallScenarioSystemPrompt() + CONVERSATION_IS_DATA,
-    userMessage: buildCallScenarioUserMessage(lines),
-    engine: "rss_scenario_draft",
-    sessionId: session.id,
+  return withAiRunClaim({ key: scenarioDraftRunKey(mgr.userId, session.id), companyId: mgr.companyId, maxDurationSeconds: maxDuration, label: "scenario-draft" }, async () => {
+    const r = await dissectCoachV5({
+      companyId: mgr.companyId,
+      systemPrompt: buildCallScenarioSystemPrompt() + CONVERSATION_IS_DATA,
+      userMessage: buildCallScenarioUserMessage(lines),
+      engine: "rss_scenario_draft",
+      sessionId: session.id,
+    });
+    if (r.suppressed) {
+      return NextResponse.json({ draft: null, reason: "AI guidance is off for your company right now, so write this one by hand." });
+    }
+    const draft = parseCallScenarioDraft(r.text);
+    return NextResponse.json(draft ? { draft } : { draft: null, reason: "Couldn't draft one from this call. Write it by hand, or try again." });
   });
-  if (r.suppressed) {
-    return NextResponse.json({ draft: null, reason: "AI guidance is off for your company right now, so write this one by hand." });
-  }
-  const draft = parseCallScenarioDraft(r.text);
-  return NextResponse.json(draft ? { draft } : { draft: null, reason: "Couldn't draft one from this call. Write it by hand, or try again." });
 }

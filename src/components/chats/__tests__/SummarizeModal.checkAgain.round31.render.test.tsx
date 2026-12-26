@@ -1,25 +1,35 @@
 // @vitest-environment jsdom
-import { describe, it, expect, vi, afterEach } from "vitest";
-import { render, screen, cleanup, fireEvent, act } from "@testing-library/react";
+import { describe, it, expect, vi, afterEach, beforeEach } from "vitest";
+import { sseSummary } from "@/test/sse";
+import { render, screen, cleanup, fireEvent, act, waitFor } from "@testing-library/react";
 
 /**
  * Cross-exam round 31: after a summary post with no answer, Post stayed off for good and the only way to check the
  * thread was to close the modal, which threw the summary away. The thread is now read again from inside the modal.
  */
-vi.mock("@/lib/hooks/useSseStream", () => ({
-  useSseStream: () => ({ status: { state: "done", text: "Ship on Friday; Ana owns QA." }, run: vi.fn(), abort: vi.fn() }),
-}));
+// The summary streams from a stubbed route (sweep 2026-12-26: the modal reads the stream itself, for its paid-run hold).
+beforeEach(() => {
+  vi.stubGlobal("fetch", vi.fn(async () => sseSummary("Ship on Friday; Ana owns QA.")));
+});
 import { SummarizeModal } from "../SummarizeModal";
 import type { ChatTopic } from "@/lib/data/chats";
 
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+});
+/** Rendered, with the summary streamed in and Post on. */
+async function openModal(ui: React.ReactElement) {
+  render(ui);
+  await waitFor(() => expect((screen.getByRole("button", { name: /Post to conversation/ }) as HTMLButtonElement).disabled).toBe(false));
+}
 
 const topic = { id: "t1", title: "Launch", description: null } as unknown as ChatTopic;
 type Found = "posted" | "not-posted" | "unsure";
 
-function openUnsure(onCheck: () => Promise<Found>) {
+async function openUnsure(onCheck: () => Promise<Found>) {
   const onPost = vi.fn(async () => "unsure" as const);
-  render(<SummarizeModal topic={topic} messages={[]} onClose={() => {}} onPost={onPost} onCheck={onCheck} />);
+  await openModal(<SummarizeModal topic={topic} messages={[]} onClose={() => {}} onPost={onPost} onCheck={onCheck} />);
   return onPost;
 }
 const post = () => screen.getByRole("button", { name: /Post to conversation/ }) as HTMLButtonElement;
@@ -33,7 +43,7 @@ async function pressPost() {
 describe("summary post with no answer", () => {
   it("the thread read again without it frees Post and says it was not posted", async () => {
     const onCheck = vi.fn(async (): Promise<Found> => "not-posted");
-    const onPost = openUnsure(onCheck);
+    const onPost = await openUnsure(onCheck);
     await pressPost();
     expect(post().disabled).toBe(true);
     await act(async () => {
@@ -48,7 +58,7 @@ describe("summary post with no answer", () => {
   });
 
   it("a read that fails again keeps Post off and says so", async () => {
-    openUnsure(async () => "unsure");
+    await openUnsure(async () => "unsure");
     await pressPost();
     await act(async () => {
       fireEvent.click(screen.getByRole("button", { name: "Check the thread again" }));
@@ -59,7 +69,7 @@ describe("summary post with no answer", () => {
   });
 
   it("without a check the button is not offered", async () => {
-    render(<SummarizeModal topic={topic} messages={[]} onClose={() => {}} onPost={async () => "unsure" as const} />);
+    await openModal(<SummarizeModal topic={topic} messages={[]} onClose={() => {}} onPost={async () => "unsure" as const} />);
     await pressPost();
     expect(screen.queryByRole("button", { name: "Check the thread again" })).toBeNull();
   });

@@ -2,6 +2,11 @@
 
 import { useCallback, useEffect, useState, useRef } from "react";
 import { Loader2 } from "lucide-react";
+import { answerMayHaveLanded } from "@/lib/http/fetchJson";
+
+// No answer, or a gateway page with no sentence: the goal may have been saved. A goal is a new row and the newest wins
+// (adoption/route.ts PUT insert; GET reads order id desc, limit 1), so saving again is safe (sweep 2026-12-26).
+const GOAL_NO_ANSWER = "The server did not answer, so the goal may or may not have been saved. Saving it again is safe.";
 
 /**
  * How often the team says a tracked message (2026-11-23, adoption.ts). Overall share of calls, week by week, and per
@@ -42,8 +47,9 @@ export function TrackerAdoption({ trackerId }: { trackerId: string }) {
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(clear ? { clear: true } : { direction: dir, targetPct: Number(target) }),
     }).catch(() => null);
-    const j = r ? ((await r.json().catch(() => ({}))) as { error?: string }) : { error: "Couldn't reach the server." };
-    if (!r?.ok) return setGoalErr(j.error ?? "Couldn't save the goal.");
+    if (!r) return setGoalErr(GOAL_NO_ANSWER);
+    const j = (await r.json().catch(() => ({}))) as { error?: string };
+    if (!r.ok) return setGoalErr(answerMayHaveLanded(r.status, j) ? GOAL_NO_ANSWER : j.error ?? "Couldn't save the goal.");
     setEditGoal(false);
     await load();
   };

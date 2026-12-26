@@ -2,6 +2,11 @@
 
 import { useState } from "react";
 import { Pencil } from "lucide-react";
+import { answerMayHaveLanded } from "@/lib/http/fetchJson";
+
+// No answer, or a gateway page with no sentence: the name may have been saved. Renaming sets the name, so saving it again
+// is safe (sweep 2026-12-26).
+const RENAME_NO_ANSWER = "The server did not answer, so the new name may or may not have been saved. Saving it again is safe.";
 
 /**
  * Rename a phone/video call (2026-11-26; Gong ledger F6.3: "user can rename … while processing"). The call's own rep
@@ -24,11 +29,11 @@ export function RenameCall({ sessionId, label, onRenamed }: { sessionId: string;
         body: JSON.stringify({ clientLabel: name }),
       });
       const j = (await r.json().catch(() => ({}))) as { error?: string };
-      if (!r.ok) return setErr(j.error ?? "Couldn't rename the call.");
+      if (!r.ok) return setErr(answerMayHaveLanded(r.status, j) ? RENAME_NO_ANSWER : j.error ?? "Couldn't rename the call.");
       onRenamed(name);
       setOpen(false);
     } catch {
-      setErr("Couldn't reach the server. Try again.");
+      setErr(RENAME_NO_ANSWER);
     } finally {
       setBusy(false);
     }

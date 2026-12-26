@@ -1,4 +1,21 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
+// The run claim (sweep 2026-12-26), held in memory: a key held by a run still going answers 409 `building`.
+const claim = vi.hoisted(() => ({ held: new Set<string>(), keys: [] as string[] }));
+vi.mock("@/lib/api/aiRunClaim", async () => {
+  const { NextResponse } = await import("next/server");
+  return {
+    withAiRunClaim: async (a: { key: string }, run: (c: string) => Promise<unknown>) => {
+      claim.keys.push(a.key);
+      if (claim.held.has(a.key)) return NextResponse.json({ error: "This is still being worked on. Check again in a minute.", building: true }, { status: 409 });
+      claim.held.add(a.key);
+      try {
+        return await run("won");
+      } finally {
+        claim.held.delete(a.key);
+      }
+    },
+  };
+});
 
 /**
  * POST /api/coach/sales-session/[id]/why — records the rep's own "why" hypothesis onto the immutable (append-only) event
@@ -23,6 +40,7 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { getCurrentCompanyId } from "@/lib/supabase/auth-helpers";
 import { getSession } from "@/lib/data/salesCoach";
 import { POST, GET } from "../route";
+import { generateSessionWhy } from "@/lib/coach/v5/salesWhy";
 
 const setAuth = (userId: string | null) =>
   (createClient as unknown as ReturnType<typeof vi.fn>).mockResolvedValue({
@@ -221,4 +239,50 @@ describe("GET /why after the outcome is corrected (review 2026-12-15)", () => {
     expect(body.repHypothesis).toBe(HYP);
   });
 });
+});
+
+describe("POST /why — one coach's read per call and outcome (sweep 2026-12-26)", () => {
+  const READ = { hasSignal: true, primaryDriver: "Price came before value.", evidence: [], repInputReflection: "", alternativeRead: null, failed: false };
+  it("a second press while the first is reading is a 409 building: the AI is asked once and nothing is written twice", async () => {
+    setAuth("rep1");
+    let release!: () => void;
+    const gate = new Promise<void>((r) => (release = r));
+    vi.mocked(generateSessionWhy).mockImplementationOnce(async () => {
+      await gate;
+      return READ as never;
+    });
+    const first = POST(req({ hypothesis: HYP }), ctx);
+    await vi.waitFor(() => expect(generateSessionWhy).toHaveBeenCalledTimes(1));
+    const second = await POST(req({ hypothesis: HYP }), ctx);
+    expect(second.status).toBe(409);
+    expect(await second.json()).toMatchObject({ building: true });
+    release();
+    expect((await first).status).toBe(200);
+    expect(generateSessionWhy).toHaveBeenCalledTimes(1);
+    expect(inserts).toHaveLength(2); // the rep's read and the coach's, once each
+    expect(claim.keys.at(-1)).toMatch(/^session_why:sess1:[0-9a-f]{64}$/);
+  });
+  it("a press after the coach's read was recorded gets it back: no AI call and no second system-why event", async () => {
+    setAuth("rep1");
+    vi.mocked(generateSessionWhy).mockResolvedValueOnce(READ as never);
+    expect((await POST(req({ hypothesis: HYP }), ctx)).status).toBe(200);
+    expect(inserts).toHaveLength(2);
+    // What the first run appended is what the next read finds, newest first.
+    stored = (inserts as Array<{ kind: string; payload: Record<string, unknown> }>).map((r, i) => ({ kind: r.kind, payload: r.payload, created_at: `2026-12-26T00:00:0${i}Z` })).reverse();
+    const again = await POST(req({ hypothesis: HYP }), ctx);
+    expect(again.status).toBe(200);
+    const j = await again.json();
+    expect(j.systemWhy).toMatchObject({ primaryDriver: "Price came before value." });
+    expect(j.systemWhyAt).toBe("2026-12-26T00:00:01Z");
+    expect(generateSessionWhy).toHaveBeenCalledTimes(1);
+    expect(inserts).toHaveLength(2);
+    expect(inserts.filter((r) => (r as { kind: string }).kind === "coach.session_why_generated")).toHaveLength(1);
+  });
+  it("a coach's read recorded for an earlier outcome is not sent back for the new one", async () => {
+    setAuth("rep1");
+    stored = [{ kind: "coach.session_why_generated", payload: { ...READ, outcome: "sold" }, created_at: "2026-12-15T00:00:00Z" }];
+    vi.mocked(generateSessionWhy).mockResolvedValueOnce(READ as never);
+    expect((await POST(req({ hypothesis: HYP }), ctx)).status).toBe(200);
+    expect(generateSessionWhy).toHaveBeenCalledTimes(1);
+  });
 });

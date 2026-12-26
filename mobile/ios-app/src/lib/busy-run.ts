@@ -37,6 +37,18 @@ export const AFTER_PITCH_MAX_S = 300;
  */
 export const SESSION_RUN_HOLDER_MAX_S = 300;
 
+/**
+ * How long a run claim outlives its route's maxDuration before the server clears it as left by a run that died (the
+ * web's CLAIM_STALE_MARGIN_MS in src/lib/http/lostAnswer.ts; a test keeps them equal). A 504 or 408 is the platform
+ * stopping the run before it released its claim, so the claim stays this long past maxDuration (review round 47).
+ */
+export const CLAIM_STALE_MARGIN_MS = 60_000;
+
+/** When the hold after a 504 or 408 ends: the server's claim has gone stale, plus the margin. */
+export function stoppedHoldUntil(pressedAt: number, maxDurationS: number): number {
+  return pressedAt + maxDurationS * 1000 + CLAIM_STALE_MARGIN_MS + LOST_MARGIN_MS;
+}
+
 /** When the hold ends, for a press at `pressedAt` (ms) of a route whose maxDuration is `maxDurationS`. */
 export function busyHoldUntil(pressedAt: number, maxDurationS: number): number {
   return pressedAt + maxDurationS * 1000 + LOST_MARGIN_MS;

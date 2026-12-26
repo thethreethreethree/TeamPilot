@@ -1,11 +1,17 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { CheckCircle2, Loader2, Sparkles } from "lucide-react";
 import type { Element, NoteState, NoteView } from "@/lib/coach/remote/revenue/playbook";
 import { errorText } from "@/lib/http/errorText";
 import LoadFailedLine from "@/components/ui/LoadFailedLine";
+import StillRunningLine from "@/components/ui/StillRunningLine";
+import { answerMayHaveLanded } from "@/lib/http/fetchJson";
+import { BUSY_RUN_UNREAD, busyRunSentence } from "@/lib/http/lostAnswer";
+import { madeSincePress } from "@/lib/http/madeSincePress";
+import { namingSignedOut } from "@/lib/http/signedOut";
+import { useHeldRun } from "@/lib/hooks/useHeldRun";
 
 /**
  * A deal's playbook (revenue Phase 3b, 0373; Gong F20.6 letters, F20.7 AI Deal Reviewer), inside the deal panel. One
@@ -16,8 +22,22 @@ import LoadFailedLine from "@/components/ui/LoadFailedLine";
 const STATE_WORD: Record<NoteState, string> = { empty: "nothing yet", ai_found: "evidence found", noted: "noted", validated: "validated" };
 const mmss = (ms: number) => `${Math.floor(ms / 60000)}:${String(Math.floor((ms % 60000) / 1000)).padStart(2, "0")}`;
 
+/**
+ * A review whose answer was lost (sweep 2026-12-26): its evidence is saved, so the playbook is read back. Evidence saved
+ * since the press is shown. Until then, and until the route's time is up since the press, Review is held behind a
+ * read-only Check again; after that, a read that worked and showed none frees it as "Review again anyway". A second
+ * press while one is reading is the route's 409 `building`, held the same way. The route's maxDuration.
+ */
+export const PLAYBOOK_MAX_S = 90;
+export const PLAYBOOK_RUNNING = "The review has not come back yet and may still be reading the calls, so Review stays off until its evidence is saved or its time is up.";
+export const PLAYBOOK_UNREAD = "Couldn't check whether the review saved any evidence, so Review stays off. Use Try again to read the playbook.";
+export const PLAYBOOK_FREED = "No new evidence was saved, so you can review the deal again.";
+export const PLAYBOOK_LANDED = "The review finished: the evidence it found is shown on the letters.";
+
+type PanelData = { available: boolean; playbook: { id?: number; name: string; elements: Element[] } | null; notes: NoteView[]; canValidate?: boolean };
+
 export function DealPlaybook({ dealId }: { dealId: string }) {
-  const [data, setData] = useState<{ available: boolean; playbook: { id?: number; name: string; elements: Element[] } | null; notes: NoteView[]; canValidate?: boolean } | null>(null);
+  const [data, setData] = useState<PanelData | null>(null);
   const [failed, setFailed] = useState(false);
   const [open, setOpen] = useState<number | null>(null);
   const [draft, setDraft] = useState("");
@@ -38,6 +58,57 @@ export function DealPlaybook({ dealId }: { dealId: string }) {
     void load();
   }, [load]);
 
+  // The read after a lost or busy review: "new" when a letter shows evidence saved since the press, true when it worked
+  // without any, false when it failed. It never replaces the panel with the failed line: the hold says so itself.
+  const pressedAtRef = useRef(0);
+  const readBack = useCallback(async (): Promise<boolean | "new"> => {
+    try {
+      const r = await fetch(`/api/coach/remote/prospects/${dealId}/playbook`, { cache: "no-store" });
+      if (!r.ok) return false;
+      const j = (await r.json()) as PanelData;
+      setData(j);
+      setFailed(false);
+      const landed = (j?.notes ?? []).some((n) => n.ai !== null && madeSincePress(n.at, pressedAtRef.current));
+      if (landed) setMsg(PLAYBOOK_LANDED);
+      return landed ? "new" : true;
+    } catch {
+      return false;
+    }
+  }, [dealId]);
+  const { held, freed, start, lose, settle } = useHeldRun({ maxDurationS: PLAYBOOK_MAX_S, freedLine: PLAYBOOK_FREED, read: readBack });
+
+  // Review with AI is a paid AI run: a lost answer is read back before it is offered again.
+  const review = async () => {
+    if (held) return;
+    const run = start();
+    pressedAtRef.current = run.pressedAt;
+    setBusy(true);
+    setMsg(null);
+    type Body = { error?: string; found?: number; of?: number; calls?: number; changed?: boolean; building?: boolean };
+    let res: Response | null = null;
+    let j: Body | null = null;
+    try {
+      const pbId = data?.playbook?.id;
+      try {
+        res = await fetch(`/api/coach/remote/prospects/${dealId}/playbook`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(pbId ? { action: "review", playbookId: pbId } : { action: "review" }) });
+        j = namingSignedOut(res.status, await res.json().catch(() => null)) as Body | null;
+      } catch {
+        res = null;
+      }
+      const busyLine = res ? busyRunSentence(res.status, j) : null;
+      if (!res || (res.ok && !j) || (!res.ok && answerMayHaveLanded(res.status, j)) || busyLine) return await lose(run, res?.status ?? null, busyLine);
+      if (j?.changed) {
+        setOpen(null);
+        await load();
+      }
+      if (!res.ok || !j) return setMsg(j?.error ?? "Couldn't review the deal.");
+      setMsg(`Read ${j.calls} call${j.calls === 1 ? "" : "s"}: evidence for ${j.found} of ${j.of} elements.`);
+      await load();
+    } finally {
+      setBusy(false);
+    }
+  };
+
   const post = async (body: Record<string, unknown>) => {
     setBusy(true);
     setMsg(null);
@@ -45,13 +116,12 @@ export function DealPlaybook({ dealId }: { dealId: string }) {
       // The playbook on screen goes with the note, so a playbook changed elsewhere is refused, not written to (0511).
       const pbId = data?.playbook?.id;
       const r = await fetch(`/api/coach/remote/prospects/${dealId}/playbook`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(pbId ? { ...body, playbookId: pbId } : body) });
-      const j = (await r.json().catch(() => ({}))) as { error?: string; found?: number; of?: number; calls?: number; changed?: boolean };
+      const j = (await r.json().catch(() => ({}))) as { error?: string; changed?: boolean };
       if (j.changed) {
         setOpen(null);
         await load();
       }
       if (!r.ok) throw new Error(j.error ?? "Couldn't save that.");
-      if (body.action === "review") setMsg(`Read ${j.calls} call${j.calls === 1 ? "" : "s"}: evidence for ${j.found} of ${j.of} elements.`);
       await load();
       return true;
     } catch (e) {
@@ -79,8 +149,8 @@ export function DealPlaybook({ dealId }: { dealId: string }) {
     <div>
       <div className="mb-1 flex flex-wrap items-center justify-between gap-2">
         <p className="text-[11px] font-semibold uppercase tracking-wider text-muted">{data.playbook.name}</p>
-        <button type="button" disabled={busy} onClick={() => void post({ action: "review" })} className="inline-flex items-center gap-1 rounded-lg border border-default px-2 py-1 text-[11px] text-primary disabled:opacity-50">
-          {busy ? <Loader2 className="h-3 w-3 animate-spin" aria-hidden /> : <Sparkles className="h-3 w-3 text-brand" aria-hidden />} Review with AI
+        <button type="button" disabled={busy || !!held} onClick={() => void review()} className="inline-flex items-center gap-1 rounded-lg border border-default px-2 py-1 text-[11px] text-primary disabled:opacity-50">
+          {busy ? <Loader2 className="h-3 w-3 animate-spin" aria-hidden /> : <Sparkles className="h-3 w-3 text-brand" aria-hidden />} {freed && !held ? "Review again anyway" : "Review with AI"}
         </button>
       </div>
       <div role="group" aria-label="Playbook elements" className="flex flex-wrap gap-1.5">
@@ -134,6 +204,13 @@ export function DealPlaybook({ dealId }: { dealId: string }) {
           </div>
         </div>
       )}
+      {!busy && held && held.state === "failed" && (
+        <LoadFailedLine key="held-failed" onRetry={settle} className="mt-1 text-[11px] text-amber-700 dark:text-amber-300">{held.busy ? BUSY_RUN_UNREAD : PLAYBOOK_UNREAD}</LoadFailedLine>
+      )}
+      {!busy && held && held.state === "running" && (
+        <StillRunningLine key="held-running" onCheck={settle} className="mt-1 text-[11px] text-amber-700 dark:text-amber-300">{held.busy ?? PLAYBOOK_RUNNING}</StillRunningLine>
+      )}
+      {freed && !held && <p role="status" className="mt-1 text-xs text-amber-700 dark:text-amber-300">{freed}</p>}
       {msg && <p role="status" className="mt-1 text-xs text-secondary">{msg}</p>}
     </div>
   );

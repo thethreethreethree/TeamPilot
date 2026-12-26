@@ -28,3 +28,27 @@ describe("PracticeFollowUp", () => {
     await waitFor(() => expect(screen.queryByRole("alert")).toBeNull());
   });
 });
+
+describe("PracticeFollowUp — no answer (sweep 2026-12-26)", () => {
+  const SENTENCE = "The server did not answer, so no answer came back; your question is still here to ask again.";
+  for (const [what, reply] of [
+    ["the request never answered", () => Promise.reject(new TypeError("Failed to fetch"))],
+    ["a gateway page with no sentence", async () => new Response("<html>timeout</html>", { status: 504 })],
+  ] as const) {
+    it(`${what}: says no answer came back and keeps the question`, async () => {
+      vi.stubGlobal("fetch", vi.fn(reply));
+      render(<PracticeFollowUp messages={[{ role: "rep", text: "Hi" }]} focus={null} reviewSummary="" />);
+      fireEvent.change(screen.getByLabelText("Question for the coach"), { target: { value: "What about price?" } });
+      fireEvent.click(screen.getByRole("button", { name: "Ask" }));
+      expect((await screen.findByRole("alert")).textContent).toBe(SENTENCE);
+      expect((screen.getByLabelText("Question for the coach") as HTMLInputElement).value).toBe("What about price?");
+    });
+  }
+  it("the route's own refusal in words is shown as it is", async () => {
+    vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify({ error: "The coach didn't answer — try again." }), { status: 502 })));
+    render(<PracticeFollowUp messages={[{ role: "rep", text: "Hi" }]} focus={null} reviewSummary="" />);
+    fireEvent.change(screen.getByLabelText("Question for the coach"), { target: { value: "What about price?" } });
+    fireEvent.click(screen.getByRole("button", { name: "Ask" }));
+    expect((await screen.findByRole("alert")).textContent).toBe("The coach didn't answer — try again.");
+  });
+});

@@ -32,6 +32,18 @@ export type FromPitchResponse = {
   focus?: string | null;
 } | null;
 
+/**
+ * What the screen gets back from asking for a rebuild (sweep 2026-12-26): the route's answer, or the error the request
+ * failed with, kept so a busy answer or an answer that never came can hold the rebuild rather than read as "could not
+ * be rebuilt" and be asked for, and paid for, again.
+ */
+export type FromPitchResult = FromPitchResponse | { failed: unknown };
+
+/** The error a rebuild failed with, or null when the route answered. */
+export function pitchFailure(res: FromPitchResult): { failed: unknown } | null {
+  return res && typeof res === 'object' && 'failed' in res ? res : null;
+}
+
 export type RoleplaySeed =
   | {
       kind: 'replay';

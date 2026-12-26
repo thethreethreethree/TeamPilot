@@ -8,6 +8,10 @@ import { dayOf, dueEndOfDay } from "@/lib/coach/remote/dueDay";
 import { useCurrentUserId } from "@/lib/hooks/useCurrentUserId";
 import { namingSignedOut } from "@/lib/http/signedOut";
 import { answerMayHaveLanded } from "@/lib/http/fetchJson";
+import { freedRunLine, heldRunLine, usePaidRunHold } from "@/lib/http/usePaidRunHold";
+
+/** The course draft route's maxDuration (src/app/api/coach/remote/courses/draft/route.ts). */
+const COURSE_DRAFT_MAX_S = 90;
 
 /** A course write with no answer may have saved; the lists are read again so the person checks before repeating it. */
 export const COURSE_NO_ANSWER = "The server did not answer, so that may have saved. Check the courses and assignments below before doing it again.";
@@ -135,22 +139,27 @@ export function CourseManager() {
   const [drafting, setDrafting] = useState<{ source: string; topic: string } | null>(null);
   const [draftBusy, setDraftBusy] = useState(false);
   const [draftErr, setDraftErr] = useState<string | null>(null);
+  // A draft whose answer was lost, or that the route says is already being written, holds Draft course until that run
+  // has had time to finish (usePaidRunHold, sweep 2026-12-26): the draft isn't saved, so one press pays for one draft.
+  // The pasted material stays as typed.
+  const draftRun = usePaidRunHold(COURSE_DRAFT_MAX_S);
+  const draftHold = draftRun.holds["course-draft"];
   const draft = async () => {
     if (!drafting) return;
     setDraftBusy(true);
     setDraftErr(null);
     try {
-      const r = await fetch("/api/coach/remote/courses/draft", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ source: drafting.source, topic: drafting.topic }) });
-      const j = (namingSignedOut(r.status, await r.json().catch(() => ({})))) as { error?: string; draft?: { title: string; summary: string; steps: Step[]; dropped: number } };
-      if (!r.ok || !j.draft) return setDraftErr(j.error ?? "Couldn't draft a course — try again.");
+      const out = await draftRun.send<{ error?: string; draft?: { title: string; summary: string; steps: Step[]; dropped: number } }>("course-draft", () =>
+        fetch("/api/coach/remote/courses/draft", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ source: drafting.source, topic: drafting.topic }) }));
+      if (out.kind === "held" || out.kind === "skipped") return;
+      const j = (out.kind === "refused" ? namingSignedOut(out.status, out.body ?? {}) : out.body) as { error?: string; draft?: { title: string; summary: string; steps: Step[]; dropped: number } } | null;
+      if (out.kind === "refused" || !j?.draft) return setDraftErr(j?.error ?? "Couldn't draft a course — try again.");
       // The draft replaces any unsaved new-course draft in this browser: the manager asked for this one.
       dropDraft(null);
       setEditing({ id: null, title: j.draft.title, summary: j.draft.summary, steps: j.draft.steps.map((x) => ({ ...x, scenarioId: null })), version: 0 });
       setRestored(false);
       setDrafting(null);
       say(`Drafted from your material${j.draft.dropped ? ` — ${j.draft.dropped} item${j.draft.dropped === 1 ? "" : "s"} that didn't rest on it ${j.draft.dropped === 1 ? "was" : "were"} left out` : ""}. Read every lesson and check the quiz's marked answers, then save.`);
-    } catch {
-      setDraftErr("Couldn't reach the server.");
     } finally {
       setDraftBusy(false);
     }
@@ -446,8 +455,10 @@ export function CourseManager() {
             </label>
             <p className="text-[11px] text-muted">{drafting.source.trim().length.toLocaleString("en-US")} of 20,000 characters{drafting.source.trim().length < 200 ? " — at least 200 needed" : ""}. Don&apos;t paste customer details or call transcripts: a course is kept as training text.</p>
             {draftErr && <p role="alert" className="text-xs text-secondary">{draftErr}</p>}
+            {draftHold && !draftBusy && <p role="status" className="text-xs text-amber-700 dark:text-amber-300">{heldRunLine(draftHold, "The course draft")}</p>}
+            {draftRun.freed === "course-draft" && !draftHold && !draftBusy && <p role="alert" className="text-xs text-amber-700 dark:text-amber-300">{freedRunLine("The course draft")}</p>}
             <div className="flex gap-2">
-              <button type="button" disabled={draftBusy || drafting.source.trim().length < 200} onClick={() => void draft()} className="rounded-lg bg-ember-400 px-3 py-1 text-xs font-semibold text-ink-950 disabled:opacity-60">
+              <button type="button" disabled={draftBusy || Boolean(draftHold) || drafting.source.trim().length < 200} onClick={() => void draft()} className="rounded-lg bg-ember-400 px-3 py-1 text-xs font-semibold text-ink-950 disabled:opacity-60">
                 {draftBusy ? "Drafting…" : "Draft course"}
               </button>
               <button type="button" onClick={() => setDrafting(null)} className="rounded-lg px-2 py-1 text-xs text-muted">Cancel</button>

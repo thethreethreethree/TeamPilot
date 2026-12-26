@@ -277,6 +277,14 @@ doc_integrity:
     "read_at": "2026-12-25T12:30:17Z",
     "why_it_governs": "Several AI surfaces write the same call's review data (the call summary brief and the full summary, the meeting review and its reload), so runs on one call must compose through one claim per call rather than race and leave two different answers.",
     "how_this_build_will_embody_it": "The brief and the full summary share one claim key per call, and every paid sales-call route claims through one helper."
+  },
+  {
+    "id": "A17",
+    "source_file": "ThinkerThinker.md",
+    "line_range": "407-430",
+    "read_at": "2026-12-26T00:16:29Z",
+    "why_it_governs": "The C.A.R.E summarize route serves two contracts at once: the agent-facing summary in a standard-mode agent's coaching voice, and the customer-facing reply, which must stay plain; moving that route behind a run claim must keep both contracts rather than optimize the claim alone.",
+    "how_this_build_will_embody_it": "The summarize route keeps the experience-mode branch for the agent and the plain reply for the customer inside the claimed run, unchanged."
   }
 ]
 ```

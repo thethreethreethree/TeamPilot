@@ -73,3 +73,20 @@ describe("FindAMoment: the team's names fail to load", () => {
     expect((await screen.findByRole("status")).textContent).toContain("Couldn't load your team's names");
   });
 });
+
+describe("FindAMoment — no answer (sweep 2026-12-26)", () => {
+  for (const [what, post] of [
+    ["the request never answered", () => Promise.reject(new TypeError("Failed to fetch"))],
+    ["a gateway page with no sentence", async () => ({ ok: false, status: 502, json: async () => { throw new SyntaxError("html"); } })],
+  ] as const) {
+    it(`${what}: says the results did not come back, searching again is safe, and the question stays`, async () => {
+      vi.stubGlobal("fetch", vi.fn((_u: string, init?: { method?: string }) =>
+        init?.method === "POST" ? post() : Promise.resolve({ ok: true, json: async () => ({ people: [] }) })));
+      render(<FindAMoment />);
+      fireEvent.change(screen.getByPlaceholderText(/closing, price objections/), { target: { value: "closing" } });
+      fireEvent.click(screen.getByRole("button", { name: "Search" }));
+      expect((await screen.findByRole("alert")).textContent).toBe("The server did not answer, so the results did not come back. Searching again is safe.");
+      expect((screen.getByPlaceholderText(/closing, price objections/) as HTMLInputElement).value).toBe("closing");
+    });
+  }
+});

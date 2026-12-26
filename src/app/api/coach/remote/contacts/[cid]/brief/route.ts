@@ -13,6 +13,8 @@ import { isSalesCall } from "@/lib/coach/v5/salesOnly";
 import { CONTACT_BRIEF_MAX_S, CONTACT_BRIEF_SYSTEM, CONTACT_CALLS, CONTACT_LINES, contactBriefClaimKey, contactBriefMessage, numberRecord, parseContactBrief } from "@/lib/coach/remote/revenue/contactBrief";
 import { loadContactRecord } from "@/lib/coach/remote/revenue/dealRecord";
 import { withAiRunClaim } from "@/lib/api/aiRunClaim";
+import { LlmError } from "@/lib/llm/errors";
+import { llmPublicMessage } from "@/lib/llm/publicMessage";
 
 // CONTACT_BRIEF_MAX_S in contactBrief.ts; a segment config must be a literal.
 export const maxDuration = 90;
@@ -69,12 +71,23 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ cid
   const numbered = rec === "hidden" ? null : numberRecord(rec.text);
 
   return withAiRunClaim({ key: contactBriefClaimKey(ctx.userId, cid), companyId: ctx.companyId, maxDurationSeconds: CONTACT_BRIEF_MAX_S, label: "contact-brief" }, async () => {
-    const ai = await contactBriefCoach({
-      companyId: ctx.companyId,
-      systemPrompt: CONTACT_BRIEF_SYSTEM + CONVERSATION_IS_DATA,
-      userMessage: contactBriefMessage(contact as { name: string | null; title: string | null }, callsBlock(calls, numberedTranscript), numbered ? numbered.block : null),
-      sessionId: calls[0]!.sessionId,
-    });
+    // A model call that throws is said in a sentence (review round 47): Next answered an empty 500, which the screen
+    // must read as "may still be running" and held Write a brief for about a minute and three quarters. The run has
+    // ended here (the claim is given back), so the sentence frees it. 502 or 429, never the provider's own status: its
+    // 401 would read as the person being signed out.
+    let ai: Awaited<ReturnType<typeof contactBriefCoach>>;
+    try {
+      ai = await contactBriefCoach({
+        companyId: ctx.companyId,
+        systemPrompt: CONTACT_BRIEF_SYSTEM + CONVERSATION_IS_DATA,
+        userMessage: contactBriefMessage(contact as { name: string | null; title: string | null }, callsBlock(calls, numberedTranscript), numbered ? numbered.block : null),
+        sessionId: calls[0]!.sessionId,
+      });
+    } catch (err) {
+      if (err instanceof LlmError) return NextResponse.json({ error: llmPublicMessage(err), kind: err.kind }, { status: err.kind === "rate_limit" ? 429 : 502 });
+      console.error("[contact-brief] run failed:", err);
+      return NextResponse.json({ error: "Couldn't write the brief, and nothing was kept. Try again." }, { status: 500 });
+    }
     if (ai.suppressed) return NextResponse.json({ error: "The coach isn't answering right now." }, { status: 409 });
     const brief = ai.text.trim() ? parseContactBrief(ai.text, calls, numbered?.lines ?? []) : null;
     if (!brief) return NextResponse.json({ error: "The brief didn't come back usable — try again." }, { status: 502 });

@@ -40,6 +40,8 @@ import {
 import { useEffect, useMemo, useRef, useState } from "react";
 import { formatInTimeZone } from "@/lib/datetime/format";
 import { errorText } from "@/lib/http/errorText";
+import { freedRunLine, heldRunLine, usePaidRunHold } from "@/lib/http/usePaidRunHold";
+import { OUTSIDE_VIEW_MAX_S, RIPPLE_TRACE_MAX_S } from "@/lib/http/webRunWindows";
 
 const STEP_META: Record<
   DiagnosisStep,
@@ -130,6 +132,12 @@ export default function DiagnosePage() {
   const [loadingRipples, setLoadingRipples] = useState(false);
   const [ripples, setRipples] = useState<RippleEffect[] | null>(null);
   const [rippleError, setRippleError] = useState("");
+  // Neither run is saved by the server, so a lost answer holds its button until that run has had time to finish, and the
+  // route's busy answer does the same (sweep 2026-12-26): a second press paid for a second run.
+  const outsideRun = usePaidRunHold(OUTSIDE_VIEW_MAX_S);
+  const outsideHold = outsideRun.holds.outside;
+  const rippleRun = usePaidRunHold(RIPPLE_TRACE_MAX_S);
+  const rippleHold = rippleRun.holds.ripples;
 
   // Step 6 — Decide
   const [chosenNote, setChosenNote] = useState("");
@@ -213,18 +221,22 @@ export default function DiagnosePage() {
     setLoadingOutside(true);
     setOutsideError("");
     try {
-      const res = await fetch("/api/diagnosis/outside-view", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          currentRead,
-          evidenceSummary: summarizeEvidence(patterns),
-          count: 3,
+      const out = await outsideRun.send<{ readings?: OutsideViewReading[]; error?: string }>("outside", () =>
+        fetch("/api/diagnosis/outside-view", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            currentRead,
+            evidenceSummary: summarizeEvidence(patterns),
+            count: 3,
+          }),
         }),
-      });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error ?? "outside view failed");
-      setRun((r) => ({ ...r, outsideViews: data.readings ?? [] }));
+      );
+      // Lost or already being written: the held line says so. A refusal says the route's own sentence.
+      if (out.kind === "skipped" || out.kind === "held") return;
+      if (out.kind === "refused") throw new Error(out.body?.error ?? "Couldn't generate outside views. Try again.");
+      const readings = out.body.readings ?? [];
+      setRun((r) => ({ ...r, outsideViews: readings }));
     } catch (err) {
       setOutsideError(errorText(err));
     } finally {
@@ -236,19 +248,21 @@ export default function DiagnosePage() {
     setLoadingRipples(true);
     setRippleError("");
     try {
-      const res = await fetch("/api/diagnosis/ripple-trace", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          problemTitle: hypothesisTitle,
-          diagnosis: hypothesisDiagnosis,
-          candidateAction,
-          contextSummary: summarizeEvidence(patterns),
+      const out = await rippleRun.send<{ ripples?: RippleEffect[]; error?: string }>("ripples", () =>
+        fetch("/api/diagnosis/ripple-trace", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            problemTitle: hypothesisTitle,
+            diagnosis: hypothesisDiagnosis,
+            candidateAction,
+            contextSummary: summarizeEvidence(patterns),
+          }),
         }),
-      });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error ?? "ripple trace failed");
-      setRipples(data.ripples ?? []);
+      );
+      if (out.kind === "skipped" || out.kind === "held") return;
+      if (out.kind === "refused") throw new Error(out.body?.error ?? "Couldn't trace the ripples. Try again.");
+      setRipples(out.body.ripples ?? []);
     } catch (err) {
       setRippleError(errorText(err));
     } finally {
@@ -425,7 +439,7 @@ export default function DiagnosePage() {
                     ))}
                   </ul>
                 ) : signalsMode === "live-error" ? (
-                  <EmptyHint text="Couldn't load signals — a temporary error, not an empty stream. Hit Refresh to try again." />
+                  <EmptyHint alert text="Couldn't load signals — a temporary error, not an empty stream. Press Refresh signals to try again." />
                 ) : signalsMode === "live-empty" ? (
                   <EmptyHint
                     text={
@@ -483,8 +497,8 @@ export default function DiagnosePage() {
                   className="w-full bg-surface border border-default rounded-xl px-4 py-3 text-sm text-primary placeholder:text-muted focus:outline-none focus:border-ember-400/50 focus:ring-1 focus:ring-ember-400/30 transition-colors resize-none leading-relaxed mb-3"
                 />
                 <button
-                  onClick={requestOutsideView}
-                  disabled={loadingOutside || !currentRead.trim()}
+                  onClick={() => void requestOutsideView()}
+                  disabled={loadingOutside || Boolean(outsideHold) || !currentRead.trim()}
                   className="flex items-center gap-2 bg-ember-400 hover:bg-ember-500 disabled:opacity-40 text-[#09090B] font-semibold px-4 py-2 rounded-lg transition-all text-xs"
                 >
                   <RefreshCw className={`w-3.5 h-3.5 ${loadingOutside ? "animate-spin" : ""}`} />
@@ -492,6 +506,14 @@ export default function DiagnosePage() {
                 </button>
                 {outsideError && (
                   <p role="alert" className="text-xs text-red-400 mt-2">{outsideError}</p>
+                )}
+                {outsideHold && !loadingOutside && (
+                  <p role="status" className="text-xs text-amber-700 dark:text-amber-300 mt-2">{heldRunLine(outsideHold, "The outside views")}</p>
+                )}
+                {outsideRun.freed === "outside" && !outsideHold && !loadingOutside && (
+                  <p role="alert" className="text-xs text-amber-700 dark:text-amber-300 mt-2">
+                    {freedRunLine("The outside views")} Press Generate outside views to ask again.
+                  </p>
                 )}
                 {run.outsideViews.length > 0 && (
                   <div className="space-y-3 mt-5">
@@ -577,14 +599,22 @@ export default function DiagnosePage() {
                   className="w-full bg-surface border border-default rounded-xl px-4 py-2.5 text-sm text-secondary placeholder:text-muted focus:outline-none focus:border-ember-400/50 mb-3"
                 />
                 <button
-                  onClick={requestRipples}
-                  disabled={loadingRipples || !candidateAction.trim()}
+                  onClick={() => void requestRipples()}
+                  disabled={loadingRipples || Boolean(rippleHold) || !candidateAction.trim()}
                   className="flex items-center gap-2 bg-ember-400 hover:bg-ember-500 disabled:opacity-40 text-[#09090B] font-semibold px-4 py-2 rounded-lg transition-all text-xs"
                 >
                   <RefreshCw className={`w-3.5 h-3.5 ${loadingRipples ? "animate-spin" : ""}`} />
                   {loadingRipples ? "Tracing ripples…" : "Trace ripples"}
                 </button>
                 {rippleError && <p role="alert" className="text-xs text-red-400 mt-2">{rippleError}</p>}
+                {rippleHold && !loadingRipples && (
+                  <p role="status" className="text-xs text-amber-700 dark:text-amber-300 mt-2">{heldRunLine(rippleHold, "The ripple trace")}</p>
+                )}
+                {rippleRun.freed === "ripples" && !rippleHold && !loadingRipples && (
+                  <p role="alert" className="text-xs text-amber-700 dark:text-amber-300 mt-2">
+                    {freedRunLine("The ripple trace")} Press Trace ripples to ask again.
+                  </p>
+                )}
                 {ripples && (
                   <div className="space-y-3 mt-5">
                     {ripples.length === 0 ? (
@@ -927,11 +957,12 @@ function StepCard({
   );
 }
 
-function EmptyHint({ text }: { text: string }) {
+// A failure said here is announced (sweep 2026-12-26); an empty stream is not.
+function EmptyHint({ text, alert = false }: { text: string; alert?: boolean }) {
   return (
     <div className="flex items-start gap-3 p-3 rounded-xl bg-surface border border-default">
       <CircleHelp className="w-4 h-4 text-muted flex-shrink-0 mt-0.5" />
-      <p className="text-xs text-muted leading-relaxed">{text}</p>
+      <p role={alert ? "alert" : undefined} className="text-xs text-muted leading-relaxed">{text}</p>
     </div>
   );
 }

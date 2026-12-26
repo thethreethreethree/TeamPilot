@@ -11,6 +11,8 @@ import { writeAccountBrief } from "@/lib/coach/remote/revenue/accountBriefRun";
 import { briefVerdicts } from "@/lib/coach/remote/revenue/briefAccess";
 import { alertChurnRisk } from "@/lib/coach/remote/revenue/churnRisk";
 import { sinceFromRequest } from "@/lib/coach/remote/revenue/briefWindow";
+import { withAiRunClaim } from "@/lib/api/aiRunClaim";
+import { accountBriefRunKey } from "@/lib/coach/paidRunKeys";
 
 export const maxDuration = 90;
 
@@ -24,6 +26,8 @@ export const maxDuration = 90;
  * their own access allows.
  * ?window=30|90|180 (C-AI-05): read only the account's calls from that many days back (briefWindow.ts). Any other value
  * is a 400.
+ * The write holds a run claim per account and basis (sweep 2026-12-26): a second press while the first is still being
+ * written is a 409 `building`, never paid twice; once it is saved, a press returns the stored brief.
  */
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 /** How many recent briefs the any-frame fallback looks through for one this reader may open. */
@@ -119,11 +123,14 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ aid
   if (!ac.linked) return NextResponse.json({ error: "Link calls to this account's deals first — the brief is read from its calls." }, { status: 409 });
   if (!ac.calls.length && frame.since) return NextResponse.json({ error: "No call with a transcript in this time frame — pick a longer one." }, { status: 409 });
   if (!ac.calls.length) return NextResponse.json({ error: "This account's calls have no transcripts yet." }, { status: 409 });
-  const r = await writeAccountBrief(createAdminClient(), { companyId: String(acc.company_id), accountId: aid, actorId: ctx.userId, aiCompanyId: ctx.companyId, calls: ac.calls });
-  if (r === "suppressed") return NextResponse.json({ error: "The coach isn't answering on this account right now." }, { status: 409 });
-  if (r === "unusable") return NextResponse.json({ error: "The brief didn't come back usable — try again." }, { status: 502 });
-  if (r === "failed") return NextResponse.json({ error: "The brief couldn't be saved — try again." }, { status: 500 });
-  // C-ACCT-07 (0477): a new brief that moves a customer into At risk tells the reps on its deals. Never fails the brief.
-  if (!r.stored) await alertChurnRisk(createAdminClient(), { companyId: String(acc.company_id), accountId: aid, actorId: ctx.userId });
-  return NextResponse.json({ brief: r.brief, createdAt: r.createdAt, stale: false });
+  const calls = ac.calls;
+  return withAiRunClaim({ key: accountBriefRunKey(aid, accountBasisKey(calls)), companyId: String(acc.company_id), maxDurationSeconds: maxDuration, label: "account-brief" }, async () => {
+    const r = await writeAccountBrief(createAdminClient(), { companyId: String(acc.company_id), accountId: aid, actorId: ctx.userId, aiCompanyId: ctx.companyId, calls });
+    if (r === "suppressed") return NextResponse.json({ error: "The coach isn't answering on this account right now." }, { status: 409 });
+    if (r === "unusable") return NextResponse.json({ error: "The brief didn't come back usable — try again." }, { status: 502 });
+    if (r === "failed") return NextResponse.json({ error: "The brief couldn't be saved — try again." }, { status: 500 });
+    // C-ACCT-07 (0477): a new brief that moves a customer into At risk tells the reps on its deals. Never fails the brief.
+    if (!r.stored) await alertChurnRisk(createAdminClient(), { companyId: String(acc.company_id), accountId: aid, actorId: ctx.userId });
+    return NextResponse.json({ brief: r.brief, createdAt: r.createdAt, stale: false });
+  });
 }

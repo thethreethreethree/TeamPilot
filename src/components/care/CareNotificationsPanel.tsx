@@ -3,6 +3,11 @@
 import { useCallback, useEffect, useState } from "react";
 import { Bell, Loader2 } from "lucide-react";
 import { useToast } from "@/components/ui/toast";
+import { answerMayHaveLanded } from "@/lib/http/fetchJson";
+
+// No answer, or a gateway page with no sentence: the preference may have been saved. It sets a value, so setting it again
+// is safe (sweep 2026-12-26).
+const TOGGLE_NO_ANSWER = "The server did not answer, so the change may or may not have been saved. Setting it again is safe.";
 
 /**
  * C.A.R.E notification preferences (settings pillar 3). Per-user, self-scoped via /api/me/care-notifications.
@@ -50,7 +55,8 @@ export function CareNotificationsPanel() {
       const d = await res.json().catch(() => null);
       if (!res.ok) {
         setCustomerReply(prev); // revert
-        toast.error("Couldn't save", d?.error ?? undefined);
+        if (answerMayHaveLanded(res.status, d)) toast.error(TOGGLE_NO_ANSWER);
+        else toast.error("Couldn't save", d?.error ?? undefined);
         return;
       }
       toast.success(
@@ -61,7 +67,7 @@ export function CareNotificationsPanel() {
       );
     } catch {
       setCustomerReply(prev);
-      toast.error("Couldn't reach the server.");
+      toast.error(TOGGLE_NO_ANSWER);
     } finally {
       setSaving(false);
     }

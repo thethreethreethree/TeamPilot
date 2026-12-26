@@ -90,6 +90,8 @@ import { UNSURE_TITLE } from "@/lib/http/fetchJson";
 import { dropHeld, heldIn, heldNote, notSentLine, restoreUnsent } from "@/lib/care/sendReadBack";
 import LoadFailedLine from "@/components/ui/LoadFailedLine";
 import { authoredCopies, readBackPost } from "@/lib/chats/postReadBack";
+import { usePaidRunHold } from "@/lib/http/usePaidRunHold";
+import { CHAT_SUMMARIZE_MAX_S } from "@/lib/http/webRunWindows";
 
 export default function TeamChatTopicPage() {
   const params = useParams<{ id: string }>();
@@ -135,6 +137,9 @@ export default function TeamChatTopicPage() {
   // message. Cleared when the modal closes.
   const [reviewingMessageId, setReviewingMessageId] = useState<string | null>(null);
   const [summarizeOpen, setSummarizeOpen] = useState(false);
+  // The summary's paid-run hold, here so it outlives the modal (sweep 2026-12-26): opening Summarize again while a lost
+  // run may still be going shows the held line instead of paying for a second summary.
+  const summarizeRun = usePaidRunHold(CHAT_SUMMARIZE_MAX_S);
   const [reviewOpen, setReviewOpen] = useState(false);
   // End-of-conversation Coach debrief (§3.6). Generated once when the
   // topic is closed; read back from the chain on revisit (no regen).
@@ -1819,6 +1824,7 @@ export default function TeamChatTopicPage() {
         <SummarizeModal
           topic={topic}
           messages={messages}
+          run={summarizeRun}
           onClose={() => setSummarizeOpen(false)}
           onPost={async (text) => {
             // How many copies of this summary I had posted, so a read-back after a failure can tell a new one.

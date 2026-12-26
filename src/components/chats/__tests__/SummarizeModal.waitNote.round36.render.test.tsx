@@ -1,18 +1,28 @@
 // @vitest-environment jsdom
-import { describe, it, expect, vi, afterEach } from "vitest";
-import { render, screen, cleanup, fireEvent, act } from "@testing-library/react";
+import { describe, it, expect, vi, afterEach, beforeEach } from "vitest";
+import { sseSummary } from "@/test/sse";
+import { render, screen, cleanup, fireEvent, act, waitFor } from "@testing-library/react";
 
 /**
  * Cross-exam round 36 (M33): a note from Escape pressed during the post must not show again when the thread is
  * checked afterwards, as nobody tried to close during the check.
  */
-vi.mock("@/lib/hooks/useSseStream", () => ({
-  useSseStream: () => ({ status: { state: "done", text: "Ship on Friday; Ana owns QA." }, run: vi.fn(), abort: vi.fn() }),
-}));
+// The summary streams from a stubbed route (sweep 2026-12-26: the modal reads the stream itself, for its paid-run hold).
+beforeEach(() => {
+  vi.stubGlobal("fetch", vi.fn(async () => sseSummary("Ship on Friday; Ana owns QA.")));
+});
 import { SummarizeModal } from "../SummarizeModal";
 import type { ChatTopic } from "@/lib/data/chats";
 
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+});
+/** Rendered, with the summary streamed in and Post on. */
+async function openModal(ui: React.ReactElement) {
+  render(ui);
+  await waitFor(() => expect((screen.getByRole("button", { name: /Post to conversation/ }) as HTMLButtonElement).disabled).toBe(false));
+}
 const topic = { id: "t1", title: "Launch", description: null } as unknown as ChatTopic;
 
 describe("the summary's wait note (round 36)", () => {
@@ -20,7 +30,7 @@ describe("the summary's wait note (round 36)", () => {
     let finish: (v: "unsure") => void = () => {};
     const onPost = vi.fn(() => new Promise<"unsure">((r) => { finish = r; }));
     const onCheck = vi.fn(() => new Promise<"not-posted">(() => {}));
-    render(<SummarizeModal topic={topic} messages={[]} onClose={vi.fn()} onPost={onPost} onCheck={onCheck} />);
+    await openModal(<SummarizeModal topic={topic} messages={[]} onClose={vi.fn()} onPost={onPost} onCheck={onCheck} />);
     await act(async () => { fireEvent.click(screen.getByRole("button", { name: /Post to conversation/ })); });
     fireEvent.keyDown(document, { key: "Escape" });
     expect(screen.getByText("Posting the summary. It can be closed once that is done.")).toBeTruthy();

@@ -1,4 +1,17 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
+import { courseDraftRunKey } from "@/lib/coach/remote/askRunKey";
+// The run claim (sweep 2026-12-26): the real withAiRunClaim over a stand-in once_claims store.
+const claims = vi.hoisted(() => ({ held: new Set<string>(), calls: [] as Array<[string, string]> }));
+vi.mock("@/lib/coach/remote/onceClaims", () => ({
+  claimOnce: async (_db: unknown, c: { key: string }) => (claims.calls.push(["claim", c.key]), claims.held.has(c.key) ? "taken" : "won"),
+  releaseOnce: async (_db: unknown, c: { key: string }) => void claims.calls.push(["release", c.key]),
+  releaseStaleOnce: async () => false,
+}));
+vi.mock("@/lib/supabase/admin", () => ({ createAdminClient: () => ({ admin: true }) }));
+beforeEach(() => {
+  claims.held.clear();
+  claims.calls = [];
+});
 
 /**
  * POST /api/coach/remote/courses/draft (C-ENAB-22 AI course builder). Pinned: managers only; the material must be
@@ -13,7 +26,6 @@ const st = vi.hoisted(() => ({
 vi.mock("@/lib/api/rateLimit", () => ({ rateLimit: () => null }));
 vi.mock("@/lib/api/requireSalesCoachManager", () => ({ requireSalesCoachManager: vi.fn(async () => (st.manager ? { userId: "mgr1", companyId: "co1" } : null)) }));
 vi.mock("@/lib/claude", () => ({ courseDraftCoach: vi.fn(async (a: { companyId?: string; userMessage: string }) => (st.calls.push(a), st.result)) }));
-vi.mock("@/lib/supabase/admin", () => ({ createAdminClient: () => { throw new Error("no database write expected"); } }));
 import { POST } from "../route";
 const post = (b: unknown) => POST(new Request("http://t/x", { method: "POST", body: JSON.stringify(b) }) as never);
 const SOURCE = `${"Open the call by confirming time. ".repeat(4)}\n\n${"Ask three open questions first. ".repeat(4)}`;
@@ -51,5 +63,22 @@ describe("course draft", () => {
     expect((await off.json()).error).toMatch(/AI is off/);
     st.result = { ...st.result, suppressed: false, text: "{}" };
     expect((await post({ source: SOURCE })).status).toBe(502);
+  });
+});
+
+describe("course draft run claim (sweep 2026-12-26)", () => {
+  it("the same material pressed again while the first is drafted: 409 busy, and the AI is asked once", async () => {
+    expect((await post({ source: SOURCE, topic: "openings" })).status).toBe(200);
+    const key = courseDraftRunKey("mgr1", { source: SOURCE.trim(), topic: "openings" });
+    expect(claims.calls).toEqual([["claim", key], ["release", key]]);
+    claims.held.add(key);
+    const r = await post({ source: SOURCE, topic: " openings " });
+    expect(r.status).toBe(409);
+    expect(await r.json()).toEqual({ error: "This is still being worked on. Check again in a minute.", building: true });
+    expect(st.calls).toHaveLength(1);
+  });
+  it("a refusal before the run takes no claim", async () => {
+    expect((await post({ source: "too short" })).status).toBe(400);
+    expect(claims.calls).toEqual([]);
   });
 });

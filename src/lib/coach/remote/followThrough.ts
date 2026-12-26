@@ -9,6 +9,9 @@ import { isRemoteContext } from "@/lib/coach/sessionContext";
 import { isSalesCall } from "@/lib/coach/v5/salesOnly";
 import { audioBaseIso } from "@/lib/coach/v5/segmentTiming";
 import { parseJsonReply } from "@/lib/llm/parseJsonReply";
+import { aiRunStaleMs, claimServerRun } from "@/lib/api/aiRunClaim";
+import { SESSION_RUN_HOLDER_MAX_S } from "@/lib/coach/v5/sessionRunWindow";
+import { followThroughRunKey } from "./macroRunKeys";
 
 /**
  * RSS Phase 6 — the follow-through read of a phone/video sales call (Gong F25.11 AI outcome, F26.4 callbacks;
@@ -141,7 +144,8 @@ export async function loadLines(db: SupabaseClient, sessionId: string, audioBase
  * Pipeline + on-demand: read the call once per transcript version and store it. Never throws. Returns the stored
  * row's id, or null (not a remote sales call, no transcript, AI suppressed/failed, migration missing).
  */
-export async function runFollowThrough(sessionId: string, client?: SupabaseClient): Promise<string | null> {
+// opts.onBusy (sweep 2026-12-26): another run holds this version's read, so nothing was read here; the route says so.
+export async function runFollowThrough(sessionId: string, client?: SupabaseClient, opts: { onBusy?: () => void } = {}): Promise<string | null> {
   try {
     const admin = client ?? createAdminClient();
     const { data: s, error: sErr } = await admin
@@ -169,54 +173,66 @@ export async function runFollowThrough(sessionId: string, client?: SupabaseClien
     }
     if (existing) return String(existing.id);
 
-    const callDate = new Date(session.started_at);
-    // The call's day in the company's zone (review 2026-12-20): the model dates "tomorrow" against it, and the UTC date
-    // of an evening call in the US is the next day, so a due date came back a day late. A failed zone read is UTC.
-    const { data: co, error: coErr } = await admin.from("companies").select("timezone").eq("id", session.company_id).maybeSingle();
-    if (coErr) console.error(`[call date] company timezone read failed company=${session.company_id}: ${coErr.message}`);
-    const callDay = dayInZone(callDate.toISOString(), (co as { timezone?: string | null } | null)?.timezone ?? null);
-    const r = await followThroughCoach({
-      companyId: session.company_id,
-      systemPrompt: FOLLOW_THROUGH_SYSTEM + CONVERSATION_IS_DATA,
-      userMessage: `Call date: ${callDay}\n\nTranscript:\n${numberedTranscript(loaded.lines)}`,
-      sessionId,
-    });
-    if (r.suppressed || !r.text.trim()) return null;
-    const read = parseFollowThrough(r.text, loaded.lines, callDate);
-
-    // A plain insert: Postgres refuses ON CONFLICT (even DO NOTHING) on a table with an UPDATE rule (0281:44), so
-    // the once-per-version guarantee is the unique constraint, and a concurrent writer's row is read back on 23505.
-    const { data: row, error } = await admin
-      .from("session_follow_through")
-      .insert(
-        {
-          session_id: sessionId,
-          company_id: session.company_id,
-          rep_id: session.agent_id,
-          transcript_version: loaded.version,
-          suggested_outcome: read.suggestedOutcome,
-          outcome_why: read.why,
-          outcome_seq: read.outcomeSeq,
-          callbacks: read.callbacks,
-        },
-      )
-      .select("id")
-      .maybeSingle();
-    if (error?.code === "23505") {
-      const { data: raced } = await admin
-        .from("session_follow_through")
-        .select("id")
-        .eq("company_id", session.company_id)
-        .eq("session_id", sessionId)
-        .eq("transcript_version", loaded.version)
-        .maybeSingle();
-      return raced ? String(raced.id) : null;
-    }
-    if (error) {
-      console.error(`[followThrough] store failed session=${sessionId}: ${error.message}`);
+    // One read of this transcript version at a time, across every server (sweep 2026-12-26): two presses, or a press
+    // beside the post-call generation (maxDuration 300), each found no row yet and paid for the same read. A read another
+    // run holds is left to it; it stores its own row.
+    const release = await claimServerRun({ key: followThroughRunKey(sessionId, loaded.version), companyId: session.company_id, staleMs: aiRunStaleMs(SESSION_RUN_HOLDER_MAX_S), label: "followThrough" });
+    if (!release) {
+      opts.onBusy?.();
       return null;
     }
-    return row ? String(row.id) : null;
+    try {
+      const callDate = new Date(session.started_at);
+      // The call's day in the company's zone (review 2026-12-20): the model dates "tomorrow" against it, and the UTC date
+      // of an evening call in the US is the next day, so a due date came back a day late. A failed zone read is UTC.
+      const { data: co, error: coErr } = await admin.from("companies").select("timezone").eq("id", session.company_id).maybeSingle();
+      if (coErr) console.error(`[call date] company timezone read failed company=${session.company_id}: ${coErr.message}`);
+      const callDay = dayInZone(callDate.toISOString(), (co as { timezone?: string | null } | null)?.timezone ?? null);
+      const r = await followThroughCoach({
+        companyId: session.company_id,
+        systemPrompt: FOLLOW_THROUGH_SYSTEM + CONVERSATION_IS_DATA,
+        userMessage: `Call date: ${callDay}\n\nTranscript:\n${numberedTranscript(loaded.lines)}`,
+        sessionId,
+      });
+      if (r.suppressed || !r.text.trim()) return null;
+      const read = parseFollowThrough(r.text, loaded.lines, callDate);
+
+      // A plain insert: Postgres refuses ON CONFLICT (even DO NOTHING) on a table with an UPDATE rule (0281:44), so
+      // the once-per-version guarantee is the unique constraint, and a concurrent writer's row is read back on 23505.
+      const { data: row, error } = await admin
+        .from("session_follow_through")
+        .insert(
+          {
+            session_id: sessionId,
+            company_id: session.company_id,
+            rep_id: session.agent_id,
+            transcript_version: loaded.version,
+            suggested_outcome: read.suggestedOutcome,
+            outcome_why: read.why,
+            outcome_seq: read.outcomeSeq,
+            callbacks: read.callbacks,
+          },
+        )
+        .select("id")
+        .maybeSingle();
+      if (error?.code === "23505") {
+        const { data: raced } = await admin
+          .from("session_follow_through")
+          .select("id")
+          .eq("company_id", session.company_id)
+          .eq("session_id", sessionId)
+          .eq("transcript_version", loaded.version)
+          .maybeSingle();
+        return raced ? String(raced.id) : null;
+      }
+      if (error) {
+        console.error(`[followThrough] store failed session=${sessionId}: ${error.message}`);
+        return null;
+      }
+      return row ? String(row.id) : null;
+    } finally {
+      await release();
+    }
   } catch (err) {
     console.error(`[followThrough] threw session=${sessionId}:`, err);
     return null;

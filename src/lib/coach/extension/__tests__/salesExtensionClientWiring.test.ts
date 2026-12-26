@@ -214,8 +214,10 @@ describe("Sales Coach content.js — streaming Suggested Response + honest progr
     const BG = readFileSync(join(ROOT, "extension-sales", "background.js"), "utf-8");
     expect(BG).toContain("function hostLabel");
     expect(BG).toMatch(/error: "network", host: hostLabel\(base\), custom: !!apiBase/);
-    expect(CONTENT).toMatch(/resp\.status === 0 && resp\.data\?\.error === "network"/);
-    expect(CONTENT).toMatch(/Couldn't reach \$\{esc\(host\)\}/);
+    // Sweep 2026-12-26: a failed fetch can be a connection cut after the request went out, so the run is held as a lost
+    // answer rather than called unreachable; a custom apiBase is still named so a stopped dev server is self-evident.
+    expect(CONTENT).toMatch(/status === 0 && resp\.data\?\.custom/);
+    expect(CONTENT).toMatch(/A custom API address is set \(\$\{esc\(resp\.data\.host/);
     expect(CONTENT).toMatch(/apiBase override/);
   });
 });

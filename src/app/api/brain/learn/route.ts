@@ -2,6 +2,8 @@ import { NextRequest, NextResponse } from "next/server";
 import { runLearningCycle } from "@/lib/brain/learn";
 import { getCurrentCompanyId } from "@/lib/supabase/auth-helpers";
 import { rateLimit } from "@/lib/api/rateLimit";
+import { withAiRunClaim } from "@/lib/api/aiRunClaim";
+import { brainLearnRunKey } from "@/lib/brain/learnHold";
 
 // The learning cycle runs a distillation LLM call over a full JSON evidence payload
 // (gatherEvidence → llmCall), which routinely exceeds Vercel's ~10s default function
@@ -31,6 +33,10 @@ export async function POST(req: NextRequest) {
       { status: 401 }
     );
   }
-  const result = await runLearningCycle(companyId);
-  return NextResponse.json(result, { status: result.ok ? 200 : 500 });
+  // One cycle per company at a time (sweep 2026-12-26): a second press, a second tab or a teammate while a cycle is still
+  // running gets the 409 busy answer instead of paying for a second distillation and appending to the log twice.
+  return await withAiRunClaim({ key: brainLearnRunKey(companyId), companyId, maxDurationSeconds: maxDuration, label: "brain-learn" }, async () => {
+    const result = await runLearningCycle(companyId);
+    return NextResponse.json(result, { status: result.ok ? 200 : 500 });
+  });
 }

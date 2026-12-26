@@ -8,6 +8,11 @@ import { TeamTrainingBriefPanel } from "@/components/sales-coach/TeamTrainingBri
 // Type-only (the module is server-only — erased at build, so no runtime import of it into this client page).
 import type { RepPracticeSummary, ManagerPracticeSummary, TeamPracticeSummary } from "@/lib/coach/v5/practiceAnalytics";
 import type { CoachingMaterial } from "@/lib/coach/v5/coachingMaterial";
+import { freedRunLine, heldRunLine, usePaidRunHold, type RunHold } from "@/lib/http/usePaidRunHold";
+
+/** The coaching-material route's maxDuration (src/app/api/coach/sales-session/coaching-material/route.ts). */
+const MATERIAL_MAX_S = 60;
+const MATERIAL_WHAT = "The guide";
 
 /**
  * /dashboard/sales-coach/training — the Training tab (founder 2026-08-26).
@@ -129,7 +134,21 @@ function MyPractice({ practice }: { practice?: RepPracticeSummary }) {
 
 // A short coaching guide for one skill, generated from the company's methodology (founder 2026-08-27). Read alongside
 // the live practice. Honest "couldn't load" state; never a fabricated guide (§3.4).
-function MaterialPanel({ material, loading, onRetry }: { material: CoachingMaterial | null | undefined; loading: boolean; onRetry: () => Promise<unknown> }) {
+function MaterialPanel({
+  material,
+  loading,
+  onRetry,
+  hold,
+  freed,
+  refusal,
+}: {
+  material: CoachingMaterial | null | undefined;
+  loading: boolean;
+  onRetry: () => Promise<unknown>;
+  hold?: RunHold;
+  freed?: boolean;
+  refusal?: string | null;
+}) {
   if (loading) {
     return (
       <p className="text-[11px] text-muted flex items-center gap-2 mt-2">
@@ -138,6 +157,13 @@ function MaterialPanel({ material, loading, onRetry }: { material: CoachingMater
       </p>
     );
   }
+  // A guide whose answer was lost, or that is already being written (sweep 2026-12-26): it is never saved, so Learn and
+  // Try again stay off until that run has had time to finish, then one sentence says it can be asked for again.
+  if (hold) return <p role="status" className="text-[11px] text-amber-700 dark:text-amber-300 mt-2">{heldRunLine(hold, MATERIAL_WHAT, "asking for it again stays off")}</p>;
+  if (freed && !material) {
+    return <LoadFailedLine onRetry={onRetry} className="text-[11px] text-muted mt-2">{freedRunLine(MATERIAL_WHAT)}</LoadFailedLine>;
+  }
+  if (refusal) return <LoadFailedLine onRetry={onRetry} className="text-[11px] text-muted mt-2">{refusal}</LoadFailedLine>;
   if (material === null) {
     return <LoadFailedLine onRetry={onRetry} className="text-[11px] text-muted mt-2">Couldn&apos;t load a guide right now.</LoadFailedLine>;
   }
@@ -173,25 +199,34 @@ function FocusItem({ text, practiceable }: { text: string; practiceable: boolean
   const [open, setOpen] = useState(false);
   const [material, setMaterial] = useState<CoachingMaterial | null | undefined>(undefined);
   const [loading, setLoading] = useState(false);
+  const [refusal, setRefusal] = useState<string | null>(null);
+  const materialRun = usePaidRunHold(MATERIAL_MAX_S);
+  const sendMaterial = materialRun.send;
 
   // Try again on the guide's failure line asks once more, as reopening it does (2026-12-24 sweep: the line said only
-  // to try again in a moment).
+  // to try again in a moment). A lost answer, or the route's busy answer, holds it instead (sweep 2026-12-26). A guide
+  // that came back malformed (material null with a 200) is a finished run, so Try again there may pay again, honestly.
   const fetchMaterial = useCallback(async () => {
-      setLoading(true);
-      try {
-        const res = await fetch("/api/coach/sales-session/coaching-material", {
+    setLoading(true);
+    setRefusal(null);
+    try {
+      const out = await sendMaterial<{ material?: CoachingMaterial | null; error?: string }>("material", () =>
+        fetch("/api/coach/sales-session/coaching-material", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ focus: text }),
-        });
-        const d = (res.ok ? await res.json() : { material: null }) as { material: CoachingMaterial | null };
-        setMaterial(d?.material ?? null);
-      } catch {
+        }));
+      if (out.kind === "held" || out.kind === "skipped") return;
+      if (out.kind === "refused") {
         setMaterial(null);
-      } finally {
-        setLoading(false);
+        setRefusal(out.body?.error ?? "Couldn't load a guide right now.");
+        return;
       }
-  }, [text]);
+      setMaterial(out.body.material ?? null);
+    } finally {
+      setLoading(false);
+    }
+  }, [text, sendMaterial]);
   const toggleLearn = useCallback(async () => {
     const next = !open;
     setOpen(next);
@@ -225,7 +260,7 @@ function FocusItem({ text, practiceable }: { text: string; practiceable: boolean
           </Link>
         </span>
       </div>
-      {open && <MaterialPanel material={material} loading={loading} onRetry={fetchMaterial} />}
+      {open && <MaterialPanel material={material} loading={loading} onRetry={fetchMaterial} hold={materialRun.holds.material} freed={materialRun.freed === "material"} refusal={refusal} />}
     </li>
   );
 }

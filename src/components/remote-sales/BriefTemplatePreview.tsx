@@ -3,7 +3,8 @@
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { Eye, Loader2 } from "lucide-react";
-import { errorText } from "@/lib/http/errorText";
+import { freedRunLine, heldRunLine, usePaidRunHold } from "@/lib/http/usePaidRunHold";
+import { stableKey } from "@/lib/http/lostAnswer";
 
 type CallRow = { sessionId: string; repName: string | null; callLabel: string | null; startedAt: string };
 type Answer = { question: string; answer: string; seqs: number[] };
@@ -11,16 +12,23 @@ type Answer = { question: string; answer: string; seqs: number[] };
 /**
  * Gong gap C-AI-04: try an unsaved brief template on one of the calls this manager can open, before saving it. The
  * answers come from the same AI step a saved template runs; nothing is stored. Calls are the newest from call search,
- * which reads through the caller's own access.
+ * which reads through the caller's own access. A preview whose answer was lost, or that the route says is already being
+ * written, holds the button for that call and those questions until that run has had time to finish (usePaidRunHold,
+ * sweep 2026-12-26): nothing is saved, so one press pays for one preview.
  */
+/** The preview route's maxDuration (src/app/api/coach/remote/brief-templates/preview/route.ts). */
+const PREVIEW_MAX_S = 60;
+const WHAT = "The preview on this call";
 export function BriefTemplatePreview({ sections }: { sections: Array<{ question: string; instructions: string }> }) {
   const [calls, setCalls] = useState<CallRow[] | null>(null);
   const [callsFailed, setCallsFailed] = useState(false);
   const [sessionId, setSessionId] = useState("");
   const [answers, setAnswers] = useState<Answer[] | null>(null);
   const [tried, setTried] = useState<string | null>(null);
-  const [note, setNote] = useState<string | null>(null);
+  // `alert`: a refusal, announced as one; a note that only informs is a status.
+  const [note, setNote] = useState<{ text: string; alert: boolean } | null>(null);
   const [busy, setBusy] = useState(false);
+  const previewRun = usePaidRunHold(PREVIEW_MAX_S);
 
   useEffect(() => {
     let live = true;
@@ -40,22 +48,22 @@ export function BriefTemplatePreview({ sections }: { sections: Array<{ question:
   }, []);
 
   const ready = sections.length > 0 && sections.every((s) => s.question.trim());
+  // The run this button would pay for: the call and the questions as they stand (the route's claim is keyed the same way).
+  const runKey = `${sessionId}:${stableKey(sections)}`;
+  const hold = previewRun.holds[runKey];
   const run = async () => {
     setBusy(true);
     setNote(null);
     setAnswers(null);
+    const sent = sessionId;
     try {
-      const r = await fetch("/api/coach/remote/brief-templates/preview", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ sessionId, sections }) });
-      const j = (await r.json().catch(() => ({}))) as { answers?: Answer[] | null; suppressed?: boolean; error?: string };
-      if (!r.ok) throw new Error(j.error ?? "Couldn't preview it — try again.");
-      if (j.suppressed) {
-        setNote("The coach isn't answering on this account right now, so there's nothing to preview.");
-        return;
-      }
-      setAnswers(j.answers ?? []);
-      setTried(sessionId);
-    } catch (e) {
-      setNote(errorText(e, "Couldn't preview it — try again."));
+      const out = await previewRun.send<{ answers?: Answer[] | null; suppressed?: boolean; error?: string }>(runKey, () =>
+        fetch("/api/coach/remote/brief-templates/preview", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ sessionId: sent, sections }) }));
+      if (out.kind === "held" || out.kind === "skipped") return;
+      if (out.kind === "refused") return setNote({ text: out.body?.error ?? "Couldn't preview it — try again.", alert: true });
+      if (out.body.suppressed) return setNote({ text: "The coach isn't answering on this account right now, so there's nothing to preview.", alert: false });
+      setAnswers(out.body.answers ?? []);
+      setTried(sent);
     } finally {
       setBusy(false);
     }
@@ -77,12 +85,14 @@ export function BriefTemplatePreview({ sections }: { sections: Array<{ question:
           <select value={sessionId} onChange={(e) => setSessionId(e.currentTarget.value)} aria-label="Call to try it on" className="min-w-0 flex-1 rounded-lg border border-default bg-surface px-2 py-1 text-xs text-primary">
             {calls.map((c) => <option key={c.sessionId} value={c.sessionId}>{label(c)}</option>)}
           </select>
-          <button type="button" disabled={busy || !ready || !sessionId} onClick={() => void run()} className="inline-flex items-center gap-1 rounded-lg border border-default px-2 py-1 text-xs text-primary disabled:opacity-50">
+          <button type="button" disabled={busy || !ready || !sessionId || Boolean(hold)} onClick={() => void run()} className="inline-flex items-center gap-1 rounded-lg border border-default px-2 py-1 text-xs text-primary disabled:opacity-50">
             {busy ? <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden /> : <Eye className="h-3.5 w-3.5" aria-hidden />} {busy ? "Trying…" : "Try it on this call"}
           </button>
         </div>
       )}
-      {note && <p role="status" className="text-xs text-amber-700 dark:text-amber-300">{note}</p>}
+      {note && <p role={note.alert ? "alert" : "status"} className="text-xs text-amber-700 dark:text-amber-300">{note.text}</p>}
+      {hold && !busy && <p role="status" className="text-xs text-amber-700 dark:text-amber-300">{heldRunLine(hold, WHAT)}</p>}
+      {previewRun.freed === runKey && !hold && !busy && <p role="alert" className="text-xs text-amber-700 dark:text-amber-300">{freedRunLine(WHAT)}</p>}
       {answers && (
         <div className="space-y-1.5">
           <ol className="space-y-1.5">

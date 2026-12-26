@@ -40,7 +40,20 @@ export function agentRunKey(userId: string, agentId: string, sessionIds: string[
  * question): once_claims keys are 200 characters at most and hold ids only, never a customer's words. The longest,
  * "pre-meeting-draft:" with a uuid and a hash, is 119. Pure.
  */
-type HashedRunKind = "engage-draft" | "battlecard" | "detractors" | "pre-meeting-draft" | "renewal-draft" | "rescue-draft" | "ask-accounts" | "ask-pipeline";
+type HashedRunKind =
+  | "engage-draft"
+  | "battlecard"
+  | "detractors"
+  | "pre-meeting-draft"
+  | "renewal-draft"
+  | "rescue-draft"
+  | "ask-accounts"
+  | "ask-pipeline"
+  | "agent-draft"
+  | "flow-draft"
+  | "rephrase"
+  | "course-draft"
+  | "scenario-draft";
 function hashedRunKey(kind: HashedRunKind, userId: string, parts: unknown[]): string {
   return `${kind}:${userId}:${createHash("sha256").update(JSON.stringify(parts)).digest("hex")}`;
 }
@@ -73,4 +86,42 @@ export function askAccountsRunKey(userId: string, run: { question: string; scope
 /** An Ask across a pipeline: the question, whose pipeline (a rep's id, or the team), the day and the thread so far. */
 export function askPipelineRunKey(userId: string, run: { question: string; repId: string | null; today: string | null; history: unknown[] }): string {
   return hashedRunKey("ask-pipeline", userId, [run.question.trim(), run.repId, run.today, run.history]);
+}
+
+/**
+ * The drafts and the tone rewrite that save nothing (sweep 2026-12-26): an agent or a flow from a description, an email
+ * in another tone, a course from pasted material, a practice scenario from a call. A second press while the first was
+ * still running paid again. The same kind, asker and one sha256 as above; the longest, "scenario-draft:", is 116.
+ */
+/** An agent drafted from a manager's words: the words, trimmed (as the route reads them). */
+export function agentDraftRunKey(userId: string, description: string): string {
+  return hashedRunKey("agent-draft", userId, [description.trim()]);
+}
+
+/** A flow drafted from a description: the description, trimmed. */
+export function flowDraftRunKey(userId: string, description: string): string {
+  return hashedRunKey("flow-draft", userId, [description.trim()]);
+}
+
+/** An email rewritten in a tone: the text (trimmed, as the route reads it) and the tone. */
+export function rephraseRunKey(userId: string, run: { text: string; tone: string }): string {
+  return hashedRunKey("rephrase", userId, [run.text.trim(), run.tone]);
+}
+
+/** A course drafted from pasted material: the material and the focus (no focus and a blank one are the same). */
+export function courseDraftRunKey(userId: string, run: { source: string; topic: string | null }): string {
+  return hashedRunKey("course-draft", userId, [run.source.trim(), run.topic?.trim() || null]);
+}
+
+/** A practice scenario drafted from a call: the call. */
+export function scenarioDraftRunKey(userId: string, sessionId: string): string {
+  return hashedRunKey("scenario-draft", userId, [sessionId]);
+}
+
+/**
+ * The System's response in an in-thread Decision Dialogue (sweep 2026-12-26): one per dialogue, whoever asks, because
+ * the dialogue holds one response and the read before it is locked once it exists. The dialogue's id only: 51 characters.
+ */
+export function topicDecisionRunKey(decisionId: string): string {
+  return `topic-decision:${decisionId}`;
 }

@@ -2,6 +2,11 @@
 
 import { useState } from "react";
 import type { SpeakerNames, SpeakerSide } from "@/lib/coach/remote/speakerNames";
+import { answerMayHaveLanded } from "@/lib/http/fetchJson";
+
+// No answer, or a gateway page with no sentence: the name may have been saved. Names are append-only and the newest wins
+// (speaker-names/route.ts insert; latestSpeakerNames), so saving again is safe (sweep 2026-12-26).
+const NAME_NO_ANSWER = "The server did not answer, so the names may or may not have been saved. Saving them again is safe.";
 
 /**
  * "Name the speakers" on a phone/video call's transcript (0343; Gong ledger F8.5): the rep's and the customer's names
@@ -27,7 +32,7 @@ export function SpeakerNamesForm({ sessionId, names, onSaved }: { sessionId: str
         });
         const j = (await r.json().catch(() => ({}))) as { error?: string; name?: string | null };
         if (!r.ok) {
-          setMsg(j.error ?? "Couldn't save the name.");
+          setMsg(answerMayHaveLanded(r.status, j) ? NAME_NO_ANSWER : j.error ?? "Couldn't save the name.");
           onSaved(next);
           return;
         }
@@ -38,7 +43,9 @@ export function SpeakerNamesForm({ sessionId, names, onSaved }: { sessionId: str
       setMsg("Saved.");
       setOpen(false);
     } catch {
-      setMsg("Couldn't reach the server. Try again.");
+      // The sides saved before the lost one are shown; the typed names stay in the open form (sweep 2026-12-26).
+      onSaved(next);
+      setMsg(NAME_NO_ANSWER);
     } finally {
       setBusy(false);
     }

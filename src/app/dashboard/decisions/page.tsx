@@ -32,6 +32,8 @@ import { formatInTimeZone } from "@/lib/datetime/format";
 import { errorText } from "@/lib/http/errorText";
 import { sendJson } from "@/lib/http/fetchJson";
 import { storedDecisionDialogue } from "@/lib/llm/decisionDialogue";
+import { freedRunLine, heldRunLine, usePaidRunHold } from "@/lib/http/usePaidRunHold";
+import { DECISION_DIALOGUE_MAX_S } from "@/lib/http/webRunWindows";
 
 interface DialogueResponse {
   engagement: string;
@@ -130,6 +132,10 @@ export default function DecisionsPage() {
   // corruption. A ref flips synchronously so the 2nd call bails.
   const persistingRef = useRef(false);
   const loadingRef = useRef(false);
+  // The System's reply is not saved by the server, so a lost answer holds Ask the System until that run has had time to
+  // finish, and the route's busy answer does the same (sweep 2026-12-26): a second press paid for a second reply.
+  const replyRun = usePaidRunHold(DECISION_DIALOGUE_MAX_S);
+  const replyHold = replyRun.holds.reply;
   const [persistedDecisionId, setPersistedDecisionId] = useState<string | null>(
     null
   );
@@ -375,13 +381,17 @@ export default function DecisionsPage() {
     setLoading(true);
     setError("");
     try {
-      const res = await fetch("/api/ai/decision-dialogue", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ situation, userDiagnosis, userProposal }),
-      });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error ?? "Could not generate a response.");
+      const out = await replyRun.send<DialogueResponse & { suppressed?: boolean; error?: string }>("reply", () =>
+        fetch("/api/ai/decision-dialogue", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ situation, userDiagnosis, userProposal }),
+        }),
+      );
+      // Lost or already being written: the held line says so, and the words stay in their boxes.
+      if (out.kind === "skipped" || out.kind === "held") return;
+      if (out.kind === "refused") throw new Error(out.body?.error ?? "Could not generate a response.");
+      const data = out.body;
       // Guidance off for this account (§3.4) answers 200 { suppressed } with no response: shown as a response, the
       // card read suggestion.action off it and the page crashed.
       if (data.suppressed || !data.suggestion) throw new Error("The System isn't giving guidance on this account right now.");
@@ -551,6 +561,14 @@ export default function DecisionsPage() {
               />
             </div>
             {error && <p role="alert" className="text-xs text-red-400 mt-3">{error}</p>}
+            {replyHold && !loading && (
+              <p role="status" className="text-xs text-amber-700 dark:text-amber-300 mt-3">{heldRunLine(replyHold, "The System's reply")}</p>
+            )}
+            {replyRun.freed === "reply" && !replyHold && !loading && (
+              <p role="alert" className="text-xs text-amber-700 dark:text-amber-300 mt-3">
+                {freedRunLine("The System's reply")} Press Ask the System to ask again.
+              </p>
+            )}
             {phase === "elicit" && (
               <div className="mt-4 flex items-center justify-between">
                 <button
@@ -560,9 +578,9 @@ export default function DecisionsPage() {
                   ← back to situation
                 </button>
                 <button
-                  onClick={requestSystemResponse}
+                  onClick={() => void requestSystemResponse()}
                   disabled={
-                    loading || !userDiagnosis.trim() || !userProposal.trim()
+                    loading || Boolean(replyHold) || !userDiagnosis.trim() || !userProposal.trim()
                   }
                   className="flex items-center gap-2 bg-ember-400 hover:bg-ember-500 disabled:opacity-40 text-[#09090B] font-semibold px-5 py-2.5 rounded-lg transition-all shadow-glow hover:shadow-none text-sm"
                 >

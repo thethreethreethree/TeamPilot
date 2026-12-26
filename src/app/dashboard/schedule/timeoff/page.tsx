@@ -7,6 +7,8 @@ import { ScheduleNav } from "@/components/schedule/ScheduleNav";
 import LoadFailedLine from "@/components/ui/LoadFailedLine";
 import { namingSignedOut } from "@/lib/http/signedOut";
 import { answerMayHaveLanded } from "@/lib/http/fetchJson";
+import { freedRunLine, heldRunLine, usePaidRunHold } from "@/lib/http/usePaidRunHold";
+import { TIMEOFF_EVALUATE_MAX_S } from "@/lib/http/webRunWindows";
 
 /**
  * Schedule Management System — time-off review (Phase 5/6). A manager records a staff time-off request,
@@ -86,7 +88,13 @@ export default function TimeOffReviewPage() {
 
   // Same rule as the server (timeOffRangeInOrder): a range that ends before it starts covers no day.
   const reversed = Boolean(start && end && end < start);
-  const canEval = employeeId && start && end && !reversed && busy === null;
+  // The advisory proposal is not saved, so a lost evaluation holds Evaluate impact for the same person and days until
+  // that run has had time to finish, and the route's busy answer does the same (sweep 2026-12-26): a second press paid
+  // for a second proposal. Another person or other days is another run, and is not held.
+  const evalRun = usePaidRunHold(TIMEOFF_EVALUATE_MAX_S);
+  const evalKey = JSON.stringify([employeeId, start, end]);
+  const evalHold = evalRun.holds[evalKey];
+  const canEval = employeeId && start && end && !reversed && busy === null && !evalHold;
 
   // Any input change invalidates a prior evaluation: a decision must act on a FRESH evaluation of the
   // CURRENT inputs, never a stale verdict computed for a different employee/date range. Without this, a
@@ -141,14 +149,20 @@ export default function TimeOffReviewPage() {
     setError(null);
     setDone(null);
     try {
-      const res = await fetch("/api/schedule/timeoff/evaluate", {
-        method: "POST", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ employeeId, start, end }),
-      });
-      if (!res.ok) { setError("Couldn't evaluate the request. Check the dates and try again."); return; }
-      setEvaluation(await res.json());
-    } catch { setError("Couldn't reach the server."); }
-    finally { setBusy(null); }
+      const out = await evalRun.send<Evaluation & { error?: string }>(evalKey, () =>
+        fetch("/api/schedule/timeoff/evaluate", {
+          method: "POST", headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ employeeId, start, end }),
+        }),
+      );
+      // Lost or already being written: the held line says so. A refusal says the route's own sentence.
+      if (out.kind === "skipped" || out.kind === "held") return;
+      if (out.kind === "refused" || !out.body.verdict) {
+        setError((out.kind === "refused" ? out.body?.error : null) ?? "Couldn't evaluate the request. Check the dates and try again.");
+        return;
+      }
+      setEvaluation(out.body);
+    } finally { setBusy(null); }
   };
 
   // A decision whose write got no answer and is not in the list read again (round 36): while the person, type and
@@ -310,6 +324,14 @@ export default function TimeOffReviewPage() {
           {busy === "eval" ? <Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden /> : <Sparkles className="w-3.5 h-3.5" aria-hidden />}
           Evaluate impact
         </button>
+        {evalHold && busy !== "eval" && (
+          <p role="status" className="text-xs text-amber-700 dark:text-amber-300">{heldRunLine(evalHold, "The evaluation")}</p>
+        )}
+        {evalRun.freed === evalKey && !evalHold && busy !== "eval" && (
+          <p role="alert" className="text-xs text-amber-700 dark:text-amber-300">
+            {freedRunLine("The evaluation")} Press Evaluate impact to ask again.
+          </p>
+        )}
       </div>
 
       {done && (

@@ -8,6 +8,8 @@ import {
   generateConversationDissect, DissectUnavailableError,
   MAX_SOURCE_CHARS,
 } from "@/lib/dissect/engine";
+import { withAiRunClaim } from "@/lib/api/aiRunClaim";
+import { dissectAnalyzeRunKey } from "@/lib/api/webRunKeys";
 
 /**
  * POST /api/dissect/analyze
@@ -47,16 +49,20 @@ export async function POST(req: NextRequest) {
   // No company (signed out of a team, or removed): refuse before any paid AI call. Leaving companyId
   // out would skip the §3.4 control gate and bill nobody (review 2026-12-14).
   if (!companyId) return NextResponse.json({ error: "Your account is not on a team." }, { status: 403 });
-  let dissect;
-  try {
-    dissect = await generateConversationDissect({
-      companyId,
-      sourceText: body.content,
-    });
-  } catch (e) {
-    if (!(e instanceof DissectUnavailableError)) throw e;
-    return NextResponse.json({ error: "Dissect couldn't reach the AI. Try again in a moment." }, { status: 502 });
-  }
-
-  return NextResponse.json({ dissect });
+  // One paid dissect at a time per person and pasted text (sweep 2026-12-26): it is never saved until Save the topic, so
+  // a second press while the first was still being written found nothing and paid again. It now gets the 409 busy answer.
+  const key = dissectAnalyzeRunKey(auth.user.id, body.content);
+  return withAiRunClaim({ key, companyId, maxDurationSeconds: maxDuration, label: "dissect/analyze" }, async () => {
+    let dissect;
+    try {
+      dissect = await generateConversationDissect({
+        companyId,
+        sourceText: body.content,
+      });
+    } catch (e) {
+      if (!(e instanceof DissectUnavailableError)) throw e;
+      return NextResponse.json({ error: "Dissect couldn't reach the AI. Try again in a moment." }, { status: 502 });
+    }
+    return NextResponse.json({ dissect });
+  });
 }

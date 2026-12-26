@@ -30,6 +30,8 @@ test('the copy that reached the thread is found', () => {
   assert.equal(landedCopy([row({})], held, ME)?.id, 'm1');
   // The server's clock may run a little behind the phone's.
   assert.equal(landedCopy([row({ createdAt: new Date(NOW - LANDED_SKEW_MS + 1000).toISOString() })], held, ME)?.id, 'm1');
+  // Exactly at the edge of that allowance still counts (review round 47).
+  assert.equal(landedCopy([row({ createdAt: new Date(NOW - LANDED_SKEW_MS).toISOString() })], held, ME)?.id, 'm1');
   // Surrounding spaces are not a different message.
   assert.equal(landedCopy([row({ body: '  On my way ' })], held, ME)?.id, 'm1');
 });

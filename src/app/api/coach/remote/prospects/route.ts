@@ -34,6 +34,10 @@ const Body = z.object({
   source: z.string().trim().max(60).optional(),
 });
 
+// The insert and the agents run after it (review round 47): a screen whose add got no answer waits this long plus a
+// margin before a read that does not show the prospect offers to add it again (prospectsRouteWindow's PROSPECTS_ROUTE_MAX_S).
+export const maxDuration = 60;
+
 export async function GET(req: NextRequest) {
   const limited = rateLimit(req, { id: "remote-prospects-read", windowMs: 60_000, max: 120 });
   if (limited) return limited;

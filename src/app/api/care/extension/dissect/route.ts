@@ -3,6 +3,8 @@ import { z } from "zod";
 import { guardExtensionRequest } from "@/lib/api/extensionGuard";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { generateConversationDissect, DissectUnavailableError } from "@/lib/dissect/engine";
+import { withAiRunClaim } from "@/lib/api/aiRunClaim";
+import { careDissectRunKey } from "@/lib/care/extensionRunKeys";
 
 /**
  * POST /api/care/extension/dissect — Dissect, for the C.A.R.E browser extension.
@@ -16,6 +18,8 @@ import { generateConversationDissect, DissectUnavailableError } from "@/lib/diss
  * per-USER limit after; requireEntitledExtensionUser rejects removed users + non-entitled tenants.
  * EPHEMERAL (D1): the scanned text is processed and NOT stored. Control-window: ungated product tool on
  * external conversations, like Summarize (A3 — pending founder ratification).
+ * ONE RUN AT A TIME (sweep 2026-12-26): nothing is stored, so the same conversation pressed again while it is dissected
+ * is a 409 with `building: true` (extensionRunKeys.careDissectRunKey), and nothing is paid twice.
  */
 
 export const runtime = "nodejs";
@@ -44,15 +48,19 @@ export async function POST(req: NextRequest) {
     /* best-effort */
   }
 
-  let dissect;
-  try {
-    dissect = await generateConversationDissect({
-      sourceText: body.conversation,
-      agentName,
-    });
-  } catch (e) {
-    if (!(e instanceof DissectUnavailableError)) throw e;
-    return NextResponse.json({ error: "Dissect couldn't reach the AI. Try again in a moment." }, { status: 502 });
-  }
-  return NextResponse.json({ dissect });
+  // One paid dissect at a time per agent and conversation (sweep 2026-12-26), taken after the gate and the name read.
+  const key = careDissectRunKey(user.userId, { conversation: body.conversation });
+  return withAiRunClaim({ key, companyId: user.companyId, maxDurationSeconds: maxDuration, label: "care/extension/dissect" }, async () => {
+    let dissect;
+    try {
+      dissect = await generateConversationDissect({
+        sourceText: body.conversation,
+        agentName,
+      });
+    } catch (e) {
+      if (!(e instanceof DissectUnavailableError)) throw e;
+      return NextResponse.json({ error: "Dissect couldn't reach the AI. Try again in a moment." }, { status: 502 });
+    }
+    return NextResponse.json({ dissect });
+  });
 }

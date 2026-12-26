@@ -1,10 +1,13 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { CheckCircle2, Loader2, Maximize2, Minus, NotebookPen, Plus, Target } from "lucide-react";
 import type { DebriefFeedback } from "@/lib/coach/remote/debrief";
 import { useBusyLatch } from "@/lib/hooks/useSubmitLatch";
 import LoadFailedLine from "@/components/ui/LoadFailedLine";
+import StillRunningLine from "@/components/ui/StillRunningLine";
+import { answerMayHaveLanded } from "@/lib/http/fetchJson";
+import { lostVerdict, markLost, startLostRun, type LostRead, type LostRun } from "@/lib/http/lostAnswer";
 
 /**
  * Meeting Debrief (Action Mode edits, 2026-12-15): under the call's player, the rep writes how they think the meeting
@@ -17,6 +20,22 @@ import LoadFailedLine from "@/components/ui/LoadFailedLine";
  */
 type Res = { debrief: string | null; feedback: DebriefFeedback | null; isOwner: boolean; error?: string };
 
+/**
+ * A send whose answer was lost (sweep 2026-12-26). Each send saves the rep's words and runs a paid AI pass, and the
+ * route may still be running, so the debrief is read before Get feedback is offered again: feedback on these words →
+ * done; none yet, before the route could have finished → it may still be on its way (Check again); after → probably not
+ * through (Get feedback again anyway, which the route answers from the saved debrief without saving it twice). A failed
+ * read holds the button behind a Try again that only reads.
+ */
+/** The debrief route's maxDuration (src/app/api/coach/remote/[id]/debrief/route.ts). */
+const DEBRIEF_MAX_S = 60;
+const SEND_LOST_NONE =
+  "The server did not answer, and no feedback on this debrief has been saved, so it probably did not go through. Press Get feedback again anyway to send it.";
+const SEND_LOST_RUNNING =
+  "The server has not answered yet, so your feedback may still be on its way. Use Check again in a minute to read it before sending again, so it is not run twice.";
+const SEND_LOST_UNREAD =
+  "The server did not answer, so your debrief may have been saved with feedback, and it could not be read. Use Try again to read it before sending again, so it is not run twice.";
+
 export function MeetingDebrief({ sessionId }: { sessionId: string }) {
   const [state, setState] = useState<Res | "hidden" | "failed" | null>(null);
   const [text, setText] = useState("");
@@ -26,6 +45,9 @@ export function MeetingDebrief({ sessionId }: { sessionId: string }) {
   // Try again runs the read again (2026-12-24 sweep: this line said only to refresh the page).
   const [attempt, setAttempt] = useState(0);
   const latch = useBusyLatch();
+  // A send whose answer was lost: the words sent, and what the read after it showed (sweep 2026-12-26).
+  const [lost, setLost] = useState<null | { text: string; verdict: "none" | "running" | "failed" }>(null);
+  const lostRunRef = useRef<LostRun | null>(null);
 
   useEffect(() => {
     let live = true;
@@ -45,20 +67,66 @@ export function MeetingDebrief({ sessionId }: { sessionId: string }) {
 
   if (state === "hidden") return null;
 
+  // The debrief read after a lost send: feedback on the words sent is "new" and shows; the words saved without feedback
+  // show too, so the rep sees them kept.
+  const readLost = async (sent: string): Promise<LostRead> => {
+    try {
+      const r = await fetch(`/api/coach/remote/${encodeURIComponent(sessionId)}/debrief`, { cache: "no-store" });
+      if (!r.ok) return "failed";
+      const j = (await r.json()) as Res;
+      if (j.debrief === sent) setState({ debrief: j.debrief, feedback: j.feedback ?? null, isOwner: j.isOwner });
+      return j.debrief === sent && j.feedback ? "new" : "none";
+    } catch {
+      return "failed";
+    }
+  };
+  const settleLost = (sent: string, seen: LostRead) => {
+    const v = lostVerdict(seen, lostRunRef.current);
+    if (v === "new") {
+      setLost(null);
+      setErr(null);
+      setEditing(false);
+      return;
+    }
+    setLost({ text: sent, verdict: v });
+    setErr(v === "none" ? SEND_LOST_NONE : null);
+  };
+  const checkLost = async () => {
+    if (lost) settleLost(lost.text, await readLost(lost.text));
+  };
+  const held = !!lost && lost.text === text.trim() && (lost.verdict === "running" || lost.verdict === "failed");
+
   const send = () =>
     latch.run(async () => {
       if (text.trim().length < 10) {
         setErr("Write a little more about how it went.");
         return;
       }
+      if (held) return;
+      const sent = text.trim();
       setErr(null);
+      setLost(null);
+      lostRunRef.current = startLostRun(DEBRIEF_MAX_S);
       try {
-        const r = await fetch(`/api/coach/remote/${encodeURIComponent(sessionId)}/debrief`, {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ text: text.trim() }),
-        });
+        let r: Response;
+        try {
+          r = await fetch(`/api/coach/remote/${encodeURIComponent(sessionId)}/debrief`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ text: sent }),
+          });
+        } catch {
+          // No answer: the debrief and its paid feedback may have been saved. Read before offering another send.
+          settleLost(sent, await readLost(sent));
+          return;
+        }
         const j = (await r.json().catch(() => ({}))) as Partial<Res> & { error?: string };
+        // A 2xx cut off before its debrief, or a gateway page or timeout with no sentence: it may have gone through.
+        if ((r.ok && !j.debrief) || (!r.ok && !j.debrief && answerMayHaveLanded(r.status, j))) {
+          if (lostRunRef.current) lostRunRef.current = markLost(lostRunRef.current, r.status);
+          settleLost(sent, await readLost(sent));
+          return;
+        }
         // The debrief may be saved even when the feedback isn't (the route says so): keep what the rep wrote on screen.
         if (j.debrief) setState({ debrief: j.debrief, feedback: j.feedback ?? null, isOwner: true });
         if (!r.ok) {
@@ -67,7 +135,8 @@ export function MeetingDebrief({ sessionId }: { sessionId: string }) {
         }
         setEditing(false);
       } catch {
-        setErr("Couldn't reach the server. Try again.");
+        // Only a step after the answer can land here (the fetch has its own catch above).
+        setErr("Couldn't get feedback. Try again.");
       }
     });
 
@@ -115,9 +184,9 @@ export function MeetingDebrief({ sessionId }: { sessionId: string }) {
                 className="w-full rounded-lg border border-default bg-base px-3 py-2 text-sm text-primary"
               />
               <div className="flex items-center gap-2">
-                <button type="button" onClick={() => void send()} disabled={latch.busy || !text.trim()} className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-600 px-3 py-1.5 text-xs font-semibold text-white disabled:opacity-50">
+                <button type="button" onClick={() => void send()} disabled={latch.busy || !text.trim() || held} className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-600 px-3 py-1.5 text-xs font-semibold text-white disabled:opacity-50">
                   {latch.busy && <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden />}
-                  {latch.busy ? "Reading your call…" : "Get feedback"}
+                  {latch.busy ? "Reading your call…" : lost?.verdict === "none" && lost.text === text.trim() ? "Get feedback again anyway" : "Get feedback"}
                 </button>
                 <span className="text-[11px] text-muted">Shift + Enter for a new line.</span>
                 {editing && !latch.busy && (
@@ -146,6 +215,12 @@ export function MeetingDebrief({ sessionId }: { sessionId: string }) {
             </div>
           )}
           {err && <p role="alert" className="mt-2 text-xs text-amber-700 dark:text-amber-300">{err}</p>}
+          {held && !latch.busy && lost.verdict === "failed" && (
+            <LoadFailedLine onRetry={checkLost} className="mt-2 text-xs text-amber-700 dark:text-amber-300">{SEND_LOST_UNREAD}</LoadFailedLine>
+          )}
+          {held && !latch.busy && lost.verdict === "running" && (
+            <StillRunningLine onCheck={checkLost} className="mt-2 text-xs text-amber-700 dark:text-amber-300">{SEND_LOST_RUNNING}</StillRunningLine>
+          )}
         </>
       )}
     </section>

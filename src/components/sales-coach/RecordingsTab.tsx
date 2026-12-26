@@ -2,6 +2,9 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import LoadFailedLine from "@/components/ui/LoadFailedLine";
+import { COMMENT_ROUTE_MAX_S } from "@/lib/coach/remote/commentRouteWindow";
+import StillRunningLine from "@/components/ui/StillRunningLine";
+import { lostRunEndsAt, startLostRun } from "@/lib/http/lostAnswer";
 import { OutcomeBadge } from "@/components/sales-coach/OutcomeBadge";
 import { Mic, Play, Pause, RotateCcw, RotateCw, Send, SlidersHorizontal, Share2, Info } from "lucide-react";
 import type { PitchRecordingRow, PitchRecordingDetail } from "@/lib/coach/recordings/readRecordings";
@@ -718,9 +721,13 @@ function Actions({ wire, at, module, onSaved }: { wire: Wire; at: number; module
   // not there before the press counts as saved; a read that worked and does not show it turns both Save buttons into
   // "… again anyway"; a read that failed keeps them off behind Try again (sweep 2026-12-25: the only way out was to
   // change the words).
-  const [unsure, setUnsure] = useState<{ body: string; read: "absent" | "failed"; before: Set<string> } | null>(null);
+  // "running" (sweep 2026-12-26, as in RemoteCallComments): a read that worked straight after a lost answer can come
+  // before the insert still in flight, so "not there" holds Save until the route has had time (endsAt), then reads again.
+  const [unsure, setUnsure] = useState<{ body: string; read: "absent" | "failed" | "running"; before: Set<string>; endsAt: number } | null>(null);
   const held = !!unsure && heldIn(text, unsure.body) === "whole";
-  const shut = held && unsure?.read === "failed";
+  const shut = held && (unsure?.read === "failed" || unsure?.read === "running");
+  const settleTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  useEffect(() => () => { if (settleTimer.current) clearTimeout(settleTimer.current); }, []);
   const [busy, setBusy] = useState(false);
   const [said, setSaid] = useState<string | null>(null);
   const [share, setShare] = useState<ShareState>(wire.share);
@@ -754,10 +761,11 @@ function Actions({ wire, at, module, onSaved }: { wire: Wire; at: number; module
   // Only a box still holding what was saved is cleared: words typed while it saved are the next comment.
   const clearSentComment = (sent: string) => setText((t) => (t.trim() === sent ? "" : t));
   // Reads the call after a lost save and settles the hold; Try again runs it again. Resolves true when the read worked.
-  const settleComment = async (sent: string, before: Set<string>) => {
+  const settleComment = async (sent: string, before: Set<string>, endsAt: number) => {
+    if (settleTimer.current) { clearTimeout(settleTimer.current); settleTimer.current = null; }
     const fresh = await onSaved?.();
     if (!fresh) {
-      setUnsure({ body: sent, read: "failed", before });
+      setUnsure({ body: sent, read: "failed", before, endsAt });
       return false;
     }
     const saved = fresh.moments.some((m) => m.kind === "comment" && m.authorId === wire.viewerId && m.detail === sent && !before.has(m.id));
@@ -766,7 +774,10 @@ function Actions({ wire, at, module, onSaved }: { wire: Wire; at: number; module
       clearSentComment(sent);
       setMentions([]);
       setSaid("The server did not answer, but the comment was saved: the call read again shows it.");
-    } else setUnsure({ body: sent, read: "absent", before });
+    } else if (Date.now() < endsAt) {
+      setUnsure({ body: sent, read: "running", before, endsAt });
+      settleTimer.current = setTimeout(() => void settleComment(sent, before, endsAt), endsAt - Date.now() + 250);
+    } else setUnsure({ body: sent, read: "absent", before, endsAt });
     return true;
   };
 
@@ -776,6 +787,8 @@ function Actions({ wire, at, module, onSaved }: { wire: Wire; at: number; module
     const clearSent = () => clearSentComment(sent);
     // The comments on the call before this press, so one the read shows that was not there is this press.
     const before = new Set(wire.moments.filter((m) => m.kind === "comment").map((m) => m.id));
+    // When a lost save's insert has had time to land: the route's time from the press plus the margin.
+    const endsAt = lostRunEndsAt(startLostRun(COMMENT_ROUTE_MAX_S));
     setBusy(true);
     setSaid(null);
     try {
@@ -822,7 +835,7 @@ function Actions({ wire, at, module, onSaved }: { wire: Wire; at: number; module
       }
     } catch {
       // The comment may have been saved (and the rep told): the call is read again and the words kept (round 30 sweep).
-      await settleComment(sent, before);
+      await settleComment(sent, before, endsAt);
     } finally {
       setBusy(false);
     }
@@ -991,8 +1004,14 @@ function Actions({ wire, at, module, onSaved }: { wire: Wire; at: number; module
         </p>
       )}
       {/* The reason the Save buttons are held stays on screen whatever else the line above says (supervisor round 34). */}
-      {held && unsure && (unsure.read === "failed" ? (
-        <LoadFailedLine onRetry={() => settleComment(unsure.body, unsure.before)} className="mt-2 text-xs text-muted">
+      {held && unsure && unsure.read === "running" && (
+        <StillRunningLine onCheck={() => settleComment(unsure.body, unsure.before, unsure.endsAt)} className="mt-2 text-xs text-muted">
+          The server did not answer, and the call read again does not show this comment yet, but it may still be on its
+          way. Save waits until it has had time to arrive, so the comment is not posted twice.
+        </StillRunningLine>
+      )}
+      {held && unsure && unsure.read !== "running" && (unsure.read === "failed" ? (
+        <LoadFailedLine onRetry={() => settleComment(unsure.body, unsure.before, unsure.endsAt)} className="mt-2 text-xs text-muted">
           The server did not answer, so the comment may have been saved, and the call could not be read again. Save waits
           until Try again reads it, so the comment is not posted twice.
         </LoadFailedLine>

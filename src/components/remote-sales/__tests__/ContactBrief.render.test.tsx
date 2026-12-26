@@ -65,13 +65,24 @@ describe("ContactBrief", () => {
     expect(screen.queryByRole("status")).toBeNull();
     expect(f).toHaveBeenCalledTimes(1);
   });
-  it("a gateway timeout says the run stopped: freed at once with the alert", async () => {
-    vi.stubGlobal("fetch", vi.fn(async () => new Response("<html>gateway timeout</html>", { status: 504 })));
+  // Review round 47: the 504 left the server's claim until its stale window ((90 + 60) s from the press); freed at once,
+  // the next press got "already being written", which was false.
+  it("a gateway timeout says the run stopped and holds Write a brief until the server lets go of that run", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
+    const f = vi.fn(async () => new Response("<html>gateway timeout</html>", { status: 504 }));
+    vi.stubGlobal("fetch", f);
     render(<ContactBrief contactId="c1" name="Dana" />);
     fireEvent.click(screen.getByRole("button", { name: /Write a brief/ }));
-    const freed = await screen.findByText(BRIEF_FREED);
-    expect(freed.getAttribute("role")).toBe("alert");
+    await act(async () => { await vi.advanceTimersByTimeAsync(10); });
+    const line = screen.getByText(/^The brief stopped before it finished and is not saved, so Write a brief stays off until the server has let go of that run/);
+    expect(line.getAttribute("role")).toBe("status");
+    expect((screen.getByRole("button", { name: /Write a brief/ }) as HTMLButtonElement).disabled).toBe(true);
+    await act(async () => { await vi.advanceTimersByTimeAsync(110_000); });
+    expect(screen.queryByText(BRIEF_FREED)).toBeNull();
+    await act(async () => { await vi.advanceTimersByTimeAsync(56_000); });
+    expect(screen.getByText(BRIEF_FREED).getAttribute("role")).toBe("alert");
     expect((screen.getByRole("button", { name: /Write a brief/ }) as HTMLButtonElement).disabled).toBe(false);
+    expect(f).toHaveBeenCalledTimes(1);
   });
   it("a second press's 409 building holds the button with the busy line and no Check again", async () => {
     vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify({ error: "This is still being worked on. Check again in a minute.", building: true }), { status: 409 })));
@@ -81,6 +92,12 @@ describe("ContactBrief", () => {
     expect(line.getAttribute("role")).toBe("status");
     expect(screen.queryByRole("button", { name: "Check again" })).toBeNull();
     expect((screen.getByRole("button", { name: /Write a brief/ }) as HTMLButtonElement).disabled).toBe(true);
+  });
+  // Review round 47: a 504 left the server's claim in place until its stale window; the line says the run stopped.
+  it("the held line after a gateway timeout says the run stopped and the server lets go of it", () => {
+    expect(briefHeldLine({ busy: false, stopped: true, endsAt: 1_060_000 }, "Write a brief", 1_000_000)).toBe(
+      "The brief stopped before it finished and is not saved, so Write a brief stays off until the server has let go of that run, and comes back in about a minute.",
+    );
   });
   it("the held line says \"in about a minute\" when a minute or less is left", () => {
     expect(briefHeldLine({ busy: false, endsAt: 1_060_000 }, "Write a brief", 1_000_000)).toBe(

@@ -1,4 +1,17 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
+import { agentDraftRunKey } from "@/lib/coach/remote/askRunKey";
+// The run claim (sweep 2026-12-26): the real withAiRunClaim over a stand-in once_claims store.
+const claims = vi.hoisted(() => ({ held: new Set<string>(), calls: [] as Array<[string, string]> }));
+vi.mock("@/lib/coach/remote/onceClaims", () => ({
+  claimOnce: async (_db: unknown, c: { key: string }) => (claims.calls.push(["claim", c.key]), claims.held.has(c.key) ? "taken" : "won"),
+  releaseOnce: async (_db: unknown, c: { key: string }) => void claims.calls.push(["release", c.key]),
+  releaseStaleOnce: async () => false,
+}));
+vi.mock("@/lib/supabase/admin", () => ({ createAdminClient: () => ({ admin: true }) }));
+beforeEach(() => {
+  claims.held.clear();
+  claims.calls = [];
+});
 
 /**
  * POST /api/coach/remote/agents/draft (C-AI-18). Pinned: managers and admins only; a 10-1000 character description;
@@ -78,5 +91,30 @@ describe("agent draft", () => {
     expect(st.ors.length).toBeGreaterThan(1); // more than one page
     expect(new Set(st.ors)).toEqual(new Set(["is_company.eq.true,owner_id.eq.mgr1"]));
     expect(st.prompts[0]).toContain("Onboarding");
+  });
+});
+
+describe("agent draft run claim (sweep 2026-12-26)", () => {
+  const WORDS = "When a competitor is mentioned, tell me.";
+  it("holds the manager's key for the words while the draft is written, and gives it back", async () => {
+    expect((await post({ description: `  ${WORDS} ` })).status).toBe(200);
+    const key = agentDraftRunKey("mgr1", WORDS);
+    expect(claims.calls).toEqual([["claim", key], ["release", key]]);
+  });
+  it("the same words pressed again while the first is written: 409 busy, and the AI is asked once", async () => {
+    expect((await post({ description: WORDS })).status).toBe(200);
+    claims.held.add(agentDraftRunKey("mgr1", WORDS));
+    const r = await post({ description: WORDS });
+    expect(r.status).toBe(409);
+    expect(await r.json()).toEqual({ error: "This is still being worked on. Check again in a minute.", building: true });
+    expect(st.prompts).toHaveLength(1);
+  });
+  it("a refusal before the run takes no claim; a failed run gives it back", async () => {
+    expect((await post({ description: "short" })).status).toBe(400);
+    expect(claims.calls).toEqual([]);
+    const { agentDraftCoach } = await import("@/lib/claude");
+    vi.mocked(agentDraftCoach).mockRejectedValueOnce(new Error("model down"));
+    await expect(post({ description: WORDS })).rejects.toThrow("model down");
+    expect(claims.calls.map((c) => c[0])).toEqual(["claim", "release"]);
   });
 });

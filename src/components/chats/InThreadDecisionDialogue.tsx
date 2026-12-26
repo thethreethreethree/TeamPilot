@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useEffect, useMemo, useRef, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   Brain,
   CheckCircle2,
@@ -13,9 +13,11 @@ import {
   X,
 } from "lucide-react";
 import {
+  askTopicDecisionSystem,
   decideTopicDecision,
-  requestTopicDecisionSystemResponse,
+  readTopicDecision,
   saveTopicDecision,
+  SYSTEM_GUIDANCE_OFF,
   type TopicDecision,
   type TopicDecisionChosenPath,
 } from "@/lib/data/topicDecisions";
@@ -26,6 +28,8 @@ import { renderInline } from "@/lib/chat/markdown";
 import { LearningHint } from "@/components/learning/LearningHint";
 import type { CoachContextPayload } from "@/lib/coach/v5/types";
 import { errorText } from "@/lib/http/errorText";
+import LoadFailedLine from "@/components/ui/LoadFailedLine";
+import { lostRunEndsAt, lostVerdict, markLost, startLostRun, type LostRun } from "@/lib/http/lostAnswer";
 
 /**
  * InThreadDecisionDialogue — renders the 4-phase Decision Dialogue
@@ -50,6 +54,22 @@ import { errorText } from "@/lib/http/errorText";
  */
 
 const SAVE_DEBOUNCE_MS = 800;
+/** The respond route's maxDuration (seconds), for how long a lost answer may still be on its way. */
+const RESPOND_MAX_S = 60;
+
+/**
+ * Asking the System whose answer was lost (sweep 2026-12-26). The response is saved on the dialogue, so it is read back
+ * by the dialogue's id: a saved response is shown; none yet, while the run may still be going, holds Ask the System
+ * behind a Check again that only reads; none once the route's time has passed frees it as "Ask the System again
+ * anyway"; a read that failed holds it behind a Try again that only reads.
+ */
+type SystemHold = { run: LostRun; state: "running" | "failed"; busy: string | null };
+const SYSTEM_HELD_LINE =
+  "The System's response did not come back and may still be being written, so Ask the System stays off until that run has had time to finish, and nothing is paid for twice.";
+const SYSTEM_UNREAD_LINE =
+  "Couldn't check whether the System's response was saved, so Ask the System stays off until it can be read, and nothing is paid for twice.";
+const SYSTEM_FREED_LINE =
+  "The System's response did not come back, that run has had time to finish, and nothing was saved, so you can ask again.";
 
 export function InThreadDecisionDialogue({
   decision,
@@ -207,23 +227,81 @@ export function InThreadDecisionDialogue({
     }
   };
 
+  // A lost answer's hold on Ask the System, and the line once it is freed (sweep 2026-12-26).
+  const [systemHold, setSystemHoldState] = useState<SystemHold | null>(null);
+  const systemHoldRef = useRef<SystemHold | null>(null);
+  const setSystemHold = useCallback((h: SystemHold | null) => {
+    systemHoldRef.current = h;
+    setSystemHoldState(h);
+  }, []);
+  const [systemFreed, setSystemFreed] = useState(false);
+  const onChangeRef = useRef(onChange);
+  useEffect(() => {
+    onChangeRef.current = onChange;
+  }, [onChange]);
+
+  /** Read the dialogue again and judge the hold. Resolves when the read has settled; never pays for anything. */
+  const checkSystem = useCallback(async (): Promise<void> => {
+    const h = systemHoldRef.current;
+    if (!h) return;
+    let read: TopicDecision | null;
+    let ok = true;
+    try {
+      read = await readTopicDecision(decision.id);
+    } catch {
+      read = null;
+      ok = false;
+    }
+    if (systemHoldRef.current !== h) return;
+    // A dialogue holds one response, so any response read back is the one that was asked for: shown.
+    if (read?.systemResponse) {
+      setSystemHold(null);
+      onChangeRef.current(read);
+      return;
+    }
+    const v = lostVerdict(ok ? "none" : "failed", h.run);
+    if (v === "none") {
+      setSystemHold(null);
+      setSystemFreed(true);
+    } else setSystemHold({ ...h, state: v === "failed" ? "failed" : "running" });
+  }, [decision.id, setSystemHold]);
+
+  // A running hold checks itself when the route's time from the press is up, so the button is freed then.
+  useEffect(() => {
+    if (!systemHold || systemHold.state !== "running") return;
+    const t = setTimeout(() => void checkSystem(), Math.max(0, lostRunEndsAt(systemHold.run) - Date.now() + 50));
+    return () => clearTimeout(t);
+  }, [systemHold, checkSystem]);
+  // A response that reaches this card another way (the page's refresh) ends the hold.
+  useEffect(() => {
+    if (decision.systemResponse && systemHoldRef.current) setSystemHold(null);
+  }, [decision.systemResponse, setSystemHold]);
+
   const askSystem = async () => {
-    // Synchronous latch: /respond re-runs the LLM and inserts a fresh
-    // chat_message + decision.system_responded event every call (no
-    // existing-response short-circuit), so a double-click would generate
-    // two responses and duplicate the event log. `askingSystem` state is
-    // applied a render too late to stop the second click.
-    if (askingSystemRef.current) return;
+    // Synchronous latch: `askingSystem` state is applied a render too late to stop a second click. A held run asks
+    // nothing: the route answers a re-press with the saved response or a busy answer, but the button stays off anyway.
+    if (askingSystemRef.current || systemHoldRef.current) return;
     askingSystemRef.current = true;
     setAskingSystem(true);
     setError("");
+    setSystemFreed(false);
     try {
       // Persist current diagnosis/proposal before asking.
-      await saveTopicDecision(decision.id, { userDiagnosis, userProposal });
-      const updated = await requestTopicDecisionSystemResponse(decision.id);
-      onChange(updated);
-    } catch (err) {
-      setError(errorText(err, "System didn't respond."));
+      try {
+        await saveTopicDecision(decision.id, { userDiagnosis, userProposal });
+      } catch (err) {
+        setError(errorText(err, "Couldn't save your read, so the System wasn't asked."));
+        return;
+      }
+      const run = startLostRun(RESPOND_MAX_S);
+      const out = await askTopicDecisionSystem(decision.id);
+      if (out.kind === "row") onChange(out.row);
+      else if (out.kind === "suppressed") setError(SYSTEM_GUIDANCE_OFF);
+      else if (out.kind === "refused") setError(out.error);
+      else {
+        setSystemHold({ run: out.kind === "busy" ? run : markLost(run, out.status), state: "running", busy: out.kind === "busy" ? out.sentence : null });
+        await checkSystem();
+      }
     } finally {
       askingSystemRef.current = false;
       setAskingSystem(false);
@@ -374,6 +452,7 @@ export function InThreadDecisionDialogue({
                   onClick={() => void askSystem()}
                   disabled={
                     askingSystem ||
+                    Boolean(systemHold) ||
                     !userDiagnosis.trim() ||
                     !userProposal.trim()
                   }
@@ -383,9 +462,25 @@ export function InThreadDecisionDialogue({
                     className={`w-3.5 h-3.5 ${askingSystem ? "animate-pulse" : ""}`}
                     aria-hidden
                   />
-                  {askingSystem ? "Asking the System…" : "Ask the System"}
+                  {askingSystem ? "Asking the System…" : systemFreed ? "Ask the System again anyway" : "Ask the System"}
                 </button>
               </div>
+            )}
+            {phase === "elicit" && systemHold?.state === "running" && !askingSystem && (
+              <div className="mt-2 flex flex-wrap items-center gap-2">
+                <p role="status" className="text-[11px] text-amber-700 dark:text-amber-300">{systemHold.busy ?? SYSTEM_HELD_LINE}</p>
+                <button type="button" onClick={() => void checkSystem()} className="rounded-lg border border-default px-2 py-0.5 text-[11px] text-primary hover:bg-surface-raised">
+                  Check again
+                </button>
+              </div>
+            )}
+            {phase === "elicit" && systemHold?.state === "failed" && !askingSystem && (
+              <LoadFailedLine onRetry={checkSystem} className="mt-2 text-[11px] text-amber-700 dark:text-amber-300">
+                {SYSTEM_UNREAD_LINE}
+              </LoadFailedLine>
+            )}
+            {phase === "elicit" && systemFreed && !systemHold && !askingSystem && (
+              <p role="alert" className="mt-2 text-[11px] text-amber-700 dark:text-amber-300">{SYSTEM_FREED_LINE}</p>
             )}
           </PhaseCard>
         )}

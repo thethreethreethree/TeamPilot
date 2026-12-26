@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { SUPERSEDED, useLatestOnly } from "@/lib/hooks/useLatestOnly";
 import LoadFailedLine from "@/components/ui/LoadFailedLine";
 import { BRIEF_WINDOWS, BRIEF_WINDOW_WORD, type BriefWindow } from "@/lib/coach/remote/revenue/briefWindow";
@@ -15,6 +15,11 @@ import { namingSignedOut } from "@/lib/http/signedOut";
 import type { ContactBriefBody } from "@/lib/coach/remote/revenue/contactBrief";
 import type { ReportCite, ReportPoint } from "@/lib/coach/remote/revenue/researchReportShape";
 import { backAtWords, usePaidRunHold, type RunHold } from "@/lib/http/usePaidRunHold";
+import { answerMayHaveLanded } from "@/lib/http/fetchJson";
+import { BUSY_RUN_UNREAD, busyRunSentence } from "@/lib/http/lostAnswer";
+import { madeSincePress } from "@/lib/http/madeSincePress";
+import { useHeldRun } from "@/lib/hooks/useHeldRun";
+import StillRunningLine from "@/components/ui/StillRunningLine";
 
 /**
  * A deal's brief (revenue Phase 3c, 0374; Gong F20.3 Briefs, F20.4 suggested updates), inside the deal panel: where it
@@ -95,6 +100,8 @@ export const BRIEF_FREED = "No brief came back and nothing was kept, so you can 
 /** The held line: what is held, why, and when the button comes back (review round 46). */
 export function briefHeldLine(hold: RunHold, button: string, now: number = Date.now()): string {
   const when = backAtWords(hold.endsAt, now);
+  // stopped (review round 47): the platform stopped the run, and the server lets go of it at endsAt.
+  if (hold.stopped) return `The brief stopped before it finished and is not saved, so ${button} stays off until the server has let go of that run, and comes back ${when}.`;
   return hold.busy
     ? `A brief is already being written and is not saved, so ${button} stays off until that run has had time to finish, and comes back ${when}.`
     : `The brief has not come back and is not saved, so ${button} stays off in case it is still being written, and comes back ${when}.`;
@@ -177,6 +184,17 @@ export function ContactBrief({ contactId, name }: { contactId: string; name: str
 }
 
 type Words = { intro: string; stale: string; empty: string; failed: string; happened: string };
+
+/**
+ * A deal or account brief whose answer was lost (sweep 2026-12-26): the brief is saved, so it is read back. One made
+ * since the press is shown. Until then, and until the route's time is up since the press, Write is held behind a
+ * read-only Check again; after that, a read that worked and showed none frees it as "Write the brief again anyway". A
+ * second press while the first is written is the route's 409 `building`, held the same way. Both routes' maxDuration.
+ */
+export const BRIEF_PANEL_MAX_S = 90;
+export const BRIEF_PANEL_RUNNING = "The brief has not come back yet and may still be being written, so Write stays off until it is saved or its time is up.";
+export const BRIEF_PANEL_UNREAD = "Couldn't check whether the brief was saved, so Write stays off. Use Try again to read it.";
+export const BRIEF_PANEL_FREED = "No new brief was saved, so you can write it again.";
 
 const VERDICT: Record<HealthVerdict, { word: string; cls: string }> = {
   at_risk: { word: "At risk", cls: "border-red-300 bg-red-50 text-red-800 dark:border-red-800 dark:bg-red-950 dark:text-red-300" },
@@ -275,19 +293,48 @@ function BriefPanel({ url: baseUrl, addTodo, stepsUrl: baseStepsUrl, words, extr
     void load();
   }, [load]);
 
+  // The read after a lost or busy write: "new" when it shows a brief made since the press, true when it worked without
+  // one, false when it failed. It never replaces the panel with the failed line: the hold says so itself.
+  const pressedAtRef = useRef(0);
+  const readBack = useCallback(async (): Promise<boolean | "new"> => {
+    const isLatest = beginRead();
+    try {
+      const r = await fetch(url, { cache: "no-store" });
+      if (!r.ok) return false;
+      const j = await r.json();
+      if (!isLatest()) return true;
+      setData(j);
+      setFailed(false);
+      return j?.brief && madeSincePress(j.createdAt, pressedAtRef.current) ? "new" : true;
+    } catch {
+      return false;
+    }
+  }, [url, beginRead]);
+  const { held, freed, start, lose, settle } = useHeldRun({ maxDurationS: BRIEF_PANEL_MAX_S, freedLine: BRIEF_PANEL_FREED, read: readBack });
+
   const write = async () => {
+    if (held) return;
+    const run = start();
+    pressedAtRef.current = run.pressedAt;
     const isLatest = beginRead();
     setBusy(true);
     setMsg(null);
+    type Body = { error?: string; brief?: DealBriefBody; briefId?: number; steps?: Steps; callDates?: Record<string, string>; createdAt?: string; building?: boolean };
+    let res: Response | null = null;
+    let j: Body | null = null;
     try {
-      const r = await fetch(url, { method: "POST" });
-      const j = (namingSignedOut(r.status, await r.json().catch(() => ({})))) as { error?: string; brief?: DealBriefBody; briefId?: number; steps?: Steps; callDates?: Record<string, string>; createdAt?: string };
-      if (!r.ok || !j.brief) throw new Error(j.error ?? "Couldn't write the brief.");
+      try {
+        res = await fetch(url, { method: "POST" });
+        j = namingSignedOut(res.status, await res.json().catch(() => null)) as Body | null;
+      } catch {
+        res = null;
+      }
+      const busyLine = res ? busyRunSentence(res.status, j) : null;
+      if (!res || (res.ok && !j) || (!res.ok && answerMayHaveLanded(res.status, j)) || busyLine) return await lose(run, res?.status ?? null, busyLine);
+      if (!res.ok || !j?.brief) return setMsg(j?.error ?? "Couldn't write the brief.");
       // Written for the frame picked when Write was pressed: a different frame picked since keeps its own brief.
       if (!isLatest()) return;
       setData({ available: true, brief: j.brief, briefId: j.briefId, steps: j.steps ?? null, callDates: j.callDates, createdAt: j.createdAt, stale: false });
-    } catch (e) {
-      setMsg(errorText(e, "Couldn't write the brief."));
     } finally {
       setBusy(false);
     }
@@ -428,9 +475,9 @@ function BriefPanel({ url: baseUrl, addTodo, stepsUrl: baseStepsUrl, words, extr
           </select>
         </label>
         {(!b || data.stale) && (
-          <button type="button" disabled={busy} onClick={() => void write()} className="inline-flex items-center gap-1 rounded-lg border border-default px-2 py-1 text-[11px] text-primary disabled:opacity-50">
+          <button type="button" disabled={busy || !!held} onClick={() => void write()} className="inline-flex items-center gap-1 rounded-lg border border-default px-2 py-1 text-[11px] text-primary disabled:opacity-50">
             {busy ? <Loader2 className="h-3 w-3 animate-spin" aria-hidden /> : b ? <RefreshCw className="h-3 w-3" aria-hidden /> : <Sparkles className="h-3 w-3 text-brand" aria-hidden />}
-            {b ? "Write a fresh brief" : "Write a brief"}
+            {freed && !held ? "Write the brief again anyway" : b ? "Write a fresh brief" : "Write a brief"}
           </button>
         )}
       </div>
@@ -458,6 +505,13 @@ function BriefPanel({ url: baseUrl, addTodo, stepsUrl: baseStepsUrl, words, extr
           {data.createdAt && <p className="text-[10px] text-muted">Written {new Date(data.createdAt).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" })}</p>}
         </div>
       )}
+      {!busy && held && held.state === "failed" && (
+        <LoadFailedLine key="held-failed" onRetry={settle} className="mt-1 text-[11px] text-amber-700 dark:text-amber-300">{held.busy ? BUSY_RUN_UNREAD : BRIEF_PANEL_UNREAD}</LoadFailedLine>
+      )}
+      {!busy && held && held.state === "running" && (
+        <StillRunningLine key="held-running" onCheck={settle} className="mt-1 text-[11px] text-amber-700 dark:text-amber-300">{held.busy ?? BRIEF_PANEL_RUNNING}</StillRunningLine>
+      )}
+      {freed && !held && <p role="status" className="mt-1 text-xs text-amber-700 dark:text-amber-300">{freed}</p>}
       {msg && <p role="status" className="mt-1 text-xs text-amber-700 dark:text-amber-300">{msg}</p>}
     </div>
   );

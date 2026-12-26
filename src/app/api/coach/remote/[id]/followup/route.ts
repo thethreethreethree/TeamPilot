@@ -14,6 +14,8 @@ import { followUpDraftCoach } from "@/lib/claude";
 import { CONVERSATION_IS_DATA } from "@/lib/care/toolPrompts";
 import { FOLLOWUP_SYSTEM, parseFollowUp } from "@/lib/coach/remote/macroMode";
 import { companyToday } from "@/lib/coach/remote/revenue/daily";
+import { withAiRunClaim } from "@/lib/api/aiRunClaim";
+import { followupRunKey } from "@/lib/coach/remote/macroRunKeys";
 
 export const maxDuration = 60;
 
@@ -73,60 +75,64 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
   if (!session) return NextResponse.json({ error: "Call not found." }, { status: 404 });
   if (!isRemoteContext(session.context)) return NextResponse.json({ error: "Follow-ups are for phone and video calls." }, { status: 400 });
 
-  const loaded = await loadLines(db, id, audioBaseIso(session.startedAt, session.audioStartedAt ?? null) ?? session.startedAt);
-  // A failed read (null) is "try again", not "too little transcript" (2026-11-23).
-  if (!loaded) return NextResponse.json({ error: "Couldn't read this call's transcript — try again." }, { status: 500 });
-  if (loaded.lines.length < 2) return NextResponse.json({ error: "This call has too little transcript to write from." }, { status: 422 });
-  const { data: brief, error: briefErr } = await db
-    .from("remote_call_briefs")
-    .select("next_steps")
-    .eq("session_id", id)
-    // Only the brief of the transcript as it is now (review 2026-12-21), the brief route's rule: after a trim an older
-    // brief cites removed lines, and the email was built from its steps anyway.
-    .eq("transcript_version", loaded.version)
-    .order("created_at", { ascending: false })
-    .limit(1)
-    .maybeSingle();
-  // Stop BEFORE the paid AI call (2026-11-23): a failed read used to write — and bill — a follow-up saying no next
-  // steps were agreed when they had been. (No brief yet is fine: the draft says "(none found)" truthfully.)
-  if (briefErr) {
-    console.error(`[followup] next-steps read failed session=${id}: ${briefErr.message}`);
-    return NextResponse.json({ error: "Couldn't read this call's next steps — try again." }, { status: 500 });
-  }
-  const steps = (Array.isArray(brief?.next_steps) ? brief.next_steps : []) as Array<{ text: string }>;
+  // One draft run per call and channel at a time (sweep 2026-12-26): a second press while the first is still writing (a
+  // second tab, or a press after the first press's answer was lost) is told so instead of paying for a second draft.
+  return withAiRunClaim({ key: followupRunKey(id, body.channel), companyId: session.companyId, maxDurationSeconds: maxDuration, label: "followup" }, async () => {
+    const loaded = await loadLines(db, id, audioBaseIso(session.startedAt, session.audioStartedAt ?? null) ?? session.startedAt);
+    // A failed read (null) is "try again", not "too little transcript" (2026-11-23).
+    if (!loaded) return NextResponse.json({ error: "Couldn't read this call's transcript — try again." }, { status: 500 });
+    if (loaded.lines.length < 2) return NextResponse.json({ error: "This call has too little transcript to write from." }, { status: 422 });
+    const { data: brief, error: briefErr } = await db
+      .from("remote_call_briefs")
+      .select("next_steps")
+      .eq("session_id", id)
+      // Only the brief of the transcript as it is now (review 2026-12-21), the brief route's rule: after a trim an older
+      // brief cites removed lines, and the email was built from its steps anyway.
+      .eq("transcript_version", loaded.version)
+      .order("created_at", { ascending: false })
+      .limit(1)
+      .maybeSingle();
+    // Stop BEFORE the paid AI call (2026-11-23): a failed read used to write — and bill — a follow-up saying no next
+    // steps were agreed when they had been. (No brief yet is fine: the draft says "(none found)" truthfully.)
+    if (briefErr) {
+      console.error(`[followup] next-steps read failed session=${id}: ${briefErr.message}`);
+      return NextResponse.json({ error: "Couldn't read this call's next steps — try again." }, { status: 500 });
+    }
+    const steps = (Array.isArray(brief?.next_steps) ? brief.next_steps : []) as Array<{ text: string }>;
 
-  const admin = createAdminClient();
-  const { data: rep } = await admin.from("profiles").select("full_name").eq("company_id", session.companyId).eq("id", session.agentId).maybeSingle();
-  const firstName = String(rep?.full_name ?? "").trim().split(/\s+/)[0] || "";
+    const admin = createAdminClient();
+    const { data: rep } = await admin.from("profiles").select("full_name").eq("company_id", session.companyId).eq("id", session.agentId).maybeSingle();
+    const firstName = String(rep?.full_name ?? "").trim().split(/\s+/)[0] || "";
 
-  // The call's day where the company is: its UTC date put a US-evening call on the next day (review 2026-12-15).
-  const callDay = await companyToday(admin, session.companyId, new Date(session.startedAt));
-  const userMessage =
-    `channel: ${body.channel}\nrep first name: ${firstName || "(unknown)"}\nprospect label: ${session.clientLabel ?? "(unknown)"}\n` +
-    `call date: ${callDay}\nnext steps agreed:\n${steps.map((s) => `- ${s.text}`).join("\n") || "(none found)"}\n\n` +
-    `Transcript:\n${numberedTranscript(loaded.lines)}`;
-  const r = await followUpDraftCoach({ companyId: session.companyId, systemPrompt: FOLLOWUP_SYSTEM + CONVERSATION_IS_DATA, userMessage, sessionId: id });
-  if (r.suppressed) return NextResponse.json({ error: "AI drafting is off for your company right now." }, { status: 409 });
-  const draft = parseFollowUp(r.text, body.channel, userMessage);
-  if (!draft) return NextResponse.json({ error: "Couldn't write a follow-up from this call. Try again." }, { status: 502 });
+    // The call's day where the company is: its UTC date put a US-evening call on the next day (review 2026-12-15).
+    const callDay = await companyToday(admin, session.companyId, new Date(session.startedAt));
+    const userMessage =
+      `channel: ${body.channel}\nrep first name: ${firstName || "(unknown)"}\nprospect label: ${session.clientLabel ?? "(unknown)"}\n` +
+      `call date: ${callDay}\nnext steps agreed:\n${steps.map((s) => `- ${s.text}`).join("\n") || "(none found)"}\n\n` +
+      `Transcript:\n${numberedTranscript(loaded.lines)}`;
+    const r = await followUpDraftCoach({ companyId: session.companyId, systemPrompt: FOLLOWUP_SYSTEM + CONVERSATION_IS_DATA, userMessage, sessionId: id });
+    if (r.suppressed) return NextResponse.json({ error: "AI drafting is off for your company right now." }, { status: 409 });
+    const draft = parseFollowUp(r.text, body.channel, userMessage);
+    if (!draft) return NextResponse.json({ error: "Couldn't write a follow-up from this call. Try again." }, { status: 502 });
 
-  const { data: row, error } = await admin
-    .from("remote_followup_drafts")
-    .insert({
-      session_id: id,
-      company_id: session.companyId,
-      rep_id: session.agentId,
-      created_by: ctx.userId,
-      channel: body.channel,
-      subject: draft.subject,
-      body: draft.body,
-    })
-    .select("id, created_at")
-    .maybeSingle();
-  if (error || !row) {
-    console.error(`[followup] store failed session=${id}: ${error?.message ?? "no row"}`);
-    // The draft is still useful to the rep even if it couldn't be kept.
-    return NextResponse.json({ draft: { id: null, channel: body.channel, ...draft, createdAt: new Date().toISOString() }, stored: false });
-  }
-  return NextResponse.json({ draft: { id: String(row.id), channel: body.channel, ...draft, createdAt: row.created_at }, stored: true });
+    const { data: row, error } = await admin
+      .from("remote_followup_drafts")
+      .insert({
+        session_id: id,
+        company_id: session.companyId,
+        rep_id: session.agentId,
+        created_by: ctx.userId,
+        channel: body.channel,
+        subject: draft.subject,
+        body: draft.body,
+      })
+      .select("id, created_at")
+      .maybeSingle();
+    if (error || !row) {
+      console.error(`[followup] store failed session=${id}: ${error?.message ?? "no row"}`);
+      // The draft is still useful to the rep even if it couldn't be kept.
+      return NextResponse.json({ draft: { id: null, channel: body.channel, ...draft, createdAt: new Date().toISOString() }, stored: false });
+    }
+    return NextResponse.json({ draft: { id: String(row.id), channel: body.channel, ...draft, createdAt: row.created_at }, stored: true });
+  });
 }

@@ -6,7 +6,9 @@ import { describe, it, expect, vi } from "vitest";
  */
 const brain = vi.hoisted(() => ({ calls: 0 }));
 vi.mock("@/lib/api/rateLimit", () => ({ rateLimit: () => null }));
-vi.mock("@/lib/supabase/auth-helpers", () => ({ getCurrentCompanyId: vi.fn(async () => "co1") }));
+vi.mock("@/lib/supabase/auth-helpers", () => ({ getCurrentAuthContext: vi.fn(async () => ({ userId: "u1", companyId: "co1", role: null, isAdmin: false })) }));
+// The run claim (sweep 2026-12-26) is not what this file pins: webRunClaims.route.test.ts covers it.
+vi.mock("@/lib/api/aiRunStreamClaim", () => ({ claimAiRunStream: async () => ({ release: async () => {} }) }));
 vi.mock("@/lib/brain", () => ({
   runBrainStream: vi.fn(() => {
     brain.calls++;

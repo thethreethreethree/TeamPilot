@@ -32,7 +32,7 @@ const RESEARCH = {
   title: "VP of Operations",
   writtenAt: "2026-12-26T10:00:00Z",
 };
-type Mode = { get?: "ok" | "fail"; post?: "ok" | "drop" | "busy" | "504" | "refused" };
+type Mode = { get?: "ok" | "fail"; post?: "ok" | "drop" | "busy" | "504" | "llm502" | "refused" };
 function stub(mode: Mode, info: unknown = INFO) {
   const calls: Array<{ url: string; method: string }> = [];
   const f = vi.fn(async (u: string, init?: RequestInit) => {
@@ -46,6 +46,8 @@ function stub(mode: Mode, info: unknown = INFO) {
         return new Response(JSON.stringify({ error: "This is still being worked on. Check again in a minute.", building: true }), { status: 409 });
       case "504":
         return new Response("<html>timeout</html>", { status: 504 });
+      case "llm502":
+        return new Response(JSON.stringify({ error: "The AI took too long to respond. Please try again.", kind: "timeout" }), { status: 502 });
       case "refused":
         return new Response(JSON.stringify({ error: "There are no calls you can open with people who hold this title yet." }), { status: 409 });
       default:
@@ -130,13 +132,34 @@ describe("PersonaResearch", () => {
     expect(screen.queryByRole("button", { name: "Check again" })).toBeNull();
     expect((runButton() as HTMLButtonElement).disabled).toBe(true);
   });
-  it("a gateway timeout says the run stopped: freed at once with the alert", async () => {
-    stub({ post: "504" });
+  // Review round 47: a 504 is the platform stopping the function before the claim's release, so the claim stays until its
+  // stale window ((90 + 60) s from the press). Freed at once, the next press got "already running", which was false.
+  it("a gateway timeout says the run stopped and holds the button until the server lets go of that run", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
+    const s = stub({ post: "504" });
+    render(<PersonaResearch contactId="c1" name="Dana" account={null} />);
+    await act(async () => { await vi.advanceTimersByTimeAsync(10); });
+    fireEvent.click(runButton());
+    await act(async () => { await vi.advanceTimersByTimeAsync(10); });
+    const line = screen.getByText(/^The research stopped before it finished and is not saved, so Run research stays off until the server has let go of that run, and comes back by /);
+    expect(line.getAttribute("role")).toBe("status");
+    expect((runButton() as HTMLButtonElement).disabled).toBe(true);
+    await act(async () => { await vi.advanceTimersByTimeAsync(110_000); });
+    expect((runButton() as HTMLButtonElement).disabled).toBe(true);
+    expect(screen.queryByText(PERSONA_FREED)).toBeNull();
+    await act(async () => { await vi.advanceTimersByTimeAsync(56_000); });
+    expect(screen.getByText(PERSONA_FREED).getAttribute("role")).toBe("alert");
+    expect((runButton() as HTMLButtonElement).disabled).toBe(false);
+    expect(s.calls.filter((c) => c.method === "POST")).toHaveLength(1);
+  });
+  // Review round 47: a model call that threw now answers a sentence (502), which is a refusal: said, and freed.
+  it("a run that failed with a sentence says it as an alert, and the button is free again", async () => {
+    stub({ post: "llm502" });
     render(<PersonaResearch contactId="c1" name="Dana" account={null} />);
     await screen.findByText(/2 people match/);
     fireEvent.click(runButton());
-    const freed = await screen.findByText(PERSONA_FREED);
-    expect(freed.getAttribute("role")).toBe("alert");
+    const said = await screen.findByText("The AI took too long to respond. Please try again.");
+    expect(said.closest("[role=alert]")).toBeTruthy();
     expect((runButton() as HTMLButtonElement).disabled).toBe(false);
   });
   it("a title scan that failed still shows the record; the scan says so on its own line and Try again reads it (review round 46)", async () => {

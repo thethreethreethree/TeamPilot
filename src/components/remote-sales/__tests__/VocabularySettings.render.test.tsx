@@ -104,3 +104,68 @@ describe("transcription vocabulary — past calls (F8.9, founder picker 2026-11-
     expect(posts).toEqual([{ apply: false }, { apply: true }]);
   });
 });
+
+describe("transcription vocabulary — no answer (sweep 2026-12-26)", () => {
+  const LIST = { terms: ["Spectrum"], corrections: [{ term: "Spectrum", heard: ["spec trum"] }], canManage: true, max: 100 };
+  it("a save with no answer says it may have been saved, saving again is safe, and the list typed stays", async () => {
+    fetchMock.mockImplementation(async (_u: string, init?: { method?: string }) => {
+      if (init?.method === "PUT") throw new TypeError("Failed to fetch");
+      return { ok: true, json: async () => LIST };
+    });
+    render(<VocabularySettings />);
+    const box = (await screen.findByRole("textbox")) as HTMLTextAreaElement;
+    fireEvent.change(box, { target: { value: "Spectrum = spec trum\nAT&T Fiber" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    expect(await screen.findByText("The server did not answer, so the vocabulary may or may not have been saved. Saving it again is safe.")).toBeTruthy();
+    expect(screen.getByText(/may or may not have been saved/).getAttribute("role")).toBe("status");
+    expect(box.value).toBe("Spectrum = spec trum\nAT&T Fiber");
+  });
+  it("a gateway page with no sentence on save says the same", async () => {
+    fetchMock.mockImplementation(async (_u: string, init?: { method?: string }) =>
+      init?.method === "PUT" ? { ok: false, status: 502, json: async () => { throw new SyntaxError("html"); } } : { ok: true, json: async () => LIST });
+    render(<VocabularySettings />);
+    fireEvent.change(await screen.findByRole("textbox"), { target: { value: "Spectrum\nAT&T Fiber" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    expect(await screen.findByText(/^The server did not answer, so the vocabulary may or may not have been saved/)).toBeTruthy();
+  });
+  it("a check with no answer says the count did not come back", async () => {
+    fetchMock.mockImplementation(async (u: string) => {
+      if (u.endsWith("/reapply")) throw new TypeError("Failed to fetch");
+      return { ok: true, json: async () => LIST };
+    });
+    render(<VocabularySettings />);
+    fireEvent.click(await screen.findByRole("button", { name: "Check past calls" }));
+    expect(await screen.findByText("The server did not answer, so the count did not come back. Checking again is safe.")).toBeTruthy();
+  });
+  it("a fix with no answer drops the count, says calls may have been fixed, and Check past calls comes back", async () => {
+    fetchMock.mockImplementation(async (u: string, init?: { body?: string }) => {
+      if (u.endsWith("/reapply")) {
+        if (JSON.parse(init?.body ?? "{}").apply) return { ok: false, status: 504, json: async () => ({}) };
+        return { ok: true, json: async () => ({ calls: 3, lines: 5, scanned: 40, capped: false, batch: 3 }) };
+      }
+      return { ok: true, json: async () => LIST };
+    });
+    render(<VocabularySettings />);
+    fireEvent.click(await screen.findByRole("button", { name: "Check past calls" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Fix 3 calls" }));
+    fireEvent.click(screen.getByRole("button", { name: "Fix now" }));
+    expect(await screen.findByText(/^The server did not answer, so past calls may or may not have been fixed\. Checking past calls again is safe/)).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Fix 3 calls" })).toBeNull();
+    expect(screen.getByRole("button", { name: "Check past calls" })).toBeTruthy();
+  });
+  it("a fix whose request never answered also drops the count, so Fix 3 calls cannot be pressed on an old count", async () => {
+    fetchMock.mockImplementation(async (u: string, init?: { body?: string }) => {
+      if (u.endsWith("/reapply")) {
+        if (JSON.parse(init?.body ?? "{}").apply) throw new TypeError("Failed to fetch");
+        return { ok: true, json: async () => ({ calls: 3, lines: 5, scanned: 40, capped: false, batch: 3 }) };
+      }
+      return { ok: true, json: async () => LIST };
+    });
+    render(<VocabularySettings />);
+    fireEvent.click(await screen.findByRole("button", { name: "Check past calls" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Fix 3 calls" }));
+    fireEvent.click(screen.getByRole("button", { name: "Fix now" }));
+    expect(await screen.findByText(/^The server did not answer, so past calls may or may not have been fixed/)).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Fix 3 calls" })).toBeNull();
+  });
+});

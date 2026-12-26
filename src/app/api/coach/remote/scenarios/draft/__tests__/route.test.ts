@@ -1,4 +1,17 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
+import { scenarioDraftRunKey } from "@/lib/coach/remote/askRunKey";
+// The run claim (sweep 2026-12-26): the real withAiRunClaim over a stand-in once_claims store.
+const claims = vi.hoisted(() => ({ held: new Set<string>(), calls: [] as Array<[string, string]> }));
+vi.mock("@/lib/coach/remote/onceClaims", () => ({
+  claimOnce: async (_db: unknown, c: { key: string }) => (claims.calls.push(["claim", c.key]), claims.held.has(c.key) ? "taken" : "won"),
+  releaseOnce: async (_db: unknown, c: { key: string }) => void claims.calls.push(["release", c.key]),
+  releaseStaleOnce: async () => false,
+}));
+vi.mock("@/lib/supabase/admin", () => ({ createAdminClient: () => ({ admin: true }) }));
+beforeEach(() => {
+  claims.held.clear();
+  claims.calls = [];
+});
 
 vi.mock("@/lib/api/rateLimit", () => ({ rateLimit: () => null }));
 vi.mock("@/lib/api/requireSalesCoachManager", () => ({ requireSalesCoachManager: vi.fn(async () => ({ userId: "m1", companyId: "co1" })) }));
@@ -59,5 +72,25 @@ describe("POST scenarios/draft", () => {
     const j = await (await call()).json();
     expect(j.draft).toBeNull();
     expect(j.reason).toMatch(/AI guidance is off/);
+  });
+});
+
+describe("scenario draft run claim (sweep 2026-12-26)", () => {
+  it("the same call pressed again while the first is drafted: 409 busy, and the AI is asked once", async () => {
+    expect((await call()).status).toBe(200);
+    const key = scenarioDraftRunKey("m1", SID);
+    expect(claims.calls).toEqual([["claim", key], ["release", key]]);
+    claims.held.add(key);
+    const r = await call();
+    expect(r.status).toBe(409);
+    expect(await r.json()).toEqual({ error: "This is still being worked on. Check again in a minute.", building: true });
+    expect(st.calls).toBe(1);
+  });
+  it("a refusal before the run (a call this manager can't open, no customer lines) takes no claim", async () => {
+    vi.mocked(getSession).mockResolvedValueOnce(null);
+    expect((await call()).status).toBe(404);
+    st.segs = [{ speaker: "agent", text: "Hello?" }];
+    expect((await call()).status).toBe(409);
+    expect(claims.calls).toEqual([]);
   });
 });

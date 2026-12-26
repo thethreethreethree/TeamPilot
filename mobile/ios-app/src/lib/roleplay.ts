@@ -22,7 +22,7 @@
  * request that will be refused.
  */
 import { coachPost } from '@/lib/coach-api';
-import type { FromPitchResponse } from '@/lib/roleplay-seed';
+import type { FromPitchResponse, FromPitchResult } from '@/lib/roleplay-seed';
 import { authFailureOf, type AuthFailure } from '@/lib/auth-failure';
 import { practiceScoreView, type PracticeScoreView } from '@/lib/practice-scorecard';
 import {
@@ -158,13 +158,14 @@ export async function reviewRoleplay(input: {
  * working practice run and a plain sentence explaining it is a general one, not
  * an error screen. `roleplaySeed` turns the answer into that sentence.
  */
-export async function scenarioFromPitch(pitchId: string): Promise<FromPitchResponse> {
+export async function scenarioFromPitch(pitchId: string): Promise<FromPitchResult> {
   try {
     return await coachPost<FromPitchResponse>(
       '/api/coach/sales-session/practice-scenario/from-pitch',
       { pitchId },
     );
-  } catch {
-    return null;
+  } catch (e) {
+    // Kept (sweep 2026-12-26): a busy answer or one that never came holds the rebuild instead of asking again.
+    return { failed: e };
   }
 }

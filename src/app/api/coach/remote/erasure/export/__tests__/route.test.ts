@@ -19,7 +19,7 @@ const db = vi.hoisted(() => ({
   plans: [] as unknown[],
   briefs: [] as unknown[],
   failTable: "" as string,
-  reads: [] as Array<{ table: string; inIds: unknown }>,
+  reads: [] as Array<{ table: string; inIds: unknown; eqs?: Array<[string, unknown]> }>,
   writes: 0,
 }));
 vi.mock("@/lib/supabase/admin", () => ({
@@ -35,11 +35,13 @@ vi.mock("@/lib/supabase/admin", () => ({
     from: (table: string) => {
       const b: Record<string, unknown> = {};
       let inIds: unknown = null;
-      for (const m of ["select", "eq", "order", "limit", "range"]) b[m] = () => b;
+      const eqs: Array<[string, unknown]> = [];
+      for (const m of ["select", "order", "limit", "range"]) b[m] = () => b;
+      b.eq = (c: string, v: unknown) => (eqs.push([c, v]), b);
       b.in = (_c: string, v: unknown) => ((inIds = v), b);
       b.insert = () => (db.writes++, b);
       b.then = (res: (v: unknown) => unknown) => {
-        db.reads.push({ table, inIds });
+        db.reads.push({ table, inIds, eqs });
         if (db.failTable === table) return res({ data: null, error: { message: "down" } });
         const rows: Record<string, unknown[]> = {
           coaching_sessions: [{ id: "s1", audio_asset_url: "x" }],
@@ -173,7 +175,8 @@ describe("customer data export", () => {
     expect((await r.json()).briefsAndNotes).toEqual([
       { kind: "A teammate's own field on a deal (only they see it in the product)", about: "Ross Bakery deal", written: "2026-12-10", content: "Betty Ross runs it" },
     ]);
-    expect(db.reads).toContainEqual(expect.objectContaining({ table: "personal_deal_field_values" }));
+    // Read by its id AND in the caller's company: an id from another company is never in the file (review round 47).
+    expect(db.reads).toContainEqual(expect.objectContaining({ table: "personal_deal_field_values", inIds: ["16"], eqs: expect.arrayContaining([["company_id", "co1"]]) }));
     db.failTable = "personal_deal_field_values";
     expect((await post({ ...base, sessionIds: ["s1"] })).status).toBe(500);
   });

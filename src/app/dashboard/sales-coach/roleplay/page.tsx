@@ -42,7 +42,9 @@ import { InteractionStatsCard } from "@/components/sales-coach/InteractionStatsC
 // Type-only import (server-only module erased at build) — the scenario is fetched over HTTP, not imported.
 import type { PracticeScenario } from "@/lib/coach/v5/practiceScenario";
 import { errorText } from "@/lib/http/errorText";
-import { sendJson } from "@/lib/http/fetchJson";
+import { answerMayHaveLanded, sendJson } from "@/lib/http/fetchJson";
+import { busyRunSentence, claimStaleMs, LOST_MARGIN_MS, lossTimedOut, lostRunEndsAt, markLost, startLostRun } from "@/lib/http/lostAnswer";
+import { freedRunLine, heldRunLine, usePaidRunHold } from "@/lib/http/usePaidRunHold";
 import { CURATED_VOICES, isCuratedVoiceId } from "@/lib/care/voice/curated-client";
 
 // A review with no answer may have been made (and counted as a practice); another press makes a new one.
@@ -82,6 +84,15 @@ const PERSONAS: { label: string; hint: string }[] = [
 ];
 
 const STORAGE_KEY = "sc-roleplay-inprogress";
+/** The from-pitch route's maxDuration (src/app/api/coach/sales-session/practice-scenario/from-pitch/route.ts). */
+const FROM_PITCH_MAX_S = 60;
+/** The practice-scenario route's maxDuration (src/app/api/coach/sales-session/practice-scenario/route.ts). */
+const SCENARIO_MAX_S = 60;
+const SCENARIO_WHAT = "The scenario";
+const FROM_PITCH_WHAT = "The practice rebuilt from this pitch";
+/** Where a held rebuild is remembered for this tab, so a reload inside its window does not ask, and pay, again. */
+const fromPitchHeldKey = (pitchId: string) => `sc-roleplay-from-pitch-held:${pitchId}`;
+type FromPitchRun = { state: "held"; busy: boolean; until: number; stopped?: boolean } | { state: "freed" } | { state: "refused"; message: string };
 
 export default function SalesCoachRoleplayPage() {
   const [phase, setPhase] = useState<Phase>("setup");
@@ -125,6 +136,9 @@ export default function SalesCoachRoleplayPage() {
   // attempt per focus; "New scenario" is an explicit user refetch that bypasses this latch.
   const scenarioAttemptedRef = useRef<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  // A rebuild from a recorded pitch whose answer was lost, that is already running, or that was refused (sweep
+  // 2026-12-26): it is said, never dropped silently, and not asked for again inside its window.
+  const [fromPitch, setFromPitch] = useState<{ pitchId: string; run: FromPitchRun | null } | null>(null);
   const scrollRef = useRef<HTMLDivElement | null>(null);
 
   // Voice practice (0538; D9, founder picker 2026-12-15 "Build, capped"): the rep speaks, the prospect answers in a
@@ -316,27 +330,32 @@ export default function SalesCoachRoleplayPage() {
 
   // Fetch an AI-written scenario for the focus and seed the setup from it. Best-effort: a null scenario (or a failure)
   // leaves the plain focus seed in place, so practice still works.
+  // The scenario is a paid run that is never saved (sweep 2026-12-26): a lost answer, or the route's busy answer, holds
+  // "New scenario" for that focus until the run has had time to finish, so one press pays for one scenario. The plain
+  // focus seed (and any scenario already shown) stays, so practice still works meanwhile.
+  const scenarioRun = usePaidRunHold(SCENARIO_MAX_S);
+  const sendScenario = scenarioRun.send;
   const loadScenario = useCallback(async (focus: string) => {
     setScenarioLoading(true);
     try {
-      const res = await fetch("/api/coach/sales-session/practice-scenario", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ focus }),
-      });
-      const d = (res.ok ? await res.json() : { scenario: null }) as { scenario: PracticeScenario | null };
-      const sc = d?.scenario ?? null;
+      const out = await sendScenario<{ scenario: PracticeScenario | null }>(`scenario:${focus}`, () =>
+        fetch("/api/coach/sales-session/practice-scenario", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ focus }),
+        }));
+      if (out.kind === "held" || out.kind === "skipped") return;
+      if (out.kind === "refused") return setScenario(null);
+      const sc = out.body?.scenario ?? null;
       setScenario(sc);
       if (sc) {
         if (sc.persona) setPersona(sc.persona);
         if (sc.situation) setCustom(sc.situation);
       }
-    } catch {
-      setScenario(null);
     } finally {
       setScenarioLoading(false);
     }
-  }, []);
+  }, [sendScenario]);
 
   // Auto-generate a scenario ONCE per focus when the setup screen opens (not on "Practice again", which keeps the same
   // scenario). Latched on the ref so a null/error result can't loop the effect; "New scenario" refetches explicitly.
@@ -351,31 +370,61 @@ export default function SalesCoachRoleplayPage() {
   // seed the setup, plus set the focus to the pitch's weak spot so the end review is SCORED on it. Mirrors the
   // ?focus= seed. Latch scenarioAttemptedRef to the returned focus so the generic auto-scenario effect above does
   // NOT then overwrite the pitch-reconstructed persona/situation with a made-up one.
+  // A lost answer (no answer, a 2xx cut off, a gateway's error with no sentence) may mean the rebuild is still running,
+  // and the route's 409 busy answer says one is (sweep 2026-12-26). The scenario is never saved and this page asks for it
+  // on load, so a reload paid for it again: the hold is remembered for this tab until the route's maxDuration plus the
+  // margin has passed since the press, said with a role="status" line, then freed with one role="alert" sentence and a
+  // press that asks again. A 2xx cut off says the run ended and is freed at once; a 504 or 408 says the platform stopped
+  // it before it let go of its claim, so it is held until that claim goes stale (review round 47).
   const loadFromPitch = useCallback(async (pitchId: string) => {
     setScenarioLoading(true);
+    setFromPitch({ pitchId, run: null });
+    const run = startLostRun(FROM_PITCH_MAX_S);
     try {
-      const res = await fetch("/api/coach/sales-session/practice-scenario/from-pitch", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ pitchId }),
-      });
-      const d = (res.ok ? await res.json() : { scenario: null, focus: null }) as {
-        scenario: PracticeScenario | null;
-        focus: string | null;
-      };
+      let res: Response | null = null;
+      let d: { scenario?: PracticeScenario | null; focus?: string | null; error?: unknown } | null = null;
+      try {
+        res = await fetch("/api/coach/sales-session/practice-scenario/from-pitch", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ pitchId }),
+        });
+        d = await res.json().catch(() => null);
+      } catch {
+        res = null;
+      }
+      const busy = res ? busyRunSentence(res.status, d) !== null : false;
+      if (!res || (res.ok && !d) || (!res.ok && answerMayHaveLanded(res.status, d)) || busy) {
+        const lost = busy ? run : markLost(run, res?.status ?? null);
+        const timedOut = !busy && lossTimedOut(res?.status);
+        if (lost.stopped && !timedOut) return setFromPitch({ pitchId, run: { state: "freed" } });
+        const held = timedOut
+          ? { busy: false, stopped: true, until: run.pressedAt + claimStaleMs(FROM_PITCH_MAX_S) + LOST_MARGIN_MS }
+          : { busy, until: lostRunEndsAt(lost) };
+        try {
+          sessionStorage.setItem(fromPitchHeldKey(pitchId), JSON.stringify(held));
+        } catch {
+          /* the hold still stands on this screen */
+        }
+        return setFromPitch({ pitchId, run: { state: "held", ...held } });
+      }
+      if (!res.ok) {
+        const said = typeof d?.error === "string" && d.error.trim() ? d.error.trim() : "Couldn't rebuild this pitch into a practice.";
+        return setFromPitch({ pitchId, run: { state: "refused", message: said } });
+      }
       const sc = d?.scenario ?? null;
       setScenario(sc);
       if (sc) {
         if (sc.persona) setPersona(sc.persona);
-        if (sc.situation) setCustom(sc.situation);
+        // Never over what the rep has typed into the situation box.
+        const situation = sc.situation;
+        if (situation) setCustom((c) => (c.trim() ? c : situation));
       }
       const f = d?.focus?.trim().slice(0, 600);
       if (f) {
         setPracticeFocus((prev) => prev ?? f);
         scenarioAttemptedRef.current = f; // the pitch already IS the scenario — don't let the focus effect regenerate
       }
-    } catch {
-      setScenario(null);
     } finally {
       setScenarioLoading(false);
     }
@@ -387,11 +436,34 @@ export default function SalesCoachRoleplayPage() {
       if (!pid) return;
       // Don't clobber a recovered in-progress practice; an explicit pitch launch otherwise starts a fresh replay.
       if (sessionStorage.getItem(STORAGE_KEY)) return;
+      // A rebuild held by an earlier load of this page is still inside its window: say so and ask for nothing.
+      const kept = JSON.parse(sessionStorage.getItem(fromPitchHeldKey(pid)) ?? "null") as { busy?: unknown; until?: unknown; stopped?: unknown } | null;
+      if (kept && typeof kept.until === "number" && Date.now() < kept.until) {
+        setFromPitch({ pitchId: pid, run: { state: "held", busy: kept.busy === true, until: kept.until, stopped: kept.stopped === true } });
+        return;
+      }
+      sessionStorage.removeItem(fromPitchHeldKey(pid));
       void loadFromPitch(pid);
     } catch {
       /* ignore — the pitch seed is optional; a plain roleplay still works */
     }
   }, [loadFromPitch]);
+
+  // A held rebuild is freed, and said once, when its window has passed.
+  const fromPitchUntil = fromPitch?.run?.state === "held" ? fromPitch.run.until : null;
+  const fromPitchId = fromPitch?.pitchId ?? null;
+  useEffect(() => {
+    if (fromPitchUntil === null || !fromPitchId) return;
+    const t = setTimeout(() => {
+      try {
+        sessionStorage.removeItem(fromPitchHeldKey(fromPitchId));
+      } catch {
+        /* nothing kept */
+      }
+      setFromPitch({ pitchId: fromPitchId, run: { state: "freed" } });
+    }, Math.max(0, fromPitchUntil - Date.now()) + 250);
+    return () => clearTimeout(t);
+  }, [fromPitchUntil, fromPitchId]);
 
   useEffect(() => {
     try {
@@ -547,6 +619,26 @@ export default function SalesCoachRoleplayPage() {
         {/* ── Setup ───────────────────────────────────────────────── */}
         {phase === "setup" && (
           <div className="flex-1 overflow-y-auto px-4 md:px-8 py-6 max-w-2xl mx-auto w-full space-y-4">
+            {fromPitch?.run?.state === "held" && (
+              <p role="status" className="text-xs text-amber-700 dark:text-amber-300">
+                {heldRunLine({ busy: fromPitch.run.busy, stopped: fromPitch.run.stopped }, FROM_PITCH_WHAT, "it is not asked for again")} A general practice works now.
+              </p>
+            )}
+            {(fromPitch?.run?.state === "freed" || fromPitch?.run?.state === "refused") && (
+              <div className="flex flex-wrap items-center gap-2 text-xs">
+                <p role="alert" className="text-amber-700 dark:text-amber-300">
+                  {fromPitch.run.state === "freed" ? freedRunLine(FROM_PITCH_WHAT) : fromPitch.run.message}
+                </p>
+                {fromPitch.run.state === "freed" && <button
+                  type="button"
+                  disabled={scenarioLoading}
+                  onClick={() => void loadFromPitch(fromPitch.pitchId)}
+                  className="rounded-lg border border-default px-2 py-1 text-primary hover:bg-surface-raised disabled:opacity-50"
+                >
+                  Rebuild it from the pitch
+                </button>}
+              </div>
+            )}
             {practiceFocus && (
               <DeckCard className="p-4 flex items-start gap-3 border-ember-400/40 bg-ember-400/[0.06]">
                 <div className="w-10 h-10 rounded-xl border border-ember-400/40 bg-surface flex items-center justify-center shrink-0">
@@ -564,14 +656,14 @@ export default function SalesCoachRoleplayPage() {
 
             {/* AI-written scenario for this focus (founder 2026-08-27) — a concrete, realistic situation that will test
                 the skill. Regenerate for a different one. Falls back silently to the plain focus seed if generation fails. */}
-            {practiceFocus && (scenarioLoading || scenario) && (
+            {practiceFocus && (scenarioLoading || scenario || scenarioRun.held(`scenario:${practiceFocus}`) || scenarioRun.freed === `scenario:${practiceFocus}`) && (
               <DeckCard className="p-4">
                 <div className="flex items-center justify-between gap-2 mb-1.5">
                   <p className="text-[10px] uppercase tracking-wide text-muted">Your scenario</p>
                   {!assignment && !dealRun && !testRun && <button
                     type="button"
                     onClick={() => void loadScenario(practiceFocus)}
-                    disabled={scenarioLoading}
+                    disabled={scenarioLoading || scenarioRun.held(`scenario:${practiceFocus}`)}
                     className="inline-flex items-center gap-1 text-[10px] font-semibold text-brand/80 hover:text-brand disabled:opacity-40"
                     title="Write a different scenario"
                   >
@@ -579,6 +671,14 @@ export default function SalesCoachRoleplayPage() {
                     New scenario
                   </button>}
                 </div>
+                {scenarioRun.holds[`scenario:${practiceFocus}`] && !scenarioLoading && (
+                  <p role="status" className="text-xs text-amber-700 dark:text-amber-300 mb-1.5">
+                    {heldRunLine(scenarioRun.holds[`scenario:${practiceFocus}`]!, SCENARIO_WHAT, "asking for a new one stays off")} You can practice with the skill as it is meanwhile.
+                  </p>
+                )}
+                {scenarioRun.freed === `scenario:${practiceFocus}` && !scenarioRun.held(`scenario:${practiceFocus}`) && !scenarioLoading && (
+                  <p role="alert" className="text-xs text-amber-700 dark:text-amber-300 mb-1.5">{freedRunLine(SCENARIO_WHAT)}</p>
+                )}
                 {scenarioLoading && !scenario ? (
                   <p className="text-xs text-muted flex items-center gap-2">
                     <Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden />

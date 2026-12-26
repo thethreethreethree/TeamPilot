@@ -36,3 +36,31 @@ describe("RenameCall (F6.3)", () => {
     expect(await screen.findByRole("alert")).toBeTruthy();
   });
 });
+
+describe("RenameCall — no answer (sweep 2026-12-26)", () => {
+  for (const [what, reply] of [
+    ["the request never answered", () => Promise.reject(new TypeError("Failed to fetch"))],
+    ["a gateway page with no sentence", () => Promise.resolve({ ok: false, status: 502, json: () => Promise.reject(new SyntaxError("html")) })],
+  ] as const) {
+    it(`${what}: says the name may have been saved, saving again is safe, and the name typed stays`, async () => {
+      vi.stubGlobal("fetch", vi.fn(reply));
+      const onRenamed = vi.fn();
+      render(<RenameCall sessionId="s1" label="Upload 3" onRenamed={onRenamed} />);
+      fireEvent.click(screen.getByRole("button", { name: "Rename call" }));
+      fireEvent.change(screen.getByRole("textbox", { name: "Call name" }), { target: { value: "Acme renewal" } });
+      fireEvent.click(screen.getByRole("button", { name: "Save" }));
+      expect((await screen.findByRole("alert")).textContent).toBe(
+        "The server did not answer, so the new name may or may not have been saved. Saving it again is safe.",
+      );
+      expect((screen.getByRole("textbox", { name: "Call name" }) as HTMLInputElement).value).toBe("Acme renewal");
+      expect(onRenamed).not.toHaveBeenCalled();
+    });
+  }
+  it("a refusal in words keeps the route's words", async () => {
+    vi.stubGlobal("fetch", vi.fn(() => Promise.resolve({ ok: false, status: 500, json: () => Promise.resolve({ error: "Couldn't rename it here." }) })));
+    render(<RenameCall sessionId="s1" label="Upload 3" onRenamed={vi.fn()} />);
+    fireEvent.click(screen.getByRole("button", { name: "Rename call" }));
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    expect((await screen.findByRole("alert")).textContent).toBe("Couldn't rename it here.");
+  });
+});

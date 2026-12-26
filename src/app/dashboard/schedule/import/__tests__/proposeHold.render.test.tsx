@@ -17,7 +17,7 @@ vi.mock("@/components/schedule/ScheduleNav", () => ({ ScheduleNav: () => null })
 vi.mock("@/components/schedule/AssistantPanel", () => ({ AssistantPanel: () => null }));
 
 import ImportPage from "../page";
-import { PROPOSE_MAX_S } from "@/lib/schedule/proposeHold";
+import { PROPOSE_MAX_S, proposeRequest } from "@/lib/schedule/proposeHold";
 
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); vi.useRealTimers(); });
 
@@ -66,6 +66,37 @@ describe("Schedule import: Analyze whose answer was lost", () => {
     fireEvent.click(analyze());
     expect(await screen.findByText("Only a manager can import a schedule.")).toBeTruthy();
     expect(analyze().disabled).toBe(false);
+  });
+
+  // Review round 47: the PDF upload's automatic reading held proposeKey(csv, "") and sent no Context line, while Analyze
+  // checked proposeKey(csv, hint): with a Context line typed the hold was not shown and a second paid reading ran.
+  it("a PDF's automatic reading whose answer was lost holds Analyze with a Context line typed, and sends that line", async () => {
+    const CSV = "NAME,AUG 16\nALICE,GY";
+    const bodies: string[] = [];
+    vi.stubGlobal("fetch", vi.fn(async (url: string, init?: RequestInit) => {
+      if (url.includes("/grid-pdf/extract")) return new Response(JSON.stringify({ csv: CSV, headerDates: ["2026-08-16"], staff: ["ALICE"], codes: ["GY"] }), { status: 200 });
+      if (url.includes("/upload/propose")) { bodies.push(String(init?.body)); throw new TypeError("Failed to fetch"); }
+      return new Response("{}", { status: 200 });
+    }));
+    render(<ImportPage />);
+    fireEvent.change(screen.getByLabelText("Context"), { target: { value: "SCHEDULE AUGUST 16-30 2026" } });
+    const file = new File(["%PDF-1.4"], "sched.pdf", { type: "application/pdf" });
+    fireEvent.change(screen.getByLabelText("Upload a schedule file"), { target: { files: [file] } });
+    expect((await screen.findByRole("status", {}, { timeout: 3000 })).textContent).toContain("The reading of this file did not come back");
+    expect(analyze().disabled).toBe(true);
+    expect(bodies).toHaveLength(1);
+    expect(JSON.parse(bodies[0]!)).toEqual({ csv: CSV, contextHint: "SCHEDULE AUGUST 16-30 2026" });
+    fireEvent.click(analyze());
+    expect(bodies).toHaveLength(1);
+  });
+
+  it("proposeRequest sends what its key hashes: the hint changes both", () => {
+    const a = proposeRequest("NAME,AUG 16", "");
+    const b = proposeRequest("NAME,AUG 16", "AUGUST 2026");
+    expect(a.key).not.toBe(b.key);
+    expect(JSON.parse(a.body)).toEqual({ csv: "NAME,AUG 16" });
+    expect(JSON.parse(b.body)).toEqual({ csv: "NAME,AUG 16", contextHint: "AUGUST 2026" });
+    expect(proposeRequest("NAME,AUG 16", "  AUGUST 2026 ").key).toBe(b.key);
   });
 
   it("PROPOSE_MAX_S is the route's own maxDuration", () => {

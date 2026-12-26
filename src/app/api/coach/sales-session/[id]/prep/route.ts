@@ -4,6 +4,8 @@ import { getCurrentCompanyId } from "@/lib/supabase/auth-helpers";
 import { rateLimit } from "@/lib/api/rateLimit";
 import { getSession } from "@/lib/data/salesCoach";
 import { generatePrep } from "@/lib/coach/v5/salesPrep";
+import { withAiRunClaim } from "@/lib/api/aiRunClaim";
+import { salesPrepRunKey } from "@/lib/coach/v5/paidRunKeys";
 
 /**
  * POST /api/coach/sales-session/[id]/prep  (Live Coach Step 3)
@@ -49,6 +51,11 @@ export async function POST(
     );
   }
 
-  const prep = await generatePrep({ companyId, session });
-  return NextResponse.json({ prep });
+  // One paid prep at a time per asker and call (sweep 2026-12-26): the prep is never stored, so a second press while the
+  // first was still being written found nothing and paid again. It now gets the 409 busy answer.
+  const key = salesPrepRunKey(auth.user.id, session.id);
+  return withAiRunClaim({ key, companyId, maxDurationSeconds: maxDuration, label: "sales-session-prep" }, async () => {
+    const prep = await generatePrep({ companyId, session });
+    return NextResponse.json({ prep });
+  });
 }

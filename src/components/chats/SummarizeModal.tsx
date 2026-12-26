@@ -1,10 +1,16 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Send } from "lucide-react";
 import Modal from "@/components/ui/Modal";
-import { useSseStream } from "@/lib/hooks/useSseStream";
+import type { SseState } from "@/lib/hooks/useSseStream";
+import { freedRunLine, heldRunLine, usePaidRunHold } from "@/lib/http/usePaidRunHold";
+import { sseRunAnswer } from "@/lib/http/sseRun";
+import { CHAT_SUMMARIZE_MAX_S } from "@/lib/http/webRunWindows";
 import type { ChatMessage, ChatTopic } from "@/lib/data/chats";
+
+/** The summary's paid-run hold (usePaidRunHold), passed by the page so it outlives the modal. */
+export type SummarizeRun = Pick<ReturnType<typeof usePaidRunHold>, "send" | "holds" | "freed">;
 
 /**
  * SummarizeModal — streams the System's read of a chat topic via
@@ -18,6 +24,12 @@ import type { ChatMessage, ChatTopic } from "@/lib/data/chats";
  * record without a human deciding.
  *
  * Extracted from the chat detail page during the B2 refactor.
+ *
+ * The summary is never saved until it is posted, and it runs when the modal opens (sweep 2026-12-26). A lost answer (no
+ * answer, a stream cut off, a gateway's page) or the route's busy answer holds it until that run has had time to finish,
+ * so it is not paid for twice. The page passes `run`, its own hold keyed by topic, so closing and opening the modal
+ * again inside that window shows the held line instead of paying again. Closing the modal while it streams stops the
+ * stream, which the route sees and gives its claim back.
  */
 export function SummarizeModal({
   topic,
@@ -25,6 +37,7 @@ export function SummarizeModal({
   onClose,
   onPost,
   onCheck,
+  run: pageRun,
 }: {
   topic: ChatTopic;
   messages: ChatMessage[];
@@ -34,8 +47,14 @@ export function SummarizeModal({
   // Reads the thread again after an "unsure" post, from inside the modal, so checking never throws the summary away
   // (cross-exam round 31: closing to look discarded it, and getting it back meant a new AI run). "posted" closes it.
   onCheck?: () => Promise<"posted" | "not-posted" | "unsure">;
+  run?: SummarizeRun;
 }) {
-  const { status, run, abort } = useSseStream();
+  const ownRun = usePaidRunHold(CHAT_SUMMARIZE_MAX_S);
+  const summaryRun = pageRun ?? ownRun;
+  const runKey = `summarize:${topic.id}`;
+  const hold = summaryRun.holds[runKey];
+  const [status, setStatus] = useState<SseState>({ state: "idle", text: "" });
+  const abortRef = useRef<AbortController | null>(null);
   // The Post button disables only on !ready (content-based), which does not
   // flip on click — so without a latch a double-click posts TWO summary
   // messages. Gate synchronously; keep a `posting` state for the button.
@@ -106,9 +125,51 @@ export function SummarizeModal({
     [topic, messages]
   );
 
+  const send = summaryRun.send;
+  const summarize = useCallback(async () => {
+    abortRef.current?.abort();
+    const controller = new AbortController();
+    abortRef.current = controller;
+    let text = "";
+    setStatus({ state: "streaming", text: "" });
+    const out = await send<{ suppressed?: boolean; reason?: string; error?: string }>(runKey, async () => {
+      try {
+        const res = await fetch("/api/chat/summarize", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(payload),
+          signal: controller.signal,
+        });
+        return await sseRunAnswer(res, {
+          delta: (t) => {
+            text += t;
+            setStatus({ state: "streaming", text });
+          },
+        });
+      } catch (err) {
+        // Closed by the person: the stream is stopped, and the route gives its claim back when it sees that. Nothing is
+        // held for it, and there is no one left to tell.
+        if (controller.signal.aborted) return new Response(JSON.stringify({ error: "Stopped." }), { status: 499 });
+        throw err;
+      }
+    });
+    if (abortRef.current === controller) abortRef.current = null;
+    if (controller.signal.aborted) return;
+    // Lost or already being written: the held line says so. Part of a summary is not the summary, so it is not shown.
+    if (out.kind === "skipped" || out.kind === "held") {
+      setStatus({ state: "idle", text: "" });
+      return;
+    }
+    if (out.kind === "refused") {
+      setStatus({ state: "error", text, error: out.body?.error ?? "Couldn't generate a summary." });
+      return;
+    }
+    setStatus(out.body.suppressed ? { state: "suppressed", text, reason: out.body.reason ?? "Guidance is suppressed." } : { state: "done", text });
+  }, [send, runKey, payload]);
+
   useEffect(() => {
-    run("/api/chat/summarize", payload);
-    return () => abort();
+    void summarize();
+    return () => abortRef.current?.abort();
     // Intentionally only on mount — the user opened this expecting an
     // immediate read; re-running would surprise mid-stream.
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -139,8 +200,21 @@ export function SummarizeModal({
           </p>
         )}
         {errored && (
-          <p className="text-[10px] text-red-400">
+          <p role="alert" className="text-[10px] text-red-400">
             {"error" in status ? status.error : "Stream failed."}
+          </p>
+        )}
+        {hold && !streaming && (
+          <p role="status" className="text-xs text-amber-700 dark:text-amber-400">
+            {heldRunLine(hold, "The summary", "it is not asked for again")}
+          </p>
+        )}
+        {summaryRun.freed === runKey && !hold && !streaming && (
+          <p role="alert" className="text-xs text-amber-700 dark:text-amber-400">
+            {freedRunLine("The summary")}{" "}
+            <button type="button" onClick={() => void summarize()} className="font-semibold underline">
+              Summarize again
+            </button>
           </p>
         )}
         {mayHavePosted && (

@@ -8,6 +8,8 @@ import { canUseFlow } from "@/lib/coach/remote/engage/agents";
 import { AGENT_DRAFT_SYSTEM, DESCRIPTION_MAX, DESCRIPTION_MIN, agentDraftPrompt, parseAgentDraft, type DraftRefs } from "@/lib/coach/remote/engage/agentDraft";
 import { readJsonObject } from "@/lib/api/readJsonObject";
 import { fetchAllPagedResult } from "@/lib/supabase/paginate";
+import { withAiRunClaim } from "@/lib/api/aiRunClaim";
+import { agentDraftRunKey } from "@/lib/coach/remote/askRunKey";
 
 /**
  * POST /api/coach/remote/agents/draft { description } (managers and admins, who make agents) — natural-language agent
@@ -15,6 +17,8 @@ import { fetchAllPagedResult } from "@/lib/supabase/paginate";
  * stored — the manager saves through the ordinary agents route, with its checks (§3.3). The model is given the company's
  * live trackers, the flows THIS manager may use (canUseFlow) and the active team, read through the caller's own client
  * (RLS), each as a number it can name — never an id. The AI-off verdict comes from the call (r.suppressed, §2.2).
+ * The same words pressed again while the first draft is written are a 409 busy answer, not a second paid draft: the run
+ * is claimed for the asker and the words after the cheap checks (askRunKey.agentDraftRunKey, aiRunClaim; sweep 2026-12-26).
  */
 export const maxDuration = 60;
 
@@ -53,12 +57,14 @@ export async function POST(req: NextRequest) {
       .map((f) => ({ id: String(f.id), name: f.name })),
     reps: ((pr.data ?? []) as Array<{ id: string; full_name: string | null }>).filter((p) => p.full_name).map((p) => ({ id: String(p.id), name: p.full_name! })),
   };
-  const r = await agentDraftCoach({ companyId: mgr.companyId, systemPrompt: AGENT_DRAFT_SYSTEM, userMessage: agentDraftPrompt(description, refs) });
-  if (r.suppressed) return NextResponse.json({ error: "The AI is off for your company, so it can't draft an agent. Build it with New agent." }, { status: 409 });
-  const draft = parseAgentDraft(r.text, refs);
-  if (!draft) {
-    console.error(`[agent-draft] unusable draft company=${mgr.companyId} model=${r.model}`);
-    return NextResponse.json({ error: "Couldn't tell when that agent should run or what it should do. Say it another way, or start from New agent." }, { status: 422 });
-  }
-  return NextResponse.json({ draft });
+  return withAiRunClaim({ key: agentDraftRunKey(mgr.userId, description), companyId: mgr.companyId, maxDurationSeconds: maxDuration, label: "agent-draft" }, async () => {
+    const r = await agentDraftCoach({ companyId: mgr.companyId, systemPrompt: AGENT_DRAFT_SYSTEM, userMessage: agentDraftPrompt(description, refs) });
+    if (r.suppressed) return NextResponse.json({ error: "The AI is off for your company, so it can't draft an agent. Build it with New agent." }, { status: 409 });
+    const draft = parseAgentDraft(r.text, refs);
+    if (!draft) {
+      console.error(`[agent-draft] unusable draft company=${mgr.companyId} model=${r.model}`);
+      return NextResponse.json({ error: "Couldn't tell when that agent should run or what it should do. Say it another way, or start from New agent." }, { status: 422 });
+    }
+    return NextResponse.json({ draft });
+  });
 }

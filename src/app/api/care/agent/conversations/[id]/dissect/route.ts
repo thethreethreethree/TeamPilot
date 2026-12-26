@@ -4,6 +4,8 @@ import { rateLimit } from "@/lib/api/rateLimit";
 import { fetchAgentConversation, formatVisibleThreadForPrompt } from "@/lib/data/care";
 import { requireCareAgent } from "@/lib/api/careAgentAuth";
 import { generateConversationDissect, DissectUnavailableError } from "@/lib/dissect/engine";
+import { withAiRunClaim } from "@/lib/api/aiRunClaim";
+import { careToolRunKey } from "@/lib/api/webRunKeys";
 
 /**
  * POST /api/care/agent/conversations/[id]/dissect
@@ -58,18 +60,24 @@ export async function POST(
   // (dissect/ask) grounds in the IDENTICALLY-shaped thread (A14/A16).
   const sourceText = formatVisibleThreadForPrompt(detail.messages);
 
+  // One paid dissect at a time per agent and thread (sweep 2026-12-26): it is never saved, so opening the panel again
+  // (or a second tab) while the first was still being written found nothing and paid again. It now gets the 409 busy
+  // answer. The newest message the model reads is in the key, so a new message is a new dissect.
+  const lastMessageId = detail.messages.filter((m) => !m.isInternalNote).at(-1)?.id ?? null;
+  const key = careToolRunKey(auth.agentId, "dissect", { conversationId: id, lastMessageId });
   // The engine guards thin input itself (returns hasSignal:false when there's too little to
   // diagnose honestly), so no separate short-circuit here — one honest path.
-  let dissect;
-  try {
-    dissect = await generateConversationDissect({
-      companyId: detail.conversation.companyId,
-      sourceText,
-    });
-  } catch (e) {
-    if (!(e instanceof DissectUnavailableError)) throw e;
-    return NextResponse.json({ error: "Dissect couldn't reach the AI. Try again in a moment." }, { status: 502 });
-  }
-
-  return NextResponse.json({ dissect });
+  return withAiRunClaim({ key, companyId: auth.companyId, maxDurationSeconds: maxDuration, label: "care/dissect" }, async () => {
+    let dissect;
+    try {
+      dissect = await generateConversationDissect({
+        companyId: detail.conversation.companyId,
+        sourceText,
+      });
+    } catch (e) {
+      if (!(e instanceof DissectUnavailableError)) throw e;
+      return NextResponse.json({ error: "Dissect couldn't reach the AI. Try again in a moment." }, { status: 502 });
+    }
+    return NextResponse.json({ dissect });
+  });
 }

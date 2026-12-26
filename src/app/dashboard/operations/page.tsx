@@ -28,6 +28,18 @@ import { useSearchParams } from "next/navigation";
 
 import type { TaskCanonicalStatus } from "@/lib/tasks/statusLabels";
 import { errorText } from "@/lib/http/errorText";
+import { answerMayHaveLanded } from "@/lib/http/fetchJson";
+import LoadFailedLine from "@/components/ui/LoadFailedLine";
+
+// A write whose answer was lost (sweep 2026-12-26). An edit or a delete sets the task to a state, so doing it again is
+// safe; a create makes a new task each time, so the board is read again before Create is offered a second time.
+const EDIT_NO_ANSWER = "The server did not answer, so your changes may or may not have been saved. They are still here, and saving them again is safe.";
+const DELETE_NO_ANSWER = "The server did not answer, so the task may or may not have been deleted. Deleting it again is safe.";
+const CREATE_ABSENT = "The server did not answer, and this task is not on the board, so it was probably not created. Press Create again anyway to create it.";
+const CREATE_SAME_TITLE =
+  "The server did not answer, and a task with this title is on the board, which may be this press or an earlier one. Press Create again anyway only if it is not this press.";
+const CREATE_UNREAD =
+  "The server did not answer, so the task may have been created, and the board could not be read. Use Try again to read it before creating it again, so it is not created twice.";
 
 // Derived from the canonical status set (single source) + the "All" sentinel.
 type FilterType = "All" | TaskCanonicalStatus;
@@ -144,6 +156,10 @@ function OperationsInner() {
   const submittingRef = useRef(false);
   const [error, setError] = useState("");
   const [members, setMembers] = useState<TeamMember[]>([]);
+  // A create whose answer was lost (sweep 2026-12-26): the title sent, and what the board read afterwards showed.
+  // "unread" holds Create behind a Try again that only reads; the others turn it into Create again anyway.
+  const [createHeld, setCreateHeld] = useState<null | { title: string; kind: "absent" | "same" | "unread"; recheck: () => Promise<void> }>(null);
+  const [notice, setNotice] = useState("");
 
   const refresh = async () => {
     setLoading(true);
@@ -185,6 +201,8 @@ function OperationsInner() {
     setEditing(null);
     setCreating(true);
     setError("");
+    setCreateHeld(null);
+    setNotice("");
   };
 
   const openEdit = (t: Task) => {
@@ -207,6 +225,29 @@ function OperationsInner() {
     setEditing(null);
     setCreating(false);
     setError("");
+    setCreateHeld(null);
+  };
+
+  // After a create with no answer: read the board and look for a task with the title sent that was not there before.
+  // before is null when the board on screen was never read, so a task with that title cannot be told apart as new.
+  const settleLostCreate = async (sentTitle: string, before: Set<string> | null) => {
+    const read = await fetchTasks().catch(() => null);
+    if (!read || read.mode === "live-error") {
+      setCreateHeld({ title: sentTitle, kind: "unread", recheck: () => settleLostCreate(sentTitle, before) });
+      setError(CREATE_UNREAD);
+      return;
+    }
+    setTasks(read.tasks);
+    setMode(read.mode);
+    const named = read.tasks.filter((t) => t.title.trim() === sentTitle);
+    if (before && named.some((t) => !before.has(t.id))) {
+      closeForm();
+      setNotice(`The server did not answer, but “${sentTitle}” was created: it is on the board.`);
+      return;
+    }
+    const kind = !before && named.length > 0 ? "same" : "absent";
+    setCreateHeld({ title: sentTitle, kind, recheck: () => settleLostCreate(sentTitle, before) });
+    setError(kind === "same" ? CREATE_SAME_TITLE : CREATE_ABSENT);
   };
 
   const submit = async () => {
@@ -229,9 +270,14 @@ function OperationsInner() {
     // would make two tasks. (Tasks are editable/deletable so it's recoverable,
     // unlike the immutable chains — but still a duplicate to avoid.)
     if (submittingRef.current) return;
+    // The board could not be read after a create with no answer: Create waits for Try again (sweep 2026-12-26).
+    if (!editing && createHeld?.kind === "unread" && createHeld.title === draft.title.trim()) return;
     submittingRef.current = true;
     setSubmitting(true);
     setError("");
+    const sentTitle = draft.title.trim();
+    const before = !editing && mode !== "live-error" && !loading ? new Set(tasks.map((t) => t.id)) : null;
+    let res: Response | null = null;
     try {
       const payload = {
         title: draft.title,
@@ -243,13 +289,20 @@ function OperationsInner() {
         dueDate: draft.dueDate || null,
         blockerReason: draft.blockerReason || null,
       };
-      const res = await fetch("/api/tasks", {
+      res = await fetch("/api/tasks", {
         method: editing ? "PATCH" : "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(editing ? { id: editing.id, ...payload } : payload),
-      });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error ?? "Save failed.");
+      }).catch(() => null);
+      const data = res ? ((await res.json().catch(() => null)) as { error?: string } | null) : null;
+      // No answer, or a gateway page with no sentence: it may have been saved (sweep 2026-12-26).
+      if (!res || (!res.ok && answerMayHaveLanded(res.status, data))) {
+        if (editing) setError(EDIT_NO_ANSWER);
+        else await settleLostCreate(sentTitle, before);
+        return;
+      }
+      // A 2xx whose body was cut off still saved.
+      if (!res.ok) throw new Error(data?.error ?? "Save failed.");
       closeForm();
       await refresh();
     } catch (err) {
@@ -275,9 +328,10 @@ function OperationsInner() {
       // the task stayed on screen (refresh skipped) with no error — the user
       // assumes it's gone.
       const data = await res.json().catch(() => null);
-      setError(data?.error ?? "Couldn't delete the task — try again.");
+      // A gateway page with no sentence may come after the delete landed (sweep 2026-12-26).
+      setError(answerMayHaveLanded(res.status, data) ? DELETE_NO_ANSWER : data?.error ?? "Couldn't delete the task — try again.");
     } catch {
-      setError("Couldn't reach the server to delete the task — try again.");
+      setError(DELETE_NO_ANSWER);
     }
   };
 
@@ -392,6 +446,11 @@ function OperationsInner() {
             </LearningHint>
           </div>
         </div>
+
+        {/* A delete's failure and a create found after no answer are said here: the form's own line shows only while the
+            form is open (sweep 2026-12-26: a failed delete set a line nobody could see). */}
+        {error && !creating && !editing && <p role="alert" className="text-xs text-red-400">{error}</p>}
+        {notice && <p role="status" className="text-xs text-secondary">{notice}</p>}
 
         {/* List */}
         <div className="glass-card p-5">
@@ -634,7 +693,15 @@ function OperationsInner() {
               />
             </Field>
           )}
-          {error && <p role="alert" className="text-xs text-red-400">{error}</p>}
+          {/* A line about a create with no answer is about the title sent: it goes once the title changes. */}
+          {createHeld?.kind === "unread" && createHeld.title === draft.title.trim() && error === CREATE_UNREAD ? (
+            <LoadFailedLine onRetry={createHeld.recheck} className="text-xs text-red-400">{CREATE_UNREAD}</LoadFailedLine>
+          ) : (
+            error &&
+            !([CREATE_UNREAD, CREATE_ABSENT, CREATE_SAME_TITLE].includes(error) && createHeld?.title !== draft.title.trim()) && (
+              <p role="alert" className="text-xs text-red-400">{error}</p>
+            )
+          )}
           {/* Sticky footer on mobile — the modal scrolls when fields
               exceed the visible viewport; the action buttons stayed
               at the bottom-of-content and disappeared off-screen.
@@ -651,10 +718,16 @@ function OperationsInner() {
             <button
               type="button"
               onClick={submit}
-              disabled={submitting}
+              disabled={submitting || (!editing && createHeld?.kind === "unread" && createHeld.title === draft.title.trim())}
               className="flex items-center gap-2 bg-ember-400 hover:bg-ember-500 disabled:opacity-40 text-[#09090B] font-semibold px-4 py-2 rounded-lg transition-all text-xs"
             >
-              {submitting ? "Saving…" : editing ? "Save changes" : "Create task"}
+              {submitting
+                ? "Saving…"
+                : editing
+                  ? "Save changes"
+                  : createHeld && createHeld.kind !== "unread" && createHeld.title === draft.title.trim()
+                    ? "Create again anyway"
+                    : "Create task"}
               {!submitting && <CheckCircle2 className="w-3.5 h-3.5" aria-hidden />}
             </button>
           </div>

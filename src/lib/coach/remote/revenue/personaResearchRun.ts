@@ -5,6 +5,8 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { personaResearchCoach } from "@/lib/claude";
 import { CONVERSATION_IS_DATA } from "@/lib/care/toolPrompts";
 import { withAiRunClaim } from "@/lib/api/aiRunClaim";
+import { LlmError } from "@/lib/llm/errors";
+import { llmPublicMessage } from "@/lib/llm/publicMessage";
 import { fetchAllPaged, fetchAllPagedIn } from "@/lib/supabase/paginate";
 import { isRemoteContext } from "@/lib/coach/sessionContext";
 import { isSalesCall } from "@/lib/coach/v5/salesOnly";
@@ -174,12 +176,23 @@ export async function personaPost(db: SupabaseClient, ctx: Ctx, cid: string) {
   if (!calls.length) return fail("The calls with people who hold this title have no transcripts yet.", 409);
   const key = personaClaimKey(ctx.userId, cid, calls);
   return withAiRunClaim({ key, companyId: ctx.companyId, maxDurationSeconds: PERSONA_MAX_S, label: "persona-research" }, async () => {
-    const ai = await personaResearchCoach({
-      companyId: ctx.companyId,
-      systemPrompt: PERSONA_SYSTEM + CONVERSATION_IS_DATA,
-      userMessage: personaMessage(cohort.contact.title ?? "", callsBlock(calls, numberedTranscript)),
-      sessionId: calls[0]!.sessionId,
-    });
+    // A model call that throws is said in a sentence (review round 47): Next answered an empty 500, which the screen
+    // must read as "may still be running" and held Run research for about a minute and three quarters. The run has
+    // ended here (the claim is given back), so the sentence frees it. 502 or 429, never the provider's own status: its
+    // 401 would read as the person being signed out.
+    let ai: Awaited<ReturnType<typeof personaResearchCoach>>;
+    try {
+      ai = await personaResearchCoach({
+        companyId: ctx.companyId,
+        systemPrompt: PERSONA_SYSTEM + CONVERSATION_IS_DATA,
+        userMessage: personaMessage(cohort.contact.title ?? "", callsBlock(calls, numberedTranscript)),
+        sessionId: calls[0]!.sessionId,
+      });
+    } catch (err) {
+      if (err instanceof LlmError) return fail(llmPublicMessage(err), err.kind === "rate_limit" ? 429 : 502, { kind: err.kind });
+      console.error("[persona-research] run failed:", err);
+      return fail("Couldn't run the research, and nothing was kept. Try again.", 500);
+    }
     if (ai.suppressed) return fail("The coach isn't answering on this account right now.", 409);
     const research = ai.text.trim() ? parsePersonaResearch(ai.text, calls, cohort.peopleByCall) : null;
     if (!research) return fail("The research didn't come back usable, and nothing was kept. Try again.", 502);

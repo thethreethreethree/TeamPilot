@@ -9,6 +9,9 @@ import { isSalesCall } from "@/lib/coach/v5/salesOnly";
 import { audioBaseIso } from "@/lib/coach/v5/segmentTiming";
 import { loadLines, numberedTranscript, type Line } from "@/lib/coach/remote/followThrough";
 import { parseJsonReply } from "@/lib/llm/parseJsonReply";
+import { aiRunStaleMs, claimServerRun } from "@/lib/api/aiRunClaim";
+import { SESSION_RUN_HOLDER_MAX_S } from "@/lib/coach/v5/sessionRunWindow";
+import { callBriefRunKey } from "@/lib/coach/remote/macroRunKeys";
 
 /**
  * Remote Sales Macro Mode (docs/rss/MACRO-MODE-SPEC.md, 0303) — the call brief behind the Highlights and Next
@@ -209,5 +212,22 @@ export async function runCallBrief(sessionId: string, client?: SupabaseClient): 
   } catch (err) {
     console.error(`[callBrief] failed session=${sessionId}: ${err instanceof Error ? err.message : String(err)}`);
     return null;
+  }
+}
+
+/**
+ * The post-call generation's brief, under the run claim a press of Prepare it now takes (sweep 2026-12-26): before, a
+ * press while the call was being briefed after it ended paid for the same brief twice. A run a press already holds is
+ * skipped when `skipIfHeld` (the transcript has not changed since that press read it, so its brief is as good as this
+ * one); otherwise it runs anyway, as the other post-call engines do, because a press that read the old words stores a
+ * brief for the old transcript version. Never throws.
+ */
+export async function runCallBriefOnce(sessionId: string, companyId: string, skipIfHeld: boolean): Promise<string | null> {
+  const release = await claimServerRun({ key: callBriefRunKey(sessionId), companyId, staleMs: aiRunStaleMs(SESSION_RUN_HOLDER_MAX_S), label: "callBrief" });
+  if (!release && skipIfHeld) return null;
+  try {
+    return await runCallBrief(sessionId);
+  } finally {
+    if (release) await release();
   }
 }

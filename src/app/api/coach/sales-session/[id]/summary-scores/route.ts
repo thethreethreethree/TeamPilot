@@ -4,6 +4,8 @@ import { createClient } from "@/lib/supabase/server";
 import { getCurrentCompanyId } from "@/lib/supabase/auth-helpers";
 import { rateLimit } from "@/lib/api/rateLimit";
 import { generateSalesScores } from "@/lib/coach/v5/salesScore";
+import { withAiRunClaim } from "@/lib/api/aiRunClaim";
+import { summaryScoresRunKey } from "@/lib/coach/v5/paidRunKeys";
 import {
   getSession,
   getSessionTranscript,
@@ -101,13 +103,18 @@ export async function POST(
     return NextResponse.json({ scores: [], hasSignal: false });
   }
 
-  const result = await generateSalesScores({
-    companyId,
-    context: session.context,
-    segments,
-  });
-  return NextResponse.json({
-    scores: result.categories,
-    hasSignal: result.hasSignal,
+  // One paid scoring at a time per call and transcript (sweep 2026-12-26): these scores are never stored, so the panel
+  // mounting twice, a reload or a second tab while the first was still scoring paid again. It now gets the 409 busy answer.
+  const key = summaryScoresRunKey(session.id, segments.map((s) => s.id));
+  return withAiRunClaim({ key, companyId, maxDurationSeconds: maxDuration, label: "summary-scores" }, async () => {
+    const result = await generateSalesScores({
+      companyId,
+      context: session.context,
+      segments,
+    });
+    return NextResponse.json({
+      scores: result.categories,
+      hasSignal: result.hasSignal,
+    });
   });
 }

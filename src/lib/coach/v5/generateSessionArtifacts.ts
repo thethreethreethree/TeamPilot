@@ -14,7 +14,7 @@ import { readCallObjections } from "@/lib/coach/remote/objectionRead";
 import { scanSmartTrackers } from "@/lib/coach/remote/smartTrackerScan";
 import { storeInteractionStats } from "@/lib/coach/remote/interactionStats";
 import { runFollowThrough } from "@/lib/coach/remote/followThrough";
-import { runCallBrief } from "@/lib/coach/remote/callBrief";
+import { runCallBriefOnce } from "@/lib/coach/remote/callBrief";
 import { notifyCallReady } from "@/lib/coach/gamification/notify";
 import { aiRunStaleMs, claimServerRun } from "@/lib/api/aiRunClaim";
 import { SESSION_RUN_HOLDER_MAX_S } from "@/lib/coach/v5/sessionRunWindow";
@@ -113,7 +113,8 @@ export async function generateSessionArtifacts(args: {
   const followThrough = withEngineTimeout(runFollowThrough(sessionId), null, note("follow_through"));
   // Remote Sales Macro Mode (0303): the call brief behind Highlights / Next Meeting. Same bound, never throws; null
   // for door calls.
-  const callBrief = withEngineTimeout(runCallBrief(sessionId), null, note("call_brief"));
+  // Under the brief's run claim (sweep 2026-12-26), so a press of Prepare it now meanwhile is told it is being worked on.
+  const callBrief = withEngineTimeout(runCallBriefOnce(sessionId, companyId, args.skipIfHeld === true), null, note("call_brief"));
 
   // The same run claims a press takes (review round 43): the dissect under sales_dissect:<id>, and the summary, moments,
   // pivot and intel (what the summarize route writes) under sales_summary:<id>. A press while this runs is told the run is

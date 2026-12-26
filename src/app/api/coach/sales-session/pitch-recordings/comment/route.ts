@@ -33,6 +33,10 @@ import { readJsonObject } from "@/lib/api/readJsonObject";
  * must match the manager's. Skipping it would let a manager comment on any pitch id in the
  * database, which the policy would have prevented and the admin client will not.
  */
+// The insert, its checks and the agents run after it (review round 47): a screen whose answer was lost waits this long
+// plus a margin before a read that does not show the words frees them again (commentRouteWindow's COMMENT_ROUTE_MAX_S).
+export const maxDuration = 60;
+
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 /**

@@ -29,6 +29,9 @@ import { InstallTeamChatBanner } from "@/components/pwa/InstallTeamChatBanner";
 import { LearningHint } from "@/components/learning/LearningHint";
 import { formatInTimeZone } from "@/lib/datetime/format";
 import { errorText } from "@/lib/http/errorText";
+import { freedRunLine, heldRunLine, usePaidRunHold } from "@/lib/http/usePaidRunHold";
+import { sseRunAnswer } from "@/lib/http/sseRun";
+import { BRIEFING_RUN_MAX_S } from "@/lib/http/webRunWindows";
 
 interface DailyQuestions {
   todaysQuestions: string[];
@@ -115,74 +118,60 @@ export default function CommandDashboard() {
 
   const [streamProgress, setStreamProgress] = useState(0);
 
+  // The briefing is never saved, so a lost answer (no answer, a stream cut off, a gateway's page) holds the button until
+  // that run has had time to finish, and the route's busy answer does the same (sweep 2026-12-26): a second press used
+  // to pay for a second briefing while the first was still being written.
+  const briefingRun = usePaidRunHold(BRIEFING_RUN_MAX_S);
+  const briefingHold = briefingRun.holds.briefing;
+
   const surfaceQuestions = async () => {
+    if (briefingRun.held("briefing")) return;
     setLoadingBriefing(true);
     setBriefingError("");
     setQuestions(null);
     setStreamProgress(0);
 
     try {
-      const res = await fetch("/api/ai/briefing/stream", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        // Shaped and bounded (briefingContext): open work first, key fields only, under the route's prompt cap.
-        body: JSON.stringify(
-          briefingContext(tasks, {
-            signalCount,
-            problemCount: problems.length,
-            resolutionCount: resolutions.length,
-            companyName,
-          })
-        ),
-      });
-      if (!res.ok || !res.body) {
-        throw new Error(`HTTP ${res.status}`);
-      }
-
-      const reader = res.body.getReader();
-      const decoder = new TextDecoder();
-      let textBuf = "";
       let parseBuf = "";
-
-      while (true) {
-        const { done, value } = await reader.read();
-        if (done) break;
-        textBuf += decoder.decode(value, { stream: true });
-        let sep;
-        while ((sep = textBuf.indexOf("\n\n")) !== -1) {
-          const rawEvent = textBuf.slice(0, sep);
-          textBuf = textBuf.slice(sep + 2);
-          let evt = "message";
-          let data = "";
-          for (const line of rawEvent.split("\n")) {
-            if (line.startsWith("event: ")) evt = line.slice(7).trim();
-            else if (line.startsWith("data: ")) data = line.slice(6);
-          }
-          if (!data) continue;
-          let payload: { text?: string; suppressed?: boolean; reason?: string; parsed?: unknown; error?: string };
-          try { payload = JSON.parse(data); } catch { continue; }
-
-          if (evt === "delta" && payload.text) {
-            parseBuf += payload.text;
-            setStreamProgress((p) => p + payload.text!.length);
-            // Try partial parse as it streams; if successful, render incrementally.
-            try {
-              const partial = JSON.parse(parseBuf);
-              if (partial && typeof partial === "object") {
-                setQuestions(partial as DailyQuestions);
-              }
-            } catch { /* not yet valid; wait for more */ }
-          } else if (evt === "gate" && payload.suppressed) {
-            setBriefingError(payload.reason ?? "AI guidance suppressed.");
-          } else if (evt === "done") {
-            if (payload.parsed && typeof payload.parsed === "object") {
-              setQuestions(payload.parsed as DailyQuestions);
-            }
-          } else if (evt === "error") {
-            throw new Error(payload.error ?? "stream error");
-          }
-        }
+      const out = await briefingRun.send<{ parsed?: unknown; suppressed?: boolean; reason?: string; error?: string }>("briefing", async () =>
+        sseRunAnswer(
+          await fetch("/api/ai/briefing/stream", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            // Shaped and bounded (briefingContext): open work first, key fields only, under the route's prompt cap.
+            body: JSON.stringify(
+              briefingContext(tasks, {
+                signalCount,
+                problemCount: problems.length,
+                resolutionCount: resolutions.length,
+                companyName,
+              })
+            ),
+          }),
+          {
+            delta: (text) => {
+              parseBuf += text;
+              setStreamProgress((p) => p + text.length);
+              // Try partial parse as it streams; if successful, render incrementally.
+              try {
+                const partial = JSON.parse(parseBuf);
+                if (partial && typeof partial === "object") setQuestions(partial as DailyQuestions);
+              } catch { /* not yet valid; wait for more */ }
+            },
+          },
+        ),
+      );
+      // Lost or already being written: the held line says so. A refusal says the route's own sentence.
+      if (out.kind === "skipped" || out.kind === "held") return;
+      if (out.kind === "refused") {
+        setBriefingError(out.body?.error ?? "Unable to generate.");
+        return;
       }
+      if (out.body.suppressed) {
+        setBriefingError(out.body.reason ?? "AI guidance suppressed.");
+        return;
+      }
+      if (out.body.parsed && typeof out.body.parsed === "object") setQuestions(out.body.parsed as DailyQuestions);
     } catch (err) {
       setBriefingError(errorText(err, "Unable to generate."));
     } finally {
@@ -500,8 +489,8 @@ export default function CommandDashboard() {
                 >
                   <button
                     type="button"
-                    onClick={surfaceQuestions}
-                    disabled={loadingBriefing}
+                    onClick={() => void surfaceQuestions()}
+                    disabled={loadingBriefing || Boolean(briefingHold)}
                     className="flex items-center gap-1.5 text-xs text-brand hover:text-primary border border-ember-400/30 hover:border-ember-400/60 px-3 py-1.5 rounded-lg transition-all disabled:opacity-50"
                     aria-live="polite"
                   >
@@ -518,6 +507,17 @@ export default function CommandDashboard() {
                 </LearningHint>
               </div>
 
+              {briefingHold && !loadingBriefing && (
+                <p role="status" className="mb-3 text-xs text-amber-700 dark:text-amber-300">{heldRunLine(briefingHold, "The briefing")}</p>
+              )}
+              {briefingRun.freed === "briefing" && !briefingHold && !loadingBriefing && (
+                <p role="alert" className="mb-3 text-xs text-amber-700 dark:text-amber-300">
+                  {freedRunLine("The briefing")}{" "}
+                  <button type="button" onClick={() => void surfaceQuestions()} className="font-semibold underline">
+                    Surface questions again
+                  </button>
+                </p>
+              )}
               {questions ? (
                 <div className="space-y-4">
                   <Section

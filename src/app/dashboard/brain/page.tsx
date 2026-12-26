@@ -23,7 +23,8 @@ import { useEffect, useRef, useState } from "react";
 import { formatInTimeZone } from "@/lib/datetime/format";
 import { errorText } from "@/lib/http/errorText";
 import { CONTROL_WINDOW_SCOPE } from "@/lib/brain/controlWindowCopy";
-import { sendJson, MAY_HAVE_GONE_THROUGH } from "@/lib/http/fetchJson";
+import { usePaidRunHold } from "@/lib/http/usePaidRunHold";
+import { LEARN_KEY, LEARN_MAX_S } from "@/lib/brain/learnHold";
 
 interface BrainState {
   brain: {
@@ -60,6 +61,9 @@ export default function BrainPage() {
   const [learning, setLearning] = useState(false);
   const learningRef = useRef(false);
   const [learnMessage, setLearnMessage] = useState("");
+  // A lost or busy answer holds Run learning cycle until a run from that press has had time to finish (sweep 2026-12-26).
+  const learnRun = usePaidRunHold(LEARN_MAX_S);
+  const learnHold = learnRun.holds[LEARN_KEY];
   const [unlockOpen, setUnlockOpen] = useState(false);
 
   const refresh = async () => {
@@ -90,23 +94,20 @@ export default function BrainPage() {
     setLearning(true);
     setLearnMessage("");
     try {
-      const res = await sendJson("/api/brain/learn", { method: "POST" });
-      // A dropped connection or a page with no sentence (a gateway timeout) is no answer: the cycle may have run and
-      // logged its changes. "Learning cycle failed" invited a second paid cycle and a second append, so say so and read
-      // the brain again instead.
-      if (res.unknown) {
-        setLearnMessage(MAY_HAVE_GONE_THROUGH);
+      const out = await learnRun.send<{ summary?: string; error?: string }>(LEARN_KEY, () => fetch("/api/brain/learn", { method: "POST" }));
+      // A dropped connection, a page with no sentence (a gateway timeout) or the route's busy answer: the cycle may be
+      // running and will log its changes. The button is held (its line says why) and the brain is read again, where what
+      // the cycle learned shows; "Learning cycle failed" invited a second paid cycle and a second append.
+      if (out.kind === "held") {
         await refresh();
         return;
       }
-      const data = res.j as { summary?: string; error?: string };
-      if (!res.ok) {
-        setLearnMessage(
-          data.error ?? "Learning cycle failed."
-        );
+      if (out.kind === "skipped") return;
+      if (out.kind === "refused") {
+        setLearnMessage(out.body?.error ?? "Learning cycle failed.");
         return;
       }
-      setLearnMessage(data.summary ?? "Done.");
+      setLearnMessage(out.body.summary ?? "Done.");
       await refresh();
     } catch (err) {
       setLearnMessage(
@@ -124,6 +125,10 @@ export default function BrainPage() {
     if (supabaseEnabled) refresh();
     else setLoading(false);
   }, []);
+  // A freed hold says what a cycle learned is in the brain below, so the brain is read again when it frees.
+  useEffect(() => {
+    if (learnRun.freed === LEARN_KEY) void refresh();
+  }, [learnRun.freed]);
 
   return (
     <div className="min-h-screen bg-base">
@@ -242,7 +247,7 @@ export default function BrainPage() {
                 >
                   <button
                     onClick={triggerLearning}
-                    disabled={learning}
+                    disabled={learning || !!learnHold}
                     className="flex items-center gap-2 bg-ember-400 hover:bg-ember-500 disabled:opacity-40 text-[#09090B] font-semibold px-4 py-2 rounded-lg transition-all text-xs flex-shrink-0"
                   >
                     <RefreshCw className={`w-3.5 h-3.5 ${learning ? "animate-spin" : ""}`} />
@@ -250,6 +255,20 @@ export default function BrainPage() {
                   </button>
                 </LearningHint>
               </div>
+              {learnHold && (
+                <p role="status" className="text-xs text-secondary mt-2">
+                  {learnHold.stopped
+                    ? "The learning cycle stopped before it finished, so Run learning cycle stays off until the server has let go of that run, and it is not paid for twice. The brain below was read again; what a cycle learns shows there."
+                    : learnHold.busy
+                    ? "A learning cycle is already running for this company, so Run learning cycle stays off until it has had time to finish, and it is not paid for twice."
+                    : "The learning cycle did not answer and may still be running, so Run learning cycle stays off until it has had time to finish, and it is not paid for twice. The brain below was read again; what a cycle learns shows there."}
+                </p>
+              )}
+              {learnRun.freed === LEARN_KEY && !learnHold && !learning && (
+                <p role="alert" className="text-xs text-secondary mt-2">
+                  That learning cycle has had time to finish. Anything it learned is in the brain below, so you can run it again if you want another pass.
+                </p>
+              )}
               {learnMessage && (
                 <p className="text-xs text-secondary mt-2">{learnMessage}</p>
               )}

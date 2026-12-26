@@ -31,6 +31,8 @@ export const PERSONA_SCAN_FAILED = "Couldn't find the people with the same job t
 /** The held line: what is held, why, and when the button comes back (review round 46). */
 export function personaHeldLine(hold: RunHold, button: string, now: number = Date.now()): string {
   const when = backAtWords(hold.endsAt, now);
+  // stopped (review round 47): the platform stopped the run, and the server lets go of it at endsAt.
+  if (hold.stopped) return `The research stopped before it finished and is not saved, so ${button} stays off until the server has let go of that run, and comes back ${when}.`;
   return hold.busy
     ? `The research is already running and is not saved, so ${button} stays off until that run has had time to finish, and comes back ${when}.`
     : `The research has not come back and is not saved, so ${button} stays off in case it is still running, and comes back ${when}.`;

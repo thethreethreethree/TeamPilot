@@ -3,6 +3,11 @@
 import { useEffect, useState } from "react";
 import { CalendarClock } from "lucide-react";
 import LoadFailedLine from "@/components/ui/LoadFailedLine";
+import { answerMayHaveLanded } from "@/lib/http/fetchJson";
+
+// No answer, or a gateway page with no sentence: the link may have been saved. The newest row is the link, so saving the
+// same link again is safe (sweep 2026-12-26).
+const SAVE_NO_ANSWER = "The server did not answer, so your booking link may or may not have been saved. Saving it again is safe.";
 
 /**
  * Your booking link (0489; Gong gap C-ENG-52): the link to your own scheduling page (Calendly, Chili Piper, a calendar's
@@ -39,12 +44,12 @@ export function EngageBookingLink() {
     try {
       const r = await fetch("/api/coach/remote/engage/booking-link", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ url }) });
       const j = (await r.json().catch(() => ({}))) as { url?: string | null; error?: string };
-      if (!r.ok) return setMsg({ ok: false, text: j.error ?? "Couldn't save your booking link." });
+      if (!r.ok) return setMsg({ ok: false, text: answerMayHaveLanded(r.status, j) ? SAVE_NO_ANSWER : j.error ?? "Couldn't save your booking link." });
       setSaved(j.url ?? null);
       setValue(j.url ?? "");
       setMsg({ ok: true, text: j.url ? "Saved. {my_booking_link} now fills with it." : "Removed. {my_booking_link} shows as a gap until you add one." });
     } catch {
-      setMsg({ ok: false, text: "Couldn't reach the server." });
+      setMsg({ ok: false, text: SAVE_NO_ANSWER });
     } finally {
       setBusy(false);
     }

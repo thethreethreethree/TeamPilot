@@ -13,6 +13,8 @@ import { generateSessionArtifacts } from "@/lib/coach/v5/generateSessionArtifact
 import { activeTrims, TrimError, validateTrim, type TrimRow } from "@/lib/coach/remote/trim";
 import { activeTrimsBySession } from "@/lib/coach/remote/trimRead";
 import { readJsonObject } from "@/lib/api/readJsonObject";
+import { withAiRunClaim } from "@/lib/api/aiRunClaim";
+import { trimRunKey } from "@/lib/coach/remote/macroRunKeys";
 
 /**
  * /api/coach/remote/:id/trim — cut a section out of a call, or put it back (RSS Phase 8, migration 0284; F9.17).
@@ -91,7 +93,35 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
   if (!inTree) return NextResponse.json({ error: "Session not found or not accessible." }, { status: 404 });
 
   const admin = createAdminClient();
-  let audited: { action: "recording.trim" | "recording.trim_restore"; meta: Record<string, unknown> };
+  type Audited = { action: "recording.trim" | "recording.trim_restore"; meta: Record<string, unknown> };
+  const shown = (active: TrimRow[]) => active.map((t) => ({ id: t.id, startMs: t.start_ms, endMs: t.end_ms, at: t.created_at }));
+
+  // What every change does next: the audit row, a new transcript version and the AI reads redone on it.
+  const finish = async (audited: Audited) => {
+    await recordAudit(admin, { companyId: mgr.companyId, actorId: mgr.userId, action: audited.action, objectType: "coaching_session", objectId: id, meta: audited.meta });
+
+    // Redo the AI reads on the trimmed (or restored) transcript. The trim itself is already in force for every reader;
+    // this only refreshes what was computed from the old lines. Best-effort, after the response.
+    const { data: version, error: vErr } = await admin.rpc("copy_transcript_version", { p_session_id: id });
+    if (vErr) console.error(`[trim] version copy failed session=${id}: ${vErr.message}`);
+    else {
+      after(async () => {
+        try {
+          const segments = await getSessionTranscript(id, admin);
+          await generateSessionArtifacts({ companyId: mgr.companyId, actorId: mgr.userId, sessionId: id, session, segments });
+        } catch (err) {
+          console.error(`[trim] reprocess failed session=${id}:`, err);
+        }
+      });
+    }
+
+    const now = await loadTrims(admin, id);
+    return NextResponse.json({
+      ok: true,
+      reprocessing: !vErr && Number(version) > 0,
+      trims: "active" in now && now.active ? shown(now.active) : [],
+    });
+  };
 
   if (b.restoreTrimId !== undefined && (typeof b.restoreTrimId !== "string" || !UUID.test(b.restoreTrimId))) {
     // A malformed id would reach PostgREST as a 22P02 and come back as a 500; it is the caller's mistake (review #7).
@@ -117,23 +147,38 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
       console.error(`[trim] restore failed session=${id}: ${error.message}`);
       return NextResponse.json({ error: "Couldn't restore that section." }, { status: 500 });
     }
-    audited = { action: "recording.trim_restore", meta: { trimId: trim.id, startMs: trim.start_ms, endMs: trim.end_ms } };
-  } else {
-    const startMs = Number(b.startMs);
-    const endMs = Number(b.endMs);
-    const sec = conversationDurationSeconds(session.audioDurationSeconds, session.startedAt, session.endedAt);
-    try {
-      validateTrim(startMs, endMs, sec === null ? null : sec * 1000);
-    } catch (e) {
-      if (e instanceof TrimError) return NextResponse.json({ error: e.message }, { status: 400 });
-      throw e;
+    return finish({ action: "recording.trim_restore", meta: { trimId: trim.id, startMs: trim.start_ms, endMs: trim.end_ms } });
+  }
+
+  const startMs = Number(b.startMs);
+  const endMs = Number(b.endMs);
+  const sec = conversationDurationSeconds(session.audioDurationSeconds, session.startedAt, session.endedAt);
+  try {
+    validateTrim(startMs, endMs, sec === null ? null : sec * 1000);
+  } catch (e) {
+    if (e instanceof TrimError) return NextResponse.json({ error: e.message }, { status: 400 });
+    throw e;
+  }
+  const lines = await getSessionTranscript(id, admin);
+  if (lines.some((l) => !l.spokenAt)) {
+    return NextResponse.json(
+      { error: "Some lines of this call's transcript have no time, so a trim can't tell which words to remove." },
+      { status: 409 },
+    );
+  }
+  // Every trim makes a new transcript version and pays for the whole post-call generation again (sweep 2026-12-26). A
+  // press whose answer was lost, pressed again, used to add the same trim twice and pay twice. One trim of a section at a
+  // time holds a claim, and a section already trimmed and still in force is answered as done, with nothing added or paid.
+  return withAiRunClaim({ key: trimRunKey(id, startMs, endMs), companyId: mgr.companyId, maxDurationSeconds: maxDuration, label: "trim" }, async () => {
+    const before = await loadTrims(admin, id);
+    if ("error" in before && before.error) {
+      if (MISSING.has(String((before.error as { code?: unknown }).code))) return NextResponse.json({ error: NOT_APPLIED }, { status: 503 });
+      console.error(`[trim] read failed session=${id}: ${before.error.message}`);
+      return NextResponse.json({ error: "Couldn't check this call's trims, so nothing was trimmed. Try again." }, { status: 500 });
     }
-    const lines = await getSessionTranscript(id, admin);
-    if (lines.some((l) => !l.spokenAt)) {
-      return NextResponse.json(
-        { error: "Some lines of this call's transcript have no time, so a trim can't tell which words to remove." },
-        { status: 409 },
-      );
+    const active = "active" in before && before.active ? before.active : [];
+    if (active.some((t) => Number(t.start_ms) === startMs && Number(t.end_ms) === endMs)) {
+      return NextResponse.json({ ok: true, already: true, reprocessing: false, trims: shown(active) });
     }
     const { data: row, error } = await admin
       .from("recording_trims")
@@ -145,30 +190,6 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
       console.error(`[trim] insert failed session=${id}: ${error.message}`);
       return NextResponse.json({ error: "Couldn't trim that section." }, { status: 500 });
     }
-    audited = { action: "recording.trim", meta: { trimId: row?.id ?? null, startMs, endMs } };
-  }
-
-  await recordAudit(admin, { companyId: mgr.companyId, actorId: mgr.userId, action: audited.action, objectType: "coaching_session", objectId: id, meta: audited.meta });
-
-  // Redo the AI reads on the trimmed (or restored) transcript. The trim itself is already in force for every reader;
-  // this only refreshes what was computed from the old lines. Best-effort, after the response.
-  const { data: version, error: vErr } = await admin.rpc("copy_transcript_version", { p_session_id: id });
-  if (vErr) console.error(`[trim] version copy failed session=${id}: ${vErr.message}`);
-  else {
-    after(async () => {
-      try {
-        const segments = await getSessionTranscript(id, admin);
-        await generateSessionArtifacts({ companyId: mgr.companyId, actorId: mgr.userId, sessionId: id, session, segments });
-      } catch (err) {
-        console.error(`[trim] reprocess failed session=${id}:`, err);
-      }
-    });
-  }
-
-  const now = await loadTrims(admin, id);
-  return NextResponse.json({
-    ok: true,
-    reprocessing: !vErr && Number(version) > 0,
-    trims: "active" in now && now.active ? now.active.map((t) => ({ id: t.id, startMs: t.start_ms, endMs: t.end_ms, at: t.created_at })) : [],
+    return finish({ action: "recording.trim", meta: { trimId: row?.id ?? null, startMs, endMs } });
   });
 }

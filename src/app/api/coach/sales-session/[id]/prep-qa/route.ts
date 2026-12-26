@@ -6,6 +6,8 @@ import { readBody } from "@/lib/api/validate";
 import { rateLimit } from "@/lib/api/rateLimit";
 import { getSession } from "@/lib/data/salesCoach";
 import { answerPrepQuestion } from "@/lib/coach/v5/salesPrepQA";
+import { withAiRunClaim } from "@/lib/api/aiRunClaim";
+import { prepQaRunKey } from "@/lib/coach/v5/paidRunKeys";
 
 /**
  * POST /api/coach/sales-session/[id]/prep-qa  (Prep Time — build 2)
@@ -55,10 +57,15 @@ export async function POST(
     );
   }
 
-  const result = await answerPrepQuestion({
-    companyId,
-    session,
-    question: body.question,
+  // One paid answer at a time per asker, call and question (sweep 2026-12-26): the answer is never saved, so a second
+  // press while the first was still being written found nothing and paid again. It now gets the 409 busy answer.
+  const key = prepQaRunKey(auth.user.id, session.id, body.question);
+  return withAiRunClaim({ key, companyId, maxDurationSeconds: maxDuration, label: "sales-session-prep-qa" }, async () => {
+    const result = await answerPrepQuestion({
+      companyId,
+      session,
+      question: body.question,
+    });
+    return NextResponse.json({ result });
   });
-  return NextResponse.json({ result });
 }

@@ -1,13 +1,17 @@
 "use client";
 
 import { MIN_RAISED, objectionSplit } from "@/lib/coach/remote/objectionSplit";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { Loader2, ShieldAlert } from "lucide-react";
 import { useIsSalesCoachManager } from "@/lib/hooks/useCurrentUserRole";
 import { errorText } from "@/lib/http/errorText";
 import { useLatestOnly } from "@/lib/hooks/useLatestOnly";
 import { countOf } from "@/lib/format/countOf";
+import { answerMayHaveLanded } from "@/lib/http/fetchJson";
+import { BUSY_RUN_NONE, BUSY_RUN_UNREAD, busyRunSentence, lostRunEndsAt, lostVerdict, markLost, startLostRun, type LostRead, type LostRun } from "@/lib/http/lostAnswer";
+import LoadFailedLine from "@/components/ui/LoadFailedLine";
+import StillRunningLine from "@/components/ui/StillRunningLine";
 
 /**
  * The objection tracker (RSS Phase 18, 0421; founder "Macro Mode Off.pdf" p.5: "what objections are being said during
@@ -30,6 +34,24 @@ const at = (t: number | null) => (t !== null ? ` · ${Math.floor(t / 60)}:${Stri
 type Wire =
   | { available: false; days: number }
   | { available: true; days: number; calls: number; callsRead: number; callsUnusable: number; types: Type[]; reps?: Array<{ repId: string; name: string; raised: number; handled: number; rate: number | null; weakest: string | null }> };
+
+/** The objections route's maxDuration (src/app/api/coach/remote/objections/route.ts): the reads run after its answer. */
+const OBJECTIONS_ROUTE_MAX_S = 300;
+/**
+ * Read recent calls after its answer was lost, or while another run is reading (sweep 2026-12-26). The reads are paid AI
+ * runs that store what they find, so the tracker is read again: more calls read than before the press means it started.
+ * "running": it may still be going, so the button is held behind a read-only Check again until the route's time from the
+ * press is up; "failed": the tracker could not be read, held behind a Try again that only reads; "none": read after that
+ * time and nothing more was read, so the button offers Read recent calls again anyway. `busy`: the route's 409 sentence.
+ */
+type ReadHold = { run: LostRun; before: number | null; phase: "running" | "failed" | "none"; busy: string | null };
+const READ_LOST_RUNNING =
+  "The server did not answer, so recent calls may already be being read. Use Check again in a few minutes to see before starting again, so no call is read twice.";
+const READ_LOST_UNREAD =
+  "The server did not answer, so recent calls may be being read, and the tracker could not be read to check. Use Try again to read it before starting again, so no call is read twice.";
+const READ_LOST_NONE =
+  "The server did not answer, and the tracker read again shows no more calls read after the time it could take, so nothing more was read. Press Read recent calls again anyway to start it.";
+const READ_STARTED = "Recent calls are being read: the tracker shows more calls read than before. Check back in a few minutes for the rest.";
 
 const pct = (r: number | null) => (r === null ? "—" : `${Math.round(r * 100)}%`);
 const tone = (r: number | null) => (r === null ? "bg-surface-raised" : r >= 0.7 ? "bg-emerald-500" : r >= 0.4 ? "bg-ember-400" : "bg-rose-500");
@@ -63,13 +85,78 @@ export function ObjectionTracker() {
     void load();
   }, [load]);
 
+  const [hold, setHold] = useState<ReadHold | null>(null);
+  const holdRef = useRef<ReadHold | null>(null);
+  const putHold = (h: ReadHold | null) => {
+    holdRef.current = h;
+    setHold(h);
+  };
+  const pressingRef = useRef(false);
+  // The tracker read again after a lost answer, without blanking what is on screen. More calls read than before the press
+  // means the reading started; the same count, or a count that could not be known before, is "nothing yet".
+  const readBack = async (h: ReadHold): Promise<LostRead> => {
+    try {
+      const r = await fetch(`/api/coach/remote/objections?days=${days}`, { cache: "no-store" });
+      if (!r.ok) return "failed";
+      const j = (await r.json()) as Wire;
+      if (!j || typeof j !== "object") return "failed";
+      setWire(j);
+      setFailed(false);
+      return j.available && h.before !== null && j.callsRead > h.before ? "new" : "none";
+    } catch {
+      return "failed";
+    }
+  };
+  const settle = (h: ReadHold, read: LostRead) => {
+    if (holdRef.current !== h) return;
+    const v = lostVerdict(read, h.run);
+    if (v === "new") {
+      putHold(null);
+      return setMsg(READ_STARTED);
+    }
+    putHold({ ...h, phase: v });
+  };
+  const check = async () => {
+    const h = holdRef.current;
+    if (!h || h.phase === "none") return;
+    settle(h, await readBack(h));
+  };
+  // A running hold reads the tracker again once the route's time from the press is up, so the button is freed then.
+  useEffect(() => {
+    if (!hold || hold.phase !== "running") return;
+    const t = setTimeout(() => void check(), Math.max(0, lostRunEndsAt(hold.run) - Date.now()) + 50);
+    return () => clearTimeout(t);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- check reads the hold from its ref
+  }, [hold]);
+  const held = hold !== null && hold.phase !== "none";
+
   const readRecent = async () => {
+    if (pressingRef.current || (holdRef.current && holdRef.current.phase !== "none")) return;
+    pressingRef.current = true;
     setBusy(true);
     setMsg(null);
+    putHold(null);
+    const run = startLostRun(OBJECTIONS_ROUTE_MAX_S);
+    const before = wire && wire.available ? wire.callsRead : null;
     try {
-      const r = await fetch("/api/coach/remote/objections", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "read_recent" }) });
-      const j = (await r.json().catch(() => ({}))) as { queued?: number; remaining?: number; reading?: number; error?: string };
-      if (!r.ok) throw new Error(j.error ?? "Couldn't start reading recent calls.");
+      let r: Response;
+      try {
+        r = await fetch("/api/coach/remote/objections", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "read_recent" }) });
+      } catch {
+        // No answer: the reading may have started (sweep 2026-12-26). Read the tracker before offering it again.
+        const h: ReadHold = { run, before, phase: "running", busy: null };
+        putHold(h);
+        return settle(h, await readBack(h));
+      }
+      const j = (await r.json().catch(() => null)) as { queued?: number; remaining?: number; reading?: number; error?: string; building?: boolean } | null;
+      const busyLine = busyRunSentence(r.status, j);
+      if (busyLine) return putHold({ run, before, phase: "running", busy: busyLine });
+      if ((r.ok && !j) || answerMayHaveLanded(r.status, j)) {
+        const h: ReadHold = { run: markLost(run, r.status), before, phase: "running", busy: null };
+        putHold(h);
+        return settle(h, await readBack(h));
+      }
+      if (!r.ok || !j) throw new Error(j?.error ?? "Couldn't start reading recent calls.");
       // Calls a run is already reading are not "read already" (pre-Zoom review 2026-12-01: a second click said so).
       setMsg(
         j.queued
@@ -81,6 +168,7 @@ export function ObjectionTracker() {
     } catch (e) {
       setMsg(errorText(e, "Couldn't start reading recent calls."));
     } finally {
+      pressingRef.current = false;
       setBusy(false);
     }
   };
@@ -97,8 +185,8 @@ export function ObjectionTracker() {
         </div>
         <div className="flex items-center gap-2">
           {isManager && (
-            <button type="button" disabled={busy} onClick={() => void readRecent()} className="rounded-lg border border-default px-2 py-1 text-[11px] text-primary hover:bg-surface-raised disabled:opacity-50">
-              {busy ? "Starting…" : "Read recent calls"}
+            <button type="button" disabled={busy || held} onClick={() => void readRecent()} className="rounded-lg border border-default px-2 py-1 text-[11px] text-primary hover:bg-surface-raised disabled:opacity-50">
+              {busy ? "Starting…" : hold?.phase === "none" ? "Read recent calls again anyway" : "Read recent calls"}
             </button>
           )}
           <div role="group" aria-label="Period" className="inline-flex overflow-hidden rounded-lg border border-default text-xs">
@@ -111,6 +199,13 @@ export function ObjectionTracker() {
         </div>
       </div>
       {msg && <p role="status" className="mt-2 text-xs text-secondary">{msg}</p>}
+      {hold && !busy && (hold.phase === "running" ? (
+        <StillRunningLine onCheck={check} className="mt-2 text-xs text-amber-700 dark:text-amber-300">{hold.busy ?? READ_LOST_RUNNING}</StillRunningLine>
+      ) : hold.phase === "failed" ? (
+        <LoadFailedLine onRetry={check} className="mt-2 text-xs text-amber-700 dark:text-amber-300">{hold.busy ? BUSY_RUN_UNREAD : READ_LOST_UNREAD}</LoadFailedLine>
+      ) : (
+        <p role="status" className="mt-2 text-xs text-amber-700 dark:text-amber-300">{hold.busy ? BUSY_RUN_NONE : READ_LOST_NONE}</p>
+      ))}
       {failed ? (
         <p className="mt-3 text-xs text-secondary" role="alert">
           Couldn&apos;t load the objection tracker.{" "}

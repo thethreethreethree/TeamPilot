@@ -57,6 +57,21 @@ export function holdForHolder(run: LostRun, holderMaxS: number): LostRun {
   return { ...run, budgetMs: Math.max(run.budgetMs, holderMaxS * 1000) };
 }
 
+/**
+ * How long a paid run's claim outlives its route's maxDuration before the next press clears it as left by a run that
+ * died (review round 47). aiRunClaim's aiRunStaleMs is this, so the two never drift. A function the platform stops at
+ * maxDuration (a 504) never reaches the claim's release, so its claim stays this long from the press.
+ */
+export const CLAIM_STALE_MARGIN_MS = 60_000;
+export function claimStaleMs(maxDurationS: number): number {
+  return maxDurationS * 1000 + CLAIM_STALE_MARGIN_MS;
+}
+
+/** A loss that says the platform stopped the function by timeout (504, 408): it ended without releasing its claim. */
+export function lossTimedOut(status: number | null | undefined): boolean {
+  return status === 504 || status === 408;
+}
+
 /** When a lost run has had time to finish: the press, plus the route's maxDuration, plus the margin (ms since epoch). */
 export function lostRunEndsAt(run: LostRun): number {
   return run.pressedAt + run.budgetMs + LOST_MARGIN_MS;

@@ -1,4 +1,25 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
+import { briefPreviewRunKey } from "@/lib/coach/v5/paidRunKeys";
+// The run claim (sweep 2026-12-26): the real withAiRunClaim over a stand-in once_claims store that holds a key while its run goes.
+const claims = vi.hoisted(() => ({ held: new Set<string>(), calls: [] as Array<[string, string]> }));
+vi.mock("@/lib/coach/remote/onceClaims", () => ({
+  claimOnce: async (_db: unknown, c: { key: string }) => {
+    claims.calls.push(["claim", c.key]);
+    if (claims.held.has(c.key)) return "taken";
+    claims.held.add(c.key);
+    return "won";
+  },
+  releaseOnce: async (_db: unknown, c: { key: string }) => {
+    claims.calls.push(["release", c.key]);
+    claims.held.delete(c.key);
+  },
+  releaseStaleOnce: async () => false,
+}));
+vi.mock("@/lib/supabase/admin", () => ({ createAdminClient: () => ({ admin: true }) }));
+beforeEach(() => {
+  claims.held.clear();
+  claims.calls = [];
+});
 
 /**
  * POST /api/coach/remote/brief-templates/preview (C-AI-04). Pinned: managers only; the call and its transcript are
@@ -92,5 +113,36 @@ describe("brief template preview", () => {
     st.asked = [];
     expect((await post({ sessionId: S1, sections: SECTIONS })).status).toBe(500);
     expect(st.asked).toEqual([]);
+  });
+});
+
+describe("brief template preview run claim (sweep 2026-12-26)", () => {
+  it("a second press while the first is answered is a 409 busy answer, and the preview is paid for once", async () => {
+    const { answerSections } = await import("@/lib/coach/remote/briefTemplatesRun");
+    let finish!: () => void;
+    vi.mocked(answerSections).mockImplementationOnce(async (...a: unknown[]) => {
+      st.asked.push(a);
+      await new Promise<void>((r) => (finish = r));
+      return st.answers as never;
+    });
+    const first = post({ sessionId: S1, sections: SECTIONS });
+    await vi.waitFor(() => expect(st.asked).toHaveLength(1));
+    const second = await post({ sessionId: S1, sections: SECTIONS });
+    expect(second.status).toBe(409);
+    expect(await second.json()).toEqual({ error: "This is still being worked on. Check again in a minute.", building: true });
+    finish();
+    expect((await first).status).toBe(200);
+    expect(st.asked).toHaveLength(1);
+    const key = briefPreviewRunKey("m1", S1, SECTIONS);
+    expect(claims.calls).toEqual([["claim", key], ["claim", key], ["release", key]]);
+  });
+  it("other sections are another run; a refusal before the run takes no claim", async () => {
+    await post({ sessionId: S1, sections: SECTIONS });
+    await post({ sessionId: S1, sections: [{ question: "Who decides?", instructions: "" }] });
+    expect(claims.calls[0]![1]).not.toBe(claims.calls[2]![1]);
+    claims.calls = [];
+    st.session = null;
+    expect((await post({ sessionId: S1, sections: SECTIONS })).status).toBe(404);
+    expect(claims.calls).toEqual([]);
   });
 });

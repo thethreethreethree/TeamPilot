@@ -64,6 +64,17 @@ import { useDialog } from "@/components/ui/useDialog";
 import { readKeptReplyDraft, keepReplyDraft } from "@/lib/care/keptReplyDraft";
 import { readUnconfirmedReply, markUnconfirmedReply, clearUnconfirmedReply } from "@/lib/care/unconfirmedReply";
 import { isSignedOut, SIGNED_OUT } from "@/lib/http/signedOut";
+import { answerMayHaveLanded } from "@/lib/http/fetchJson";
+
+// A conversation action whose answer was lost (sweep 2026-12-26). Each one sets the conversation to a state (claim,
+// assign, status, priority, snooze, guidance), alone or in bulk, so doing it again is safe and the line says so.
+const ACTION_NO_ANSWER = "The server did not answer, so the change may or may not have been applied. Applying it again is safe.";
+const BULK_NO_ANSWER = "The server did not answer, so the change may or may not have been applied to the selected conversations. Applying it again is safe.";
+// The AI tools that save nothing (Co-pilot, Formulate, Ask Coach, the Dissect follow-up): a lost answer is a reply that
+// did not come back, never a "could not reach" that may be untrue.
+const AI_NO_ANSWER = "The server did not answer, so no reply came back.";
+import { freedRunLine, heldRunLine, usePaidRunHold, type PaidRun, type RunHold } from "@/lib/http/usePaidRunHold";
+import { CARE_TOOL_MAX_S } from "@/lib/http/webRunWindows";
 
 /**
  * ConversationsApp — the Zendesk-shaped master-detail centerpiece.
@@ -494,6 +505,25 @@ export function ConversationsApp({
   // DetailHeader / Composer via props.
   const [summarizeOpen, setSummarizeOpen] = useState(false);
   const [dissectOpen, setDissectOpen] = useState(false);
+  // Summarize and Dissect run when their panel opens, and neither answer is saved (sweep 2026-12-26). Their hold lives
+  // here, not in the panel, so closing and opening the panel again neither pays twice nor loses track: a run still going
+  // is waited on (the same promise, by key), and a lost answer stays held until that run has had time to finish.
+  const careToolHold = usePaidRunHold(CARE_TOOL_MAX_S);
+  const careToolSend = careToolHold.send;
+  const careToolFlights = useRef(new Map<string, Promise<PaidRun<unknown>>>());
+  const runCareTool = useCallback(
+    <T,>(key: string, post: () => Promise<Response>): Promise<PaidRun<T>> => {
+      const going = careToolFlights.current.get(key);
+      if (going) return going as Promise<PaidRun<T>>;
+      const flight = careToolSend<T>(key, post).finally(() => {
+        careToolFlights.current.delete(key);
+      });
+      careToolFlights.current.set(key, flight as Promise<PaidRun<unknown>>);
+      return flight;
+    },
+    [careToolSend],
+  );
+  const careTool: CareToolRun = { run: runCareTool, holds: careToolHold.holds, freed: careToolHold.freed };
   const [formulateOpen, setFormulateOpen] = useState(false);
   const [askCoachOpen, setAskCoachOpen] = useState(false);
   // Transient hint when the top-toolbar Coach is clicked with an empty draft: Coach grades the
@@ -1272,9 +1302,11 @@ export function ConversationsApp({
       const data = await res.json().catch(() => null);
       if (!res.ok) {
         toast.error(
-          data?.error
-            ? `Couldn't apply change — ${data.error}`
-            : "Couldn't apply change. Please try again."
+          answerMayHaveLanded(res.status, data)
+            ? ACTION_NO_ANSWER
+            : data?.error
+              ? `Couldn't apply change — ${data.error}`
+              : "Couldn't apply change. Please try again."
         );
         // Someone else took it first: show who has it now instead of the stale owner.
         if (data?.taken) await Promise.all([loadInbox(), loadDetail(selected.id)]);
@@ -1342,7 +1374,7 @@ export function ConversationsApp({
       await Promise.all([loadInbox(), loadDetail(selected.id)]);
       return true;
     } catch {
-      toast.error("Couldn't reach the server.");
+      toast.error(ACTION_NO_ANSWER);
       return false;
     } finally {
       setActing(false);
@@ -1382,9 +1414,11 @@ export function ConversationsApp({
       const data = await res.json().catch(() => null);
       if (!res.ok) {
         toast.error(
-          data?.error
-            ? `Bulk action failed — ${data.error}`
-            : "Bulk action failed. Please try again."
+          answerMayHaveLanded(res.status, data)
+            ? BULK_NO_ANSWER
+            : data?.error
+              ? `Bulk action failed — ${data.error}`
+              : "Bulk action failed. Please try again."
         );
         return false;
       }
@@ -1409,7 +1443,7 @@ export function ConversationsApp({
       if (nextAfterBulk) setSelectedId(nextAfterBulk);
       return true;
     } catch {
-      toast.error("Couldn't reach the server.");
+      toast.error(BULK_NO_ANSWER);
       return false;
     } finally {
       setBulkActing(false);
@@ -1655,12 +1689,12 @@ export function ConversationsApp({
     const mayHaveBeenSent = async (unconfirmed = false): Promise<void> => {
       unanswered = true;
       const here = mountedRef.current && selectedIdRef.current === sentTo;
-      const why = unconfirmed ? "the server could not confirm it was saved" : "the server could not be reached";
+      const why = unconfirmed ? "the server could not confirm it was saved" : "the server did not answer";
       toast.error(
         here
           ? unconfirmed
             ? "The server could not confirm this reply was saved, so it may have been sent. Check the conversation before sending it again."
-            : "The server could not be reached, so this reply may have been sent. Check the conversation before sending it again."
+            : "The server did not answer, so this reply may have been sent. Check the conversation before sending it again."
           : `Your reply in “${sentSubject || "the previous conversation"}” may have been sent: ${why}. Open it and check before writing it again.`,
       );
       // Until the thread shows it, the same words to this conversation ask before going out again.
@@ -1905,6 +1939,10 @@ export function ConversationsApp({
             : "Co-pilot couldn't draft."
         );
       }
+    } catch {
+      // No answer had no catch: an unhandled rejection that said nothing. Co-pilot saves nothing, and the composer is
+      // left as it was (sweep 2026-12-26).
+      if (latestDetailReqRef.current === reqId) toast.error(AI_NO_ANSWER);
     } finally {
       // Only clear the flag if we're still on this conversation — otherwise a stale resolution would
       // re-enable the Co-Pilot button for the conversation the agent has since switched to (mid-draft).
@@ -2586,12 +2624,14 @@ export function ConversationsApp({
       {selected && summarizeOpen && (
         <SummarizeCarePanel
           conversationId={selected.id}
+          tool={careTool}
           onClose={() => setSummarizeOpen(false)}
         />
       )}
       {selected && dissectOpen && (
         <DissectCarePanel
           conversationId={selected.id}
+          tool={careTool}
           onClose={() => setDissectOpen(false)}
         />
       )}
@@ -4643,11 +4683,20 @@ function PaneSplitter({
  * Per §A11 the System's read is "confirm-or-correct" — the
  * agent renders the verdict.
  */
+/** The paid-run hold Summarize and Dissect share, kept by ConversationsApp so it survives the panel closing. */
+type CareToolRun = {
+  run: <T>(key: string, post: () => Promise<Response>) => Promise<PaidRun<T>>;
+  holds: Record<string, RunHold>;
+  freed: string | null;
+};
+
 function SummarizeCarePanel({
   conversationId,
+  tool,
   onClose,
 }: {
   conversationId: string;
+  tool: CareToolRun;
   onClose: () => void;
 }) {
   type PriorSimilar = {
@@ -4659,49 +4708,54 @@ function SummarizeCarePanel({
   const [priorSimilar, setPriorSimilar] = useState<PriorSimilar[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
-  useEffect(() => {
-    void (async () => {
-      try {
-        const res = await fetch(
-          `/api/care/agent/conversations/${conversationId}/summarize`,
-          { method: "POST" }
+  const runKey = `summarize:${conversationId}`;
+  const hold = tool.holds[runKey];
+  const runTool = tool.run;
+  const load = useCallback(async () => {
+    setLoading(true);
+    setError(null);
+    try {
+      const out = await runTool<{ summary?: string; suppressed?: boolean; priorSimilar?: unknown; error?: string; detail?: string }>(runKey, () =>
+        fetch(`/api/care/agent/conversations/${conversationId}/summarize`, { method: "POST" }),
+      );
+      // Lost, already being written, or held from an earlier open: the held line says so.
+      if (out.kind === "skipped" || out.kind === "held") return;
+      if (out.kind === "refused") {
+        // Surface the REAL cause the route now returns (2026-07-25), not a generic
+        // message — this is the exact "Couldn't generate a summary right now" opacity
+        // the founder hit. Same detail-surfacing as Co-Pilot + the mobile radial.
+        const errData = out.body;
+        setError(
+          errData?.detail
+            ? `Couldn't generate a summary — ${errData.detail}`
+            : errData?.error ?? "Couldn't generate a summary."
         );
-        if (!res.ok) {
-          // Surface the REAL cause the route now returns (2026-07-25), not a generic
-          // message — this is the exact "Couldn't generate a summary right now" opacity
-          // the founder hit. Same detail-surfacing as Co-Pilot + the mobile radial.
-          const errData = await res.json().catch(() => null);
-          setError(
-            errData?.detail
-              ? `Couldn't generate a summary — ${errData.detail}`
-              : "Couldn't generate a summary."
-          );
-          return;
-        }
-        const data = await res.json();
-        if (data.suppressed) {
-          // §3.4 control window — surface the suppression
-          // honestly. The summary field carries a guidance
-          // message the agent can read while the System
-          // baselines their reads.
-          setSummary(data.summary ?? null);
-          setError(null);
-          return;
-        }
-        setSummary(data.summary ?? "");
-        // Per TT.md A21 audit MED fix — §3.6 institutional
-        // memory is now visible during summary, parallel to
-        // chat's similar-topics surface.
-        if (Array.isArray(data.priorSimilar)) {
-          setPriorSimilar(data.priorSimilar as PriorSimilar[]);
-        }
-      } catch {
-        setError("Couldn't reach the server.");
-      } finally {
-        setLoading(false);
+        return;
       }
-    })();
-  }, [conversationId]);
+      const data = out.body;
+      if (data.suppressed) {
+        // §3.4 control window — surface the suppression
+        // honestly. The summary field carries a guidance
+        // message the agent can read while the System
+        // baselines their reads.
+        setSummary(data.summary ?? null);
+        setError(null);
+        return;
+      }
+      setSummary(data.summary ?? "");
+      // Per TT.md A21 audit MED fix — §3.6 institutional
+      // memory is now visible during summary, parallel to
+      // chat's similar-topics surface.
+      if (Array.isArray(data.priorSimilar)) {
+        setPriorSimilar(data.priorSimilar as PriorSimilar[]);
+      }
+    } finally {
+      setLoading(false);
+    }
+  }, [runTool, runKey, conversationId]);
+  useEffect(() => {
+    void load();
+  }, [load]);
   return (
     <ToolPanelShell title="Summary" onClose={onClose}>
       {loading && (
@@ -4711,6 +4765,15 @@ function SummarizeCarePanel({
         </p>
       )}
       {error && <p role="alert" className="text-xs text-red-700 dark:text-red-300">{error}</p>}
+      {hold && !loading && (
+        <p role="status" className="text-xs text-amber-700 dark:text-amber-300">{heldRunLine(hold, "The summary", "it is not asked for again")}</p>
+      )}
+      {tool.freed === runKey && !hold && !loading && (
+        <p role="alert" className="text-xs text-amber-700 dark:text-amber-300">
+          {freedRunLine("The summary")}{" "}
+          <button type="button" onClick={() => void load()} className="font-semibold underline">Summarize again</button>
+        </p>
+      )}
       {summary && (
         <>
           <p className="text-xs uppercase tracking-widest text-muted font-bold mb-2">
@@ -4783,9 +4846,11 @@ function SummarizeCarePanel({
  */
 function DissectCarePanel({
   conversationId,
+  tool,
   onClose,
 }: {
   conversationId: string;
+  tool: CareToolRun;
   onClose: () => void;
 }) {
   const [dissect, setDissect] = useState<ConversationDissect | null>(null);
@@ -4830,7 +4895,7 @@ function DissectCarePanel({
       }
       setTurns((t) => [...t, { role: "coach", text: data.reply as string }]);
     } catch {
-      setAskError("Couldn't reach the server.");
+      setAskError(AI_NO_ANSWER);
       setTurns((t) => t.filter((_, i) => i !== t.length - 1));
       setQuestion(q);
     } finally {
@@ -4838,26 +4903,32 @@ function DissectCarePanel({
     }
   };
 
-  useEffect(() => {
-    void (async () => {
-      try {
-        const res = await fetch(
-          `/api/care/agent/conversations/${conversationId}/dissect`,
-          { method: "POST" }
-        );
-        if (!res.ok) {
-          setError("Couldn't dissect this conversation.");
-          return;
-        }
-        const data = await res.json();
-        setDissect((data.dissect as ConversationDissect) ?? null);
-      } catch {
-        setError("Couldn't reach the server.");
-      } finally {
-        setLoading(false);
+  // Runs when the panel opens. The answer is not saved, so the hold is ConversationsApp's (sweep 2026-12-26): opening the
+  // panel again while the first run goes on waits on it instead of paying again.
+  const runKey = `dissect:${conversationId}`;
+  const hold = tool.holds[runKey];
+  const runTool = tool.run;
+  const load = useCallback(async () => {
+    setLoading(true);
+    setError(null);
+    try {
+      const out = await runTool<{ dissect?: ConversationDissect; error?: string }>(runKey, () =>
+        fetch(`/api/care/agent/conversations/${conversationId}/dissect`, { method: "POST" }),
+      );
+      // Lost, already being written, or held from an earlier open: the held line says so.
+      if (out.kind === "skipped" || out.kind === "held") return;
+      if (out.kind === "refused") {
+        setError(out.body?.error ?? "Couldn't dissect this conversation.");
+        return;
       }
-    })();
-  }, [conversationId]);
+      setDissect(out.body.dissect ?? null);
+    } finally {
+      setLoading(false);
+    }
+  }, [runTool, runKey, conversationId]);
+  useEffect(() => {
+    void load();
+  }, [load]);
 
   const label = "text-xs uppercase tracking-widest text-muted font-bold mb-2";
   return (
@@ -4869,6 +4940,15 @@ function DissectCarePanel({
         </p>
       )}
       {error && <p role="alert" className="text-xs text-red-700 dark:text-red-300">{error}</p>}
+      {hold && !loading && (
+        <p role="status" className="text-xs text-amber-700 dark:text-amber-300">{heldRunLine(hold, "The dissection", "it is not asked for again")}</p>
+      )}
+      {tool.freed === runKey && !hold && !loading && (
+        <p role="alert" className="text-xs text-amber-700 dark:text-amber-300">
+          {freedRunLine("The dissection")}{" "}
+          <button type="button" onClick={() => void load()} className="font-semibold underline">Dissect again</button>
+        </p>
+      )}
 
       {/* Honest-empty (§3.4): too little to diagnose is NOT a fabricated problem. */}
       {dissect && !dissect.hasSignal && (
@@ -5081,7 +5161,7 @@ function FormulateCarePanel({
       }
       setResult({ draft: data.draft, reasoning: data.reasoning });
     } catch {
-      setError("Couldn't reach the server.");
+      setError(AI_NO_ANSWER);
     } finally {
       setDrafting(false);
     }
@@ -5271,7 +5351,7 @@ export function AskCoachCarePanel({
         setResponse(data.response as CoachResponse);
         setStarters(data.response.conversationStarters ?? []);
       } catch {
-        if (live) setError("Couldn't reach the server.");
+        if (live) setError(AI_NO_ANSWER);
       } finally {
         if (live) setLoading(false);
       }
@@ -5338,7 +5418,7 @@ export function AskCoachCarePanel({
       ]);
       setStarters(reply.conversationStarters ?? []);
     } catch {
-      failed("Couldn't reach the server. Your question is back in the box.");
+      failed("The server did not answer, so no reply came back, and your question is back in the box.");
     } finally {
       setFollowingUp(false);
     }

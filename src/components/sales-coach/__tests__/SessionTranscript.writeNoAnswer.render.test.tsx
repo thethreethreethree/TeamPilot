@@ -15,11 +15,13 @@ vi.mock("@/lib/hooks/useCurrentUserRole", () => ({
   isCompanyAdminRole: () => false,
 }));
 import { SessionTranscript } from "../SessionTranscript";
+import { COMMENT_ROUTE_MAX_S } from "@/lib/coach/remote/commentRouteWindow";
 import { CALL_COMMENTS_CHANGED } from "@/lib/coach/remote/callCommentsEvent";
 
 afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
+  vi.restoreAllMocks();
   who.manager = true;
 });
 const START = "2026-12-15T10:00:00.000Z";
@@ -29,13 +31,22 @@ const SEGS = [
 ];
 // The call's comments, read after a comment got no answer: "fail", or the moments to return (sweep 2026-12-25).
 type Moment = { id: string; kind: string; detail: string; authorId: string; createdAt: string; parentId?: string };
-function stub(post: () => Promise<Response>, comments: Array<Moment[] | "fail"> = [[]]) {
+// Sweep 2026-12-26: a read that does not show the comment holds Send until the route's time (10 s) plus the margin has
+// passed since the press. Most cases here are about what happens after that, so each read moves the clock past it;
+// pass `clock` to set it by hand instead.
+const WINDOW_MS = (COMMENT_ROUTE_MAX_S + 15) * 1000; // the route's time plus the margin (review round 47)
+function stub(post: () => Promise<Response>, comments: Array<Moment[] | "fail"> = [[]], clock?: { offset: number; onRead?: (n: number) => void }) {
   const seen = { posts: 0, commentReads: 0 };
+  const realNow = Date.now.bind(Date);
+  const c0 = clock ?? { offset: 0 };
+  vi.spyOn(Date, "now").mockImplementation(() => realNow() + c0.offset);
   vi.stubGlobal("fetch", vi.fn(async (url: string, init?: { method?: string }) => {
     if (init?.method === "POST") { seen.posts += 1; return post(); }
     if (url.startsWith("/api/coach/sales-session/pitch-recordings/comment?")) {
       const c = comments[Math.min(seen.commentReads, comments.length - 1)];
       seen.commentReads += 1;
+      if (clock) clock.onRead?.(seen.commentReads);
+      else c0.offset += WINDOW_MS + 5000;
       if (c === "fail") throw new TypeError("Failed to fetch");
       return new Response(JSON.stringify({ moments: c, viewerId: "mgr" }), { status: 200 });
     }
@@ -205,6 +216,58 @@ describe("Transcript writes with no clear answer", () => {
   });
 
   // Review round 43: "Refresh again anyway" waits until the route's time is up AND a read that worked shows nothing new.
+  // Sweep 2026-12-26 (as RemoteCallComments, review round 46): a read straight after a lost answer can come before the
+  // insert still in flight, so "not there" holds Send behind a read-only Check again until the route has had time.
+  describe("a read that comes before the comment could have arrived", () => {
+    const STILL = /do not show this comment yet, but it may still\s+be on its way\. Send waits until it has had time to arrive/;
+    it("holds Send with Check again; once the time is up, Check again offers Send again anyway", async () => {
+      const clock = { offset: 0 };
+      const seen = stub(() => Promise.reject(new TypeError("Failed to fetch")), [[]], clock);
+      await open();
+      comment();
+      const line = (await screen.findByText(STILL)).closest("[role=status]");
+      expect(line).toBeTruthy();
+      expect(screen.queryByText(ABSENT)).toBeNull();
+      const send = screen.getByRole("button", { name: "Send to the rep" }) as HTMLButtonElement;
+      expect(send.disabled).toBe(true);
+      fireEvent.click(send);
+      expect(seen.posts).toBe(1);
+      expect((screen.getByLabelText("Comment for the rep") as HTMLTextAreaElement).value).toBe("Slow down");
+      clock.offset = WINDOW_MS + 5000;
+      fireEvent.click(screen.getByRole("button", { name: "Check again" }));
+      expect(await screen.findByText(ABSENT)).toBeTruthy();
+      expect((screen.getByRole("button", { name: "Send to the rep again anyway" }) as HTMLButtonElement).disabled).toBe(false);
+      expect(seen.posts).toBe(1);
+    });
+
+    it("Check again inside the time that shows nothing keeps Send held; one that fails waits behind Try again", async () => {
+      const clock = { offset: 0 };
+      const seen = stub(() => Promise.reject(new TypeError("Failed to fetch")), [[], [], "fail"], clock);
+      await open();
+      comment();
+      await screen.findByText(STILL);
+      fireEvent.click(screen.getByRole("button", { name: "Check again" }));
+      await vi.waitFor(() => expect(seen.commentReads).toBe(2));
+      expect(await screen.findByText(/Nothing new yet\./)).toBeTruthy();
+      expect((screen.getByRole("button", { name: "Send to the rep" }) as HTMLButtonElement).disabled).toBe(true);
+      fireEvent.click(screen.getByRole("button", { name: "Check again" }));
+      expect(await screen.findByText(FAILED)).toBeTruthy();
+      expect(screen.queryByText(/It still did not load/)).toBeNull();
+      expect((screen.getByRole("button", { name: "Send to the rep" }) as HTMLButtonElement).disabled).toBe(true);
+    });
+
+    it("reads again by itself when the time is up, and a comment that arrived meanwhile counts as saved", async () => {
+      const made = new Date(Date.now() + 1000).toISOString();
+      // The first read lands just inside the time, so the next is set for about half a second later.
+      const clock = { offset: 0, onRead: (n: number) => { if (n === 1) clock.offset = WINDOW_MS - 400; } };
+      stub(() => Promise.reject(new TypeError("Failed to fetch")), [[], [{ id: "c9", kind: "comment", detail: "Slow down", authorId: "mgr", createdAt: made }]], clock);
+      await open();
+      comment();
+      await screen.findByText(STILL);
+      expect(await screen.findByText("The server did not answer, but the comment was saved. It is in the call's comments.", undefined, { timeout: 4000 })).toBeTruthy();
+    });
+  });
+
   describe("a lost refresh, judged against the route's time", () => {
     const T0 = Date.parse("2026-12-26T10:00:00Z");
     let clock = T0;

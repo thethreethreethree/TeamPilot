@@ -7,6 +7,8 @@ import { generateCareReply } from "@/lib/claude";
 import { SUMMARIZE_SYSTEM } from "@/lib/care/toolPrompts";
 import { LlmError } from "@/lib/llm/errors";
 import { llmPublicMessage } from "@/lib/llm/publicMessage";
+import { withAiRunClaim } from "@/lib/api/aiRunClaim";
+import { careSummarizeRunKey } from "@/lib/care/extensionRunKeys";
 
 /**
  * POST /api/care/extension/summarize — Summarize, for the C.A.R.E browser extension
@@ -26,6 +28,9 @@ import { llmPublicMessage } from "@/lib/llm/publicMessage";
  * other inboxes), not the team's own internal event chain, so — like C.A.R.E itself (messages route) — it is
  * intentionally NOT gated by the month-1 team-coaching control window. companyId is used only to fetch
  * grounding, not routed through the control gate. (Flagged for the governed audit.)
+ *
+ * ONE RUN AT A TIME (sweep 2026-12-26): the summary is never saved, so the same conversation pressed again while it is
+ * summarized is a 409 with `building: true` (extensionRunKeys.careSummarizeRunKey), and nothing is paid twice.
  */
 
 export const runtime = "nodejs";
@@ -61,31 +66,35 @@ export async function POST(req: NextRequest) {
     /* best-effort */
   }
 
-  try {
-    const r = await generateCareReply({
-      meterCompanyId: user.companyId ?? null,
-      systemPrompt: `${SUMMARIZE_SYSTEM}
+  // One paid summary at a time per agent and conversation (sweep 2026-12-26), taken after the gate and the reads.
+  const key = careSummarizeRunKey(user.userId, { conversation: body.conversation });
+  return withAiRunClaim({ key, companyId: user.companyId, maxDurationSeconds: maxDuration, label: "care/extension/summarize" }, async () => {
+    try {
+      const r = await generateCareReply({
+        meterCompanyId: user.companyId ?? null,
+        systemPrompt: `${SUMMARIZE_SYSTEM}
 
 WHO IS WHO: the C.A.R.E user (the support agent) is ${agentName}. In the conversation, messages from ${agentName} are the agent's side; the other participant is the customer. Attribute who said what on that basis — do not swap the roles.`,
-      userMessage: `Product context the agent is grounded in:\n${productContext}\n\nConversation:\n${body.conversation}\n\nWrite the summary.`,
-    });
-    const summary = r.text.trim();
-    // Guard an empty summary — a blank "caught up" would read as "nothing to summarize" (§3.4), the exact
-    // false-empty this tool must never emit. Consistent with the copilot/formulate empty-reply guards.
-    if (!summary) {
-      console.error("[care/extension/summarize] model returned an empty summary");
+        userMessage: `Product context the agent is grounded in:\n${productContext}\n\nConversation:\n${body.conversation}\n\nWrite the summary.`,
+      });
+      const summary = r.text.trim();
+      // Guard an empty summary — a blank "caught up" would read as "nothing to summarize" (§3.4), the exact
+      // false-empty this tool must never emit. Consistent with the copilot/formulate empty-reply guards.
+      if (!summary) {
+        console.error("[care/extension/summarize] model returned an empty summary");
+        return NextResponse.json({ error: "Couldn't generate a summary right now." }, { status: 502 });
+      }
+      return NextResponse.json({ summary });
+    } catch (err) {
+      // A rate-limit from the model maps to 429 so the client backs off correctly
+      // (matching the spawn/coach/copilot/formulate routes); any other failure is a 502.
+      if (err instanceof LlmError) {
+        return NextResponse.json(
+          { error: llmPublicMessage(err), kind: err.kind },
+          { status: err.kind === "rate_limit" ? 429 : (err.status ?? 502) }
+        );
+      }
       return NextResponse.json({ error: "Couldn't generate a summary right now." }, { status: 502 });
     }
-    return NextResponse.json({ summary });
-  } catch (err) {
-    // A rate-limit from the model maps to 429 so the client backs off correctly
-    // (matching the spawn/coach/copilot/formulate routes); any other failure is a 502.
-    if (err instanceof LlmError) {
-      return NextResponse.json(
-        { error: llmPublicMessage(err), kind: err.kind },
-        { status: err.kind === "rate_limit" ? 429 : (err.status ?? 502) }
-      );
-    }
-    return NextResponse.json({ error: "Couldn't generate a summary right now." }, { status: 502 });
-  }
+  });
 }

@@ -1,4 +1,26 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
+import { topicSuggestRunKey } from "@/lib/coach/v5/paidRunKeys";
+// The run claim (sweep 2026-12-26): the real withAiRunClaim over a stand-in once_claims store that holds a key while its run goes.
+const claims = vi.hoisted(() => ({ held: new Set<string>(), calls: [] as Array<[string, string]> }));
+vi.mock("server-only", () => ({}));
+vi.mock("@/lib/coach/remote/onceClaims", () => ({
+  claimOnce: async (_db: unknown, c: { key: string }) => {
+    claims.calls.push(["claim", c.key]);
+    if (claims.held.has(c.key)) return "taken";
+    claims.held.add(c.key);
+    return "won";
+  },
+  releaseOnce: async (_db: unknown, c: { key: string }) => {
+    claims.calls.push(["release", c.key]);
+    claims.held.delete(c.key);
+  },
+  releaseStaleOnce: async () => false,
+}));
+vi.mock("@/lib/supabase/admin", () => ({ createAdminClient: () => ({ admin: true }) }));
+beforeEach(() => {
+  claims.held.clear();
+  claims.calls = [];
+});
 
 /** POST topic-groups/suggest: managers only; only 2+-call ungrouped topics go to the model; nothing is stored. */
 vi.mock("@/lib/api/rateLimit", () => ({ rateLimit: () => null }));
@@ -46,5 +68,34 @@ describe("topic-groups/suggest", () => {
   it("unreadable model output is a 502, not an empty list", async () => {
     st.text = "sorry";
     expect((await POST(req())).status).toBe(502);
+  });
+});
+
+describe("topic-groups/suggest run claim (sweep 2026-12-26)", () => {
+  it("a second press while the first is written is a 409 busy answer, and the suggestions are paid for once", async () => {
+    const { topicGroupCoach } = await import("@/lib/claude");
+    let finish!: () => void;
+    let paid = 0;
+    vi.mocked(topicGroupCoach).mockImplementationOnce(async () => {
+      paid += 1;
+      await new Promise<void>((r) => (finish = r));
+      return { text: '{"groups":[]}', suppressed: false } as never;
+    });
+    const first = POST(req());
+    await vi.waitFor(() => expect(paid).toBe(1));
+    const second = await POST(req());
+    expect(second.status).toBe(409);
+    expect(await second.json()).toEqual({ error: "This is still being worked on. Check again in a minute.", building: true });
+    finish();
+    expect((await first).status).toBe(200);
+    expect(paid).toBe(1);
+    const key = topicSuggestRunKey("m1", "remote_sales");
+    expect(claims.calls).toEqual([["claim", key], ["claim", key], ["release", key]]);
+  });
+  it("released when the run fails", async () => {
+    const { topicGroupCoach } = await import("@/lib/claude");
+    vi.mocked(topicGroupCoach).mockRejectedValueOnce(new Error("model down"));
+    await expect(POST(req())).rejects.toThrow("model down");
+    expect(claims.calls.map((c) => c[0])).toEqual(["claim", "release"]);
   });
 });

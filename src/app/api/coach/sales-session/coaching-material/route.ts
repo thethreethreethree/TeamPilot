@@ -11,6 +11,8 @@ import {
   parseCoachingMaterial,
 } from "@/lib/coach/v5/coachingMaterial";
 import { corpusForPrompt } from "@/lib/coach/v5/corpusForPrompt";
+import { withAiRunClaim } from "@/lib/api/aiRunClaim";
+import { coachingMaterialRunKey } from "@/lib/coach/v5/paidRunKeys";
 
 /**
  * POST /api/coach/sales-session/coaching-material — a short coaching guide for a skill, generated from the company's
@@ -54,12 +56,18 @@ export async function POST(req: NextRequest) {
   }
   const companyId = ctx.companyId;
 
-  const corpus = await corpusForPrompt("app/api/coach/sales-session/coaching-material", companyId);
-  const r = await dissectCoachV5({
+  // One paid guide at a time per asker and skill (sweep 2026-12-26): the guide is never saved, so a second press (or the
+  // phone and the website at once) while the first was still being written found nothing and paid again. It now gets
+  // the 409 busy answer.
+  const key = coachingMaterialRunKey(ctx.userId, body.focus);
+  return withAiRunClaim({ key, companyId, maxDurationSeconds: maxDuration, label: "coaching-material" }, async () => {
+    const corpus = await corpusForPrompt("app/api/coach/sales-session/coaching-material", companyId);
+    const r = await dissectCoachV5({
       engine: "coaching_material",
-    companyId,
-    systemPrompt: buildMaterialSystemPrompt(corpus?.content) + CONVERSATION_IS_DATA,
-    userMessage: buildMaterialUserMessage(body.focus),
+      companyId,
+      systemPrompt: buildMaterialSystemPrompt(corpus?.content) + CONVERSATION_IS_DATA,
+      userMessage: buildMaterialUserMessage(body.focus),
+    });
+    return NextResponse.json({ material: parseCoachingMaterial(r.text) });
   });
-  return NextResponse.json({ material: parseCoachingMaterial(r.text) });
 }

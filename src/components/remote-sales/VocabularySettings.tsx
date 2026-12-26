@@ -5,6 +5,15 @@ import { useConfirmDialog } from "@/components/ui/usePromptDialog";
 import { Loader2 } from "lucide-react";
 import { parseVocabularyLines, VocabularyError, type Correction } from "@/lib/coach/remote/vocabulary";
 import { countOf } from "@/lib/format/countOf";
+import { answerMayHaveLanded } from "@/lib/http/fetchJson";
+
+// Writes whose answer was lost (sweep 2026-12-26). Saving puts the whole list, so saving it again is safe. Checking past
+// calls writes nothing. Fixing them writes each call's new version only from the version it read, so a call already
+// fixed is not fixed or redone twice. So each line says it may or may not have happened and that again is safe.
+const SAVE_NO_ANSWER = "The server did not answer, so the vocabulary may or may not have been saved. Saving it again is safe.";
+const CHECK_NO_ANSWER = "The server did not answer, so the count did not come back. Checking again is safe.";
+const FIX_NO_ANSWER =
+  "The server did not answer, so past calls may or may not have been fixed. Checking past calls again is safe: a call already fixed is not counted or fixed twice.";
 
 /**
  * Protection → Transcription vocabulary (Gong F8.9, 0306). Names speech-to-text should get right — products, plans,
@@ -38,6 +47,7 @@ export function VocabularySettings() {
       const j = (await r.json().catch(() => ({}))) as { error?: string; calls?: number; lines?: number; scanned?: number; capped?: boolean; batch?: number; fixed?: number; skipped?: number; remaining?: number };
       if (!r.ok) {
         setPast(null);
+        if (answerMayHaveLanded(r.status, j)) return setPastNote(apply ? FIX_NO_ANSWER : CHECK_NO_ANSWER);
         return setPastNote(j.error ?? "Couldn't check past calls.");
       }
       if (!apply) return setPast({ calls: j.calls ?? 0, lines: j.lines ?? 0, scanned: j.scanned ?? 0, capped: j.capped === true, batch: j.batch ?? 0 });
@@ -46,7 +56,9 @@ export function VocabularySettings() {
         `Fixed ${j.fixed ?? 0} ${j.fixed === 1 ? "call" : "calls"}; their notes are being redone now.${j.skipped ? ` ${j.skipped} changed in the meantime — check again to include them.` : ""}${j.remaining ? ` ${j.remaining} more to fix — check again.` : ""}`,
       );
     } catch {
-      setPastNote("Couldn't reach the server.");
+      // A fix with no answer: the count shown is no longer known to be true, so it goes and Check past calls comes back.
+      if (apply) setPast(null);
+      setPastNote(apply ? FIX_NO_ANSWER : CHECK_NO_ANSWER);
     } finally {
       setPastBusy(false);
     }
@@ -88,7 +100,7 @@ export function VocabularySettings() {
       });
       const j = (await r.json().catch(() => ({}))) as { error?: string; terms?: string[] };
       if (!r.ok) {
-        setNote(j.error ?? "Couldn't save it.");
+        setNote(answerMayHaveLanded(r.status, j) ? SAVE_NO_ANSWER : j.error ?? "Couldn't save it.");
         return;
       }
       const fixes = parsed.corrections.reduce((n, c) => n + c.heard.length, 0);
@@ -99,7 +111,7 @@ export function VocabularySettings() {
       );
       await load();
     } catch {
-      setNote("Couldn't reach the server.");
+      setNote(SAVE_NO_ANSWER);
     } finally {
       setSaving(false);
     }

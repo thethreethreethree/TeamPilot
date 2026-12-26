@@ -2,6 +2,7 @@ import "server-only";
 import { NextResponse } from "next/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { claimOnce, releaseOnce, releaseStaleOnce, type OnceResult } from "@/lib/coach/remote/onceClaims";
+import { claimStaleMs } from "@/lib/http/lostAnswer";
 
 /**
  * One paid AI run per call at a time (sweep 2026-12-25). A second press, a reload that asks again or a second tab while
@@ -20,8 +21,9 @@ export const AI_RUN_BUSY = "This is still being worked on. Check again in a minu
 export const AI_RUN_CANT_START = "Couldn't start this right now. Please try again.";
 
 /** A run claim older than this was left by a run that died: the route's time limit, plus a minute. */
+// The same window the screens wait out after a 504 (lostAnswer's claimStaleMs, review round 47).
 export function aiRunStaleMs(maxDurationSeconds: number): number {
-  return (maxDurationSeconds + 60) * 1000;
+  return claimStaleMs(maxDurationSeconds);
 }
 
 export async function withAiRunClaim(

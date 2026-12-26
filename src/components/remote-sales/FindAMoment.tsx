@@ -3,6 +3,11 @@
 import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { Loader2, Pause, Play, Search } from "lucide-react";
+import { answerMayHaveLanded } from "@/lib/http/fetchJson";
+
+// A search saves nothing (it may cut a clip copy, which is the same file each time), so a lost answer is a result that
+// did not come back and searching again is safe (sweep 2026-12-26).
+const SEARCH_NO_ANSWER = "The server did not answer, so the results did not come back. Searching again is safe.";
 
 /**
  * Library → Find a moment (founder's Coaching mode edits, 2026-12-18): "We want this simple … 2 questions, What do you
@@ -110,12 +115,12 @@ export function FindAMoment() {
       });
       const j = (await r.json().catch(() => ({}))) as { error?: string; topic?: string | null; moments?: Moment[]; windowed?: number | null };
       if (!r.ok) {
-        setResult({ kind: "failed", message: j.error ?? "Couldn't search right now. Try again." });
+        setResult({ kind: "failed", message: answerMayHaveLanded(r.status, j) ? SEARCH_NO_ANSWER : j.error ?? "Couldn't search right now. Try again." });
         return;
       }
       setResult({ kind: "done", topic: j.topic ?? null, moments: j.moments ?? [], windowed: j.windowed ?? null });
     } catch {
-      setResult({ kind: "failed", message: "Couldn't reach the server. Try again." });
+      setResult({ kind: "failed", message: SEARCH_NO_ANSWER });
     }
   };
 

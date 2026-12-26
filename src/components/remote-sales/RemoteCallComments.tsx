@@ -14,6 +14,7 @@ import { namingSignedOut } from "@/lib/http/signedOut";
 import { answerMayHaveLanded } from "@/lib/http/fetchJson";
 import { heldIn } from "@/lib/care/sendReadBack";
 import { lostRunEndsAt, lostVerdict, markLost, startLostRun, type LostRun } from "@/lib/http/lostAnswer";
+import { COMMENT_ROUTE_MAX_S } from "@/lib/coach/remote/commentRouteWindow";
 
 // Said after a comment or reply got no answer, by what the read that followed showed (sweep 2026-12-25: the only way out
 // was to change the words, and the person may want the same words). A read that worked and does not show it offers the
@@ -27,14 +28,14 @@ const REPLY_NO_ANSWER =
 const REPLY_NO_ANSWER_UNREAD =
   "The server did not answer, so the reply may have been sent, and the thread could not be read again. Send reply waits until Try again reads it, so it is not sent twice.";
 const STILL = " It still did not load.";
-// The comment and reply routes export no maxDuration, so 10 s is taken as theirs (review round 46). A read straight after
-// a lost answer can race the insert still in flight (the route checks hidden calls and mentions first), so "not there"
-// only frees the words again once that time plus the margin has passed since the press; until then they are held.
-const COMMENT_ROUTE_S = 10;
+// The comment and reply routes' maxDuration (review round 47: they export it now; 10 s was assumed while they exported
+// none, and the comment route runs the tagged agents after the insert). A read straight after a lost answer can race
+// the insert still in flight, so "not there" only frees the words again once that time plus the margin has passed since
+// the press; until then they are held.
 const COMMENT_NO_ANSWER_RUNNING =
-  "The server did not answer, and the comments read again do not show this comment yet, but it may still be being saved, so the Save buttons wait about half a minute from the press; Check again reads them.";
+  "The server did not answer, and the comments read again do not show this comment yet, but it may still be being saved, so the Save buttons wait up to about a minute and a quarter from the press; Check again reads them.";
 const REPLY_NO_ANSWER_RUNNING =
-  "The server did not answer, and the thread read again does not show this reply yet, but it may still be being sent, so Send reply waits about half a minute from the press; Check again reads it.";
+  "The server did not answer, and the thread read again does not show this reply yet, but it may still be being sent, so Send reply waits up to about a minute and a quarter from the press; Check again reads it.";
 /** What a read that worked and does not show the words means, by the clock: still in flight, or probably not saved. */
 const notThere = (run: LostRun): "running" | "absent" => (lostVerdict("none", run) === "running" ? "running" : "absent");
 // Said after an edit or a removal got no answer, by what the comments read again showed (sweep 2026-12-25). Pressing
@@ -275,7 +276,7 @@ function Composer({ pitchId, sessionId, repId, viewerId, onSaved, readFailed, co
     setBusy(true);
     setSaid(null);
     setErr(null);
-    let run = startLostRun(COMMENT_ROUTE_S);
+    let run = startLostRun(COMMENT_ROUTE_MAX_S);
     try {
       const res = await fetch("/api/coach/sales-session/pitch-recordings/comment", {
         method: "POST",
@@ -552,7 +553,7 @@ function ReplyBox({ commentId, onSaved, readFailed, comments, viewerId }: { comm
     pending.current = null;
     setBusy(true);
     setErr(null);
-    let run = startLostRun(COMMENT_ROUTE_S);
+    let run = startLostRun(COMMENT_ROUTE_MAX_S);
     try {
       const r = await fetch("/api/coach/sales-session/pitch-recordings/reply", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ commentId, body: sent }) });
       const j = namingSignedOut(r.status, await r.json().catch(() => null)) as { error?: string } | null;

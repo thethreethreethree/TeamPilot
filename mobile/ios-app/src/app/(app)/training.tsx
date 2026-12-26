@@ -35,6 +35,7 @@ import { reachError } from '@/lib/reach-failure';
 import { C } from '@/lib/theme';
 import { authFailureMessage, authFailureOf, type AuthFailure } from '@/lib/auth-failure';
 import { blockedState } from '@/lib/blocked-state';
+import { COACHING_MATERIAL_MAX_S, holdAfterFailure, runHeld } from '@/lib/paid-run-hold';
 
 import {
   hasPractice,
@@ -297,6 +298,11 @@ function FocusLine({
   const [unavailable, setUnavailable] = useState(false);
   /** Signed out, or a live token refused — they have opposite fixes. */
   const [why, setWhy] = useState<AuthFailure | null>(null);
+  /**
+   * The guide is never saved, so an answer that never came, or the route's busy answer, holds it (sweep 2026-12-26):
+   * reopening asks for nothing until that run has had time to finish, and this line says why.
+   */
+  const [heldLine, setHeldLine] = useState<string | null>(null);
 
   const toggle = useCallback(async () => {
     const next = !open;
@@ -304,14 +310,28 @@ function FocusLine({
     // Fetch on first open, or retry after a failed one — never re-fetch a guide
     // already in hand.
     if (!next || loading || material) return;
+    const key = `coaching-material:${text}`;
+    const held = runHeld(key);
+    if (held) {
+      setHeldLine(held.line);
+      return;
+    }
+    setHeldLine(null);
     setUnavailable(false);
     setLoading(true);
+    const pressedAt = Date.now();
     try {
       const res = await coachPost<unknown>('/api/coach/sales-session/coaching-material', {
         focus: text,
       });
       setMaterial(readCoachingMaterial(res));
     } catch (e) {
+      const hold = holdAfterFailure(key, e, pressedAt, COACHING_MATERIAL_MAX_S, 'The guide');
+      if (hold) {
+        setHeldLine(hold.line);
+        setMaterial(undefined);
+        return;
+      }
       // "The coach has nothing for this" and "the app could not reach the coach"
       // are DIFFERENT sentences, and telling a rep their coach had nothing would
       // be a lie they might repeat to their manager.
@@ -359,7 +379,14 @@ function FocusLine({
         </View>
       ) : null}
       {open && !loading ? (
-        material ? (
+        heldLine ? (
+          <Text
+            accessibilityLiveRegion="polite"
+            className="font-body text-sm leading-relaxed text-muted-foreground"
+          >
+            {heldLine}
+          </Text>
+        ) : material ? (
           <View className="gap-3 rounded-lg border border-border-control px-4 py-3">
             {material.overview ? (
               <Text className="font-body text-base leading-relaxed text-foreground">

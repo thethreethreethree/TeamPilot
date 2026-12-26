@@ -1,5 +1,8 @@
 import { storedDecisionDialogue } from "@/lib/llm/decisionDialogue";
 import { createClient, supabaseEnabled } from "@/lib/supabase/client";
+import { answerMayHaveLanded } from "@/lib/http/fetchJson";
+import { busyRunSentence } from "@/lib/http/lostAnswer";
+import { namingSignedOut } from "@/lib/http/signedOut";
 
 /**
  * Client-side data layer for in-thread Decision Dialogues
@@ -162,17 +165,62 @@ export async function saveTopicDecision(
   return rowToDecision(data.row as TopicDecisionRow);
 }
 
+/** Guidance off for this account (§3.4): the route's 200 with no row. */
+export const SYSTEM_GUIDANCE_OFF = "The System isn't giving guidance on this account right now.";
+
+/**
+ * What asking the System for its response came to (sweep 2026-12-26). `lost`: no answer, a 2xx cut off, or a gateway's
+ * error with no sentence, so the paid run may still be going and may still save its response (`status` is what came
+ * back, null for nothing). `busy`: the route says a run for this dialogue is already going (its sentence). A refusal
+ * carries the route's sentence; nothing was saved by it.
+ */
+export type SystemAsk =
+  | { kind: "row"; row: TopicDecision }
+  | { kind: "suppressed" }
+  | { kind: "refused"; error: string }
+  | { kind: "lost"; status: number | null }
+  | { kind: "busy"; sentence: string };
+
+export async function askTopicDecisionSystem(id: string): Promise<SystemAsk> {
+  // No answer at all is not "nothing happened": the paid run may still be going, so it is reported as lost.
+  const res = await fetch(`/api/chat/topic-decisions/${id}/respond`, { method: "POST" }).catch(() => null);
+  if (!res) return { kind: "lost", status: null };
+  const data = (await res.json().catch(() => null)) as { row?: TopicDecisionRow; suppressed?: boolean; error?: string } | null;
+  if (res.ok) {
+    if (!data) return { kind: "lost", status: res.status };
+    // Reading a row from the suppressed answer threw a TypeError.
+    if (data.suppressed || !data.row) return { kind: "suppressed" };
+    return { kind: "row", row: rowToDecision(data.row) };
+  }
+  const busy = busyRunSentence(res.status, data);
+  if (busy) return { kind: "busy", sentence: busy };
+  if (answerMayHaveLanded(res.status, data)) return { kind: "lost", status: res.status };
+  return { kind: "refused", error: namingSignedOut(res.status, data ?? {}).error ?? "The System couldn't respond." };
+}
+
 export async function requestTopicDecisionSystemResponse(
   id: string
 ): Promise<TopicDecision> {
-  const res = await fetch(`/api/chat/topic-decisions/${id}/respond`, {
-    method: "POST",
-  });
-  const data = await res.json();
-  if (!res.ok) throw new Error(data.error ?? "Could not request System response.");
-  // Guidance off for this account (§3.4): a 200 with no row. Reading a row from it threw a TypeError.
-  if (data.suppressed || !data.row) throw new Error("The System isn't giving guidance on this account right now.");
-  return rowToDecision(data.row as TopicDecisionRow);
+  const out = await askTopicDecisionSystem(id);
+  if (out.kind === "row") return out.row;
+  if (out.kind === "suppressed") throw new Error(SYSTEM_GUIDANCE_OFF);
+  if (out.kind === "refused") throw new Error(out.error);
+  if (out.kind === "busy") throw new Error(out.sentence);
+  throw new Error("The System's response did not come back.");
+}
+
+/** One dialogue, read again by its id (RLS-gated). Throws when the read fails, so a failure never reads as "nothing". */
+export async function readTopicDecision(id: string): Promise<TopicDecision | null> {
+  if (!supabaseEnabled) return null;
+  const { data, error } = await createClient()
+    .from("chat_topic_decisions")
+    .select(
+      "id, company_id, topic_id, opened_by, opened_at, phase, situation, user_diagnosis, user_proposal, system_response, chosen_path, chosen_note, decided_at, persisted_decision_id, updated_at"
+    )
+    .eq("id", id)
+    .maybeSingle();
+  if (error) throw new Error(`Failed to load the dialogue: ${error.message}`);
+  return data ? rowToDecision(data as TopicDecisionRow) : null;
 }
 
 export async function decideTopicDecision(

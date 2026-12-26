@@ -13,6 +13,37 @@ import { useCallMediaSession } from "@/lib/hooks/useCallMediaSession";
 import { NEW_TAB_TITLE, SIGNED_OUT } from "@/lib/http/signedOut";
 import LoadFailedLine from "@/components/ui/LoadFailedLine";
 import { answerMayHaveLanded } from "@/lib/http/fetchJson";
+import StillRunningLine from "@/components/ui/StillRunningLine";
+import { busyRunSentence, lostRunEndsAt, lostVerdict, markLost, startLostRun, type LostRead, type LostRun } from "@/lib/http/lostAnswer";
+
+/** The trim route's maxDuration (src/app/api/coach/remote/[id]/trim/route.ts). */
+const TRIM_ROUTE_MAX_S = 300;
+type TrimTarget = { kind: "trim"; startMs: number; endMs: number } | { kind: "restore"; trimId: string };
+/**
+ * A trim or a restore whose answer was lost, or a trim of the same section another press is making (sweep 2026-12-26).
+ * Each one makes a new transcript version and pays for the whole post-call generation again, so a press that may have
+ * landed is read back before another is offered. "running": it may still be going, so Trim it and Restore are held
+ * behind a read-only Check again until the route's time from the press is up; "failed": the trims could not be read, so
+ * they are held behind a Try again that only reads; "none": read after that time and not done, so the button offers
+ * "… again anyway". `busy`: the route's 409 sentence.
+ */
+type TrimHold = { target: TrimTarget; run: LostRun; phase: "running" | "failed" | "none"; busy: string | null; done: string };
+const trimHeldLine = (h: TrimHold): string => {
+  const trim = h.target.kind === "trim";
+  if (h.phase === "running") {
+    return h.busy ?? (trim
+      ? "The server has not answered yet, so the section may already be trimmed. Use Check again in a minute to read the trims before trimming it again, so it is not done twice."
+      : "The server has not answered yet, so the section may already be restored. Use Check again in a minute to read the trims before restoring it again, so it is not done twice.");
+  }
+  if (h.phase === "failed") {
+    return trim
+      ? "The server did not answer, so the section may have been trimmed, and the trims could not be read. Use Try again to read them before trimming it again, so it is not done twice."
+      : "The server did not answer, so the section may have been restored, and the trims could not be read. Use Try again to read them before restoring it again, so it is not done twice.";
+  }
+  return trim
+    ? "The server did not answer, and the trims read again do not show this section after the time it could take, so it was probably not trimmed. Press Trim it again anyway to trim it."
+    : "The server did not answer, and the trims read again still show this section after the time it could take, so it was probably not restored. Press Restore again anyway to restore it.";
+};
 
 /**
  * The phone/video call panel on the session page (RSS Phase 2; docs/rss/docs/06-UI-SPEC.md §2-4; Gong F9.2,
@@ -175,6 +206,9 @@ export function RemoteCallPanel({
   const [trimNote, setTrimNote] = useState<string | null>(null);
   const [trimBusy, setTrimBusy] = useState(false);
   const [confirmTrim, setConfirmTrim] = useState(false);
+  const [trimHold, setTrimHold] = useState<TrimHold | null>(null);
+  const trimHoldRef = useRef<TrimHold | null>(null);
+  const trimPressingRef = useRef(false);
   const playedFrom = useRef<number | null>(null);
   const trimRangesRef = useRef<Array<{ start_ms: number; end_ms: number }>>([]);
   const lastAt = useRef(0);
@@ -444,30 +478,96 @@ export function RemoteCallPanel({
     trimRangesRef.current = trims.map((t) => ({ start_ms: t.startMs, end_ms: t.endMs }));
   }, [trims]);
 
-  const sendTrim = async (body: Record<string, unknown>, done: string) => {
-    setTrimBusy(true);
-    setTrimNote(null);
-    try {
-      const r = await fetch(`/api/coach/remote/${encodeURIComponent(sessionId)}/trim`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(body),
-      });
-      const j = (await r.json().catch(() => ({}))) as { trims?: Array<{ id: string; startMs: number; endMs: number }>; error?: string };
-      if (!r.ok) {
-        setTrimNote(j.error ?? "That didn't work. Nothing was changed.");
-        return;
-      }
-      setTrims(j.trims ?? []);
-      setTrimNote(done);
-      // A new trim or a restore changes which silenced copy applies: read the audio link again.
-      setStatsRead((n) => n + 1);
+  const putTrimHold = (h: TrimHold | null) => {
+    trimHoldRef.current = h;
+    setTrimHold(h);
+  };
+  // A trim or restore that went through: the trims as they now stand, its sentence, and the audio link read again.
+  const trimApplied = (list: Array<{ id: string; startMs: number; endMs: number }>, done: string, target: TrimTarget) => {
+    setTrims(list);
+    setTrimNote(done);
+    // A new trim or a restore changes which silenced copy applies: read the audio link again.
+    setStatsRead((n) => n + 1);
+    if (target.kind === "trim") {
       setClipStart(null);
       setClipEnd(null);
       setConfirmTrim(false);
+    }
+  };
+  // After a lost answer: the trims read again. A trim landed when its section is among them; a restore when its trim is not.
+  const readTrimsBack = async (h: TrimHold): Promise<LostRead> => {
+    try {
+      const r = await fetch(`/api/coach/remote/${encodeURIComponent(sessionId)}/trim`, { cache: "no-store" });
+      if (!r.ok) return "failed";
+      const j = (await r.json()) as { trims?: unknown };
+      if (!Array.isArray(j.trims)) return "failed";
+      const list = j.trims as Array<{ id: string; startMs: number; endMs: number }>;
+      const t = h.target;
+      const landed = t.kind === "trim" ? list.some((x) => x.startMs === t.startMs && x.endMs === t.endMs) : !list.some((x) => x.id === t.trimId);
+      if (!landed) return "none";
+      trimApplied(list, h.done, t);
+      return "new";
     } catch {
-      setTrimNote("Couldn't reach the server. Nothing was changed.");
+      return "failed";
+    }
+  };
+  const settleTrim = (h: TrimHold, read: LostRead) => {
+    if (trimHoldRef.current !== h) return;
+    const v = lostVerdict(read, h.run);
+    if (v === "new") return putTrimHold(null);
+    putTrimHold({ ...h, phase: v });
+  };
+  const checkTrim = async () => {
+    const h = trimHoldRef.current;
+    if (!h || h.phase === "none") return;
+    settleTrim(h, await readTrimsBack(h));
+  };
+  // A running hold reads the trims again once the route's time from the press is up, so the buttons are freed then.
+  useEffect(() => {
+    if (!trimHold || trimHold.phase !== "running") return;
+    const t = setTimeout(() => void checkTrim(), Math.max(0, lostRunEndsAt(trimHold.run) - Date.now()) + 50);
+    return () => clearTimeout(t);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- checkTrim reads the hold from its ref
+  }, [trimHold]);
+  const trimHeld = trimHold !== null && trimHold.phase !== "none";
+  const sendTrim = async (target: TrimTarget, done: string) => {
+    if (trimPressingRef.current || (trimHoldRef.current && trimHoldRef.current.phase !== "none")) return;
+    trimPressingRef.current = true;
+    setTrimBusy(true);
+    setTrimNote(null);
+    putTrimHold(null);
+    const run = startLostRun(TRIM_ROUTE_MAX_S);
+    const body = target.kind === "trim" ? { startMs: target.startMs, endMs: target.endMs } : { restoreTrimId: target.trimId };
+    try {
+      let r: Response;
+      try {
+        r = await fetch(`/api/coach/remote/${encodeURIComponent(sessionId)}/trim`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(body),
+        });
+      } catch {
+        // No answer: it may have gone through (sweep 2026-12-26: this said "Nothing was changed", and a second press
+        // trimmed again and paid for the AI's reads twice). Read the trims before offering it again.
+        const h: TrimHold = { target, run, phase: "running", busy: null, done };
+        putTrimHold(h);
+        return settleTrim(h, await readTrimsBack(h));
+      }
+      const j = (await r.json().catch(() => null)) as { trims?: Array<{ id: string; startMs: number; endMs: number }>; already?: boolean; error?: string; building?: boolean } | null;
+      const busy = busyRunSentence(r.status, j);
+      if (busy) return putTrimHold({ target, run, phase: "running", busy, done });
+      if ((r.ok && !Array.isArray(j?.trims)) || answerMayHaveLanded(r.status, j)) {
+        const h: TrimHold = { target, run: markLost(run, r.status), phase: "running", busy: null, done };
+        putTrimHold(h);
+        return settleTrim(h, await readTrimsBack(h));
+      }
+      if (!r.ok) {
+        setTrimNote(j?.error ?? "That didn't work. Nothing was changed.");
+        return;
+      }
+      trimApplied(j?.trims ?? [], j?.already ? "That section was already trimmed, so nothing more was done." : done, target);
     } finally {
+      trimPressingRef.current = false;
       setTrimBusy(false);
     }
   };
@@ -760,10 +860,14 @@ export function RemoteCallPanel({
                 {isManager && (confirmTrim ? (
                   <span className="inline-flex items-center gap-1">
                     <span className="text-secondary">Remove this section from playback, the transcript and the AI&apos;s reads?</span>
-                    <button type="button" disabled={trimBusy}
-                      onClick={() => void sendTrim({ startMs: Math.round(clipStart * 1000), endMs: Math.round(clipEnd * 1000) }, "Trimmed. The AI's reads of this call are being redone without it.")}
+                    <button type="button" disabled={trimBusy || trimHeld}
+                      onClick={() => void sendTrim({ kind: "trim", startMs: Math.round(clipStart * 1000), endMs: Math.round(clipEnd * 1000) }, "Trimmed. The AI's reads of this call are being redone without it.")}
                       className="rounded-lg bg-ember-400 px-2 py-1 font-medium text-ink-950 disabled:opacity-50">
-                      {trimBusy ? "Trimming…" : "Trim it"}
+                      {trimBusy
+                        ? "Trimming…"
+                        : trimHold?.phase === "none" && trimHold.target.kind === "trim" && trimHold.target.startMs === Math.round(clipStart * 1000) && trimHold.target.endMs === Math.round(clipEnd * 1000)
+                          ? "Trim it again anyway"
+                          : "Trim it"}
                     </button>
                     <button type="button" onClick={() => setConfirmTrim(false)} className="px-1 text-muted hover:text-primary">Keep it</button>
                   </span>
@@ -935,10 +1039,10 @@ export function RemoteCallPanel({
                   <EyeOff className="h-3.5 w-3.5 text-muted" aria-hidden />
                   <span>Trimmed {mmss(t.startMs)}–{mmss(t.endMs)}: skipped in playback, left out of the transcript and the AI&apos;s reads</span>
                   {isManager && !simple && (
-                    <button type="button" disabled={trimBusy}
-                      onClick={() => void sendTrim({ restoreTrimId: t.id }, "Restored. The AI's reads of this call are being redone with it.")}
+                    <button type="button" disabled={trimBusy || trimHeld}
+                      onClick={() => void sendTrim({ kind: "restore", trimId: t.id }, "Restored. The AI's reads of this call are being redone with it.")}
                       className="ml-auto inline-flex items-center gap-1 text-brand hover:underline disabled:opacity-50">
-                      <Undo2 className="h-3.5 w-3.5" aria-hidden /> Restore
+                      <Undo2 className="h-3.5 w-3.5" aria-hidden /> {trimHold?.phase === "none" && trimHold.target.kind === "restore" && trimHold.target.trimId === t.id ? "Restore again anyway" : "Restore"}
                     </button>
                   )}
                 </li>
@@ -948,6 +1052,13 @@ export function RemoteCallPanel({
           {trimNote && (
             <p className="mt-1 text-[11px] text-secondary" role="status">{trimNote}</p>
           )}
+          {trimHold && !trimBusy && (trimHold.phase === "running" ? (
+            <StillRunningLine onCheck={checkTrim} className="mt-1 text-[11px] text-amber-700 dark:text-amber-300">{trimHeldLine(trimHold)}</StillRunningLine>
+          ) : trimHold.phase === "failed" ? (
+            <LoadFailedLine onRetry={checkTrim} className="mt-1 text-[11px] text-amber-700 dark:text-amber-300">{trimHeldLine(trimHold)}</LoadFailedLine>
+          ) : (
+            <p role="status" className="mt-1 text-[11px] text-amber-700 dark:text-amber-300">{trimHeldLine(trimHold)}</p>
+          ))}
         </div>
       ) : (
         <p className="text-xs text-muted">No recording is saved for this call, so there is nothing to play.</p>

@@ -6,6 +6,26 @@ import { describe, it, expect, vi, beforeEach } from "vitest";
  * the caller cannot read, or (for the two team-wide ones) a non-manager.
  */
 vi.mock("@/lib/api/rateLimit", () => ({ rateLimit: () => null }));
+// The run claim (sweep 2026-12-26): the real withAiRunClaim over a stand-in once_claims store that holds a key while its run goes.
+const claims = vi.hoisted(() => ({ held: new Set<string>(), calls: [] as Array<[string, string]> }));
+vi.mock("@/lib/coach/remote/onceClaims", () => ({
+  claimOnce: async (_db: unknown, c: { key: string }) => {
+    claims.calls.push(["claim", c.key]);
+    if (claims.held.has(c.key)) return "taken";
+    claims.held.add(c.key);
+    return "won";
+  },
+  releaseOnce: async (_db: unknown, c: { key: string }) => {
+    claims.calls.push(["release", c.key]);
+    claims.held.delete(c.key);
+  },
+  releaseStaleOnce: async () => false,
+}));
+vi.mock("@/lib/supabase/admin", () => ({ createAdminClient: () => ({ admin: true }) }));
+beforeEach(() => {
+  claims.held.clear();
+  claims.calls = [];
+});
 let user: { id: string } | null = { id: "u1" };
 let profile: Record<string, unknown> | null = { role: "agent", company_id: "co-A", sales_coach_role: null };
 vi.mock("@/lib/supabase/server", () => ({

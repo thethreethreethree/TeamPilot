@@ -166,7 +166,7 @@ export default function NotificationsPage() {
 
         {!loading && loadError && (
           <div className="glass-card p-5 border border-red-500/30 bg-red-500/[0.04]">
-            <p className="text-sm text-red-300 mb-2">{loadError}</p>
+            <p role="alert" className="text-sm text-red-300 mb-2">{loadError}</p>
             <button
               type="button"
               onClick={() => setReloadKey((k) => k + 1)}

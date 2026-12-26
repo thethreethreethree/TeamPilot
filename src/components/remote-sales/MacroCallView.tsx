@@ -16,8 +16,9 @@ import { BaseBySection } from "@/components/sales-coach/PitchDetail";
 import type { StoredPitch } from "@/lib/coach/pitchScore/readPitchScore";
 import LoadFailedLine from "@/components/ui/LoadFailedLine";
 import StillRunningLine from "@/components/ui/StillRunningLine";
-import { BUSY_RUN_NONE, BUSY_RUN_UNREAD, busyRunSentence, holdForHolder, lostVerdict, markLost, startLostRun, type LostRead, type LostRun } from "@/lib/http/lostAnswer";
+import { BUSY_RUN_NONE, BUSY_RUN_UNREAD, busyRunSentence, holdForHolder, lostRunEndsAt, lostVerdict, markLost, startLostRun, type LostRead, type LostRun } from "@/lib/http/lostAnswer";
 import { SESSION_RUN_HOLDER_MAX_S } from "@/lib/coach/v5/sessionRunWindow";
+import { madeSincePress } from "@/lib/http/madeSincePress";
 import { useLatestOnly, SUPERSEDED } from "@/lib/hooks/useLatestOnly";
 import { getJson, ServerSaid } from "@/lib/finance/getJson";
 import { loadErrorSuffix } from "@/lib/finance/loadErrorText";
@@ -53,6 +54,22 @@ type BriefRes = {
   isOwner?: boolean;
 };
 type Tab = "highlights" | "coaching" | "next";
+/**
+ * Prepare it now after its answer was lost, or while another run is briefing the call (sweep 2026-12-26). "running": it
+ * may still be going, so the button is held behind a read-only Check again until the route's time from the press is up;
+ * "failed": the brief could not be read back, so the button is held behind a Try again that only reads; "none": read
+ * after that time and not there, so the button offers Prepare it again anyway. `busy`: the route's 409 sentence.
+ */
+type PrepHold = { run: LostRun; phase: "running" | "failed" | "none"; busy: string | null };
+type Prep = { briefing: boolean; hold: PrepHold | null; onPrepare: () => void; onCheck: () => Promise<unknown> };
+/** The brief route's maxDuration (src/app/api/coach/remote/[id]/brief/route.ts). */
+const BRIEF_ROUTE_MAX_S = 60;
+const PREP_LOST_RUNNING =
+  "The server has not answered yet, so the brief may still be being prepared. Use Check again in a minute to read it before preparing it again, so it is not run twice.";
+const PREP_LOST_UNREAD =
+  "The server did not answer, so the brief may have been prepared, and it could not be read. Use Try again to read it before preparing it again, so it is not run twice.";
+const PREP_LOST_NONE =
+  "The server did not answer, and the brief read again is still not there after the time it could take, so it was probably not prepared. Press Prepare it again anyway to prepare it.";
 
 const TABS: Array<{ id: Tab; label: string }> = [
   { id: "highlights", label: "Highlights" },
@@ -89,19 +106,86 @@ export function MacroCallView({ sessionId, onFullView, onSeek }: { sessionId: st
     void load();
   }, [load]);
 
-  const prepare = async () => {
-    setBriefing(true);
+  // Prepare it now is a paid AI run that stores the brief (sweep 2026-12-26). A lost answer used to say "Couldn't prepare
+  // the brief." and free the button while the run could still be paying, so one more press paid twice. Now the stored
+  // brief is read back: there → shown; not yet → the button is held until the route's time from the press is up.
+  const [prepHold, setPrepHold] = useState<PrepHold | null>(null);
+  const prepHoldRef = useRef<PrepHold | null>(null);
+  const putPrepHold = (h: PrepHold | null) => {
+    prepHoldRef.current = h;
+    setPrepHold(h);
+  };
+  const preparingRef = useRef(false);
+  const readPrep = async (): Promise<LostRead> => {
     try {
-      const r = await fetch(`/api/coach/remote/${encodeURIComponent(sessionId)}/brief`, { method: "POST" });
-      const d = (await r.json().catch(() => ({}))) as BriefRes & { error?: string };
-      if (!r.ok) throw new Error(d.error ?? "Couldn't prepare the brief.");
+      const r = await fetch(`/api/coach/remote/${encodeURIComponent(sessionId)}/brief`, { cache: "no-store" });
+      if (!r.ok) return "failed";
+      const d = (await r.json()) as BriefRes;
+      // The page showed no brief for this call's current transcript before the press (Prepare it now shows only then),
+      // so any brief now is the one asked for, whichever run stored it: it is shown and nothing more is paid for.
+      if (d?.brief) {
+        setB(d);
+        return "new";
+      }
+      return "none";
+    } catch {
+      return "failed";
+    }
+  };
+  const settlePrep = (h: PrepHold, read: LostRead) => {
+    if (prepHoldRef.current !== h) return;
+    const v = lostVerdict(read, h.run);
+    if (v === "new") return putPrepHold(null);
+    putPrepHold({ ...h, phase: v });
+  };
+  const checkPrep = async () => {
+    const h = prepHoldRef.current;
+    if (!h || h.phase === "none") return;
+    settlePrep(h, await readPrep());
+  };
+  // A running hold reads the brief again once the route's time from the press is up, so the button is freed then.
+  useEffect(() => {
+    if (!prepHold || prepHold.phase !== "running") return;
+    const t = setTimeout(() => void checkPrep(), Math.max(0, lostRunEndsAt(prepHold.run) - Date.now()) + 50);
+    return () => clearTimeout(t);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- checkPrep reads the hold from its ref
+  }, [prepHold]);
+  const prepare = async () => {
+    if (preparingRef.current || (prepHoldRef.current && prepHoldRef.current.phase !== "none")) return;
+    preparingRef.current = true;
+    setBriefing(true);
+    putPrepHold(null);
+    setB((prev) => (prev ? { ...prev, reason: undefined } : prev));
+    const run = startLostRun(BRIEF_ROUTE_MAX_S);
+    try {
+      let r: Response;
+      try {
+        r = await fetch(`/api/coach/remote/${encodeURIComponent(sessionId)}/brief`, { method: "POST" });
+      } catch {
+        // No answer: the brief may have been prepared, or may still be. Read it before offering another paid run.
+        const h: PrepHold = { run, phase: "running", busy: null };
+        putPrepHold(h);
+        return settlePrep(h, await readPrep());
+      }
+      const d = (await r.json().catch(() => null)) as (BriefRes & { error?: string; building?: boolean }) | null;
+      const busy = busyRunSentence(r.status, d);
+      if (busy) return putPrepHold({ run, phase: "running", busy });
+      if ((r.ok && !d) || answerMayHaveLanded(r.status, d)) {
+        const h: PrepHold = { run: markLost(run, r.status), phase: "running", busy: null };
+        putPrepHold(h);
+        return settlePrep(h, await readPrep());
+      }
+      if (!r.ok || !d) {
+        const said = isSignedOut(r.status, d) ? SIGNED_OUT : typeof d?.error === "string" ? d.error : "Couldn't prepare the brief.";
+        return setB((prev) => (prev ? { ...prev, reason: said } : prev));
+      }
       setB(d);
-    } catch (e) {
-      setB((prev) => (prev ? { ...prev, reason: errorText(e, "Couldn't prepare the brief.") } : prev));
     } finally {
+      preparingRef.current = false;
       setBriefing(false);
     }
   };
+  const prep: Prep = { briefing, hold: prepHold, onPrepare: () => void prepare(), onCheck: checkPrep };
 
   return (
     <section className="rounded-xl border border-default bg-surface" aria-label="This call">
@@ -134,7 +218,7 @@ export function MacroCallView({ sessionId, onFullView, onSeek }: { sessionId: st
         ) : b.available === false ? (
           <p className="text-xs text-secondary">{b.reason ?? "Not available yet."}</p>
         ) : tab === "highlights" ? (
-          <Highlights sessionId={sessionId} b={b} briefing={briefing} onPrepare={() => void prepare()} onChanged={() => void load()} />
+          <Highlights sessionId={sessionId} b={b} prep={prep} onChanged={() => void load()} />
         ) : tab === "coaching" ? (
           <>
             <Coaching sessionId={sessionId} isOwner={b.isOwner === true} onSeek={onSeek} />
@@ -143,7 +227,7 @@ export function MacroCallView({ sessionId, onFullView, onSeek }: { sessionId: st
             <RemoteCallComments sessionId={sessionId} onSeek={onSeek} />
           </>
         ) : (
-          <NextMeeting sessionId={sessionId} b={b} briefing={briefing} onPrepare={() => void prepare()} onChanged={() => void load()} />
+          <NextMeeting sessionId={sessionId} b={b} prep={prep} onChanged={() => void load()} />
         )}
         <p className="border-t border-subtle pt-3 text-right">
           <button type="button" onClick={onFullView} className="text-[11px] text-muted underline-offset-2 hover:text-primary hover:underline">
@@ -159,19 +243,30 @@ function H({ children }: { children: React.ReactNode }) {
   return <h3 className="mb-1.5 text-[11px] font-semibold uppercase tracking-wider text-muted">{children}</h3>;
 }
 
-function NoBrief({ briefing, onPrepare, reason }: { briefing: boolean; onPrepare: () => void; reason?: string }) {
+function NoBrief({ prep, reason }: { prep: Prep; reason?: string }) {
+  const { briefing, hold, onPrepare, onCheck } = prep;
+  const held = hold !== null && hold.phase !== "none";
   return (
     <div className="rounded-lg border border-dashed border-default p-3 text-xs text-secondary">
       <p>The key points, next steps and next-meeting plan are prepared once the call is transcribed.</p>
-      {reason && <p className="mt-1 text-amber-700 dark:text-amber-300">{reason}</p>}
+      {reason && <p role="alert" className="mt-1 text-amber-700 dark:text-amber-300">{reason}</p>}
+      {hold?.phase === "running" && !briefing && (
+        <StillRunningLine onCheck={onCheck} className="mt-1 text-amber-700 dark:text-amber-300">{hold.busy ?? PREP_LOST_RUNNING}</StillRunningLine>
+      )}
+      {hold?.phase === "failed" && !briefing && (
+        <LoadFailedLine onRetry={onCheck} className="mt-1 text-amber-700 dark:text-amber-300">{hold.busy ? BUSY_RUN_UNREAD : PREP_LOST_UNREAD}</LoadFailedLine>
+      )}
+      {hold?.phase === "none" && !briefing && (
+        <p role="status" className="mt-1 text-amber-700 dark:text-amber-300">{hold.busy ? BUSY_RUN_NONE : PREP_LOST_NONE}</p>
+      )}
       <button
         type="button"
         onClick={onPrepare}
-        disabled={briefing}
+        disabled={briefing || held}
         className="mt-2 inline-flex items-center gap-1.5 rounded-lg bg-brand px-3 py-1.5 text-xs font-semibold text-black disabled:opacity-50"
       >
         {briefing ? <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden /> : <Sparkles className="h-3.5 w-3.5" aria-hidden />}
-        Prepare it now
+        {hold?.phase === "none" ? "Prepare it again anyway" : "Prepare it now"}
       </button>
     </div>
   );
@@ -179,7 +274,7 @@ function NoBrief({ briefing, onPrepare, reason }: { briefing: boolean; onPrepare
 
 /* ── Highlights ─────────────────────────────────────────────────────────────────────────────── */
 
-function Highlights({ sessionId, b, briefing, onPrepare, onChanged }: { sessionId: string; b: BriefRes; briefing: boolean; onPrepare: () => void; onChanged: () => void }) {
+function Highlights({ sessionId, b, prep, onChanged }: { sessionId: string; b: BriefRes; prep: Prep; onChanged: () => void }) {
   // "failed" is its own state (2026-11-23): each route answers "none yet" with 200 + null and an error with a non-200,
   // so a failed read is never shown as "not ready yet".
   const [summary, setSummary] = useState<string | null | undefined | "failed">(undefined);
@@ -214,7 +309,7 @@ function Highlights({ sessionId, b, briefing, onPrepare, onChanged }: { sessionI
         )}
       </div>
       {!b.brief ? (
-        <NoBrief briefing={briefing} onPrepare={onPrepare} reason={b.reason} />
+        <NoBrief prep={prep} reason={b.reason} />
       ) : (
         <>
           <div>
@@ -401,6 +496,22 @@ type Draft = { id: string | null; channel: "email" | "text"; subject: string | n
 
 /** The longest the send-to-CRM route can run on our host (300 s), plus a little. */
 const CRM_SEND_WINDOW_MS = 310_000;
+/** The follow-up route's maxDuration (src/app/api/coach/remote/[id]/followup/route.ts). */
+const FOLLOWUP_ROUTE_MAX_S = 60;
+const draftWhat = (c: "email" | "text") => (c === "email" ? "email draft" : "text draft");
+const draftVerb = (c: "email" | "text") => (c === "email" ? "Draft an email" : "Draft a text");
+const followupLostRunning = (c: "email" | "text") =>
+  `The server has not answered yet, so the ${draftWhat(c)} may still be being written. Use Check again in a minute to read your drafts before drafting again, so it is not run twice.`;
+const followupLostUnread = (c: "email" | "text") =>
+  `The server did not answer, so the ${draftWhat(c)} may have been written, and your drafts could not be read. Use Try again to read them before drafting again, so it is not run twice.`;
+const followupLostNone = (c: "email" | "text") =>
+  `The server did not answer, and your drafts read again show no new ${draftWhat(c)} after the time it could take, so it was probably not written. Press ${draftVerb(c)} again anyway to write it.`;
+/**
+ * A follow-up draft whose answer was lost, or that another press is already writing (sweep 2026-12-26). `before`: the
+ * ids of the drafts on screen before the press, or null when they never loaded (then a draft's creation time decides).
+ * The phases are Prepare it now's (PrepHold).
+ */
+type DraftHold = { channel: "email" | "text"; run: LostRun; before: Set<string> | null; phase: "running" | "failed" | "none"; busy: string | null };
 
 function FollowUp({ sessionId }: { sessionId: string }) {
   const [drafts, setDrafts] = useState<Draft[]>([]);
@@ -505,31 +616,114 @@ function FollowUp({ sessionId }: { sessionId: string }) {
       crmSendingRef.current = false;
     }
   };
+  // Whether the earlier drafts loaded, so a lost answer's new draft can be told apart from them by id.
+  const listedRef = useRef(false);
   useEffect(() => {
     let live = true;
     fetch(`/api/coach/remote/${encodeURIComponent(sessionId)}/followup`, { cache: "no-store" })
       .then((r) => (r.ok ? r.json() : Promise.reject(new Error(String(r.status)))))
-      .then((d: { drafts?: Draft[] }) => live && setDrafts(d.drafts ?? []))
+      .then((d: { drafts?: Draft[] }) => {
+        if (!live) return;
+        listedRef.current = true;
+        setDrafts(d.drafts ?? []);
+      })
       .catch(() => live && setErr("Couldn't load earlier drafts. New ones still work."));
     return () => {
       live = false;
     };
   }, [sessionId]);
+  // Each draft is a paid AI run that the server stores (sweep 2026-12-26). A lost answer used to say "Couldn't write the
+  // follow-up." and free the button while the run could still be paying, so one more press paid for a second draft. Now
+  // the drafts are read back: a new one of that channel is shown; none yet holds that button until the route's time is up.
+  // One hold per channel: an email and a text are two different runs, and holding one never frees the other.
+  type Holds = Partial<Record<"email" | "text", DraftHold>>;
+  const [holds, setHolds] = useState<Holds>({});
+  const holdsRef = useRef<Holds>({});
+  const putHold = (c: "email" | "text", h: DraftHold | null) => {
+    const next = { ...holdsRef.current };
+    if (h) next[c] = h;
+    else delete next[c];
+    holdsRef.current = next;
+    setHolds(next);
+  };
+  const writingRef = useRef(false);
+  const readDrafts = async (h: DraftHold): Promise<LostRead> => {
+    try {
+      const r = await fetch(`/api/coach/remote/${encodeURIComponent(sessionId)}/followup`, { cache: "no-store" });
+      if (!r.ok) return "failed";
+      const d = (await r.json()) as { drafts?: Draft[] };
+      if (!Array.isArray(d?.drafts)) return "failed";
+      const list = d.drafts;
+      const made = list.some((x) => {
+        if (x.channel !== h.channel || !x.id) return false;
+        const since = madeSincePress(x.createdAt, h.run.pressedAt);
+        return h.before ? !h.before.has(x.id) && since !== false : since === true;
+      });
+      if (!made) return "none";
+      listedRef.current = true;
+      setDrafts(list);
+      return "new";
+    } catch {
+      return "failed";
+    }
+  };
+  const settleHold = (h: DraftHold, read: LostRead) => {
+    if (holdsRef.current[h.channel] !== h) return;
+    const v = lostVerdict(read, h.run);
+    if (v === "new") return putHold(h.channel, null);
+    putHold(h.channel, { ...h, phase: v });
+  };
+  const checkHold = async (c: "email" | "text") => {
+    const h = holdsRef.current[c];
+    if (!h || h.phase === "none") return;
+    settleHold(h, await readDrafts(h));
+  };
+  // A running hold reads the drafts again once the route's time from the press is up, so the button is freed then.
+  useEffect(() => {
+    const timers = (["email", "text"] as const).flatMap((c) => {
+      const h = holds[c];
+      if (!h || h.phase !== "running") return [];
+      return [setTimeout(() => void checkHold(c), Math.max(0, lostRunEndsAt(h.run) - Date.now()) + 50)];
+    });
+    return () => timers.forEach(clearTimeout);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- checkHold reads the holds from their ref
+  }, [holds]);
+  const heldChannel = (c: "email" | "text") => !!holds[c] && holds[c]!.phase !== "none";
   const write = async (channel: "email" | "text") => {
+    if (writingRef.current || heldChannel(channel)) return;
+    writingRef.current = true;
     setBusy(channel);
     setErr(null);
+    putHold(channel, null);
+    const run = startLostRun(FOLLOWUP_ROUTE_MAX_S);
+    const before = listedRef.current ? new Set(drafts.map((x) => x.id).filter((x): x is string => !!x)) : null;
     try {
-      const r = await fetch(`/api/coach/remote/${encodeURIComponent(sessionId)}/followup`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ channel }),
-      });
-      const d = (await r.json().catch(() => ({}))) as { draft?: Draft; error?: string };
-      if (!r.ok || !d.draft) throw new Error(d.error ?? "Couldn't write the follow-up.");
-      setDrafts((p) => [d.draft!, ...p]);
-    } catch (e) {
-      setErr(errorText(e, "Couldn't write the follow-up."));
+      let r: Response;
+      try {
+        r = await fetch(`/api/coach/remote/${encodeURIComponent(sessionId)}/followup`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ channel }),
+        });
+      } catch {
+        // No answer: the draft may have been written, or may still be. Read the drafts before offering another paid run.
+        const h: DraftHold = { channel, run, before, phase: "running", busy: null };
+        putHold(channel, h);
+        return settleHold(h, await readDrafts(h));
+      }
+      const d = (await r.json().catch(() => null)) as { draft?: Draft; error?: string; building?: boolean } | null;
+      const busyLine = busyRunSentence(r.status, d);
+      if (busyLine) return putHold(channel, { channel, run, before, phase: "running", busy: busyLine });
+      if ((r.ok && !d?.draft) || answerMayHaveLanded(r.status, d)) {
+        const h: DraftHold = { channel, run: markLost(run, r.status), before, phase: "running", busy: null };
+        putHold(channel, h);
+        return settleHold(h, await readDrafts(h));
+      }
+      if (!r.ok || !d?.draft) return setErr(isSignedOut(r.status, d) ? SIGNED_OUT : typeof d?.error === "string" ? d.error : "Couldn't write the follow-up.");
+      const made = d.draft;
+      setDrafts((p) => [made, ...p]);
     } finally {
+      writingRef.current = false;
       setBusy(null);
     }
   };
@@ -547,16 +741,27 @@ function FollowUp({ sessionId }: { sessionId: string }) {
     <div className="border-t border-subtle pt-4">
       <H>Follow up</H>
       <div className="flex flex-wrap gap-2">
-        <button type="button" onClick={() => void write("email")} disabled={!!busy} className="inline-flex items-center gap-1.5 rounded-lg bg-brand px-3 py-1.5 text-xs font-semibold text-black disabled:opacity-50">
+        <button type="button" onClick={() => void write("email")} disabled={!!busy || heldChannel("email")} className="inline-flex items-center gap-1.5 rounded-lg bg-brand px-3 py-1.5 text-xs font-semibold text-black disabled:opacity-50">
           {busy === "email" ? <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden /> : <Mail className="h-3.5 w-3.5" aria-hidden />}
-          Draft an email
+          {holds.email?.phase === "none" ? "Draft an email again anyway" : "Draft an email"}
         </button>
-        <button type="button" onClick={() => void write("text")} disabled={!!busy} className="inline-flex items-center gap-1.5 rounded-lg border border-default px-3 py-1.5 text-xs text-primary hover:border-brand disabled:opacity-50">
+        <button type="button" onClick={() => void write("text")} disabled={!!busy || heldChannel("text")} className="inline-flex items-center gap-1.5 rounded-lg border border-default px-3 py-1.5 text-xs text-primary hover:border-brand disabled:opacity-50">
           {busy === "text" ? <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden /> : <MessageSquareText className="h-3.5 w-3.5" aria-hidden />}
-          Draft a text
+          {holds.text?.phase === "none" ? "Draft a text again anyway" : "Draft a text"}
         </button>
       </div>
       {err && <p role="alert" className="mt-2 text-xs text-amber-700 dark:text-amber-300">{err}</p>}
+      {(["email", "text"] as const).map((c) => {
+        const h = holds[c];
+        if (!h || busy === c) return null;
+        return h.phase === "running" ? (
+          <StillRunningLine key={c} onCheck={() => checkHold(c)} className="mt-2 text-xs text-amber-700 dark:text-amber-300">{h.busy ?? followupLostRunning(c)}</StillRunningLine>
+        ) : h.phase === "failed" ? (
+          <LoadFailedLine key={c} onRetry={() => checkHold(c)} className="mt-2 text-xs text-amber-700 dark:text-amber-300">{h.busy ? BUSY_RUN_UNREAD : followupLostUnread(c)}</LoadFailedLine>
+        ) : (
+          <p key={c} role="status" className="mt-2 text-xs text-amber-700 dark:text-amber-300">{h.busy ? BUSY_RUN_NONE : followupLostNone(c)}</p>
+        );
+      })}
       {latest && (
         <div className="mt-3 rounded-lg border border-default bg-base/40 p-3">
           <p className="text-[11px] text-muted">
@@ -880,13 +1085,13 @@ function CallSkills({ pitch }: { pitch: { elements?: Array<{ elementId: string; 
 
 /* ── Next Meeting ───────────────────────────────────────────────────────────────────────────── */
 
-function NextMeeting({ sessionId, b, briefing, onPrepare, onChanged }: { sessionId: string; b: BriefRes; briefing: boolean; onPrepare: () => void; onChanged: () => void }) {
+function NextMeeting({ sessionId, b, prep, onChanged }: { sessionId: string; b: BriefRes; prep: Prep; onChanged: () => void }) {
   // §3.3 — ASK FIRST. Before the coach's agenda appears, the rep says what THEY want to cover next time; their items
   // lead the checklist and the coach's plan follows as a second opinion (the follow-through outcome's rule, applied to
   // the next meeting). Skipping is allowed — asking is not optional. A reviewed checklist has already been through it.
   const [own, setOwn] = useState<string[] | null>(null);
   const [draft, setDraft] = useState("");
-  if (!b.brief) return <NoBrief briefing={briefing} onPrepare={onPrepare} reason={b.reason} />;
+  if (!b.brief) return <NoBrief prep={prep} reason={b.reason} />;
   if (!b.review && own === null && b.isOwner) {
     const who = b.prospect?.name ?? b.label ?? "this prospect";
     return (

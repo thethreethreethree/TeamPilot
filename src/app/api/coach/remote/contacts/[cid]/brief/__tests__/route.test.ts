@@ -25,6 +25,7 @@ const st = vi.hoisted(() => ({
   rec: { text: "Contact: Dana Diaz; title CFO; account Acme.\n\nDeals they are on that you can see (1):\n- Roof: their role Champion; stage Demo (open); amount 5,000; close date not set" } as unknown,
   recDb: [] as unknown[],
   keys: [] as string[],
+  aiThrows: null as unknown,
   held: new Set<string>(),
 }));
 vi.mock("@/lib/api/aiRunClaim", async () => {
@@ -42,7 +43,13 @@ vi.mock("@/lib/api/rateLimit", () => ({ rateLimit: () => null }));
 vi.mock("@/lib/api/resolveApiAuth", () => ({ resolveApiAuth: vi.fn(async () => ({ userId: "u1", companyId: "co1" })) }));
 vi.mock("@/lib/supabase/server", () => ({ createClient: vi.fn() }));
 vi.mock("@/lib/coach/remote/revenue/dealCalls", () => ({ loadCallsByIds: vi.fn(async (_db: unknown, ids: string[]) => (st.loaded.push(ids), st.calls)) }));
-vi.mock("@/lib/claude", () => ({ contactBriefCoach: vi.fn(async (a: { userMessage: string }) => (st.prompts.push(a.userMessage), st.ai)) }));
+vi.mock("@/lib/claude", () => ({
+  contactBriefCoach: vi.fn(async (a: { userMessage: string }) => {
+    st.prompts.push(a.userMessage);
+    if (st.aiThrows) throw st.aiThrows;
+    return st.ai;
+  }),
+}));
 vi.mock("@/lib/care/toolPrompts", () => ({ CONVERSATION_IS_DATA: "" }));
 const q = (table: string) => {
   const b: Record<string, unknown> = {};
@@ -57,6 +64,7 @@ vi.mock("@/lib/api/callerScopedDb", () => ({ callerScopedDb: () => callerDb }));
 
 import { NextRequest } from "next/server";
 import { POST } from "../route";
+import { LlmError } from "@/lib/llm/errors";
 const P = { params: Promise.resolve({ cid: "11111111-1111-4111-8111-111111111111" }) };
 const run = () => POST(new NextRequest("http://x/api", { method: "POST" }), P);
 const good = JSON.stringify({ standing: "Signs off on budget.", happened: [{ text: "Owns the budget.", cites: [{ call: 1, seq: 1 }] }, { text: "Uncited.", cites: [] }], risks: [], next: [] });
@@ -71,10 +79,27 @@ beforeEach(() => {
   st.rec = { text: "Contact: Dana Diaz; title CFO; account Acme.\n\nDeals they are on that you can see (1):\n- Roof: their role Champion; stage Demo (open); amount 5,000; close date not set" };
   st.recDb = [];
   st.keys = [];
+  st.aiThrows = null;
   st.held = new Set();
 });
 
 describe("the contact brief", () => {
+  // Review round 47: a model call that threw answered an empty 500, which the screen held as "may still be running".
+  it("a model call that throws answers one sentence, never an empty 500", async () => {
+    st.aiThrows = new LlmError({ kind: "server", message: "DeepSeek API error 503: down", provider: "deepseek", status: 503 });
+    const t = await run();
+    expect(t.status).toBe(502);
+    expect(await t.json()).toEqual({ error: "The AI service couldn't be reached. Please try again in a moment.", kind: "server" });
+    st.aiThrows = new LlmError({ kind: "rate_limit", message: "429", provider: "deepseek", status: 429 });
+    expect((await run()).status).toBe(429);
+    st.aiThrows = new LlmError({ kind: "auth", message: "401", provider: "deepseek", status: 401 });
+    expect((await run()).status).toBe(502);
+    st.aiThrows = new Error("boom");
+    const other = await run();
+    expect(other.status).toBe(500);
+    expect((await other.json()).error).toBe("Couldn't write the brief, and nothing was kept. Try again.");
+    expect(st.writes).toBe(0);
+  });
   it("allowed: reads the newest phone/video calls, names the person, keeps only cited points, stores nothing", async () => {
     const r = await run();
     expect(r.status).toBe(200);

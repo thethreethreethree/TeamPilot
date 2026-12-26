@@ -5,6 +5,9 @@ vi.mock("@/lib/api/rateLimit", () => ({ rateLimit: () => null }));
 vi.mock("@/lib/supabase/config", () => ({ supabaseEnabled: true }));
 vi.mock("@/lib/supabase/server", () => ({ createClient: vi.fn() }));
 vi.mock("@/lib/claude", () => ({ proposeDecisionDialogue: vi.fn() }));
+// The run claim (sweep 2026-12-26): a stand-in once_claims store that always lets the run go ahead.
+vi.mock("@/lib/coach/remote/onceClaims", () => ({ claimOnce: async () => "won", releaseOnce: async () => {}, releaseStaleOnce: async () => false }));
+vi.mock("@/lib/supabase/admin", () => ({ createAdminClient: () => ({ admin: true }) }));
 
 import { createClient } from "@/lib/supabase/server";
 import { proposeDecisionDialogue } from "@/lib/claude";
@@ -20,9 +23,10 @@ function sb() {
     const c: Record<string, unknown> = {};
     c.select = () => c;
     c.eq = () => c;
+    c.is = () => c;
     c.update = (v: unknown) => (updates.push(v), c);
     c.insert = () => ({ then: (f: (r: { error: null }) => void) => (f({ error: null }), Promise.resolve()) });
-    c.maybeSingle = async () => ({ data: t === "chat_topic_decisions" ? dialogue : { user_id: "u1", left_at: null }, error: null });
+    c.maybeSingle = async () => ({ data: t === "chat_topic_decisions" ? (updates.length ? { ...dialogue, ...(updates.at(-1) as object) } : dialogue) : { user_id: "u1", left_at: null }, error: null });
     c.single = async () => ({ data: { ...dialogue, system_response: updates.at(-1) }, error: null });
     return c;
   };

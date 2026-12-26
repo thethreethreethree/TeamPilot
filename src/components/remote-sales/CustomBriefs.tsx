@@ -3,6 +3,9 @@
 import { useEffect, useRef, useState } from "react";
 import { ListChecks } from "lucide-react";
 import LoadFailedLine from "@/components/ui/LoadFailedLine";
+import StillRunningLine from "@/components/ui/StillRunningLine";
+import { answerMayHaveLanded } from "@/lib/http/fetchJson";
+import { lostVerdict, markLost, startLostRun, type LostRead, type LostRun } from "@/lib/http/lostAnswer";
 
 /**
  * Brief templates on a call (2026-11-26, Gong F13.2; migration 0364). Pick one of the company's templates and run it:
@@ -13,6 +16,20 @@ import LoadFailedLine from "@/components/ui/LoadFailedLine";
 type Template = { id: string; name: string; sections: Array<{ question: string }>; retired?: boolean };
 type Answer = { question: string; answer: string; seqs: number[]; atMs?: Array<number | null> };
 const NOT_DISCUSSED = "Not discussed on this call.";
+/**
+ * A run whose answer was lost (sweep 2026-12-26). Each run is a paid AI pass that stores its answers, and the route may
+ * still be running it, so the stored answers are read before the button is offered again: any stored answers for this
+ * template are what a second run would return without paying, so they are shown. Nothing stored, before the route could
+ * have finished → it may still be running (Check again); after → probably not run (Answer again anyway). A failed read
+ * holds the button behind a Try again that only reads.
+ */
+/** The custom-brief route's maxDuration (src/app/api/coach/remote/[id]/custom-brief/route.ts). */
+const BRIEF_MAX_S = 60;
+const RUN_LOST_NONE = "The server did not answer, and no answers were saved for this brief, so it probably did not run. Press Answer again anyway to run it.";
+const RUN_LOST_RUNNING =
+  "The server has not answered yet, so this brief may still be running. Use Check again in a minute to read it before running it again, so it is not run twice.";
+const RUN_LOST_UNREAD =
+  "The server did not answer, so this brief may have run, and its answers could not be read. Use Try again to read them before running it again, so it is not run twice.";
 const mmss = (ms: number) => `${Math.floor(ms / 60000)}:${String(Math.floor((ms % 60000) / 1000)).padStart(2, "0")}`;
 
 export function CustomBriefs({ sessionId, onSeek }: { sessionId: string; onSeek?: (seconds: number) => void }) {
@@ -29,6 +46,9 @@ export function CustomBriefs({ sessionId, onSeek }: { sessionId: string; onSeek?
   pickedRef.current = picked;
   // Bumped when a run starts: a stored-answers read that started earlier must not overwrite the run's answers.
   const runSeq = useRef(0);
+  // A run whose answer was lost, for the template it ran, and what the read after it showed (sweep 2026-12-26).
+  const [lost, setLost] = useState<null | { templateId: string; verdict: "none" | "running" | "failed" }>(null);
+  const lostRunRef = useRef<LostRun | null>(null);
 
   useEffect(() => {
     fetch(`/api/coach/remote/brief-templates?sessionId=${sessionId}`)
@@ -58,23 +78,64 @@ export function CustomBriefs({ sessionId, onSeek }: { sessionId: string; onSeek?
     };
   }, [picked, sessionId]);
 
+  // The stored answers for a template whose run's answer was lost: "new" shows them.
+  const readLost = async (templateId: string): Promise<LostRead> => {
+    try {
+      const r = await fetch(`/api/coach/remote/${sessionId}/custom-brief?templateId=${templateId}`, { cache: "no-store" });
+      if (!r.ok) return "failed";
+      const j = (await r.json()) as { brief?: { answers: Answer[] } | null };
+      if (j.brief?.answers && pickedRef.current === templateId) {
+        runSeq.current += 1;
+        setAnswers(j.brief.answers);
+        return "new";
+      }
+      return "none";
+    } catch {
+      return "failed";
+    }
+  };
+  const settleLost = (templateId: string, seen: LostRead) => {
+    // Another template is on screen now: its line and button are its own.
+    if (pickedRef.current !== templateId) return;
+    const v = lostVerdict(seen, lostRunRef.current);
+    setLost(v === "new" ? null : { templateId, verdict: v });
+    setMsg(v === "none" ? RUN_LOST_NONE : null);
+  };
+  const checkLost = async () => {
+    const t = lost?.templateId;
+    if (t) settleLost(t, await readLost(t));
+  };
+
   if (failed) return <LoadFailedLine onRetry={() => { setFailed(false); setAttempt((n) => n + 1); }} className="rounded-2xl border border-default bg-surface p-4 text-xs text-muted">Couldn&apos;t load brief templates.</LoadFailedLine>;
   if (!templates || templates.length === 0) return null;
+  const held = lost?.templateId === picked && (lost.verdict === "running" || lost.verdict === "failed");
   const run = async () => {
     const asked = picked;
+    if (held) return;
     runSeq.current += 1;
     setBusy(true);
     setMsg(null);
+    setLost(null);
+    lostRunRef.current = startLostRun(BRIEF_MAX_S);
     try {
-      const r = await fetch(`/api/coach/remote/${sessionId}/custom-brief`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ templateId: asked }) });
+      let r: Response;
+      try {
+        r = await fetch(`/api/coach/remote/${sessionId}/custom-brief`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ templateId: asked }) });
+      } catch {
+        // No answer: the run may have been paid for and stored. Read before offering another (sweep 2026-12-26).
+        if (pickedRef.current === asked) settleLost(asked, await readLost(asked));
+        return;
+      }
       const j = (await r.json().catch(() => ({}))) as { brief?: { answers: Answer[] }; error?: string };
       if (pickedRef.current !== asked) return;
       // Any stored-answers read still in flight (even one that started after this run) is now stale.
       runSeq.current += 1;
-      if (!r.ok || !j.brief) setMsg(j.error ?? "Couldn't run that brief.");
+      // A 2xx cut off before its answers, or a gateway page or timeout with no sentence: it may have run.
+      if ((r.ok && !j.brief) || (!r.ok && answerMayHaveLanded(r.status, j))) {
+        if (lostRunRef.current) lostRunRef.current = markLost(lostRunRef.current, r.status);
+        settleLost(asked, await readLost(asked));
+      } else if (!r.ok || !j.brief) setMsg(j.error ?? "Couldn't run that brief.");
       else setAnswers(j.brief.answers);
-    } catch {
-      setMsg("Couldn't reach the server.");
     } finally {
       setBusy(false);
     }
@@ -91,12 +152,14 @@ export function CustomBriefs({ sessionId, onSeek }: { sessionId: string; onSeek?
           ))}
         </select>
         {!answers && !templates.find((t) => t.id === picked)?.retired && (
-          <button type="button" disabled={busy || !picked} onClick={() => void run()} className="rounded-lg bg-ember-400 px-3 py-1 text-xs font-semibold text-ink-950 disabled:opacity-60">
-            {busy ? "Reading the call…" : "Answer from this call"}
+          <button type="button" disabled={busy || !picked || held} onClick={() => void run()} className="rounded-lg bg-ember-400 px-3 py-1 text-xs font-semibold text-ink-950 disabled:opacity-60">
+            {busy ? "Reading the call…" : lost?.templateId === picked && lost.verdict === "none" ? "Answer again anyway" : "Answer from this call"}
           </button>
         )}
       </div>
       {msg && <p role="status" className="text-xs text-secondary">{msg}</p>}
+      {held && !busy && lost.verdict === "failed" && <LoadFailedLine onRetry={checkLost} className="text-xs text-secondary">{RUN_LOST_UNREAD}</LoadFailedLine>}
+      {held && !busy && lost.verdict === "running" && <StillRunningLine onCheck={checkLost} className="text-xs text-secondary">{RUN_LOST_RUNNING}</StillRunningLine>}
       {answers && (
         <ol className="space-y-2">
           {answers.map((a, i) => (

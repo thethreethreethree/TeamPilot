@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { answerMayHaveLanded } from "@/lib/http/fetchJson";
-import { busyRunSentence, lostRunEndsAt, markLost, startLostRun } from "@/lib/http/lostAnswer";
+import { busyRunSentence, claimStaleMs, LOST_MARGIN_MS, lossTimedOut, lostRunEndsAt, markLost, startLostRun } from "@/lib/http/lostAnswer";
 
 /**
  * A paid AI run whose answer is never saved (sweep 2026-12-25): a draft, a battlecard, a detractor read, an accounts or
@@ -11,12 +11,16 @@ import { busyRunSentence, lostRunEndsAt, markLost, startLostRun } from "@/lib/ht
  * A lost answer (no answer, a 2xx cut off, a gateway's error with no sentence) may mean the run is still going, and the
  * route's 409 busy answer says one is. Nothing is saved, so there is nothing to read back: the key is held (its button
  * off, the screen's role="status" line) until the route's maxDuration plus the margin has passed since the press
- * (lostRunEndsAt), then freed and said once (`freed`, the screen's role="alert" line). A loss that says the run has
- * ended (a 2xx cut off, a 504 or 408) is freed and said at once. A refusal with a sentence is the screen's to say. A
+ * (lostRunEndsAt), then freed and said once (`freed`, the screen's role="alert" line). A 2xx cut off says the run
+ * ended and released its claim, so it is freed and said at once. A 504 or 408 says the platform stopped the function,
+ * which never reached its claim's release, so the key is held (`stopped`) until the claim's stale window has passed
+ * since the press (claimStaleMs, plus the margin): freed sooner, the next press got the route's 409 "still being worked
+ * on", which was false (review round 47). A refusal with a sentence is the screen's to say. A
  * second send for a key still waiting on its first answer, or held, sends nothing.
  */
 // endsAt (review round 46): when the key is freed (ms since epoch), so a screen can say when its button comes back.
-export type RunHold = { busy: boolean; endsAt?: number };
+// stopped (review round 47): the platform stopped the run (504/408), and the server lets go of its claim at endsAt.
+export type RunHold = { busy: boolean; endsAt?: number; stopped?: boolean };
 export type PaidRun<T> =
   | { kind: "answer"; body: T }
   | { kind: "refused"; status: number; body: T | null }
@@ -58,12 +62,15 @@ export function usePaidRunHold(maxDurationS: number) {
         const busy = res ? busyRunSentence(res.status, body) : null;
         if (!res || (res.ok && !body) || (!res.ok && answerMayHaveLanded(res.status, body)) || busy) {
           const lost = busy ? run : markLost(run, res?.status ?? null);
-          if (lost.stopped) {
+          const timedOut = !busy && lossTimedOut(res?.status);
+          if (lost.stopped && !timedOut) {
             setFreed(key);
             return { kind: "held" };
           }
-          const wait = Math.max(0, lostRunEndsAt(lost) - Date.now()) + 250;
-          putHolds({ ...holdsRef.current, [key]: { busy: busy !== null, endsAt: Date.now() + wait } });
+          const endsAt = timedOut ? run.pressedAt + claimStaleMs(maxDurationS) + LOST_MARGIN_MS : lostRunEndsAt(lost);
+          const wait = Math.max(0, endsAt - Date.now()) + 250;
+          const hold: RunHold = timedOut ? { busy: false, endsAt: Date.now() + wait, stopped: true } : { busy: busy !== null, endsAt: Date.now() + wait };
+          putHolds({ ...holdsRef.current, [key]: hold });
           clearTimeout(timers.current.get(key));
           timers.current.set(key, setTimeout(() => {
             timers.current.delete(key);
@@ -88,6 +95,7 @@ export function usePaidRunHold(maxDurationS: number) {
 
 /** The held line: a lost answer that may still be on its way, or the route's busy answer. `off` names what is held. */
 export function heldRunLine(hold: RunHold, what: string, off = "the button stays off"): string {
+  if (hold.stopped) return `${what} stopped before it finished, so ${off} until the server has let go of that run, and nothing is paid for twice.`;
   return hold.busy
     ? `${what} is already being written, so ${off} until that run has had time to finish, and nothing is paid for twice.`
     : `${what} did not come back and may still be being written, so ${off} until that run has had time to finish, and nothing is paid for twice.`;

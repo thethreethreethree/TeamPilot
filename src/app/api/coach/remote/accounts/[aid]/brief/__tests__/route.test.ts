@@ -1,4 +1,21 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
+// The run claim (sweep 2026-12-26), held in memory: a key held by a run still going answers 409 `building`.
+const claim = vi.hoisted(() => ({ held: new Set<string>(), keys: [] as string[] }));
+vi.mock("@/lib/api/aiRunClaim", async () => {
+  const { NextResponse } = await import("next/server");
+  return {
+    withAiRunClaim: async (a: { key: string }, run: (c: string) => Promise<unknown>) => {
+      claim.keys.push(a.key);
+      if (claim.held.has(a.key)) return NextResponse.json({ error: "This is still being worked on. Check again in a minute.", building: true }, { status: 409 });
+      claim.held.add(a.key);
+      try {
+        return await run("won");
+      } finally {
+        claim.held.delete(a.key);
+      }
+    },
+  };
+});
 
 /**
  * /api/coach/remote/accounts/:aid/brief (0409; Gong F13.4, F21.2). Pinned: the account is opened through the caller's
@@ -60,6 +77,7 @@ vi.mock("@/lib/coach/remote/revenue/churnRisk", () => ({ alertChurnRisk: vi.fn(a
 
 import { NextRequest } from "next/server";
 import { GET, POST } from "../route";
+import { accountBriefCoach } from "@/lib/claude";
 const P = { params: Promise.resolve({ aid: "11111111-1111-4111-8111-111111111111" }) };
 const run = () => POST(new NextRequest("http://x/api", { method: "POST" }), P);
 const good = JSON.stringify({ standing: "Price-sensitive.", happened: [{ text: "Wants lower cost.", cites: [{ call: 1, seq: 1 }] }, { text: "Uncited.", cites: [] }], risks: [], next: [] });
@@ -177,5 +195,26 @@ describe("the account brief", () => {
     // Every brief shut to them: none, never the hidden one.
     st.briefs = [{ basis: "s9:1,#health-v2", brief: body("Quotes a hidden call."), created_at: "2026-11-25" }];
     expect((await (await GET(new NextRequest("http://x/api?window=30"), P)).json()).brief).toBeNull();
+  });
+});
+
+describe("a second press while the first brief is written (sweep 2026-12-26)", () => {
+  it("is a 409 building, and the AI is asked once; the key is the account and a hash of the basis", async () => {
+    let release!: () => void;
+    const gate = new Promise<void>((r) => (release = r));
+    vi.mocked(accountBriefCoach).mockImplementationOnce(async () => {
+      st.aiCalls++;
+      await gate;
+      return st.ai as never;
+    });
+    const first = run();
+    await vi.waitFor(() => expect(st.aiCalls).toBe(1));
+    const second = await run();
+    expect(second.status).toBe(409);
+    expect(await second.json()).toMatchObject({ building: true });
+    release();
+    expect((await first).status).toBe(200);
+    expect(st.aiCalls).toBe(1);
+    expect(claim.keys.at(-1)).toMatch(/^account_brief:11111111-1111-4111-8111-111111111111:[0-9a-f]{64}$/);
   });
 });

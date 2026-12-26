@@ -12,12 +12,16 @@ import { rateLimit } from "@/lib/api/rateLimit";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { fetchAllPagedResult } from "@/lib/supabase/paginate";
 import { treeFilterRepsChecked } from "@/lib/api/treeAccess";
+import { withAiRunClaim } from "@/lib/api/aiRunClaim";
+import { teamBriefRunKey } from "@/lib/coach/paidRunKeys";
 
 /**
  * Team training brief (founder 2026-08-26; day/week + pre-generation 2026-08-27). MANAGER-gated.
  *   GET  → the latest PRE-GENERATED brief (the overnight cron caches it) so the manager opens to a ready brief.
  *   POST → generate live for a chosen window ({period:"day"|"week"}), cache it, and return it (Build / Rebuild).
  * The brief pools the period's coaching signal + door activity for the next team meeting. 403s non-managers.
+ * POST holds a run claim per company, window and scope (sweep 2026-12-26): a second press while one is still building
+ * is a 409 `building`, never paid twice.
  */
 
 // day → 1, week → 7 (default). The look-back window the founder's day/week toggle chooses.
@@ -40,7 +44,7 @@ const resolve = async () => {
     sales_coach_role: (profile?.sales_coach_role as string | null) ?? null,
     company_id: null,
   });
-  return { ok: true as const, companyId: (profile?.company_id as string | null) ?? null, isManager };
+  return { ok: true as const, userId: auth.user.id, companyId: (profile?.company_id as string | null) ?? null, isManager };
 };
 
 /**
@@ -96,19 +100,31 @@ export async function POST(req: NextRequest) {
   if (body instanceof NextResponse) return body;
   const periodDays = daysFor(body.period);
 
-  try {
-    const scope = await treeScope(req, ctx.companyId);
-    if (!scope) throw new Error("team brief: reporting-tree check failed");
-    const result = await generateTeamTrainingBrief(ctx.companyId, periodDays, scope.scoped ? { repIds: scope.repIds } : {});
-    // Cache the fresh brief too, so a reload shows it "ready". Only a company-wide one: the cache is shared by every
-    // manager, and a tree's brief replacing it would show one team's focuses to the others.
-    if (result.ok && !scope.scoped) await storeTeamBrief(ctx.companyId, result, periodDays);
-    return NextResponse.json(result);
-  } catch (err) {
+  const companyId = ctx.companyId;
+  const failed = (err: unknown) => {
     console.error("[coach/team-training-brief] failed:", err);
     return NextResponse.json(
       { error: "Couldn't build the team training brief right now — please try again in a moment." },
       { status: 500 },
     );
+  };
+  let scope: Awaited<ReturnType<typeof treeScope>>;
+  try {
+    scope = await treeScope(req, companyId);
+  } catch (err) {
+    return failed(err);
   }
+  if (!scope) return failed(new Error("team brief: reporting-tree check failed"));
+  const tree = scope;
+  return withAiRunClaim({ key: teamBriefRunKey(companyId, periodDays, tree.scoped ? ctx.userId : null), companyId, maxDurationSeconds: maxDuration, label: "team-training-brief" }, async () => {
+    try {
+      const result = await generateTeamTrainingBrief(companyId, periodDays, tree.scoped ? { repIds: tree.repIds } : {});
+      // Cache the fresh brief too, so a reload shows it "ready". Only a company-wide one: the cache is shared by every
+      // manager, and a tree's brief replacing it would show one team's focuses to the others.
+      if (result.ok && !tree.scoped) await storeTeamBrief(companyId, result, periodDays);
+      return NextResponse.json(result);
+    } catch (err) {
+      return failed(err);
+    }
+  });
 }

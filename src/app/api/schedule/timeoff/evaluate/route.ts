@@ -14,6 +14,8 @@ import { generateProposal } from "@/lib/schedule/ai";
 import { EVENT_COLUMNS, rowToEvent, type EventRow } from "@/lib/schedule/eventRow";
 import { EMPLOYEE_COLUMNS, rowToEmployee, type EmployeeRow } from "@/lib/schedule/employeeRow";
 import type { ScheduleEvent, Employee } from "@/lib/schedule/types";
+import { withAiRunClaim } from "@/lib/api/aiRunClaim";
+import { timeoffProposalRunKey } from "@/lib/api/webRunKeys";
 
 /**
  * Schedule Management System — evaluate a time-off request (Phase 5/6 review flow). Given a proposed
@@ -75,9 +77,15 @@ export async function POST(req: NextRequest) {
   const gapShiftIds = verdict.violations.filter((v) => v.kind === "coverage").map((v) => v.shiftId);
   const resolutionsByShift = gapShiftIds.map((shiftId) => ({ shiftId, candidates: findResolutions(shiftId, evalCtx) }));
 
-  // Advisory proposal (fail-soft — the verdict already stands).
-  let proposal: string | null = null;
-  if (!verdict.autoApprovable && resolutionsByShift.length > 0) {
+  // No gap, nothing to propose: no AI, no claim.
+  if (verdict.autoApprovable || resolutionsByShift.length === 0) return NextResponse.json({ verdict, resolutionsByShift, proposal: null });
+
+  // Advisory proposal (fail-soft — the verdict already stands). One paid proposal at a time per manager, person and days
+  // (sweep 2026-12-26): it is never saved, so a second press while the first was still being written found nothing and
+  // paid again. It now gets the 409 busy answer. The request has no id until it is recorded, so the key is its facts.
+  const key = timeoffProposalRunKey(ctx.userId, { employeeId: body.employeeId, start: body.start, end: body.end });
+  return withAiRunClaim({ key, companyId: ctx.companyId, maxDurationSeconds: maxDuration, label: "schedule/timeoff/evaluate" }, async () => {
+    let proposal: string | null = null;
     try {
       const topCandidates = resolutionsByShift.flatMap((r) => r.candidates).slice(0, 5);
       proposal = await generateProposal({
@@ -88,7 +96,6 @@ export async function POST(req: NextRequest) {
     } catch (e) {
       console.error("[schedule/timeoff/evaluate] proposal failed (non-fatal):", e instanceof Error ? e.message : e);
     }
-  }
-
-  return NextResponse.json({ verdict, resolutionsByShift, proposal });
+    return NextResponse.json({ verdict, resolutionsByShift, proposal });
+  });
 }

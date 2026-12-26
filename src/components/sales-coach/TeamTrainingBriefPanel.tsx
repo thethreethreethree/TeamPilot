@@ -1,13 +1,32 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import LoadFailedLine from "@/components/ui/LoadFailedLine";
+import StillRunningLine from "@/components/ui/StillRunningLine";
+import { answerMayHaveLanded } from "@/lib/http/fetchJson";
+import { BUSY_RUN_UNREAD, busyRunSentence } from "@/lib/http/lostAnswer";
+import { madeSincePress } from "@/lib/http/madeSincePress";
+import { namingSignedOut } from "@/lib/http/signedOut";
+import { useHeldRun } from "@/lib/hooks/useHeldRun";
 import { ClipboardCheck } from "lucide-react";
 import { LoadingButton } from "@/components/sales-coach/ui/LoadingButton";
 // type-only (server-only module erased at build)
 import type { TeamBriefResult, CachedTeamBrief } from "@/lib/coach/v5/teamTrainingBrief";
 
 type Period = "day" | "week";
+
+/**
+ * A build whose answer was lost (sweep 2026-12-26). Before, it was shown as "Couldn't build a brief from the current
+ * signal", which was untrue and invited a second paid build. A company-wide brief is saved, so it is read back and one
+ * saved since the press is shown; a manager of part of the company gets one that is never saved. Until a brief shows,
+ * and until the route's time is up since the press, Build is held behind a read-only Check again; after that, a read
+ * that worked frees it as "Build again anyway". A second press while one is building is the route's 409 `building`,
+ * held the same way. The route's maxDuration.
+ */
+export const TEAM_BRIEF_MAX_S = 300;
+export const TEAM_BRIEF_RUNNING = "The brief has not come back yet and may still be being built, so Build stays off until it is saved or its time is up.";
+export const TEAM_BRIEF_UNREAD = "Couldn't check whether the brief was saved, so Build stays off. Use Try again to read it.";
+export const TEAM_BRIEF_FREED = "No brief came back and none was saved since you pressed, so you can build it again.";
 
 /**
  * Team Training Brief panel (founder 2026-08-26; day/week + overnight pre-generation 2026-08-27). The manager opens to
@@ -44,27 +63,57 @@ export function TeamTrainingBriefPanel() {
     };
   }, [attempt]);
 
-  const run = useCallback(async () => {
-    setLoading(true);
+  const [error, setError] = useState<string | null>(null);
+  // The read after a lost or busy build: "new" when it shows a brief saved since the press, true when it worked without
+  // one, false when it failed.
+  const pressedAtRef = useRef(0);
+  const readBack = useCallback(async (): Promise<boolean | "new"> => {
     try {
-      const res = await fetch("/api/coach/sales-session/team-training-brief", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ period }),
-      });
-      const fallbackLabel = period === "day" ? "the last day" : "the last 7 days";
-      setBrief(
-        res.ok
-          ? ((await res.json()) as TeamBriefResult)
-          : { ok: false, reason: "llm_empty", dissectCount: 0, periodLabel: fallbackLabel },
-      );
-      setGeneratedAt(null); // freshly built now, not from the cache
+      const r = await fetch("/api/coach/sales-session/team-training-brief", { cache: "no-store" });
+      if (!r.ok) return false;
+      const d = (await r.json()) as { cached: CachedTeamBrief | null; scoped?: boolean } | null;
+      if (!d) return false;
+      if (d.cached && madeSincePress(d.cached.generatedAt, pressedAtRef.current)) {
+        setBrief(d.cached.result);
+        setGeneratedAt(d.cached.generatedAt || null);
+        return "new";
+      }
+      return true;
     } catch {
-      setBrief({ ok: false, reason: "llm_empty", dissectCount: 0, periodLabel: period === "day" ? "the last day" : "the last 7 days" });
+      return false;
+    }
+  }, []);
+  const { held, freed, start, lose, settle } = useHeldRun({ maxDurationS: TEAM_BRIEF_MAX_S, freedLine: TEAM_BRIEF_FREED, read: readBack });
+
+  const run = async () => {
+    if (held) return;
+    const press = start();
+    pressedAtRef.current = press.pressedAt;
+    setLoading(true);
+    setError(null);
+    let res: Response | null = null;
+    type Built = (TeamBriefResult & { error?: string; building?: boolean }) | { error?: string; building?: boolean };
+    let j: Built | null = null;
+    try {
+      try {
+        res = await fetch("/api/coach/sales-session/team-training-brief", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ period }),
+        });
+        j = namingSignedOut(res.status, await res.json().catch(() => null)) as Built | null;
+      } catch {
+        res = null;
+      }
+      const busyLine = res ? busyRunSentence(res.status, j) : null;
+      if (!res || (res.ok && !j) || (!res.ok && answerMayHaveLanded(res.status, j)) || busyLine) return await lose(press, res?.status ?? null, busyLine);
+      if (!res.ok || !j || !("ok" in j)) return setError(j?.error ?? "Couldn't build the team training brief.");
+      setBrief(j);
+      setGeneratedAt(null); // freshly built now, not from the cache
     } finally {
       setLoading(false);
     }
-  }, [period]);
+  };
 
   const readyNote = (() => {
     if (!generatedAt) return null;
@@ -94,12 +143,13 @@ export function TeamTrainingBriefPanel() {
           </div>
           <LoadingButton
             pending={loading}
+            disabled={!!held}
             onClick={() => void run()}
             icon={<ClipboardCheck className="w-3.5 h-3.5" aria-hidden />}
             pendingLabel="Building…"
             className="inline-flex items-center gap-1.5 text-xs font-semibold border border-default text-secondary hover:text-primary px-3 py-1.5 rounded-lg disabled:opacity-50"
           >
-            {brief?.ok ? "Rebuild" : "Build"}
+            {freed && !held ? "Build again anyway" : brief?.ok ? "Rebuild" : "Build"}
           </LoadingButton>
         </div>
       </div>
@@ -108,6 +158,14 @@ export function TeamTrainingBriefPanel() {
         patterns to work on, a drill you can run, and one focus per rep.
         {scoped && " It covers the reps on your team."}
       </p>
+      {!loading && held && held.state === "failed" && (
+        <LoadFailedLine key="held-failed" onRetry={settle} className="mb-3 text-[11px] text-amber-700 dark:text-amber-300">{held.busy ? BUSY_RUN_UNREAD : TEAM_BRIEF_UNREAD}</LoadFailedLine>
+      )}
+      {!loading && held && held.state === "running" && (
+        <StillRunningLine key="held-running" onCheck={settle} className="mb-3 text-[11px] text-amber-700 dark:text-amber-300">{held.busy ?? TEAM_BRIEF_RUNNING}</StillRunningLine>
+      )}
+      {freed && !held && <p role="status" className="mb-3 text-[11px] text-amber-700 dark:text-amber-300">{freed}</p>}
+      {error && <p role="alert" className="mb-3 text-[11px] text-amber-700 dark:text-amber-300">{error}</p>}
       {!brief && cachedUnread && (
         <LoadFailedLine
           onRetry={() => {

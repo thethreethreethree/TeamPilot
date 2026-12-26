@@ -10,7 +10,11 @@ import { suggestPractice } from "@/lib/coach/remote/practiceSuggestions";
 import type { Need } from "@/lib/coach/remote/repNeeds";
 import { Collapsible } from "@/components/ui/Collapsible";
 import { namingSignedOut } from "@/lib/http/signedOut";
+import { freedRunLine, heldRunLine, usePaidRunHold } from "@/lib/http/usePaidRunHold";
 import { stageKey } from "@/lib/coach/remote/stageTraining";
+
+/** The scenario draft route's maxDuration (src/app/api/coach/remote/scenarios/draft/route.ts). */
+const SCENARIO_DRAFT_MAX_S = 60;
 
 /**
  * The manager's training screen (RSS Phase 7; docs/rss/docs/06-UI-SPEC.md "Training"; Gong F17.3, F17.10, F17.11).
@@ -191,22 +195,27 @@ export function TrainingManager() {
   // no personal details; the manager edits before saving. Nothing is saved by drafting.
   const [drafting, setDrafting] = useState(false);
   const [draftNote, setDraftNote] = useState<string | null>(null);
+  // A draft whose answer was lost, or that the route says is already being written, holds Draft it from the call until
+  // that run has had time to finish (usePaidRunHold, sweep 2026-12-26): the draft isn't saved, so one press pays for one.
+  const draftRun = usePaidRunHold(SCENARIO_DRAFT_MAX_S);
+  const draftHold = draftRun.holds["scenario-draft"];
   const draftFromCall = async () => {
     setDrafting(true);
     setDraftNote(null);
     try {
-      const r = await fetch("/api/coach/remote/scenarios/draft", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ sessionId: form.sourceSessionId }),
-      });
-      const j = (namingSignedOut(r.status, await r.json().catch(() => ({})))) as { draft?: { title: string; persona: string; situation: string; focus: string } | null; reason?: string; error?: string };
-      if (!r.ok) return setDraftNote(j.error ?? "Couldn't draft it. Write it by hand.");
+      type Drafted = { draft?: { title: string; persona: string; situation: string; focus: string } | null; reason?: string; error?: string };
+      const out = await draftRun.send<Drafted>("scenario-draft", () =>
+        fetch("/api/coach/remote/scenarios/draft", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ sessionId: form.sourceSessionId }),
+        }));
+      if (out.kind === "held" || out.kind === "skipped") return;
+      if (out.kind === "refused") return setDraftNote((namingSignedOut(out.status, out.body ?? {}) as Drafted).error ?? "Couldn't draft it. Write it by hand.");
+      const j = out.body;
       if (!j.draft) return setDraftNote(j.reason ?? "Couldn't draft it. Write it by hand.");
       setForm((f) => ({ ...f, title: j.draft!.title, persona: j.draft!.persona, situation: j.draft!.situation, focus: j.draft!.focus }));
       setDraftNote("Drafted from the call — check it, change anything, then save.");
-    } catch {
-      setDraftNote("Couldn't reach the server. Try again.");
     } finally {
       setDrafting(false);
     }
@@ -395,7 +404,7 @@ export function TrainingManager() {
             <p className="text-[11px] text-muted">Built from a real call — it stays linked to that call.</p>
             <button
               type="button"
-              disabled={drafting}
+              disabled={drafting || Boolean(draftHold)}
               onClick={() => void draftFromCall()}
               className="inline-flex items-center gap-1 rounded-lg border border-default px-2 py-1 text-[11px] text-primary hover:border-brand disabled:opacity-50"
             >
@@ -403,6 +412,8 @@ export function TrainingManager() {
               Draft it from the call
             </button>
             {draftNote && <p role="status" className="basis-full text-[11px] text-secondary">{draftNote}</p>}
+            {draftHold && !drafting && <p role="status" className="basis-full text-[11px] text-amber-700 dark:text-amber-300">{heldRunLine(draftHold, "The scenario draft")}</p>}
+            {draftRun.freed === "scenario-draft" && !draftHold && !drafting && <p role="alert" className="basis-full text-[11px] text-amber-700 dark:text-amber-300">{freedRunLine("The scenario draft")}</p>}
           </div>
         )}
         <div className="grid gap-2 md:grid-cols-2">

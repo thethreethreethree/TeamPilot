@@ -6,9 +6,11 @@ import {
   generateWhyPatterns,
   gatherWhyPairs,
   storeWhyPatterns,
-  readStoredWhyPatterns,
+  readStoredWhyPatternsAt,
   MIN_WHYS,
 } from "@/lib/coach/v5/salesWhyPatterns";
+import { withAiRunClaim } from "@/lib/api/aiRunClaim";
+import { whyPatternsRunKey } from "@/lib/coach/paidRunKeys";
 
 /**
  * /api/coach/sales-session/why-patterns  (Sessions Phase 4)
@@ -20,6 +22,9 @@ import {
  * available whys, so the card can show "new sessions since — refresh".
  * POST regenerates (the one place that pays for the LLM) and stores the
  * result — fired only by an explicit refresh/generate action.
+ * POST holds a run claim per rep (sweep 2026-12-26): a second press while one is still building is a 409 `building`,
+ * never paid twice. GET says when the stored set was made (`storedAt`), so a page whose answer was lost can tell the
+ * set its press made.
  */
 
 async function resolve() {
@@ -43,13 +48,15 @@ export async function GET() {
     );
   }
   // Cheap: current available whys + the last stored set. No LLM.
-  const [pairs, stored] = await Promise.all([
+  const [pairs, storedAt] = await Promise.all([
     gatherWhyPairs({ companyId: ctx.companyId, agentId: ctx.agentId }),
-    readStoredWhyPatterns(ctx.agentId),
+    readStoredWhyPatternsAt(ctx.agentId),
   ]);
+  const stored = storedAt?.patterns ?? null;
   const whysAvailable = pairs.length;
   return NextResponse.json({
     stored,
+    storedAt: storedAt?.at ?? null,
     whysAvailable,
     gateMet: whysAvailable >= MIN_WHYS,
     // New whys exist beyond what the stored set analyzed → offer a refresh.
@@ -74,14 +81,10 @@ export async function POST(req: NextRequest) {
     );
   }
 
-  const result = await generateWhyPatterns({
-    companyId: ctx.companyId,
-    agentId: ctx.agentId,
+  const { companyId, agentId } = ctx;
+  return withAiRunClaim({ key: whyPatternsRunKey(agentId), companyId, maxDurationSeconds: maxDuration, label: "why-patterns" }, async () => {
+    const result = await generateWhyPatterns({ companyId, agentId });
+    await storeWhyPatterns({ companyId, agentId, result });
+    return NextResponse.json({ patterns: result });
   });
-  await storeWhyPatterns({
-    companyId: ctx.companyId,
-    agentId: ctx.agentId,
-    result,
-  });
-  return NextResponse.json({ patterns: result });
 }

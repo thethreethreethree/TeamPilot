@@ -12,6 +12,8 @@ import {
   parsePracticeScenario,
 } from "@/lib/coach/v5/practiceScenario";
 import { corpusForPrompt } from "@/lib/coach/v5/corpusForPrompt";
+import { withAiRunClaim } from "@/lib/api/aiRunClaim";
+import { fromPitchRunKey } from "@/lib/coach/v5/paidRunKeys";
 
 /**
  * POST /api/coach/sales-session/practice-scenario/from-pitch — reconstruct a roleplay from a REAL recorded pitch
@@ -74,13 +76,18 @@ export async function POST(req: NextRequest) {
   const improvements = (an?.improvements as string[] | undefined) ?? [];
   const focus = improvements.find((s) => typeof s === "string" && s.trim())?.trim().slice(0, 600) ?? null;
 
-  const corpus = await corpusForPrompt("app/api/coach/sales-session/practice-scenario/from-pitch", companyId);
-  const r = await dissectCoachV5({
+  // One paid rebuild at a time per asker and pitch (sweep 2026-12-26): the scenario is never saved and the page asks for
+  // it on load, so a reload or a second tab while the first was still being built paid again. It now gets the 409 busy
+  // answer.
+  const key = fromPitchRunKey(auth.user.id, body.pitchId);
+  return withAiRunClaim({ key, companyId, maxDurationSeconds: maxDuration, label: "practice-from-pitch" }, async () => {
+    const corpus = await corpusForPrompt("app/api/coach/sales-session/practice-scenario/from-pitch", companyId);
+    const r = await dissectCoachV5({
       engine: "practice_scenario_from_pitch",
-    companyId,
-    systemPrompt: buildPitchReplaySystemPrompt(corpus?.content) + CONVERSATION_IS_DATA,
-    userMessage: buildPitchReplayUserMessage(transcript, outcome),
+      companyId,
+      systemPrompt: buildPitchReplaySystemPrompt(corpus?.content) + CONVERSATION_IS_DATA,
+      userMessage: buildPitchReplayUserMessage(transcript, outcome),
+    });
+    return NextResponse.json({ scenario: parsePracticeScenario(r.text), focus });
   });
-
-  return NextResponse.json({ scenario: parsePracticeScenario(r.text), focus });
 }

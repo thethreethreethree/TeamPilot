@@ -1,7 +1,8 @@
 "use client";
 
 import { viewerTimeZone } from "@/lib/coach/remote/dealRisk";
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
+import LoadFailedLine from "@/components/ui/LoadFailedLine";
 import { dealDrivers, driversFromSnapshots, type DriverDeal, type Drivers } from "@/lib/coach/remote/revenue/drivers";
 import { useRiskLimits } from "@/lib/hooks/useRiskLimits";
 
@@ -16,23 +17,37 @@ export function DealDrivers({ deals, nameOf, today, whose = "team" }: { deals: D
   const [when, setWhen] = useState<When>("now");
   const { limits, words: RISK_WORDS } = useRiskLimits();
   const [past, setPast] = useState<{ day: string; drivers: Drivers | null } | "loading" | "failed" | null>(null);
-  useEffect(() => {
-    if (when === "now") return;
-    let live = true;
-    setPast("loading");
-    fetch(`/api/coach/remote/deal-drivers?daysAgo=${when}${whose === "mine" ? "" : `&repId=${encodeURIComponent(whose)}`}`, { cache: "no-store" })
+  // The read for the chosen day, callable from Try again (sweep 2026-12-26): it ran only in the effect, so the failure
+  // line's "Try again" had nothing to press, and pressing the same day again changed nothing. A retry keeps the line on
+  // screen while it reads, so a second failure says it still did not load. A newer choice wins over an older read.
+  const seq = useRef(0);
+  // Any answer still on its way is for a search (or day) no longer shown.
+  const dropPending = useCallback(() => {
+    seq.current += 1;
+  }, []);
+  const read = useCallback((daysAgo: 30 | 90, showLoading: boolean) => {
+    const mine = ++seq.current;
+    if (showLoading) setPast("loading");
+    return fetch(`/api/coach/remote/deal-drivers?daysAgo=${daysAgo}${whose === "mine" ? "" : `&repId=${encodeURIComponent(whose)}`}`, { cache: "no-store" })
       .then(async (r) => {
         if (!r.ok) throw new Error(String(r.status));
         const j = (await r.json()) as { day?: string; recorded?: boolean; rows?: Array<{ rep_id: string; reasons: string[] }> };
         if (typeof j.day !== "string" || !Array.isArray(j.rows)) throw new Error("shape");
         return { day: j.day, drivers: j.recorded ? driversFromSnapshots(j.rows) : null };
       })
-      .then((x) => live && setPast(x))
-      .catch(() => live && setPast("failed"));
+      .then((x) => { if (seq.current === mine) setPast(x); })
+      .catch(() => { if (seq.current === mine) setPast("failed"); });
+  }, [whose]);
+  useEffect(() => {
+    if (when === "now") {
+      dropPending();
+      return;
+    }
+    void read(when, true);
     return () => {
-      live = false;
+      dropPending();
     };
-  }, [when, whose]);
+  }, [when, read, dropPending]);
   const picker = (
     <div role="group" aria-label="When" className="inline-flex overflow-hidden rounded-lg border border-default text-[11px]">
       {(["now", 30, 90] as const).map((w) => (
@@ -45,7 +60,19 @@ export function DealDrivers({ deals, nameOf, today, whose = "team" }: { deals: D
   const box = (text: string) => <div className="space-y-2">{picker}<p className="rounded-xl border border-default bg-surface p-6 text-center text-xs text-secondary">{text}</p></div>;
   if (when !== "now") {
     if (past === "loading" || past === null) return box("Loading the warnings recorded that day…");
-    if (past === "failed") return box("Couldn't load the warnings recorded that day. Try again.");
+    if (past === "failed") {
+      const daysAgo = when;
+      return (
+        <div className="space-y-2">
+          {picker}
+          <div className="rounded-xl border border-default bg-surface p-6 text-xs text-secondary">
+            <LoadFailedLine onRetry={() => read(daysAgo, false)} className="justify-center text-xs text-secondary">
+              Couldn&apos;t load the warnings recorded that day.
+            </LoadFailedLine>
+          </div>
+        </div>
+      );
+    }
     if (!past.drivers) return box(`Nothing was recorded on ${past.day}: warnings are recorded each night once the nightly job runs.`);
   }
   const d = when === "now" ? dealDrivers(deals, today, limits, viewerTimeZone()) : (past as { drivers: Drivers }).drivers;

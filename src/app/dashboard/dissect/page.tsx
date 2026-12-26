@@ -22,6 +22,8 @@ import { MAX_SOURCE_CHARS } from "@/lib/dissect/constants";
 // the server engine can't drift (§A13/§A14).
 import type { ConversationDissect, CoachTurn } from "@/lib/dissect/types";
 import { sendJson, MAY_HAVE_GONE_THROUGH } from "@/lib/http/fetchJson";
+import { freedRunLine, heldRunLine, usePaidRunHold } from "@/lib/http/usePaidRunHold";
+import { DISSECT_ANALYZE_MAX_S } from "@/lib/http/webRunWindows";
 
 /**
  * Dissect a Conversation (founder 2026-07-07).
@@ -40,6 +42,11 @@ export default function DissectPage() {
   const [dissect, setDissect] = useState<ConversationDissect | null>(null);
   const [analyzing, setAnalyzing] = useState(false);
   const [analyzeErr, setAnalyzeErr] = useState<string | null>(null);
+  // A dissect is not saved until Save the topic, so a lost answer holds Dissect until that run has had time to finish,
+  // and the route's busy answer does the same (sweep 2026-12-26): a second press paid for a second dissect. The hold
+  // outlives Close the topic, because the run it waits on goes on either way.
+  const analyzeRun = usePaidRunHold(DISSECT_ANALYZE_MAX_S);
+  const analyzeHold = analyzeRun.holds.dissect;
 
   // Ask Coach thread (ephemeral).
   const [hypothesis, setHypothesis] = useState("");
@@ -106,19 +113,21 @@ export default function DissectPage() {
     setThread([]); setAskError(null);
     setSavedId(null);
     try {
-      const res = await fetch("/api/dissect/analyze", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ content }),
-      });
+      const out = await analyzeRun.send<{ dissect?: ConversationDissect; error?: string }>("dissect", () =>
+        fetch("/api/dissect/analyze", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ content }),
+        }),
+      );
       if (seq !== requestSeq.current) return; // superseded (Close / new run) — drop
-      if (!res.ok) {
-        setAnalyzeErr("Couldn't dissect that just now. Please try again.");
+      // Lost or already being written: the held line says so, and the pasted text stays in its box.
+      if (out.kind === "skipped" || out.kind === "held") return;
+      if (out.kind === "refused" || !out.body.dissect) {
+        setAnalyzeErr(out.kind === "refused" && out.body?.error ? out.body.error : "Couldn't dissect that just now. Please try again.");
         return;
       }
-      const d = await res.json();
-      if (seq !== requestSeq.current) return;
-      setDissect(d.dissect as ConversationDissect);
+      setDissect(out.body.dissect);
     } catch {
       if (seq !== requestSeq.current) return;
       setAnalyzeErr("Couldn't dissect that just now. Please try again.");
@@ -325,8 +334,8 @@ export default function DissectPage() {
               {!readonly && (
                 <button
                   type="button"
-                  onClick={runDissect}
-                  disabled={analyzing}
+                  onClick={() => void runDissect()}
+                  disabled={analyzing || Boolean(analyzeHold)}
                   className="inline-flex items-center gap-2 rounded-lg bg-ember-500 px-4 py-2 text-sm font-semibold text-white hover:bg-ember-400 disabled:opacity-60"
                 >
                   {analyzing ? (
@@ -362,6 +371,14 @@ export default function DissectPage() {
             {analyzeErr && (
               <p role="alert" className="mt-2 text-[13px] text-amber-300">
                 {analyzeErr}
+              </p>
+            )}
+            {analyzeHold && !analyzing && (
+              <p role="status" className="mt-2 text-[13px] text-amber-300">{heldRunLine(analyzeHold, "The dissection")}</p>
+            )}
+            {analyzeRun.freed === "dissect" && !analyzeHold && !analyzing && (
+              <p role="alert" className="mt-2 text-[13px] text-amber-300">
+                {freedRunLine("The dissection")} Press Dissect to ask again.
               </p>
             )}
           </section>

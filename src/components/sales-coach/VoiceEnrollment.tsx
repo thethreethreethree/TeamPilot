@@ -4,8 +4,12 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { Mic, Loader2, CheckCircle2, RotateCcw } from "lucide-react";
 import { detectF0 } from "@/lib/coach/v5/pitchSeparation";
 import { deriveEnrollmentF0, MIN_VOICED_FRAMES } from "@/lib/coach/v5/voiceEnrollment";
+import { answerMayHaveLanded } from "@/lib/http/fetchJson";
 
 const CHECK_FAILED = "Couldn't check whether your voice is already enrolled. Check again, or enroll now.";
+// No answer, or a gateway page with no sentence: the take may have been saved. Enrolling sets the profile's voice reference
+// (voice-enrollment/route.ts profiles update), so a new take replaces it and recording again is safe (sweep 2026-12-26).
+const SAVE_NO_ANSWER = "The server did not answer, so your voice may or may not have been enrolled. Recording it again is safe: the newest take replaces the last.";
 
 /**
  * VoiceEnrollment — the mandatory voice-recognition gate's capture surface (partner meeting 9/2).
@@ -102,7 +106,7 @@ export function VoiceEnrollment() {
       if (!res.ok) {
         const body = (await res.json().catch(() => null)) as { error?: string } | null;
         setPhase("error");
-        setMessage(body?.error ?? "Couldn't save your enrollment. Please try again.");
+        setMessage(answerMayHaveLanded(res.status, body) ? SAVE_NO_ANSWER : body?.error ?? "Couldn't save your enrollment. Please try again.");
         return;
       }
       const body = (await res.json()) as { f0Hz?: number };
@@ -111,7 +115,7 @@ export function VoiceEnrollment() {
       setMessage(null);
     } catch {
       setPhase("error");
-      setMessage("Couldn't reach the server. Check your connection and try again.");
+      setMessage(SAVE_NO_ANSWER);
     }
   }, []);
 

@@ -39,9 +39,6 @@ vi.mock("@/lib/hooks/useCurrentUserRole", () => ({ useCurrentUserRole: () => ({ 
 vi.mock("@/lib/coach/useCoachEnabled", () => ({ useCoachEnabled: () => ({ enabled: false }) }));
 vi.mock("@/lib/coach/v5/gradeClient", () => ({ fetchTopicMessageGrades: async () => new Map(), gradeSentMessage: vi.fn() }));
 vi.mock("@/lib/data/topicDecisions", () => ({ fetchTopicDecision: async () => null, openTopicDecision: vi.fn() }));
-vi.mock("@/lib/hooks/useSseStream", () => ({
-  useSseStream: () => ({ status: { state: "done", text: "The team agreed to ship on Friday." }, run: vi.fn(), abort: vi.fn() }),
-}));
 vi.mock("@/components/chats/CoachPanelV5", () => ({ CoachPanelV5: () => null }));
 vi.mock("@/components/chats/AskCoachButton", () => ({ AskCoachButton: () => null }));
 vi.mock("@/components/chats/InThreadDecisionDialogue", () => ({ InThreadDecisionDialogue: () => null }));
@@ -83,6 +80,7 @@ function msg(id: string, body: string, authorId: string, kind = "message") {
 
 import TeamChatTopicPage from "../page";
 import { stubBrowserApis } from "@/test/visual";
+import { sseSummary } from "@/test/sse";
 
 beforeEach(() => {
   data.posts = [];
@@ -93,7 +91,8 @@ beforeEach(() => {
   data.hold = null;
   toasts.error.length = 0;
   toasts.success.length = 0;
-  vi.stubGlobal("fetch", vi.fn(async () => new Response("{}", { status: 200 })));
+  // The summary streams from the route (sweep 2026-12-26: the modal reads the stream itself, for its paid-run hold).
+  vi.stubGlobal("fetch", vi.fn(async (url: unknown) => (String(url) === "/api/chat/summarize" ? sseSummary("The team agreed to ship on Friday.") : new Response("{}", { status: 200 }))));
   stubBrowserApis();
 });
 afterEach(() => {
@@ -101,11 +100,18 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
+/** The Post button once the summary has streamed in and Post is on. */
+async function readyPost() {
+  const post = (await screen.findByRole("button", { name: /Post to conversation/ })) as HTMLButtonElement;
+  await waitFor(() => expect(post.disabled).toBe(false));
+  return post;
+}
+
 describe("D4: a summary post with no answer", () => {
   it("does not invite a second press that posts the summary twice", async () => {
     render(<TeamChatTopicPage />);
     fireEvent.click(await screen.findByRole("button", { name: /Summarize/i }, { timeout: 8000 }));
-    const post = await screen.findByRole("button", { name: /Post to conversation/ });
+    const post = await readyPost();
     fireEvent.click(post);
     await waitFor(() => expect(data.posts.length).toBe(1));
     await waitFor(() => expect(toasts.success.length + toasts.error.length).toBeGreaterThan(0));
@@ -119,7 +125,7 @@ describe("D4: a summary post with no answer", () => {
   it("found in the thread: says it posted and closes", async () => {
     render(<TeamChatTopicPage />);
     fireEvent.click(await screen.findByRole("button", { name: /Summarize/i }, { timeout: 8000 }));
-    fireEvent.click(await screen.findByRole("button", { name: /Post to conversation/ }));
+    fireEvent.click(await readyPost());
     await waitFor(() => expect(toasts.success[0]?.[0]).toBe("Summary posted"));
     expect(toasts.error).toHaveLength(0);
     await waitFor(() => expect(screen.queryByRole("button", { name: /Post to conversation/ })).toBeNull());
@@ -129,7 +135,7 @@ describe("D4: a summary post with no answer", () => {
     data.readFails = true;
     render(<TeamChatTopicPage />);
     fireEvent.click(await screen.findByRole("button", { name: /Summarize/i }, { timeout: 8000 }));
-    fireEvent.click(await screen.findByRole("button", { name: /Post to conversation/ }));
+    fireEvent.click(await readyPost());
     await waitFor(() => expect(toasts.error[0]?.[0]).toBe("Not sure it went through"));
     expect(screen.getByText(/the summary may have posted/)).toBeTruthy();
     expect((screen.getByRole("button", { name: /Post to conversation/ }) as HTMLButtonElement).disabled).toBe(true);
@@ -140,7 +146,7 @@ describe("D4: a summary post with no answer", () => {
     data.readFails = true;
     render(<TeamChatTopicPage />);
     fireEvent.click(await screen.findByRole("button", { name: /Summarize/i }, { timeout: 8000 }));
-    fireEvent.click(await screen.findByRole("button", { name: /Post to conversation/ }));
+    fireEvent.click(await readyPost());
     const check = await screen.findByRole("button", { name: "Check the thread again" });
     data.readFails = false;
     fireEvent.click(check);
@@ -154,7 +160,7 @@ describe("D4: a summary post with no answer", () => {
     data.inserts = false;
     render(<TeamChatTopicPage />);
     fireEvent.click(await screen.findByRole("button", { name: /Summarize/i }, { timeout: 8000 }));
-    fireEvent.click(await screen.findByRole("button", { name: /Post to conversation/ }));
+    fireEvent.click(await readyPost());
     const check = await screen.findByRole("button", { name: "Check the thread again" });
     data.readFails = false;
     fireEvent.click(check);
@@ -167,9 +173,30 @@ describe("D4: a summary post with no answer", () => {
     data.inserts = false;
     render(<TeamChatTopicPage />);
     fireEvent.click(await screen.findByRole("button", { name: /Summarize/i }, { timeout: 8000 }));
-    fireEvent.click(await screen.findByRole("button", { name: /Post to conversation/ }));
+    fireEvent.click(await readyPost());
     await waitFor(() => expect(toasts.error[0]?.[0]).toBe("Couldn't post summary"));
     await waitFor(() => expect((screen.getByRole("button", { name: /Post to conversation/ }) as HTMLButtonElement).disabled).toBe(false));
+  });
+});
+
+// Sweep 2026-12-26: the summary runs when the modal opens and is never saved until posted. The page keeps its paid-run
+// hold, so Discard and Summarize again while a lost run may still be going shows the held line and pays for nothing.
+describe("a summary whose answer was lost", () => {
+  it("opening Summarize again inside the hold asks for nothing and says why", async () => {
+    vi.stubGlobal("fetch", vi.fn(async (url: unknown) => {
+      if (String(url) === "/api/chat/summarize") throw new TypeError("Failed to fetch");
+      return new Response("{}", { status: 200 });
+    }));
+    const summaries = () => (vi.mocked(fetch).mock.calls as unknown[][]).filter((c) => String(c[0]) === "/api/chat/summarize");
+    render(<TeamChatTopicPage />);
+    fireEvent.click(await screen.findByRole("button", { name: /Summarize/i }, { timeout: 8000 }));
+    const held = await screen.findByText(/did not come back and may still be being written/);
+    expect(held.getAttribute("role")).toBe("status");
+    fireEvent.click(screen.getByRole("button", { name: "Discard" }));
+    await waitFor(() => expect(screen.queryByRole("button", { name: "Discard" })).toBeNull());
+    fireEvent.click(screen.getByRole("button", { name: /Summarize/i }));
+    expect(await screen.findByText(/did not come back and may still be being written/)).toBeTruthy();
+    expect(summaries()).toHaveLength(1);
   });
 });
 

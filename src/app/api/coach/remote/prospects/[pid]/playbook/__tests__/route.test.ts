@@ -1,4 +1,21 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
+// The run claim (sweep 2026-12-26), held in memory: a key held by a run still going answers 409 `building`.
+const claim = vi.hoisted(() => ({ held: new Set<string>(), keys: [] as string[] }));
+vi.mock("@/lib/api/aiRunClaim", async () => {
+  const { NextResponse } = await import("next/server");
+  return {
+    withAiRunClaim: async (a: { key: string }, run: (c: string) => Promise<unknown>) => {
+      claim.keys.push(a.key);
+      if (claim.held.has(a.key)) return NextResponse.json({ error: "This is still being worked on. Check again in a minute.", building: true }, { status: 409 });
+      claim.held.add(a.key);
+      try {
+        return await run("won");
+      } finally {
+        claim.held.delete(a.key);
+      }
+    },
+  };
+});
 
 /**
  * /api/coach/remote/prospects/:pid/playbook (0373; Gong F20.7). Pinned: the replay decides what a note may do (validate
@@ -48,6 +65,7 @@ vi.mock("@/lib/supabase/admin", () => ({ createAdminClient: () => ({ from: (t: s
 
 import { NextRequest } from "next/server";
 import { GET, POST } from "../route";
+import { dealReviewCoach } from "@/lib/claude";
 const P = { params: Promise.resolve({ pid: "11111111-1111-4111-8111-111111111111" }) };
 const post = (body: unknown) => POST(new NextRequest("http://x/api", { method: "POST", body: JSON.stringify(body) }), P);
 const note = (element: number, action: string, extra: Record<string, unknown> = {}) => ({ element, action, note: null, ai: null, actor_id: "rep-1", created_at: "2026-11-27", ...extra });
@@ -121,5 +139,27 @@ describe("the reviewer", () => {
     st.links = [];
     expect((await post({ action: "review" })).status).toBe(409);
     st.links = links;
+  });
+});
+
+describe("a second review while the first is reading (sweep 2026-12-26)", () => {
+  it("is a 409 building, and the AI is asked once", async () => {
+    let release!: () => void;
+    const gate = new Promise<void>((r) => (release = r));
+    st.ai = { text: JSON.stringify({ elements: [{ n: 1, answer: "Budget is 10k.", cites: [{ call: "C1", seq: 3 }] }] }) };
+    vi.mocked(dealReviewCoach).mockClear();
+    vi.mocked(dealReviewCoach).mockImplementationOnce(async () => {
+      await gate;
+      return st.ai as never;
+    });
+    const first = post({ action: "review" });
+    await vi.waitFor(() => expect(dealReviewCoach).toHaveBeenCalledTimes(1));
+    const second = await post({ action: "review" });
+    expect(second.status).toBe(409);
+    expect(await second.json()).toMatchObject({ building: true });
+    release();
+    expect((await first).status).toBe(200);
+    expect(dealReviewCoach).toHaveBeenCalledTimes(1);
+    expect(claim.keys.at(-1)).toMatch(/^deal_playbook:/);
   });
 });

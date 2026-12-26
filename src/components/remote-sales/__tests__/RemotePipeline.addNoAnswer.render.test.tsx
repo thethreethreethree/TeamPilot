@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { describe, it, expect, vi, afterEach } from "vitest";
+import { describe, it, expect, vi, afterEach, beforeEach } from "vitest";
 import { render, screen, cleanup, fireEvent, waitFor, within } from "@testing-library/react";
 
 /**
@@ -9,6 +9,15 @@ import { render, screen, cleanup, fireEvent, waitFor, within } from "@testing-li
 vi.mock("next/navigation", () => ({ useRouter: () => ({ replace: vi.fn(), push: vi.fn() }), useSearchParams: () => new URLSearchParams("") }));
 vi.mock("@/lib/hooks/useCurrentUserRole", () => ({ useIsSalesCoachManager: () => false, useCurrentUserRole: () => "Member", isCompanyAdminRole: () => false }));
 import { RemotePipeline } from "../RemotePipeline";
+import { PROSPECTS_ROUTE_MAX_S } from "@/lib/coach/remote/prospectsRouteWindow";
+
+// Review round 47: a lost add is judged against the prospects route's time, so each lost POST here comes back after
+// that time plus the margin (a read inside it: RemotePipeline.addWindow.round47).
+const realNow = Date.now.bind(Date);
+let skew = 0;
+const late = () => { skew += (PROSPECTS_ROUTE_MAX_S + 16) * 1000; };
+beforeEach(() => { skew = 0; vi.spyOn(Date, "now").mockImplementation(() => realNow() + skew); });
+afterEach(() => { vi.restoreAllMocks(); });
 
 const NO_ANSWER = /The server did not answer, so the prospect may have been added/;
 const list = () => new Response(JSON.stringify({ prospects: [], totals: { open: { count: 0, amount: 0 }, won: { count: 0, amount: 0 }, lost: { count: 0, amount: 0 } }, viewerId: "r" }));
@@ -21,7 +30,7 @@ function stub(answer: Answer) {
     vi.fn(async (url: string, init?: { method?: string }) => {
       if (url === "/api/coach/remote/prospects" && init?.method === "POST") {
         seen.posts += 1;
-        if (answer === "throw") throw new TypeError("Failed to fetch");
+        if (answer === "throw") { late(); throw new TypeError("Failed to fetch"); }
         if (answer === "gateway") return new Response("<html>Bad gateway</html>", { status: 504 });
         if (answer === "timeout") return new Response("", { status: 408 });
         if (answer === "cutoff") return new Response('{"id":"ne', { status: 200 });
@@ -90,7 +99,7 @@ describe("adding a prospect when the answer is lost: what the read after it foun
   function serve(second: "works" | "fails") {
     let reads = 0;
     vi.stubGlobal("fetch", vi.fn(async (url: string, init?: { method?: string }) => {
-      if (url === "/api/coach/remote/prospects" && init?.method === "POST") throw new TypeError("Failed to fetch");
+      if (url === "/api/coach/remote/prospects" && init?.method === "POST") { late(); throw new TypeError("Failed to fetch"); }
       if (url.startsWith("/api/coach/remote/prospects")) {
         reads += 1;
         if (reads === 1) return listOf([row("p0", "Globex")]);
@@ -141,7 +150,7 @@ describe("Try again on an add whose read failed (sweep 2026-12-25)", () => {
     // reads: the list reads after the add was pressed.
     const seen = { reads: 0, posts: 0 };
     vi.stubGlobal("fetch", vi.fn(async (url: string, init?: { method?: string }) => {
-      if (url === "/api/coach/remote/prospects" && init?.method === "POST") { seen.posts += 1; throw new TypeError("Failed to fetch"); }
+      if (url === "/api/coach/remote/prospects" && init?.method === "POST") { seen.posts += 1; late(); throw new TypeError("Failed to fetch"); }
       if (url.startsWith("/api/coach/remote/prospects")) {
         if (seen.posts === 0) return listOf([row("p0", "Globex")]);
         seen.reads += 1;
@@ -222,7 +231,7 @@ describe("an add the list read again does not show (sweep 2026-12-25)", () => {
   function serve(first: unknown[]) {
     const seen = { reads: 0, posts: 0, bodies: [] as unknown[] };
     vi.stubGlobal("fetch", vi.fn(async (url: string, init?: { method?: string; body?: string }) => {
-      if (url === "/api/coach/remote/prospects" && init?.method === "POST") { seen.posts += 1; seen.bodies.push(JSON.parse(String(init.body))); throw new TypeError("Failed to fetch"); }
+      if (url === "/api/coach/remote/prospects" && init?.method === "POST") { seen.posts += 1; seen.bodies.push(JSON.parse(String(init.body))); late(); throw new TypeError("Failed to fetch"); }
       if (url.startsWith("/api/coach/remote/prospects")) {
         seen.reads += 1;
         return listOf(first);

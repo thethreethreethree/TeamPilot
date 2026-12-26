@@ -9,6 +9,8 @@ import { computeMarket } from "@/lib/coach/remote/market";
 import { readMarketInputs, readTopicGroups } from "@/lib/coach/remote/marketRead";
 import { candidates, parseSuggestions, suggestionPrompt, TOPIC_GROUP_SYSTEM } from "@/lib/coach/remote/topicSuggest";
 import { readJsonObject } from "@/lib/api/readJsonObject";
+import { withAiRunClaim } from "@/lib/api/aiRunClaim";
+import { topicSuggestRunKey } from "@/lib/coach/v5/paidRunKeys";
 
 export const maxDuration = 60;
 
@@ -38,10 +40,15 @@ export async function POST(req: NextRequest) {
   }
   const given = candidates(computeMarket(inputs.calls, inputs.intel, 10_000, groups.groups).topics);
   if (given.length < 2) return NextResponse.json({ suggestions: [], offered: given.length });
-  const r = await topicGroupCoach({ companyId: mgr.companyId, systemPrompt: TOPIC_GROUP_SYSTEM + CONVERSATION_IS_DATA, userMessage: suggestionPrompt(given) });
-  if (r.suppressed) return NextResponse.json({ suggestions: [], offered: given.length, suppressed: true });
-  const suggestions = parseSuggestions(r.text, given);
-  if (!suggestions) return NextResponse.json({ error: "The suggestions came back unreadable. Try again." }, { status: 502 });
-  const callsOf = new Map(given.map((g) => [g.name, g.calls]));
-  return NextResponse.json({ offered: given.length, suggestions: suggestions.map((s) => ({ ...s, counts: s.members.map((m) => callsOf.get(m) ?? 0) })) });
+  // One paid suggestion run at a time per manager and module (sweep 2026-12-26): suggestions are not saved, so a second
+  // press while the first was still being written found nothing and paid again. It now gets the 409 busy answer.
+  const key = topicSuggestRunKey(mgr.userId, callModule);
+  return withAiRunClaim({ key, companyId: mgr.companyId, maxDurationSeconds: maxDuration, label: "topic-suggest" }, async () => {
+    const r = await topicGroupCoach({ companyId: mgr.companyId, systemPrompt: TOPIC_GROUP_SYSTEM + CONVERSATION_IS_DATA, userMessage: suggestionPrompt(given) });
+    if (r.suppressed) return NextResponse.json({ suggestions: [], offered: given.length, suppressed: true });
+    const suggestions = parseSuggestions(r.text, given);
+    if (!suggestions) return NextResponse.json({ error: "The suggestions came back unreadable. Try again." }, { status: 502 });
+    const callsOf = new Map(given.map((g) => [g.name, g.calls]));
+    return NextResponse.json({ offered: given.length, suggestions: suggestions.map((s) => ({ ...s, counts: s.members.map((m) => callsOf.get(m) ?? 0) })) });
+  });
 }

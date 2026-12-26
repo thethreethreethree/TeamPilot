@@ -11,13 +11,14 @@ import { render, screen, cleanup, fireEvent, waitFor, within } from "@testing-li
  */
 vi.mock("@/lib/hooks/useCurrentUserRole", () => ({ useIsSalesCoachManager: () => true, useCurrentUserRole: () => "Member", isCompanyAdminRole: () => false }));
 import { RemoteCallComments } from "../RemoteCallComments";
+import { COMMENT_ROUTE_MAX_S } from "@/lib/coach/remote/commentRouteWindow";
 
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
-// Review round 46: each lost answer here comes back after the comment route's time (10 s) plus the margin, so a read
+// Review round 46: each lost answer here comes back after the comment route's time (COMMENT_ROUTE_MAX_S) plus the margin, so a read
 // that works and shows nothing means it was probably not saved. A read inside that time: RemoteCallComments.window.round46.
 let clock = Date.parse("2026-12-26T10:00:00Z");
 const late = () => {
-  clock += 30_000;
+  clock += (COMMENT_ROUTE_MAX_S + 16) * 1000; // past the route's time plus the margin (review round 47: 60 s now)
 };
 beforeEach(() => {
   vi.spyOn(Date, "now").mockImplementation(() => clock);

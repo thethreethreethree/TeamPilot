@@ -77,3 +77,38 @@ describe("BlankReadRecovery — whose voice", () => {
     await waitFor(() => expect(posted).toEqual([{ mine: true }]));
   });
 });
+
+describe("BlankReadRecovery — an answer that got no reply (sweep 2026-12-26)", () => {
+  const SENTENCE =
+    "The server did not answer, so your answer may or may not have been saved. Answering again is safe: if it was saved, you are told so and nothing changes.";
+  function serveWith(post: () => Promise<Response>) {
+    posted = [];
+    vi.stubGlobal("fetch", vi.fn(async (_u: string, init?: { method?: string; body?: string }) => {
+      if (init?.method === "POST") {
+        posted.push(JSON.parse(init.body ?? "{}"));
+        return post();
+      }
+      return new Response(JSON.stringify({ segments: oneVoice }), { status: 200 });
+    }));
+  }
+  it("no reply at all: never claims the transcript is unchanged, says answering again is safe", async () => {
+    serveWith(() => Promise.reject(new TypeError("Failed to fetch")));
+    render(<BlankReadRecovery {...props} />);
+    fireEvent.click(await screen.findByRole("button", { name: "That’s me" }));
+    expect((await screen.findByRole("alert")).textContent).toBe(SENTENCE);
+    expect(props.onRecovered).not.toHaveBeenCalled();
+    expect((screen.getByRole("button", { name: "That’s me" }) as HTMLButtonElement).disabled).toBe(false);
+  });
+  it("a gateway page with no sentence says the same", async () => {
+    serveWith(async () => new Response("<html>bad gateway</html>", { status: 502 }));
+    render(<BlankReadRecovery {...props} />);
+    fireEvent.click(await screen.findByRole("button", { name: "That’s me" }));
+    expect((await screen.findByRole("alert")).textContent).toBe(SENTENCE);
+  });
+  it("the route's refusal in words is shown as it is", async () => {
+    serveWith(async () => new Response(JSON.stringify({ error: "Somebody already said who spoke on this call, so it was not changed." }), { status: 409 }));
+    render(<BlankReadRecovery {...props} />);
+    fireEvent.click(await screen.findByRole("button", { name: "That’s me" }));
+    expect((await screen.findByRole("alert")).textContent).toBe("Somebody already said who spoke on this call, so it was not changed.");
+  });
+});

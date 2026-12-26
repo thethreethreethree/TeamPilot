@@ -58,8 +58,11 @@ import { useLatestOnly, SUPERSEDED } from "@/lib/hooks/useLatestOnly";
 import { typedAmount, NOT_AN_AMOUNT } from "@/lib/format/typedAmount";
 import { signedWholeDollars, wholeDollars } from "@/lib/format/wholeDollars";
 import LoadFailedLine from "@/components/ui/LoadFailedLine";
+import StillRunningLine from "@/components/ui/StillRunningLine";
 import { answerMayHaveLanded } from "@/lib/http/fetchJson";
 import { madeSincePress } from "@/lib/http/madeSincePress";
+import { lostRunEndsAt, lostVerdict, markLost, startLostRun, type LostRun } from "@/lib/http/lostAnswer";
+import { PROSPECTS_ROUTE_MAX_S } from "@/lib/coach/remote/prospectsRouteWindow";
 import { freedRunLine, heldRunLine, usePaidRunHold } from "@/lib/http/usePaidRunHold";
 
 /**
@@ -542,6 +545,11 @@ const PROSPECT_ABSENT =
 // list read again may be an older one (cross-exam round 38, D4): its creation time decides it where it can be read.
 const PROSPECT_OLDER =
   "The server did not answer. The list read again has a prospect by this name, but it was added before this press, so this press probably did not add it. Press Add to pipeline again anyway to add it.";
+// Review round 47: a read that does not show the prospect, before the route's time plus the margin has passed since the
+// press, may have come before the insert finished. "Again anyway" there invited a second deal, so the add is held behind
+// a Check again that only reads, and the list is read once more by itself when that time is up.
+const PROSPECT_RUNNING =
+  "The server did not answer, and the list read again does not show this prospect yet, but it may still be being added, so Add to pipeline waits up to about a minute and a quarter from the press; Check again reads the list.";
 const PROSPECT_UNCLEAR =
   "The server did not answer. The list read again shows a prospect by this name, but the list from before could not be read, so it may be this add or an earlier one. Check it; Add to pipeline again anyway adds another.";
 // A newer read of the list replaced the one after the add (supervisor round 38): nothing was read for this add.
@@ -568,8 +576,9 @@ function NewProspect({ onDone, onUnsure, org0 = "", known = null }: { onDone: (i
   // A name whose add got no answer: the route makes a new deal on every add (cross-exam round 36, D3), so while the name
   // is the one sent the button is held until the list read again settles it. `read`: "absent", "older" and "unclear"
   // (read: see the lines above) offer Add to pipeline again anyway; "failed" and "superseded" wait for Try again.
-  // `before`: the prospects on screen at the press, or null when that list was never read; `pressedAt`: the press time.
-  type Unsure = { name: string; read: "absent" | "older" | "unclear" | "failed" | "superseded"; before: Set<string> | null; pressedAt: number };
+  // `before`: the prospects on screen at the press, or null when that list was never read; `run`: the press time and the route's.
+  // `run` (review round 47): the press and the route's time, so a read that does not show it too soon is "running".
+  type Unsure = { name: string; read: "absent" | "older" | "unclear" | "running" | "failed" | "superseded"; before: Set<string> | null; run: LostRun };
   const [unsure, setUnsure] = useState<Unsure | null>(null);
   const held = unsure !== null && name.trim() === unsure.name;
   const canAgain = held && (unsure?.read === "absent" || unsure?.read === "older" || unsure?.read === "unclear");
@@ -577,9 +586,10 @@ function NewProspect({ onDone, onUnsure, org0 = "", known = null }: { onDone: (i
   const retryingRef = useRef(false);
   // After no answer, and from Try again: a new deal by this name in the list read again is the one just added, and the
   // form closes on it. Returns false when the form stays.
-  const settle = (sent: string, before: Set<string> | null, pressedAt: number, read: Prospect[] | null | typeof SUPERSEDED | void): boolean => {
+  const settle = (sent: string, before: Set<string> | null, run: LostRun, read: Prospect[] | null | typeof SUPERSEDED | void): boolean => {
+    const pressedAt = run.pressedAt;
     if (!Array.isArray(read)) {
-      setUnsure({ name: sent, read: read === SUPERSEDED ? "superseded" : "failed", before, pressedAt });
+      setUnsure({ name: sent, read: read === SUPERSEDED ? "superseded" : "failed", before, run });
       return false;
     }
     const named = read.filter((x) => (x.name ?? "").trim() === sent);
@@ -590,8 +600,10 @@ function NewProspect({ onDone, onUnsure, org0 = "", known = null }: { onDone: (i
       onDone(found.id, `The server did not answer, but “${sent}” was added.`);
       return true;
     }
-    const kind = before || named.length === 0 ? "absent" : since.every((x) => x === false) ? "older" : "unclear";
-    setUnsure({ name: sent, read: kind, before, pressedAt });
+    const shown = before || named.length === 0 ? "absent" : since.every((x) => x === false) ? "older" : "unclear";
+    // Nothing of this press shows yet: before the route could have finished, it may still be on its way (review round 47).
+    const kind = shown !== "unclear" && lostVerdict("none", run) === "running" ? "running" : shown;
+    setUnsure({ name: sent, read: kind, before, run });
     return false;
   };
   // Try again reads the list in place, where reloading the page threw away the form as typed (sweep 2026-12-25). A ref
@@ -601,12 +613,20 @@ function NewProspect({ onDone, onUnsure, org0 = "", known = null }: { onDone: (i
     retryingRef.current = true;
     setRetrying(true);
     try {
-      settle(unsure.name, unsure.before, unsure.pressedAt, await onUnsure?.());
+      settle(unsure.name, unsure.before, unsure.run, await onUnsure?.());
     } finally {
       retryingRef.current = false;
       setRetrying(false);
     }
   };
+  // A held add still in the route's time reads the list itself when that time is up, so the line settles then.
+  const readAgainRef = useRef(readAgain);
+  readAgainRef.current = readAgain;
+  useEffect(() => {
+    if (unsure?.read !== "running") return;
+    const t = setTimeout(() => void readAgainRef.current(), Math.max(0, lostRunEndsAt(unsure.run) - Date.now()) + 250);
+    return () => clearTimeout(t);
+  }, [unsure]);
   const save = async () => {
     // "abc" created the deal at 0 and "1.2.3" dropped the amount unsaid (2026-12-15): said before anything is sent.
     const a = typedAmount(amount);
@@ -635,7 +655,7 @@ function NewProspect({ onDone, onUnsure, org0 = "", known = null }: { onDone: (i
       // No answer, a gateway page or a 5xx with no sentence, or a success cut off before its id: it may have been added.
       // The form keeps what was typed and the list is read again, so a second press is a choice made looking at it.
       if (!r || (r.ok && !d.id) || (!r.ok && !d.id && answerMayHaveLanded(r.status, d))) {
-        settle(sent, before, pressedAt, await onUnsure?.());
+        settle(sent, before, markLost(startLostRun(PROSPECTS_ROUTE_MAX_S, pressedAt), r?.status ?? null), await onUnsure?.());
         return;
       }
       // Added, but a later step failed (its account): the deal exists, so the form closes on it and the warning goes
@@ -675,6 +695,8 @@ function NewProspect({ onDone, onUnsure, org0 = "", known = null }: { onDone: (i
       {/* A held line is about the name sent: it goes once the name changes, and comes back with it (sweep 2026-12-25). */}
       {held && unsure && !busy && (unsure.read === "failed" ? (
         <LoadFailedLine key="unread" onRetry={() => readAgain()} className="mt-2 text-xs text-amber-700 dark:text-amber-300">{PROSPECT_NO_ANSWER_UNREAD}</LoadFailedLine>
+      ) : unsure.read === "running" ? (
+        <StillRunningLine key="running" onCheck={() => readAgain()} className="mt-2 text-xs text-amber-700 dark:text-amber-300">{PROSPECT_RUNNING}</StillRunningLine>
       ) : unsure.read === "superseded" ? (
         <p key="newer" role="status" className="mt-2 text-xs text-amber-700 dark:text-amber-300">
           {PROSPECT_NO_ANSWER_NEWER}{" "}

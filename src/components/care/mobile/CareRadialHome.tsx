@@ -22,6 +22,8 @@ import RcdMobileSheet from "@/components/care/mobile/RcdMobileSheet";
 import { isSignedOut, SIGNED_OUT } from "@/lib/http/signedOut";
 import { readUnconfirmedReply, markUnconfirmedReply, clearUnconfirmedReply } from "@/lib/care/unconfirmedReply";
 import { readKeptReplyDraft, keepReplyDraft } from "@/lib/care/keptReplyDraft";
+import { madeSincePress } from "@/lib/http/madeSincePress";
+import LoadFailedLine from "@/components/ui/LoadFailedLine";
 
 // The reply typed on the phone, kept for its own conversation (founder 2026-12-24: a stray tap, a sign-in or a switch to
 // the desktop view must not wipe what was typed). The same per-conversation store the desktop inbox uses, so a reply
@@ -132,7 +134,40 @@ export function pickResultText(data: unknown): string {
   return "Done. Open this conversation on desktop for the full result.";
 }
 
-const MAY_HAVE_BEEN_SENT = "Couldn't reach the server, so this reply may have been sent. Check the conversation before sending it again.";
+// A reply whose answer was lost (sweep 2026-12-26): it may have reached the customer, so the conversation is read again
+// before Send is offered a second time. Found → sent; read and absent → Send again anyway; the read failed → Send waits
+// behind a Try again that only reads. ("Couldn't reach the server" was untrue when the request got there.)
+const SEND_LANDED = "The server did not answer, but the conversation shows this reply, so it was sent.";
+const SEND_ABSENT =
+  "The server did not answer, and the conversation does not show this reply, so it was probably not sent. Tap Send again anyway to send it.";
+const SEND_UNREAD =
+  "The server did not answer, so this reply may have been sent, and the conversation could not be read. Use Try again to read it before sending again, so it is not sent twice.";
+// Co-pilot and Ask Coach save nothing: a lost answer is a reply that did not come back.
+const AI_NO_ANSWER = "The server did not answer, so no reply came back.";
+
+/**
+ * Whether the conversation shows these words from an agent, written since the press (madeSincePress allows for the two
+ * clocks disagreeing). "failed" when the read did not work, so nothing is ever said about a read that did not happen.
+ */
+async function readSent(conversationId: string, words: string, pressedAt: number): Promise<"sent" | "absent" | "failed"> {
+  try {
+    const res = await fetch(`/api/care/agent/conversations/${conversationId}`, { cache: "no-store" });
+    if (!res.ok) return "failed";
+    const d = (await res.json()) as { messages?: unknown };
+    if (!Array.isArray(d?.messages)) return "failed";
+    return (d.messages as Array<Record<string, unknown>>).some(
+      (m) =>
+        (m.authorType ?? m.author_type) === "agent" &&
+        !(m.isInternalNote ?? m.is_internal_note) &&
+        String(m.body ?? "").trim() === words &&
+        madeSincePress((m.createdAt ?? m.created_at) as string | undefined, pressedAt) === true,
+    )
+      ? "sent"
+      : "absent";
+  } catch {
+    return "failed";
+  }
+}
 
 export function CareRadialHome() {
   const [convos, setConvos] = useState<Conv[]>([]);
@@ -162,6 +197,11 @@ export function CareRadialHome() {
     coach?: { loading: boolean; suggestion: string | null; error: string | null };
     // What the agent had typed when a Co-Pilot draft replaced it, to put back (supervisor round 30), as on the desktop.
     replaced?: string;
+    // Said in place of "Sent." when the send got no answer and the conversation read afterwards showed it.
+    sentNote?: string;
+    // A send with no answer whose read-back failed: these words wait behind a Try again that only reads, and where and
+    // when they were sent (sweep 2026-12-26).
+    held?: { words: string; to: string; at: number };
   } | null>(null);
 
   const [moreOpen, setMoreOpen] = useState(false);
@@ -247,6 +287,8 @@ export function CareRadialHome() {
     if (!current || !reply || !reply.text.trim() || reply.sending) return;
     const sentTo = current.id;
     const words = reply.text.trim();
+    // These words got no answer and the conversation could not be read: they wait for Try again (sweep 2026-12-26).
+    if (reply.held && reply.held.words === words && reply.held.to === sentTo) return;
     // The same words got no answer before (here or on the desktop inbox in this tab): the customer may already have
     // them, so the first tap asks and the next one sends (cross-exam round 19, parity with the desktop confirm).
     const maybeSent = readUnconfirmedReply(sentTo, words);
@@ -255,8 +297,8 @@ export function CareRadialHome() {
         ...reply,
         confirmResend: true,
         error: maybeSent.checked
-          ? "These words were not confirmed as sent the last time, and the conversation did not show them afterwards. The customer may still have them. Tap Send again to send them anyway."
-          : "These words were not confirmed as sent the last time, so the customer may already have them. Open the conversation to check, or tap Send again to send them anyway.",
+          ? "These words were not confirmed as sent the last time, and the conversation did not show them afterwards. The customer may still have them. Tap Send again anyway to send them."
+          : "These words were not confirmed as sent the last time, so the customer may already have them. Open the conversation to check, or tap Send again anyway to send them.",
       });
       return;
     }
@@ -268,6 +310,12 @@ export function CareRadialHome() {
     keepPhoneReply(sentTo, "");
     // The answer acts on the sheet as it is then (the Coach may have answered meanwhile), never on the copy taken here.
     const unsent = (error: string) => setReply((r) => (r ? { ...r, sending: false, error } : r));
+    const pressedAt = Date.now();
+    // No answer, or one that could not confirm the save: read the conversation before Send is offered again.
+    const lost = async () => {
+      markUnconfirmedReply(sentTo, words, false);
+      settleLostSend(sentTo, words, pressedAt, await readSent(sentTo, words, pressedAt));
+    };
     try {
       // SAME agent-reply route as desktop — the AI honesty/handoff logic applies
       // server-side (A21/A31: one engine). Plain reply = { body }.
@@ -286,19 +334,41 @@ export function CareRadialHome() {
         const said = data?.detail ?? data?.error;
         const signedOut = isSignedOut(res.status, data);
         // The route's mayHaveLanded (it could not confirm the save) is the same as no answer: asked before a re-send.
-        if (!signedOut && (data?.mayHaveLanded === true || typeof said !== "string")) markUnconfirmedReply(sentTo, words, false);
-        else keepPhoneReply(sentTo, words); // refused or signed out: nothing was posted, so it is kept for a sign-in
-        unsent(signedOut ? SIGNED_OUT : typeof said === "string" ? said : MAY_HAVE_BEEN_SENT);
+        if (!signedOut && (data?.mayHaveLanded === true || typeof said !== "string")) return await lost();
+        keepPhoneReply(sentTo, words); // refused or signed out: nothing was posted, so it is kept for a sign-in
+        unsent(signedOut ? SIGNED_OUT : said);
         return;
       }
       clearUnconfirmedReply(sentTo, words);
       setReply({ text: "", sending: false, error: null, sent: true });
       window.setTimeout(() => setReply(null), 1500);
     } catch {
-      // No answer: the server may have taken the reply, so the sheet says to check before sending it again (round 14).
-      markUnconfirmedReply(sentTo, words, false);
-      unsent(MAY_HAVE_BEEN_SENT);
+      // No answer: the server may have taken the reply, so the conversation is read before it can go again (round 14).
+      await lost();
     }
+  }
+
+  // What the read after a lost send showed (sweep 2026-12-26). The words are compared with the sheet as it is now: Send
+  // again anyway and the hold apply only while the sheet still holds the words that were sent.
+  function settleLostSend(sentTo: string, words: string, pressedAt: number, seen: "sent" | "absent" | "failed") {
+    if (seen === "sent") {
+      clearUnconfirmedReply(sentTo, words);
+      setReply((r) => (r ? { text: "", sending: false, error: null, sent: true, sentNote: SEND_LANDED } : r));
+      return;
+    }
+    if (seen === "absent") {
+      // Read and not there: said so if the same words are asked about again.
+      markUnconfirmedReply(sentTo, words, true);
+      setReply((r) => (r ? { ...r, sending: false, error: SEND_ABSENT, confirmResend: r.text.trim() === words, held: undefined } : r));
+      return;
+    }
+    setReply((r) => (r ? { ...r, sending: false, error: null, confirmResend: false, held: { words, to: sentTo, at: pressedAt } } : r));
+  }
+  // Try again on a held send: it only reads the conversation.
+  async function recheckHeld() {
+    const h = reply?.held;
+    if (!h) return;
+    settleLostSend(h.to, h.words, h.at, await readSent(h.to, h.words, h.at));
   }
 
   // Open a conversation to READ its messages (founder: the "Open to read" affordance
@@ -375,7 +445,7 @@ export function CareRadialHome() {
         label: "Co-Pilot",
         loading: false,
         result: null,
-        error: "Couldn't reach the server.",
+        error: AI_NO_ANSWER,
       });
     }
   }
@@ -421,7 +491,7 @@ export function CareRadialHome() {
       );
     } catch {
       setReply((r) =>
-        r ? { ...r, coach: { loading: false, suggestion: null, error: "Couldn't reach the server." } } : r
+        r ? { ...r, coach: { loading: false, suggestion: null, error: AI_NO_ANSWER } } : r
       );
     }
   }
@@ -784,7 +854,7 @@ export function CareRadialHome() {
               </button>
             </div>
             {reply.sent ? (
-              <p className="text-sm text-emerald-300">Sent.</p>
+              <p role="status" className="text-sm text-emerald-300">{reply.sentNote ?? "Sent."}</p>
             ) : (
               <>
                 <textarea aria-label="Type your reply"
@@ -821,6 +891,9 @@ export function CareRadialHome() {
                   <p className="mt-2 text-xs text-red-300" role="alert">
                     {reply.error}
                   </p>
+                )}
+                {reply.held && reply.held.words === reply.text.trim() && !reply.sending && (
+                  <LoadFailedLine onRetry={recheckHeld} className="mt-2 text-xs text-red-300">{SEND_UNREAD}</LoadFailedLine>
                 )}
                 {/* Ask Coach — grades the draft on this surface (A16). */}
                 <button
@@ -867,13 +940,13 @@ export function CareRadialHome() {
                 <button
                   type="button"
                   onClick={sendReply}
-                  disabled={reply.sending || !reply.text.trim()}
+                  disabled={reply.sending || !reply.text.trim() || (!!reply.held && reply.held.words === reply.text.trim())}
                   className="mt-3 w-full rounded-lg bg-amber-400 text-[#09090B] text-sm font-semibold py-2.5 disabled:opacity-50 flex items-center justify-center gap-2"
                 >
                   {reply.sending && (
                     <Loader2 className="w-4 h-4 animate-spin" aria-hidden />
                   )}
-                  {reply.confirmResend ? "Send again" : "Send reply"}
+                  {reply.confirmResend ? "Send again anyway" : "Send reply"}
                 </button>
                 <p className="mt-2 text-[10px] text-white/40 text-center">
                   The customer sees this. Your AI&apos;s honesty &amp; handoff rules

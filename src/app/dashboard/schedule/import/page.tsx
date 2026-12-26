@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { Loader2, Upload, ArrowRight, CheckCircle2, AlertTriangle, FileText, Table2, CalendarDays, Sparkles } from "lucide-react";
 import { ScheduleNav } from "@/components/schedule/ScheduleNav";
@@ -10,7 +10,7 @@ import { oversizeMessage } from "@/lib/schedule/uploadLimits";
 import { namingSignedOut } from "@/lib/http/signedOut";
 import { answerMayHaveLanded } from "@/lib/http/fetchJson";
 import { freedRunLine, heldRunLine, usePaidRunHold } from "@/lib/http/usePaidRunHold";
-import { PROPOSE_MAX_S, proposeKey } from "@/lib/schedule/proposeHold";
+import { PROPOSE_MAX_S, proposeKey, proposeRequest } from "@/lib/schedule/proposeHold";
 
 /**
  * Schedule Management System — file-import screen (Phase 5, S3 + the VA presence-grid follow-up).
@@ -166,11 +166,9 @@ export default function ScheduleImportPage() {
     if (!src.trim()) return;
     setBusy("propose"); setError(null); setGridWarnings([]); // pasted CSV → any prior PDF-extraction warnings are stale
     try {
-      const out = await proposeRun.send<Proposal & { error?: string }>(proposeKey(src, contextHint), () =>
-        fetch("/api/schedule/upload/propose", {
-          method: "POST", headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ csv: src, contextHint: contextHint.trim() || undefined }),
-        }),
+      const run = proposeRequest(src, contextHint);
+      const out = await proposeRun.send<Proposal & { error?: string }>(run.key, () =>
+        fetch("/api/schedule/upload/propose", { method: "POST", headers: { "Content-Type": "application/json" }, body: run.body }),
       );
       // No answer, a gateway page or a busy answer: the held line under Analyze says so. A refusal says its sentence.
       if (out.kind === "skipped" || out.kind === "held") return;
@@ -218,11 +216,11 @@ export default function ScheduleImportPage() {
         let extra = "";
         if (d.codes.some((code) => !codeMap[code])) {
           try {
-            // Through the same hold as Analyze (sweep 2026-12-26): a lost answer here holds Analyze for this file.
-            const pr = await proposeRun.send<Proposal>(proposeKey(d.csv, ""), () =>
-              fetch("/api/schedule/upload/propose", {
-                method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ csv: d.csv }),
-              }),
+            // Through the same hold as Analyze (sweep 2026-12-26): a lost answer here holds Analyze for this file. The
+            // same request and key as Analyze, Context line included (review round 47), so the hold shows under it.
+            const run = proposeRequest(d.csv, contextHint);
+            const pr = await proposeRun.send<Proposal>(run.key, () =>
+              fetch("/api/schedule/upload/propose", { method: "POST", headers: { "Content-Type": "application/json" }, body: run.body }),
             );
             // LLM fills gaps; the deterministic explicit-time/OFF maps keep precedence.
             if (pr.kind === "answer") { const pj = pr.body; codeMap = { ...normalizeCodeMap(pj.codeMap ?? {}), ...codeMap }; extra = pj.notes ? ` ${pj.notes}` : ""; }
@@ -246,6 +244,10 @@ export default function ScheduleImportPage() {
     } catch { setError("Couldn't reach the server."); }
     finally { setBusy(null); }
   };
+
+  // Analyze's hold key, hashed once per change of the text or hint, not on every render (review round 47): the text
+  // can be a megabyte, and the timers and the preview re-render this page often.
+  const analyzeKey = useMemo(() => proposeKey(csv, contextHint), [csv, contextHint]);
 
   const headerDates = () => dates.split(",").map((d) => d.trim()).filter(Boolean);
 
@@ -422,13 +424,13 @@ export default function ScheduleImportPage() {
             <input aria-label="Context" value={contextHint} onChange={(e) => setContextHint(e.target.value)}
               placeholder="Context (optional), e.g. the title row: SCHEDULE AUGUST 16-30 2026"
               className="w-full rounded-lg bg-surface border border-white/10 px-3 py-2 text-sm text-primary placeholder:text-muted" />
-            <button type="button" onClick={() => propose()} disabled={!csv.trim() || busy !== null || proposeRun.held(proposeKey(csv, contextHint))}
+            <button type="button" onClick={() => propose()} disabled={!csv.trim() || busy !== null || proposeRun.held(analyzeKey)}
               className="inline-flex items-center gap-2 rounded-lg bg-brand px-4 py-2 text-sm font-semibold text-black disabled:opacity-50">
               {busy === "propose" ? <Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden /> : <ArrowRight className="w-3.5 h-3.5" aria-hidden />}
               Analyze
             </button>
             {(() => {
-              const key = proposeKey(csv, contextHint);
+              const key = analyzeKey;
               const hold = proposeRun.holds[key];
               if (hold && busy !== "propose") return <p role="status" className="text-xs text-amber-300">{heldRunLine(hold, "The reading of this file", "Analyze stays off")}</p>;
               if (proposeRun.freed === key && busy !== "propose") return <p role="alert" className="text-xs text-amber-300">{freedRunLine("The reading of this file")}</p>;

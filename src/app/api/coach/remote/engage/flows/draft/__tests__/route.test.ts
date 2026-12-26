@@ -1,4 +1,17 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
+import { flowDraftRunKey } from "@/lib/coach/remote/askRunKey";
+// The run claim (sweep 2026-12-26): the real withAiRunClaim over a stand-in once_claims store.
+const claims = vi.hoisted(() => ({ held: new Set<string>(), calls: [] as Array<[string, string]> }));
+vi.mock("@/lib/coach/remote/onceClaims", () => ({
+  claimOnce: async (_db: unknown, c: { key: string }) => (claims.calls.push(["claim", c.key]), claims.held.has(c.key) ? "taken" : "won"),
+  releaseOnce: async (_db: unknown, c: { key: string }) => void claims.calls.push(["release", c.key]),
+  releaseStaleOnce: async () => false,
+}));
+vi.mock("@/lib/supabase/admin", () => ({ createAdminClient: () => ({ admin: true }) }));
+beforeEach(() => {
+  claims.held.clear();
+  claims.calls = [];
+});
 
 /** C-AI-30 POST /engage/flows/draft: a checked draft; AI off → 409 said; unusable → 422 said; bad description → 400. */
 const st = vi.hoisted(() => ({ text: "", suppressed: false, calls: [] as Array<Record<string, unknown>> }));
@@ -30,5 +43,25 @@ describe("flow draft route", () => {
     st.text = "nope";
     expect((await post({ description: "Three emails after a demo" })).status).toBe(422);
     expect((await post({ description: "hi" })).status).toBe(400);
+  });
+});
+
+describe("flow draft run claim (sweep 2026-12-26)", () => {
+  it("the same description pressed again while the first is drafted: 409 busy, and the AI is asked once", async () => {
+    expect((await post({ description: "Three emails after a demo" })).status).toBe(200);
+    const key = flowDraftRunKey("u1", "Three emails after a demo");
+    expect(claims.calls).toEqual([["claim", key], ["release", key]]);
+    claims.held.add(key);
+    const r = await post({ description: " Three emails after a demo " });
+    expect(r.status).toBe(409);
+    expect(await r.json()).toEqual({ error: "This is still being worked on. Check again in a minute.", building: true });
+    expect(st.calls).toHaveLength(1);
+  });
+  it("another description is not held; a refusal before the run takes no claim", async () => {
+    claims.held.add(flowDraftRunKey("u1", "Three emails after a demo"));
+    expect((await post({ description: "Two calls after a webinar" })).status).toBe(200);
+    claims.calls = [];
+    expect((await post({ description: "hi" })).status).toBe(400);
+    expect(claims.calls).toEqual([]);
   });
 });

@@ -271,26 +271,29 @@ export async function storeWhyPatterns(args: {
   }
 }
 
-/** F1 — the latest stored pattern set for a rep (no LLM), or null. */
-export async function readStoredWhyPatterns(
+/**
+ * F1 — the latest stored pattern set for a rep (no LLM), or null, and when it was stored (sweep 2026-12-26): a page
+ * whose build answer was lost reads it back and can tell a set its press made from an older one.
+ */
+export async function readStoredWhyPatternsAt(
   agentId: string
-): Promise<WhyPatterns | null> {
+): Promise<{ patterns: WhyPatterns; at: string | null } | null> {
   const admin = createAdminClient();
   const { data, error } = await admin
     .from("events")
-    .select("payload")
+    .select("payload, created_at")
     .eq("kind", PATTERNS_KIND)
     .eq("subject", `sales_agent:${agentId}`)
     .order("created_at", { ascending: false })
     .limit(1);
   // A failed read is not "no patterns yet" (review 2026-12-14): that offered a paid regenerate.
   if (error) throw new Error(`[salesWhyPatterns] stored patterns read failed: ${error.message}`);
-  const row = (data ?? [])[0];
+  const row = (data ?? [])[0] as { payload: unknown; created_at?: unknown } | undefined;
   if (!row) return null;
   // Validate the stored shape before trusting it (audit 2026-07-09): a shape-drifted
   // old event cast blindly to WhyPatterns would crash a consumer doing
   // `.patterns.map(...)`. Require the load-bearing fields; else treat as absent.
   const p = row.payload as Partial<WhyPatterns> | null;
   if (!p || typeof p !== "object" || !Array.isArray(p.patterns)) return null;
-  return p as WhyPatterns;
+  return { patterns: p as WhyPatterns, at: typeof row.created_at === "string" ? row.created_at : null };
 }

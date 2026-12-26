@@ -6,6 +6,7 @@ import { resolveApiAuth } from "@/lib/api/resolveApiAuth";
 import { getSession } from "@/lib/data/salesCoach";
 import { isRemoteContext } from "@/lib/coach/sessionContext";
 import { runFollowThrough, type Callback } from "@/lib/coach/remote/followThrough";
+import { AI_RUN_BUSY } from "@/lib/api/aiRunClaim";
 
 /**
  * /api/coach/remote/:id/follow-through — the AI's follow-through read of a phone/video call (RSS Phase 6; 0281).
@@ -73,9 +74,12 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
   const session = await getSession(id, callerScopedDb(req) ?? (await createClient()));
   if (!session) return NextResponse.json({ error: "Session not found or not accessible." }, { status: 404 });
   if (!isRemoteContext(session.context)) return NextResponse.json({ error: "Follow-through is for phone and video calls." }, { status: 400 });
-  const stored = await runFollowThrough(id);
+  let busy = false;
+  const stored = await runFollowThrough(id, undefined, { onBusy: () => { busy = true; } });
   const r = await read(req, id);
   if (r.status !== 200) return NextResponse.json({ error: "Couldn't load the follow-through." }, { status: 500 });
+  // Another run is reading this call (a second press, or the server's own post-call run): nothing is paid for here.
+  if (!stored && busy && !(r.body as { read: unknown }).read) return NextResponse.json({ error: AI_RUN_BUSY, building: true }, { status: 409 });
   if (!stored && !(r.body as { read: unknown }).read) {
     return NextResponse.json({ error: "The coach couldn't read this call right now. Try again in a minute." }, { status: 502 });
   }

@@ -1,4 +1,25 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
+import { summaryScoresRunKey } from "@/lib/coach/v5/paidRunKeys";
+// The run claim (sweep 2026-12-26): the real withAiRunClaim over a stand-in once_claims store that holds a key while its run goes.
+const claims = vi.hoisted(() => ({ held: new Set<string>(), calls: [] as Array<[string, string]> }));
+vi.mock("@/lib/coach/remote/onceClaims", () => ({
+  claimOnce: async (_db: unknown, c: { key: string }) => {
+    claims.calls.push(["claim", c.key]);
+    if (claims.held.has(c.key)) return "taken";
+    claims.held.add(c.key);
+    return "won";
+  },
+  releaseOnce: async (_db: unknown, c: { key: string }) => {
+    claims.calls.push(["release", c.key]);
+    claims.held.delete(c.key);
+  },
+  releaseStaleOnce: async () => false,
+}));
+vi.mock("@/lib/supabase/admin", () => ({ createAdminClient: () => ({ admin: true }) }));
+beforeEach(() => {
+  claims.held.clear();
+  claims.calls = [];
+});
 
 /**
  * POST /api/coach/sales-session/[id]/summary-scores — the owner's private scores. §A21: an existing After Pitch's
@@ -69,5 +90,32 @@ describe("POST /summary-scores", () => {
     m(getSession).mockResolvedValue({ id: "s1", agentId: "rep2", sessionKind: "sales_call", context: null });
     expect((await call()).status).toBe(403);
     expect(m(getLatestAfterPitchSummaryAdmin)).not.toHaveBeenCalled();
+  });
+});
+
+describe("summary-scores run claim (sweep 2026-12-26)", () => {
+  it("a second press while the first is scoring is a 409 busy answer, and the scoring is paid for once", async () => {
+    m(getLatestAfterPitchSummaryAdmin).mockResolvedValue(null);
+    m(getSessionTranscript).mockResolvedValue([{ id: "t1", speaker: "rep", text: "Hi" }]);
+    let finish!: () => void;
+    m(generateSalesScores).mockImplementationOnce(async () => {
+      await new Promise<void>((r) => (finish = r));
+      return { categories: [{ key: "fresh", score: 3 }], hasSignal: true };
+    });
+    const first = call();
+    await vi.waitFor(() => expect(m(generateSalesScores)).toHaveBeenCalledTimes(1));
+    const second = await call();
+    expect(second.status).toBe(409);
+    expect(await second.json()).toEqual({ error: "This is still being worked on. Check again in a minute.", building: true });
+    finish();
+    expect((await first).status).toBe(200);
+    expect(m(generateSalesScores)).toHaveBeenCalledTimes(1);
+    const key = summaryScoresRunKey("s1", ["t1"]);
+    expect(claims.calls).toEqual([["claim", key], ["claim", key], ["release", key]]);
+  });
+  it("reusing the After Pitch's scores takes no claim (nothing is paid for)", async () => {
+    m(getLatestAfterPitchSummaryAdmin).mockResolvedValue({ scores: [{ key: "kept", score: 4 }] });
+    expect((await call()).status).toBe(200);
+    expect(claims.calls).toEqual([]);
   });
 });

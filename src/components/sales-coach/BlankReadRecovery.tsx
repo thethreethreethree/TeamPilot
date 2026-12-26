@@ -5,6 +5,12 @@ import { SessionRecordingUpload } from "@/components/sales-coach/SessionRecordin
 import { shouldOfferBlankReadRecovery } from "@/lib/coach/v5/blankReadRecovery";
 import type { CaptureGap } from "@/lib/coach/v5/captureGap";
 import { transcriptVoices, voiceLineFromRow, type TranscriptVoice } from "@/lib/coach/v5/transcriptVoices";
+import { answerMayHaveLanded } from "@/lib/http/fetchJson";
+
+// No answer, or a gateway page with no sentence: the answer may have been saved. A repeat is refused in words once a call
+// is answered (attribute-unlabelled/route.ts "already-answered", 409), so answering again is safe (sweep 2026-12-26).
+const ANSWER_NO_ANSWER =
+  "The server did not answer, so your answer may or may not have been saved. Answering again is safe: if it was saved, you are told so and nothing changes.";
 
 /* Moved out of after-pitch/page.tsx on 2026-10-08, unchanged, so it can be render-tested: a Next page file may
    export only its page. */
@@ -107,12 +113,12 @@ export function BlankReadRecovery({
         });
         if (!r.ok) {
           const d = (await r.json().catch(() => ({}))) as { error?: string };
-          setAnswerError(d.error ?? "Couldn't save that — your transcript is unchanged.");
+          setAnswerError(answerMayHaveLanded(r.status, d) ? ANSWER_NO_ANSWER : d.error ?? "Couldn't save that — your transcript is unchanged.");
           return;
         }
         onRecovered();
       } catch {
-        setAnswerError("Couldn't reach the server — your transcript is unchanged.");
+        setAnswerError(ANSWER_NO_ANSWER);
       } finally {
         setAnswering(false);
       }

@@ -8,6 +8,8 @@ import { NextResponse } from "next/server";
  */
 
 vi.mock("@/lib/api/rateLimit", () => ({ rateLimit: vi.fn(() => null) }));
+// The run claim (sweep 2026-12-26) passes straight through here; runClaim.sweep26.test.ts drives the real one.
+vi.mock("@/lib/api/aiRunClaim", () => ({ withAiRunClaim: async (_a: unknown, run: (c: string) => Promise<unknown>) => run("won") }));
 vi.mock("@/lib/api/validate", () => ({
   readBody: vi.fn(async () => ({ conversation: "customer thread", draft: "here is my reply" })),
 }));

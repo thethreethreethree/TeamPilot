@@ -19,7 +19,7 @@ vi.mock("@/lib/coach/remote/smartTrackerScan", () => ({ scanSmartTrackers: vi.fn
 vi.mock("@/lib/coach/remote/objectionRead", () => ({ readCallObjections: vi.fn(async () => { await sideGate; order.push("objections"); return 0; }) }));
 vi.mock("@/lib/coach/remote/interactionStats", () => ({ storeInteractionStats: vi.fn(async () => null) }));
 vi.mock("@/lib/coach/remote/followThrough", () => ({ runFollowThrough: vi.fn(async () => null) }));
-vi.mock("@/lib/coach/remote/callBrief", () => ({ runCallBrief: vi.fn(async () => null) }));
+vi.mock("@/lib/coach/remote/callBrief", () => ({ runCallBrief: vi.fn(async () => null), runCallBriefOnce: vi.fn(async () => null) }));
 vi.mock("@/lib/coach/remote/engage/agents", () => ({ fireCallLinkedOnTranscript: vi.fn(async () => undefined) }));
 vi.mock("@/lib/coach/gamification/notify", () => ({ notifyCallReady: vi.fn(async () => { order.push("ready"); }) }));
 vi.mock("@/lib/coach/v5/salesDissect", () => ({ runAndStoreDissect: vi.fn(async () => { order.push("engines"); releaseSide(); return null; }) }));

@@ -1,4 +1,21 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
+// The run claim (sweep 2026-12-26), held in memory: a key held by a run still going answers 409 `building`.
+const claim = vi.hoisted(() => ({ held: new Set<string>(), keys: [] as string[] }));
+vi.mock("@/lib/api/aiRunClaim", async () => {
+  const { NextResponse } = await import("next/server");
+  return {
+    withAiRunClaim: async (a: { key: string }, run: (c: string) => Promise<unknown>) => {
+      claim.keys.push(a.key);
+      if (claim.held.has(a.key)) return NextResponse.json({ error: "This is still being worked on. Check again in a minute.", building: true }, { status: 409 });
+      claim.held.add(a.key);
+      try {
+        return await run("won");
+      } finally {
+        claim.held.delete(a.key);
+      }
+    },
+  };
+});
 
 /**
  * /api/coach/remote/prospects/:pid/brief (0374; Gong F20.3, F20.4). Pinned: once per basis (the same calls and versions
@@ -49,6 +66,7 @@ vi.mock("@/lib/supabase/admin", () => ({ createAdminClient: () => ({ from: q }) 
 
 import { NextRequest } from "next/server";
 import { GET, POST } from "../route";
+import { dealBriefCoach } from "@/lib/claude";
 const P = { params: Promise.resolve({ pid: "11111111-1111-4111-8111-111111111111" }) };
 const run = () => POST(new NextRequest("http://x/api", { method: "POST" }), P);
 const good = JSON.stringify({ standing: "Wants March.", happened: [{ text: "Set a March deadline.", cites: [{ call: 1, seq: 1 }] }], risks: [], next: [] });
@@ -169,5 +187,26 @@ describe("the deal brief", () => {
     expect(r.status).toBe(409);
     expect((await r.json()).error).toMatch(/in this time frame/);
     st.dealCalls = keep;
+  });
+});
+
+describe("a second press while the first brief is written (sweep 2026-12-26)", () => {
+  it("is a 409 building, and the AI is asked once; the key is the deal and a hash of the basis", async () => {
+    let release!: () => void;
+    const gate = new Promise<void>((r) => (release = r));
+    vi.mocked(dealBriefCoach).mockImplementationOnce(async () => {
+      st.aiCalls++;
+      await gate;
+      return st.ai as never;
+    });
+    const first = run();
+    await vi.waitFor(() => expect(st.aiCalls).toBe(1));
+    const second = await run();
+    expect(second.status).toBe(409);
+    expect(await second.json()).toMatchObject({ building: true });
+    release();
+    expect((await first).status).toBe(200);
+    expect(st.aiCalls).toBe(1);
+    expect(claim.keys.at(-1)).toMatch(/^deal_brief:11111111-1111-4111-8111-111111111111:[0-9a-f]{64}$/);
   });
 });

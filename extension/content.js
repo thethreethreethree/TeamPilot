@@ -595,6 +595,140 @@
   };
   const captureMaySavedHere = () => captureHeldPages.has(capturePageKey(location.href));
   const MAY_HAVE_SAVED = "C.A.R.E did not answer, so the capture may have been saved. Check the C.A.R.E app before capturing it again.";
+
+  // ── A run whose answer was lost stays held (sweep 2026-12-26) ─────────────────────────────────────────────
+  // No tool saves its answer. A press that got no answer, a 2xx cut off, a 5xx or 408 with no sentence of its own, or
+  // the server's 409 "still being worked on" may still be running there, and pressing again paid the model twice. That
+  // tool's Run now stays held with a plain line until the route's maxDuration (60 s on every tool route) plus 15 s from
+  // the press, then frees with one sentence. Held in the extension's own storage, so closing and opening the panel
+  // inside that window keeps it held. Nothing typed is touched.
+  const HOLDS_KEY = "careToolHolds";
+  const RUN_HOLD_MS = (60 + 15) * 1000;
+  // toolKey → { until, busy }: busy when the server said a run is already going.
+  const toolHolds = {};
+  const holdTimers = {};
+  const toolByKey = (key) => CARE_TOOLS.find((t) => t.key === key);
+  function heldUntil(key) {
+    const h = toolHolds[key];
+    return h && typeof h.until === "number" && h.until > Date.now() ? h.until : 0;
+  }
+  function holdClock(until) {
+    try {
+      return new Date(until).toLocaleTimeString([], { hour: "numeric", minute: "2-digit", second: "2-digit" });
+    } catch {
+      return "about a minute from now";
+    }
+  }
+  function heldLine(tool, h) {
+    return h.busy
+      ? `${tool.label} is still being worked on. It stays held until ${holdClock(h.until)}, so it is not paid for twice.`
+      : `${tool.label} did not answer, so it may still be working. It stays held until ${holdClock(h.until)}, so it is not paid for twice.`;
+  }
+  function freedLine(tool) {
+    return `${tool.label} did not come back. You can ask for it again.`;
+  }
+  // One line per tool, in its own box that no result redraws, so running another tool never hides it.
+  function setHoldLine(tool, text) {
+    const box = $("holdInfo");
+    if (!box) return;
+    let line = box.querySelector(`[data-hold="${tool.key}"]`);
+    if (!text) {
+      if (line) line.remove();
+      return;
+    }
+    if (!line) {
+      line = document.createElement("p");
+      line.className = "selinfo";
+      line.setAttribute("role", "status");
+      line.dataset.hold = tool.key;
+      box.append(line);
+    }
+    line.textContent = text;
+  }
+  // The tool's own Run: the grid button for a tool that runs straight away, the form's Run for one that takes text.
+  // A held tool that takes text still opens its form, so what was typed can be read.
+  function paintHold(tool) {
+    if (stale) return;
+    const held = !!heldUntil(tool.key);
+    const btn = root.querySelector(`.tool[data-i="${CARE_TOOLS.indexOf(tool)}"]`);
+    if (btn && !tool.input && tool.endpoint) btn.disabled = held || !currentSelection;
+    const form = $("toolForm");
+    if (form && form.dataset.tool === tool.key && $("toolRun")) $("toolRun").disabled = held;
+  }
+  function paintHolds() {
+    for (const key of Object.keys(toolHolds)) {
+      const tool = toolByKey(key);
+      if (!tool || !heldUntil(key)) continue;
+      paintHold(tool);
+      setHoldLine(tool, heldLine(tool, toolHolds[key]));
+    }
+  }
+  let holdsSaving = Promise.resolve();
+  // Writes a hold, or (cleared) takes this one out: a newer hold a reopened panel wrote for the tool is left alone.
+  function storeHold(key, value, cleared) {
+    holdsSaving = holdsSaving.then(async () => {
+      try {
+        const got = await chrome.storage.local.get(HOLDS_KEY);
+        const all = { ...((got && got[HOLDS_KEY]) || {}) };
+        if (value) all[key] = value;
+        else if (all[key] && cleared && all[key].until === cleared.until) delete all[key];
+        await chrome.storage.local.set({ [HOLDS_KEY]: all });
+      } catch {
+        /* storage unavailable: held for as long as the panel is open */
+      }
+    });
+    return holdsSaving;
+  }
+  function scheduleFree(tool) {
+    clearTimeout(holdTimers[tool.key]);
+    const h = toolHolds[tool.key];
+    if (!h) return;
+    holdTimers[tool.key] = setTimeout(() => {
+      if (toolHolds[tool.key] !== h) return;
+      delete toolHolds[tool.key];
+      void storeHold(tool.key, null, h);
+      paintHold(tool);
+      if (!stale) setHoldLine(tool, freedLine(tool));
+    }, Math.max(0, h.until - Date.now()));
+  }
+  function holdTool(tool, pressedAt, busy) {
+    const h = { until: pressedAt + RUN_HOLD_MS, busy: !!busy };
+    toolHolds[tool.key] = h;
+    void storeHold(tool.key, h);
+    paintHold(tool);
+    setHoldLine(tool, heldLine(tool, h));
+    scheduleFree(tool);
+  }
+  // A hold from a panel that was closed inside its window comes back with this one; one whose time has passed is gone.
+  const holdsLoaded = (async () => {
+    try {
+      const got = await chrome.storage.local.get(HOLDS_KEY);
+      const all = (got && got[HOLDS_KEY]) || {};
+      let pruned = false;
+      for (const [key, h] of Object.entries(all)) {
+        const tool = toolByKey(key);
+        if (tool && h && typeof h.until === "number" && h.until > Date.now() && h.until <= Date.now() + RUN_HOLD_MS) {
+          toolHolds[key] = { until: h.until, busy: !!h.busy };
+          scheduleFree(tool);
+        } else {
+          delete all[key];
+          pruned = true;
+        }
+      }
+      if (pruned) await chrome.storage.local.set({ [HOLDS_KEY]: all });
+    } catch {
+      /* storage unavailable */
+    }
+  })();
+  // The route's own sentence when it wrote one; the worker's "network" is a word, not a sentence.
+  const sentenceOf = (data) => {
+    const said = data && typeof data.error === "string" ? data.error.trim() : "";
+    return said && said !== "network" ? said : "";
+  };
+  // A 2xx that carries one of the tools' answers. Anything else is a body cut off on the way.
+  const answered = (data) =>
+    !!data && (data.suppressed === true || !!data.dissect || !!data.coach || !!data.task ||
+      (typeof data.reply === "string" && !!data.reply) || typeof data.summary === "string" || typeof data.result === "string");
   async function runTool(tool, inputValue, noStream) {
     const out = $("result");
     if (!out || !alive()) return;
@@ -627,6 +761,15 @@
       return;
     }
     if (!tool.input && primary) hideInputForm();
+    // Held: an earlier press may still be running and would be paid for again (sweep 2026-12-26).
+    if (heldUntil(tool.key)) {
+      paintHold(tool);
+      setHoldLine(tool, heldLine(tool, toolHolds[tool.key]));
+      if (primary) release();
+      return;
+    }
+    setHoldLine(tool, "");
+    const pressedAt = Date.now();
     // Co-Pilot streams the reply as it forms (perceived-speed fix). Falls back to the request path below on any
     // failure, so streaming can never break the working flow. Other tools use the request path directly.
     if (tool.key === "copilot" && !noStream && chrome.runtime && typeof chrome.runtime.connect === "function") {
@@ -651,12 +794,17 @@
       // to check the connection, which would be untrue advice under the update bar (supervisor round 23).
       if (!extensionGone()) await new Promise((r) => setTimeout(r, STALE_SETTLE_MS));
       if (stale || extensionGone()) return goStale();
-      out.innerHTML = `<div class="rlabel">${esc(tool.label)}</div>Couldn't reach C.A.R.E. Check your connection.`;
+      // The worker may have sent it before the channel closed: held, never "couldn't reach" (sweep 2026-12-26).
+      out.classList.add("hide");
+      out.innerHTML = "";
+      holdTool(tool, pressedAt, false);
       return;
     }
     if (stale) return;
-    if (!resp) {
-      out.innerHTML = `<div class="rlabel">${esc(tool.label)}</div>Couldn't reach C.A.R.E.`;
+    if (!resp || resp.status === 0) {
+      out.classList.add("hide");
+      out.innerHTML = "";
+      holdTool(tool, pressedAt, false);
       return;
     }
 
@@ -684,8 +832,16 @@
       out.innerHTML = `<div class="rlabel">${esc(tool.label)}</div>${esc(msg)}`;
       return;
     }
+    // Still running, or no answer worth the name: held (sweep 2026-12-26). A refusal with a sentence shows the sentence.
+    const busyRun = status === 409 && data?.building === true;
+    if (busyRun || ((status >= 500 || status === 408) && !sentenceOf(data)) || (status >= 200 && status < 300 && !answered(data))) {
+      out.classList.add("hide");
+      out.innerHTML = "";
+      holdTool(tool, pressedAt, busyRun);
+      return;
+    }
     if (status < 200 || status >= 300) {
-      out.innerHTML = `<div class="rlabel">${esc(tool.label)}</div>${esc(data?.error || "Something went wrong.")}`;
+      out.innerHTML = `<div class="rlabel">${esc(tool.label)}</div>${esc(sentenceOf(data) || "Something went wrong.")}`;
       return;
     }
 
@@ -711,7 +867,7 @@
       // internal note shown below and DELIBERATELY excluded from the copy so it never lands in the customer's inbox.
       renderResult(out, tool.label, data.reply, data.reasoning ? `<div class="rnote">Move: ${esc(data.reasoning)}</div>` : "");
     } else {
-      renderResult(out, tool.label, data.summary || data.result || JSON.stringify(data, null, 2));
+      renderResult(out, tool.label, data.summary || data.result || "");
     }
     // Ran: the text stays in the form for another try, but is no longer kept past a reload.
     if (tool.input && String(toolInputs[tool.key] || "").trim() === String(inputValue || "").trim()) {
@@ -758,6 +914,7 @@
       });
     }
     form.classList.remove("hide");
+    paintHold(tool);
     const ta = form.querySelector("#toolInput");
     if (ta) ta.focus();
   }
@@ -909,7 +1066,11 @@
         info.textContent = note || "Nothing selected — highlight the conversation on the page, then click again.";
       }
     }
-    root.querySelectorAll(".tool[data-endpoint]").forEach((b) => { b.disabled = !currentSelection; });
+    // A held tool stays held whatever is read (sweep 2026-12-26).
+    root.querySelectorAll(".tool[data-endpoint]").forEach((b) => {
+      const t = CARE_TOOLS[Number(b.dataset.i)];
+      b.disabled = !currentSelection || (!!t && !t.input && !!heldUntil(t.key));
+    });
   }
 
   function readSelection() {
@@ -1260,6 +1421,7 @@
       <div class="selinfo" id="selInfo">${adapter ? `Click above to read the open ${esc(adapter.label)}, or highlight part of it.` : "Highlight a conversation on the page, then click above."}</div>
       ${keptLine()}
       <div class="grid">${grid}</div>
+      <div id="holdInfo"></div>
       <div class="toolform hide" id="toolForm"></div>
       <div class="result hide" id="result"></div>`;
     if (adapter) $("readAdapterBtn").addEventListener("click", () => readAdapter(adapter));
@@ -1279,6 +1441,7 @@
     root.querySelectorAll(".tool").forEach((btn) => {
       btn.addEventListener("click", () => runTool(CARE_TOOLS[Number(btn.dataset.i)]));
     });
+    paintHolds();
     // Start empty on adapter sites (the user chooses which to read); on generic sites, seed from any selection.
     if (adapter) setSelection("", `Click above to read the open ${adapter.label}, or highlight part of it.`);
     else readSelection();
@@ -1304,6 +1467,7 @@
     $("apiLabel").textContent = base.replace(/^https?:\/\//, "");
     const token = await getToken();
     await draftsLoaded;
+    await holdsLoaded;
     // A token that cannot be read because the extension is gone is not an ended sign-in.
     if (!token && extensionGone()) return goStale();
     if (token) {

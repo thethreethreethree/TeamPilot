@@ -1,13 +1,19 @@
 import { describe, it, expect } from "vitest";
 import {
+  agentDraftRunKey,
   agentRunKey,
   askAccountsRunKey,
   askPipelineRunKey,
   askRunKey,
   battlecardRunKey,
+  courseDraftRunKey,
   dealDraftRunKey,
   detractorsRunKey,
   engageDraftRunKey,
+  flowDraftRunKey,
+  rephraseRunKey,
+  scenarioDraftRunKey,
+  topicDecisionRunKey,
 } from "../askRunKey";
 
 /**
@@ -34,6 +40,12 @@ describe("run claim keys fit once_claims (200 characters at most)", () => {
       ...(["pre-meeting", "renewal", "rescue"] as const).map((k) => dealDraftRunKey(U, k, { dealId: ID, contactId: ID2 })),
       askAccountsRunKey(U, { question: LONG.slice(0, 1000), scope: "team", ids: many(2000), history: Array.from({ length: 4 }, () => ({ question: LONG.slice(0, 1000), answer: LONG })) }),
       askPipelineRunKey(U, { question: LONG.slice(0, 1000), repId: ID, today: "2026-12-31", history: Array.from({ length: 4 }, () => ({ question: LONG.slice(0, 1000), answer: LONG })) }),
+      // sweep 2026-12-26: the drafts and the tone rewrite, at the longest each route accepts.
+      agentDraftRunKey(U, LONG.slice(0, 1000)),
+      flowDraftRunKey(U, LONG.slice(0, 1000)),
+      rephraseRunKey(U, { text: "x".repeat(4000), tone: "friendlier" }),
+      courseDraftRunKey(U, { source: "x".repeat(20_000), topic: "x".repeat(200) }),
+      scenarioDraftRunKey(U, ID),
     ];
     for (const k of keys) {
       expect(k.length).toBeLessThanOrEqual(200);
@@ -43,6 +55,13 @@ describe("run claim keys fit once_claims (200 characters at most)", () => {
     // The new kinds' longest is 119; the agent key (two ids and a hash) is 144.
     expect(Math.max(...keys.slice(2).map((k) => k.length))).toBe("pre-meeting-draft:".length + 36 + 1 + 64);
     expect(keys[1]!.length).toBe(144);
+    // The new kinds' longest, "scenario-draft:", is 116 (sweep 2026-12-26).
+    expect(Math.max(...keys.slice(-5).map((k) => k.length))).toBe("scenario-draft:".length + 36 + 1 + 64);
+  });
+  it("the decision dialogue's key is the dialogue's id only: 51 characters (sweep 2026-12-26)", () => {
+    const k = topicDecisionRunKey(ID);
+    expect(k).toBe(`topic-decision:${ID}`);
+    expect(k.length).toBe(51);
   });
 });
 
@@ -92,5 +111,35 @@ describe("each field that makes a run distinct changes its key", () => {
     expect(askPipelineRunKey(U, { question: "Risk?", repId: null, today: "2026-12-16", history: h })).not.toBe(a);
     expect(askPipelineRunKey(U, { question: "Risk?", repId: ID, today: "2026-12-17", history: h })).not.toBe(a);
     expect(askPipelineRunKey(U, { question: "Risk?", repId: ID, today: "2026-12-16", history: [] })).not.toBe(a);
+  });
+  it("agent and flow drafts: the asker and the words (spacing at the ends ignored)", () => {
+    for (const f of [agentDraftRunKey, flowDraftRunKey]) {
+      const a = f(U, "three emails after a demo");
+      expect(f(U, "  three emails after a demo ")).toBe(a);
+      expect(f(U, "two calls after a demo")).not.toBe(a);
+      expect(f(ID, "three emails after a demo")).not.toBe(a);
+    }
+    expect(agentDraftRunKey(U, "same words")).not.toBe(flowDraftRunKey(U, "same words"));
+  });
+  it("rephrase: the text and the tone", () => {
+    const a = rephraseRunKey(U, { text: "Hi Sam, the plan is $65.", tone: "direct" });
+    expect(rephraseRunKey(U, { text: " Hi Sam, the plan is $65. ", tone: "direct" })).toBe(a);
+    expect(rephraseRunKey(U, { text: "Hi Sam, the plan is $65.", tone: "shorter" })).not.toBe(a);
+    expect(rephraseRunKey(U, { text: "Hi Sam, the plan is $49.", tone: "direct" })).not.toBe(a);
+    expect(rephraseRunKey(ID, { text: "Hi Sam, the plan is $65.", tone: "direct" })).not.toBe(a);
+  });
+  it("course draft: the material and the focus (no focus and a blank one are the same)", () => {
+    const a = courseDraftRunKey(U, { source: "material", topic: "openings" });
+    expect(courseDraftRunKey(U, { source: " material ", topic: " openings " })).toBe(a);
+    expect(courseDraftRunKey(U, { source: "other material", topic: "openings" })).not.toBe(a);
+    expect(courseDraftRunKey(U, { source: "material", topic: "closing" })).not.toBe(a);
+    expect(courseDraftRunKey(U, { source: "material", topic: null })).toBe(courseDraftRunKey(U, { source: "material", topic: "  " }));
+    expect(courseDraftRunKey(ID, { source: "material", topic: "openings" })).not.toBe(a);
+  });
+  it("scenario draft: the call; decision dialogue: the dialogue", () => {
+    const a = scenarioDraftRunKey(U, ID);
+    expect(scenarioDraftRunKey(U, ID2)).not.toBe(a);
+    expect(scenarioDraftRunKey(ID2, ID)).not.toBe(a);
+    expect(topicDecisionRunKey(ID2)).not.toBe(topicDecisionRunKey(ID));
   });
 });

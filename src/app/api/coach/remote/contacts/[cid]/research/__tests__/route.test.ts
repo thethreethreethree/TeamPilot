@@ -24,6 +24,8 @@ const st = vi.hoisted(() => ({
   acc: { text: "Account: Acme. 1 deal you can see." } as unknown,
   recDb: [] as unknown[],
   keys: [] as string[],
+  windows: [] as number[],
+  aiThrows: null as unknown,
   held: new Set<string>(),
 }));
 vi.mock("server-only", () => ({}));
@@ -50,12 +52,19 @@ vi.mock("@/lib/coach/remote/revenue/dealRecord", () => ({
   loadContactRecord: vi.fn(async (db: unknown) => (st.recDb.push(db), st.rec)),
   loadAccountRecord: vi.fn(async (db: unknown) => (st.recDb.push(db), st.acc)),
 }));
-vi.mock("@/lib/claude", () => ({ personaResearchCoach: vi.fn(async (a: { systemPrompt: string; userMessage: string }) => (st.prompts.push({ system: a.systemPrompt, user: a.userMessage }), st.ai)) }));
+vi.mock("@/lib/claude", () => ({
+  personaResearchCoach: vi.fn(async (a: { systemPrompt: string; userMessage: string }) => {
+    st.prompts.push({ system: a.systemPrompt, user: a.userMessage });
+    if (st.aiThrows) throw st.aiThrows;
+    return st.ai;
+  }),
+}));
 vi.mock("@/lib/api/aiRunClaim", async () => {
   const { NextResponse } = await import("next/server");
   return {
-    withAiRunClaim: async (a: { key: string }, run: (c: string) => Promise<unknown>) => {
+    withAiRunClaim: async (a: { key: string; maxDurationSeconds: number }, run: (c: string) => Promise<unknown>) => {
       st.keys.push(a.key);
+      st.windows.push(a.maxDurationSeconds);
       if (st.held.has(a.key)) return NextResponse.json({ error: "This is still being worked on. Check again in a minute.", building: true }, { status: 409 });
       return run("won");
     },
@@ -85,7 +94,9 @@ function q(table: string) {
 const callerDb = { from: q };
 vi.mock("@/lib/api/callerScopedDb", () => ({ callerScopedDb: () => callerDb }));
 
-import { GET, POST } from "../route";
+import { GET, POST, maxDuration } from "../route";
+import { PERSONA_MAX_S } from "@/lib/coach/remote/revenue/personaResearchRun";
+import { LlmError } from "@/lib/llm/errors";
 const P = { params: Promise.resolve({ cid: CID }) };
 const get = () => GET(new NextRequest("http://x/api"), P);
 const post = () => POST(new NextRequest("http://x/api", { method: "POST" }), P);
@@ -116,6 +127,8 @@ beforeEach(() => {
   st.hidden = new Set(["s6"]);
   st.hiddenArgs = [];
   st.hiddenThrows = false;
+  st.windows = [];
+  st.aiThrows = null;
   st.loaded = [];
   st.ai = { text: JSON.stringify({ priorities: [{ text: "People in this role asked about uptime.", cites: [{ call: "C1", seq: 1 }, { call: "C2", seq: 2 }] }], pains: [{ text: "Uncited.", cites: [] }] }) };
   st.prompts = [];
@@ -203,6 +216,30 @@ describe("POST: one claimed run on a press", () => {
     expect((await untitled.json()).error).toMatch(/Add Dana's job title first/);
     expect(st.prompts).toEqual([]);
     expect(st.keys).toEqual([]);
+  });
+  // Review round 47: the server's window (PERSONA_MAX_S, the claim's stale window) is the route's maxDuration.
+  it("claims the run for the route's own maxDuration", async () => {
+    await post();
+    expect(PERSONA_MAX_S).toBe(maxDuration);
+    expect(st.windows).toEqual([maxDuration]);
+  });
+  // Review round 47: a model call that threw answered an empty 500, which the screen held as "may still be running".
+  it("a model call that throws answers one sentence, never an empty 500", async () => {
+    st.aiThrows = new LlmError({ kind: "timeout", message: "DeepSeek API error 504: upstream", provider: "deepseek", status: 504 });
+    const t = await post();
+    expect(t.status).toBe(502);
+    expect(await t.json()).toEqual({ error: "The AI took too long to respond. Please try again.", kind: "timeout" });
+    st.aiThrows = new LlmError({ kind: "rate_limit", message: "429", provider: "deepseek", status: 429 });
+    expect((await post()).status).toBe(429);
+    st.aiThrows = new LlmError({ kind: "auth", message: "DeepSeek API error 401: bad key", provider: "deepseek", status: 401 });
+    const auth = await post();
+    expect(auth.status).toBe(502);
+    expect(JSON.stringify(await auth.json())).not.toContain("DeepSeek");
+    st.aiThrows = new Error("boom");
+    const other = await post();
+    expect(other.status).toBe(500);
+    expect((await other.json()).error).toBe("Couldn't run the research, and nothing was kept. Try again.");
+    st.aiThrows = null;
   });
   it("suppressed → 409; an unusable reply → 502; an unknown contact → 404", async () => {
     st.ai = { text: "", suppressed: true };

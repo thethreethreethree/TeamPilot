@@ -6,6 +6,8 @@ import { readBody, RippleTraceSchema } from "@/lib/api/validate";
 import { rateLimit } from "@/lib/api/rateLimit";
 import { LlmError } from "@/lib/llm/errors";
 import { llmPublicMessage } from "@/lib/llm/publicMessage";
+import { withAiRunClaim } from "@/lib/api/aiRunClaim";
+import { rippleTraceRunKey } from "@/lib/api/webRunKeys";
 
 // LLM route: allow a longer LLM/stream budget than Vercel's short default (class-swept
 // 2026-07-09 — 50e4ba1 declared maxDuration on finalize/summarize only; this closes the class).
@@ -36,14 +38,20 @@ export async function POST(req: NextRequest) {
     // No company (signed out of a team, or removed): refuse before any paid AI call. Leaving companyId
     // out would skip the §3.4 control gate and bill nobody (review 2026-12-14).
     if (!companyId) return NextResponse.json({ error: "Your account is not on a team." }, { status: 403 });
-    const ripples = await traceRipples({
-      problemTitle: body.problemTitle,
-      diagnosis: body.diagnosis,
-      candidateAction: body.candidateAction,
-      contextSummary: body.contextSummary ?? "",
-      companyId,
+    const contextSummary = body.contextSummary ?? "";
+    // One paid trace at a time per person and action (sweep 2026-12-26): the trace is never saved by the server, so a
+    // second press while the first was still being written found nothing and paid again. It now gets the 409 busy answer.
+    const key = rippleTraceRunKey(_authData.user.id, { problemTitle: body.problemTitle, diagnosis: body.diagnosis, candidateAction: body.candidateAction, contextSummary });
+    return await withAiRunClaim({ key, companyId, maxDurationSeconds: maxDuration, label: "diagnosis/ripple-trace" }, async () => {
+      const ripples = await traceRipples({
+        problemTitle: body.problemTitle,
+        diagnosis: body.diagnosis,
+        candidateAction: body.candidateAction,
+        contextSummary,
+        companyId,
+      });
+      return NextResponse.json({ ripples });
     });
-    return NextResponse.json({ ripples });
   } catch (err) {
     if (err instanceof LlmError) {
       return NextResponse.json(

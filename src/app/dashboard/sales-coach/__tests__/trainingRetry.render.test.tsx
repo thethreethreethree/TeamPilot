@@ -42,7 +42,8 @@ describe("Training page failure lines offer Try again", () => {
       if (u.includes("my-training")) return json({ dissectCount: 1, growthAreas: ["Open with a question"], strategies: [] });
       if (u.includes("coaching-material")) {
         guideAsks += 1;
-        return guideFails ? json({}, 500) : json({ material: { overview: "Lead with curiosity.", keyMoves: [], watchOuts: [], exampleLines: [] } });
+        // A refusal with a sentence (sweep 2026-12-26: an empty 500 may still be writing, so it is held, not offered again).
+        return guideFails ? json({ error: "Couldn't load a guide right now." }, 500) : json({ material: { overview: "Lead with curiosity.", keyMoves: [], watchOuts: [], exampleLines: [] } });
       }
       return json({}, 404);
     }));

@@ -316,7 +316,7 @@ function TeamChatListInner() {
         {/* Topic list */}
         {loadError && !loading && (
           <div className="glass-card p-4 border border-red-500/30 bg-red-500/[0.04] flex items-center gap-3">
-            <p className="flex-1 text-xs text-red-300">{loadError}</p>
+            <p role="alert" className="flex-1 text-xs text-red-300">{loadError}</p>
             <button
               type="button"
               onClick={() => void refresh()}

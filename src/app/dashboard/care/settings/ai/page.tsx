@@ -8,6 +8,11 @@ import { AdaptiveKnowledgePanel } from "@/components/care/AdaptiveKnowledgePanel
 import { JeffGuidancePanel } from "@/components/care/JeffGuidancePanel";
 import { DocUploadButton } from "@/components/sales-coach/DocUploadButton";
 import { LearningHint } from "@/components/learning/LearningHint";
+import { answerMayHaveLanded } from "@/lib/http/fetchJson";
+
+// No answer, or a gateway page with no sentence: the save may have landed. Saving the same settings again is safe (the
+// route upserts by company), so it says that rather than "could not be reached" (sweep 2026-12-26).
+const SAVE_NO_ANSWER = "The server did not answer, so the settings may or may not have been saved. Your edits are still here, and saving them again is safe.";
 
 /**
  * /dashboard/care/settings/ai — the "AI & Personality" tab.
@@ -114,13 +119,15 @@ export default function CareAiSettingsPage() {
         toast.success("Saved", "AI personality updated.");
       } else {
         // The route's own sentence when it gives one (a signed-out session, a refused value), not a bare "Couldn't save".
-        const said = ((await res.json().catch(() => null)) as { error?: unknown } | null)?.error;
-        toast.error(typeof said === "string" ? `Couldn't save — ${said}` : "Couldn't save.");
+        const body = (await res.json().catch(() => null)) as { error?: unknown } | null;
+        const said = body?.error;
+        if (answerMayHaveLanded(res.status, body)) toast.error(SAVE_NO_ANSWER);
+        else toast.error(typeof said === "string" ? `Couldn't save — ${said}` : "Couldn't save.");
       }
     } catch {
       // No answer had no catch: an unhandled rejection that said nothing. The edits stay in the form; saving the same
       // settings again is safe.
-      toast.error("The server could not be reached, so the settings may not have saved. Your edits are still here: save again.");
+      toast.error(SAVE_NO_ANSWER);
     } finally {
       setSaving(false);
     }

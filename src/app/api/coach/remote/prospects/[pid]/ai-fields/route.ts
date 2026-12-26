@@ -12,6 +12,8 @@ import { allowed, REVIEW_CALLS, REVIEW_LINES } from "@/lib/coach/remote/revenue/
 import { coerceValue, replayFields, sameValue, withoutHiddenAnswers, type AiField } from "@/lib/coach/remote/revenue/aiFields";
 import { runAgentsForFieldChanged, changeFireKey } from "@/lib/coach/remote/engage/agents";
 import { fillAiFields, readFieldEvents } from "@/lib/coach/remote/revenue/aiFieldsRun";
+import { withAiRunClaim } from "@/lib/api/aiRunClaim";
+import { aiFieldsRunKey } from "@/lib/coach/paidRunKeys";
 
 export const maxDuration = 90;
 
@@ -25,6 +27,8 @@ export const maxDuration = 90;
  * calls), so the AI only reads calls this person may open. A person's value goes through the caller's client (0470's
  * policy: only the deal's rep or a manager the tree allows validates); the AI's answers are written with the service
  * role after those reads, and only where they cite a line (0373's split).
+ * A fill holds a run claim per deal (sweep 2026-12-26): a second press while one is still reading is a 409 `building`,
+ * never paid twice.
  */
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const MISSING = new Set(["PGRST205", "42P01", "42883"]);
@@ -130,10 +134,14 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ pid
   if (dc === "failed") return NextResponse.json({ error: "Couldn't read this deal's calls." }, { status: 500 });
   if (!dc.linked) return NextResponse.json({ error: "Link calls to this deal first — the AI fields are read from its calls." }, { status: 409 });
   if (!dc.calls.length) return NextResponse.json({ error: "This deal's calls have no transcripts to read yet." }, { status: 409 });
-  const fr = await fillAiFields(createAdminClient(), { companyId: String(r.deal.company_id), prospectId: pid, actorId: ctx.userId, calls: dc.calls });
-  if (fr === "suppressed") return NextResponse.json({ error: "The coach isn't answering on this account right now." }, { status: 409 });
-  if (fr === "unusable") return NextResponse.json({ error: "The AI's answer didn't come back usable — try again." }, { status: 502 });
-  if (fr === "no_fields") return NextResponse.json({ error: "Your company hasn't set up AI fields yet." }, { status: 409 });
-  if (fr === "failed" || fr === "unchanged") return NextResponse.json({ error: "The fields were read but couldn't be saved — try again." }, { status: 500 });
-  return NextResponse.json({ ok: true, found: fr.found, of: fr.of, calls: fr.calls });
+  const companyId = String(r.deal.company_id);
+  const calls = dc.calls;
+  return withAiRunClaim({ key: aiFieldsRunKey(pid), companyId, maxDurationSeconds: maxDuration, label: "deal-ai-fields" }, async () => {
+    const fr = await fillAiFields(createAdminClient(), { companyId, prospectId: pid, actorId: ctx.userId, calls });
+    if (fr === "suppressed") return NextResponse.json({ error: "The coach isn't answering on this account right now." }, { status: 409 });
+    if (fr === "unusable") return NextResponse.json({ error: "The AI's answer didn't come back usable — try again." }, { status: 502 });
+    if (fr === "no_fields") return NextResponse.json({ error: "Your company hasn't set up AI fields yet." }, { status: 409 });
+    if (fr === "failed" || fr === "unchanged") return NextResponse.json({ error: "The fields were read but couldn't be saved — try again." }, { status: 500 });
+    return NextResponse.json({ ok: true, found: fr.found, of: fr.of, calls: fr.calls });
+  });
 }

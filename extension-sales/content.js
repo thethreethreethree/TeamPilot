@@ -650,6 +650,14 @@
       release();
       return;
     }
+    // Held: an earlier press may still be running and would be paid for again (sweep 2026-12-26).
+    if (heldUntil(tool.key)) {
+      paintHold(tool);
+      setHoldLine(tool, heldLine(tool, toolHolds[tool.key]));
+      release();
+      return;
+    }
+    setHoldLine(tool, "");
     // Capture for this run (no manual Capture button): if the rep HIGHLIGHTED text, coach exactly that (the
     // manual escape hatch); otherwise refresh the PAGE read so the tool acts on the CURRENT conversation. Skip
     // entirely when the rep uploaded a file, so we don't clobber their upload.
@@ -765,6 +773,7 @@
     // so a failed request never wedges the panel into a permanent "busy" that ignores the next click.
     try {
       if (!alive()) return;
+      const pressedAt = Date.now();
       const stopProgress = startProgress(
         out,
         tool.key === "suggested"
@@ -783,7 +792,9 @@
         // the connection failed, which would be untrue advice under the update notice.
         if (!extensionGone()) await new Promise((r) => setTimeout(r, STALE_SETTLE_MS));
         if (stale || extensionGone()) return goStale();
-        out.innerHTML = `<p class="sc-err">Couldn't reach the Sales Coach. Try again.</p>`;
+        // The worker may have sent it before the channel closed: held, never "couldn't reach" (sweep 2026-12-26).
+        out.innerHTML = "";
+        holdTool(tool, pressedAt, false);
         return;
       }
       stopProgress();
@@ -803,14 +814,17 @@
         if (signinBtn) signinBtn.addEventListener("click", openConnect);
         return;
       }
-      if (resp && resp.status === 0 && resp.data?.error === "network") {
-        // The worker's fetch never reached a server. Name the host so a stale local-dev `apiBase` override is
-        // self-evident instead of a mystery "network" (an actionable failure, not a vague one).
-        const host = resp.data.host || "the backend";
-        const hint = resp.data.custom
-          ? ` A custom API address is set (${host}) — make sure that dev server is running, or clear the apiBase override.`
-          : " Check your connection, then try again.";
-        out.innerHTML = `<p class="sc-err">Couldn't reach ${esc(host)}.${esc(hint)}</p>`;
+      // No answer, a 409 "still being worked on", a 5xx or 408 with no sentence, or a 2xx with no read in it: the run may
+      // still be going and is held (sweep 2026-12-26). The worker's fetch failing can be a connection cut after the request
+      // went out, so it is held too; a custom local-dev `apiBase` is still named, so a stopped dev server is self-evident.
+      const busyRun = !!resp && resp.status === 409 && resp.data?.building === true;
+      const status = resp ? resp.status : 0;
+      if (!resp || status === 0 || busyRun || ((status >= 500 || status === 408) && !sentenceOf(resp.data)) || (status >= 200 && status < 300 && !answeredFor(tool.key, resp.data))) {
+        out.innerHTML = "";
+        holdTool(tool, pressedAt, busyRun);
+        if (resp && status === 0 && resp.data?.custom) {
+          out.innerHTML = `<p class="sc-muted">A custom API address is set (${esc(resp.data.host || "the backend")}). Make sure that dev server is running, or clear the apiBase override.</p>`;
+        }
         return;
       }
       if (!resp || resp.status < 200 || resp.status >= 300) {
@@ -820,7 +834,7 @@
         // eslint-disable-next-line no-console
         console.error("[sales-coach] tool request failed:", tool.endpoint, "→ HTTP", resp?.status, resp?.data);
         const detail =
-          resp?.data?.error ||
+          sentenceOf(resp?.data) ||
           (resp?.data?._nonjson ? `HTTP ${resp?.status}: ${resp.data._nonjson}` : `HTTP ${resp?.status ?? "no response"}`);
         out.innerHTML = `<p class="sc-err">Request failed — ${esc(detail)}. Try again.</p>`;
         return;
@@ -895,6 +909,7 @@
         <div class="sc-selinfo" id="sc-selinfo">Reading the conversation…</div>
         <div class="sc-row" id="sc-tools">${toolButtons}</div>
         <div id="sc-inputwrap"></div>
+        <div id="sc-holds"></div>
         <div class="sc-out" id="sc-out"></div>
       </div>
     </div>
@@ -996,6 +1011,137 @@
     true
   );
 
+  // ── A run whose answer was lost stays held (sweep 2026-12-26) ─────────────────────────────────────────────
+  // No tool saves its answer. A press that got no answer, a 2xx cut off, a 5xx or 408 with no sentence of its own, or
+  // the server's 409 "still being worked on" may still be running there, and pressing again paid the model twice. That
+  // tool's Run now stays held with a plain line until the route's maxDuration (60 s on both tool routes) plus 15 s from
+  // the press, then frees with one sentence. Held in the extension's own storage, so closing and opening the panel
+  // inside that window keeps it held. Nothing typed is touched.
+  const HOLDS_KEY = "salesToolHolds";
+  const RUN_HOLD_MS = (60 + 15) * 1000;
+  // toolKey → { until, busy }: busy when the server said a run is already going.
+  const toolHolds = {};
+  const holdTimers = {};
+  function heldUntil(key) {
+    const h = toolHolds[key];
+    return h && typeof h.until === "number" && h.until > Date.now() ? h.until : 0;
+  }
+  function holdClock(until) {
+    try {
+      return new Date(until).toLocaleTimeString([], { hour: "numeric", minute: "2-digit", second: "2-digit" });
+    } catch {
+      return "about a minute from now";
+    }
+  }
+  function heldLine(tool, h) {
+    return h.busy
+      ? `${tool.label} is still being worked on. It stays held until ${holdClock(h.until)}, so it is not paid for twice.`
+      : `${tool.label} did not answer, so it may still be working. It stays held until ${holdClock(h.until)}, so it is not paid for twice.`;
+  }
+  function freedLine(tool) {
+    return `${tool.label} did not come back. You can ask for it again.`;
+  }
+  // One line per tool, in its own box that no result redraws, so running another tool never hides it.
+  function setHoldLine(tool, text) {
+    const box = root.getElementById("sc-holds");
+    if (!box) return;
+    let line = box.querySelector(`[data-hold="${tool.key}"]`);
+    if (!text) {
+      if (line) line.remove();
+      return;
+    }
+    if (!line) {
+      line = document.createElement("p");
+      line.className = "sc-muted";
+      line.setAttribute("role", "status");
+      line.dataset.hold = tool.key;
+      box.append(line);
+    }
+    line.textContent = text;
+  }
+  // The tool's own Run: its toolbar button for a tool that runs straight away, the box's Run for one that takes text.
+  // A held tool that takes text still opens its box, so what was typed can be read.
+  function paintHold(tool) {
+    if (stale) return;
+    const held = !!heldUntil(tool.key);
+    const btn = root.querySelector(`.sc-tool[data-i="${tools.indexOf(tool)}"]`);
+    if (btn && !tool.input) btn.disabled = held;
+    const wrap = root.getElementById("sc-inputwrap");
+    const run = root.getElementById("sc-run");
+    if (run && wrap && wrap.dataset.tool === tool.key) run.disabled = held;
+  }
+  let holdsSaving = Promise.resolve();
+  // Writes a hold, or (cleared) takes this one out: a newer hold a reopened panel wrote for the tool is left alone.
+  function storeHold(key, value, cleared) {
+    holdsSaving = holdsSaving.then(async () => {
+      try {
+        const got = await chrome.storage.local.get(HOLDS_KEY);
+        const all = { ...((got && got[HOLDS_KEY]) || {}) };
+        if (value) all[key] = value;
+        else if (all[key] && cleared && all[key].until === cleared.until) delete all[key];
+        await chrome.storage.local.set({ [HOLDS_KEY]: all });
+      } catch {
+        /* storage unavailable: held for as long as the panel is open */
+      }
+    });
+    return holdsSaving;
+  }
+  function scheduleFree(tool) {
+    clearTimeout(holdTimers[tool.key]);
+    const h = toolHolds[tool.key];
+    if (!h) return;
+    holdTimers[tool.key] = setTimeout(() => {
+      if (toolHolds[tool.key] !== h) return;
+      delete toolHolds[tool.key];
+      void storeHold(tool.key, null, h);
+      paintHold(tool);
+      if (!stale) setHoldLine(tool, freedLine(tool));
+    }, Math.max(0, h.until - Date.now()));
+  }
+  function holdTool(tool, pressedAt, busy) {
+    const h = { until: pressedAt + RUN_HOLD_MS, busy: !!busy };
+    toolHolds[tool.key] = h;
+    void storeHold(tool.key, h);
+    paintHold(tool);
+    setHoldLine(tool, heldLine(tool, h));
+    scheduleFree(tool);
+  }
+  // The route's own sentence when it wrote one; the worker's "network" is a word, not a sentence.
+  function sentenceOf(data) {
+    const said = data && typeof data.error === "string" ? data.error.trim() : "";
+    return said && said !== "network" ? said : "";
+  }
+  // A 2xx that carries the tool's answer. Anything else is a body cut off on the way.
+  function answeredFor(toolKey, data) {
+    if (!data || typeof data !== "object" || data._nonjson !== undefined) return false;
+    if (toolKey === "dissect") return !!data.dissect && typeof data.dissect === "object";
+    if (toolKey === "suggested") return typeof data.reply === "string";
+    return Object.keys(data).length > 0;
+  }
+  // A hold from a panel that was closed inside its window comes back with this one; one whose time has passed is gone.
+  const holdsLoaded = (async () => {
+    try {
+      const got = await chrome.storage.local.get(HOLDS_KEY);
+      const all = (got && got[HOLDS_KEY]) || {};
+      let pruned = false;
+      for (const [key, h] of Object.entries(all)) {
+        const tool = tools.find((t) => t.key === key);
+        if (tool && h && typeof h.until === "number" && h.until > Date.now() && h.until <= Date.now() + RUN_HOLD_MS) {
+          toolHolds[key] = { until: h.until, busy: !!h.busy };
+          scheduleFree(tool);
+          paintHold(tool);
+          setHoldLine(tool, heldLine(tool, toolHolds[key]));
+        } else {
+          delete all[key];
+          pruned = true;
+        }
+      }
+      if (pruned) await chrome.storage.local.set({ [HOLDS_KEY]: all });
+    } catch {
+      /* storage unavailable */
+    }
+  })();
+
   // Tool buttons: input-bearing tools (coach draft, formulate intent) reveal a textarea + Run; the others run
   // straight on the captured conversation.
   root.querySelectorAll(".sc-tool").forEach((btn) => {
@@ -1047,6 +1193,7 @@
           if (!v && !tool.input.optional) { if (ta) ta.focus(); return; }
           runTool(tool, v);
         });
+        paintHold(tool);
       } else {
         // The box steps aside; its text stays kept for when that tool is opened again.
         wrap.innerHTML = "";
@@ -1138,5 +1285,6 @@
 
   // Auto-capture once on open (best-effort; the rep can re-capture after selecting).
   void draftsLoaded;
+  void holdsLoaded;
   captureConversation();
 })();

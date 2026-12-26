@@ -1,4 +1,17 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
+import { rephraseRunKey } from "@/lib/coach/remote/askRunKey";
+// The run claim (sweep 2026-12-26): the real withAiRunClaim over a stand-in once_claims store.
+const claims = vi.hoisted(() => ({ held: new Set<string>(), calls: [] as Array<[string, string]> }));
+vi.mock("@/lib/coach/remote/onceClaims", () => ({
+  claimOnce: async (_db: unknown, c: { key: string }) => (claims.calls.push(["claim", c.key]), claims.held.has(c.key) ? "taken" : "won"),
+  releaseOnce: async (_db: unknown, c: { key: string }) => void claims.calls.push(["release", c.key]),
+  releaseStaleOnce: async () => false,
+}));
+vi.mock("@/lib/supabase/admin", () => ({ createAdminClient: () => ({ admin: true }) }));
+beforeEach(() => {
+  claims.held.clear();
+  claims.calls = [];
+});
 
 /** POST /api/coach/remote/engage/rephrase (C-ENG-42). Pinned: signed in; a known tone and 10-4000 characters; the
  *  call's own "off" verdict is a 409 (not control-exempt); an invented number is a 502, never returned as their email. */
@@ -37,5 +50,25 @@ describe("rephrase", () => {
     const r = await post({ text, tone: "shorter" });
     expect(r.status).toBe(502);
     expect((await r.json()).error).toMatch(/your email is unchanged/);
+  });
+});
+
+describe("rephrase run claim (sweep 2026-12-26)", () => {
+  it("the same text in the same tone pressed again while it runs: 409 busy, and the AI is asked once", async () => {
+    expect((await post({ text, tone: "direct" })).status).toBe(200);
+    const key = rephraseRunKey("r1", { text, tone: "direct" });
+    expect(claims.calls).toEqual([["claim", key], ["release", key]]);
+    claims.held.add(key);
+    const r = await post({ text, tone: "direct" });
+    expect(r.status).toBe(409);
+    expect(await r.json()).toEqual({ error: "This is still being worked on. Check again in a minute.", building: true });
+    expect(st.calls).toHaveLength(1);
+  });
+  it("another tone is not held; a refusal before the run takes no claim", async () => {
+    claims.held.add(rephraseRunKey("r1", { text, tone: "direct" }));
+    expect((await post({ text, tone: "shorter" })).status).toBe(200);
+    claims.calls = [];
+    expect((await post({ text: "hi", tone: "shorter" })).status).toBe(400);
+    expect(claims.calls).toEqual([]);
   });
 });

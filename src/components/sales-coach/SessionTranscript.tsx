@@ -10,10 +10,12 @@ import { CALL_COMMENTS_CHANGED } from "@/lib/coach/remote/callCommentsEvent";
 import { errorText } from "@/lib/http/errorText";
 import { sendJson } from "@/lib/http/fetchJson";
 import { madeSincePress } from "@/lib/http/madeSincePress";
-import { lostVerdict, markLost, startLostRun, type LostRead, type LostRun } from "@/lib/http/lostAnswer";
+import { lostRunEndsAt, lostVerdict, markLost, startLostRun, type LostRead, type LostRun } from "@/lib/http/lostAnswer";
+import { COMMENT_ROUTE_MAX_S } from "@/lib/coach/remote/commentRouteWindow";
 import StillRunningLine from "@/components/ui/StillRunningLine";
 import { TRANSCRIPT_EDIT_MAX_S } from "@/lib/coach/remote/transcriptEditBudget";
 import LoadFailedLine from "@/components/ui/LoadFailedLine";
+
 
 /**
  * SessionTranscript — a collapsible full-transcript view for a session (partner meeting 9/2, John Ramos: admin
@@ -93,10 +95,15 @@ export function SessionTranscript({
   // shows none) offers Send again anyway; "unclear" (one whose time cannot be read) says it may be an earlier one and
   // offers the same; "failed" keeps Send off until Try again reads them (sweep 2026-12-25: the only way out was to
   // change the words, and the manager may want the same words). `still`: a Try again whose read failed again.
-  type CommentHold = { seq: number; text: string; pressedAt: number; read: "absent" | "unclear" | "failed"; still: boolean };
+  // "running" (sweep 2026-12-26, as RemoteCallComments): a read straight after a lost answer can come before the insert
+  // still in flight, so "not there" before endsAt (the route's time plus the margin, from the press) keeps Send off
+  // behind a read-only Check again, and the comments are read again by themselves once that time is up.
+  type CommentHold = { seq: number; text: string; pressedAt: number; endsAt: number; read: "absent" | "unclear" | "failed" | "running"; still: boolean };
   const [commentUnsure, setCommentUnsure] = useState<CommentHold | null>(null);
   const commentHeld = (seq: number) => commentUnsure !== null && commentUnsure.seq === seq && draftOf(seq).trim() === commentUnsure.text;
-  const commentShut = (seq: number) => commentHeld(seq) && commentUnsure?.read === "failed";
+  const commentShut = (seq: number) => commentHeld(seq) && (commentUnsure?.read === "failed" || commentUnsure?.read === "running");
+  const commentTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  useEffect(() => () => { if (commentTimer.current) clearTimeout(commentTimer.current); }, []);
   const [commented, setCommented] = useState<{ seq: number; ok: boolean; text: string } | null>(null);
   const [commentRetrying, setCommentRetrying] = useState(false);
   // The call's comments as this viewer reads them, or null when the read failed.
@@ -111,6 +118,7 @@ export function SessionTranscript({
     }
   };
   const settleComment = (h: Omit<CommentHold, "read" | "still">, read: NonNullable<Awaited<ReturnType<typeof readCallComments>>>) => {
+    if (commentTimer.current) { clearTimeout(commentTimer.current); commentTimer.current = null; }
     const same = read.moments.filter((m) => m.kind === "comment" && !m.parentId && !!read.viewerId && m.authorId === read.viewerId && (m.detail ?? "").trim() === h.text);
     const since = same.map((m) => madeSincePress(m.createdAt, h.pressedAt));
     if (since.includes(true)) {
@@ -121,7 +129,18 @@ export function SessionTranscript({
       }
       return setCommented({ seq: h.seq, ok: true, text: "The server did not answer, but the comment was saved. It is in the call's comments." });
     }
+    if (!since.includes(null) && Date.now() < h.endsAt) {
+      setCommentUnsure({ ...h, read: "running", still: false });
+      commentTimer.current = setTimeout(() => void readAndSettle(h), h.endsAt - Date.now() + 250);
+      return;
+    }
     setCommentUnsure({ ...h, read: since.includes(null) ? "unclear" : "absent", still: false });
+  };
+  // A read of the comments for a held comment; one that fails says so and keeps Send off.
+  const readAndSettle = async (h: Omit<CommentHold, "read" | "still">) => {
+    const read = await readCallComments();
+    if (!read) return setCommentUnsure({ ...h, read: "failed", still: false });
+    settleComment(h, read);
   };
   const recheckComment = async () => {
     const h = commentUnsure;
@@ -129,7 +148,8 @@ export function SessionTranscript({
     setCommentRetrying(true);
     try {
       const read = await readCallComments();
-      if (!read) return setCommentUnsure({ ...h, still: true });
+      // "It still did not load" only after a Try again on a read that had already failed.
+      if (!read) return setCommentUnsure({ ...h, read: "failed", still: h.read === "failed" });
       settleComment(h, read);
     } finally {
       setCommentRetrying(false);
@@ -146,6 +166,7 @@ export function SessionTranscript({
     if (!draftOf(seq).trim() || commentBusy || commentShut(seq)) return;
     const sent = draftOf(seq).trim();
     const pressedAt = Date.now();
+    const endsAt = lostRunEndsAt(startLostRun(COMMENT_ROUTE_MAX_S, pressedAt));
     setCommentBusy(true);
     setCommented(null);
     try {
@@ -160,8 +181,8 @@ export function SessionTranscript({
       if (r.unknown) {
         window.dispatchEvent(new Event(CALL_COMMENTS_CHANGED));
         const read = await readCallComments();
-        if (!read) return setCommentUnsure({ seq, text: sent, pressedAt, read: "failed", still: false });
-        return settleComment({ seq, text: sent, pressedAt }, read);
+        if (!read) return setCommentUnsure({ seq, text: sent, pressedAt, endsAt, read: "failed", still: false });
+        return settleComment({ seq, text: sent, pressedAt, endsAt }, read);
       }
       if (!r.ok) {
         setCommented({ seq, ok: false, text: j.error ?? "Couldn't save the comment." });
@@ -576,7 +597,13 @@ export function SessionTranscript({
                             )}
                           </span>
                           {/* The reason stays whenever the box holds the words, also after the line is closed and reopened. */}
-                          {commentHeld(s.seq) && commentUnsure && (
+                          {commentHeld(s.seq) && commentUnsure?.read === "running" && (
+                            <StillRunningLine onCheck={() => recheckComment()} className="text-[11px] text-amber-700 dark:text-amber-300">
+                              The server did not answer, and the call&apos;s comments read again do not show this comment yet, but it may still
+                              be on its way. Send waits until it has had time to arrive, so the rep is not told twice.
+                            </StillRunningLine>
+                          )}
+                          {commentHeld(s.seq) && commentUnsure && commentUnsure.read !== "running" && (
                             <span role="alert" className="block text-[11px] text-amber-700 dark:text-amber-300">
                               {commentHeldLine(commentUnsure)}
                               {commentShut(s.seq) && (

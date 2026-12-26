@@ -30,9 +30,10 @@ async function saveWith(patch: () => Promise<Response>) {
 }
 
 describe("AI personality Save", () => {
-  it("no answer says the settings may not have saved, and keeps the edits", async () => {
+  const NO_ANSWER = "The server did not answer, so the settings may or may not have been saved. Your edits are still here, and saving them again is safe.";
+  it("no answer says the settings may or may not have saved, and keeps the edits (sweep 2026-12-26)", async () => {
     await saveWith(async () => { throw new TypeError("Failed to fetch"); });
-    expect(toasts.error).toContain("The server could not be reached, so the settings may not have saved. Your edits are still here: save again.");
+    expect(toasts.error).toEqual([NO_ANSWER]);
     expect((screen.getByLabelText("Agent name") as HTMLInputElement).value).toBe("Maya");
   });
 
@@ -42,8 +43,14 @@ describe("AI personality Save", () => {
   });
 
   it("a refusal with no sentence still says it did not save", async () => {
-    await saveWith(async () => new Response("", { status: 500 }));
+    await saveWith(async () => new Response("", { status: 400 }));
     expect(toasts.error).toContain("Couldn't save.");
+  });
+
+  it("a gateway page with no sentence may have saved: it says so, not that it did not save (sweep 2026-12-26)", async () => {
+    await saveWith(async () => new Response("<html>502</html>", { status: 502 }));
+    expect(toasts.error).toEqual([NO_ANSWER]);
+    expect((screen.getByLabelText("Agent name") as HTMLInputElement).value).toBe("Maya");
   });
 
   it("a save whose answer is cut off still saved: it says so and keeps what was sent", async () => {

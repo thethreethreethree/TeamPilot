@@ -10,6 +10,8 @@ import { basisKey } from "@/lib/coach/remote/revenue/dealBrief";
 import { currentDealBrief } from "@/lib/coach/remote/revenue/dealDryRun";
 import { writeDealBrief } from "@/lib/coach/remote/revenue/dealBriefRun";
 import { sinceFromRequest } from "@/lib/coach/remote/revenue/briefWindow";
+import { withAiRunClaim } from "@/lib/api/aiRunClaim";
+import { dealBriefRunKey } from "@/lib/coach/paidRunKeys";
 
 export const maxDuration = 90;
 
@@ -24,6 +26,8 @@ export const maxDuration = 90;
  * hidden calls). The brief is stored with the service role after those reads; every point cites a line (dealBrief.ts).
  * ?window=30|90|180 (C-AI-05): read only the calls from that many days back (briefWindow.ts); the brief for those calls
  * is found again by the same frame. Any other value is a 400.
+ * The write holds a run claim per deal and basis (sweep 2026-12-26): a second press while the first is still being
+ * written is a 409 `building`, never paid twice; once it is saved, a press returns the stored brief.
  */
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -76,12 +80,15 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ pid
   if (!dc.linked) return NextResponse.json({ error: "Link calls to this deal first — the brief is read from its calls." }, { status: 409 });
   if (!dc.calls.length && frame.since) return NextResponse.json({ error: "No call with a transcript in this time frame — pick a longer one." }, { status: 409 });
   if (!dc.calls.length) return NextResponse.json({ error: "This deal's calls have no transcripts yet." }, { status: 409 });
-  const r = await writeDealBrief(createAdminClient(), { companyId: deal.company_id, prospectId: pid, actorId: ctx.userId, aiCompanyId: ctx.companyId, calls: dc.calls });
-  if (r === "suppressed") return NextResponse.json({ error: "The coach isn't answering on this account right now." }, { status: 409 });
-  if (r === "unusable") return NextResponse.json({ error: "The brief didn't come back usable — try again." }, { status: 502 });
-  if (r === "failed") return NextResponse.json({ error: "The brief couldn't be saved — try again." }, { status: 500 });
-  // Always read: a stored brief (same calls) keeps its decisions, and one another request saved a moment earlier may
-  // already have some; a brand-new brief reads as none.
-  const steps = await readStepDecisions(db, r.id);
-  return NextResponse.json({ brief: r.brief, briefId: r.id, steps: steps === "failed" ? null : steps, callDates: callDates(dc.calls), createdAt: r.createdAt, stale: false });
+  const calls = dc.calls;
+  return withAiRunClaim({ key: dealBriefRunKey(pid, basisKey(calls)), companyId: String(deal.company_id), maxDurationSeconds: maxDuration, label: "deal-brief" }, async () => {
+    const r = await writeDealBrief(createAdminClient(), { companyId: deal.company_id, prospectId: pid, actorId: ctx.userId, aiCompanyId: ctx.companyId, calls });
+    if (r === "suppressed") return NextResponse.json({ error: "The coach isn't answering on this account right now." }, { status: 409 });
+    if (r === "unusable") return NextResponse.json({ error: "The brief didn't come back usable — try again." }, { status: 502 });
+    if (r === "failed") return NextResponse.json({ error: "The brief couldn't be saved — try again." }, { status: 500 });
+    // Always read: a stored brief (same calls) keeps its decisions, and one another request saved a moment earlier may
+    // already have some; a brand-new brief reads as none.
+    const steps = await readStepDecisions(db, r.id);
+    return NextResponse.json({ brief: r.brief, briefId: r.id, steps: steps === "failed" ? null : steps, callDates: callDates(calls), createdAt: r.createdAt, stale: false });
+  });
 }

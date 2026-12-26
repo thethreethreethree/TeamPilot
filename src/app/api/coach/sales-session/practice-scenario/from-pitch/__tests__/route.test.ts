@@ -1,4 +1,25 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
+import { fromPitchRunKey } from "@/lib/coach/v5/paidRunKeys";
+// The run claim (sweep 2026-12-26): the real withAiRunClaim over a stand-in once_claims store that holds a key while its run goes.
+const claims = vi.hoisted(() => ({ held: new Set<string>(), calls: [] as Array<[string, string]> }));
+vi.mock("@/lib/coach/remote/onceClaims", () => ({
+  claimOnce: async (_db: unknown, c: { key: string }) => {
+    claims.calls.push(["claim", c.key]);
+    if (claims.held.has(c.key)) return "taken";
+    claims.held.add(c.key);
+    return "won";
+  },
+  releaseOnce: async (_db: unknown, c: { key: string }) => {
+    claims.calls.push(["release", c.key]);
+    claims.held.delete(c.key);
+  },
+  releaseStaleOnce: async () => false,
+}));
+vi.mock("@/lib/supabase/admin", () => ({ createAdminClient: () => ({ admin: true }) }));
+beforeEach(() => {
+  claims.held.clear();
+  claims.calls = [];
+});
 
 /**
  * POST /api/coach/sales-session/practice-scenario/from-pitch — reconstruct a roleplay from a REAL recorded pitch.
@@ -109,5 +130,31 @@ describe("POST /practice-scenario/from-pitch", () => {
     expect(body.focus).toBeNull();
     expect(body.scenario).not.toBeNull(); // still reconstructs from the transcript
     expect(dissectCoachV5).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("from-pitch run claim (sweep 2026-12-26)", () => {
+  it("a second press (a reload) while the first is built is a 409 busy answer, and the rebuild is paid for once", async () => {
+    setup({ pitch: ACCESSIBLE_PITCH, transcript: { text: "Rep: hi. Customer: too pricey." }, analysis: { improvements: ["Price"] } });
+    let finish!: () => void;
+    (dissectCoachV5 as unknown as ReturnType<typeof vi.fn>).mockImplementationOnce(async () => {
+      await new Promise<void>((r) => (finish = r));
+      return { text: "{}" };
+    });
+    const first = POST(req({ pitchId: PID }));
+    await vi.waitFor(() => expect(dissectCoachV5).toHaveBeenCalledTimes(1));
+    const second = await POST(req({ pitchId: PID }));
+    expect(second.status).toBe(409);
+    expect(await second.json()).toEqual({ error: "This is still being worked on. Check again in a minute.", building: true });
+    finish();
+    expect((await first).status).toBe(200);
+    expect(dissectCoachV5).toHaveBeenCalledTimes(1);
+    const key = fromPitchRunKey("rep1", PID);
+    expect(claims.calls).toEqual([["claim", key], ["claim", key], ["release", key]]);
+  });
+  it("no transcript answers without a claim (nothing is paid for)", async () => {
+    setup({ pitch: ACCESSIBLE_PITCH, transcript: null });
+    expect((await POST(req({ pitchId: PID }))).status).toBe(200);
+    expect(claims.calls).toEqual([]);
   });
 });

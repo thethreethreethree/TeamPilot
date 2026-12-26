@@ -8,6 +8,8 @@ import { proposeDecisionDialogue } from "@/lib/claude";
 import { LlmError } from "@/lib/llm/errors";
 import { readyForSystemResponse } from "@/lib/diagnosis/decisionDialogueGate";
 import { llmPublicMessage } from "@/lib/llm/publicMessage";
+import { withAiRunClaim } from "@/lib/api/aiRunClaim";
+import { topicDecisionRunKey } from "@/lib/coach/remote/askRunKey";
 
 /**
  * POST /api/chat/topic-decisions/[id]/respond
@@ -22,6 +24,13 @@ import { llmPublicMessage } from "@/lib/llm/publicMessage";
  * and user_proposal. The PATCH route enforces these for phase
  * advancement; this route re-checks them so a direct caller can't slip
  * an empty dialogue past the System.
+ *
+ * One response per dialogue (sweep 2026-12-26). A second press, a second tab or a teammate pressing while the first
+ * response was being written found nothing saved and paid for a second one, then wrote it over the first and posted a
+ * second timeline marker and event. Now: a dialogue that already has its response returns it, and nothing is paid for
+ * (the read before it is locked once it exists, so there is no later round to answer); the paid run holds a claim keyed
+ * by the dialogue (askRunKey.topicDecisionRunKey), so a press while it runs is a 409 busy answer; the row is read again
+ * inside the claim, and the save only fills an empty response, so a run that raced another never writes a second one.
  */
 
 const FIELDS_SELECT =
@@ -104,6 +113,8 @@ export async function POST(
       { status: 409 }
     );
   }
+  // Already answered: the saved response, and nothing paid for (sweep 2026-12-26).
+  if (row.system_response) return NextResponse.json({ row, already: true });
   if (
     !readyForSystemResponse({
       situation: row.situation,
@@ -120,76 +131,91 @@ export async function POST(
     );
   }
 
-  try {
-    const r = await proposeDecisionDialogue({
-      situation: row.situation,
-      userDiagnosis: row.user_diagnosis,
-      userProposal: row.user_proposal,
-      companyId: row.company_id,
-    });
-    if (r.suppressed) {
-      return NextResponse.json(
-        { suppressed: true, reason: r.reason },
-        { status: 200 }
-      );
+  return withAiRunClaim({ key: topicDecisionRunKey(row.id), companyId: row.company_id, maxDurationSeconds: maxDuration, label: "topic-decision-respond" }, async () => {
+    // Read again inside the claim: a run that ended between the read above and this claim has saved its response.
+    const { data: again, error: againErr } = await supabase.from("chat_topic_decisions").select(FIELDS_SELECT).eq("id", id).maybeSingle();
+    if (againErr) {
+      console.error(`[chat/topic-decisions/[id]/respond] read failed: ${againErr.message}`);
+      return NextResponse.json({ error: "Couldn't load this right now. Try again." }, { status: 500 });
     }
-    // Checked before it is saved: an incomplete reply stored here crashed the card for everyone in the thread.
-    const parsed = parseDecisionDialogue(r.text);
-    if (!parsed) return NextResponse.json({ error: DIALOGUE_INCOMPLETE }, { status: 502 });
+    if (again?.system_response) return NextResponse.json({ row: again, already: true });
+    try {
+      const r = await proposeDecisionDialogue({
+        situation: row.situation,
+        userDiagnosis: row.user_diagnosis,
+        userProposal: row.user_proposal,
+        companyId: row.company_id,
+      });
+      if (r.suppressed) {
+        return NextResponse.json(
+          { suppressed: true, reason: r.reason },
+          { status: 200 }
+        );
+      }
+      // Checked before it is saved: an incomplete reply stored here crashed the card for everyone in the thread.
+      const parsed = parseDecisionDialogue(r.text);
+      if (!parsed) return NextResponse.json({ error: DIALOGUE_INCOMPLETE }, { status: 502 });
 
-    const { data: updated, error: updateErr } = await supabase
-      .from("chat_topic_decisions")
-      .update({ system_response: parsed, phase: "respond" })
-      .eq("id", id)
-      .select(FIELDS_SELECT)
-      .single();
-    if (updateErr || !updated) {
-      console.error("[topic-decisions.respond] update failed:", updateErr); // CWE-209: log detail, return generic
+      // Only an empty response is filled: a run that raced another (a claim that could not be made) keeps the first.
+      const { data: updated, error: updateErr } = await supabase
+        .from("chat_topic_decisions")
+        .update({ system_response: parsed, phase: "respond" })
+        .eq("id", id)
+        .is("system_response", null)
+        .select(FIELDS_SELECT)
+        .maybeSingle();
+      if (!updateErr && !updated) {
+        const { data: saved } = await supabase.from("chat_topic_decisions").select(FIELDS_SELECT).eq("id", id).maybeSingle();
+        if (saved?.system_response) return NextResponse.json({ row: saved, already: true });
+      }
+      if (updateErr || !updated) {
+        console.error("[topic-decisions.respond] update failed:", updateErr); // CWE-209: log detail, return generic
+        return NextResponse.json(
+          { error: "Could not save System response." },
+          { status: 500 }
+        );
+      }
+
+      await supabase.from("chat_messages").insert({
+        topic_id: row.topic_id,
+        company_id: row.company_id,
+        author_id: auth.user.id,
+        kind: "system",
+        body: `System response generated. Engagement → perspective → suggestion now visible in the dialogue card.`,
+      }).then((r) => {
+      // Review 2026-12-14: an unchecked timeline marker vanished silently; the decision is saved, so log, do not fail.
+      if (r.error) console.error(`[chat/topic-decisions/[id]/respond] timeline marker not saved: ${r.error.message}`);
+    });
+
+      await supabase.from("events").insert({
+        company_id: row.company_id,
+        actor: auth.user.id,
+        kind: "decision.system_responded",
+        subject: `chat_topic:${row.topic_id}`,
+        payload: {
+          decision_id: row.id,
+          provider: r.provider,
+          model: r.model,
+          mode: "in_thread",
+        },
+      }).then((r) => {
+      // Review 2026-12-14: an unchecked measurement event vanished silently; the decision is saved, so log, do not fail.
+      if (r.error) console.error(`[chat/topic-decisions/[id]/respond] measurement event not saved: ${r.error.message}`);
+    });
+
+      return NextResponse.json({ row: updated, provider: r.provider, model: r.model });
+    } catch (err) {
+      if (err instanceof LlmError) {
+        return NextResponse.json(
+          { error: llmPublicMessage(err), kind: err.kind },
+          { status: err.kind === "rate_limit" ? 429 : err.status ?? 502 }
+        );
+      }
+      console.error("[chat/topic-decisions/respond] non-LLM failure:", err);
       return NextResponse.json(
-        { error: "Could not save System response." },
+        { error: "Couldn't record the response." },
         { status: 500 }
       );
     }
-
-    await supabase.from("chat_messages").insert({
-      topic_id: row.topic_id,
-      company_id: row.company_id,
-      author_id: auth.user.id,
-      kind: "system",
-      body: `System response generated. Engagement → perspective → suggestion now visible in the dialogue card.`,
-    }).then((r) => {
-    // Review 2026-12-14: an unchecked timeline marker vanished silently; the decision is saved, so log, do not fail.
-    if (r.error) console.error(`[chat/topic-decisions/[id]/respond] timeline marker not saved: ${r.error.message}`);
   });
-
-    await supabase.from("events").insert({
-      company_id: row.company_id,
-      actor: auth.user.id,
-      kind: "decision.system_responded",
-      subject: `chat_topic:${row.topic_id}`,
-      payload: {
-        decision_id: row.id,
-        provider: r.provider,
-        model: r.model,
-        mode: "in_thread",
-      },
-    }).then((r) => {
-    // Review 2026-12-14: an unchecked measurement event vanished silently; the decision is saved, so log, do not fail.
-    if (r.error) console.error(`[chat/topic-decisions/[id]/respond] measurement event not saved: ${r.error.message}`);
-  });
-
-    return NextResponse.json({ row: updated, provider: r.provider, model: r.model });
-  } catch (err) {
-    if (err instanceof LlmError) {
-      return NextResponse.json(
-        { error: llmPublicMessage(err), kind: err.kind },
-        { status: err.kind === "rate_limit" ? 429 : err.status ?? 502 }
-      );
-    }
-    console.error("[chat/topic-decisions/respond] non-LLM failure:", err);
-    return NextResponse.json(
-      { error: "Couldn't record the response." },
-      { status: 500 }
-    );
-  }
 }

@@ -11,6 +11,8 @@ import {
   parsePracticeScenario,
 } from "@/lib/coach/v5/practiceScenario";
 import { corpusForPrompt } from "@/lib/coach/v5/corpusForPrompt";
+import { withAiRunClaim } from "@/lib/api/aiRunClaim";
+import { practiceScenarioRunKey } from "@/lib/coach/v5/paidRunKeys";
 
 /**
  * POST /api/coach/sales-session/practice-scenario — generate ONE realistic practice scenario for a rep's focus skill
@@ -39,13 +41,18 @@ export async function POST(req: NextRequest) {
   const companyId = (profile?.company_id as string | null) ?? null;
   if (!companyId) return NextResponse.json({ error: "No company context." }, { status: 403 });
 
-  const corpus = await corpusForPrompt("app/api/coach/sales-session/practice-scenario", companyId);
-  const r = await dissectCoachV5({
+  // One paid scenario at a time per rep and skill (sweep 2026-12-26): it is never saved, so a second press or a reload
+  // while the first was still being written found nothing and paid again. It now gets the 409 busy answer.
+  const key = practiceScenarioRunKey(auth.user.id, body.focus.trim());
+  return withAiRunClaim({ key, companyId, maxDurationSeconds: maxDuration, label: "practice-scenario" }, async () => {
+    const corpus = await corpusForPrompt("app/api/coach/sales-session/practice-scenario", companyId);
+    const r = await dissectCoachV5({
       engine: "practice_scenario",
-    companyId,
-    systemPrompt: buildScenarioSystemPrompt(corpus?.content) + CONVERSATION_IS_DATA,
-    userMessage: buildScenarioUserMessage(body.focus),
+      companyId,
+      systemPrompt: buildScenarioSystemPrompt(corpus?.content) + CONVERSATION_IS_DATA,
+      userMessage: buildScenarioUserMessage(body.focus),
+    });
+    // Honest fallback: null scenario (not an error) so the client uses the plain focus seed.
+    return NextResponse.json({ scenario: parsePracticeScenario(r.text) });
   });
-  // Honest fallback: null scenario (not an error) so the client uses the plain focus seed.
-  return NextResponse.json({ scenario: parsePracticeScenario(r.text) });
 }

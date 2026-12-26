@@ -35,6 +35,9 @@ import LoadFailedLine from "@/components/ui/LoadFailedLine";
 import StillRunningLine from "@/components/ui/StillRunningLine";
 import { BUSY_RUN_NONE, BUSY_RUN_UNREAD, busyRunSentence, lostVerdict, markLost, stableKey, startLostRun, type LostRead, type LostRun } from "@/lib/http/lostAnswer";
 import { useLatestOnly } from "@/lib/hooks/useLatestOnly";
+import { useHeldRun } from "@/lib/hooks/useHeldRun";
+import { madeSincePress } from "@/lib/http/madeSincePress";
+import { answerMayHaveLanded } from "@/lib/http/fetchJson";
 import { useExperienceMode } from "@/components/experience/ExperienceModeProvider";
 import {
   OUTCOME_LABELS,
@@ -75,6 +78,7 @@ import { sendJson } from "@/lib/http/fetchJson";
 import { fetchJson } from "@/lib/http/fetchJson";
 import { plainBrief } from "@/lib/coach/v5/briefText";
 import { namingSignedOut } from "@/lib/http/signedOut";
+import { freedRunLine, heldRunLine, usePaidRunHold } from "@/lib/http/usePaidRunHold";
 
 /**
  * /dashboard/sales-coach/[id] — session review surface.
@@ -146,6 +150,25 @@ const REVIEW_LOST_UNREAD =
 const REVIEW_LOST_RUNNING =
   "The server has not answered yet, so the review may still be being written. Use Check again in a minute to read it before generating another, so it is not written twice.";
 const REVIEW_LOST_NEW = "The review the server wrote is shown below.";
+
+/**
+ * The coach's read of a call's why, whose answer was lost (sweep 2026-12-26). The read is saved once per outcome, so it
+ * is read back: one saved since the press is shown. Until then, and until the route's time is up since the press, every
+ * "Get the coach's read" is held behind a read-only Check again; after that, a read that worked and showed none frees
+ * it as "Get the coach's read again anyway". A second press while one is reading is the route's 409 `building`, held
+ * the same way. WHY_MAX_S is the why route's maxDuration.
+ */
+export const WHY_MAX_S = 60;
+export const WHY_RUNNING = "The coach's read has not come back yet and may still be being written, so it can't be asked for again until it is saved or its time is up.";
+export const WHY_UNREAD = "Couldn't check whether the coach's read was saved, so it can't be asked for again yet. Use Try again to read it.";
+export const WHY_FREED = "No coach's read was saved since you asked, so you can ask for it again.";
+
+/** The prep route's maxDuration (src/app/api/coach/sales-session/[id]/prep/route.ts). */
+const PREP_MAX_S = 60;
+/** The prep-qa route's maxDuration (src/app/api/coach/sales-session/[id]/prep-qa/route.ts). */
+const PREP_QA_MAX_S = 60;
+const PREP_QA_WHAT = "The coach's answer";
+const PREP_WHAT = "The prep";
 
 export function SessionDetailView({ module }: { module: SessionModule }) {
   const params = useParams<{ id: string }>();
@@ -500,17 +523,19 @@ export function SessionDetailView({ module }: { module: SessionModule }) {
     failed: boolean;
   } | null>(null);
   const [prepping, setPrepping] = useState(false);
+  // The prep is a paid run that is never stored (sweep 2026-12-26): an answer that was lost, or the route's busy answer,
+  // holds Prep me until that run has had time to finish, so one press pays for one prep.
+  const prepRun = usePaidRunHold(PREP_MAX_S);
+  const prepHold = prepRun.holds.prep;
   const getPrep = async () => {
     setPrepping(true);
     setError(null);
     try {
-      const res = await fetch(`/api/coach/sales-session/${id}/prep`, {
-        method: "POST",
-      });
-      if (res.ok) setPrep((await res.json()).prep);
-      else setError("Couldn't build the prep.");
-    } catch {
-      setError("Couldn't build the prep.");
+      const out = await prepRun.send<{ prep?: typeof prep; error?: string }>("prep", () =>
+        fetch(`/api/coach/sales-session/${id}/prep`, { method: "POST" }));
+      if (out.kind === "held" || out.kind === "skipped") return;
+      if (out.kind === "refused") return setError(out.body?.error ?? "Couldn't build the prep.");
+      setPrep(out.body.prep ?? null);
     } finally {
       setPrepping(false);
     }
@@ -526,21 +551,28 @@ export function SessionDetailView({ module }: { module: SessionModule }) {
     failed: boolean;
   } | null>(null);
   const [prepQABusy, setPrepQABusy] = useState(false);
+  // The answer is a paid run that is never stored (sweep 2026-12-26): an answer that was lost, or the route's busy
+  // answer, holds Ask for that question until that run has had time to finish, so one press pays for one answer.
+  const prepQaRun = usePaidRunHold(PREP_QA_MAX_S);
+  const [prepQaRefusal, setPrepQaRefusal] = useState<string | null>(null);
+  const prepQaKey = `qa:${prepQuestion.trim()}`;
+  const prepQaHold = prepQaRun.holds[prepQaKey];
   const askCoach = async () => {
     const q = prepQuestion.trim();
-    if (q.length < 2) return;
+    if (q.length < 2 || prepQaRun.held(`qa:${q}`)) return;
     setPrepQABusy(true);
     setPrepAnswer(null);
+    setPrepQaRefusal(null);
     try {
-      const res = await fetch(`/api/coach/sales-session/${id}/prep-qa`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ question: q }),
-      });
-      if (res.ok) setPrepAnswer((await res.json()).result);
-      else setPrepAnswer({ answer: "", hasAnswer: false, failed: true });
-    } catch {
-      setPrepAnswer({ answer: "", hasAnswer: false, failed: true });
+      const out = await prepQaRun.send<{ result?: { answer: string; hasAnswer: boolean; failed: boolean }; error?: string }>(`qa:${q}`, () =>
+        fetch(`/api/coach/sales-session/${id}/prep-qa`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ question: q }),
+        }));
+      if (out.kind === "held" || out.kind === "skipped") return;
+      if (out.kind === "refused") return setPrepQaRefusal(out.body?.error ?? "Couldn't answer right now. Try again.");
+      setPrepAnswer(out.body.result ?? { answer: "", hasAnswer: false, failed: true });
     } finally {
       setPrepQABusy(false);
     }
@@ -665,34 +697,61 @@ export function SessionDetailView({ module }: { module: SessionModule }) {
   // checked+set synchronously before the first await; released in finally, so a deliberate re-submit (a new
   // hypothesis, after the first completes) is still allowed. (append-only double-write class.)
   const whySubmitRef = useRef(false);
+  // The read after a lost or busy ask (sweep 2026-12-26): "new" when it shows a coach's read saved since the press, true
+  // when it worked without one, false when it failed. The rep's own read it shows is kept, so the composer is not
+  // offered again for a second copy.
+  const whyPressedAt = useRef(0);
+  const readWhyBack = useCallback(async (): Promise<boolean | "new"> => {
+    try {
+      const r = await fetch(`/api/coach/sales-session/${id}/why`, { cache: "no-store" });
+      if (!r.ok) return false;
+      const w = await r.json();
+      if (!w || typeof w !== "object") return false;
+      if (w.repHypothesis) setRepHypothesis(w.repHypothesis);
+      if (w.systemWhy && madeSincePress(w.systemWhyAt, whyPressedAt.current)) {
+        setSystemWhy(w.systemWhy);
+        return "new";
+      }
+      return true;
+    } catch {
+      return false;
+    }
+  }, [id]);
+  const whyHold = useHeldRun({ maxDurationS: WHY_MAX_S, freedLine: WHY_FREED, read: readWhyBack });
+  const whyAskLabel = whyHold.freed && !whyHold.held ? "Get the coach's read again anyway" : "Get the coach's read";
   const submitWhy = async (hypothesisArg?: string) => {
     const h = (hypothesisArg ?? whyDraft).trim();
     if (h.length < 3) return;
-    if (whySubmitRef.current) return;
+    if (whySubmitRef.current || whyHold.held) return;
     whySubmitRef.current = true;
+    const run = whyHold.start();
+    whyPressedAt.current = run.pressedAt;
     setWhyBusy(true);
     setError(null);
+    let res: Response | null = null;
+    type Asked = { error?: string; repHypothesis?: string; systemWhy?: typeof systemWhy; building?: boolean };
+    let b: Asked | null = null;
     try {
-      const res = await fetch(`/api/coach/sales-session/${id}/why`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ hypothesis: h }),
-      });
-      if (res.ok) {
-        const d = await res.json();
-        setRepHypothesis(d.repHypothesis);
-        setSystemWhy(d.systemWhy);
+      try {
+        res = await fetch(`/api/coach/sales-session/${id}/why`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ hypothesis: h }),
+        });
+        b = namingSignedOut(res.status, await res.json().catch(() => null)) as Asked | null;
+      } catch {
+        res = null;
+      }
+      const busyLine = res ? busyRunSentence(res.status, b) : null;
+      if (!res || (res.ok && !b) || (!res.ok && answerMayHaveLanded(res.status, b)) || busyLine) return await whyHold.lose(run, res?.status ?? null, busyLine);
+      if (res.ok && b) {
+        setRepHypothesis(b.repHypothesis ?? null);
+        setSystemWhy(b.systemWhy ?? null);
       } else {
-        const b = (namingSignedOut(res.status, await res.json().catch(() => null))) as {
-          error?: string;
-          repHypothesis?: string;
-        } | null;
         // "Your answer is saved, but…": show it as saved, so the composer is not offered again for a second copy.
         if (b?.repHypothesis) setRepHypothesis(b.repHypothesis);
         setError(b?.error ?? "Couldn't generate the why.");
       }
-    } catch {
-      setError("Couldn't generate the why.");
     } finally {
       setWhyBusy(false);
       whySubmitRef.current = false;
@@ -971,6 +1030,8 @@ export function SessionDetailView({ module }: { module: SessionModule }) {
           <>
             {error && <p role="alert" className="text-xs text-amber-700 dark:text-amber-300">{error}</p>}
             {reviewNote && <p role="status" className="text-xs text-secondary">{reviewNote}</p>}
+            {prepHold && !prepping && <p role="status" className="text-xs text-amber-700 dark:text-amber-300">{heldRunLine(prepHold, PREP_WHAT)}</p>}
+            {prepRun.freed === "prep" && !prepHold && !prepping && <p role="alert" className="text-xs text-amber-700 dark:text-amber-300">{freedRunLine(PREP_WHAT)}</p>}
 
             {/* Coaching (slim): the actions, Ask the coach, outcome, review and live coaching are hidden for a rep's finished call. */}
             {!slim && (
@@ -991,6 +1052,7 @@ export function SessionDetailView({ module }: { module: SessionModule }) {
                 principle="A direction to prepare you is worth more than a script to recite — the call is still yours to run.">
                 <LoadingButton
                   pending={prepping}
+                  disabled={Boolean(prepHold)}
                   onClick={() => void getPrep()}
                   icon={<Lightbulb className="w-3.5 h-3.5" aria-hidden />}
                   className="inline-flex items-center gap-1.5 text-xs px-3 py-1.5 rounded-lg border border-default text-secondary hover:text-primary disabled:opacity-60"
@@ -1197,7 +1259,7 @@ export function SessionDetailView({ module }: { module: SessionModule }) {
                     <LoadingButton
                       pending={prepQABusy}
                       onClick={() => void askCoach()}
-                      disabled={prepQuestion.trim().length < 2}
+                      disabled={prepQuestion.trim().length < 2 || !!prepQaHold}
                       icon={<HelpCircle className="w-3.5 h-3.5" aria-hidden />}
                       className="inline-flex items-center gap-1.5 shrink-0 text-xs font-semibold text-[#09090B] bg-ember-400 hover:bg-ember-500 disabled:opacity-50 px-3 py-2 rounded-lg transition-colors"
                     >
@@ -1205,6 +1267,21 @@ export function SessionDetailView({ module }: { module: SessionModule }) {
                     </LoadingButton>
                   </LearningHint>
                 </div>
+                {prepQaHold && !prepQABusy && (
+                  <p role="status" className="text-[11px] text-amber-700 dark:text-amber-300 pt-1 border-t border-default">
+                    {heldRunLine(prepQaHold, PREP_QA_WHAT, "asking this again stays off")}
+                  </p>
+                )}
+                {prepQaRun.freed === prepQaKey && !prepQaHold && !prepQABusy && !prepAnswer && (
+                  <p role="alert" className="text-[11px] text-amber-700 dark:text-amber-300 pt-1 border-t border-default">
+                    {freedRunLine(PREP_QA_WHAT)}
+                  </p>
+                )}
+                {prepQaRefusal && !prepQABusy && (
+                  <p role="alert" className="text-[11px] text-amber-700 dark:text-amber-300 pt-1 border-t border-default">
+                    {prepQaRefusal}
+                  </p>
+                )}
                 {prepAnswer &&
                   (prepAnswer.failed ? (
                     <p role="alert" className="text-[11px] text-amber-700 dark:text-amber-300 pt-1 border-t border-default">
@@ -1359,11 +1436,11 @@ export function SessionDetailView({ module }: { module: SessionModule }) {
                     <LoadingButton
                       pending={whyBusy}
                       onClick={() => void submitWhy()}
-                      disabled={whyDraft.trim().length < 3}
+                      disabled={whyDraft.trim().length < 3 || !!whyHold.held}
                       icon={<HelpCircle className="w-3.5 h-3.5" aria-hidden />}
                       className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#09090B] bg-ember-400 hover:bg-ember-500 disabled:opacity-50 px-3 py-1.5 rounded-lg transition-colors"
                     >
-                      Get the coach&apos;s read
+                      {whyAskLabel}
                     </LoadingButton>
                   </div>
                 )}
@@ -1408,6 +1485,7 @@ export function SessionDetailView({ module }: { module: SessionModule }) {
                       </p>
                       <LoadingButton
                         pending={whyBusy}
+                        disabled={!!whyHold.held}
                         onClick={() => void submitWhy(repHypothesis ?? undefined)}
                         icon={<HelpCircle className="w-3.5 h-3.5" aria-hidden />}
                         className="inline-flex items-center gap-1.5 text-xs border border-default text-secondary hover:text-primary disabled:opacity-50 px-3 py-1.5 rounded-lg"
@@ -1428,13 +1506,23 @@ export function SessionDetailView({ module }: { module: SessionModule }) {
                   <div className="pt-2 border-t border-default">
                     <LoadingButton
                       pending={whyBusy}
+                      disabled={!!whyHold.held}
                       onClick={() => void submitWhy(repHypothesis)}
                       icon={<HelpCircle className="w-3.5 h-3.5" aria-hidden />}
                       className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#09090B] bg-ember-400 hover:bg-ember-500 disabled:opacity-50 px-3 py-1.5 rounded-lg"
                     >
-                      Get the coach&apos;s read
+                      {whyAskLabel}
                     </LoadingButton>
                   </div>
+                )}
+                {!whyBusy && whyHold.held && whyHold.held.state === "failed" && (
+                  <LoadFailedLine key="why-held-failed" onRetry={whyHold.settle} className="text-[11px] text-amber-700 dark:text-amber-300">{whyHold.held.busy ? BUSY_RUN_UNREAD : WHY_UNREAD}</LoadFailedLine>
+                )}
+                {!whyBusy && whyHold.held && whyHold.held.state === "running" && (
+                  <StillRunningLine key="why-held-running" onCheck={whyHold.settle} className="text-[11px] text-amber-700 dark:text-amber-300">{whyHold.held.busy ?? WHY_RUNNING}</StillRunningLine>
+                )}
+                {whyHold.freed && !whyHold.held && !systemWhy && (
+                  <p role="status" className="text-[11px] text-amber-700 dark:text-amber-300">{whyHold.freed}</p>
                 )}
               </section>
             )}

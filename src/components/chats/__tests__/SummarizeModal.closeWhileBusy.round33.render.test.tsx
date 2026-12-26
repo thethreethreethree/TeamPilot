@@ -1,18 +1,28 @@
 // @vitest-environment jsdom
-import { describe, it, expect, vi, afterEach } from "vitest";
-import { render, screen, cleanup, fireEvent, act } from "@testing-library/react";
+import { describe, it, expect, vi, afterEach, beforeEach } from "vitest";
+import { sseSummary } from "@/test/sse";
+import { render, screen, cleanup, fireEvent, act, waitFor } from "@testing-library/react";
 
 /**
  * 2026-12-25: Escape, the backdrop or Discard while the summary was posting (or the thread was being checked) closed the
  * modal and threw the summary away; a post that then failed had nothing to post again but a new AI run. They wait now.
  */
-vi.mock("@/lib/hooks/useSseStream", () => ({
-  useSseStream: () => ({ status: { state: "done", text: "Ship on Friday; Ana owns QA." }, run: vi.fn(), abort: vi.fn() }),
-}));
+// The summary streams from a stubbed route (sweep 2026-12-26: the modal reads the stream itself, for its paid-run hold).
+beforeEach(() => {
+  vi.stubGlobal("fetch", vi.fn(async () => sseSummary("Ship on Friday; Ana owns QA.")));
+});
 import { SummarizeModal } from "../SummarizeModal";
 import type { ChatTopic } from "@/lib/data/chats";
 
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+});
+/** Rendered, with the summary streamed in and Post on. */
+async function openModal(ui: React.ReactElement) {
+  render(ui);
+  await waitFor(() => expect((screen.getByRole("button", { name: /Post to conversation/ }) as HTMLButtonElement).disabled).toBe(false));
+}
 const topic = { id: "t1", title: "Launch", description: null } as unknown as ChatTopic;
 
 describe("closing the summary while it is out", () => {
@@ -20,7 +30,7 @@ describe("closing the summary while it is out", () => {
     let finish: (v: "unsure" | void) => void = () => {};
     const onPost = vi.fn(() => new Promise<"unsure" | void>((r) => { finish = r; }));
     const onClose = vi.fn();
-    render(<SummarizeModal topic={topic} messages={[]} onClose={onClose} onPost={onPost} />);
+    await openModal(<SummarizeModal topic={topic} messages={[]} onClose={onClose} onPost={onPost} />);
     await act(async () => { fireEvent.click(screen.getByRole("button", { name: /Post to conversation/ })); });
     fireEvent.keyDown(document, { key: "Escape" });
     // Supervisor round 34: the key that did nothing is explained.
@@ -39,7 +49,7 @@ describe("closing the summary while it is out", () => {
     let found: (v: "not-posted") => void = () => {};
     const onCheck = vi.fn(() => new Promise<"not-posted">((r) => { found = r; }));
     const onClose = vi.fn();
-    render(<SummarizeModal topic={topic} messages={[]} onClose={onClose} onPost={async () => "unsure" as const} onCheck={onCheck} />);
+    await openModal(<SummarizeModal topic={topic} messages={[]} onClose={onClose} onPost={async () => "unsure" as const} onCheck={onCheck} />);
     await act(async () => { fireEvent.click(screen.getByRole("button", { name: /Post to conversation/ })); });
     await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Check the thread again" })); });
     fireEvent.keyDown(document, { key: "Escape" });
@@ -57,7 +67,7 @@ describe("closing the summary while it is out", () => {
     const onCheck = vi.fn(() => new Promise<"not-posted">((r) => { found = r; }));
     let calls = 0;
     const onPost = vi.fn(() => (++calls === 1 ? Promise.resolve("unsure" as const) : new Promise<void>(() => {})));
-    render(<SummarizeModal topic={topic} messages={[]} onClose={vi.fn()} onPost={onPost} onCheck={onCheck} />);
+    await openModal(<SummarizeModal topic={topic} messages={[]} onClose={vi.fn()} onPost={onPost} onCheck={onCheck} />);
     await act(async () => { fireEvent.click(screen.getByRole("button", { name: /Post to conversation/ })); });
     await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Check the thread again" })); });
     fireEvent.keyDown(document, { key: "Escape" });

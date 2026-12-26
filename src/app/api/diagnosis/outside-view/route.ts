@@ -6,6 +6,8 @@ import { readBody, OutsideViewSchema } from "@/lib/api/validate";
 import { rateLimit } from "@/lib/api/rateLimit";
 import { LlmError } from "@/lib/llm/errors";
 import { llmPublicMessage } from "@/lib/llm/publicMessage";
+import { withAiRunClaim } from "@/lib/api/aiRunClaim";
+import { outsideViewRunKey } from "@/lib/api/webRunKeys";
 
 // LLM route: allow a longer LLM/stream budget than Vercel's short default (class-swept
 // 2026-07-09 — 50e4ba1 declared maxDuration on finalize/summarize only; this closes the class).
@@ -36,13 +38,19 @@ export async function POST(req: NextRequest) {
     // No company (signed out of a team, or removed): refuse before any paid AI call. Leaving companyId
     // out would skip the §3.4 control gate and bill nobody (review 2026-12-14).
     if (!companyId) return NextResponse.json({ error: "Your account is not on a team." }, { status: 403 });
-    const readings = await generateOutsideViews({
-      currentRead: body.currentRead,
-      evidenceSummary: body.evidenceSummary,
-      count: body.count ?? 3,
-      companyId,
+    const count = body.count ?? 3;
+    // One paid run at a time per person and read (sweep 2026-12-26): the readings are never saved by the server, so a
+    // second press while the first was still being written found nothing and paid again. It now gets the 409 busy answer.
+    const key = outsideViewRunKey(_authData.user.id, { currentRead: body.currentRead, evidenceSummary: body.evidenceSummary, count });
+    return await withAiRunClaim({ key, companyId, maxDurationSeconds: maxDuration, label: "diagnosis/outside-view" }, async () => {
+      const readings = await generateOutsideViews({
+        currentRead: body.currentRead,
+        evidenceSummary: body.evidenceSummary,
+        count,
+        companyId,
+      });
+      return NextResponse.json({ readings });
     });
-    return NextResponse.json({ readings });
   } catch (err) {
     if (err instanceof LlmError) {
       return NextResponse.json(

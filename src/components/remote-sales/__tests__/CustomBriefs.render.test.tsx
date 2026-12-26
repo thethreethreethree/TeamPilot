@@ -109,3 +109,76 @@ describe("BriefTemplatesManager", () => {
     await waitFor(() => expect(container.innerHTML).toBe(""));
   });
 });
+
+describe("CustomBriefs — a run whose answer was lost (sweep 2026-12-26)", () => {
+  const ANSWERS = { answers: [{ question: "Budget?", answer: "Ten.", seqs: [1] }] };
+  // read: what the stored-answers read gives each time (null → the read fails).
+  function serve(post: () => Promise<unknown>, read: () => unknown | null) {
+    const calls = { posts: 0, reads: 0 };
+    vi.stubGlobal("fetch", vi.fn((u: string, init?: { method?: string }) => {
+      if (u.startsWith("/api/coach/remote/brief-templates")) return ok({ available: true, templates: [T] });
+      if (init?.method === "POST") {
+        calls.posts += 1;
+        return post();
+      }
+      calls.reads += 1;
+      // The first read is the panel's own stored-answers read on open: nothing stored yet.
+      if (calls.reads === 1) return ok({ available: true, brief: null });
+      const b = read();
+      return b === null ? ok({ error: "x" }, 500) : ok({ available: true, brief: b });
+    }));
+    return calls;
+  }
+  const press = async () => {
+    fireEvent.click(await screen.findByRole("button", { name: /Answer (from this call|again anyway)/ }));
+    await new Promise((r) => setTimeout(r, 30));
+  };
+
+  it("the read shows the stored answers: they are shown and nothing is run again", async () => {
+    const calls = serve(() => Promise.reject(new TypeError("Failed to fetch")), () => ANSWERS);
+    render(<CustomBriefs sessionId="s1" />);
+    await press();
+    expect(await screen.findByText("Ten.")).toBeTruthy();
+    expect(calls.posts).toBe(1);
+  });
+
+  it("a gateway timeout and nothing stored: probably not run, and Answer again anyway runs it once", async () => {
+    const calls = serve(() => ok({}, 504), () => undefined);
+    render(<CustomBriefs sessionId="s1" />);
+    await press();
+    expect((await screen.findByRole("status")).textContent).toBe(
+      "The server did not answer, and no answers were saved for this brief, so it probably did not run. Press Answer again anyway to run it.",
+    );
+    const again = screen.getByRole("button", { name: "Answer again anyway" }) as HTMLButtonElement;
+    expect(again.disabled).toBe(false);
+    await press();
+    expect(calls.posts).toBe(2);
+  });
+
+  it("no answer and nothing stored yet: it may still be running, the button waits, and Check again only reads", async () => {
+    const calls = serve(() => Promise.reject(new TypeError("Failed to fetch")), () => undefined);
+    render(<CustomBriefs sessionId="s1" />);
+    await press();
+    const line = await screen.findByText(/may still be running/);
+    expect(line.closest("[role=status]")).toBeTruthy();
+    expect((screen.getByRole("button", { name: "Answer from this call" }) as HTMLButtonElement).disabled).toBe(true);
+    const reads = calls.reads;
+    fireEvent.click(screen.getByRole("button", { name: "Check again" }));
+    await new Promise((r) => setTimeout(r, 30));
+    expect(calls.reads).toBe(reads + 1);
+    expect(calls.posts).toBe(1);
+  });
+
+  it("the read fails: the button waits, Try again only reads, and a second failure says it still did not load", async () => {
+    const calls = serve(() => Promise.reject(new TypeError("Failed to fetch")), () => null);
+    render(<CustomBriefs sessionId="s1" />);
+    await press();
+    const line = await screen.findByRole("alert");
+    expect(line.textContent).toContain("could not be read. Use Try again to read them before running it again, so it is not run twice.");
+    expect((screen.getByRole("button", { name: "Answer from this call" }) as HTMLButtonElement).disabled).toBe(true);
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+    await new Promise((r) => setTimeout(r, 30));
+    expect(calls.posts).toBe(1);
+    expect(screen.getByRole("alert").textContent).toContain("It still did not load.");
+  });
+});

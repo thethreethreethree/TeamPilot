@@ -3,6 +3,15 @@
 import { useCallback, useEffect, useState } from "react";
 import LoadFailedLine from "@/components/ui/LoadFailedLine";
 import { Loader2, ShieldCheck, Trash2 } from "lucide-react";
+import { answerMayHaveLanded } from "@/lib/http/fetchJson";
+
+// A write whose answer was lost (sweep 2026-12-26). Each of the three is safe to repeat: setup first removes any setup
+// that was never confirmed, a code checked again changes nothing more, and removing a removed authenticator removes
+// nothing. So the line says it may or may not have happened, rather than that the server was not reached.
+const START_NO_ANSWER = "The server did not answer, so setup may or may not have started. Pressing it again is safe.";
+const CONFIRM_NO_ANSWER =
+  "The server did not answer, so the code may or may not have been accepted. Confirming again is safe, with the newest code if this one has changed.";
+const REMOVE_NO_ANSWER = "The server did not answer, so the authenticator may or may not have been removed. Removing it again is safe.";
 
 /**
  * Settings → Sign-in codes (multi-factor sign-in, 2026-11-23). Add an authenticator app (scan the QR code, type a code
@@ -41,13 +50,13 @@ export function TwoFactorPanel() {
       const r = await fetch("/api/me/mfa", { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" });
       const j = (await r.json().catch(() => ({}))) as { factorId?: string; qr?: string; secret?: string; error?: string };
       if (!r.ok || !j.factorId || !j.qr || !j.secret) {
-        setNote(j.error ?? "Couldn't start setup.");
+        setNote(r.ok || answerMayHaveLanded(r.status, j) ? START_NO_ANSWER : j.error ?? "Couldn't start setup.");
         return;
       }
       setSetup({ factorId: j.factorId, qr: j.qr, secret: j.secret });
       setCode("");
     } catch {
-      setNote("Couldn't reach the server.");
+      setNote(START_NO_ANSWER);
     } finally {
       setBusy(false);
     }
@@ -61,14 +70,14 @@ export function TwoFactorPanel() {
       const r = await fetch("/api/me/mfa/verify", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ factorId: setup.factorId, code }) });
       const j = (await r.json().catch(() => ({}))) as { error?: string };
       if (!r.ok) {
-        setNote(j.error ?? "That code didn't match.");
+        setNote(answerMayHaveLanded(r.status, j) ? CONFIRM_NO_ANSWER : j.error ?? "That code didn't match.");
         return;
       }
       setSetup(null);
       setNote("Sign-in codes are on. From now on, signing in asks for a code from this app.");
       await load();
     } catch {
-      setNote("Couldn't reach the server.");
+      setNote(CONFIRM_NO_ANSWER);
     } finally {
       setBusy(false);
     }
@@ -81,7 +90,7 @@ export function TwoFactorPanel() {
       const r = await fetch("/api/me/mfa", { method: "DELETE", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ factorId: f.id }) });
       const j = (await r.json().catch(() => ({}))) as { error?: string; on?: boolean; removed?: boolean };
       if (!r.ok) {
-        setNote(j.error ?? "Couldn't remove it.");
+        setNote(answerMayHaveLanded(r.status, j) ? REMOVE_NO_ANSWER : j.error ?? "Couldn't remove it.");
         // Removed, but what is left could not be confirmed: the list is read again here so it shows what is there now.
         if (j.removed) await load();
         return;
@@ -89,7 +98,7 @@ export function TwoFactorPanel() {
       setNote(j.on ? "Removed. Your other authenticator still protects sign-in." : "Removed. Signing in no longer asks for a code.");
       await load();
     } catch {
-      setNote("Couldn't reach the server.");
+      setNote(REMOVE_NO_ANSWER);
     } finally {
       setBusy(false);
     }

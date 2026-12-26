@@ -13,6 +13,23 @@ const st = vi.hoisted(() => ({
   briefEq: [] as unknown[][],
 }));
 
+// The run claim (sweep 2026-12-26), as a stand-in that holds a key while its run is going, as once_claims does.
+const claims = vi.hoisted(() => ({ keys: [] as string[], live: new Set<string>() }));
+vi.mock("@/lib/api/aiRunClaim", async () => {
+  const { NextResponse } = await import("next/server");
+  return {
+    withAiRunClaim: async (a: { key: string }, run: (c: string) => Promise<unknown>) => {
+      claims.keys.push(a.key);
+      if (claims.live.has(a.key)) return NextResponse.json({ error: "This is still being worked on. Check again in a minute.", building: true }, { status: 409 });
+      claims.live.add(a.key);
+      try {
+        return await run("won");
+      } finally {
+        claims.live.delete(a.key);
+      }
+    },
+  };
+});
 vi.mock("@/lib/api/rateLimit", () => ({ rateLimit: () => null }));
 vi.mock("@/lib/api/resolveApiAuth", () => ({ resolveApiAuth: vi.fn(async () => ({ userId: "rep-1", companyId: "co1" })) }));
 vi.mock("@/lib/supabase/server", () => ({ createClient: vi.fn() }));
@@ -50,6 +67,8 @@ const ai = vi.mocked(followUpDraftCoach);
 
 beforeEach(() => {
   vi.clearAllMocks();
+  claims.keys = [];
+  claims.live.clear();
   st.session = { id: CALL, context: "phone", companyId: "co1", agentId: "rep-1", clientLabel: "Pat", startedAt: "2026-11-20T10:00:00Z" };
   st.lines = { lines: [{}, {}, {}], version: 1 };
   st.brief = { data: { next_steps: [{ text: "Send pricing" }] }, error: null };
@@ -116,5 +135,26 @@ describe("follow-up drafts — the call's day (review 2026-12-15)", () => {
     expect((await post()).status).toBe(200);
     expect(String(ai.mock.calls[0]![0].userMessage)).toContain("call date: 2026-11-19");
     expect(dayCalls.at(-1)!.toISOString()).toBe("2026-11-20T10:00:00.000Z");
+  });
+});
+
+describe("follow-up drafts — one paid run per call and channel at a time (sweep 2026-12-26)", () => {
+  it("a second press while the first is still writing is a 409 building, and the AI is paid once", async () => {
+    let finish: (v: unknown) => void = () => {};
+    ai.mockImplementationOnce(() => new Promise((res) => (finish = res)) as never);
+    const first = post();
+    await vi.waitFor(() => expect(ai).toHaveBeenCalledTimes(1));
+    const second = await post();
+    expect(second.status).toBe(409);
+    expect(await second.json()).toMatchObject({ building: true });
+    finish({ text: JSON.stringify({ subject: "Next steps", body: "Hi Pat — as promised, pricing attached." }), suppressed: false });
+    expect((await first).status).toBe(200);
+    expect(ai).toHaveBeenCalledTimes(1);
+    expect(claims.keys).toEqual([`followup:${CALL}:email`, `followup:${CALL}:email`]);
+  });
+  it("a press after the first has finished runs again (the claim is given back)", async () => {
+    expect((await post()).status).toBe(200);
+    expect((await post()).status).toBe(200);
+    expect(ai).toHaveBeenCalledTimes(2);
   });
 });

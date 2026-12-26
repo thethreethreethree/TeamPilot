@@ -9,6 +9,8 @@ vi.mock("@/lib/supabase/server", () => ({ createClient: vi.fn() }));
 vi.mock("@/lib/supabase/auth-helpers", () => ({ getCurrentAuthContext: vi.fn() }));
 vi.mock("@/lib/api/rateLimit", () => ({ rateLimit: () => null }));
 vi.mock("@/lib/schedule/ai", () => ({ generateProposal: vi.fn(async () => "Recommend Vera.") }));
+// The run claim (sweep 2026-12-26) is not what this file pins: webRunClaims.route.test.ts covers it.
+vi.mock("@/lib/api/aiRunClaim", () => ({ withAiRunClaim: async (_a: unknown, run: () => Promise<unknown>) => run() }));
 
 import { createClient } from "@/lib/supabase/server";
 import { getCurrentAuthContext } from "@/lib/supabase/auth-helpers";

@@ -21,6 +21,10 @@ import { readJsonObject } from "@/lib/api/readJsonObject";
  * The score's own visibility (0401) and the call's hidden state (0337) are asked of the database again before the
  * write, as the comment writer does; a failed check is a 500, never a write.
  */
+// The insert, its checks and the agents run after it (review round 47): a screen whose answer was lost waits this long
+// plus a margin before a read that does not show the words frees them again (commentRouteWindow's COMMENT_ROUTE_MAX_S).
+export const maxDuration = 60;
+
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 export async function POST(req: NextRequest) {

@@ -8,3 +8,13 @@ export function proposeKey(csv: string, hint: string): string {
   for (let i = 0; i < s.length; i++) h = ((h * 33) ^ s.charCodeAt(i)) >>> 0;
   return `propose:${s.length}:${h.toString(36)}`;
 }
+
+/**
+ * One reading's request and hold key, built from the same two inputs (review round 47). The PDF upload's automatic
+ * reading sent the file alone and held proposeKey(csv, ""), while Analyze checked proposeKey(csv, hint): with a Context
+ * line typed, the hold was not shown and a second paid reading ran (the server's key differed too). Both now send this.
+ */
+export function proposeRequest(csv: string, hint: string): { key: string; body: string } {
+  const contextHint = hint.trim() || undefined;
+  return { key: proposeKey(csv, hint), body: JSON.stringify({ csv, contextHint }) };
+}

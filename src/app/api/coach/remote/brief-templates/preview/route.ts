@@ -12,6 +12,8 @@ import { parseSections } from "@/lib/coach/remote/briefTemplates";
 import { answerSections, loadTrackerHits } from "@/lib/coach/remote/briefTemplatesRun";
 import { sectionTrackers } from "@/lib/coach/remote/briefTemplates";
 import { readJsonObject } from "@/lib/api/readJsonObject";
+import { withAiRunClaim } from "@/lib/api/aiRunClaim";
+import { briefPreviewRunKey } from "@/lib/coach/v5/paidRunKeys";
 
 export const maxDuration = 60;
 
@@ -49,9 +51,14 @@ export async function POST(req: NextRequest) {
   // C-AI-03: tracker sections show where the tracker was heard, read as the manager (the hits' own RLS).
   const hits = await loadTrackerHits(db, sessionId, loaded.version, sectionTrackers(parsed.sections));
   if (hits === null) return NextResponse.json({ error: "Couldn't read where the trackers were heard — try again." }, { status: 500 });
-  const answers = await answerSections(mgr.companyId, sessionId, parsed.sections, loaded.lines, hits);
-  // §2.2: the coach's own verdict, consumed — never re-derived here.
-  if (answers === "suppressed") return NextResponse.json({ answers: null, suppressed: true });
-  if (!answers) return NextResponse.json({ error: "The preview didn't come back usable — try again." }, { status: 502 });
-  return NextResponse.json({ answers });
+  // One paid preview at a time per manager, call and sections (sweep 2026-12-26): nothing is saved, so a second press
+  // while the first was still being answered found nothing and paid again. It now gets the 409 busy answer.
+  const key = briefPreviewRunKey(mgr.userId, sessionId, parsed.sections);
+  return withAiRunClaim({ key, companyId: mgr.companyId, maxDurationSeconds: maxDuration, label: "brief-template-preview" }, async () => {
+    const answers = await answerSections(mgr.companyId, sessionId, parsed.sections, loaded.lines, hits);
+    // §2.2: the coach's own verdict, consumed — never re-derived here.
+    if (answers === "suppressed") return NextResponse.json({ answers: null, suppressed: true });
+    if (!answers) return NextResponse.json({ error: "The preview didn't come back usable — try again." }, { status: 502 });
+    return NextResponse.json({ answers });
+  });
 }

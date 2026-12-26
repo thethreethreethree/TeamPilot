@@ -229,6 +229,10 @@ function Today() {
 
 /** The engage draft route's maxDuration (src/app/api/coach/remote/engage/draft/route.ts). */
 const DRAFT_MAX_S = 60;
+/** The maxDuration of the rephrase, flow draft and agent draft routes (engage/rephrase, engage/flows/draft, agents/draft). */
+const REPHRASE_MAX_S = 60;
+const FLOW_DRAFT_MAX_S = 60;
+const AGENT_DRAFT_MAX_S = 60;
 
 function StepCard({ item, outcomes, onDone, templates = [], reasons }: { item: Item; outcomes: Outcome[]; onDone: () => void | Promise<unknown>; templates?: Template[]; reasons?: string[] }) {
   // C-ENG-17: the subject as sent — the step's, or a picked template's (filled for this person).
@@ -280,19 +284,29 @@ function StepCard({ item, outcomes, onDone, templates = [], reasons }: { item: I
   };
   const draftHold = draftRun.holds.draft;
   const bodyText = draft ?? s?.text ?? "";
+  // A rewrite whose answer was lost, or that the route says is already running, holds the tone menu until that run has
+  // had time to finish (usePaidRunHold, sweep 2026-12-26): a rewrite isn't saved, so one press pays for one rewrite.
+  // The rep's email is never touched by a lost answer, and words changed while it was rewritten are kept.
+  const rephraseRun = usePaidRunHold(REPHRASE_MAX_S);
+  const rephraseHold = rephraseRun.holds.rephrase;
+  const bodyNow = useRef(bodyText);
+  useEffect(() => {
+    bodyNow.current = bodyText;
+  }, [bodyText]);
   const rephrase = async (tone: Tone) => {
     const before = bodyText;
     setRephrasing(true);
     setDraftNote(null);
     try {
-      const r = await fetch("/api/coach/remote/engage/rephrase", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ text: before, tone }) });
-      const j = (await r.json().catch(() => ({}))) as { text?: string; error?: string };
-      if (!r.ok || !j.text) return setDraftNote(j.error ?? "Couldn't rewrite it — your email is unchanged.");
+      const out = await rephraseRun.send<{ text?: string; error?: string }>("rephrase", () =>
+        fetch("/api/coach/remote/engage/rephrase", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ text: before, tone }) }));
+      if (out.kind === "held" || out.kind === "skipped") return;
+      const j = out.body;
+      if (out.kind === "refused" || !j?.text) return setDraftNote(j?.error ?? "Couldn't rewrite it — your email is unchanged.");
+      if (bodyNow.current !== before) return setDraftNote("You changed the email while it was being rewritten, so your words were kept and the rewrite was not used.");
       setBeforeRephrase(before);
       setDraft(j.text);
       setCopied(false);
-    } catch {
-      setDraftNote("Couldn't reach the server — your email is unchanged.");
     } finally {
       setRephrasing(false);
     }
@@ -435,7 +449,7 @@ function StepCard({ item, outcomes, onDone, templates = [], reasons }: { item: I
               )}
               <EngageCollateralPick templates={templates} onAdd={addLine} className={field} />
               {bodyText.trim().length >= 10 && (
-                <select value="" disabled={rephrasing} onChange={(e) => { const t = e.currentTarget.value as Tone; if (t) void rephrase(t); }} aria-label="Change the tone" className={field}>
+                <select value="" disabled={rephrasing || Boolean(rephraseHold)} onChange={(e) => { const t = e.currentTarget.value as Tone; if (t) void rephrase(t); }} aria-label="Change the tone" className={field}>
                   <option value="">{rephrasing ? "Rewriting…" : "Change the tone…"}</option>
                   {TONES.map((t) => <option key={t} value={t}>{TONE_WORDS[t]}</option>)}
                 </select>
@@ -444,6 +458,8 @@ function StepCard({ item, outcomes, onDone, templates = [], reasons }: { item: I
               {draftNote && <span role="alert" className="w-full text-[11px] text-amber-700 dark:text-amber-300">{draftNote}</span>}
               {draftHold && !drafting && <span role="status" className="w-full text-[11px] text-amber-700 dark:text-amber-300">{heldRunLine(draftHold, "The draft")}</span>}
               {draftRun.freed === "draft" && !draftHold && !drafting && <span role="alert" className="w-full text-[11px] text-amber-700 dark:text-amber-300">{freedRunLine("The draft")}</span>}
+              {rephraseHold && !rephrasing && <span role="status" className="w-full text-[11px] text-amber-700 dark:text-amber-300">{heldRunLine(rephraseHold, "The rewrite", "the tone menu stays off")}</span>}
+              {rephraseRun.freed === "rephrase" && !rephraseHold && !rephrasing && <span role="alert" className="w-full text-[11px] text-amber-700 dark:text-amber-300">{freedRunLine("The rewrite")}</span>}
               {item.copy && (
                 <span className={`w-full text-[11px] ${item.copy.email ? "text-muted" : "text-amber-700 dark:text-amber-300"}`}>
                   {item.copy.email ? `${copyWord}s the rep's manager (${item.copy.email}).` : item.copy.failed ? `Couldn't look up the manager's email — add them to ${copyWord} yourself.` : `This step ${copyWord}s the rep's manager, but no manager email is set — set the manager under Team, or add them yourself.`}
@@ -629,18 +645,22 @@ function FlowEditor({ canCompany, onSaved, onMaybeSaved, onCancel }: { canCompan
   const [describe, setDescribe] = useState("");
   const [drafting, setDrafting] = useState(false);
   const [draftNote, setDraftNote] = useState<string | null>(null);
+  // A draft whose answer was lost, or that the route says is already being written, holds Draft it until that run has
+  // had time to finish (usePaidRunHold, sweep 2026-12-26): the draft isn't saved, so one press pays for one draft.
+  const draftRun = usePaidRunHold(FLOW_DRAFT_MAX_S);
+  const draftHold = draftRun.holds["flow-draft"];
   const draft = async () => {
     setDrafting(true);
     setDraftNote(null);
     try {
-      const r = await fetch("/api/coach/remote/engage/flows/draft", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ description: describe.trim() }) });
-      const j = (await r.json().catch(() => ({}))) as { draft?: { name: string; steps: Step[]; dropped: number }; error?: string };
-      if (!r.ok || !j.draft) return setDraftNote(j.error ?? "Couldn't draft it. Build it step by step.");
+      const out = await draftRun.send<{ draft?: { name: string; steps: Step[]; dropped: number }; error?: string }>("flow-draft", () =>
+        fetch("/api/coach/remote/engage/flows/draft", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ description: describe.trim() }) }));
+      if (out.kind === "held" || out.kind === "skipped") return;
+      const j = out.body;
+      if (out.kind === "refused" || !j?.draft) return setDraftNote(j?.error ?? "Couldn't draft it. Build it step by step.");
       setName(j.draft.name);
       setSteps(j.draft.steps);
       setDraftNote(`Drafted ${j.draft.steps.length} step${j.draft.steps.length === 1 ? "" : "s"}${j.draft.dropped ? ` (${j.draft.dropped} couldn't be used and were left out)` : ""} — check every step and fill anything in [brackets] before you save.`);
-    } catch {
-      setDraftNote("Couldn't reach the server. Try again.");
     } finally {
       setDrafting(false);
     }
@@ -668,9 +688,11 @@ function FlowEditor({ canCompany, onSaved, onMaybeSaved, onCancel }: { canCompan
       </div>
       <div className="flex flex-wrap items-start gap-2">
         <textarea value={describe} onChange={(e) => setDescribe(e.currentTarget.value)} maxLength={1000} rows={2} placeholder="Or describe it, e.g. three emails a week apart after a demo, then a call" aria-label="Describe the flow" className={`${field} min-w-0 flex-1`} />
-        <button type="button" disabled={drafting || describe.trim().length < 10} onClick={() => void draft()} className="rounded-lg border border-default px-2 py-1 text-primary disabled:opacity-50">{drafting ? "Drafting…" : "Draft it"}</button>
+        <button type="button" disabled={drafting || Boolean(draftHold) || describe.trim().length < 10} onClick={() => void draft()} className="rounded-lg border border-default px-2 py-1 text-primary disabled:opacity-50">{drafting ? "Drafting…" : "Draft it"}</button>
       </div>
       {draftNote && <p className="text-secondary" role="status">{draftNote}</p>}
+      {draftHold && !drafting && <p role="status" className="text-amber-700 dark:text-amber-300">{heldRunLine(draftHold, "The flow draft")}</p>}
+      {draftRun.freed === "flow-draft" && !draftHold && !drafting && <p role="alert" className="text-amber-700 dark:text-amber-300">{freedRunLine("The flow draft")}</p>}
       <p className="text-[11px] text-muted">Use {"{first_name}"}, {"{company}"}, {"{deal}"}, {"{my_name}"}, {"{my_manager}"} and {"{my_booking_link}"} (set under Templates) in a step; a blank one shows as [company] so you see it before sending.</p>
       <ol className="space-y-2">
         {steps.map((s, i) => (
@@ -1057,22 +1079,27 @@ function Agents() {
   // C-AI-18: describe an agent in plain words; the AI's proposal only fills the editor — nothing is saved until Save.
   const [describe, setDescribe] = useState("");
   const [drafting, setDrafting] = useState(false);
+  // A draft whose answer was lost, or that the route says is already being written, holds Draft it until that run has
+  // had time to finish (usePaidRunHold, sweep 2026-12-26): the draft isn't saved, so one press pays for one draft. The
+  // words in the box stay as typed.
+  const draftRun = usePaidRunHold(AGENT_DRAFT_MAX_S);
+  const draftHold = draftRun.holds["agent-draft"];
   const draftAgent = async () => {
     const sent = describe;
     setDrafting(true);
     setMsg(null);
     try {
-      const r = await fetch("/api/coach/remote/agents/draft", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ description: sent }) });
-      const j = (await r.json().catch(() => ({}))) as { error?: string; draft?: { name: string; trigger: AgentTemplate["trigger"]; actions: AgentTemplate["actions"]; dropped: number; repsMissing?: number } };
-      if (!r.ok || !j.draft) return setMsg(j.error ?? "Couldn't draft that agent — try again.");
+      const out = await draftRun.send<{ error?: string; draft?: { name: string; trigger: AgentTemplate["trigger"]; actions: AgentTemplate["actions"]; dropped: number; repsMissing?: number } }>("agent-draft", () =>
+        fetch("/api/coach/remote/agents/draft", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ description: sent }) }));
+      if (out.kind === "held" || out.kind === "skipped") return;
+      const j = out.body;
+      if (out.kind === "refused" || !j?.draft) return setMsg(j?.error ?? "Couldn't draft that agent — try again.");
       setStart({ key: `draft-${Date.now()}`, name: j.draft.name, why: sent, trigger: j.draft.trigger, actions: j.draft.actions });
       setEditing(true);
       // Only a box still holding the words drafted from is cleared: words changed while it drafted stay (sweep 2026-12-25).
       setDescribe((d) => (d === sent ? "" : d));
       const missing = j.draft.repsMissing ?? 0;
       setMsg(`Drafted from what you wrote${j.draft.dropped ? ` — ${j.draft.dropped} step${j.draft.dropped === 1 ? "" : "s"} it couldn't make valid ${j.draft.dropped === 1 ? "was" : "were"} left out` : ""}.${missing ? ` ${missing} rep${missing === 1 ? "" : "s"} you named ${missing === 1 ? "isn't" : "aren't"} on your team list, so it isn't limited to ${missing === 1 ? "that rep" : "them"}: pick the reps before saving.` : ""} Check when it runs and each action, then save.`);
-    } catch {
-      setMsg("Couldn't reach the server.");
     } finally {
       setDrafting(false);
     }
@@ -1132,12 +1159,14 @@ function Agents() {
             ))}
           </div>
           <div className="flex flex-wrap items-center gap-1.5">
-            <input value={describe} maxLength={1000} onChange={(e) => setDescribe(e.currentTarget.value)} onKeyDown={(e) => { if (e.key === "Enter" && describe.trim().length >= 10 && !drafting) void draftAgent(); }}
+            <input value={describe} maxLength={1000} onChange={(e) => setDescribe(e.currentTarget.value)} onKeyDown={(e) => { if (e.key === "Enter" && describe.trim().length >= 10 && !drafting && !draftHold) void draftAgent(); }}
               aria-label="Describe an agent" placeholder="Or describe it: “when a deal over 10,000 reaches Proposal, write the brief and tell me”" className={`${field} min-w-0 flex-1`} />
-            <button type="button" disabled={drafting || describe.trim().length < 10} onClick={() => void draftAgent()} className="rounded-lg border border-default px-2.5 py-1 font-semibold text-secondary hover:text-primary disabled:opacity-50">
+            <button type="button" disabled={drafting || Boolean(draftHold) || describe.trim().length < 10} onClick={() => void draftAgent()} className="rounded-lg border border-default px-2.5 py-1 font-semibold text-secondary hover:text-primary disabled:opacity-50">
               {drafting ? "Drafting…" : "Draft it"}
             </button>
           </div>
+          {draftHold && !drafting && <p role="status" className="text-amber-700 dark:text-amber-300">{heldRunLine(draftHold, "The agent draft")}</p>}
+          {draftRun.freed === "agent-draft" && !draftHold && !drafting && <p role="alert" className="text-amber-700 dark:text-amber-300">{freedRunLine("The agent draft")}</p>}
         </div>
       )}
       {msg && <p role="status" className="text-secondary">{msg}</p>}

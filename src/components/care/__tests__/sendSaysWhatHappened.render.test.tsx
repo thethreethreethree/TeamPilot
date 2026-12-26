@@ -152,7 +152,7 @@ describe("a send says what happened", () => {
     await screen.findByText("Message from customer Bravo");
     await act(async () => fail(new TypeError("Failed to fetch")));
     await settle();
-    expect(toasts.error).toContain("Your reply in “Order for Alpha” may have been sent: the server could not be reached. Open it and check before writing it again.");
+    expect(toasts.error).toContain("Your reply in “Order for Alpha” may have been sent: the server did not answer. Open it and check before writing it again.");
     expect(keptRaw()).not.toContain("Sent reply, must not return");
     // The reload: a fresh screen on A has an empty composer.
     cleanup();
@@ -171,7 +171,7 @@ describe("a send says what happened", () => {
     fireEvent.change(screen.getByPlaceholderText(PH), { target: { value: "Reply for Alpha" } });
     fireEvent.click(screen.getByRole("button", { name: /^Send$/ }));
     await settle();
-    expect(toasts.error).toContain("The server could not be reached, so this reply may have been sent. Check the conversation before sending it again.");
+    expect(toasts.error).toContain("The server did not answer, so this reply may have been sent. Check the conversation before sending it again.");
     expect((screen.getByPlaceholderText(PH) as HTMLTextAreaElement).value).toBe("Reply for Alpha");
     expect(keptRaw()).not.toContain("Reply for Alpha");
     expect(reads.length).toBeGreaterThan(before);
@@ -439,7 +439,7 @@ describe("a send says what happened", () => {
     fireEvent.change(screen.getByPlaceholderText(PH), { target: { value: "Hello" } });
     fireEvent.click(screen.getByRole("button", { name: /^Send$/ }));
     await settle(); await settle();
-    expect(toasts.error).toEqual(["The server could not be reached, so this reply may have been sent. Check the conversation before sending it again."]);
+    expect(toasts.error).toEqual(["The server did not answer, so this reply may have been sent. Check the conversation before sending it again."]);
     expect(keptRaw()).not.toContain("Hello");
   });
 
@@ -450,7 +450,7 @@ describe("a send says what happened", () => {
     fireEvent.change(screen.getByPlaceholderText(PH), { target: { value: "Hello" } });
     fireEvent.click(screen.getByRole("button", { name: /^Send$/ }));
     await settle(); await settle();
-    expect(toasts.error).toEqual(["The server could not be reached, so this reply may have been sent. Check the conversation before sending it again."]);
+    expect(toasts.error).toEqual(["The server did not answer, so this reply may have been sent. Check the conversation before sending it again."]);
     expect(keptRaw()).not.toContain("Hello");
   });
 

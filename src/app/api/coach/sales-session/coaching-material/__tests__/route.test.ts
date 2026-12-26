@@ -1,4 +1,25 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
+import { coachingMaterialRunKey } from "@/lib/coach/v5/paidRunKeys";
+// The run claim (sweep 2026-12-26): the real withAiRunClaim over a stand-in once_claims store that holds a key while its run goes.
+const claims = vi.hoisted(() => ({ held: new Set<string>(), calls: [] as Array<[string, string]> }));
+vi.mock("@/lib/coach/remote/onceClaims", () => ({
+  claimOnce: async (_db: unknown, c: { key: string }) => {
+    claims.calls.push(["claim", c.key]);
+    if (claims.held.has(c.key)) return "taken";
+    claims.held.add(c.key);
+    return "won";
+  },
+  releaseOnce: async (_db: unknown, c: { key: string }) => {
+    claims.calls.push(["release", c.key]);
+    claims.held.delete(c.key);
+  },
+  releaseStaleOnce: async () => false,
+}));
+vi.mock("@/lib/supabase/admin", () => ({ createAdminClient: () => ({ admin: true }) }));
+beforeEach(() => {
+  claims.held.clear();
+  claims.calls = [];
+});
 
 /**
  * POST /api/coach/sales-session/coaching-material — accepts the web cookie OR a mobile Bearer token (resolveApiAuth).
@@ -74,5 +95,37 @@ describe("coaching-material route (Bearer-enabled)", () => {
       expect.objectContaining({ companyId: "company-A", userMessage: expect.stringContaining("handling the price objection") }),
     );
     await expect(res.json()).resolves.toHaveProperty("material");
+  });
+});
+
+describe("coaching-material run claim (sweep 2026-12-26)", () => {
+  it("a second press of the same skill while the first is written is a 409 busy answer, and the guide is paid for once", async () => {
+    mock(resolveApiAuth).mockResolvedValue({ userId: "u1", companyId: "company-A", role: "rep", isAdmin: false });
+    let finish!: () => void;
+    mock(dissectCoachV5).mockImplementationOnce(async () => {
+      await new Promise<void>((r) => (finish = r));
+      return { text: "{}" };
+    });
+    const first = POST(req("Handling price"));
+    await vi.waitFor(() => expect(dissectCoachV5).toHaveBeenCalledTimes(1));
+    const second = await POST(req(" Handling price "));
+    expect(second.status).toBe(409);
+    expect(await second.json()).toEqual({ error: "This is still being worked on. Check again in a minute.", building: true });
+    finish();
+    expect((await first).status).toBe(200);
+    expect(dissectCoachV5).toHaveBeenCalledTimes(1);
+    const key = coachingMaterialRunKey("u1", "Handling price");
+    expect(claims.calls).toEqual([["claim", key], ["claim", key], ["release", key]]);
+  });
+  it("another skill is another run, and a signed-out press takes no claim", async () => {
+    mock(resolveApiAuth).mockResolvedValue({ userId: "u1", companyId: "company-A", role: "rep", isAdmin: false });
+    await POST(req("A"));
+    await POST(req("B"));
+    expect(claims.calls[0]![1]).not.toBe(claims.calls[2]![1]);
+    claims.calls = [];
+    mock(resolveApiAuth).mockResolvedValue(null);
+    mock(resolveApiUserId).mockResolvedValue(null);
+    expect((await POST(req())).status).toBe(401);
+    expect(claims.calls).toEqual([]);
   });
 });

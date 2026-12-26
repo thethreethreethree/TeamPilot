@@ -5,6 +5,12 @@ import { useRouter } from "next/navigation";
 import { KeyRound, Loader2, Check, X } from "lucide-react";
 import { PasswordInput } from "@/components/ui/PasswordInput";
 import { validateStrongPassword } from "@/lib/auth/passwordPolicy";
+import { answerMayHaveLanded } from "@/lib/http/fetchJson";
+
+// No answer, or a gateway page with no sentence: the password may have been set. Setting it again sets the same password,
+// or the route says it is already set, so pressing it again is safe (sweep 2026-12-26).
+const SET_NO_ANSWER =
+  "The server did not answer, so your password may or may not have been set; pressing Set password again is safe, and says so if it is already set.";
 
 /**
  * Forced first-login password change (Add-agent upgrade, 2026-08-21). A user the admin added with a shared TEAM
@@ -52,6 +58,10 @@ export default function SetPasswordPage() {
       }
       if (!res.ok) {
         const j = await res.json().catch(() => null);
+        if (answerMayHaveLanded(res.status, j)) {
+          setState({ kind: "error", message: SET_NO_ANSWER });
+          return;
+        }
         setState({ kind: "error", message: j?.error ?? "Couldn't set your password. Please try again." });
         return;
       }
@@ -59,7 +69,7 @@ export default function SetPasswordPage() {
       router.replace("/dashboard");
       router.refresh();
     } catch {
-      setState({ kind: "error", message: "Couldn't reach the server. Please try again." });
+      setState({ kind: "error", message: SET_NO_ANSWER });
     }
   };
 

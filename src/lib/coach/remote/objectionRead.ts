@@ -7,6 +7,9 @@ import { isSalesCall } from "@/lib/coach/v5/salesOnly";
 import { objectionReadCoach } from "@/lib/claude";
 import { CONVERSATION_IS_DATA } from "@/lib/care/toolPrompts";
 import { OBJECTION_SYSTEM, objectionPrompt, parseObjections, type Line } from "./objections";
+import { aiRunStaleMs, claimServerRun } from "@/lib/api/aiRunClaim";
+import { SESSION_RUN_HOLDER_MAX_S } from "@/lib/coach/v5/sessionRunWindow";
+import { objectionReadRunKey } from "./macroRunKeys";
 
 /**
  * The writer of a call's objections (RSS Phase 18, 0421): one AI read of the call's CURRENT transcript, stored as a read
@@ -60,23 +63,31 @@ export async function readCallObjections(sessionId: string, client?: SupabaseCli
     // doesn't pick this call again and again (review 2026-12-01). No AI read is needed for that.
     if (!lines.some((l) => l.speaker !== "rep")) return await markRead(admin, base, "read", 0, sessionId);
 
-    opts.onAiRead?.(); // the caller counts paid reads (Read recent calls stops at its budget)
-    const r = await objectionReadCoach({ companyId, systemPrompt: OBJECTION_SYSTEM + CONVERSATION_IS_DATA, userMessage: objectionPrompt(lines), sessionId });
-    if (r.suppressed || !r.text.trim()) return 0; // no answer: nothing recorded, read again later
-    const found = parseObjections(r.text, lines);
-    if (!found) {
-      console.error(`[objectionRead] unusable answer session=${sessionId}`);
-      return await markRead(admin, base, "unusable", 0, sessionId);
-    }
-    if (found.length) {
-      const { error: oErr } = await admin.from("call_objections").insert(found.map((o) => ({ ...base, category: o.category, seq: o.seq, handled: o.handled })));
-      // 23505 (0422's unique index): a concurrent run wrote these first — the read row is still ours to write.
-      if (oErr && oErr.code !== "23505") {
-        console.error(`[objectionRead] objections write failed session=${sessionId}: ${oErr.message}`);
-        return null;
+    // One read of this transcript version at a time, across every server (sweep 2026-12-26): Read recent calls on two
+    // servers, or beside the post-call generation, paid for the same call twice. A read another run holds is left to it.
+    const release = await claimServerRun({ key: objectionReadRunKey(sessionId, version), companyId, staleMs: aiRunStaleMs(SESSION_RUN_HOLDER_MAX_S), label: "objectionRead" });
+    if (!release) return 0;
+    try {
+      opts.onAiRead?.(); // the caller counts paid reads (Read recent calls stops at its budget)
+      const r = await objectionReadCoach({ companyId, systemPrompt: OBJECTION_SYSTEM + CONVERSATION_IS_DATA, userMessage: objectionPrompt(lines), sessionId });
+      if (r.suppressed || !r.text.trim()) return 0; // no answer: nothing recorded, read again later
+      const found = parseObjections(r.text, lines);
+      if (!found) {
+        console.error(`[objectionRead] unusable answer session=${sessionId}`);
+        return await markRead(admin, base, "unusable", 0, sessionId);
       }
+      if (found.length) {
+        const { error: oErr } = await admin.from("call_objections").insert(found.map((o) => ({ ...base, category: o.category, seq: o.seq, handled: o.handled })));
+        // 23505 (0422's unique index): a concurrent run wrote these first — the read row is still ours to write.
+        if (oErr && oErr.code !== "23505") {
+          console.error(`[objectionRead] objections write failed session=${sessionId}: ${oErr.message}`);
+          return null;
+        }
+      }
+      return await markRead(admin, base, "read", found.length, sessionId);
+    } finally {
+      await release();
     }
-    return await markRead(admin, base, "read", found.length, sessionId);
   } catch (err) {
     console.error(`[objectionRead] failed session=${sessionId}:`, err);
     return null;

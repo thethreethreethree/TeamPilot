@@ -1,6 +1,6 @@
-import { NextRequest } from "next/server";
+import { NextRequest, NextResponse } from "next/server";
 import { runBrainStream } from "@/lib/brain";
-import { getCurrentCompanyId } from "@/lib/supabase/auth-helpers";
+import { getCurrentAuthContext } from "@/lib/supabase/auth-helpers";
 import { rateLimit } from "@/lib/api/rateLimit";
 import { LlmError } from "@/lib/llm/errors";
 import { coerceJsonText } from "@/lib/llm/coerceJson";
@@ -27,6 +27,8 @@ import { DAILY_QUESTIONS_SYSTEM_PROMPT as SYSTEM_PROMPT } from "@/lib/claude";
 import { llmPublicMessage } from "@/lib/llm/publicMessage";
 import { BRIEFING_MAX_PROMPT_CHARS } from "@/lib/briefing/context";
 import { readJsonObject } from "@/lib/api/readJsonObject";
+import { claimAiRunStream } from "@/lib/api/aiRunStreamClaim";
+import { briefingRunKey } from "@/lib/api/webRunKeys";
 
 function sse(event: string, data: unknown): string {
   return `event: ${event}\ndata: ${JSON.stringify(data)}\n\n`;
@@ -50,7 +52,8 @@ export async function POST(req: NextRequest) {
       headers: { "Content-Type": "application/json" },
     });
   }
-  const companyId = await getCurrentCompanyId();
+  const auth = await getCurrentAuthContext();
+  const companyId = auth?.companyId ?? null;
 
   // Per TT.md A21 audit (2026-06-18) HIGH finding — until this fix, when
   // companyId was undefined (demo mode, incomplete onboarding, or auth
@@ -59,7 +62,7 @@ export async function POST(req: NextRequest) {
   // skippable by any unauthenticated context. Honest fix: require a
   // company id. The briefing is per-team; a context-less briefing has
   // no §3.4 baseline to honor.
-  if (!companyId) {
+  if (!auth || !companyId) {
     return new Response(
       JSON.stringify({
         error:
@@ -69,6 +72,13 @@ export async function POST(req: NextRequest) {
     );
   }
 
+  // One paid briefing at a time per person and context (sweep 2026-12-26): the briefing is never saved, so a second
+  // press while the first was still streaming found nothing and paid again. It now gets the 409 busy answer. The claim
+  // is held for the whole stream and given back in the stream's finally (claimAiRunStream), not when the Response
+  // returns, which is at once.
+  const hold = await claimAiRunStream({ key: briefingRunKey(auth.userId, context), companyId, maxDurationSeconds: maxDuration, label: "ai/briefing/stream" });
+  if (hold instanceof NextResponse) return hold;
+
   const encoder = new TextEncoder();
   const stream = new ReadableStream<Uint8Array>({
     async start(controller) {
@@ -76,60 +86,68 @@ export async function POST(req: NextRequest) {
         controller.enqueue(encoder.encode(sse(event, data)));
 
       try {
-        let collected = "";
-
-        const gen = runBrainStream({ engine: "ai_briefing",
-          companyId,
-          basePrompt: SYSTEM_PROMPT,
-          messages: [
-            {
-              role: "user",
-              content: `Surface today's open questions and uncertainties from this company data:\n\n${context}`,
-            },
-          ],
-          maxTokens: 700,
-          expectJson: true,
-        });
-        let next = await gen.next();
-        while (!next.done) {
-          const delta: string = next.value;
-          collected += delta;
-          send("delta", { text: delta });
-          next = await gen.next();
-        }
-        const gate = next.value.gate;
-        if (next.value.suppressed) {
-          // consume the verdict, don't re-derive the gate (§2.2/AMD-010)
-          send("gate", { suppressed: true, reason: gate.reason });
-          send("done", { suppressed: true });
-          controller.close();
-          return;
-        }
-
-        let parsed: unknown = null;
         try {
-          // coerceJsonText: the STREAM path doesn't get llmCall's expectJson coercion, and llmStream's
-          // Anthropic failover returns un-enforced JSON that may arrive fenced/prose-wrapped — extract it
-          // so the briefing isn't silently blanked (parsed:null) whenever we fall back off DeepSeek.
-          parsed = JSON.parse(coerceJsonText(collected));
-        } catch {
-          /* fall through; client may still be useful with partial parse */
-        }
-        send("done", { parsed });
-        controller.close();
-      } catch (err) {
-        if (err instanceof LlmError) {
-          send("error", {
-            error: llmPublicMessage(err),
-            kind: err.kind,
+          let collected = "";
+
+          const gen = runBrainStream({ engine: "ai_briefing",
+            companyId,
+            basePrompt: SYSTEM_PROMPT,
+            messages: [
+              {
+                role: "user",
+                content: `Surface today's open questions and uncertainties from this company data:\n\n${context}`,
+              },
+            ],
+            maxTokens: 700,
+            expectJson: true,
           });
-        } else {
-          console.error("[ai/briefing/stream] non-LLM stream failure:", err);
-          send("error", {
-            error: "Couldn't generate the briefing.",
-          });
+          let next = await gen.next();
+          while (!next.done) {
+            const delta: string = next.value;
+            collected += delta;
+            send("delta", { text: delta });
+            next = await gen.next();
+          }
+          // The paid run is over: the claim is given back before the last event, so a press the moment the screen frees
+          // its button is never told the run is still going.
+          await hold.release();
+          const gate = next.value.gate;
+          if (next.value.suppressed) {
+            // consume the verdict, don't re-derive the gate (§2.2/AMD-010)
+            send("gate", { suppressed: true, reason: gate.reason });
+            send("done", { suppressed: true });
+            controller.close();
+            return;
+          }
+
+          let parsed: unknown = null;
+          try {
+            // coerceJsonText: the STREAM path doesn't get llmCall's expectJson coercion, and llmStream's
+            // Anthropic failover returns un-enforced JSON that may arrive fenced/prose-wrapped — extract it
+            // so the briefing isn't silently blanked (parsed:null) whenever we fall back off DeepSeek.
+            parsed = JSON.parse(coerceJsonText(collected));
+          } catch {
+            /* fall through; client may still be useful with partial parse */
+          }
+          send("done", { parsed });
+          controller.close();
+        } catch (err) {
+          await hold.release();
+          if (err instanceof LlmError) {
+            send("error", {
+              error: llmPublicMessage(err),
+              kind: err.kind,
+            });
+          } else {
+            console.error("[ai/briefing/stream] non-LLM stream failure:", err);
+            send("error", {
+              error: "Couldn't generate the briefing.",
+            });
+          }
+          controller.close();
         }
-        controller.close();
+      } finally {
+        await hold.release();
       }
     },
   });

@@ -9,6 +9,7 @@ import { useLatestOnly, SUPERSEDED } from "@/lib/hooks/useLatestOnly";
 import { getJson, ServerSaid } from "@/lib/finance/getJson";
 import { loadErrorSuffix } from "@/lib/finance/loadErrorText";
 import { sendJson } from "@/lib/http/fetchJson";
+import { freedRunLine, heldRunLine, usePaidRunHold } from "@/lib/http/usePaidRunHold";
 
 /**
  * Topic groups on Market (2026-11-23, 0319; founder picker "AI suggests, manager OKs"). Managers see the groups in use
@@ -16,7 +17,12 @@ import { sendJson } from "@/lib/http/fetchJson";
  * Nothing changes the counts until a manager accepts. Reps see nothing here (the grouped names already show in Topics).
  * "Make a group" / "Edit" (2026-11-23): the manager names a group and ticks topics from those that may be grouped (the
  * server's own list — 2+ calls, not in another group); an edit saves a new group and retires the old one.
+ * Suggest is a paid AI run that is never saved: an answer that was lost, or the route's busy answer, holds the button
+ * until that run has had time to finish (usePaidRunHold, sweep 2026-12-26), so one press pays for one set.
  */
+/** The suggest route's maxDuration (src/app/api/coach/remote/market/topic-groups/suggest/route.ts). */
+const SUGGEST_MAX_S = 60;
+const SUGGEST_WHAT = "The set of suggested groups";
 type Group = { id: string; name: string; members: string[]; source: string };
 type Suggestion = { name: string; members: string[]; counts: number[] };
 type Draft = Suggestion & { keep: boolean[]; saving?: boolean; error?: string };
@@ -32,6 +38,8 @@ export function TopicGroups({ module, onChanged }: { module: "remote_sales" | "s
   const [loadReason, setLoadReason] = useState<string | null>(null);
   const [drafts, setDrafts] = useState<Draft[] | null>(null);
   const [asking, setAsking] = useState(false);
+  const suggestRun = usePaidRunHold(SUGGEST_MAX_S);
+  const suggestHold = suggestRun.holds[module];
   // `alert`: the note is a refusal, announced as one; a note that only informs is a status (sweep 2026-12-25: every note
   // was a status, so a refusal was never announced).
   const [noteSaid, setNoteSaid] = useState<{ text: string; alert: boolean } | null>(null);
@@ -96,15 +104,15 @@ export function TopicGroups({ module, onChanged }: { module: "remote_sales" | "s
     say(null);
     sayFailed(null);
     try {
-      const r = await fetch("/api/coach/remote/market/topic-groups/suggest", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ module }) });
-      const j = (await r.json()) as { suggestions?: Suggestion[]; offered?: number; suppressed?: boolean; error?: string };
-      if (!r.ok) return say(j.error ?? "Couldn't get suggestions. Try again.", true);
+      const out = await suggestRun.send<{ suggestions?: Suggestion[]; offered?: number; suppressed?: boolean; error?: string }>(module, () =>
+        fetch("/api/coach/remote/market/topic-groups/suggest", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ module }) }));
+      if (out.kind === "held" || out.kind === "skipped") return;
+      if (out.kind === "refused") return say(out.body?.error ?? "Couldn't get suggestions. Try again.", true);
+      const j = out.body;
       if (j.suppressed) return say("AI suggestions are off for this account right now.");
       const list = j.suggestions ?? [];
       if (list.length === 0) say(j.offered !== undefined && j.offered < 2 ? "Not enough topics raised on two or more calls to group yet." : "No topics look like the same thing in different words.");
       setDrafts(list.map((s) => ({ ...s, keep: s.members.map(() => true) })));
-    } catch {
-      say("Couldn't get suggestions. Try again.", true);
     } finally {
       setAsking(false);
     }
@@ -199,7 +207,7 @@ export function TopicGroups({ module, onChanged }: { module: "remote_sales" | "s
           <button type="button" onClick={() => void openForm(null)} className="inline-flex items-center gap-1.5 rounded-lg border border-default px-2.5 py-1 text-xs font-medium text-primary">
             <Plus className="h-3.5 w-3.5" aria-hidden /> Make a group
           </button>
-          <button type="button" onClick={() => void suggest()} disabled={asking} className="inline-flex items-center gap-1.5 rounded-lg border border-default px-2.5 py-1 text-xs font-medium text-primary disabled:opacity-60">
+          <button type="button" onClick={() => void suggest()} disabled={asking || Boolean(suggestHold)} className="inline-flex items-center gap-1.5 rounded-lg border border-default px-2.5 py-1 text-xs font-medium text-primary disabled:opacity-60">
             {asking ? <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden /> : <Sparkles className="h-3.5 w-3.5 text-brand" aria-hidden />} Suggest groups
           </button>
         </div>
@@ -277,6 +285,8 @@ export function TopicGroups({ module, onChanged }: { module: "remote_sales" | "s
       {note && !noteFailed && (
         <p role={noteSaid?.alert ? "alert" : "status"} className="mt-2 text-xs text-secondary">{note}</p>
       )}
+      {suggestHold && !asking && <p role="status" className="mt-2 text-xs text-amber-700 dark:text-amber-300">{heldRunLine(suggestHold, SUGGEST_WHAT)}</p>}
+      {suggestRun.freed === module && !suggestHold && !asking && <p role="alert" className="mt-2 text-xs text-amber-700 dark:text-amber-300">{freedRunLine(SUGGEST_WHAT)}</p>}
 
       {drafts && drafts.length > 0 && (
         <ul className="mt-3 space-y-2" aria-label="Suggested groups">

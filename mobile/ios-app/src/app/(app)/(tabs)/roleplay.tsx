@@ -50,7 +50,8 @@ import {
   type RoleplayMessage,
   type RoleplayReview,
 } from "@/lib/roleplay";
-import { roleplaySeed, type RoleplaySeed } from "@/lib/roleplay-seed";
+import { pitchFailure, roleplaySeed, type RoleplaySeed } from "@/lib/roleplay-seed";
+import { FROM_PITCH_MAX_S, holdAfterFailure, runHeld } from "@/lib/paid-run-hold";
 import { C } from "@/lib/theme";
 import { authFailureMessage } from "@/lib/auth-failure";
 import { blockedState } from "@/lib/blocked-state";
@@ -99,12 +100,31 @@ export default function RoleplayScreen() {
   // Rebuild the customer from the real pitch. Runs once per pitch, and never
   // over a run already in progress — a rep who has started talking must not
   // have their prospect swapped underneath them.
+  //
+  // The rebuild is never saved (sweep 2026-12-26): a busy answer, or one that never came, holds it, and coming back to
+  // this screen inside that run's window asks for nothing; the plain practice says why.
   useEffect(() => {
     if (!pitchId || seed || started) return;
+    const key = `from-pitch:${pitchId}`;
     let live = true;
+    const held = runHeld(key);
+    if (held) {
+      void Promise.resolve().then(() => {
+        if (live) setSeed({ kind: "plain", reason: `${held.line} A general practice works now.` });
+      });
+      return () => {
+        live = false;
+      };
+    }
+    const pressedAt = Date.now();
     void scenarioFromPitch(pitchId).then((res) => {
+      // The hold is kept even when the screen has gone, so coming back to it asks for nothing inside the window.
+      const failed = pitchFailure(res);
+      const hold = failed ? holdAfterFailure(key, failed.failed, pressedAt, FROM_PITCH_MAX_S, "The practice rebuilt from this pitch") : null;
       if (!live) return;
-      const built = roleplaySeed(res);
+      const built: RoleplaySeed = hold
+        ? { kind: "plain", reason: `${hold.line} A general practice works now.` }
+        : roleplaySeed(failed ? null : (res as Exclude<typeof res, { failed: unknown }>));
       setSeed(built);
       if (built.kind === "replay") setPersona(built.persona);
     });

@@ -1,6 +1,7 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
+import LoadFailedLine from "@/components/ui/LoadFailedLine";
 import Link from "next/link";
 import TopBar from "@/components/layout/TopBar";
 import { useCompanyName } from "@/lib/hooks/useCompany";
@@ -65,9 +66,56 @@ export default function SearchPage() {
   // from a genuinely empty result set.
   const [loadError, setLoadError] = useState(false);
 
+  // One search, callable from Try again (sweep 2026-12-26): it ran only in the effect keyed on the query, so the failure
+  // line could only say "Edit your query to retry", and the same term typed again searched nothing. A retry keeps the
+  // failure line on screen while it searches, so a second failure says it still did not load. Only the newest search's
+  // answer is shown.
+  const seq = useRef(0);
+  // Any answer still on its way is for a search (or day) no longer shown.
+  const dropPending = useCallback(() => {
+    seq.current += 1;
+  }, []);
+  const runSearch = useCallback(async (term: string, showLoading: boolean) => {
+    const mine = ++seq.current;
+    const live = () => seq.current === mine;
+    if (showLoading) {
+      setLoading(true);
+      setLoadError(false);
+    }
+    try {
+      const res = await fetch(
+        `/api/search?q=${encodeURIComponent(term)}`
+      );
+      if (!res.ok) {
+        if (live()) setLoadError(true);
+        return;
+      }
+      const data = await res.json();
+      if (!live()) return;
+      setLoadError(false);
+      setFiles(data.files ?? []);
+      setChats(data.chatMessages ?? []);
+      setSupports(data.supportMessages ?? []);
+      setCalls(data.salesCalls ?? []);
+      setCallsFailed(!!data.salesCallsFailed);
+      setAccounts(data.accounts ?? []);
+      setDeals(data.deals ?? []);
+      setContacts(data.contacts ?? []);
+      setRevenueFailed(!!data.revenueFailed);
+      setMessagesFailed(!!data.messagesFailed);
+    } catch {
+      if (live()) setLoadError(true);
+    } finally {
+      if (live()) setLoading(false);
+    }
+  }, []);
+
   useEffect(() => {
     const term = q.trim();
     if (term.length === 0) {
+      dropPending();
+      setLoading(false);
+      setLoadError(false);
       setFiles([]);
       setChats([]);
       setSupports([]);
@@ -77,43 +125,18 @@ export default function SearchPage() {
       setDeals([]);
       setContacts([]);
       setRevenueFailed(false);
+      setMessagesFailed(false);
       return;
     }
-    let cancelled = false;
     setLoading(true);
     setLoadError(false);
-    const t = setTimeout(async () => {
-      try {
-        const res = await fetch(
-          `/api/search?q=${encodeURIComponent(term)}`
-        );
-        if (!res.ok) {
-          if (!cancelled) setLoadError(true);
-          return;
-        }
-        const data = await res.json();
-        if (cancelled) return;
-        setFiles(data.files ?? []);
-        setChats(data.chatMessages ?? []);
-        setSupports(data.supportMessages ?? []);
-        setCalls(data.salesCalls ?? []);
-        setCallsFailed(!!data.salesCallsFailed);
-        setAccounts(data.accounts ?? []);
-        setDeals(data.deals ?? []);
-        setContacts(data.contacts ?? []);
-        setRevenueFailed(!!data.revenueFailed);
-        setMessagesFailed(!!data.messagesFailed);
-      } catch {
-        if (!cancelled) setLoadError(true);
-      } finally {
-        if (!cancelled) setLoading(false);
-      }
-    }, 250); // debounce — avoid hitting the API per keystroke
+    const t = setTimeout(() => void runSearch(term, true), 250); // debounce — avoid hitting the API per keystroke
     return () => {
-      cancelled = true;
+      dropPending();
       clearTimeout(t);
     };
-  }, [q]);
+  }, [q, runSearch, dropPending]);
+  const retry = () => runSearch(q.trim(), false);
 
   return (
     <>
@@ -155,9 +178,11 @@ export default function SearchPage() {
         )}
 
         {!loading && q.trim() && loadError && (
-          <p className="text-center text-sm text-muted py-12">
-            Search couldn&apos;t run just now. Edit your query to retry.
-          </p>
+          <div className="flex justify-center py-12">
+            <LoadFailedLine onRetry={retry} className="text-sm text-muted">
+              Search couldn&apos;t run just now.
+            </LoadFailedLine>
+          </div>
         )}
 
         {!loading && q.trim() && !loadError && files.length === 0 && chats.length === 0 && supports.length === 0 && calls.length === 0 && !callsFailed && accounts.length === 0 && deals.length === 0 && contacts.length === 0 && !revenueFailed && !messagesFailed && (
@@ -232,7 +257,9 @@ export default function SearchPage() {
         )}
 
         {messagesFailed && (
-          <p role="alert" className="mb-6 text-xs text-secondary">Files and messages couldn&apos;t be searched just now. Try again in a moment.</p>
+          <div className="mb-6">
+            <LoadFailedLine onRetry={retry} className="text-xs text-secondary">Files and messages couldn&apos;t be searched just now.</LoadFailedLine>
+          </div>
         )}
         {revenueFailed && (
           <p role="alert" className="mb-6 text-xs text-secondary">Accounts, deals and contacts couldn&apos;t be searched just now{messagesFailed ? "" : "; the other results are complete"}.</p>

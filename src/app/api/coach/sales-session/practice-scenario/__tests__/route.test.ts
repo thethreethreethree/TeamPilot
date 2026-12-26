@@ -12,6 +12,22 @@ vi.mock("@/lib/api/rateLimit", () => ({ rateLimit: () => null }));
 vi.mock("@/lib/supabase/server", () => ({ createClient: vi.fn() }));
 vi.mock("@/lib/data/salesCoach", () => ({ getCurrentSalesCorpus: vi.fn(async () => null) }));
 vi.mock("@/lib/claude", () => ({ dissectCoachV5: vi.fn() }));
+// The run claim (sweep 2026-12-26): the real withAiRunClaim over a stand-in once_claims store.
+const claims = vi.hoisted(() => ({ held: new Set<string>(), calls: [] as Array<[string, string]> }));
+vi.mock("@/lib/coach/remote/onceClaims", () => ({
+  claimOnce: async (_db: unknown, c: { key: string }) => {
+    claims.calls.push(["claim", c.key]);
+    if (claims.held.has(c.key)) return "taken";
+    claims.held.add(c.key);
+    return "won";
+  },
+  releaseOnce: async (_db: unknown, c: { key: string }) => {
+    claims.calls.push(["release", c.key]);
+    claims.held.delete(c.key);
+  },
+  releaseStaleOnce: async () => false,
+}));
+vi.mock("@/lib/supabase/admin", () => ({ createAdminClient: () => ({ admin: true }) }));
 
 import { createClient } from "@/lib/supabase/server";
 import { dissectCoachV5 } from "@/lib/claude";
@@ -28,6 +44,8 @@ const VALID = { focus: "Handle the price objection with a value reframe" };
 
 beforeEach(() => {
   vi.clearAllMocks();
+  claims.held.clear();
+  claims.calls = [];
   (dissectCoachV5 as unknown as ReturnType<typeof vi.fn>).mockResolvedValue({
     text: '{"title":"The burned homeowner","persona":"Guarded homeowner","situation":"Bad experience with a competitor; short on time."}',
   });
@@ -73,5 +91,21 @@ describe("POST /practice-scenario", () => {
     const res = await POST(req(VALID));
     expect(res.status).toBe(200);
     expect(await res.json()).toEqual({ scenario: null });
+  });
+
+  it("the same skill again while the first is still being written gets 409 and is paid for once (sweep 2026-12-26)", async () => {
+    setCaller("u1", "co1");
+    let finish: (v: unknown) => void = () => {};
+    (dissectCoachV5 as unknown as ReturnType<typeof vi.fn>).mockImplementationOnce(() => new Promise((r) => { finish = r; }));
+    const first = POST(req(VALID));
+    await vi.waitFor(() => expect(dissectCoachV5).toHaveBeenCalledTimes(1));
+    const second = await POST(req(VALID));
+    expect(second.status).toBe(409);
+    expect((await second.json()).building).toBe(true);
+    finish({ text: "{}" });
+    expect((await first).status).toBe(200);
+    expect(dissectCoachV5).toHaveBeenCalledTimes(1);
+    expect(claims.calls.map((c) => c[0])).toEqual(["claim", "claim", "release"]);
+    expect(claims.calls[0]?.[1]).toMatch(/^practice-scenario:u1:[0-9a-f]{64}$/);
   });
 });
