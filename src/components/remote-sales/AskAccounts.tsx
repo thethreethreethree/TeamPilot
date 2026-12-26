@@ -19,12 +19,13 @@ import { UnsavedResult } from "@/components/system/UnsavedResult";
 /** The ask-accounts route's maxDuration (src/app/api/coach/remote/ask-accounts/route.ts). */
 const ASK_ACCOUNTS_MAX_S = 60;
 type Citation = { ref: number; accountId: string; name: string };
-type Turn = { question: string; answer: string; citations: Citation[]; accounts: number; capped: boolean };
+type Turn = { question: string; answer: string; citations: Citation[]; accounts: number; capped: boolean; about?: string };
 export const ACCOUNT_STARTERS = ["Which accounts are going quiet?", "Where is the biggest open money, and what's next on it?", "Which accounts have only one contact?"];
 
 /** `ids` (C-AI-35): when filters are on, the accounts they leave on screen — the question is about those only. */
 /** `waiting`: the list behind `ids` is reloading (a new search), so asking now would cover the accounts from before it. */
-export function AskAccounts({ scope, ids, waiting = false }: { scope: "mine" | "team"; ids?: string[]; waiting?: boolean }) {
+/** `about` (review round 61): the search and filters the accounts were picked by, said on a kept earlier answer. */
+export function AskAccounts({ scope, ids, waiting = false, about }: { scope: "mine" | "team"; ids?: string[]; waiting?: boolean; about?: string }) {
   const idsKey = ids ? ids.join(",") : "";
   const router = useRouter();
   const [q, setQ] = useState("");
@@ -57,6 +58,7 @@ export function AskAccounts({ scope, ids, waiting = false }: { scope: "mine" | "
     setBusy(true);
     setNote(null);
     const gen = genRef.current;
+    const askedAbout = about;
     try {
       const out = await askRun.send<{ answer?: string | null; suppressed?: boolean; citations?: Citation[]; accounts?: number; capped?: boolean; error?: string }>(text, () =>
         fetch("/api/coach/remote/ask-accounts", {
@@ -64,12 +66,21 @@ export function AskAccounts({ scope, ids, waiting = false }: { scope: "mine" | "
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ question: text, scope, ...(ids ? { ids } : {}), history: thread.map((t) => ({ question: t.question, answer: t.answer })) }),
         }));
-      if (gen !== genRef.current || out.kind === "held" || out.kind === "skipped") return;
+      if (out.kind === "held" || out.kind === "skipped") return;
+      if (gen !== genRef.current) {
+        // The accounts in view changed while this was answered (review round 61): the answer is about the accounts from
+        // before, and paid for, so it joins the earlier conversation instead of being dropped with nothing said.
+        if (out.kind === "answer" && !out.body.suppressed && out.body.answer) {
+          const turn: Turn = { question: text, answer: out.body.answer, citations: out.body.citations ?? [], accounts: out.body.accounts ?? 0, capped: !!out.body.capped, about: askedAbout };
+          setEarlier((prev) => [...(prev ?? []), turn]);
+        }
+        return;
+      }
       if (out.kind === "refused") return setNote(out.body?.error ?? "Couldn't get an answer. Try again.");
       const j = out.body;
       if (j.suppressed || !j.answer) setNote("Coaching answers are switched off for this account right now.");
       else {
-        setThread((t) => [...t, { question: text, answer: j.answer!, citations: j.citations ?? [], accounts: j.accounts ?? 0, capped: !!j.capped }]);
+        setThread((t) => [...t, { question: text, answer: j.answer!, citations: j.citations ?? [], accounts: j.accounts ?? 0, capped: !!j.capped, about: askedAbout }]);
         // Only a box still holding the question asked is cleared: a follow-up typed while it answered stays (sweep 2026-12-25).
         setQ((v) => (v.trim() === text ? "" : v));
       }
@@ -105,7 +116,7 @@ export function AskAccounts({ scope, ids, waiting = false }: { scope: "mine" | "
               <li key={i} className="space-y-1">
                 <p className="text-xs font-semibold text-primary">{t.question}</p>
                 <p className="whitespace-pre-wrap text-xs leading-relaxed text-primary">{parts(t)}</p>
-                <p className="text-[10px] text-secondary">Based on {t.accounts} {t.accounts === 1 ? "account" : "accounts"}</p>
+                <p className="text-[10px] text-secondary">Based on {t.accounts} {t.accounts === 1 ? "account" : "accounts"}{t.about ? `, ${t.about}` : ""}</p>
                 <CopyAnswer text={namedPlainText(t.answer, "A", t.citations)} />
               </li>
             ))}

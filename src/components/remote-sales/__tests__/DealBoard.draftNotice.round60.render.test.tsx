@@ -38,7 +38,8 @@ describe("the kept playbook draft notice (supervisor round 60)", () => {
     window.sessionStorage.setItem(KEPT_DRAFT_KEY, JSON.stringify({ draft: SHOWN, name: "Won and lost", at: Date.now() }));
     stub();
     render(board());
-    expect((await screen.findByText(NOTICE)).getAttribute("role")).toBe("status");
+    // Supervisor round 61: plain text, not a live region read out again on each switch of person.
+    expect((await screen.findByText(NOTICE)).getAttribute("role")).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "Open Playbook" }));
     expect(screen.queryByText(NOTICE)).toBeNull();
     expect(screen.getByRole("button", { name: "Playbook" }).getAttribute("aria-expanded")).toBe("true");

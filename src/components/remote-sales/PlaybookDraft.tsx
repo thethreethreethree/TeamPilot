@@ -54,12 +54,34 @@ type Shown = Draft & { sample: DraftSample; writtenAt: string | null };
 export const typeNote = (word: string) => `The draft reads won and lost deals of every type, not only ${word} deals; it is saved as the playbook for ${word} deals.`;
 
 export const KEPT_DRAFT_KEY = "rss.playbook.draft.v1";
+/**
+ * The key the previous release kept a draft under (supervisor round 61): a tab that kept a draft there before the update
+ * reads it once, if it has every field the screen reads, and it moves to the current key instead of being lost.
+ */
+export const OLD_KEPT_DRAFT_KEY = "rss.playbook.draft";
 const KEPT_MS = 24 * 60 * 60 * 1000;
 type Kept = { draft: Shown; name: string; at: number };
+function parseKept(raw: string | null, now: number): Kept | null {
+  const k = JSON.parse(raw ?? "null") as Kept | null;
+  if (!k || typeof k.at !== "number" || now - k.at > KEPT_MS || !isShown(k.draft) || typeof k.name !== "string") return null;
+  return k;
+}
 export function readKeptDraft(now: number = Date.now()): { draft: Shown; name: string } | null {
   try {
-    const k = JSON.parse(window.sessionStorage.getItem(KEPT_DRAFT_KEY) ?? "null") as Kept | null;
-    if (!k || typeof k.at !== "number" || now - k.at > KEPT_MS || !isShown(k.draft) || typeof k.name !== "string") return null;
+    let k = parseKept(window.sessionStorage.getItem(KEPT_DRAFT_KEY), now);
+    if (!k) {
+      const old = window.sessionStorage.getItem(OLD_KEPT_DRAFT_KEY);
+      if (old !== null) {
+        window.sessionStorage.removeItem(OLD_KEPT_DRAFT_KEY);
+        try {
+          k = parseKept(old, now);
+        } catch {
+          k = null;
+        }
+        if (k) window.sessionStorage.setItem(KEPT_DRAFT_KEY, JSON.stringify(k));
+      }
+    }
+    if (!k) return null;
     return { draft: k.draft, name: k.name };
   } catch {
     return null;

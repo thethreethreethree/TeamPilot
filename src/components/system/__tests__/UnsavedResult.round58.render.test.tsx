@@ -65,7 +65,7 @@ describe("UnsavedResult", () => {
       PlaybookDraft: "!!draft && !kept",
       HiddenDetractors: "!!res",
       AskAccounts: "thread.length > 0 || !!earlier",
-      MarketView: "!!card?.text && !card.error",
+      MarketView: "(!!card?.text && !card.error) || Object.keys(ready).length > 0",
       PersonaResearch: "!!research",
       TopicGroups: "!!drafts && drafts.length > 0",
       AskRecord: "turns.length > 0",

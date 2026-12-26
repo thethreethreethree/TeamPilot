@@ -7,7 +7,7 @@ import { hasUnsentTyping } from "@/lib/ui/unsentTyping";
 /**
  * Review round 59 follow-up: an on-demand agent's answer and a deep answer are saved nowhere, so while one is shown the
  * page waits for it before an automatic update or a sign-out redirect. A plain Ask is saved by the server and is not
- * marked.
+ * marked (it names its chat; review round 61 marks one that names none or says saved: false).
  */
 afterEach(() => {
   window.sessionStorage.clear();
@@ -19,7 +19,7 @@ const many = Array.from({ length: 23 }, (_, i) => ({ sessionId: `m${i}`, label: 
 
 describe("AskCalls marks the answers it never saves (round 59)", () => {
   it("a plain Ask's answer is saved, so it is not marked", async () => {
-    vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify({ answer: "They want March.", citations: [] }))));
+    vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify({ answer: "They want March.", chatId: "ch1", citations: [] }))));
     render(<AskCalls title="Ask" calls={calls} starters={["When?"]} />);
     fireEvent.click(screen.getByRole("button", { name: "When?" }));
     await screen.findByText(/They want March/);
@@ -28,7 +28,7 @@ describe("AskCalls marks the answers it never saves (round 59)", () => {
   it("a deep answer is marked; a plain Ask after it is not", async () => {
     vi.stubGlobal("fetch", vi.fn(async (_u: string, init?: RequestInit) => {
       const deep = !!JSON.parse(String(init!.body)).deep;
-      return new Response(JSON.stringify({ answer: deep ? "Deep answer." : "Plain answer.", citations: [] }));
+      return new Response(JSON.stringify({ answer: deep ? "Deep answer." : "Plain answer.", ...(deep ? {} : { chatId: "ch1" }), citations: [] }));
     }));
     render(<AskCalls title="Ask" calls={many} starters={["Who decides?"]} />);
     fireEvent.click(screen.getByLabelText(/Ask all 23 calls \(deep/));

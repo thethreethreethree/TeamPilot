@@ -25,7 +25,8 @@ import { readJsonObject } from "@/lib/api/readJsonObject";
  * when that changed, emails / messages / meetings logged with them), read the same way. One of the three, not two.
  * C-AI-36 (2026-12-26): no `sessionIds` with one of the three asks about the record alone (askRecordOnly), for someone
  * with no calls the asker can open: 403 when the record isn't open to them, 409 when a person has nothing on record, and
- * no AI run for either. The answer is not saved and cites no lines: `{ answer, chatId: null, citations: [], recordOnly }`.
+ * no AI run for either. The answer is not saved and cites no lines: `{ answer, chatId: null, citations: [], recordOnly, saved: false }`.
+ * A plain Ask says `saved: false` when its best-effort save failed (review round 61), so the screen marks the answer.
  * Every POST holds a run claim while it answers (askRunKey, aiRunClaim): the same question pressed again while the first
  * is still being answered is a 409 with `building: true`, and nothing is paid for twice.
  */
@@ -111,7 +112,7 @@ export async function POST(req: NextRequest) {
       const r = await askRecordOnly({ companyId: ctx.companyId, question, record, recordLabel, notes });
       if (!r.ok) return NextResponse.json({ error: r.error }, { status: r.status });
       if (r.suppressed) return NextResponse.json({ answer: null, suppressed: true });
-      return NextResponse.json({ answer: r.answer, chatId: null, citations: [], recordIncluded: true, recordOnly: true });
+      return NextResponse.json({ answer: r.answer, chatId: null, citations: [], recordIncluded: true, recordOnly: true, saved: false });
     }
     // Engage plan E18 (Gong F13.12): deep — 11 to 50 calls, 10 at a time, combined; not saved.
     if (deep) {
@@ -123,6 +124,6 @@ export async function POST(req: NextRequest) {
     const r = await askCoach({ db, companyId: ctx.companyId, userId: ctx.userId, sessionIds, question, chatId, record, recordLabel, notes });
     if (!r.ok) return NextResponse.json({ error: r.error }, { status: r.status });
     if (r.suppressed) return NextResponse.json({ answer: null, suppressed: true });
-    return NextResponse.json({ answer: r.answer, chatId: r.chatId, citations: r.citations, recordIncluded });
+    return NextResponse.json({ answer: r.answer, chatId: r.chatId, citations: r.citations, recordIncluded, saved: r.saved !== false });
   });
 }

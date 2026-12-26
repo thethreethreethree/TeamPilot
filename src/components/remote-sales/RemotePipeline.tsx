@@ -375,6 +375,19 @@ export function RemotePipeline() {
           The last refresh of the pipeline did not finish. What is shown is from the last load and may be out of date.
         </LoadFailedLine>
       )}
+      {/* The Board's top block sits outside its loading and view switch (review round 61): a "Whose pipeline" switch
+          clears the deals while the next person's load, and Forecast or Calendar replaces the board, and either used to
+          unmount the Ask box with its paid answer. The Ask box now stays mounted, hidden while it can't be used. */}
+      {view === "board" && data && (
+        <>
+          {/* P1: the List's Open / Closed Won / Closed Lost on top of the Board (a tile sets the board's status), then
+              the Ask box, then the deal you opened, then the board. */}
+          {tiles}
+          {/* C-DEAL-75: the quarter's closed won against the target, and coverage — the Forecast view's own numbers. */}
+          <QuarterTarget key={`q-${whose}`} deals={whose === "team" ? data.prospects : [...data.prospects, ...(data.coOwned ?? [])]} people={whose === "team" ? teamRows(data.prospects, people, data.viewerId) : undefined} whose={whose} today={companyToday} onOpenForecast={() => setView("forecast")} />
+        </>
+      )}
+      {!simple && <KeptAskPipeline whose={whose} show={view === "board" && !!data && data.prospects.length > 0} onOpen={goTo} />}
       {view === "board" ? (
         failed && !data ? (
           <LoadFailedLine onRetry={() => load()} className="justify-center rounded-xl border border-default bg-surface p-6 text-center text-xs text-muted">Couldn&apos;t load the pipeline.</LoadFailedLine>
@@ -382,12 +395,6 @@ export function RemotePipeline() {
           <p className="flex items-center justify-center gap-2 p-6 text-xs text-muted"><Loader2 className="h-4 w-4 animate-spin" aria-hidden /> Loading pipeline…</p>
         ) : (
           <>
-            {/* P1: the List's Open / Closed Won / Closed Lost on top of the Board (a tile sets the board's status), then
-                the Ask box, then the deal you opened, then the board. */}
-            {tiles}
-            {/* C-DEAL-75: the quarter's closed won against the target, and coverage — the Forecast view's own numbers. */}
-            <QuarterTarget key={`q-${whose}`} deals={whose === "team" ? data.prospects : [...data.prospects, ...(data.coOwned ?? [])]} people={whose === "team" ? teamRows(data.prospects, people, data.viewerId) : undefined} whose={whose} today={companyToday} onOpenForecast={() => setView("forecast")} />
-            <KeptAskPipeline whose={whose} show={data.prospects.length > 0} onOpen={goTo} />
             {boardSelected && (
               <section ref={panelRef} aria-label="Deal" className="scroll-mt-4 rounded-xl border border-brand bg-surface p-1">
                 {/* Keyed by the deal (review 2026-12-14): reused, the panel kept the last deal's next-call date (an
@@ -447,8 +454,6 @@ export function RemotePipeline() {
       ) : (
         <>
       {tiles}
-
-      {!simple && data && <KeptAskPipeline whose={whose} show={data.prospects.length > 0} onOpen={goTo} />}
 
       {failed && !data ? (
         <LoadFailedLine onRetry={() => load()} className="justify-center rounded-xl border border-default bg-surface p-6 text-center text-xs text-muted">Couldn&apos;t load the pipeline.</LoadFailedLine>

@@ -95,6 +95,7 @@ export async function POST(
       return NextResponse.json({ error: r.error }, { status: r.status });
     }
     if (r.suppressed) return NextResponse.json({ answer: null, suppressed: true });
-    return NextResponse.json({ answer: r.answer, chatId: r.chatId, citations: r.citations });
+    // saved: false when the best-effort save failed (review round 61): the panel marks the answer as kept nowhere.
+    return NextResponse.json({ answer: r.answer, chatId: r.chatId, citations: r.citations, saved: r.saved !== false });
   });
 }

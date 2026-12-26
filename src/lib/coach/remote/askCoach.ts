@@ -91,7 +91,9 @@ export type RecordLabel = "DEAL RECORD" | "ACCOUNT RECORD" | "CONTACT RECORD";
 export type Citation = { ref: number; sessionId: string; seq: number; atMs: number | null };
 export type Turn = { role: "user" | "coach"; content: string; citations: Citation[] };
 export type AskResult =
-  | { ok: true; chatId: string | null; answer: string; citations: Citation[]; suppressed: false }
+  // saved (review round 61): true only when the chat row and both turns were written; false when a save was tried and
+  // failed, so the caller marks a paid answer that lives nowhere but the screen. Absent where nothing is saved by design.
+  | { ok: true; chatId: string | null; answer: string; citations: Citation[]; suppressed: false; saved?: boolean }
   | { ok: true; chatId: null; answer: null; citations: []; suppressed: true }
   | { ok: false; status: 400 | 403 | 404 | 409 | 500 | 502; error: string };
 
@@ -280,6 +282,7 @@ export async function askCoach(args: {
   if (args.save === false) return { ok: true, chatId: null, answer, citations, suppressed: false };
   // Save (best-effort: a lost save must not lose the answer the person is waiting for).
   let chatId = args.chatId;
+  let saved = false;
   try {
     if (!chatId) {
       const { data: chat, error } = await admin
@@ -296,11 +299,12 @@ export async function askCoach(args: {
         { chat_id: chatId, company_id: companyId, role: "coach", content: answer.slice(0, 8000), citations },
       ]);
       if (error) console.error(`[askCoach] turn save failed: ${error.message}`);
+      else saved = true;
     }
   } catch (err) {
     console.error("[askCoach] save threw:", err);
   }
-  return { ok: true, chatId, answer, citations, suppressed: false };
+  return { ok: true, chatId, answer, citations, suppressed: false, saved };
 }
 
 /**

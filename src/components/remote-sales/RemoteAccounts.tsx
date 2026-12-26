@@ -70,6 +70,9 @@ export function RemoteAccounts() {
     setSeenScopes((v) => (v.includes(scope) ? v : [...v, scope]));
   }, [scope]);
   const askIds = useRef<Partial<Record<"mine" | "team", string[] | undefined>>>({});
+  // Which scope and search the rows on screen were loaded for (review round 61): for one render after a switch, and
+  // while the next list loads, the rows are the last scope's or search's, and must not become the chosen panel's ids.
+  const rowsFor = useRef<string | null>(null);
   const [q, setQ] = useState("");
   const [rows, setRows] = useState<Row[] | null>(null);
   const [capped, setCapped] = useState(false);
@@ -146,6 +149,7 @@ export function RemoteAccounts() {
           // The search changed while this answer was being read: the newer search's answer is the one shown.
           if (!live) return;
           setRows(j.accounts);
+          rowsFor.current = `${scope}|${q.trim()}`;
           setCapped(j.capped);
           setHealthFailed(!!j.healthFailed);
           setOnboardingFailed(!!j.onboardingFailed);
@@ -263,10 +267,13 @@ export function RemoteAccounts() {
         // Each stays mounted once seen, hidden when not chosen or when a search leaves no accounts, so neither a switch
         // nor an empty search throws away a paid answer (supervisor round 60); a hidden panel keeps the accounts it had.
         const ids = kept.length < rows.length || q.trim() ? kept.map((a) => a.id) : undefined;
-        if (kept.length > 0) askIds.current[scope] = ids;
+        // What picked these accounts, said on an answer kept after the list changes (review round 61).
+        const filtersOn = Object.entries(f).filter(([k]) => k !== "scope").map(([, v]) => v).filter((v) => v !== undefined && v !== null && v !== false).length;
+        const askAbout = [q.trim() ? `searched “${q.trim()}”` : "", filtersOn ? `${filtersOn} ${filtersOn === 1 ? "filter" : "filters"} on` : ""].filter(Boolean).join(", ") || undefined;
+        if (kept.length > 0 && rowsFor.current === `${scope}|${q.trim()}`) askIds.current[scope] = ids;
         return seenScopes.map((s) => (
           <div key={s} hidden={s !== scope || kept.length === 0}>
-            <AskAccounts scope={s} ids={askIds.current[s]} waiting={s === scope && state === "loading"} />
+            <AskAccounts scope={s} ids={askIds.current[s]} waiting={s === scope && state === "loading"} about={s === scope ? askAbout : undefined} />
           </div>
         ));
       })()}

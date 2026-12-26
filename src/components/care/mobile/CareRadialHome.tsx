@@ -821,7 +821,7 @@ export function CareRadialHome() {
       {/* Tool result sheet */}
       {sheet && (
         <div
-          className="fixed inset-0 z-[70] bg-black/60 flex items-end"
+          className="fixed inset-x-0 top-0 bottom-[var(--update-banner-h,0px)] z-[70] bg-black/60 flex items-end"
           onClick={() => setSheet(null)}
         >
           <div
@@ -870,7 +870,7 @@ export function CareRadialHome() {
       {/* Reply compose sheet — SAME agent-reply route as desktop (A21/A31). */}
       {reply && (
         <div
-          className="fixed inset-0 z-[70] bg-black/60 flex items-end"
+          className="fixed inset-x-0 top-0 bottom-[var(--update-banner-h,0px)] z-[70] bg-black/60 flex items-end"
           onClick={() => !reply.sending && setReply(null)}
         >
           <div
@@ -998,7 +998,7 @@ export function CareRadialHome() {
       {/* Read-messages sheet — makes "Open to read" functional (founder 2026-07-25). */}
       {reading && (
         <div
-          className="fixed inset-0 z-[70] bg-black/60 flex items-end"
+          className="fixed inset-x-0 top-0 bottom-[var(--update-banner-h,0px)] z-[70] bg-black/60 flex items-end"
           onClick={() => setReading(null)}
         >
           <div

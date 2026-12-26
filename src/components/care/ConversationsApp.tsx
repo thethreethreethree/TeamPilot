@@ -5656,10 +5656,10 @@ function ToolPanelShell({
         role="dialog"
         aria-modal="true"
         aria-label={title}
-        // h-dvh so iOS keyboard doesn't bleed the drawer past the
-        // viewport. overflow-hidden keeps the sticky header glued
+        // h-full of the fixed overlay, which ends above the update notice (cross-exam round 61), so neither the iOS
+        // keyboard nor the notice hides the drawer's actions. overflow-hidden keeps the sticky header glued
         // to the top of THIS drawer rather than the document.
-        className="w-full max-w-md bg-base border-l border-default h-dvh flex flex-col overflow-hidden"
+        className="w-full max-w-md bg-base border-l border-default h-full flex flex-col overflow-hidden"
         onClick={(e) => e.stopPropagation()}
       >
         {/* Header: safe-area top so the title + close button push

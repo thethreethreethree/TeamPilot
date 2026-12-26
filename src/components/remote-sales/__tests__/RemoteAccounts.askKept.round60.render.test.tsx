@@ -45,4 +45,22 @@ describe("RemoteAccounts — Ask answer kept (supervisor round 60)", () => {
     fireEvent.click(screen.getByRole("button", { name: "Mine" }));
     await waitFor(() => expect(shown("Acme is quiet.")).toBe(true));
   });
+  it("an answer kept after the search changes says the search it was asked under (review round 61)", async () => {
+    vi.stubGlobal("fetch", vi.fn(async (u: string, init?: { method?: string }) => {
+      if (init?.method === "POST") return new Response(JSON.stringify({ answer: "Acme is quiet.", citations: [], accounts: 1, capped: false }));
+      if (u.includes("&q=acme")) return new Response(JSON.stringify({ accounts: [row("1", "Acme")], capped: false }));
+      if (u.includes("&q=glob")) return new Response(JSON.stringify({ accounts: [row("2", "Globex")], capped: false }));
+      return new Response(JSON.stringify({ accounts: [row("1", "Acme"), row("2", "Globex")], capped: false }));
+    }));
+    render(<RemoteAccounts />);
+    await screen.findByText("Globex");
+    fireEvent.change(screen.getByPlaceholderText("Search accounts"), { target: { value: "acme" } });
+    await waitFor(() => expect(screen.queryByText("Globex")).toBeNull());
+    fireEvent.change(screen.getByLabelText("Question about these accounts"), { target: { value: "Which are going quiet?" } });
+    fireEvent.click(screen.getByRole("button", { name: "Ask" }));
+    await screen.findByText("Acme is quiet.");
+    fireEvent.change(screen.getByPlaceholderText("Search accounts"), { target: { value: "glob" } });
+    const earlier = await screen.findByRole("list", { name: "Earlier conversation" });
+    expect(earlier.textContent).toMatch(/searched “acme”/);
+  });
 });

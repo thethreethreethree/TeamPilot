@@ -4,7 +4,7 @@ vi.mock("server-only", () => ({}));
 vi.mock("@/lib/claude", () => ({ askCoachTurn: vi.fn(), followThroughCoach: vi.fn() }));
 vi.mock("@/lib/data/salesCoach", () => ({ getSession: vi.fn() }));
 vi.mock("@/lib/coach/pitchScore/readPitchScore", () => ({ readPitchScore: vi.fn(async () => null) }));
-const saved = vi.hoisted(() => ({ rows: [] as Array<{ table: string; row: unknown }>, turnsFail: false }));
+const saved = vi.hoisted(() => ({ rows: [] as Array<{ table: string; row: unknown }>, turnsFail: false, chatFail: false }));
 vi.mock("@/lib/supabase/admin", () => ({
   createAdminClient: () => ({
     from: (table: string) => {
@@ -14,7 +14,8 @@ vi.mock("@/lib/supabase/admin", () => ({
         saved.rows.push({ table, row });
         return b;
       };
-      b.maybeSingle = async () => ({ data: table === "ask_coach_chats" ? { id: "ch1", session_ids: ["s1"] } : null, error: null });
+      b.maybeSingle = async () =>
+        table === "ask_coach_chats" && saved.chatFail ? { data: null, error: { message: "boom" } } : { data: table === "ask_coach_chats" ? { id: "ch1", session_ids: ["s1"] } : null, error: null };
       b.then = (res: (v: unknown) => unknown) =>
         res(table === "ask_coach_turns" && saved.turnsFail ? { data: null, error: { message: "boom" } } : { data: [], error: null });
       return b;
@@ -48,6 +49,7 @@ beforeEach(() => {
   vi.clearAllMocks();
   saved.rows = [];
   saved.turnsFail = false;
+  saved.chatFail = false;
   mock(getSession).mockResolvedValue({ id: "s1", sessionKind: "sales", startedAt: "2026-11-20T10:00:00Z", clientLabel: "Acme" });
 });
 
@@ -68,6 +70,17 @@ describe("askCoach", () => {
     const r = await askCoach({ db: callerDb, companyId: "co1", userId: "u1", sessionIds: ["s1"], question: "price?", chatId: null });
     expect(r).toMatchObject({ ok: true, chatId: "ch1", citations: [{ ref: 2, sessionId: "s1", seq: 2, atMs: 30_000 }] });
     expect(saved.rows.map((x) => x.table)).toEqual(["ask_coach_chats", "ask_coach_turns"]);
+    expect(r).toMatchObject({ saved: true });
+  });
+  it("review round 61: a save that fails still answers, and says saved: false (chat row or turns)", async () => {
+    mock(askCoachTurn).mockResolvedValue({ text: "Price came up here [2].", suppressed: false });
+    saved.turnsFail = true;
+    const turns = await askCoach({ db: callerDb, companyId: "co1", userId: "u1", sessionIds: ["s1"], question: "price?", chatId: null });
+    expect(turns).toMatchObject({ ok: true, chatId: "ch1", answer: "Price came up here [2].", saved: false });
+    saved.turnsFail = false;
+    saved.chatFail = true;
+    const chat = await askCoach({ db: callerDb, companyId: "co1", userId: "u1", sessionIds: ["s1"], question: "price?", chatId: null });
+    expect(chat).toMatchObject({ ok: true, chatId: null, answer: "Price came up here [2].", saved: false });
   });
   it("save: false (E9 on-demand agents) → the same answer and citations, nothing stored", async () => {
     mock(askCoachTurn).mockResolvedValue({ text: "Price came up here [2].", suppressed: false });

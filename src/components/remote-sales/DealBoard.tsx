@@ -458,7 +458,8 @@ export function DealBoard({
       </div>
       {msg && <p role="status" className="text-xs text-amber-700 dark:text-amber-300">{msg}</p>}
       {canEditStages && !editPlaybook && playbookDraftKept && (
-        <p role="status" className="text-xs text-secondary">
+        // Plain text, not a live region (supervisor round 61): it is drawn again on each switch of person and would be read out each time.
+        <p className="text-xs text-secondary">
           A playbook draft is kept in this tab and not set yet.{" "}
           <button type="button" onClick={() => setEditPlaybook(true)} className="text-primary underline-offset-2 hover:underline">Open Playbook</button>
         </p>

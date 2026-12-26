@@ -43,6 +43,14 @@ describe("AskAccounts — answers kept when the accounts in view change (supervi
     expect(screen.queryByRole("list", { name: "Earlier conversation" })).toBeNull();
     expect(container.querySelector('[data-unsent="result"]')).toBeNull();
   });
+  it("a kept answer says the search and filters it was asked under (review round 61)", async () => {
+    vi.stubGlobal("fetch", vi.fn(async (_u: string, i?: RequestInit) => answerFor(JSON.parse(String(i!.body)).question)));
+    const { rerender } = render(<AskAccounts scope="team" ids={["1"]} about="searched “acme”, 1 filter on" />);
+    await ask("Which are quiet?");
+    rerender(<AskAccounts scope="team" ids={["2"]} about="2 filters on" />);
+    const earlier = await screen.findByRole("list", { name: "Earlier conversation" });
+    expect(earlier.textContent).toMatch(/Based on 2 accounts, searched “acme”, 1 filter on/);
+  });
   it("nothing is kept when there was no answer", async () => {
     vi.stubGlobal("fetch", vi.fn(async () => answerFor("x")));
     const { rerender } = render(<AskAccounts scope="team" ids={["1", "2"]} />);

@@ -5,7 +5,7 @@ import { NextRequest } from "next/server";
  * R25a: Ask about a deal gives the coach the deal's record, read as the caller, before any AI call. A record the caller
  * can't see is left out and said (recordIncluded: false); a failed read stops with no AI call; no prospectId = calls only.
  */
-const st = vi.hoisted(() => ({ rec: { text: "Now: stage Proposal" } as unknown, ask: vi.fn(), deep: vi.fn(), only: vi.fn(), load: vi.fn(), keys: [] as string[], held: new Set<string>() }));
+const st = vi.hoisted(() => ({ rec: { text: "Now: stage Proposal" } as unknown, ask: vi.fn(), deep: vi.fn(), only: vi.fn(), load: vi.fn(), keys: [] as string[], held: new Set<string>(), saved: true as boolean | undefined }));
 // Gong builder 4: the run claim, as aiRunClaim answers it — a key another press holds is a 409 with nothing paid for.
 vi.mock("@/lib/api/aiRunClaim", async () => {
   const { NextResponse } = await import("next/server");
@@ -33,7 +33,7 @@ vi.mock("@/lib/coach/remote/askCoach", () => ({
   DEEP_MAX: 50,
   listChats: vi.fn(),
   listRecentChats: (...a: unknown[]) => (st.load("recent", ...a), Promise.resolve({ available: true, chats: [] })),
-  askCoach: (a: unknown) => (st.ask(a), Promise.resolve({ ok: true, answer: "A.", chatId: null, citations: [], suppressed: false })),
+  askCoach: (a: unknown) => (st.ask(a), Promise.resolve({ ok: true, answer: "A.", chatId: st.saved ? "ch1" : null, citations: [], suppressed: false, saved: st.saved })),
   askRecordOnly: (a: unknown) => (st.only(a), Promise.resolve({ ok: true, answer: "R.", chatId: null, citations: [], suppressed: false })),
   askCoachDeep: (a: unknown) => (st.deep(a), Promise.resolve({ ok: true, answer: "D.", chatId: null, citations: [], suppressed: false, batches: 2, skipped: 0 })),
 }));
@@ -48,6 +48,7 @@ beforeEach(() => {
   st.load.mockClear();
   st.keys = [];
   st.held.clear();
+  st.saved = true;
 });
 
 describe("ask route with a deal's record (R25a)", () => {
@@ -188,7 +189,7 @@ describe("ask route about a record alone, no calls (C-AI-36, 2026-12-26)", () =>
     const r = await post({ question: "Where do her deals stand?", contactId: PID, notes: "Met at the fair." });
     expect(r.status).toBe(200);
     const j = await r.json();
-    expect(j).toMatchObject({ answer: "R.", chatId: null, citations: [], recordIncluded: true, recordOnly: true });
+    expect(j).toMatchObject({ answer: "R.", chatId: null, citations: [], recordIncluded: true, recordOnly: true, saved: false });
     expect(st.load).toHaveBeenCalledWith("contact", { caller: true }, PID);
     expect(st.only.mock.calls[0]![0]).toMatchObject({ companyId: "co1", question: "Where do her deals stand?", record: "Contact: Ana; title CFO", recordLabel: "CONTACT RECORD", notes: "Met at the fair." });
     expect(st.ask).not.toHaveBeenCalled();
@@ -245,5 +246,15 @@ describe("ask route about a record alone, no calls (C-AI-36, 2026-12-26)", () =>
     await post({ question: "And then?", contactId: PID, chatId: "c1" });
     expect(st.only).not.toHaveBeenCalled();
     expect(st.ask).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("ask route says whether a plain answer was saved (review round 61)", () => {
+  it("saved: true when askCoach saved it; saved: false when its save failed", async () => {
+    const ok = await (await post({ question: "What's blocking?", sessionIds: ["s1"] })).json();
+    expect(ok).toMatchObject({ answer: "A.", chatId: "ch1", saved: true });
+    st.saved = false;
+    const lost = await (await post({ question: "What's blocking?", sessionIds: ["s1"] })).json();
+    expect(lost).toMatchObject({ answer: "A.", chatId: null, saved: false });
   });
 });

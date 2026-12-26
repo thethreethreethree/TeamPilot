@@ -37,6 +37,8 @@ function serve(items: unknown[]) {
 afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
+  // A card's draft and typed note are kept in this tab (draftKeep): each test starts with none.
+  window.sessionStorage.clear();
 });
 
 describe("Engage → Today", () => {

@@ -268,7 +268,7 @@ export function CareShell({
           <ChevronRight className="w-4 h-4" aria-hidden />
         </button>
       ) : (
-      <aside className="w-56 flex-shrink-0 bg-brand-shell text-white/90 border-r border-white/[0.06] flex flex-col fixed md:relative inset-y-0 left-0 z-50 md:z-auto h-dvh md:h-auto">
+      <aside className="w-56 flex-shrink-0 bg-brand-shell text-white/90 border-r border-white/[0.06] flex flex-col fixed md:relative top-[var(--top-notices-h,0px)] bottom-[var(--update-banner-h,0px)] md:top-auto md:bottom-auto left-0 z-50 md:z-auto md:h-auto">
         {/* Header: brand + agent status.
             pt-[max(1rem,env(safe-area-inset-top))] pushes the C.A.R.E
             logo + title BELOW the iOS status bar / dynamic island on

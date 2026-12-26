@@ -141,9 +141,9 @@ export function AskJeffPanel() {
         role="dialog"
         aria-modal="true"
         aria-label="Ask Jeff"
-        // h-dvh keeps the drawer bound to the dynamic viewport so the
-        // iOS keyboard doesn't push content beyond the screen edge.
-        className="w-full max-w-md bg-base border-l border-ember-400/30 h-dvh flex flex-col"
+        // h-full of the fixed overlay, which ends above the update notice (cross-exam round 61): at h-dvh the composer ran
+        // under the notice. The overlay is fixed to the viewport, so the iOS keyboard still can't push it off screen.
+        className="w-full max-w-md bg-base border-l border-ember-400/30 h-full flex flex-col"
         onClick={(e) => e.stopPropagation()}
       >
         {/* Header — Jeff's identity + the feature being discussed.

@@ -29,7 +29,7 @@ import { CATEGORY_REASONS, CATEGORY_WORD, DEAL_CATEGORIES, REASON_WORD, type Cat
 import { sendJson } from "@/lib/http/fetchJson";
 import { freedRunLine, heldRunLine, usePaidRunHold } from "@/lib/http/usePaidRunHold";
 import { UnsavedResult } from "@/components/system/UnsavedResult";
-import { forgetDraft, keepDraft, readKeptDraft } from "@/lib/coach/remote/engage/draftKeep";
+import { forgetDraft, keepDraft, readKeptDraft, stepSignature } from "@/lib/coach/remote/engage/draftKeep";
 import { errorText } from "@/lib/http/errorText";
 import { useLatestOnly } from "@/lib/hooks/useLatestOnly";
 import { countOf } from "@/lib/format/countOf";
@@ -244,12 +244,14 @@ function StepCard({ item, outcomes, onDone, templates = [], reasons }: { item: I
   // Cross-exam round 60: snoozing or pausing moves this card to "Coming up and paused", and Order or Mine/Team regroups
   // the list, so the card remounts; its draft is read back from this tab (draftKeep) instead of being thrown away.
   const keepKey = `${item.enrolmentId}:${item.stepIndex}`;
-  const [kept] = useState(() => readKeptDraft(keepKey));
+  // Review round 61: the draft is kept with the step it was written for, so a flow edited meanwhile never shows it on another.
+  const stepSig = stepSignature(item.step, item.stepCount);
+  const [kept] = useState(() => readKeptDraft(keepKey, Date.now(), stepSig));
   // C-ENG-17: the subject as sent — the step's, or a picked template's (filled for this person).
   const [subject, setSubject] = useState<string | null>(kept?.subject ?? null);
   const [busy, setBusy] = useState(false);
   const [outcome, setOutcome] = useState("");
-  const [note, setNote] = useState("");
+  const [note, setNote] = useState(kept?.note ?? "");
   const [err, setErr] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
   // E32 (F24.1): an AI draft of this email from the deal's newest call. It replaces the flow's text only on this screen,
@@ -282,8 +284,8 @@ function StepCard({ item, outcomes, onDone, templates = [], reasons }: { item: I
   const stepFinished = useRef(false);
   useEffect(() => {
     if (stepFinished.current) return;
-    setDraftKept(keepDraft(keepKey, { draft, subject, paidShown, beforeRephrase, paidBeforeRephrase, draftOpened, templateUsed }));
-  }, [keepKey, draft, subject, paidShown, beforeRephrase, paidBeforeRephrase, draftOpened, templateUsed]);
+    setDraftKept(keepDraft(keepKey, { draft, subject, paidShown, beforeRephrase, paidBeforeRephrase, draftOpened, templateUsed, note, step: stepSig }));
+  }, [keepKey, stepSig, draft, subject, paidShown, beforeRephrase, paidBeforeRephrase, draftOpened, templateUsed, note]);
   const s = item.step;
   // A draft whose answer was lost, or that the route says is already being written, holds this button until that run
   // has had time to finish (usePaidRunHold, sweep 2026-12-25): the draft isn't saved, so one press pays for one draft.
@@ -357,6 +359,11 @@ function StepCard({ item, outcomes, onDone, templates = [], reasons }: { item: I
       if (kind === "complete_step" || kind === "skip_step" || kind === "replied" || kind === "remove") {
         stepFinished.current = true;
         forgetDraft(keepKey);
+      } else if (withNote.note) {
+        // Review round 61: a note sent with this step (a pause) is saved on it, so it is not kept to be sent a second time.
+        // Kept now, not on the next render, because the card this step moves to may mount before this one renders again.
+        setNote("");
+        keepDraft(keepKey, { draft, subject, paidShown, beforeRephrase, paidBeforeRephrase, draftOpened, templateUsed, note: "", step: stepSig });
       }
       onDone();
     } catch (e) {

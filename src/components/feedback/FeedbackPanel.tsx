@@ -388,12 +388,12 @@ export function FeedbackPanel({ onClose }: { onClose: () => void }) {
         onClick={() => dialogRef.requestClose()}
         className="flex-1 bg-black/40 backdrop-blur-sm"
       />
-      {/* Panel — h-dvh + flex column keeps the iOS keyboard from
-          eating the bottom of the form, and the safe-area-top push
-          puts the header below the status bar / Dynamic Island. */}
+      {/* Panel — the full height of the fixed overlay, which ends above the update notice (cross-exam round 61; at h-dvh
+          the form's footer ran under it), + flex column keeps the iOS keyboard from eating the bottom of the form, and
+          the safe-area-top push puts the header below the status bar / Dynamic Island. */}
       <div
         ref={dialogRef}
-        className="w-full max-w-md bg-base border-l border-default shadow-2xl h-dvh flex flex-col overflow-hidden"
+        className="w-full max-w-md bg-base border-l border-default shadow-2xl h-full flex flex-col overflow-hidden"
       >
         <div className="flex-shrink-0 z-10 flex items-center justify-between px-5 pb-3 pt-[max(0.75rem,env(safe-area-inset-top))] bg-base border-b border-default">
           <div className="flex items-center gap-2">

@@ -62,11 +62,11 @@ describe("room for the update banner (round 59)", () => {
       ["src/components/care/CareChatWidget.tsx", "calc(100dvh-2rem-var(--update-banner-h,0px))", 1],
       ["src/components/feedback/FeedbackButton.tsx", "bottom-[calc(1rem+var(--update-banner-h,0px))]", 1],
       // Cross-exam round 60: the full-screen shells end above it too.
-      ["src/components/care/CareShell.tsx", "bottom-[var(--update-banner-h,0px)]", 1],
+      ["src/components/care/CareShell.tsx", "bottom-[var(--update-banner-h,0px)]", 2], // the shell and its phone drawer (round 61)
       ["src/components/care/CareShell.tsx", "h-[calc(100dvh-var(--top-notices-h,0px)-var(--update-banner-h,0px))]", 1],
       ["src/components/sales-coach/SalesCoachShell.tsx", "bottom-[var(--update-banner-h,0px)]", 1],
       ["src/components/remote-sales/RemoteSalesShell.tsx", "bottom-[var(--update-banner-h,0px)]", 1],
-      ["src/components/care/mobile/CareRadialHome.tsx", "bottom-[var(--update-banner-h,0px)]", 1],
+      ["src/components/care/mobile/CareRadialHome.tsx", "bottom-[var(--update-banner-h,0px)]", 4], // the page and its three bottom sheets (round 61)
       ["src/components/auth/ModuleNoAccess.tsx", "bottom-[var(--update-banner-h,0px)]", 1],
     ];
     for (const [f, cls, n] of uses) expect(readFileSync(f, "utf8").split(cls).length - 1, `${f} ${cls}`).toBe(n);

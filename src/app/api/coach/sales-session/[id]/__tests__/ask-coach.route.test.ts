@@ -62,8 +62,13 @@ describe("POST /ask-coach", () => {
     mock(askCoach).mockResolvedValue({ ok: true, suppressed: false, chatId: "ch1", answer: "Lead with ROI [2].", citations: [{ ref: 2, sessionId: "s1", seq: 5, atMs: 4000 }] });
     const res = await call();
     expect(res.status).toBe(200);
-    expect(await res.json()).toEqual({ answer: "Lead with ROI [2].", chatId: "ch1", citations: [{ ref: 2, sessionId: "s1", seq: 5, atMs: 4000 }] });
+    expect(await res.json()).toEqual({ answer: "Lead with ROI [2].", chatId: "ch1", citations: [{ ref: 2, sessionId: "s1", seq: 5, atMs: 4000 }], saved: true });
     expect(mock(askCoach)).toHaveBeenCalledWith(expect.objectContaining({ sessionIds: ["s1"], userId: "u1", chatId: null }));
+  });
+
+  it("review round 61: an answer whose save failed still answers, with saved: false", async () => {
+    mock(askCoach).mockResolvedValue({ ok: true, suppressed: false, chatId: "ch1", answer: "Lead with ROI.", citations: [], saved: false });
+    expect(await (await call()).json()).toMatchObject({ answer: "Lead with ROI.", chatId: "ch1", saved: false });
   });
 
   it("suppressed → 200 { answer: null } (the intended no-answer, not a failure)", async () => {

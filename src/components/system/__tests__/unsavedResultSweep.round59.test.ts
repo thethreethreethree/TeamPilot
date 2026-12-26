@@ -52,7 +52,9 @@ const MARKS: Record<string, string[]> = {
   "src/components/chats/GuideMyResponseModal.tsx": ["ready"],
   "src/components/sales-coach/PivotAndScores.tsx": ["!result.stored"],
   "src/components/sales-coach/TeamTrainingBriefPanel.tsx": ["briefUnsaved && !!brief?.ok"],
-  "src/components/remote-sales/AskCalls.tsx": ["!!answer && (!!ranAgent || answerDeep)"],
+  "src/components/remote-sales/AskCalls.tsx": ["!!answer && (!!ranAgent || answerUnsaved)"],
+  // Review round 61: an Ask answer whose best-effort save failed (saved: false, or no chat named).
+  "src/components/sales-coach/SessionCoachTools.tsx": ["turns.some((t) => t.unsaved)"],
 };
 // Screens whose paid answer survives a reload, or is shown by a component that marks it.
 const NONE_FILES = [
@@ -61,7 +63,6 @@ const NONE_FILES = [
   "src/app/dashboard/brain/page.tsx",
   "src/app/dashboard/chats/[id]/page.tsx",
   // Cross-exam round 60: found by the widened sweep; each keeps its answer on the server and reads it back.
-  "src/components/sales-coach/SessionCoachTools.tsx",
   "src/components/sales-coach/RemoteCallPanel.tsx",
   "src/components/sales-coach/FollowThroughPanel.tsx",
   "src/components/sales-coach/PitchScorePanel.tsx",

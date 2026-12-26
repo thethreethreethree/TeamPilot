@@ -60,7 +60,8 @@ describe("AskAccounts", () => {
 });
 
 describe("AskAccounts — the accounts in view change while an answer is on its way (review 2026-12-15)", () => {
-  it("the late answer about the old accounts is dropped", async () => {
+  // Review round 61: kept in the earlier conversation (paid for, saved nowhere), never in the new one.
+  it("the late answer about the old accounts is kept apart, not put in the new conversation", async () => {
     const { render, screen, fireEvent, act } = await import("@testing-library/react");
     let release: (r: Response) => void = () => {};
     vi.stubGlobal("fetch", vi.fn(() => new Promise<Response>((r) => { release = r; })));
@@ -69,7 +70,8 @@ describe("AskAccounts — the accounts in view change while an answer is on its 
     fireEvent.click(screen.getByRole("button", { name: /^Ask$/ }));
     rerender(<AskAccounts scope="team" />);
     await act(async () => { release(new Response(JSON.stringify({ answer: "Answer about my accounts.", citations: [], accounts: 2 }))); });
-    expect(screen.queryByText("Answer about my accounts.")).toBeNull();
+    expect(screen.queryByRole("list", { name: "This conversation" })).toBeNull();
+    expect(screen.getByRole("list", { name: "Earlier conversation" }).textContent).toMatch(/Answer about my accounts\./);
   });
   it("while the list behind it reloads, nothing is asked and the typed question stays (Accounts review 2026-12-21)", async () => {
     const f = vi.fn(async () => new Response(JSON.stringify({ answer: "x", citations: [], accounts: 1 })));

@@ -43,6 +43,7 @@ import { keepRun, readHold, runOfHold } from "@/lib/http/heldRunStore";
 import StillRunningLine from "@/components/ui/StillRunningLine";
 import { plainBrief } from "@/lib/coach/v5/briefText";
 import { namingSignedOut } from "@/lib/http/signedOut";
+import { UnsavedResult } from "@/components/system/UnsavedResult";
 
 /**
  * SessionCoachTools — C.A.R.E features applied to a Live Sales Coach
@@ -294,7 +295,7 @@ function DissectPanel({ sessionId }: { sessionId: string }) {
       storedKeyRef.current = dissectKey(d?.dissect ?? null);
       if (d?.dissect) setDissect(d.dissect as DissectView);
       setReadFailed(false);
-      // unsaved-result: none (the dissect, the summary and Ask Coach answers are stored on the call and read back on load)
+      // unsaved-result: none (the dissect, the summary and Ask Coach answers are stored on the call and read back on load; an Ask answer whose save failed is marked)
       const kept = lostRunRef.current ? null : readHold(DISSECT_HOLD_SCOPE, sessionId);
       if (kept?.stopped) {
         lostBeforeRef.current = storedKeyRef.current;
@@ -847,7 +848,8 @@ function SummarizePanel({ sessionId }: { sessionId: string }) {
  * Ask Coach — multi-turn and saved (RSS Phase 6, Gong F13.8/F13.9). Each answer's [n] citations are time chips that
  * play the call from that line. Earlier chats on this call are listed and can be continued. Chats are the asker's own.
  */
-type AskTurn = { role: "user" | "coach"; content: string; citations: Citation[] };
+// unsaved (review round 61): the route said its save failed, so this answer lives only on the screen and is marked.
+type AskTurn = { role: "user" | "coach"; content: string; citations: Citation[]; unsaved?: boolean };
 type SavedChat = { id: string; title: string; turns: AskTurn[] };
 type LostAsk = {
   q: string;
@@ -1031,7 +1033,7 @@ function AskCoachPanel({ sessionId, onSeek }: { sessionId: string; onSeek?: (sec
       run: startLostRun(ASK_MAX_S),
       hold: "failed",
     };
-    type AskAnswer = { answer?: string | null; chatId?: string | null; citations?: Citation[]; suppressed?: boolean; error?: string };
+    type AskAnswer = { answer?: string | null; chatId?: string | null; citations?: Citation[]; suppressed?: boolean; error?: string; saved?: boolean };
     try {
       // A stopped run of this question kept from before a reload (review round 49): read the saved chats, never pay.
       const kept = readHold(ASK_HOLD_SCOPE, `${sessionId}:${q}`);
@@ -1079,7 +1081,7 @@ function AskCoachPanel({ sessionId, onSeek }: { sessionId: string; onSeek?: (sec
       setTurns((t) => [
         ...t,
         { role: "user", content: q, citations: [] },
-        { role: "coach", content: d.answer ?? "The coach isn't answering on this account right now.", citations: d.citations ?? [] },
+        { role: "coach", content: d.answer ?? "The coach isn't answering on this account right now.", citations: d.citations ?? [], ...(d.answer && (d.saved === false || !d.chatId) ? { unsaved: true } : {}) },
       ]);
       if (d.chatId) setChatId(d.chatId);
       // Only a box still holding the question asked is cleared: a follow-up typed while the coach answered stays.
@@ -1092,6 +1094,7 @@ function AskCoachPanel({ sessionId, onSeek }: { sessionId: string; onSeek?: (sec
 
   const thread = (
     <div className="mt-2 space-y-2">
+      <UnsavedResult shown={turns.some((t) => t.unsaved)} />
       {turns.map((t, i) =>
         t.role === "user" ? (
           <p key={i} className="text-xs font-semibold text-primary">You: {t.content}</p>

@@ -17,7 +17,19 @@ export type KeptDraft = {
   paidBeforeRephrase: boolean;
   draftOpened: string[];
   templateUsed: string | null;
+  /** The Note box as typed (review round 61): words typed and not yet sent are kept with the card like its draft. */
+  note: string;
+  /**
+   * Which step this was written for (review round 61): the key holds the step's position, and a flow edited while a draft
+   * is kept can put another step at that position. An entry for a different step is not read back. Absent: not checked.
+   */
+  step?: string;
 };
+
+/** The step a kept draft belongs to: its kind and title, and how many steps the flow has (review round 61). */
+export function stepSignature(step: { kind: string; title?: string | null } | null, stepCount: number): string {
+  return step ? `${step.kind}|${step.title ?? ""}|${stepCount}` : `none|${stepCount}`;
+}
 
 const PREFIX = "elostate-engage-draft:";
 /** How long a kept draft lasts after its last change. */
@@ -33,7 +45,8 @@ function parse(raw: string | null, now: number): KeptDraft | null {
     if (typeof p.savedAt !== "number" || !Number.isFinite(p.savedAt) || now - p.savedAt > DRAFT_KEEP_MS) return null;
     const draft = strOrNull(p.draft);
     const subject = strOrNull(p.subject);
-    if (draft === null && subject === null) return null;
+    const note = typeof p.note === "string" ? p.note : "";
+    if (draft === null && subject === null && !note) return null;
     return {
       draft,
       subject,
@@ -42,6 +55,8 @@ function parse(raw: string | null, now: number): KeptDraft | null {
       paidBeforeRephrase: p.paidBeforeRephrase === true,
       draftOpened: Array.isArray(p.draftOpened) ? p.draftOpened.filter((n): n is string => typeof n === "string") : [],
       templateUsed: strOrNull(p.templateUsed),
+      note,
+      ...(typeof p.step === "string" ? { step: p.step } : {}),
     };
   } catch {
     return null;
@@ -58,12 +73,14 @@ function sweep(now: number): void {
   for (const k of stale) sessionStorage.removeItem(k);
 }
 
-/** The card's kept draft, if one was kept in the last day. */
-export function readKeptDraft(key: string, now: number = Date.now()): KeptDraft | null {
+/** The card's kept draft, if one was kept in the last day for this step (a draft kept for another step is not). */
+export function readKeptDraft(key: string, now: number = Date.now(), step?: string): KeptDraft | null {
   try {
     if (typeof sessionStorage === "undefined") return null;
     sweep(now);
-    return parse(sessionStorage.getItem(PREFIX + key), now);
+    const kept = parse(sessionStorage.getItem(PREFIX + key), now);
+    if (kept && step !== undefined && kept.step !== undefined && kept.step !== step) return null;
+    return kept;
   } catch {
     return null;
   }
@@ -76,7 +93,7 @@ export function readKeptDraft(key: string, now: number = Date.now()): KeptDraft 
 export function keepDraft(key: string, d: KeptDraft, now: number = Date.now()): boolean {
   try {
     if (typeof sessionStorage === "undefined") return false;
-    if (d.draft === null && d.subject === null) {
+    if (d.draft === null && d.subject === null && !d.note) {
       sessionStorage.removeItem(PREFIX + key);
       return true;
     }
