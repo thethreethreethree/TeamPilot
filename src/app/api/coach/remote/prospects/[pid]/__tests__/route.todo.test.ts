@@ -74,7 +74,9 @@ describe("deal writes fail honestly (review 2026-12-14)", () => {
     st.dealRep = "55555555-5555-4555-8555-555555555555";
     const r = await post({ action: "todo", title: "Call back", due: null });
     expect(r.status).toBe(409);
-    expect((await r.json()).error).toMatch(/no longer on the team/);
+    const j = await r.json();
+    expect(j.error).toMatch(/no longer on the team/);
+    expect(j.code).toBe("rep_gone"); // the account page, with no picker, says its own next step from this (review round 56)
     expect(st.inserts.some((i) => i.table === "tasks")).toBe(false);
   });
   it("on a removed rep's deal, picking an active teammate still works", async () => {

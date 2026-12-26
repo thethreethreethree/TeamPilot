@@ -168,7 +168,7 @@ export default async function DashboardLayout({
               structurally prevents horizontal scroll on mobile. */}
           <main
             id="main-content"
-            className="flex-1 md:ml-64 min-h-screen min-w-0 overflow-x-hidden"
+            className="flex-1 md:ml-64 min-h-screen min-w-0 overflow-x-hidden pt-[var(--top-notices-h,0px)]"
           >
             {/* Catch-all Suspense boundary. Any dashboard page (or a child component it renders) that calls
                 useSearchParams() needs a Suspense boundary above it, or the page fails to prerender at build

@@ -128,7 +128,7 @@ export function RemoteSalesShell({
   };
 
   return (
-    <div className={locked ? "fixed inset-0 z-[60] overflow-y-auto bg-base" : "min-h-full bg-base"}>
+    <div className={locked ? "fixed inset-0 z-[60] top-[var(--top-notices-h,0px)] overflow-y-auto bg-base" : "min-h-full bg-base"}>
       <header className="border-b border-default bg-surface">
         <div className="mx-auto max-w-6xl px-4 pt-5">
           {/* Wraps on a phone (supervisor round 2, 2026-12-24): with People, Settings and Sign out beside the switch, a

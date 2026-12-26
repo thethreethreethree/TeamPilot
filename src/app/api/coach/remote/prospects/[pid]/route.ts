@@ -435,7 +435,8 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ pid
   if (body.assigneeId && !rep) return NextResponse.json({ error: "That person isn't on your team." }, { status: 400 });
   // The default assignee is the deal's rep; a removed rep keeps their deals until moved, and a to-do for them would never
   // be seen (review 2026-12-14).
-  if (!rep) return NextResponse.json({ error: "This deal's rep is no longer on the team. Move the deal, or pick who the to-do is for." }, { status: 409 });
+  // code: a page with no picker (the account page) says its own next step from this verdict (CLAUDE.md §2.2, review round 56).
+  if (!rep) return NextResponse.json({ error: "This deal's rep is no longer on the team. Move the deal, or pick who the to-do is for.", code: "rep_gone" }, { status: 409 });
   // Review 2026-12-13: the task carries the deal's name and link, so it only goes to someone who can open the deal — the
   // database's own verdicts (rss_can_view_rep: the rep, an admin, a manager above the rep; rss_is_co_owner), consumed.
   if (body.assigneeId && assigneeId !== String(p.rep_id)) {
@@ -470,9 +471,9 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ pid
   }
   const { error: lErr } = await db.from("remote_prospect_tasks").insert({ prospect_id: pid, task_id: task.id, company_id: p.company_id, created_by: ctx.userId });
   if (lErr) {
-    // Said, not swallowed: the task exists but is not on this prospect, so the pipeline would not show it.
+    // Said, not swallowed: the task exists but is not on this prospect, so the pipeline would not show it; it is in Tasks.
     console.error(`[prospect] to-do link failed id=${pid}: ${lErr.message}`);
-    return NextResponse.json({ error: "The task was created but couldn't be attached to this prospect.", taskId: String(task.id) }, { status: 500 });
+    return NextResponse.json({ error: "The to-do was made but couldn't be put on this deal. It's in Tasks.", taskId: String(task.id) }, { status: 500 });
   }
   return NextResponse.json({ ok: true, taskId: String(task.id) });
 }

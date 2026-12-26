@@ -149,10 +149,14 @@ export function VersionWatcher() {
   const lastCheckRef = useRef(0);
   const reloadTimerRef = useRef<number | null>(null);
   const liveCommitRef = useRef<string>("");
+  // Health answered 503 (the database isn't answering): the update is offered with the banner but never applied by itself,
+  // since a reload then lands on the sign-in page, which can't sign anyone in until the database is back (review round 56).
+  const dataDownRef = useRef(false);
   const unmountedRef = useRef(false); // guards the 1.5s reload beat + async check() setState against a torn-down mount
 
   const scheduleReload = useCallback(() => {
     if (reloadTimerRef.current !== null) return; // already scheduled
+    if (dataDownRef.current) return; // the database is down: the banner (manual) stays, no automatic reload
     const live = liveCommitRef.current;
     // Loop guard: reload at most once per deployed commit. sessionStorage survives the reload; after a SUCCESSFUL
     // update the fresh bundle's BAKED === live → not stale → we never get here again. If we DO get here again for
@@ -171,6 +175,11 @@ export function VersionWatcher() {
     reloadTimerRef.current = window.setTimeout(() => {
       if (unmountedRef.current) {
         reloadTimerRef.current = null; // component torn down during the beat — never reload a dead mount
+        return;
+      }
+      if (dataDownRef.current) {
+        reloadTimerRef.current = null; // the database went down during the beat — the banner stays, no reload
+        setReloading(false);
         return;
       }
       if (isRecordingActive()) {
@@ -218,6 +227,7 @@ export function VersionWatcher() {
         if (!res.ok && res.status !== 503) return;
         const d = await res.json();
         if (unmountedRef.current) return; // torn down during the fetch — don't setState on a dead mount
+        dataDownRef.current = res.status === 503;
         const live = String(d?.build?.commit ?? "").trim();
         if (live && live !== BAKED) {
           liveCommitRef.current = live;

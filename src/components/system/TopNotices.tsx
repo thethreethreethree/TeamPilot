@@ -1,14 +1,18 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { OutageNotice } from "@/components/system/OutageNotice";
 
 /**
  * The page-wide notices, fixed at the top of the window (review round 55). In the page flow the Sales Coach, C.A.R.E and
  * locked Remote Sales shells (fixed, full window, z-60) covered them, so most signed-in people never saw an outage or the
- * sample-data line. z-90 sits above those shells and the update banner (z-80), and under the signed-out notice (z-100),
- * which matters more. Each line can be hidden, so a fixed bar never keeps a shell's own header covered.
+ * sample-data line. Each line can be hidden. The bar's height is kept in the --top-notices-h CSS variable, and the
+ * TopBar, sidebar, page and full-window shells start below it, so it never lies over their own top controls (cross-exam
+ * round 56); with no line showing it is 0px. Since nothing is laid under it any more it sits at z-45, above the TopBar
+ * (z-30) and sidebar (z-40) and under every dialog (z-50 and up), so a dialog's Close button is never under the bar
+ * (review round 56).
  */
+export const TOP_NOTICES_VAR = "--top-notices-h";
 export const SAMPLE_DATA_LINE = "Sample data — this is a demo company for trials and training. Nothing here is a real customer.";
 const SAMPLE_HIDDEN_KEY = "elostate.sampleDataNoticeHidden";
 
@@ -41,8 +45,22 @@ function SampleDataNotice() {
 }
 
 export function TopNotices({ sandbox = false }: { sandbox?: boolean }) {
+  const ref = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    const root = document.documentElement;
+    const set = () => root.style.setProperty(TOP_NOTICES_VAR, `${el.offsetHeight}px`);
+    set();
+    const ro = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(set);
+    ro?.observe(el);
+    return () => {
+      ro?.disconnect();
+      root.style.removeProperty(TOP_NOTICES_VAR);
+    };
+  }, []);
   return (
-    <div className="fixed inset-x-0 top-0 z-[90] flex flex-col">
+    <div ref={ref} className="fixed inset-x-0 top-0 z-[45] flex flex-col">
       {sandbox && <SampleDataNotice />}
       <OutageNotice />
     </div>

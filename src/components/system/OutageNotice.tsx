@@ -39,7 +39,11 @@ export function OutageNotice() {
           if (!live) return;
           const s = publicStatus(j);
           // unknown (a failed read) clears the notice: it shows only what the latest check saw.
-          setDown(s.overall === "unknown" ? [] : s.parts.filter((p) => p.state === "down"));
+          const next = s.overall === "unknown" ? [] : s.parts.filter((p) => p.state === "down");
+          setDown(next);
+          // A read that saw everything working ends the outage that was hidden: the next one shows, even if it is the same
+          // part again (cross-exam round 56). A failed read says nothing either way, so it keeps the Hide.
+          if (s.overall !== "unknown" && next.length === 0) setHiddenFor(null);
         });
     };
     check();

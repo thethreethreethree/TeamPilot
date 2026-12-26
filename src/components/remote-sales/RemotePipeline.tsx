@@ -22,7 +22,7 @@ import { DealPlaybook } from "./DealPlaybook";
 import { DealAiFields } from "./DealAiFields";
 import { DealMyFields } from "./DealMyFields";
 import { DealCollateral } from "./DealCollateral";
-import { DealBrief } from "./DealBrief";
+import { DealBrief, NOT_ON_DEAL } from "./DealBrief";
 import { AskCalls } from "./AskCalls";
 import { AskRecord } from "./AskRecord";
 import { ResearchReport } from "./ResearchReport";
@@ -881,7 +881,9 @@ function ProspectDetail({ id, listed, all, onChanged, onClose, day }: { id: stri
   // A ref, not only `busy` (review 2026-12-15): a double click fires twice before the button re-renders disabled, and
   // each post appends (an event, a to-do). useSubmitLatch.ts has the reasoning.
   const postingRef = useRef(false);
-  const post = async (body: Record<string, unknown>, onOk?: (j: Record<string, unknown>) => void) => {
+  // `onMade`: the to-do's task was made but couldn't be put on the deal (a 500 with taskId). It is not an ok answer, so
+  // `onOk` is not called: a caller recording the step as added would be refused, since the task isn't on this deal.
+  const post = async (body: Record<string, unknown>, onOk?: (j: Record<string, unknown>) => void, onMade?: () => void) => {
     if (postingRef.current) return false;
     postingRef.current = true;
     setBusy(true);
@@ -892,7 +894,7 @@ function ProspectDetail({ id, listed, all, onChanged, onClose, day }: { id: stri
       if (!r.ok && typeof j.taskId === "string" && j.taskId) {
         // The to-do's task was made but couldn't be put on the deal (the route's 500 with taskId): it exists, so this
         // counts as made and the form doesn't invite a second one the deal's list could never show (cross-exam round 55).
-        onOk?.(j as Record<string, unknown>);
+        onMade?.();
         await load();
         onChanged();
         setErr(j.error ?? "Couldn't save that.");
@@ -1206,8 +1208,9 @@ function ProspectDetail({ id, listed, all, onChanged, onClose, day }: { id: stri
             dealId={p.id}
             addTodo={async (title) => {
               let taskId: string | null = null;
-              const ok = await post({ action: "todo", title, due: null }, (j) => { taskId = typeof j.taskId === "string" ? j.taskId : null; });
-              return ok ? taskId : null;
+              let made = false;
+              const ok = await post({ action: "todo", title, due: null }, (j) => { taskId = typeof j.taskId === "string" ? j.taskId : null; }, () => { made = true; });
+              return made ? NOT_ON_DEAL : ok ? taskId : null;
             }}
           />
           {/* C-AI-31 / C-AI-11: a deeper research report from the deal's calls and its record, saved on the deal. */}

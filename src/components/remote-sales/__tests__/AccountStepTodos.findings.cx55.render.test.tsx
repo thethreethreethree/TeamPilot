@@ -29,7 +29,7 @@ describe("AccountStepTodo findings (cx55)", () => {
     // pre-press read can never see it and a second press creates a second task with the same title.
     const calls = stub(
       () => new Response(JSON.stringify({ todos: [] })),
-      () => new Response(JSON.stringify({ error: "The task was created but couldn't be attached to this prospect.", taskId: "t1" }), { status: 500 }),
+      () => new Response(JSON.stringify({ error: "The to-do was made but couldn't be put on this deal. It's in Tasks.", taskId: "t1" }), { status: 500 }),
     );
     render(<AccountStepTodo text={STEP} deals={[D1]} />);
     fireEvent.click(addBtn()!);

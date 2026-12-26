@@ -23,15 +23,15 @@ afterEach(() => {
 });
 
 describe("TopNotices", () => {
-  it("is fixed at the top, above the module shells (z-60) and under the signed-out notice (z-100)", () => {
+  it("is fixed at the top, above the TopBar (z-30) and sidebar (z-40) and under every dialog (z-50 and up), review round 56", () => {
     vi.stubGlobal("fetch", vi.fn(async () => new Response("{}", { status: 500 })));
     const { container } = render(<TopNotices />);
     const box = container.firstElementChild as HTMLElement;
     expect(box.className).toContain("fixed");
     expect(box.className).toContain("top-0");
     const z = Number(/z-\[(\d+)\]/.exec(box.className)?.[1]);
-    expect(z).toBeGreaterThan(70);
-    expect(z).toBeLessThan(100);
+    expect(z).toBeGreaterThan(40);
+    expect(z).toBeLessThan(50);
   });
 
   it("shows the sample-data line only for a sample company, and Hide keeps it away for this browser session", async () => {

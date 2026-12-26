@@ -275,7 +275,10 @@ async function writeSnapshots(admin: SupabaseClient, companyId: string, day: str
   return n;
 }
 
-/** Runs the company's date agents (close date near; gone quiet, 0389; next call tomorrow, 0390); how many acted, or null when the agents or their claims couldn't be read. */
+/** How many deals' date agents run at the same time in the nightly run (review round 55). */
+export const DEALS_AT_ONCE = 5;
+
+/** Runs the company's date agents (close date near; gone quiet, 0389; next call tomorrow, 0390); how many acted, or null when the agents or their claims couldn't be read, or an agent's read or claim failed. */
 async function fireCloseDateAgents(admin: SupabaseClient, companyId: string, deals: ProspectRow[], day: string, limits: RiskLimits | null): Promise<number | null> {
   const { data: agents, error } = await fetchAllPagedResult<AgentRow & { created_at: string }>(
     (f, t) => admin.from("agents").select("id, company_id, owner_id, name, trigger, actions, needs_approval, created_at").eq("company_id", companyId).eq("enabled", true).is("retired_at", null).order("created_at").order("id").range(f, t),
@@ -301,16 +304,44 @@ async function fireCloseDateAgents(admin: SupabaseClient, companyId: string, dea
     return null;
   }
   const fired = new Set((claims ?? []).map((r) => `${r.agent_id}|${r.fire_key}`));
-  let n = 0;
-  for (const f of [...closeDateFires(dateAgents, deals, day, fired), ...(limits ? quietFires(dateAgents, deals, day, fired, limits) : []), ...nextCallFires(dateAgents, deals, day, fired)]) {
-    const claim = async () => {
-      const { error: clErr } = await admin.from("agent_fires").insert({ agent_id: f.agent.id, fire_key: f.fireKey, company_id: companyId });
-      if (!clErr) return true;
-      if (clErr.code !== "23505") throw new Error(`claim failed: ${clErr.message}`);
-      return false; // another run has it
-    };
-    const r = await runAgent(admin, f.agent, f.prospectId, false, { fireKey: f.fireKey, claim });
-    if (r.acted) n += 1;
+  const fires = [...closeDateFires(dateAgents, deals, day, fired), ...(limits ? quietFires(dateAgents, deals, day, fired, limits) : []), ...nextCallFires(dateAgents, deals, day, fired)];
+  // Deals run side by side, at most DEALS_AT_ONCE, so one slow agent (a deal brief) no longer holds up every deal after it
+  // until the run's time is gone (review round 55, the same defect the event triggers had). One deal's fires keep their
+  // order: the last category agent still wins, and a later brief agent still finds the first one's brief. A run whose
+  // read or claim failed (runAgent's failedBeforeActing), or that throws, is logged and the others go on; the company
+  // still answers null, so its snapshots aren't written and a later slot retries it, where the claims keep any agent
+  // from acting twice (cross-exam round 56: runAgent records a refused claim rather than throwing).
+  const byDeal = new Map<string, typeof fires>();
+  for (const f of fires) {
+    const g = byDeal.get(f.prospectId);
+    if (g) g.push(f);
+    else byDeal.set(f.prospectId, [f]);
   }
-  return n;
+  const groups = [...byDeal.values()];
+  let n = 0;
+  let failed = false;
+  let next = 0;
+  const worker = async () => {
+    for (let g = groups[next++]; g; g = groups[next++]) {
+      for (const f of g) {
+        const claim = async () => {
+          const { error: clErr } = await admin.from("agent_fires").insert({ agent_id: f.agent.id, fire_key: f.fireKey, company_id: companyId });
+          if (!clErr) return true;
+          if (clErr.code !== "23505") throw new Error(`claim failed: ${clErr.message}`);
+          return false; // another run has it
+        };
+        try {
+          const r = await runAgent(admin, f.agent, f.prospectId, false, { fireKey: f.fireKey, claim });
+          if (r.acted) n += 1;
+          // runAgent records a failed read or claim and returns instead of throwing; the company must still be retried.
+          if (r.failedBeforeActing) failed = true;
+        } catch (err) {
+          failed = true;
+          console.error(`[revenue-daily] agent run failed company=${companyId} agent=${f.agent.id} deal=${f.prospectId}: ${err instanceof Error ? err.message : String(err)}`);
+        }
+      }
+    }
+  };
+  await Promise.allSettled(Array.from({ length: Math.min(DEALS_AT_ONCE, groups.length) }, worker));
+  return failed ? null : n;
 }

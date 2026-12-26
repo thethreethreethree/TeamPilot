@@ -62,7 +62,16 @@ export function ReportCites({ cites }: { cites: ReportCite[] }) {
   );
 }
 
-export function DealBrief({ dealId, addTodo }: { dealId: string; addTodo: (title: string) => Promise<string | null> }) {
+/**
+ * What the deal panel's addTodo answers when the task was made but couldn't be put on the deal (a 500 with taskId): the
+ * step can't be recorded as added (the task isn't on this deal), and a second press would make a second task, so the brief
+ * holds that step (cross-exam round 56).
+ */
+export const NOT_ON_DEAL = "not-on-deal" as const;
+export const STEP_NOT_ON_DEAL = "The to-do was made but isn't on this deal, so this step isn't offered again here.";
+type AddTodo = (title: string) => Promise<string | null | typeof NOT_ON_DEAL>;
+
+export function DealBrief({ dealId, addTodo }: { dealId: string; addTodo: AddTodo }) {
   return (
     <BriefPanel
       url={`/api/coach/remote/prospects/${dealId}/brief`}
@@ -277,7 +286,7 @@ function StepSource({ p, callDates }: { p: Point; callDates?: Record<string, str
 /** C-CS-13 2026-12-26: per-step controls and a line under the next steps, for a brief with no `addTodo` (the account's). */
 type StepTools = { control: (p: Point) => React.ReactNode; footer?: React.ReactNode };
 
-function BriefPanel({ url: baseUrl, addTodo, stepsUrl: baseStepsUrl, words, extra, stepTools }: { url: string; addTodo?: (title: string) => Promise<string | null>; stepsUrl?: string; words: Words; extra?: (b: DealBriefBody) => React.ReactNode; stepTools?: StepTools }) {
+function BriefPanel({ url: baseUrl, addTodo, stepsUrl: baseStepsUrl, words, extra, stepTools }: { url: string; addTodo?: AddTodo; stepsUrl?: string; words: Words; extra?: (b: DealBriefBody) => React.ReactNode; stepTools?: StepTools }) {
   // C-AI-05: the time frame the brief reads. The routes take it as ?window=; "all" is the newest calls, as before.
   const [frame, setFrame] = useState<BriefWindow>("all");
   const q = frame === "all" ? "" : `?window=${frame}`;
@@ -285,6 +294,8 @@ function BriefPanel({ url: baseUrl, addTodo, stepsUrl: baseStepsUrl, words, extr
   const stepsUrl = baseStepsUrl ? `${baseStepsUrl}${q}` : undefined;
   const [data, setData] = useState<{ available: boolean; brief: DealBriefBody | null; briefId?: number; steps?: Steps; callDates?: Record<string, string>; stale?: boolean; createdAt?: string } | null>(null);
   const [stepBusy, setStepBusy] = useState<number | null>(null);
+  // Steps whose to-do was made but not put on the deal, by brief and step (`<briefId>:<i>`): held, never offered again.
+  const [notOnDeal, setNotOnDeal] = useState<ReadonlySet<string>>(() => new Set());
   const [failed, setFailed] = useState(false);
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<string | null>(null);
@@ -408,6 +419,12 @@ function BriefPanel({ url: baseUrl, addTodo, stepsUrl: baseStepsUrl, words, extr
       }
       const taskId = await addTodo(text.slice(0, 200));
       if (!taskId) return; // the deal panel already said why
+      if (taskId === NOT_ON_DEAL) {
+        // The deal panel says the server's sentence; recording "added" would be refused, so the step is held here.
+        const key = `${data?.briefId}:${i}`;
+        setNotOnDeal((was) => new Set(was).add(key));
+        return;
+      }
       const marked = await decide(i, { decision: "added", taskId });
       if (marked === "replaced") setMsg("The to-do was added. A newer brief replaced this one and is shown now, so its steps may offer it again.");
       else if (!marked) setMsg("The to-do was added, but this step couldn't be marked as done — it may offer “Add” again.");
@@ -438,6 +455,7 @@ function BriefPanel({ url: baseUrl, addTodo, stepsUrl: baseStepsUrl, words, extr
     const s = data.steps[i];
     const busyHere = stepBusy !== null;
     if (s?.state === "added") return <span className="text-[11px] text-muted">Added as a to-do</span>;
+    if (notOnDeal.has(`${data.briefId}:${i}`)) return <span role="status" className="text-[11px] text-muted">{STEP_NOT_ON_DEAL}</span>;
     if (s?.state === "declined") {
       return (
         <span className="inline-flex items-center gap-1 text-[11px] text-muted">

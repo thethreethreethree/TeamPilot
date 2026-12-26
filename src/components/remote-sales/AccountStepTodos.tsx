@@ -32,6 +32,8 @@ export const STEP_TITLE_MAX = 200;
 export const NO_DEAL = "To-dos live on a deal: add a deal for this account to turn a step into one.";
 export const STEP_UNANSWERED = "The server did not answer, so this may have been added. Check the deal's to-dos before adding it again.";
 export const STEP_UNREAD = "Couldn't check that deal's to-dos.";
+/** A deal whose rep has left: this page can't pick who the to-do is for, so it says what to do first (review round 56). */
+export const repGone = (deal: string) => `${deal}'s rep is no longer on the team. Move the deal to a current rep, then add this step.`;
 
 const norm = (s: string) => s.trim().toLowerCase();
 
@@ -100,6 +102,8 @@ export function AccountStepTodo({ text, deals }: { text: string; deals: StepDeal
     });
     if (r.ok) return setPhase({ kind: "done", deal: d, already: false });
     if (r.unknown) return setPhase({ kind: "held", deal: d, checkFailed: null });
+    // The account page has no picker for who the to-do is for, so a deal whose rep has left gets this page's own next step.
+    if (r.j?.code === "rep_gone") return setPhase({ kind: "refused", text: repGone(d.name) });
     const said = typeof r.j?.error === "string" && r.j.error ? r.j.error : "Couldn't add the to-do.";
     if (typeof r.j?.taskId === "string" && r.j.taskId) return setPhase({ kind: "made", text: said });
     setPhase({ kind: "refused", text: said });

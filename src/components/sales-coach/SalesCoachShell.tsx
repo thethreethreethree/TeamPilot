@@ -326,7 +326,7 @@ export function SalesCoachShell({
   }, [activeGroupHeader]);
   return (
     <NavProgressProvider>
-    <div className="fixed inset-0 z-[60] flex flex-col md:flex-row bg-base overflow-hidden">
+    <div className="fixed inset-0 z-[60] top-[var(--top-notices-h,0px)] flex flex-col md:flex-row bg-base overflow-hidden">
       {collapsed ? (
         <div className="w-6 flex-shrink-0 bg-ember-400/[0.08] border-r border-ember-400/40 hidden md:flex flex-col items-center">
           {/* The collapsed strip keeps the bell (small), so collapsing the sidebar never hides your notices. */}

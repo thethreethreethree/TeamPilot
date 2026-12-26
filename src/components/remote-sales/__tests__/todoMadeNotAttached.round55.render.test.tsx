@@ -3,7 +3,7 @@ import { describe, it, expect, vi, afterEach, beforeEach } from "vitest";
 import { render, screen, cleanup, fireEvent, waitFor, act } from "@testing-library/react";
 
 /**
- * Cross-exam round 55: the deal route can answer 500 "The task was created but couldn't be attached to this prospect." with
+ * Cross-exam round 55: the deal route can answer 500 "The to-do was made but couldn't be put on this deal. It's in Tasks." with
  * the task's id. The task exists but is not on the deal, so the deal's to-do list can never show it, and every place that
  * adds a deal to-do offered a second press that made a second task. Each now counts it as made and says the server's
  * sentence. Also: an account step's controls carry the step as their description, and a signed-out Check again says so.
@@ -14,7 +14,7 @@ import { AccountStepTodo } from "../AccountStepTodos";
 import { SuggestedTodos } from "../SuggestedTodos";
 import { RemotePipeline } from "../RemotePipeline";
 
-const MADE = "The task was created but couldn't be attached to this prospect.";
+const MADE = "The to-do was made but couldn't be put on this deal. It's in Tasks.";
 const made = () => new Response(JSON.stringify({ error: MADE, taskId: "t9" }), { status: 500 });
 const D1 = { id: "d1", name: "Renewal 2027" };
 const D2 = { id: "d2", name: "Expansion" };

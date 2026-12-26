@@ -71,7 +71,7 @@ export default function TopBar({ title, subtitle }: TopBarProps) {
     // content area. With box-sizing: border-box (the default) and
     // a fixed height, the padded-down content would have squeezed.
     <header
-      className="pt-[env(safe-area-inset-top)] min-h-11 md:min-h-16 border-b border-default bg-base/80 backdrop-blur-sm flex items-center justify-between px-3 md:px-6 sticky top-0 z-30 gap-2 md:gap-3"
+      className="pt-[env(safe-area-inset-top)] min-h-11 md:min-h-16 border-b border-default bg-base/80 backdrop-blur-sm flex items-center justify-between px-3 md:px-6 sticky top-[var(--top-notices-h,0px)] z-30 gap-2 md:gap-3"
     >
       <div className="flex items-center gap-2 min-w-0">
         {showSalesCoachBack && (

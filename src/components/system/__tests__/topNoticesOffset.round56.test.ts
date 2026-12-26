@@ -1,0 +1,32 @@
+import { describe, it, expect } from "vitest";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import { execSync } from "node:child_process";
+
+/**
+ * Cross-exam round 56: the fixed notice bar (TopNotices, z-90) lay over the TopBar's Open menu button, the sidebar's
+ * Collapse button and the top of every full-window shell. Each of them now starts below the bar's height, which TopNotices
+ * keeps in --top-notices-h (0px with no line showing). jsdom does no layout, so this pins the offsets in the source.
+ */
+const VAR = "var(--top-notices-h,0px)";
+const read = (p: string) => readFileSync(join(process.cwd(), p), "utf8");
+const cases: Array<[string, RegExp]> = [
+  ["src/components/layout/TopBar.tsx", /sticky top-\[var\(--top-notices-h,0px\)\] z-30/],
+  ["src/components/layout/Sidebar.tsx", /fixed left-0 top-\[var\(--top-notices-h,0px\)\] h-\[calc\(100dvh-var\(--top-notices-h,0px\)\)\] w-64/],
+  ["src/components/layout/Sidebar.tsx", /fixed left-0 top-\[var\(--top-notices-h,0px\)\] h-\[calc\(100vh-var\(--top-notices-h,0px\)\)\] w-12/],
+  ["src/app/dashboard/layout.tsx", /pt-\[var\(--top-notices-h,0px\)\]/],
+  ["src/components/care/CareShell.tsx", /fixed inset-0 z-\[60\] top-\[var\(--top-notices-h,0px\)\] flex h-\[calc\(100dvh-var\(--top-notices-h,0px\)\)\]/],
+  ["src/components/sales-coach/SalesCoachShell.tsx", /fixed inset-0 z-\[60\] top-\[var\(--top-notices-h,0px\)\]/],
+  ["src/components/remote-sales/RemoteSalesShell.tsx", /fixed inset-0 z-\[60\] top-\[var\(--top-notices-h,0px\)\]/],
+  ["src/components/care/mobile/CareRadialHome.tsx", /fixed inset-0 z-\[60\] top-\[var\(--top-notices-h,0px\)\]/],
+  ["src/components/auth/ModuleNoAccess.tsx", /fixed inset-0 z-\[60\] top-\[var\(--top-notices-h,0px\)\]/],
+];
+
+describe("top-pinned surfaces start below the notice bar", () => {
+  for (const [file, re] of cases) it(`${file} ${re.source.slice(0, 40)}…`, () => expect(read(file)).toMatch(re));
+  it("every full-window z-60 root in src/components offsets itself", () => {
+    const hits = execSync("git grep -n 'fixed inset-0 z-\\[60\\]' -- 'src/components/*.tsx' 'src/components/**/*.tsx' 'src/app/**/*.tsx'", { encoding: "utf8" })
+      .split("\n").filter((l) => l && /className=/.test(l) && !l.includes(VAR));
+    expect(hits).toEqual([]);
+  });
+});

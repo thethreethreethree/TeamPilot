@@ -4,7 +4,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { getScheduleSettings } from "@/lib/schedule/settings";
 import { loadDealCalls } from "../revenue/dealCalls";
-import { writeDealBrief } from "../revenue/dealBriefRun";
+import { writeDealBrief, type BriefRun } from "../revenue/dealBriefRun";
 import { reviewPlaybook } from "../revenue/playbookReview";
 import { fillAiFields } from "../revenue/aiFieldsRun";
 import { REVIEW_CALLS, REVIEW_LINES } from "../revenue/playbook";
@@ -185,6 +185,54 @@ function enabledAgents(admin: SupabaseClient, companyId: string, cols: string): 
   return fetchAllPagedResult((f, t) => admin.from("agents").select(cols).eq("company_id", companyId).eq("enabled", true).is("retired_at", null).order("created_at").order("id").range(f, t), { label: "agents" });
 }
 
+/** How many of one trigger's agents run at the same time (review round 54). */
+export const AGENTS_AT_ONCE = 5;
+/**
+ * What one trigger's agents share while they run side by side (review round 54): the deal brief being written for a set
+ * of calls, so two agents that both brief the deal ask the AI once, as they did when the second found the first's brief.
+ */
+export type TriggerShared = { briefs: Map<string, Promise<BriefRun>> };
+/**
+ * Agents whose result depends on the one before: the category (the newest category event wins), and AI fields and the
+ * playbook, which skip filing a read the same as the one standing, a check that needs the earlier agent's row written
+ * first; side by side both filed the same suggestion (cross-exam round 56).
+ */
+const IN_ORDER: ReadonlySet<Action["kind"]> = new Set(["set_category", "fields", "playbook"]);
+const runsInOrder = (a: AgentRow) => a.actions.some((x) => IN_ORDER.has(x.kind));
+
+/**
+ * Runs one trigger's agents side by side, so the trigger takes as long as its slowest agent, not all of them added up
+ * (review round 54). Most triggers run in after() under a route's maxDuration; one after another, a later agent could be
+ * cut off after taking its once-only claim and before its run was saved, and that fire was lost without a trace. Each
+ * agent keeps its own checks, claim and record (runAgent). A run that throws is logged with the agent and the trigger and
+ * never stops the others; this never throws. At most AGENTS_AT_ONCE run at once.
+ *
+ * Agents that put the deal in a forecast category, fill AI fields or read the playbook still run one after another, in the
+ * order they were made, next to the rest (IN_ORDER says why).
+ */
+export async function runEach<A extends AgentRow>(trigger: string, agents: A[], run: (a: A, shared: TriggerShared) => Promise<unknown>): Promise<void> {
+  const shared: TriggerShared = { briefs: new Map() };
+  const safe = async (a: A) => {
+    try {
+      await run(a, shared);
+    } catch (err) {
+      console.error(`[agents] run failed trigger=${trigger} agent=${a.id}: ${err instanceof Error ? err.message : String(err)}`);
+    }
+  };
+  const ordered = agents.filter(runsInOrder);
+  const tasks: Array<() => Promise<void>> = agents.filter((a) => !runsInOrder(a)).map((a) => () => safe(a));
+  if (ordered.length) {
+    tasks.unshift(async () => {
+      for (const a of ordered) await safe(a);
+    });
+  }
+  let next = 0;
+  const worker = async () => {
+    for (let task = tasks[next++]; task; task = tasks[next++]) await task();
+  };
+  await Promise.allSettled(Array.from({ length: Math.min(AGENTS_AT_ONCE, tasks.length) }, worker));
+}
+
 /** Run every enabled agent whose trigger this stage change fires. Never throws: a failure is recorded on the run. */
 export async function runAgentsForStage(admin: SupabaseClient, e: StageEvent): Promise<void> {
   const { data: agents, error } = await enabledAgents(admin, e.companyId, "id, company_id, owner_id, name, trigger, actions, needs_approval, trigger_stage_ref");
@@ -200,10 +248,8 @@ export async function runAgentsForStage(admin: SupabaseClient, e: StageEvent): P
     if (kErr) console.error(`[agents] stage key read failed company=${e.companyId}: ${kErr.message} — comparing stage names`);
     else eventRef = typeof k === "string" ? k : null;
   }
-  for (const a of rows) {
-    if (!triggerMatches(a.trigger, e, { trigger: a.trigger_stage_ref ?? null, event: eventRef })) continue;
-    await runAgent(admin, a, e.prospectId, false, e.fireKey ? { fireKey: e.fireKey, claim: fireClaim(admin, a.id, e.companyId, e.fireKey) } : undefined);
-  }
+  const matched = rows.filter((a) => triggerMatches(a.trigger, e, { trigger: a.trigger_stage_ref ?? null, event: eventRef }));
+  await runEach("deal_stage", matched, (a, shared) => runAgent(admin, a, e.prospectId, false, e.fireKey ? { fireKey: e.fireKey, claim: fireClaim(admin, a.id, e.companyId, e.fireKey), shared } : { shared }));
 }
 
 /**
@@ -230,20 +276,19 @@ export async function runAgentsForTrackers(admin: SupabaseClient, e: { companyId
     return;
   }
   const fired = new Set(((done ?? []) as Array<{ agent_id: string; tracker_id: string | null }>).map((r) => `${r.agent_id}:${r.tracker_id}`));
-  for (const a of watching) {
-    const trackerId = (a.trigger as { tracker_id: string }).tracker_id;
-    if (fired.has(`${a.id}:${trackerId}`)) continue;
+  const tracker = (a: AgentRow) => (a.trigger as { tracker_id: string }).tracker_id;
+  await runEach("tracker_heard", watching.filter((a) => !fired.has(`${a.id}:${tracker(a)}`)), async (a, shared) => {
     // A call hidden from the agent's owner never fires their agent (the owner couldn't hear it; 0337's rule).
     let hidden: Set<string>;
     try {
       hidden = await hiddenFrom(admin, [e.sessionId], a.owner_id);
     } catch {
       console.error(`[agents] hidden check failed session=${e.sessionId} agent=${a.id}`);
-      continue;
+      return;
     }
-    if (hidden.has(e.sessionId)) continue;
-    await runAgent(admin, a, String(link.prospect_id), false, { sessionId: e.sessionId, trackerId });
-  }
+    if (hidden.has(e.sessionId)) return;
+    await runAgent(admin, a, String(link.prospect_id), false, { sessionId: e.sessionId, trackerId: tracker(a), shared });
+  });
 }
 
 /**
@@ -310,15 +355,15 @@ export async function runAgentsForCallLinked(admin: SupabaseClient, e: { company
       return;
     }
     const watching = ((agents ?? []) as AgentRow[]).filter((a) => a.trigger.kind === "call_linked");
-    for (const a of watching) {
+    await runEach("call_linked", watching, async (a, shared) => {
       let hidden: Set<string>;
       try {
         hidden = await hiddenFrom(admin, [e.sessionId], a.owner_id);
       } catch {
         console.error(`[agents] hidden check failed session=${e.sessionId} agent=${a.id}`);
-        continue;
+        return;
       }
-      if (hidden.has(e.sessionId)) continue;
+      if (hidden.has(e.sessionId)) return;
       const fireKey = callLinkedFireKey(e.prospectId, e.sessionId);
       const claim = async () => {
         const { error: cErr } = await admin.from("agent_fires").insert({ agent_id: a.id, fire_key: fireKey, company_id: e.companyId });
@@ -326,8 +371,8 @@ export async function runAgentsForCallLinked(admin: SupabaseClient, e: { company
         if (cErr.code !== "23505") throw new Error(`claim failed: ${cErr.message}`);
         return false;
       };
-      await runAgent(admin, a, e.prospectId, false, { sessionId: e.sessionId, fireKey, claim });
-    }
+      await runAgent(admin, a, e.prospectId, false, { sessionId: e.sessionId, fireKey, claim, shared });
+    });
   } catch (err) {
     console.error(`[agents] call-linked trigger failed session=${e.sessionId}: ${err instanceof Error ? err.message : String(err)}`);
   }
@@ -367,8 +412,8 @@ export async function runAgentsForDealCreated(admin: SupabaseClient, e: { compan
       console.error(`[agents] read failed company=${e.companyId}: ${error.message}`);
       return;
     }
-    for (const a of (agents ?? []) as AgentRow[]) {
-      if (a.trigger.kind !== "deal_created") continue;
+    const watching = ((agents ?? []) as AgentRow[]).filter((a) => a.trigger.kind === "deal_created");
+    await runEach("deal_created", watching, (a, shared) => {
       const fireKey = dealCreatedFireKey(e.prospectId);
       const claim = async () => {
         const { error: cErr } = await admin.from("agent_fires").insert({ agent_id: a.id, fire_key: fireKey, company_id: e.companyId });
@@ -376,8 +421,8 @@ export async function runAgentsForDealCreated(admin: SupabaseClient, e: { compan
         if (cErr.code !== "23505") throw new Error(`claim failed: ${cErr.message}`);
         return false;
       };
-      await runAgent(admin, a, e.prospectId, false, { fireKey, claim });
-    }
+      return runAgent(admin, a, e.prospectId, false, { fireKey, claim, shared });
+    });
   } catch (err) {
     console.error(`[agents] deal-created trigger failed deal=${e.prospectId}: ${err instanceof Error ? err.message : String(err)}`);
   }
@@ -415,15 +460,15 @@ export async function fireCollateralOpened(client: SupabaseClient | null, token:
     const watching = ((agents ?? []) as AgentRow[]).filter((a) => a.trigger.kind === "collateral_opened");
     if (!watching.length) return;
     const fireKey = collateralOpenFireKey(String(link.id));
-    for (const a of watching) {
+    await runEach("collateral_opened", watching, (a, shared) => {
       const claim = async () => {
         const { error: cErr } = await admin.from("agent_fires").insert({ agent_id: a.id, fire_key: fireKey, company_id: companyId });
         if (!cErr) return true;
         if (cErr.code !== "23505") throw new Error(`claim failed: ${cErr.message}`);
         return false;
       };
-      await runAgent(admin, a, String(link.prospect_id), false, { fireKey, claim, quietBeforeClaim: true });
-    }
+      return runAgent(admin, a, String(link.prospect_id), false, { fireKey, claim, quietBeforeClaim: true, shared });
+    });
   } catch (err) {
     console.error(`[agents] collateral-opened trigger failed: ${err instanceof Error ? err.message : String(err)}`);
   }
@@ -452,25 +497,25 @@ export async function runAgentsForCommentTagged(admin: SupabaseClient, e: { comp
       console.error(`[agents] read failed company=${e.companyId}: ${error.message}`);
       return;
     }
-    for (const a of (agents ?? []) as AgentRow[]) {
-      if (a.trigger.kind !== "comment_tagged" || !e.tags.includes(a.trigger.tag)) continue;
+    const watching = ((agents ?? []) as AgentRow[]).filter((a) => a.trigger.kind === "comment_tagged" && e.tags.includes(a.trigger.tag));
+    await runEach("comment_tagged", watching, async (a, shared) => {
       let hidden: Set<string>;
       try {
         hidden = await hiddenFrom(admin, [e.sessionId], a.owner_id);
       } catch {
         console.error(`[agents] hidden check failed session=${e.sessionId} agent=${a.id}`);
-        continue;
+        return;
       }
-      if (hidden.has(e.sessionId)) continue;
-      const fireKey = commentTagFireKey(e.commentId, a.trigger.tag);
+      if (hidden.has(e.sessionId)) return;
+      const fireKey = commentTagFireKey(e.commentId, (a.trigger as { tag: string }).tag);
       const claim = async () => {
         const { error: cErr } = await admin.from("agent_fires").insert({ agent_id: a.id, fire_key: fireKey, company_id: e.companyId });
         if (!cErr) return true;
         if (cErr.code !== "23505") throw new Error(`claim failed: ${cErr.message}`);
         return false;
       };
-      await runAgent(admin, a, String(link.prospect_id), false, { fireKey, claim, sessionId: e.sessionId });
-    }
+      await runAgent(admin, a, String(link.prospect_id), false, { fireKey, claim, sessionId: e.sessionId, shared });
+    });
   } catch (err) {
     console.error(`[agents] comment-tag trigger failed comment=${e.commentId}: ${err instanceof Error ? err.message : String(err)}`);
   }
@@ -496,8 +541,8 @@ export async function runAgentsForContactAdded(admin: SupabaseClient, e: { compa
       console.error(`[agents] read failed company=${e.companyId}: ${error.message}`);
       return;
     }
-    for (const a of (agents ?? []) as AgentRow[]) {
-      if (!contactTriggerMatches(a.trigger, e.role)) continue;
+    const watching = ((agents ?? []) as AgentRow[]).filter((a) => contactTriggerMatches(a.trigger, e.role));
+    await runEach("contact_added", watching, (a, shared) => {
       const fireKey = contactAddedFireKey(e.prospectId, e.contactId);
       const claim = async () => {
         const { error: cErr } = await admin.from("agent_fires").insert({ agent_id: a.id, fire_key: fireKey, company_id: e.companyId });
@@ -505,8 +550,8 @@ export async function runAgentsForContactAdded(admin: SupabaseClient, e: { compa
         if (cErr.code !== "23505") throw new Error(`claim failed: ${cErr.message}`);
         return false;
       };
-      await runAgent(admin, a, e.prospectId, false, { fireKey, claim });
-    }
+      return runAgent(admin, a, e.prospectId, false, { fireKey, claim, shared });
+    });
   } catch (err) {
     console.error(`[agents] contact-added trigger failed deal=${e.prospectId}: ${err instanceof Error ? err.message : String(err)}`);
   }
@@ -546,10 +591,8 @@ export async function runAgentsForFieldChanged(admin: SupabaseClient, e: { compa
       console.error(`[agents] read failed company=${e.companyId}: ${error.message}`);
       return;
     }
-    for (const a of (agents ?? []) as AgentRow[]) {
-      if (!fieldTriggerMatches(a.trigger, e)) continue;
-      await runAgent(admin, a, e.prospectId, false, e.fireKey ? { fireKey: e.fireKey, claim: fireClaim(admin, a.id, e.companyId, e.fireKey) } : undefined);
-    }
+    const watching = ((agents ?? []) as AgentRow[]).filter((a) => fieldTriggerMatches(a.trigger, e));
+    await runEach("field_changed", watching, (a, shared) => runAgent(admin, a, e.prospectId, false, e.fireKey ? { fireKey: e.fireKey, claim: fireClaim(admin, a.id, e.companyId, e.fireKey), shared } : { shared }));
   } catch (err) {
     console.error(`[agents] field-changed trigger failed deal=${e.prospectId}: ${err instanceof Error ? err.message : String(err)}`);
   }
@@ -599,24 +642,25 @@ export async function runAgentsForCallOutcome(admin: SupabaseClient, e: { compan
   try {
     // The day in the company's zone, read once and only when an agent matches (getScheduleSettings never throws; it
     // falls back to its default zone).
-    let dayKey: string | null = null;
-    const theDayKey = async () => (dayKey ??= outcomeDayKey(e.prospectId, e.outcome, localDay(e.at ?? Date.now(), (await getScheduleSettings(admin, e.companyId)).timezone)));
+    // The promise is kept, not the key: the agents run side by side (review round 54), and all wait on one read.
+    let dayKey: Promise<string> | null = null;
+    const theDayKey = () => (dayKey ??= (async () => outcomeDayKey(e.prospectId, e.outcome, localDay(e.at ?? Date.now(), (await getScheduleSettings(admin, e.companyId)).timezone)))());
     const { data: agents, error } = await enabledAgents(admin, e.companyId, "id, company_id, owner_id, name, trigger, actions, needs_approval");
     if (error) {
       console.error(`[agents] read failed company=${e.companyId}: ${error.message}`);
       return;
     }
-    for (const a of (agents ?? []) as AgentRow[]) {
-      if (!outcomeTriggerMatches(a.trigger, e.outcome)) continue;
+    const watching = ((agents ?? []) as AgentRow[]).filter((a) => outcomeTriggerMatches(a.trigger, e.outcome));
+    await runEach("call_outcome", watching, async (a, shared) => {
       if (e.sessionId) {
         let hidden: Set<string>;
         try {
           hidden = await hiddenFrom(admin, [e.sessionId], a.owner_id);
         } catch {
           console.error(`[agents] hidden check failed session=${e.sessionId} agent=${a.id}`);
-          continue;
+          return;
         }
-        if (hidden.has(e.sessionId)) continue;
+        if (hidden.has(e.sessionId)) return;
       }
       const take = async (key: string) => {
         const { error: cErr } = await admin.from("agent_fires").insert({ agent_id: a.id, fire_key: key, company_id: e.companyId });
@@ -627,8 +671,8 @@ export async function runAgentsForCallOutcome(admin: SupabaseClient, e: { compan
       // This source's own key first (a re-save never fires twice), then the deal-outcome-day key (the same call logged
       // in two places fires once).
       const claim = async () => (await take(e.fireKey)) && (await take(await theDayKey()));
-      await runAgent(admin, a, e.prospectId, false, { ...(e.sessionId ? { sessionId: e.sessionId } : {}), fireKey: e.fireKey, claim });
-    }
+      await runAgent(admin, a, e.prospectId, false, { ...(e.sessionId ? { sessionId: e.sessionId } : {}), fireKey: e.fireKey, claim, shared });
+    });
   } catch (err) {
     console.error(`[agents] call-outcome trigger failed deal=${e.prospectId}: ${err instanceof Error ? err.message : String(err)}`);
   }
@@ -720,7 +764,7 @@ async function stageConditionMet(admin: SupabaseClient, a: AgentRow, stages: str
   }
 }
 
-export async function runAgent(admin: SupabaseClient, a: AgentRow, prospectId: string, test: boolean, on?: { sessionId?: string; trackerId?: string; fireKey?: string; claim?: () => Promise<boolean>; approves?: number; quietBeforeClaim?: boolean }): Promise<{ ok: boolean; skipped: string | null; results: ActionResult[]; acted?: boolean }> {
+export async function runAgent(admin: SupabaseClient, a: AgentRow, prospectId: string, test: boolean, on?: { sessionId?: string; trackerId?: string; fireKey?: string; claim?: () => Promise<boolean>; approves?: number; quietBeforeClaim?: boolean; shared?: TriggerShared }): Promise<{ ok: boolean; skipped: string | null; results: ActionResult[]; acted?: boolean; failedBeforeActing?: true }> {
   let claimed = false;
   let recorded = false;
   // An approved run's row points at the waiting run (approves_run), which already holds the call and tracker: repeating
@@ -740,15 +784,18 @@ export async function runAgent(admin: SupabaseClient, a: AgentRow, prospectId: s
     return { ok, skipped, results, acted: claimed };
   };
   const { data: deal, error: dErr } = await admin.from("remote_prospects_current").select("id, name, rep_id, status, stage_label, amount").eq("company_id", a.company_id).eq("id", prospectId).maybeSingle();
-  if (dErr) return record(false, "Couldn't read the deal.", []);
+  // failedBeforeActing (cross-exam round 56): a read or claim that failed, so nothing acted and the fire may still be due.
+  // The nightly run retries the company on it; it used to be marked done and the fire lost once its date had passed.
+  const unread = async (why: string) => ({ ...(await record(false, why, [])), failedBeforeActing: true as const });
+  if (dErr) return unread("Couldn't read the deal.");
   if (!deal) return record(false, "The deal isn't in this company.", []);
   const { data: canSee, error: sErr } = await admin.rpc("rss_agent_can_see", { p_owner: a.owner_id, p_rep: deal.rep_id });
-  if (sErr) return record(false, "Couldn't check who the agent acts for.", []);
+  if (sErr) return unread("Couldn't check who the agent acts for.");
   if (canSee !== true) return record(false, "The agent's owner can't see this deal, so it didn't act.", []);
   // C-PLAT-03: the company's agent policy, read before any claim, so a failed read uses up no fire and nothing
   // acts without knowing what the admin decided. Everything below branches on this one verdict (CLAUDE.md §2.2).
   const policy = await readAgentPolicy(admin, a.company_id);
-  if (policy === "failed") return record(false, POLICY_UNREAD, []);
+  if (policy === "failed") return unread(POLICY_UNREAD);
   const verdict = agentPolicyVerdict(policy, a);
   const isBlocked = (act: Action) => verdict.blocked.includes(act);
   const refused = (act: Action): ActionResult => ({ kind: act.kind, ok: false, detail: blockedDetail(act.kind) });
@@ -766,7 +813,7 @@ export async function runAgent(admin: SupabaseClient, a: AgentRow, prospectId: s
         if (!(await on.claim())) return { ok: false, skipped: "Already done by another run.", results: [], acted: false };
       } catch (err) {
         console.error(`[agents] claim failed agent=${a.id}: ${err instanceof Error ? err.message : String(err)}`);
-        return record(false, "Couldn't claim this run, so it didn't act.", []);
+        return unread("Couldn't claim this run, so it didn't act.");
       }
       claimed = true;
     }
@@ -780,7 +827,7 @@ export async function runAgent(admin: SupabaseClient, a: AgentRow, prospectId: s
       won = await on.claim();
     } catch (err) {
       console.error(`[agents] claim failed agent=${a.id}: ${err instanceof Error ? err.message : String(err)}`);
-      return record(false, "Couldn't claim this run, so it didn't act.", []);
+      return unread("Couldn't claim this run, so it didn't act.");
     }
     if (!won) return { ok: true, skipped: "Already done by another run.", results: [], acted: false };
     claimed = true;
@@ -822,7 +869,7 @@ export async function runAgent(admin: SupabaseClient, a: AgentRow, prospectId: s
       continue;
     }
     try {
-      results.push(await doAction(admin, a, deal as { id: string; name: string | null; rep_id: string; status: string; stage_label: string | null }, act));
+      results.push(await doAction(admin, a, deal as { id: string; name: string | null; rep_id: string; status: string; stage_label: string | null }, act, on?.shared));
     } catch (err) {
       console.error(`[agents] action ${act.kind} failed agent=${a.id}: ${err instanceof Error ? err.message : String(err)}`);
       results.push({ kind: act.kind, ok: false, detail: "Failed." });
@@ -831,7 +878,7 @@ export async function runAgent(admin: SupabaseClient, a: AgentRow, prospectId: s
   return record(results.every((r) => r.ok), null, results);
 }
 
-async function doAction(admin: SupabaseClient, a: AgentRow, deal: { id: string; name: string | null; rep_id: string; status: string; stage_label: string | null }, act: Action): Promise<ActionResult> {
+async function doAction(admin: SupabaseClient, a: AgentRow, deal: { id: string; name: string | null; rep_id: string; status: string; stage_label: string | null }, act: Action, shared?: TriggerShared): Promise<ActionResult> {
   if (act.kind === "set_category") {
     // An event on the deal's own log (§3.1), by the agent's owner — the deal panel's write, with the same fixed lists.
     // The deal's category now is its newest category event (categories are events, not a column on the deal).
@@ -848,10 +895,16 @@ async function doAction(admin: SupabaseClient, a: AgentRow, deal: { id: string; 
     if (dc === "failed") return { kind: "brief", ok: false, detail: "Couldn't read the deal's calls." };
     const calls = dc.calls;
     if (!calls.length) return { kind: "brief", ok: true, detail: "No call transcripts yet; nothing to brief." };
-    const r = await writeDealBrief(admin, { companyId: a.company_id, prospectId: deal.id, actorId: a.owner_id, aiCompanyId: a.company_id, calls });
+    // Agents of one trigger run side by side (review round 54): one brief per set of calls is written; the others wait for
+    // it and say it already existed, as they did when they ran after it.
+    const key = `${deal.id}|${basisKey(calls)}`;
+    const pending = shared?.briefs.get(key);
+    const write = pending ?? writeDealBrief(admin, { companyId: a.company_id, prospectId: deal.id, actorId: a.owner_id, aiCompanyId: a.company_id, calls });
+    if (!pending) shared?.briefs.set(key, write);
+    const r = await write;
     if (r === "suppressed") return { kind: "brief", ok: true, detail: "The AI is off for this company; no brief written." };
     if (typeof r === "string") return { kind: "brief", ok: false, detail: "The brief couldn't be written." };
-    return { kind: "brief", ok: true, detail: r.stored ? "The brief for these calls already existed." : "Wrote the deal brief.", ref: String(r.id) };
+    return { kind: "brief", ok: true, detail: r.stored || pending ? "The brief for these calls already existed." : "Wrote the deal brief.", ref: String(r.id) };
   }
   if (act.kind === "fields") {
     // 0471: the deal panel's run, over the calls the agent's owner may hear (their hidden calls left out first).

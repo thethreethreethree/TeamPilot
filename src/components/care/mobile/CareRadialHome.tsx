@@ -563,7 +563,7 @@ export function CareRadialHome() {
   const sheetHold = sheet?.key ? toolHold.holds[sheet.key] : undefined;
 
   return (
-    <div className="fixed inset-0 z-[60] flex flex-col bg-[#0a0a0f] text-white overflow-hidden">
+    <div className="fixed inset-0 z-[60] top-[var(--top-notices-h,0px)] flex flex-col bg-[#0a0a0f] text-white overflow-hidden">
       {/* Header */}
       <header className="flex items-center justify-between px-5 pt-[max(1rem,env(safe-area-inset-top))] pb-3">
         <div className="flex items-center gap-2">
