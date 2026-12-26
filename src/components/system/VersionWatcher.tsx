@@ -213,7 +213,9 @@ export function VersionWatcher() {
       checkingRef.current = true;
       try {
         const res = await fetch("/api/health", { cache: "no-store" });
-        if (!res.ok) return;
+        // A 503 still carries the build: during a database outage the fix's deploy must still be offered to open tabs, and
+        // the outage notice already reads this body (review round 55).
+        if (!res.ok && res.status !== 503) return;
         const d = await res.json();
         if (unmountedRef.current) return; // torn down during the fetch — don't setState on a dead mount
         const live = String(d?.build?.commit ?? "").trim();

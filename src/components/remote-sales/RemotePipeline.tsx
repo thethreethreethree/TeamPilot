@@ -888,7 +888,16 @@ function ProspectDetail({ id, listed, all, onChanged, onClose, day }: { id: stri
     setErr(null);
     try {
       const r = await fetch(`/api/coach/remote/prospects/${id}`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
-      const j = (await r.json().catch(() => ({}))) as { error?: string };
+      const j = (await r.json().catch(() => ({}))) as { error?: string; taskId?: unknown };
+      if (!r.ok && typeof j.taskId === "string" && j.taskId) {
+        // The to-do's task was made but couldn't be put on the deal (the route's 500 with taskId): it exists, so this
+        // counts as made and the form doesn't invite a second one the deal's list could never show (cross-exam round 55).
+        onOk?.(j as Record<string, unknown>);
+        await load();
+        onChanged();
+        setErr(j.error ?? "Couldn't save that.");
+        return true;
+      }
       if (!r.ok) throw new Error(j.error ?? "Couldn't save that.");
       onOk?.(j as Record<string, unknown>);
       await load();

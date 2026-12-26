@@ -3,6 +3,7 @@ import { createClient } from "@/lib/supabase/server";
 import { CareRadialHome } from "@/components/care/mobile/CareRadialHome";
 import { SessionWatch } from "@/components/system/SessionWatch";
 import { VersionWatcher } from "@/components/system/VersionWatcher";
+import { TopNotices } from "@/components/system/TopNotices";
 
 /**
  * Mobile C.A.R.E — radial home (founder 2026-07-25).
@@ -34,6 +35,8 @@ export default async function CareMobilePage() {
     <>
       <SessionWatch userId={user.id} signedInAt={user.last_sign_in_at ?? null} />
       <VersionWatcher />
+      {/* The outage notice too: the dashboard layout's copy never reached this phone screen (review round 55). */}
+      <TopNotices />
       <CareRadialHome />
     </>
   );

@@ -44,7 +44,7 @@ describe("OutageNotice", () => {
     render(<OutageNotice />);
     await flush();
     const line = screen.getByRole("status");
-    expect(line.textContent).toBe("Part of EloState is not working right now: Sign-in and your data; AI coaching. See status");
+    expect(line.textContent).toBe("Part of EloState is not working right now: Sign-in and your data; AI coaching. See statusHide");
     expect(screen.getByRole("link", { name: "See status" }).getAttribute("href")).toBe("/status");
   });
 

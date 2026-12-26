@@ -49,7 +49,8 @@ export function SuggestedTodos({ suggestions, today, onAdded }: { suggestions: S
   const addingRef = useRef(false);
   useEffect(() => setHidden(readHidden(today)), [today]);
   const shown = suggestions.filter((s) => !hidden[s.key]);
-  if (!shown.length) return null;
+  // A sentence still on screen outlives the last card it was about (a to-do made but not put on its deal).
+  if (!shown.length && !err) return null;
   const hide = (s: Suggestion) => {
     const next = { ...readHidden(today), [s.key]: s.expires };
     try {
@@ -66,7 +67,7 @@ export function SuggestedTodos({ suggestions, today, onAdded }: { suggestions: S
     setErr(null);
     try {
       const r = await fetch(`/api/coach/remote/prospects/${encodeURIComponent(s.prospectId)}`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "todo", title: s.title, due: today }) }).catch(() => null);
-      const j = (r ? await r.json().catch(() => ({})) : {}) as { error?: string };
+      const j = (r ? await r.json().catch(() => ({})) : {}) as { error?: string; taskId?: unknown };
       // No answer, or a gateway page or 5xx with no sentence: the to-do may exist. The list is read again and this card
       // stays, so a second press is a choice made after looking at the deal.
       if (!r || answerMayHaveLanded(r.status, j)) {
@@ -76,6 +77,14 @@ export function SuggestedTodos({ suggestions, today, onAdded }: { suggestions: S
         return;
       }
       markUnsure(s.key, false);
+      if (!r.ok && typeof j.taskId === "string" && j.taskId) {
+        // Made but not put on the deal (the route's 500 with taskId): the card goes, since a second press would make a
+        // second task the deal's list can't show, and the server's sentence says what happened (cross-exam round 55).
+        hide(s);
+        onAdded();
+        setErr(j.error ?? "Couldn't add that to-do — try again.");
+        return;
+      }
       if (!r.ok) throw new Error(j.error ?? "Couldn't add that to-do — try again.");
       // Accepted: the card goes. "Book the next meeting" stays true of the deal until a call is booked, so without this
       // it stayed on screen after the to-do was made and a second press made a second one.

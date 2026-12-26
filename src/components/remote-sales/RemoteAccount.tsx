@@ -8,6 +8,7 @@ import { AskCalls } from "./AskCalls";
 import { AskRecord } from "./AskRecord";
 import { ResearchReport } from "./ResearchReport";
 import { AccountBrief } from "./DealBrief";
+import { stepDeals } from "./AccountStepTodos";
 import { AccountWhitespace } from "./AccountWhitespace";
 import { SubjectNotes } from "./SubjectNotes";
 import { AccountOnboarding } from "./AccountOnboarding";
@@ -157,7 +158,8 @@ export function RemoteAccount({ id }: { id: string }) {
       </header>
 
       <section aria-label="Account brief" className="rounded-xl border border-default bg-surface p-4">
-        <AccountBrief accountId={id} />
+        {/* C-CS-13 2026-12-26: a next step becomes a to-do on one of the account's deals, open first (the page's own read, no second one). */}
+        <AccountBrief accountId={id} deals={stepDeals(d.deals)} />
       </section>
       {/* C-AI-31 / C-AI-11: a deeper research report from the account's calls and its record, saved on the account. */}
       <ResearchReport subject="account" id={id} />

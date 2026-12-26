@@ -20,6 +20,7 @@ import { BUSY_RUN_UNREAD, busyRunSentence, comesBackSentence, lostRunEndsAt, sto
 import { madeSincePress } from "@/lib/http/madeSincePress";
 import { useHeldRun } from "@/lib/hooks/useHeldRun";
 import StillRunningLine from "@/components/ui/StillRunningLine";
+import { AccountStepTodo, NO_DEAL, type StepDeal } from "./AccountStepTodos";
 
 /**
  * A deal's brief (revenue Phase 3c, 0374; Gong F20.3 Briefs, F20.4 suggested updates), inside the deal panel: where it
@@ -72,13 +73,26 @@ export function DealBrief({ dealId, addTodo }: { dealId: string; addTodo: (title
   );
 }
 
-/** An account's brief (revenue Phase 12a, 0409; Gong F13.4): the same panel over the account's calls. */
-export function AccountBrief({ accountId }: { accountId: string }) {
+/**
+ * An account's brief (revenue Phase 12a, 0409; Gong F13.4): the same panel over the account's calls.
+ * C-CS-13 2026-12-26: given the account's deals (open first), each next step can become a to-do on one of them
+ * (AccountStepTodo); with none, one line under the steps says why nothing is offered.
+ */
+export function AccountBrief({ accountId, deals }: { accountId: string; deals?: StepDeal[] }) {
   return (
     <BriefPanel
       url={`/api/coach/remote/accounts/${accountId}/brief`}
       words={{ intro: "A brief reads this account's latest calls across its deals: where it stands, what it cares about, the risks, its health and the next steps.", stale: "The account's calls changed since this brief was written, or it was written before health was assessed.", empty: "The calls don't show enough yet to brief this account.", failed: "Couldn't load this account's brief.", happened: "What it cares about" }}
       extra={(b) => <AccountHealth brief={b as AccountBriefBody} />}
+      stepTools={
+        deals
+          ? {
+              // Keyed by the step's words, so a fresh brief's step never inherits another step's "added".
+              control: (p) => (deals.length ? <AccountStepTodo key={p.text} text={p.text} deals={deals} /> : null),
+              footer: deals.length ? null : <p className="mt-1 text-[11px] text-muted">{NO_DEAL}</p>,
+            }
+          : undefined
+      }
     />
   );
 }
@@ -260,7 +274,10 @@ function StepSource({ p, callDates }: { p: Point; callDates?: Record<string, str
   );
 }
 
-function BriefPanel({ url: baseUrl, addTodo, stepsUrl: baseStepsUrl, words, extra }: { url: string; addTodo?: (title: string) => Promise<string | null>; stepsUrl?: string; words: Words; extra?: (b: DealBriefBody) => React.ReactNode }) {
+/** C-CS-13 2026-12-26: per-step controls and a line under the next steps, for a brief with no `addTodo` (the account's). */
+type StepTools = { control: (p: Point) => React.ReactNode; footer?: React.ReactNode };
+
+function BriefPanel({ url: baseUrl, addTodo, stepsUrl: baseStepsUrl, words, extra, stepTools }: { url: string; addTodo?: (title: string) => Promise<string | null>; stepsUrl?: string; words: Words; extra?: (b: DealBriefBody) => React.ReactNode; stepTools?: StepTools }) {
   // C-AI-05: the time frame the brief reads. The routes take it as ?window=; "all" is the newest calls, as before.
   const [frame, setFrame] = useState<BriefWindow>("all");
   const q = frame === "all" ? "" : `?window=${frame}`;
@@ -450,9 +467,11 @@ function BriefPanel({ url: baseUrl, addTodo, stepsUrl: baseStepsUrl, words, extr
             <li key={i} className="flex flex-wrap items-start gap-1 text-xs text-primary">
               <span className="min-w-0">{p.text}<Cites p={p} />{todo && <StepSource p={p} callDates={data?.callDates} />}</span>
               {todo && stepControls(i, p)}
+              {todo && stepTools?.control(p)}
             </li>
           ))}
         </ul>
+        {todo && stepTools?.footer}
       </div>
     );
   return (

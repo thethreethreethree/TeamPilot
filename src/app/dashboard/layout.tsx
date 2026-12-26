@@ -11,7 +11,7 @@ import { AskJeffPanel } from "@/components/learning/AskJeffPanel";
 import { VersionWatcher } from "@/components/system/VersionWatcher";
 import { BrowserOwner } from "@/components/system/BrowserOwner";
 import { SessionWatch } from "@/components/system/SessionWatch";
-import { OutageNotice } from "@/components/system/OutageNotice";
+import { TopNotices } from "@/components/system/TopNotices";
 import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
 import { supabaseEnabled } from "@/lib/supabase/config";
@@ -170,17 +170,13 @@ export default async function DashboardLayout({
             id="main-content"
             className="flex-1 md:ml-64 min-h-screen min-w-0 overflow-x-hidden"
           >
-            {sandbox && (
-              <div role="status" className="border-b border-amber-500/40 bg-amber-500/10 px-4 py-1.5 text-center text-xs text-primary">
-                Sample data — this is a demo company for trials and training. Nothing here is a real customer.
-              </div>
-            )}
             {/* Catch-all Suspense boundary. Any dashboard page (or a child component it renders) that calls
                 useSearchParams() needs a Suspense boundary above it, or the page fails to prerender at build
                 time (missing-suspense-with-csr-bailout) — which is CI-visible even where a secretless build
                 keeps the route static. This boundary covers every /dashboard/** page, including those whose
                 useSearchParams lives in a nested component and so isn't obvious at the page level. */}
-            <OutageNotice />
+            {/* Fixed above the full-window module shells, which covered these in the page flow (review round 55). */}
+            <TopNotices sandbox={sandbox} />
             <BrowserOwner userId={signedInId} />
             <SessionWatch userId={signedInId} signedInAt={signedInAt} />
             <Suspense fallback={null}>{children}</Suspense>
