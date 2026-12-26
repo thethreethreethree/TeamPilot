@@ -7,6 +7,7 @@ import { AccountStepTodo } from "../AccountStepTodos";
 afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
+  window.localStorage.clear(); // a made-not-attached hold is kept in the browser (cross-exam round 57)
 });
 type Call = { url: string; method: string };
 const D1 = { id: "d1", name: "Renewal 2027" };

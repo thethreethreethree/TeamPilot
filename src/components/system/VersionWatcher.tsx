@@ -152,6 +152,9 @@ export function VersionWatcher() {
   // Health answered 503 (the database isn't answering): the update is offered with the banner but never applied by itself,
   // since a reload then lands on the sign-in page, which can't sign anyone in until the database is back (review round 56).
   const dataDownRef = useRef(false);
+  // The same fact as state, so the idle countdown below starts again once the database is back: a parked tab whose idle
+  // timer fired during the outage would otherwise wait for a tap (cross-exam round 57).
+  const [dataDown, setDataDown] = useState(false);
   const unmountedRef = useRef(false); // guards the 1.5s reload beat + async check() setState against a torn-down mount
 
   const scheduleReload = useCallback(() => {
@@ -228,6 +231,7 @@ export function VersionWatcher() {
         const d = await res.json();
         if (unmountedRef.current) return; // torn down during the fetch — don't setState on a dead mount
         dataDownRef.current = res.status === 503;
+        setDataDown(res.status === 503);
         const live = String(d?.build?.commit ?? "").trim();
         if (live && live !== BAKED) {
           liveCommitRef.current = live;
@@ -294,7 +298,7 @@ export function VersionWatcher() {
   // + once-per-commit loop-guard still apply). Any tap/scroll/keypress re-arms the timer, so active work (typing,
   // reading-while-scrolling, running a tool) is NEVER interrupted — only a genuinely-parked stale tab reloads.
   useEffect(() => {
-    if (!stale) return;
+    if (!stale || dataDown) return; // during an outage nothing reloads by itself; the countdown starts when it ends
     let idleTimer: number | null = null;
     const arm = () => {
       if (idleTimer !== null) window.clearTimeout(idleTimer);
@@ -310,7 +314,7 @@ export function VersionWatcher() {
       if (idleTimer !== null) window.clearTimeout(idleTimer);
       events.forEach((e) => window.removeEventListener(e, arm));
     };
-  }, [stale, scheduleReload]);
+  }, [stale, dataDown, scheduleReload]);
 
   if (!stale) return null;
 

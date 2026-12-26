@@ -11,7 +11,6 @@ import { execSync } from "node:child_process";
 const VAR = "var(--top-notices-h,0px)";
 const read = (p: string) => readFileSync(join(process.cwd(), p), "utf8");
 const cases: Array<[string, RegExp]> = [
-  ["src/components/layout/TopBar.tsx", /sticky top-\[var\(--top-notices-h,0px\)\] z-30/],
   ["src/components/layout/Sidebar.tsx", /fixed left-0 top-\[var\(--top-notices-h,0px\)\] h-\[calc\(100dvh-var\(--top-notices-h,0px\)\)\] w-64/],
   ["src/components/layout/Sidebar.tsx", /fixed left-0 top-\[var\(--top-notices-h,0px\)\] h-\[calc\(100vh-var\(--top-notices-h,0px\)\)\] w-12/],
   ["src/app/dashboard/layout.tsx", /pt-\[var\(--top-notices-h,0px\)\]/],
@@ -23,6 +22,13 @@ const cases: Array<[string, RegExp]> = [
 ];
 
 describe("top-pinned surfaces start below the notice bar", () => {
+  // Review round 57: <main> (overflow-x-hidden, so its own scroll container) is padded by the bar, and a sticky TopBar
+  // counts its offset from below that padding; a TopBar offset as well sat one bar lower and covered the page's top.
+  it("the TopBar is offset once: by main's padding, never by its own sticky top", () => {
+    const top = read("src/components/layout/TopBar.tsx");
+    expect(top).toMatch(/sticky top-0 z-30/);
+    expect(top).not.toContain("top-notices-h");
+  });
   for (const [file, re] of cases) it(`${file} ${re.source.slice(0, 40)}…`, () => expect(read(file)).toMatch(re));
   it("every full-window z-60 root in src/components offsets itself", () => {
     const hits = execSync("git grep -n 'fixed inset-0 z-\\[60\\]' -- 'src/components/*.tsx' 'src/components/**/*.tsx' 'src/app/**/*.tsx'", { encoding: "utf8" })

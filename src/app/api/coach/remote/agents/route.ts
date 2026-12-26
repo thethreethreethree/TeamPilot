@@ -10,12 +10,14 @@ import { readBody } from "@/lib/api/validate";
 import { approveRun, canUseFlow, runAgent, WAITING, type Action, type Trigger } from "@/lib/coach/remote/engage/agents";
 import { fetchAllPagedInResult, fetchAllPagedResult } from "@/lib/supabase/paginate";
 import { agentPolicyVerdict, policySaveNotice, policySaveRefusal, readAgentPolicy } from "@/lib/coach/remote/engage/agentPolicy";
+import { readUnfinishedRuns, type Unfinished } from "@/lib/coach/remote/engage/unfinishedRuns";
 
 export const maxDuration = 90;
 
 /**
  * /api/coach/remote/agents — agents (Engage plan E5, 0379; Gong M27). Admins and Sales Coach managers (0379's policies).
- *   GET → { agents, runs } — live agents and their latest runs.
+ *   GET → { agents, runs, unfinished } — live agents, their latest runs, and runs that started and saved no result
+ *   (unfinished, review round 55: null when that couldn't be read).
  *   POST { name, trigger, actions } → a new agent (checked by the database's rss_valid_agent).
  *   POST { id, enabled } → on or off · POST { retire: id } → retired for good.
  *   POST { test: id, prospectId } → what it would do on that deal, recorded as a test run (nothing is changed).
@@ -104,7 +106,20 @@ export async function GET(req: NextRequest) {
     return NextResponse.json({ error: "Couldn't load agents." }, { status: 500 });
   }
   const allRuns = [...((runs.data ?? []) as Run[]), ...extra, ...more].sort((a, b) => b.id - a.id);
-  return NextResponse.json({ agents: agents.data ?? [], runs: allRuns, decisions, viewerId: ctx.userId });
+  // Runs that took their claim and saved nothing (review round 55), for the agents this caller may see (the list above,
+  // read through their own client), pinned to their company. Kept apart from `runs`, so nothing that counts runs counts
+  // them. null when it couldn't be read: the panel says so rather than showing none.
+  const ids = (agents.data ?? []).map((a) => String(a.id));
+  let unfinished: Unfinished[] | "failed" = [];
+  if (ids.length) {
+    try {
+      unfinished = await readUnfinishedRuns(createAdminClient(), ctx.companyId, ids);
+    } catch (err) {
+      console.error(`[agents] unfinished runs read failed company=${ctx.companyId}: ${err instanceof Error ? err.message : String(err)}`);
+      unfinished = "failed";
+    }
+  }
+  return NextResponse.json({ agents: agents.data ?? [], runs: allRuns, decisions, viewerId: ctx.userId, unfinished: unfinished === "failed" ? null : unfinished });
 }
 
 export async function POST(req: NextRequest) {

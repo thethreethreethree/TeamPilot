@@ -215,7 +215,8 @@ export async function runRevenueDaily(admin: SupabaseClient, now: Date, budgetMs
       // (0383) keep any agent from acting twice. The agents don't read today's snapshots.
       const fired = await fireCloseDateAgents(admin, co.id, deals, day, limits);
       if (fired === null) throw new Error("date agents failed");
-      res.fired += fired;
+      res.fired += fired.acted;
+      if (fired.failed) throw new Error("date agents failed");
       if (limits) {
         const written = await writeSnapshots(admin, co.id, day, snapshotRows(co.id, day, deals, limits, co.timezone));
         if (written === null) throw new Error("snapshots write failed");
@@ -278,8 +279,13 @@ async function writeSnapshots(admin: SupabaseClient, companyId: string, day: str
 /** How many deals' date agents run at the same time in the nightly run (review round 55). */
 export const DEALS_AT_ONCE = 5;
 
-/** Runs the company's date agents (close date near; gone quiet, 0389; next call tomorrow, 0390); how many acted, or null when the agents or their claims couldn't be read, or an agent's read or claim failed. */
-async function fireCloseDateAgents(admin: SupabaseClient, companyId: string, deals: ProspectRow[], day: string, limits: RiskLimits | null): Promise<number | null> {
+/**
+ * Runs the company's date agents (close date near; gone quiet, 0389; next call tomorrow, 0390): how many acted, and
+ * whether any agent's read or claim failed (the company is then retried by a later slot); null when the agents or their
+ * claims couldn't be read. The agents that did act are counted either way, since their claims keep a retry from running
+ * or counting them again (cross-exam round 57).
+ */
+async function fireCloseDateAgents(admin: SupabaseClient, companyId: string, deals: ProspectRow[], day: string, limits: RiskLimits | null): Promise<{ acted: number; failed: boolean } | null> {
   const { data: agents, error } = await fetchAllPagedResult<AgentRow & { created_at: string }>(
     (f, t) => admin.from("agents").select("id, company_id, owner_id, name, trigger, actions, needs_approval, created_at").eq("company_id", companyId).eq("enabled", true).is("retired_at", null).order("created_at").order("id").range(f, t),
     { label: "agents" },
@@ -289,7 +295,7 @@ async function fireCloseDateAgents(admin: SupabaseClient, companyId: string, dea
     return null;
   }
   const dateAgents = (agents ?? []).filter((a) => a.trigger.kind === "close_date_near" || a.trigger.kind === "deal_gone_quiet" || a.trigger.kind === "next_call_tomorrow");
-  if (!dateAgents.length) return 0;
+  if (!dateAgents.length) return { acted: 0, failed: false };
   // Fires already claimed (0383). The claim itself is the guard; this read only saves needless work. Review 2026-12-14:
   // it read EVERY claim the company ever made, of every agent kind — a table that only grows, past the paging backstop
   // within months — so the date agents would stop for good. Only the date agents' own claims are read now, by agent id
@@ -343,5 +349,5 @@ async function fireCloseDateAgents(admin: SupabaseClient, companyId: string, dea
     }
   };
   await Promise.allSettled(Array.from({ length: Math.min(DEALS_AT_ONCE, groups.length) }, worker));
-  return failed ? null : n;
+  return { acted: n, failed };
 }

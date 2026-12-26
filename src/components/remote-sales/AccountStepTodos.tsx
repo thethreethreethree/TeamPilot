@@ -37,6 +37,30 @@ export const repGone = (deal: string) => `${deal}'s rep is no longer on the team
 
 const norm = (s: string) => s.trim().toLowerCase();
 
+// A to-do made but not put on its deal can't be seen by the pre-press read, so the hold is kept in this browser and comes
+// back when the account page is opened again (cross-exam round 57). Kept 30 days, by deal and step.
+const MADE_KEY = "rss.accountStep.made";
+const MADE_DAYS = 30;
+function readMade(): Record<string, { text: string; at: number }> {
+  try {
+    const raw = JSON.parse(window.localStorage.getItem(MADE_KEY) ?? "{}") as unknown;
+    if (!raw || typeof raw !== "object") return {};
+    const since = Date.now() - MADE_DAYS * 86_400_000;
+    return Object.fromEntries(
+      Object.entries(raw as Record<string, unknown>).filter(([, v]) => !!v && typeof v === "object" && typeof (v as { text?: unknown }).text === "string" && typeof (v as { at?: unknown }).at === "number" && (v as { at: number }).at >= since),
+    ) as Record<string, { text: string; at: number }>;
+  } catch {
+    return {};
+  }
+}
+function keepMade(key: string, text: string) {
+  try {
+    window.localStorage.setItem(MADE_KEY, JSON.stringify({ ...readMade(), [key]: { text, at: Date.now() } }));
+  } catch {
+    /* storage refused: held while this page is open */
+  }
+}
+
 /**
  * The deal's open to-do titles, trimmed and lowercased, or the sentence for a failed read (never "no to-dos"). A 401 keeps
  * its sign-in sentence, so the line offers Sign in rather than a Try again that cannot work (cross-exam round 55).
@@ -81,6 +105,12 @@ export function AccountStepTodo({ text, deals }: { text: string; deals: StepDeal
   const doneRef = useRef<HTMLParagraphElement>(null);
   // The pressed button gives way to the done line: focus follows it there instead of dropping to the page (cross-exam round 55).
   const focusDone = useRef(false);
+  const dealIds = deals.map((d) => d.id).join(",");
+  useEffect(() => {
+    const kept = readMade();
+    const hit = dealIds.split(",").map((id) => kept[`${id}|${norm(title)}`]).find(Boolean);
+    if (hit) setPhase({ kind: "made", text: hit.text });
+  }, [dealIds, title]);
   useEffect(() => {
     if (phase.kind === "done" && focusDone.current) {
       focusDone.current = false;
@@ -105,7 +135,10 @@ export function AccountStepTodo({ text, deals }: { text: string; deals: StepDeal
     // The account page has no picker for who the to-do is for, so a deal whose rep has left gets this page's own next step.
     if (r.j?.code === "rep_gone") return setPhase({ kind: "refused", text: repGone(d.name) });
     const said = typeof r.j?.error === "string" && r.j.error ? r.j.error : "Couldn't add the to-do.";
-    if (typeof r.j?.taskId === "string" && r.j.taskId) return setPhase({ kind: "made", text: said });
+    if (typeof r.j?.taskId === "string" && r.j.taskId) {
+      keepMade(`${d.id}|${norm(title)}`, said);
+      return setPhase({ kind: "made", text: said });
+    }
     setPhase({ kind: "refused", text: said });
   };
 

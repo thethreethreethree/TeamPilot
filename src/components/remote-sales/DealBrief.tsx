@@ -71,6 +71,28 @@ export const NOT_ON_DEAL = "not-on-deal" as const;
 export const STEP_NOT_ON_DEAL = "The to-do was made but isn't on this deal, so this step isn't offered again here.";
 type AddTodo = (title: string) => Promise<string | null | typeof NOT_ON_DEAL>;
 
+// The held steps are kept in this browser, so closing and reopening the deal doesn't offer the step again: the brief's
+// own steps read still says "open", because nothing could be recorded (cross-exam round 57). Kept 30 days.
+const NOT_ON_DEAL_KEY = "rss.brief.notOnDeal";
+const NOT_ON_DEAL_DAYS = 30;
+function readNotOnDeal(): Record<string, number> {
+  try {
+    const raw = JSON.parse(window.localStorage.getItem(NOT_ON_DEAL_KEY) ?? "{}") as unknown;
+    if (!raw || typeof raw !== "object") return {};
+    const since = Date.now() - NOT_ON_DEAL_DAYS * 86_400_000;
+    return Object.fromEntries(Object.entries(raw as Record<string, unknown>).filter(([, v]) => typeof v === "number" && v >= since)) as Record<string, number>;
+  } catch {
+    return {};
+  }
+}
+function keepNotOnDeal(key: string) {
+  try {
+    window.localStorage.setItem(NOT_ON_DEAL_KEY, JSON.stringify({ ...readNotOnDeal(), [key]: Date.now() }));
+  } catch {
+    /* storage refused: held while this panel is open */
+  }
+}
+
 export function DealBrief({ dealId, addTodo }: { dealId: string; addTodo: AddTodo }) {
   return (
     <BriefPanel
@@ -295,7 +317,12 @@ function BriefPanel({ url: baseUrl, addTodo, stepsUrl: baseStepsUrl, words, extr
   const [data, setData] = useState<{ available: boolean; brief: DealBriefBody | null; briefId?: number; steps?: Steps; callDates?: Record<string, string>; stale?: boolean; createdAt?: string } | null>(null);
   const [stepBusy, setStepBusy] = useState<number | null>(null);
   // Steps whose to-do was made but not put on the deal, by brief and step (`<briefId>:<i>`): held, never offered again.
+  // Keyed by the brief's route as well, since a deal brief and an account brief number their briefs apart.
   const [notOnDeal, setNotOnDeal] = useState<ReadonlySet<string>>(() => new Set());
+  useEffect(() => {
+    const kept = Object.keys(readNotOnDeal()).filter((k) => k.startsWith(`${baseUrl}|`)).map((k) => k.slice(baseUrl.length + 1));
+    if (kept.length) setNotOnDeal(new Set(kept));
+  }, [baseUrl]);
   const [failed, setFailed] = useState(false);
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<string | null>(null);
@@ -422,6 +449,7 @@ function BriefPanel({ url: baseUrl, addTodo, stepsUrl: baseStepsUrl, words, extr
       if (taskId === NOT_ON_DEAL) {
         // The deal panel says the server's sentence; recording "added" would be refused, so the step is held here.
         const key = `${data?.briefId}:${i}`;
+        keepNotOnDeal(`${baseUrl}|${key}`);
         setNotOnDeal((was) => new Set(was).add(key));
         return;
       }

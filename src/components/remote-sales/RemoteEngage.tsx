@@ -957,6 +957,14 @@ type RunRow = { id: number; agent_id: string; prospect_id: string | null; test: 
 /** 0508 (C-AI-26): the owner's decision on a waiting run. */
 type Decision = { run_id: number; decision: "approve" | "decline"; actor_id: string; created_at: string };
 const WAITING = "Waiting for approval";
+/** A run that took its once-only claim and never saved a result (review round 55; unfinishedRuns.ts on the server). */
+type UnfinishedRow = { agent_id: string; created_at: string; deal_id?: string };
+/** Where to look when the run named its deal (review round 57). */
+export const UNFINISHED_LOOK = "Check its to-dos and notes for anything the agent did.";
+/** The unfinished runs listed on one card, newest first; the rest are counted. */
+const UNFINISHED_SHOWN = 5;
+/** One unfinished run, in words that claim only what the record shows: a start and no saved result. */
+export const unfinishedRunLine = (createdAt: string) => `${new Date(createdAt).toLocaleString()} · Started, and its result was never saved, so what it did, if anything, isn't shown here.`;
 /**
  * One agent's runs on the list (review 2026-12-20): every waiting run still open (undecided, or approved with no run
  * carrying it out) so its owner can act on it, then the newest five others. Newest first.
@@ -1073,7 +1081,7 @@ function Agents() {
     t.field === "amount" ? "amount" : t.field === "close_date" ? "close date" : customFieldWord(companyFields, t.field_id);
   const [members] = useTeamMembers();
   const memberName = (id: string) => members?.find((m) => m.id === id)?.name ?? "a teammate";
-  const [data, setData] = useState<{ agents: AgentRow[]; runs: RunRow[]; decisions?: Decision[]; viewerId?: string } | null>(null);
+  const [data, setData] = useState<{ agents: AgentRow[]; runs: RunRow[]; decisions?: Decision[]; viewerId?: string; unfinished?: UnfinishedRow[] | null } | null>(null);
   const [failed, setFailed] = useState(false);
   // The company agent policy, from the panel's own read below (review round 44): undefined until it reads, "unread" when
   // it could not be read. Each card says how it limits that agent from agentPolicyVerdict, never from the lists.
@@ -1178,6 +1186,8 @@ function Agents() {
       {msg && <p role="status" className="text-secondary">{msg}</p>}
       {/* Said once for the list, not on every card; the policy panel below has its own Try again. */}
       {policy === "unread" && data.agents.length > 0 && <p className="text-muted">Your company&apos;s agent policy couldn&apos;t be read, so the agents below don&apos;t say whether it limits them.</p>}
+      {/* null is a failed read (review round 55), never "none started and stopped". */}
+      {data.unfinished === null && data.agents.length > 0 && <p role="alert" className="text-amber-700 dark:text-amber-300">Couldn&apos;t check for agent runs that started and never saved a result, so any there are aren&apos;t listed below.</p>}
       {data.agents.length === 0 ? <p className="text-secondary">No agents yet. An agent does things for you when a deal reaches a stage — for example, writes the brief and adds a to-do when a deal reaches “Proposal”.</p> : (
         <ul className="space-y-2">
           {data.agents.map((a) => (
@@ -1226,6 +1236,26 @@ function Agents() {
                     </li>
                   );
                 })}
+                {(() => {
+                  // Kept off data.runs (review round 55): nothing that counts or picks runs sees these.
+                  const mine = (data.unfinished ?? []).filter((u) => u.agent_id === a.id);
+                  return (
+                    <>
+                      {mine.slice(0, UNFINISHED_SHOWN).map((u, i) => (
+                        <li key={`unfinished-${u.created_at}-${i}`} className="text-amber-700 dark:text-amber-300">
+                          {unfinishedRunLine(u.created_at)}
+                          {u.deal_id && (
+                            <>
+                              {" "}
+                              <Link href={`/dashboard/remote-sales/pipeline?p=${encodeURIComponent(u.deal_id)}`} className="underline underline-offset-2">Open the deal</Link>. {UNFINISHED_LOOK}
+                            </>
+                          )}
+                        </li>
+                      ))}
+                      {mine.length > UNFINISHED_SHOWN && <li className="text-amber-700 dark:text-amber-300">{countOf(mine.length - UNFINISHED_SHOWN, "more run")} started earlier and never saved a result.</li>}
+                    </>
+                  );
+                })()}
               </ul>
               {/* C-PLAT-07: what followed its runs, counted from the record — read only when opened. */}
               <AgentMeasure agentId={a.id} agentName={a.name} />
