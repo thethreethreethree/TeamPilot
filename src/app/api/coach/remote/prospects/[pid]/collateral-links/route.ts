@@ -52,12 +52,12 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ pid:
   if (!UUID.test(pid)) return NextResponse.json({ error: "Deal not found." }, { status: 404 });
   const db = (callerScopedDb(req) ?? (await createClient())) as unknown as Db;
   const deal = await dealOf(db, pid);
-  if (deal === "failed") return NextResponse.json({ error: "Couldn't load the collateral sent." }, { status: 500 });
+  if (deal === "failed") return NextResponse.json({ error: "Couldn't load the collateral added to emails." }, { status: 500 });
   if (deal === "none") return NextResponse.json({ error: "Deal not found." }, { status: 404 });
   const links = await db.from("collateral_links").select("id, name, created_by, created_at").eq("prospect_id", pid).order("created_at", { ascending: false }).limit(MAX_LINKS);
   if (links.error) {
     if (MISSING.has(String(links.error.code))) return NextResponse.json({ available: false, links: [] });
-    return NextResponse.json({ error: "Couldn't load the collateral sent." }, { status: 500 });
+    return NextResponse.json({ error: "Couldn't load the collateral added to emails." }, { status: 500 });
   }
   const rows = (links.data ?? []) as Array<{ id: string; name: string; created_by: string | null; created_at: string }>;
   if (!rows.length) return NextResponse.json({ available: true, links: [] });
@@ -66,7 +66,7 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ pid:
     (chunk, from, to) => db.from("collateral_link_opens").select("link_id, opened_at").in("link_id", chunk).order("id").range(from, to),
     { label: "collateral opens" },
   );
-  if (opens.error) return NextResponse.json({ error: "Couldn't load the collateral sent." }, { status: 500 });
+  if (opens.error) return NextResponse.json({ error: "Couldn't load the collateral added to emails." }, { status: 500 });
   const people = [...new Set(rows.map((r) => r.created_by).filter((x): x is string => Boolean(x)))];
   const names = await fetchAllPagedInResult<{ id: string; full_name: string | null }>(
     people,

@@ -46,12 +46,24 @@ describe("POST /l/<token>/open", () => {
       { origin: "https://evil.example.com", host: "elostate.com" },
       { origin: "https://elostate.com", host: "elostate.com", "sec-fetch-site": "cross-site" },
       { origin: "not a url", host: "elostate.com" },
+      // "Origin: null" without the browser saying it came from this same origin (review round 52).
+      { origin: "null", host: "elostate.com", "sec-fetch-site": "cross-site" },
+      { origin: "null", host: "elostate.com", "sec-fetch-site": "same-site" },
+      { origin: "null", host: "elostate.com" },
+      { origin: "https://elostate.com", host: "elostate.com", "sec-fetch-site": "same-site" },
     ]) {
       const r = await press(TOKEN, h);
       expect(r.status).toBe(403);
       expect(await r.text()).toBe("Open this link from the page it came with.");
     }
     expect(st.calls).toEqual([]);
+  });
+
+  it("what a real browser sends from the page goes on: Origin null when the page's policy hides it, with sec-fetch-site same-origin (review round 52)", async () => {
+    st.data = "https://files.example.com/deck.pdf";
+    const r = await press(TOKEN, { origin: "null", host: "elostate.com", "sec-fetch-site": "same-origin" });
+    expect(r.status).toBe(303);
+    expect(r.headers.get("location")).toBe("https://files.example.com/deck.pdf");
   });
 
   it("a browser that sends no Origin from the page itself still goes on", async () => {

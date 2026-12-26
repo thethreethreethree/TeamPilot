@@ -19,11 +19,17 @@ function plain(text: string, status: number) {
   return new NextResponse(text, { status, headers: { ...HEADERS, "Content-Type": "text/plain; charset=utf-8" } });
 }
 
-/** A press from the page itself: the browser's Origin names this site, and it is not marked as coming from another. */
+/**
+ * A press from the page itself: the browser's Origin names this site, and it is not marked as coming from another. An
+ * "Origin: null" (what a page under a no-referrer policy sends, even to its own site) counts only when the browser also
+ * says the press came from this same origin (review round 52).
+ */
 function fromThisSite(req: NextRequest): boolean {
-  if (req.headers.get("sec-fetch-site") === "cross-site") return false;
+  const fetchSite = req.headers.get("sec-fetch-site");
+  if (fetchSite === "cross-site" || fetchSite === "same-site") return false;
   const origin = req.headers.get("origin");
   if (!origin) return true;
+  if (origin === "null") return fetchSite === "same-origin";
   try {
     return new URL(origin).host === (req.headers.get("host") ?? req.nextUrl.host);
   } catch {

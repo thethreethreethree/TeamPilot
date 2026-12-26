@@ -57,7 +57,7 @@ describe("DealCollateral", () => {
   it("a failed read says so, and Try again reads again", async () => {
     const calls = serve(["drop", json({ available: true, links: [{ id: "l1", name: "Pricing deck", addedAt: "2026-12-20T10:00:00Z", byId: "u1", by: "you", opens: 0, firstOpen: null, lastOpen: null }] })]);
     render(<DealCollateral dealId="d1" />);
-    expect(await screen.findByText("Couldn't load the collateral sent on this deal.")).toBeTruthy();
+    expect(await screen.findByText("Couldn't load the collateral added to emails on this deal.")).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: /Try again/ }));
     expect(await screen.findByRole("region", { name: "Collateral added to emails" })).toBeTruthy();
     expect(calls).toHaveLength(2);

@@ -31,7 +31,10 @@ export default async function CollateralLinkPage({ params }: { params: Promise<{
   return (
     <main className="flex min-h-screen items-center justify-center bg-base p-6">
       <meta name="robots" content="noindex" />
-      <meta name="referrer" content="no-referrer" />
+      {/* same-origin, never no-referrer: under no-referrer a browser sends "Origin: null" on Continue's own POST and the
+          open route could not tell it from another site (review round 52). The hop to the outside site carries
+          Referrer-Policy: no-referrer on the 303, so the token never leaves either way. */}
+      <meta name="referrer" content="same-origin" />
       <div className="w-full max-w-md space-y-4 rounded-2xl border border-default bg-surface p-6 text-center">
         {info === "nowhere" ? (
           <p role="alert" className="text-sm text-primary">This link does not lead anywhere. Ask the person who sent it for a new one.</p>
@@ -45,6 +48,8 @@ export default async function CollateralLinkPage({ params }: { params: Promise<{
             <p className="text-xs text-secondary">
               It opens on <span className="font-semibold text-primary">{info.host}</span>, a site outside EloState.
             </p>
+            {/* The names above are the sending company's own words (review round 52): say who wrote them. */}
+            <p className="text-xs text-secondary">The names above come from the company that sent this. EloState did not write them and has not checked {info.host}.</p>
             <form method="post" action={`/l/${token}/open`}>
               <button type="submit" className="rounded-lg bg-brand px-4 py-2 text-sm font-semibold text-black">
                 Continue to {info.host}

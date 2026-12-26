@@ -38,6 +38,16 @@ describe("/l/<token> page", () => {
     expect(form.getAttribute("action")).toBe(`/l/${TOKEN}/open`);
     expect(screen.getByRole("button", { name: "Continue to files.example.com" })).toBeTruthy();
     expect(st.calls).toEqual([["collateral_link_info", { p_token: TOKEN }]]);
+    // Whose words these are (review round 52).
+    expect(container.textContent).toContain("The names above come from the company that sent this. EloState did not write them and has not checked files.example.com.");
+  });
+
+  it("the page's referrer policy is same-origin, never no-referrer: under no-referrer Continue's own POST carries Origin null (review round 52)", async () => {
+    st.data = [{ name: "Pricing deck", company_name: "Acme", link_url: "https://files.example.com/deck.pdf" }];
+    await show(TOKEN);
+    // React puts <meta> in the document's head.
+    const metas = [...document.querySelectorAll('meta[name="referrer"]')].map((m) => m.getAttribute("content"));
+    expect(metas).toEqual(["same-origin"]);
   });
 
   it("a token that is not one never reaches the database; an unknown one, or a stored link that is not https, leads nowhere", async () => {

@@ -20,6 +20,17 @@ describe("Support requests inbox", () => {
     expect(screen.getByText(/Acme · Dana · bug · sent .* Not answered · 1 reply from them/)).toBeTruthy();
     expect(screen.getByText(/· Fixed$/)).toBeTruthy();
   });
+  it("every listed request waiting at the 500 limit says at least, as the sidebar count does; one answered among them does not (cross-exam round 52)", async () => {
+    const rows: Array<Omit<typeof ROW, "status"> & { status: string | null }> = Array.from({ length: 500 }, (_, i) => ({ ...ROW, id: `r${i}`, title: `Request ${i}` }));
+    vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify({ requests: rows, capped: true }))));
+    render(<SupportRequestsPage />);
+    expect(await screen.findByText("At least 500 waiting for an answer · 500 shown, those waiting first")).toBeTruthy();
+    cleanup();
+    rows[499] = { ...rows[499]!, status: "fixed" };
+    vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify({ requests: rows, capped: true }))));
+    render(<SupportRequestsPage />);
+    expect(await screen.findByText("499 waiting for an answer · 500 shown, those waiting first")).toBeTruthy();
+  });
   it("a failed list read says so with a Try again that reads again", async () => {
     const f = vi.fn(async () => new Response("{}", { status: 500 }));
     vi.stubGlobal("fetch", f);

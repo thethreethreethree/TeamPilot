@@ -6,10 +6,23 @@
 
 export type InboxWaitRow = { status: string | null; answered_at?: string | null; last_reply_at?: string | null };
 
+/**
+ * Whether time a is later than time b to the microsecond, as Postgres compares them in 0604's order (cross-exam round
+ * 52): Date.parse stops at the millisecond, so within one millisecond the digits after it decide.
+ */
+export function laterThan(a: string, b: string): boolean {
+  const ma = Date.parse(a);
+  const mb = Date.parse(b);
+  if (!Number.isFinite(ma) || !Number.isFinite(mb)) return false;
+  if (ma !== mb) return ma > mb;
+  const micro = (t: string) => Number((/T[^.]*\.(\d+)/.exec(t)?.[1] ?? "").slice(3, 6).padEnd(3, "0"));
+  return micro(a) > micro(b);
+}
+
 /** "new": support has not answered at all. "replied": the sender wrote again after support's last answer. */
 export function supportWaiting(r: InboxWaitRow): "new" | "replied" | null {
   if (!r.answered_at) return r.status === null ? "new" : null;
-  if (r.last_reply_at && Date.parse(r.last_reply_at) > Date.parse(r.answered_at)) return "replied";
+  if (r.last_reply_at && laterThan(r.last_reply_at, r.answered_at)) return "replied";
   return null;
 }
 

@@ -41,7 +41,7 @@ export function DealCollateral({ dealId }: { dealId: string }) {
     load().catch(() => undefined);
   }, [load]);
 
-  if (failed && !data) return <LoadFailedLine onRetry={load}>Couldn&apos;t load the collateral sent on this deal.</LoadFailedLine>;
+  if (failed && !data) return <LoadFailedLine onRetry={load}>Couldn&apos;t load the collateral added to emails on this deal.</LoadFailedLine>;
   if (!data || !data.available || data.links.length === 0) return null;
   return (
     <section aria-label="Collateral added to emails" className="space-y-1 rounded-lg border border-default p-2 text-xs">

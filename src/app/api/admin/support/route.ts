@@ -5,8 +5,8 @@ import { requireVendorAdmin } from "@/lib/crm/vendorAuth";
 import { rateLimit } from "@/lib/api/rateLimit";
 
 /**
- * GET /api/admin/support — EloState support's inbox (C-COM-14, 2026-12-26; 0602): every report a customer sent, newest
- * first (up to 500), with the company, the sender, and support's latest status. EloState admins only; read through
+ * GET /api/admin/support — EloState support's inbox (C-COM-14, 2026-12-26; 0602): every report a customer sent, those
+ * waiting for an answer first, then by latest activity (up to 500, 0604), with the company, the sender, and support's latest status. EloState admins only; read through
  * support_inbox(), which returns nothing to anyone else and only reports their authors chose to send.
  */
 export async function GET(req: NextRequest) {

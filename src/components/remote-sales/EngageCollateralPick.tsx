@@ -12,20 +12,25 @@ import { sendJson } from "@/lib/http/fetchJson";
  *
  * C-DEAL-69 (0603, 2026-12-26): with a deal, the company's collateral is added as a tracked link (elostate.com/l/…) whose
  * opens the deal shows. A press with no answer is sent once more with the same key, which finds the link the first one
- * made rather than making a second. If no tracked link can be made, the plain link is added and the line says opens of it
- * are not counted. A rep's personal collateral is always added as its plain link.
+ * made rather than making a second. If that one gets no answer either, nothing is added, and the next pick of the same
+ * collateral uses the same key, so a link the server did make is found, never made twice (review round 52). If no
+ * tracked link can be made, the plain link is added and the line says opens of it are not counted. A rep's personal
+ * collateral is always added as its plain link.
  */
 export const TRACKED = "Added as a tracked link: the deal shows when it is opened.";
 export const PERSONAL = "Added as its own link: opens are counted only for the company's collateral.";
 export const UNTRACKED = "Added as its own link: a tracked link couldn't be made just now, so opens of this one are not counted.";
 // The route's 503 before 0603 is applied (review round 51): "just now" would say a retry helps, and it won't.
 export const NOT_SET_UP = "Added as its own link: open tracking isn't set up on this account yet, so opens of this one are not counted.";
+export const NO_ANSWER = "Nothing was added: the server did not answer. Pick it again; if it made the link, the same link is added.";
 
 type Note = { text: string; alert: boolean };
 
 export function EngageCollateralPick({ templates, onAdd, className, prospectId }: { templates: Template[]; onAdd: (line: string) => void; className?: string; prospectId?: string }) {
   const [adding, setAdding] = useState(false);
   const [note, setNote] = useState<Note | null>(null);
+  /** A press's key kept per collateral after no answer, so picking it again finds that press's link (review round 52). */
+  const pending = useRef(new Map<string, string>());
   const live = useRef(true);
   useEffect(() => {
     live.current = true;
@@ -44,15 +49,23 @@ export function EngageCollateralPick({ templates, onAdd, className, prospectId }
     }
     setAdding(true);
     setNote(null);
-    const key = crypto.randomUUID();
+    const key = pending.current.get(t.id) ?? crypto.randomUUID();
     const send = () => sendJson(`/api/coach/remote/prospects/${prospectId}/collateral-links`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ templateId: t.id, key }) });
     let r = await send();
     // No answer: the same key again finds the link the first press made, if it made one.
     if (r.unknown) r = await send();
+    if (r.unknown) pending.current.set(t.id, key);
+    else pending.current.delete(t.id);
     if (!live.current) return;
     setAdding(false);
+    if (r.unknown) {
+      setNote({ text: NO_ANSWER, alert: true });
+      return;
+    }
     if (r.ok && typeof r.j?.url === "string") {
-      onAdd(`${t.name.trim()}: ${r.j.url}`);
+      // The name the link was made with, which is the name its page shows (cross-exam round 52); the list's if none.
+      const named = typeof r.j.name === "string" && r.j.name.trim() ? r.j.name.trim() : t.name.trim();
+      onAdd(`${named}: ${r.j.url}`);
       setNote({ text: TRACKED, alert: false });
       return;
     }

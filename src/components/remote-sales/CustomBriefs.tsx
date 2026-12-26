@@ -43,6 +43,8 @@ export const BRIEF_HOLD_SCOPE = "custom-brief";
 export const briefHoldKey = (sessionId: string, templateId: string) => `${sessionId}:${templateId}`;
 const mmss = (ms: number) => `${Math.floor(ms / 60000)}:${String(Math.floor((ms % 60000) / 1000)).padStart(2, "0")}`;
 
+type LostState = { templateId: string; verdict: "none" | "running" | "failed"; busy?: string; stoppedAt?: number };
+
 export function CustomBriefs({ sessionId, onSeek }: { sessionId: string; onSeek?: (seconds: number) => void }) {
   const [templates, setTemplates] = useState<Template[] | null>(null);
   const [failed, setFailed] = useState(false);
@@ -60,11 +62,21 @@ export function CustomBriefs({ sessionId, onSeek }: { sessionId: string; onSeek?
   // A run whose answer was lost, for the template it ran, and what the read after it showed (sweep 2026-12-26).
   // `busy`: the route's sentence when the run was answered 409 `building` (another press's run holds the claim).
   // `stoppedAt`: when a run the platform stopped is let go of by the server, for its line (review round 50).
-  const [lost, setLost] = useState<null | { templateId: string; verdict: "none" | "running" | "failed"; busy?: string; stoppedAt?: number }>(null);
-  const lostRunRef = useRef<LostRun | null>(null);
-  // The lost run on screen now, read by the stored-answers effect so a kept hold never replaces one in memory.
-  const lostNow = useRef(lost);
-  lostNow.current = lost;
+  // Kept per template (cross-exam round 52): one template's lost run is never replaced by another's kept hold, and a run
+  // that loses its answer while another template is on screen is still held when its own comes back.
+  const [lostBy, setLostBy] = useState<Record<string, LostState>>({});
+  const lost = picked ? (lostBy[picked] ?? null) : null;
+  const setLostFor = (templateId: string, v: LostState | null) =>
+    setLostBy((m) => {
+      const next = { ...m };
+      if (v) next[templateId] = v;
+      else delete next[templateId];
+      return next;
+    });
+  const lostRuns = useRef<Record<string, LostRun | null>>({});
+  // The lost runs in memory, read by the stored-answers effect so a kept hold never replaces one.
+  const lostNow = useRef(lostBy);
+  lostNow.current = lostBy;
 
   useEffect(() => {
     fetch(`/api/coach/remote/brief-templates?sessionId=${sessionId}`)
@@ -93,9 +105,9 @@ export function CustomBriefs({ sessionId, onSeek }: { sessionId: string; onSeek?
       if (!kept || !(kept.stopped || kept.busy)) return;
       if (landed) return keepRun(BRIEF_HOLD_SCOPE, key, null);
       // Only this template's own run in memory wins; another template's says nothing about this one (cross-exam round 51).
-      if (lostNow.current?.templateId === picked) return;
-      lostRunRef.current = runOfHold(kept);
-      setLost({ templateId: picked, verdict: "running", ...(kept.stopped ? { stoppedAt: kept.endsAt } : { busy: BUSY_RUN_LINE }) });
+      if (lostNow.current[picked]) return;
+      lostRuns.current[picked] = runOfHold(kept);
+      setLostFor(picked, { templateId: picked, verdict: "running", ...(kept.stopped ? { stoppedAt: kept.endsAt } : { busy: BUSY_RUN_LINE }) });
     };
     fetch(`/api/coach/remote/${sessionId}/custom-brief?templateId=${picked}`)
       .then((r) => (r.ok ? r.json() : Promise.reject(new Error(String(r.status)))))
@@ -131,17 +143,17 @@ export function CustomBriefs({ sessionId, onSeek }: { sessionId: string; onSeek?
     }
   };
   const settleLost = (templateId: string, seen: LostRead, busy?: string) => {
-    const v = lostVerdict(seen, lostRunRef.current);
-    const run = lostRunRef.current;
+    const run = lostRuns.current[templateId] ?? null;
+    const v = lostVerdict(seen, run);
     // A run the platform stopped stays claimed on the server until its claim goes stale, and a busy one is another
     // press's run: both are kept in this tab, even when another template is on screen now, so switching back (or a
     // reload) still holds it with the same line (review round 50).
     const stopped = (v === "running" || v === "failed") && run?.timedOut === true ? run : null;
     const held = (v === "running" || v === "failed") && (stopped !== null || !!busy) ? run : null;
     keepRun(BRIEF_HOLD_SCOPE, briefHoldKey(sessionId, templateId), held, !!busy && !stopped);
-    // Another template is on screen now: its line and button are its own.
+    setLostFor(templateId, v === "new" ? null : { templateId, verdict: v, ...(busy ? { busy } : {}), ...(stopped ? { stoppedAt: lostRunEndsAt(stopped) } : {}) });
+    // Another template is on screen now: its line is its own.
     if (pickedRef.current !== templateId) return;
-    setLost(v === "new" ? null : { templateId, verdict: v, ...(busy ? { busy } : {}), ...(stopped ? { stoppedAt: lostRunEndsAt(stopped) } : {}) });
     setMsg(v === "none" ? (busy ? BUSY_RUN_NONE : RUN_LOST_NONE) : null);
   };
   const checkLost = async () => {
@@ -158,21 +170,21 @@ export function CustomBriefs({ sessionId, onSeek }: { sessionId: string; onSeek?
     runSeq.current += 1;
     setBusy(true);
     setMsg(null);
-    setLost(null);
-    lostRunRef.current = startLostRun(BRIEF_MAX_S);
+    setLostFor(asked, null);
+    lostRuns.current[asked] = startLostRun(BRIEF_MAX_S);
     try {
       let r: Response;
       try {
         r = await fetch(`/api/coach/remote/${sessionId}/custom-brief`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ templateId: asked }) });
       } catch {
-        // No answer: the run may have been paid for and stored. Read before offering another (sweep 2026-12-26).
-        if (pickedRef.current === asked) settleLost(asked, await readLost(asked));
+        // No answer: the run may have been paid for and stored. Read before offering another (sweep 2026-12-26), even
+        // when another template is on screen now, so this one is still held when it comes back (cross-exam round 52).
+        settleLost(asked, await readLost(asked));
         return;
       }
       const j = (await r.json().catch(() => ({}))) as { brief?: { answers: Answer[] }; error?: string };
-      if (pickedRef.current !== asked) return;
       // Any stored-answers read still in flight (even one that started after this run) is now stale.
-      runSeq.current += 1;
+      if (pickedRef.current === asked) runSeq.current += 1;
       // Another press's run for this template holds the route's claim (fixer 34 follow-up, review round 50): nothing was
       // paid for, and that run stores its answers. Read them, and hold the button until that run could have finished.
       const busyLine = busyRunSentence(r.status, j);
@@ -180,9 +192,11 @@ export function CustomBriefs({ sessionId, onSeek }: { sessionId: string; onSeek?
       // A 2xx cut off before its answers, or a gateway page or timeout with no sentence: it may have run.
       else if ((r.ok && !j.brief) || (!r.ok && answerMayHaveLanded(r.status, j))) {
         // A 504 on the custom-brief route is held until its run claim goes stale (review round 49).
-        if (lostRunRef.current) lostRunRef.current = markLost(lostRunRef.current, r.status, BRIEF_CLAIMED);
+        const runNow = lostRuns.current[asked];
+        if (runNow) lostRuns.current[asked] = markLost(runNow, r.status, BRIEF_CLAIMED);
         settleLost(asked, await readLost(asked));
-      } else if (!r.ok || !j.brief) setMsg(j.error ?? "Couldn't run that brief.");
+      } else if (pickedRef.current !== asked) return;
+      else if (!r.ok || !j.brief) setMsg(j.error ?? "Couldn't run that brief.");
       else setAnswers(j.brief.answers);
     } finally {
       setBusy(false);
