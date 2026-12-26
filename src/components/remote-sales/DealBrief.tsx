@@ -20,6 +20,7 @@ import { BUSY_RUN_UNREAD, busyRunSentence, comesBackSentence, lostRunEndsAt, sto
 import { madeSincePress } from "@/lib/http/madeSincePress";
 import { useHeldRun } from "@/lib/hooks/useHeldRun";
 import StillRunningLine from "@/components/ui/StillRunningLine";
+import { UnsavedResult } from "@/components/system/UnsavedResult";
 import { AccountStepTodo, NO_DEAL, type StepDeal } from "./AccountStepTodos";
 
 /**
@@ -190,6 +191,8 @@ export function ContactBrief({ contactId, name }: { contactId: string; name: str
     );
   return (
     <section aria-label="Contact brief" className="rounded-xl border border-default bg-surface p-4">
+      {/* Cross-exam round 59: the brief is never stored, so a reload loses it; marked while shown. */}
+      <UnsavedResult shown={!!brief} />
       <div className="mb-1 flex flex-wrap items-center justify-between gap-2">
         <p className="text-[11px] font-semibold uppercase tracking-wider text-muted">Brief</p>
         <button type="button" disabled={busy || !!held} onClick={() => void write()} className="inline-flex items-center gap-1 rounded-lg border border-default px-2 py-1 text-[11px] text-primary disabled:opacity-50">

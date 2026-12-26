@@ -10,6 +10,7 @@ import { oversizeMessage } from "@/lib/schedule/uploadLimits";
 import { namingSignedOut } from "@/lib/http/signedOut";
 import { answerMayHaveLanded } from "@/lib/http/fetchJson";
 import { freedRunLine, heldRunLine, usePaidRunHold } from "@/lib/http/usePaidRunHold";
+import { UnsavedResult } from "@/components/system/UnsavedResult";
 import { PROPOSE_MAX_S, proposeKey, proposeRequest } from "@/lib/schedule/proposeHold";
 
 /**
@@ -114,6 +115,9 @@ export default function ScheduleImportPage() {
   const [csv, setCsv] = useState("");
   const [contextHint, setContextHint] = useState("");
   const [prop, setProp] = useState<Proposal | null>(null);
+  // Cross-exam round 59: whether the proposal on screen holds a paid AI reading (a file whose codes all mapped without
+  // the AI holds none). It is saved nowhere until Import, so the page marks it while shown.
+  const [propPaid, setPropPaid] = useState(false);
   const [dates, setDates] = useState("");
   const [map, setMap] = useState<Record<string, CodeVal>>({});
   const [preview, setPreview] = useState<Preview | null>(null);
@@ -179,7 +183,7 @@ export default function ScheduleImportPage() {
       const p: Proposal = out.body;
       // Deterministic explicit-"HH:mm-HH:mm"/OFF cells (incl. anything WE exported) override the LLM proposal —
       // a re-imported export maps without depending on the model.
-      setProp(p); setDates(p.headerDates.join(", "));
+      setProp(p); setPropPaid(true); setDates(p.headerDates.join(", "));
       setMap({ ...normalizeCodeMap(p.codeMap ?? {}), ...autoTimeRangeCodeMap(p.codes ?? []) });
       setPreview(null);
     } catch { setError("Couldn't reach the server."); }
@@ -214,6 +218,7 @@ export default function ScheduleImportPage() {
         // fully mapped here). Only if codes REMAIN unmapped do we ask the LLM to propose the rest.
         let codeMap: Record<string, CodeVal> = autoTimeRangeCodeMap(d.codes);
         let extra = "";
+        let paid = false;
         if (d.codes.some((code) => !codeMap[code])) {
           try {
             // Through the same hold as Analyze (sweep 2026-12-26): a lost answer here holds Analyze for this file. The
@@ -223,7 +228,7 @@ export default function ScheduleImportPage() {
               fetch("/api/schedule/upload/propose", { method: "POST", headers: { "Content-Type": "application/json" }, body: run.body }),
             );
             // LLM fills gaps; the deterministic explicit-time/OFF maps keep precedence.
-            if (pr.kind === "answer") { const pj = pr.body; codeMap = { ...normalizeCodeMap(pj.codeMap ?? {}), ...codeMap }; extra = pj.notes ? ` ${pj.notes}` : ""; }
+            if (pr.kind === "answer") { paid = true; const pj = pr.body; codeMap = { ...normalizeCodeMap(pj.codeMap ?? {}), ...codeMap }; extra = pj.notes ? ` ${pj.notes}` : ""; }
           } catch { /* LLM unavailable — fall back to manual mapping, still fully functional */ }
         }
         // Off-family codes are universal ("no shift", regardless of business) — belt-and-braces over the above.
@@ -231,6 +236,7 @@ export default function ScheduleImportPage() {
         for (const code of d.codes) if (!codeMap[code] && OFF_CODES.has(code.toUpperCase())) codeMap[code] = "off";
         setMap(codeMap);
         const mapped = Object.keys(codeMap).length;
+        setPropPaid(paid);
         setProp({
           headerCells: d.headerDates, codes: d.codes, headerDates: d.headerDates, codeMap,
           notes: `Read ${d.staff.length} staff and ${d.headerDates.length} dates from the file. I pre-filled ${mapped} of ${d.codes.length} shift-code times${mapped < d.codes.length ? " (fill the rest)" : ""} — check them, then Import.${extra}`,
@@ -356,6 +362,7 @@ export default function ScheduleImportPage() {
 
   return (
     <div className="flex-1 min-h-0 overflow-y-auto bg-base px-4 pt-[max(1rem,env(safe-area-inset-top))] pb-10 max-w-3xl mx-auto w-full">
+      <UnsavedResult shown={!done && mode === "csv" && !!prop && propPaid} />
       <ScheduleNav />
       <div className="flex items-start justify-between gap-3 mb-1">
         <div className="flex items-center gap-2">

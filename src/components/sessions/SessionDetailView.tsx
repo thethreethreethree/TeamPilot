@@ -80,6 +80,7 @@ import { fetchJson } from "@/lib/http/fetchJson";
 import { plainBrief } from "@/lib/coach/v5/briefText";
 import { namingSignedOut } from "@/lib/http/signedOut";
 import { freedRunLine, heldRunLine, usePaidRunHold } from "@/lib/http/usePaidRunHold";
+import { UnsavedResult } from "@/components/system/UnsavedResult";
 
 /**
  * /dashboard/sales-coach/[id] — session review surface.
@@ -1170,6 +1171,8 @@ export function SessionDetailView({ module }: { module: SessionModule }) {
             {/* Step 3 — pre-knock prep card. §3.3: prepares the rep (opening +
                 likely objections + key value), does not script them. Expert only —
                 its trigger (Prep me) is gated above; explicit guard for clarity. */}
+            {/* Cross-exam round 59: the prep is never stored, so a reload loses it; marked while its card is shown. */}
+            {!isStandard && prep && <UnsavedResult shown={prep.hasContent} />}
             {!isStandard && prep &&
               (prep.hasContent ? (
                 <LearningHint
@@ -1311,6 +1314,8 @@ export function SessionDetailView({ module }: { module: SessionModule }) {
                     {prepQaRefusal}
                   </p>
                 )}
+                {/* Cross-exam round 59: the answer is never stored, so a reload loses it; marked while it is shown. */}
+                {prepAnswer && <UnsavedResult shown={prepAnswer.hasAnswer && !prepAnswer.failed} />}
                 {prepAnswer &&
                   (prepAnswer.failed ? (
                     <p role="alert" className="text-[11px] text-amber-700 dark:text-amber-300 pt-1 border-t border-default">

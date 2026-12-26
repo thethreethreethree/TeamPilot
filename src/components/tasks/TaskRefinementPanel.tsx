@@ -13,6 +13,7 @@ import { LearningHint } from "@/components/learning/LearningHint";
 import { errorText } from "@/lib/http/errorText";
 import { sendJson } from "@/lib/http/fetchJson";
 import { freedRunLine, heldRunLine, usePaidRunHold } from "@/lib/http/usePaidRunHold";
+import { UnsavedResult } from "@/components/system/UnsavedResult";
 import { draftRunKey, type DraftRequest } from "@/lib/taskSpawn/draftRunKey";
 
 /** /api/tasks/spawn's maxDuration: how long a draft whose answer was lost may still be being written. */
@@ -213,6 +214,8 @@ export default function TaskRefinementPanel({
       size="xl"
       closeOnBackdrop={false}
     >
+      {/* Cross-exam round 59: the draft is saved nowhere until Save task, which closes the panel; marked while shown. */}
+      <UnsavedResult shown={!!draft} />
       {generating && !draft && (
         <div className="flex flex-col items-center justify-center py-12 text-muted">
           <Loader2 className="w-6 h-6 animate-spin mb-3" />

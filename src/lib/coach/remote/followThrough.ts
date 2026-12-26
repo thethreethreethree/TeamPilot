@@ -86,7 +86,7 @@ export function parseFollowThrough(raw: string, lines: Line[], callDate: Date): 
   for (const c of list.slice(0, 5)) {
     if (!c || typeof c !== "object") continue;
     const { what, due, quote, seq } = c as Record<string, unknown>;
-    const line = bySeq.get(Number(seq));
+    const line = bySeq.get(seqNumber(seq));
     if (typeof what !== "string" || !what.trim() || typeof quote !== "string" || !line) continue;
     const q = norm(quote);
     if (!q || !norm(line.text).includes(q)) continue; // quote not in its line → invented → dropped

@@ -11,6 +11,7 @@ import type { Need } from "@/lib/coach/remote/repNeeds";
 import { Collapsible } from "@/components/ui/Collapsible";
 import { namingSignedOut } from "@/lib/http/signedOut";
 import { freedRunLine, heldRunLine, usePaidRunHold } from "@/lib/http/usePaidRunHold";
+import { UnsavedResult } from "@/components/system/UnsavedResult";
 import { stageKey } from "@/lib/coach/remote/stageTraining";
 
 /** The scenario draft route's maxDuration (src/app/api/coach/remote/scenarios/draft/route.ts). */
@@ -195,6 +196,9 @@ export function TrainingManager() {
   // no personal details; the manager edits before saving. Nothing is saved by drafting.
   const [drafting, setDrafting] = useState(false);
   const [draftNote, setDraftNote] = useState<string | null>(null);
+  // Cross-exam round 59: what the AI drafted into the form, saved nowhere until Save scenario. The page marks it while a
+  // field still holds it; saving clears those fields, and a field typed over is counted as typing instead.
+  const [drafted, setDrafted] = useState<{ title: string; persona: string; situation: string; focus: string } | null>(null);
   // A draft whose answer was lost, or that the route says is already being written, holds Draft it from the call until
   // that run has had time to finish (usePaidRunHold, sweep 2026-12-26): the draft isn't saved, so one press pays for one.
   const draftRun = usePaidRunHold(SCENARIO_DRAFT_MAX_S, "scenario-draft");
@@ -215,6 +219,7 @@ export function TrainingManager() {
       const j = out.body;
       if (!j.draft) return setDraftNote(j.reason ?? "Couldn't draft it. Write it by hand.");
       setForm((f) => ({ ...f, title: j.draft!.title, persona: j.draft!.persona, situation: j.draft!.situation, focus: j.draft!.focus }));
+      setDrafted({ title: j.draft.title, persona: j.draft.persona, situation: j.draft.situation, focus: j.draft.focus });
       setDraftNote("Drafted from the call — check it, change anything, then save.");
     } finally {
       setDrafting(false);
@@ -376,9 +381,11 @@ export function TrainingManager() {
   const assignedAll = (scenarioId: string, repIds: string[]) => (r: Read) =>
     repIds.every((rep) => r.assignments.some((x) => x.repId === rep && x.scenario?.id === scenarioId));
   const active = scenarios.filter((s) => !s.retired_at);
+  const draftShown = !!drafted && (["title", "persona", "situation", "focus"] as const).some((k) => form[k].trim() !== "" && form[k] === drafted[k]);
 
   return (
     <div className="space-y-4">
+      <UnsavedResult shown={draftShown} />
       {/* A line whose read of training failed is announced, and its Try again says so when it fails again (sweep 2026-12-25). */}
       {msg && retry ? (
         <LoadFailedLine onRetry={retry} className="text-xs text-secondary">

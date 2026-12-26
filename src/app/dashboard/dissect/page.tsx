@@ -25,6 +25,7 @@ import { sendJson, MAY_HAVE_GONE_THROUGH } from "@/lib/http/fetchJson";
 import { freedRunLine, heldRunLine, usePaidRunHold } from "@/lib/http/usePaidRunHold";
 import { DISSECT_ANALYZE_MAX_S } from "@/lib/http/webRunWindows";
 import { inputRunKey } from "@/lib/http/inputRunKey";
+import { UnsavedResult } from "@/components/system/UnsavedResult";
 
 /**
  * Dissect a Conversation (founder 2026-07-07).
@@ -279,6 +280,9 @@ export default function DissectPage() {
 
   return (
     <div className="mx-auto max-w-5xl px-4 py-6 space-y-6">
+      {/* Cross-exam round 59: a dissection is saved only by Save the topic, and the coach's answers never are; marked
+          while either is shown. */}
+      <UnsavedResult shown={!!dissect && ((dissect.hasSignal && !savedId) || thread.some((t) => t.role === "coach"))} />
       {/* Header */}
       <LearningHint
         as="block"

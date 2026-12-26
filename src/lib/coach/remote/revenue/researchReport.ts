@@ -84,12 +84,12 @@ export function reportPoints(raw: unknown, calls: CallLines[], record: string[],
       const k = (c ?? {}) as { call?: unknown; seq?: unknown; record?: unknown };
       if (k.record != null) {
         if (callsOnly) continue;
-        const r = Number(String(k.record).replace(/^R/i, ""));
+        const r = seqNumber(String(k.record).replace(/^R/i, ""));
         if (!Number.isInteger(r) || r < 1 || r > record.length) continue;
         if (!cites.some((y) => "record" in y && y.record === r)) cites.push({ record: r, text: record[r - 1]! });
         continue;
       }
-      const n = Number(String(k.call ?? "").replace(/^C/i, ""));
+      const n = seqNumber(String(k.call ?? "").replace(/^C/i, ""));
       const seq = seqNumber(k.seq);
       const call = calls[n - 1];
       if (!call || !Number.isInteger(seq) || !lineAt[n - 1]!.has(seq)) continue;

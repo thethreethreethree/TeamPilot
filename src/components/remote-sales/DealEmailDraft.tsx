@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import { Copy, Sparkles } from "lucide-react";
 import { freedRunLine, heldRunLine, usePaidRunHold } from "@/lib/http/usePaidRunHold";
+import { UnsavedResult } from "@/components/system/UnsavedResult";
 
 /**
  * A customer email drafted from a deal's calls, shown for the rep to read, change and send from their own mail —
@@ -82,6 +83,9 @@ export function DealEmailDraft({ dealId, contacts, endpoint, words }: { dealId: 
 
   return (
     <section aria-label={words.section} className="space-y-2 rounded-lg border border-default bg-base/40 p-2">
+      {/* Cross-exam round 59: the coach writes the draft into the box itself, so typing tracking never counts it, and it
+          is saved nowhere; marked while the box holds it. */}
+      <UnsavedResult shown={!!draft?.trim()} />
       <p className="text-[11px] font-semibold uppercase tracking-wider text-muted">{words.heading}</p>
       <div className="flex flex-wrap items-center gap-2 text-xs">
         {contacts.length > 0 && (

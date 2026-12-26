@@ -62,10 +62,10 @@ describe("UnsavedResult", () => {
 
   it("every screen that shows a paid answer it never saves marks it while shown", () => {
     const marks: Record<string, string> = {
-      PlaybookDraft: "!!draft",
+      PlaybookDraft: "!!draft && !kept",
       HiddenDetractors: "!!res",
       AskAccounts: "thread.length > 0",
-      MarketView: "!!card?.text",
+      MarketView: "!!card?.text && !card.error",
       PersonaResearch: "!!research",
       TopicGroups: "!!drafts && drafts.length > 0",
       AskRecord: "turns.length > 0",

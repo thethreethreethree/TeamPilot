@@ -1,4 +1,5 @@
 import type { Line } from "./followThrough";
+import { seqNumber } from "./seqNumber";
 
 /**
  * Topic sections on a call (Gong F11.11 "call topics on the timeline"; founder picker 2026-11-27: "On request per call").
@@ -60,8 +61,8 @@ export function parseSections(text: string, lines: Line[]): TopicSection[] | nul
   for (const s of raw.slice(0, MAX_SECTIONS)) {
     const x = s as { label?: unknown; from?: unknown; to?: unknown; points?: unknown };
     const label = typeof x.label === "string" ? x.label.trim().replace(/\s+/g, " ") : "";
-    const from = at.get(Number(x.from));
-    const to = at.get(Number(x.to));
+    const from = at.get(seqNumber(x.from));
+    const to = at.get(seqNumber(x.to));
     // The first section that breaks the rules ends the read: what came before is kept, nothing after is guessed.
     if (!LABEL.test(label) || from === undefined || to === undefined || to < from || from !== next) break;
     // A bad point is dropped on its own; it never costs the section (the split is the verdict, the points its notes).

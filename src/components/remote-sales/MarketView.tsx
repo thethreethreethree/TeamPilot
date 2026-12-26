@@ -45,7 +45,7 @@ export function MarketView({ module }: { module: "remote_sales" | "sales_coach" 
   const isManager = useIsSalesCoachManager();
   const [tracked, setTracked] = useState<Record<string, "saving" | "done" | string>>({});
   // Engage plan E14 (Gong F13.11): a battlecard for one competitor, written on request from its calls; not saved.
-  const [card, setCard] = useState<{ competitor: string; busy: boolean; text?: string; citations?: Citation[]; calls?: number; error?: string; copied?: boolean; labels?: Record<string, string> } | null>(null);
+  const [card, setCard] = useState<{ competitor: string; busy: boolean; text?: string; citations?: Citation[]; calls?: number; error?: string; copyError?: string; copied?: boolean; labels?: Record<string, string> } | null>(null);
   // A card whose answer was lost, or that the route says is already being written, holds that competitor's button until
   // the run has had time to finish (usePaidRunHold, sweep 2026-12-25): the card isn't saved, so one press pays once.
   const battleRun = usePaidRunHold(BATTLECARD_MAX_S, `market-battlecard:${module}`);
@@ -98,9 +98,39 @@ export function MarketView({ module }: { module: "remote_sales" | "sales_coach" 
   }, [module, days, version]);
 
   const maxWeek = res ? Math.max(1, ...res.competitors.flatMap((c) => c.weeks.map((w) => w.calls))) : 1;
+  // The card sits under the competitors table while that table is drawn; when it isn't (another period, a recount that
+  // failed or found no competitor), the card is drawn below instead, so a paid card is never hidden (cross-exam round 59).
+  const tableDrawn = !failed && !!res && res.withIntel > 0 && res.competitors.length > 0;
+  const cardBlock = card && (
+    <div role="region" aria-label={`Battlecard: ${card.competitor}`} className="mt-2 rounded-lg border border-default bg-base/40 p-2">
+      <div className="flex items-center justify-between gap-2">
+        <p className="text-xs font-semibold text-primary">Battlecard: {card.competitor}</p>
+        <span className="flex items-center gap-3">
+          {/* E14 residual R2: the card isn't saved, so it can be copied out (citations as call times). */}
+          {card.text && (
+            <button type="button" onClick={() => void navigator.clipboard.writeText(`Battlecard: ${card.competitor}\n\n${citedPlainText(card.text ?? "", card.citations ?? [], (c) => card.labels?.[c.sessionId])}`).then(() => setCard((c) => (c ? { ...c, copied: true } : c))).catch(() => setCard((c) => (c ? { ...c, copyError: "Couldn't copy — select the text instead." } : c)))} className="text-[11px] text-secondary hover:text-primary">
+              {card.copied ? "Copied" : "Copy"}
+            </button>
+          )}
+          <button type="button" onClick={() => setCard(null)} className="text-[11px] text-muted hover:text-primary">Close</button>
+        </span>
+      </div>
+      {card.busy ? (
+        <p className="mt-1 flex items-center gap-2 text-xs text-muted"><Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden /> Reading the calls that named {card.competitor}…</p>
+      ) : card.error ? (
+        <p role="alert" className="mt-1 text-xs text-amber-700 dark:text-amber-300">{card.error}</p>
+      ) : (
+        <>
+          <p className="mt-0.5 text-[10px] text-muted">From the {card.calls} newest call{card.calls === 1 ? "" : "s"} that named it · written now, not saved</p>
+          {card.copyError && <p role="alert" className="mt-1 text-xs text-amber-700 dark:text-amber-300">{card.copyError}</p>}
+            <div className="mt-1"><CitedAnswer text={card.text ?? ""} citations={card.citations ?? []} labelFor={(c) => card.labels?.[c.sessionId] ?? "call"} /></div>
+        </>
+      )}
+    </div>
+  );
   return (
     <div className="space-y-4">
-      <UnsavedResult shown={!!card?.text} />
+      <UnsavedResult shown={!!card?.text && !card.error} />
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div>
           <h2 className="text-base font-semibold text-primary">Market</h2>
@@ -173,32 +203,7 @@ export function MarketView({ module }: { module: "remote_sales" | "sales_coach" 
                     ))}
                   </tbody>
                 </table>
-                {card && (
-                  <div role="region" aria-label={`Battlecard: ${card.competitor}`} className="mt-2 rounded-lg border border-default bg-base/40 p-2">
-                    <div className="flex items-center justify-between gap-2">
-                      <p className="text-xs font-semibold text-primary">Battlecard: {card.competitor}</p>
-                      <span className="flex items-center gap-3">
-                        {/* E14 residual R2: the card isn't saved, so it can be copied out (citations as call times). */}
-                        {card.text && (
-                          <button type="button" onClick={() => void navigator.clipboard.writeText(`Battlecard: ${card.competitor}\n\n${citedPlainText(card.text ?? "", card.citations ?? [], (c) => card.labels?.[c.sessionId])}`).then(() => setCard((c) => (c ? { ...c, copied: true } : c))).catch(() => setCard((c) => (c ? { ...c, error: "Couldn't copy — select the text instead." } : c)))} className="text-[11px] text-secondary hover:text-primary">
-                            {card.copied ? "Copied" : "Copy"}
-                          </button>
-                        )}
-                        <button type="button" onClick={() => setCard(null)} className="text-[11px] text-muted hover:text-primary">Close</button>
-                      </span>
-                    </div>
-                    {card.busy ? (
-                      <p className="mt-1 flex items-center gap-2 text-xs text-muted"><Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden /> Reading the calls that named {card.competitor}…</p>
-                    ) : card.error ? (
-                      <p role="alert" className="mt-1 text-xs text-amber-700 dark:text-amber-300">{card.error}</p>
-                    ) : (
-                      <>
-                        <p className="mt-0.5 text-[10px] text-muted">From the {card.calls} newest call{card.calls === 1 ? "" : "s"} that named it · written now, not saved</p>
-                        <div className="mt-1"><CitedAnswer text={card.text ?? ""} citations={card.citations ?? []} labelFor={(c) => card.labels?.[c.sessionId] ?? "call"} /></div>
-                      </>
-                    )}
-                  </div>
-                )}
+                {tableDrawn && cardBlock}
                 {Object.entries(battleRun.holds).map(([name, hold]) => (
                   <p key={name} role="status" className="mt-1 text-xs text-amber-700 dark:text-amber-300">{heldRunLine(hold, `The battlecard for ${name}`, "its button stays off")}</p>
                 ))}
@@ -240,6 +245,7 @@ export function MarketView({ module }: { module: "remote_sales" | "sales_coach" 
           </section>
         </>
       )}
+      {!tableDrawn && cardBlock}
 
       {/* Outside the counted view: recounting after an accept must not drop the suggestions still on screen. */}
       <TopicGroups module={module} onChanged={() => setVersion((v) => v + 1)} />

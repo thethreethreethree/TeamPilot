@@ -1,3 +1,4 @@
+import { seqNumber } from "@/lib/coach/remote/seqNumber";
 /**
  * Time per topic (RSS Phase 23, 2026-12-05; Gong F10.11 "time per topic"; founder picker "Add to the existing read").
  * The per-call intel read (salesIntel.ts) already names a call's topics; it now also gives, for each topic, the ranges of
@@ -28,8 +29,8 @@ export function parseTopicSpans(raw: unknown, topics: string[], lineCount: numbe
     if (!s || typeof s !== "object") continue;
     const x = s as { topic?: unknown; from?: unknown; to?: unknown };
     const topic = typeof x.topic === "string" ? byKey.get(x.topic.trim().toLowerCase()) : undefined;
-    const from = Number(x.from);
-    const to = Number(x.to);
+    const from = seqNumber(x.from);
+    const to = seqNumber(x.to);
     if (!topic || !Number.isInteger(from) || !Number.isInteger(to) || from < 1 || to < from || to > lineCount) continue;
     out.push({ topic, from: from - 1, to: to - 1 });
   }

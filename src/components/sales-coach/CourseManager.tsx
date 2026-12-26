@@ -142,6 +142,7 @@ export function CourseManager() {
   // A draft whose answer was lost, or that the route says is already being written, holds Draft course until that run
   // has had time to finish (usePaidRunHold, sweep 2026-12-26): the draft isn't saved, so one press pays for one draft.
   // The pasted material stays as typed.
+  // unsaved-result: none (the draft lands in the editor, which this browser keeps and offers back when a new course opens)
   const draftRun = usePaidRunHold(COURSE_DRAFT_MAX_S, "course-draft");
   const draftHold = draftRun.holds["course-draft"];
   const draft = async () => {

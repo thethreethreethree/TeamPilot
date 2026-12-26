@@ -28,6 +28,7 @@ import { AGENT_TAG, CALL_OUTCOME_KEYS, callOutcomeWord } from "@/lib/coach/remot
 import { CATEGORY_REASONS, CATEGORY_WORD, DEAL_CATEGORIES, REASON_WORD, type CategoryReason, type DealCategory } from "@/lib/coach/remote/revenue/dealCategory";
 import { sendJson } from "@/lib/http/fetchJson";
 import { freedRunLine, heldRunLine, usePaidRunHold } from "@/lib/http/usePaidRunHold";
+import { UnsavedResult } from "@/components/system/UnsavedResult";
 import { errorText } from "@/lib/http/errorText";
 import { useLatestOnly } from "@/lib/hooks/useLatestOnly";
 import { countOf } from "@/lib/format/countOf";
@@ -253,6 +254,10 @@ function StepCard({ item, outcomes, onDone, templates = [], reasons }: { item: I
   // C-ENG-42: the email in another tone. Replaces the text on screen only; the text before it is kept for one undo.
   const [rephrasing, setRephrasing] = useState(false);
   const [beforeRephrase, setBeforeRephrase] = useState<string | null>(null);
+  // Review round 59: whether the email on screen is a paid AI answer (a draft or a rewrite), saved nowhere, so the
+  // page marks it while shown. A template replaces it and clears this; an undone rewrite puts back what came before.
+  const [paidShown, setPaidShown] = useState(false);
+  const [paidBeforeRephrase, setPaidBeforeRephrase] = useState(false);
   // C-ENG-17: the deal brief beside the draft, opened on demand (a read, never a new AI call).
   const [showBrief, setShowBrief] = useState(false);
   // C-ENG-47: Ask Coach about this step's deal, inside Engage (its calls read only when opened).
@@ -278,6 +283,7 @@ function StepCard({ item, outcomes, onDone, templates = [], reasons }: { item: I
       if (j.suppressed || !j.draft) setDraftNote("Coaching answers are switched off for this account right now.");
       else {
         setDraft(j.draft);
+        setPaidShown(true);
         setDraftOpened(Array.isArray(j.opened) ? j.opened.filter((n): n is string => typeof n === "string" && n.trim().length > 0) : []);
         setTemplateUsed(null);
         setCopied(false);
@@ -309,7 +315,9 @@ function StepCard({ item, outcomes, onDone, templates = [], reasons }: { item: I
       if (out.kind === "refused" || !j?.text) return setDraftNote(j?.error ?? "Couldn't rewrite it — your email is unchanged.");
       if (bodyNow.current !== before) return setDraftNote("You changed the email while it was being rewritten, so your words were kept and the rewrite was not used.");
       setBeforeRephrase(before);
+      setPaidBeforeRephrase(draft !== null && paidShown);
       setDraft(j.text);
+      setPaidShown(true);
       setCopied(false);
     } finally {
       setRephrasing(false);
@@ -326,6 +334,8 @@ function StepCard({ item, outcomes, onDone, templates = [], reasons }: { item: I
       const j = (await r.json().catch(() => ({}))) as { error?: string; already?: boolean };
       // 0556: the step was already recorded (a double click, another tab) — it is done, so move on as if this one saved it.
       if (!r.ok && !j.already) throw new Error(j.error ?? "Couldn't save that.");
+      // Review round 59: a sent email used the draft, so nothing paid is left unsaved on this card.
+      if (kind === "complete_step") setPaidShown(false);
       onDone();
     } catch (e) {
       setErr(errorText(e, "Couldn't save that."));
@@ -342,6 +352,7 @@ function StepCard({ item, outcomes, onDone, templates = [], reasons }: { item: I
     if (!t) return;
     setSubject(fillTemplate(t.subject ?? "", vars));
     setDraft(fillTemplate(t.body, vars));
+    setPaidShown(false);
     setDraftOpened([]);
     setTemplateUsed(t.id);
     setCopied(false);
@@ -362,6 +373,7 @@ function StepCard({ item, outcomes, onDone, templates = [], reasons }: { item: I
   const openScript = scriptId ? templates.find((t) => t.id === scriptId && t.kind === "script") ?? null : null;
   return (
     <li className={`rounded-xl border bg-surface p-3 text-xs ${item.overdue && item.state === "active" ? "border-amber-500/50" : "border-default"}`}>
+      <UnsavedResult shown={draft !== null && paidShown} />
       <div className="flex flex-wrap items-baseline justify-between gap-2">
         <span className="min-w-0">
           <span className="inline-flex items-center gap-1 font-semibold text-primary">
@@ -407,9 +419,9 @@ function StepCard({ item, outcomes, onDone, templates = [], reasons }: { item: I
           <input value={subjectText} onChange={(e) => setSubject(e.currentTarget.value)} maxLength={200} aria-label="Email subject" className={`${field} w-full`} />
           <textarea value={draft} onChange={(e) => setDraft(e.currentTarget.value)} rows={7} maxLength={4000} aria-label="Email draft" className={`${field} w-full`} />
           <span className="flex flex-wrap gap-3">
-            <button type="button" onClick={() => { setDraft(null); setSubject(null); setBeforeRephrase(null); setDraftOpened([]); }} className="text-[11px] text-secondary hover:text-primary">Use the flow&apos;s text instead</button>
+            <button type="button" onClick={() => { setDraft(null); setSubject(null); setBeforeRephrase(null); setDraftOpened([]); setPaidShown(false); }} className="text-[11px] text-secondary hover:text-primary">Use the flow&apos;s text instead</button>
             {beforeRephrase !== null && (
-              <button type="button" onClick={() => { setDraft(beforeRephrase); setBeforeRephrase(null); }} className="text-[11px] text-secondary hover:text-primary">Undo the rewrite</button>
+              <button type="button" onClick={() => { setDraft(beforeRephrase); setBeforeRephrase(null); setPaidShown(paidBeforeRephrase); }} className="text-[11px] text-secondary hover:text-primary">Undo the rewrite</button>
             )}
           </span>
         </div>
@@ -651,6 +663,8 @@ function FlowEditor({ canCompany, onSaved, onMaybeSaved, onCancel }: { canCompan
   const [describe, setDescribe] = useState("");
   const [drafting, setDrafting] = useState(false);
   const [draftNote, setDraftNote] = useState<string | null>(null);
+  // Review round 59: the editor holds a paid AI draft, saved nowhere until Save flow, so the page marks it while shown.
+  const [aiDrafted, setAiDrafted] = useState(false);
   // A draft whose answer was lost, or that the route says is already being written, holds Draft it until that run has
   // had time to finish (usePaidRunHold, sweep 2026-12-26): the draft isn't saved, so one press pays for one draft.
   const draftRun = usePaidRunHold(FLOW_DRAFT_MAX_S, "engage-flow-draft");
@@ -666,6 +680,7 @@ function FlowEditor({ canCompany, onSaved, onMaybeSaved, onCancel }: { canCompan
       if (out.kind === "refused" || !j?.draft) return setDraftNote(j?.error ?? "Couldn't draft it. Build it step by step.");
       setName(j.draft.name);
       setSteps(j.draft.steps);
+      setAiDrafted(true);
       setDraftNote(`Drafted ${j.draft.steps.length} step${j.draft.steps.length === 1 ? "" : "s"}${j.draft.dropped ? ` (${j.draft.dropped} couldn't be used and were left out)` : ""} — check every step and fill anything in [brackets] before you save.`);
     } finally {
       setDrafting(false);
@@ -688,6 +703,7 @@ function FlowEditor({ canCompany, onSaved, onMaybeSaved, onCancel }: { canCompan
   };
   return (
     <div className="space-y-2 rounded-xl border border-default bg-surface p-3 text-xs">
+      <UnsavedResult shown={aiDrafted && steps.length > 0} />
       <div className="flex flex-wrap gap-2">
         <input value={name} onChange={(e) => setName(e.currentTarget.value)} maxLength={80} placeholder="Flow name, e.g. After the first call" aria-label="Flow name" className={`${field} min-w-0 flex-1`} />
         {canCompany && <label className="flex items-center gap-1 text-secondary"><input type="checkbox" checked={isCompany} onChange={(e) => setIsCompany(e.currentTarget.checked)} /> For the whole company</label>}
@@ -1161,6 +1177,8 @@ function Agents() {
   if (!data) return <p className="flex items-center gap-2 text-xs text-muted"><Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden /> Loading…</p>;
   return (
     <div className="space-y-3 text-xs">
+      {/* Review round 59: an agent drafted by the AI fills the editor and is saved nowhere until Save. */}
+      <UnsavedResult shown={editing && !!start?.key.startsWith("draft-")} />
       {failed && <LoadFailedLine onRetry={() => load()} className="text-xs text-amber-700 dark:text-amber-300">The last refresh did not finish. What is shown is from the last load and may be out of date.</LoadFailedLine>}
       {editing ? <AgentEditor key={start?.key ?? "blank"} start={start} onSaved={(notice) => { setEditing(false); setStart(null); if (notice) setMsg(`Saved. ${notice}`); void load(); }} onMaybeSaved={() => void load()} onCancel={() => { setEditing(false); setStart(null); }} /> : (
         <div className="space-y-1.5">

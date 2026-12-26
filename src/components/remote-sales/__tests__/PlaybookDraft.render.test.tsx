@@ -212,6 +212,8 @@ describe("PlaybookDraft", () => {
     fireEvent.click(within(alert).getByRole("button", { name: "Try again" }));
     await waitFor(() => expect(saved).toHaveBeenCalledTimes(1));
     expect(s.calls.filter((c) => c.url === "/api/coach/remote/playbooks" && c.method === "POST")).toHaveLength(1);
+    // The kept draft is forgotten once the playbook shows it was set (cross-exam round 59).
+    expect(window.sessionStorage.getItem("rss.playbook.draft")).toBeNull();
   });
 
   it("a save with no answer that the playbook shows was not set says so and frees the button", async () => {
@@ -264,6 +266,21 @@ describe("a shown draft holds the automatic update (supervisor round 58)", () =>
     expect(hasUnsentTyping()).toBe(false);
     fireEvent.click(draftButton());
     await screen.findByLabelText("Drafted element 1 name");
-    expect(hasUnsentTyping()).toBe(true);
+    // Kept in session storage, so it no longer holds the update (cross-exam round 59).
+    expect(hasUnsentTyping()).toBe(false);
+  });
+  it("holds the update when the draft could not be kept in session storage (cross-exam round 59)", async () => {
+    const { hasUnsentTyping } = await import("@/lib/ui/unsentTyping");
+    const set = vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => { throw new Error("quota"); });
+    try {
+      stub({});
+      render(<PlaybookDraft dealType="" onSaved={() => {}} />);
+      await screen.findByText(/A draft reads 6 won and 2 lost deals, 8 calls/);
+      fireEvent.click(draftButton());
+      await screen.findByLabelText("Drafted element 1 name");
+      await vi.waitFor(() => expect(hasUnsentTyping()).toBe(true));
+    } finally {
+      set.mockRestore();
+    }
   });
 });

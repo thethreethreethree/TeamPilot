@@ -5,6 +5,7 @@ import Link from "next/link";
 import { Eye, Loader2 } from "lucide-react";
 import { freedRunLine, heldRunLine, usePaidRunHold } from "@/lib/http/usePaidRunHold";
 import { stableKey } from "@/lib/http/lostAnswer";
+import { UnsavedResult } from "@/components/system/UnsavedResult";
 
 type CallRow = { sessionId: string; repName: string | null; callLabel: string | null; startedAt: string };
 type Answer = { question: string; answer: string; seqs: number[] };
@@ -73,6 +74,8 @@ export function BriefTemplatePreview({ sections }: { sections: Array<{ question:
 
   return (
     <div className="space-y-2 rounded-lg border border-dashed border-default p-2" aria-label="Preview the template">
+      {/* Cross-exam round 59: a preview's answers are stored nowhere, so a reload loses them; marked while shown. */}
+      <UnsavedResult shown={!!answers && answers.length > 0} />
       <p className="text-[11px] text-muted">Try it on a call before you save it — nothing is stored.</p>
       {callsFailed ? (
         <p role="alert" className="text-xs text-secondary">Couldn&apos;t load your calls to try it on.</p>

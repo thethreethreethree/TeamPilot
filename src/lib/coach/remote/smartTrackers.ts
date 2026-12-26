@@ -6,6 +6,7 @@
  */
 import { TrackerError } from "./trackers";
 import { parseJsonReply } from "@/lib/llm/parseJsonReply";
+import { seqNumber } from "./seqNumber";
 
 export const MAX_SMART_TRACKERS = 10;
 export const MAX_EXAMPLES = 10;
@@ -59,10 +60,10 @@ export function parseSmartHits(raw: string, trackers: SmartTracker[], lines: Lin
   const out: SmartHit[] = [];
   for (const h of hits) {
     if (!h || typeof h !== "object") continue;
-    const t = trackers[Number((h as { tracker?: unknown }).tracker) - 1];
-    const line = bySeq.get(Number((h as { line?: unknown }).line));
+    const t = trackers[seqNumber((h as { tracker?: unknown }).tracker) - 1];
+    const line = bySeq.get(seqNumber((h as { line?: unknown }).line));
     if (!t || !line) continue;
-    const example = t.examples[Number((h as { example?: unknown }).example) - 1] ?? t.examples[0]!;
+    const example = t.examples[seqNumber((h as { example?: unknown }).example) - 1] ?? t.examples[0]!;
     if (t.side !== "any" && line.speaker !== t.side) continue;
     const k = `${t.id}|${line.seq}`;
     if (seen.has(k)) continue;

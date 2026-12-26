@@ -74,6 +74,7 @@ const BULK_NO_ANSWER = "The server did not answer, so the change may or may not 
 // did not come back, never a "could not reach" that may be untrue.
 const AI_NO_ANSWER = "The server did not answer, so no reply came back.";
 import { freedRunLine, heldRunLine, usePaidRunHold, type PaidRun, type RunHold } from "@/lib/http/usePaidRunHold";
+import { UnsavedResult } from "@/components/system/UnsavedResult";
 import { CARE_TOOL_MAX_S } from "@/lib/http/webRunWindows";
 
 /**
@@ -4705,6 +4706,8 @@ function SummarizeCarePanel({
     category: string | null;
   };
   const [summary, setSummary] = useState<string | null>(null);
+  // Cross-exam round 59: a suppressed read is the route's own guidance line, not a paid answer, so it is never marked.
+  const [suppressed, setSuppressed] = useState(false);
   const [priorSimilar, setPriorSimilar] = useState<PriorSimilar[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
@@ -4739,10 +4742,12 @@ function SummarizeCarePanel({
         // message the agent can read while the System
         // baselines their reads.
         setSummary(data.summary ?? null);
+        setSuppressed(true);
         setError(null);
         return;
       }
       setSummary(data.summary ?? "");
+      setSuppressed(false);
       // Per TT.md A21 audit MED fix — §3.6 institutional
       // memory is now visible during summary, parallel to
       // chat's similar-topics surface.
@@ -4758,6 +4763,8 @@ function SummarizeCarePanel({
   }, [load]);
   return (
     <ToolPanelShell title="Summary" onClose={onClose}>
+      {/* Cross-exam round 59: the summary is saved nowhere, so a reload loses it; marked while shown. */}
+      <UnsavedResult shown={!!summary && !suppressed} />
       {loading && (
         <p className="text-xs text-muted flex items-center gap-2">
           <Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden />
@@ -4933,6 +4940,8 @@ function DissectCarePanel({
   const label = "text-xs uppercase tracking-widest text-muted font-bold mb-2";
   return (
     <ToolPanelShell title="Dissect" onClose={onClose}>
+      {/* Cross-exam round 59: the dissection (with the coach's follow-up answers under it) is saved nowhere; marked while shown. */}
+      <UnsavedResult shown={!!dissect?.hasSignal} />
       {loading && (
         <p className="text-xs text-muted flex items-center gap-2">
           <Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden />

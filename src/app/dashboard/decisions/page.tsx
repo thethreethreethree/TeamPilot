@@ -135,6 +135,7 @@ export default function DecisionsPage() {
   const loadingRef = useRef(false);
   // The System's reply is not saved by the server, so a lost answer holds Ask the System until that run has had time to
   // finish, and the route's busy answer does the same (sweep 2026-12-26): a second press paid for a second reply.
+  // unsaved-result: none (the reply is kept with the dialogue in this browser and read back on mount)
   const replyRun = usePaidRunHold(DECISION_DIALOGUE_MAX_S, "decision-dialogue");
   // Held per the words sent, as the server's claim is (review round 51): a stopped reply to one draft no longer holds
   // the button for different words the server would take.

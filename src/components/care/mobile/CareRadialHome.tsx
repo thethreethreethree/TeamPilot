@@ -25,6 +25,7 @@ import { readKeptReplyDraft, keepReplyDraft } from "@/lib/care/keptReplyDraft";
 import { madeSincePress } from "@/lib/http/madeSincePress";
 import LoadFailedLine from "@/components/ui/LoadFailedLine";
 import { freedRunLine, heldRunLine, usePaidRunHold } from "@/lib/http/usePaidRunHold";
+import { UnsavedResult } from "@/components/system/UnsavedResult";
 import { CARE_TOOL_MAX_S } from "@/lib/http/webRunWindows";
 
 // The reply typed on the phone, kept for its own conversation (founder 2026-12-24: a stray tap, a sign-in or a switch to
@@ -801,6 +802,8 @@ export function CareRadialHome() {
 
       {rcdOpen && <RcdMobileSheet onClose={() => setRcdOpen(false)} />}
 
+      {/* Cross-exam round 59: a Summarize or Dissect answer on the sheet is saved nowhere, so a reload loses it. */}
+      <UnsavedResult shown={!!sheet && !sheet.loading && !sheet.error && !sheetHold && !!sheet.result?.trim()} />
       {/* Tool result sheet */}
       {sheet && (
         <div

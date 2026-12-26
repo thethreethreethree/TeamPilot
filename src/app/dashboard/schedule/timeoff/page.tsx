@@ -8,6 +8,7 @@ import LoadFailedLine from "@/components/ui/LoadFailedLine";
 import { namingSignedOut } from "@/lib/http/signedOut";
 import { answerMayHaveLanded } from "@/lib/http/fetchJson";
 import { freedRunLine, heldRunLine, usePaidRunHold } from "@/lib/http/usePaidRunHold";
+import { UnsavedResult } from "@/components/system/UnsavedResult";
 import { TIMEOFF_EVALUATE_MAX_S } from "@/lib/http/webRunWindows";
 
 /**
@@ -277,6 +278,8 @@ export default function TimeOffReviewPage() {
 
   return (
     <div className="flex-1 min-h-0 overflow-y-auto bg-base px-4 pt-[max(1rem,env(safe-area-inset-top))] pb-10 max-w-3xl mx-auto w-full">
+      {/* Cross-exam round 59: the evaluation is saved nowhere; approving or denying, or changing the request, clears it. */}
+      <UnsavedResult shown={!!v} />
       <ScheduleNav />
       <div className="flex items-center gap-2 mb-1">
         <CalendarClock className="w-6 h-6 text-brand" aria-hidden />

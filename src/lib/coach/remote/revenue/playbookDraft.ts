@@ -86,7 +86,7 @@ type RealCite = Cite & { call: DraftCall };
 function realCites(raw: unknown, calls: DraftCall[], lineAt: Array<Map<number, number | null>>, max: number): RealCite[] {
   const out: RealCite[] = [];
   for (const c of Array.isArray(raw) ? raw : []) {
-    const n = Number(String((c as { call?: unknown })?.call ?? "").replace(/^C/i, ""));
+    const n = seqNumber(String((c as { call?: unknown })?.call ?? "").replace(/^C/i, ""));
     const seq = seqNumber((c as { seq?: unknown })?.seq);
     const call = Number.isInteger(n) ? calls[n - 1] : undefined;
     if (!call || !Number.isInteger(seq) || !lineAt[n - 1]!.has(seq)) continue;

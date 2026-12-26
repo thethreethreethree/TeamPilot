@@ -3,7 +3,7 @@ import { describe, it, expect, vi, afterEach } from "vitest";
 import { render, screen, cleanup, fireEvent } from "@testing-library/react";
 import { DealBoard } from "../DealBoard";
 
-// Review round 58: the playbook panel stays mounted once opened, hidden while closed, and a save makes the next open read fresh.
+// Review round 58, changed in cross-exam round 59: the playbook panel unmounts on close, so every open reads fresh.
 afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
@@ -33,15 +33,14 @@ const board = () => render(<DealBoard deals={[deal]} stages={[]} canEditStages o
 const playbookButton = () => screen.getByRole("button", { name: /Playbook/ });
 
 describe("the board's playbook panel (round 58)", () => {
-  it("is hidden, not shown, after Playbook is pressed to close it", async () => {
+  it("closes when Playbook is pressed again, and says whether it is open (cross-exam round 59: every open reads fresh)", async () => {
     stub();
     board();
     fireEvent.click(playbookButton());
-    const now = await screen.findByText(/Now: BANT/);
-    expect(now.closest("[hidden]")).toBeNull();
+    await screen.findByText(/Now: BANT/);
     expect(playbookButton().getAttribute("aria-expanded")).toBe("true");
     fireEvent.click(playbookButton());
-    expect(screen.getByText(/Now: BANT/).closest("[hidden]")).not.toBeNull();
+    expect(screen.queryByText(/Now: BANT/)).toBeNull();
     expect(playbookButton().getAttribute("aria-expanded")).toBe("false");
   });
   it("reads the playbook fresh on the next open after a save", async () => {

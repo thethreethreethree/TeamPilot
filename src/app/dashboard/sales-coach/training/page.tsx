@@ -10,6 +10,7 @@ import type { RepPracticeSummary, ManagerPracticeSummary, TeamPracticeSummary } 
 import type { CoachingMaterial } from "@/lib/coach/v5/coachingMaterial";
 import { freedRunLine, heldRunLine, usePaidRunHold, type RunHold } from "@/lib/http/usePaidRunHold";
 import { MATERIAL_MAX_S } from "@/lib/http/webRunWindows";
+import { UnsavedResult } from "@/components/system/UnsavedResult";
 
 const MATERIAL_WHAT = "The guide";
 
@@ -259,6 +260,8 @@ function FocusItem({ text, practiceable }: { text: string; practiceable: boolean
           </Link>
         </span>
       </div>
+      {/* Cross-exam round 59: the guide is never saved, so a reload loses it; marked while MaterialPanel shows it. */}
+      <UnsavedResult shown={open && !loading && !materialRun.holds.material && !refusal && !!material} />
       {open && <MaterialPanel material={material} loading={loading} onRetry={fetchMaterial} hold={materialRun.holds.material} freed={materialRun.freed === "material"} refusal={refusal} />}
     </li>
   );

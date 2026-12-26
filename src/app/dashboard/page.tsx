@@ -30,6 +30,7 @@ import { LearningHint } from "@/components/learning/LearningHint";
 import { formatInTimeZone } from "@/lib/datetime/format";
 import { errorText } from "@/lib/http/errorText";
 import { freedRunLine, heldRunLine, usePaidRunHold } from "@/lib/http/usePaidRunHold";
+import { UnsavedResult } from "@/components/system/UnsavedResult";
 import { sseRunAnswer } from "@/lib/http/sseRun";
 import { BRIEFING_RUN_MAX_S } from "@/lib/http/webRunWindows";
 import { inputRunKey } from "@/lib/http/inputRunKey";
@@ -519,6 +520,8 @@ export default function CommandDashboard() {
                   </button>
                 </p>
               )}
+              {/* Cross-exam round 59: the briefing is never saved, so a reload loses it; marked once it has finished. */}
+              <UnsavedResult shown={!!questions && !loadingBriefing} />
               {questions ? (
                 <div className="space-y-4">
                   <Section

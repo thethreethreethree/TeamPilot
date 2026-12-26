@@ -189,12 +189,12 @@ export function parseFields(raw: string, fields: AiField[], calls: CallLines[]):
   for (const x of items) {
     if (!x || typeof x !== "object") continue;
     const o = x as { n?: unknown; value?: unknown; cites?: unknown };
-    const n = Number(o.n);
+    const n = seqNumber(o.n);
     if (!Number.isInteger(n) || n < 1 || n > fields.length || byN.has(n)) continue;
     const value = coerceValue(fields[n - 1]!, o.value);
     const cites: Cite[] = [];
     for (const c of Array.isArray(o.cites) ? o.cites : []) {
-      const callN = Number(String((c as { call?: unknown })?.call ?? "").replace(/^C/i, ""));
+      const callN = seqNumber(String((c as { call?: unknown })?.call ?? "").replace(/^C/i, ""));
       const seq = seqNumber((c as { seq?: unknown })?.seq);
       const call = calls[callN - 1];
       if (!call || !Number.isInteger(seq) || !lineAt[callN - 1]!.has(seq)) continue;

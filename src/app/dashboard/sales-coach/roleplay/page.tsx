@@ -46,6 +46,7 @@ import { answerMayHaveLanded, sendJson } from "@/lib/http/fetchJson";
 import { busyRunSentence, lostRunEndsAt, markLost, startLostRun } from "@/lib/http/lostAnswer";
 import { FROM_PITCH_MAX_S } from "@/lib/http/webRunWindows";
 import { freedRunLine, heldRunLine, usePaidRunHold } from "@/lib/http/usePaidRunHold";
+import { UnsavedResult } from "@/components/system/UnsavedResult";
 import { CURATED_VOICES, isCuratedVoiceId } from "@/lib/care/voice/curated-client";
 
 // A review with no answer may have been made (and counted as a practice); another press makes a new one.
@@ -616,6 +617,9 @@ export default function SalesCoachRoleplayPage() {
         {/* ── Setup ───────────────────────────────────────────────── */}
         {phase === "setup" && (
           <div className="flex-1 overflow-y-auto px-4 md:px-8 py-6 max-w-2xl mx-auto w-full space-y-4">
+            {/* Cross-exam round 59: an AI-written scenario (for a focus or from a pitch) is saved nowhere before the practice
+                starts, so a reload pays for another; marked while its card shows it. A manager's or a deal's is read back. */}
+            <UnsavedResult shown={!!practiceFocus && !!scenario && !assignment && !dealRun && !testRun} />
             {fromPitch?.run?.state === "held" && (
               <p role="status" className="text-xs text-amber-700 dark:text-amber-300">
                 {heldRunLine({ busy: fromPitch.run.busy, stopped: fromPitch.run.stopped, endsAt: fromPitch.run.until }, FROM_PITCH_WHAT, "it is not asked for again")} A general practice works now.

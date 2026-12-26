@@ -41,6 +41,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { formatInTimeZone } from "@/lib/datetime/format";
 import { errorText } from "@/lib/http/errorText";
 import { freedRunLine, heldRunLine, usePaidRunHold } from "@/lib/http/usePaidRunHold";
+import { UnsavedResult } from "@/components/system/UnsavedResult";
 import { OUTSIDE_VIEW_MAX_S, RIPPLE_TRACE_MAX_S } from "@/lib/http/webRunWindows";
 import { inputRunKey } from "@/lib/http/inputRunKey";
 
@@ -359,6 +360,9 @@ export default function DiagnosePage() {
 
   return (
     <div className="min-h-screen bg-base">
+      {/* Cross-exam round 59: the outside view is kept with the run in this browser, but a ripple trace is not until its
+          candidate is chosen; marked while it is the only copy. */}
+      <UnsavedResult shown={!!ripples && ripples.length > 0 && run.chosen?.predictedRipples !== ripples} />
       <TopBar
         title="Living Diagnosis"
         subtitle={`${companyName} · The constitution as runtime`}

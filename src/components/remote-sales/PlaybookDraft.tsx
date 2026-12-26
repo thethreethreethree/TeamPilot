@@ -45,6 +45,36 @@ export function draftHeldLine(hold: RunHold, now: number = Date.now()): string {
 
 type Info = { sample: DraftSample; minWon: number; canDraft: boolean; tooFew?: string };
 type Shown = Draft & { sample: DraftSample; writtenAt: string | null };
+
+/**
+ * The paid draft and its edits, kept in this tab's session storage until it is saved or discarded, so closing the
+ * picker, switching whose pipeline, leaving the board or a reload never throws it away (cross-exam round 59). Kept a day.
+ */
+/** The draft reads won and lost deals of every type; a deal's type is not on the list it reads (cross-exam round 59). */
+export const typeNote = (word: string) => `The draft reads won and lost deals of every type, not only ${word} deals; it is saved as the playbook for ${word} deals.`;
+
+export const KEPT_DRAFT_KEY = "rss.playbook.draft";
+const KEPT_MS = 24 * 60 * 60 * 1000;
+type Kept = { draft: Shown; name: string; at: number };
+export function readKeptDraft(now: number = Date.now()): { draft: Shown; name: string } | null {
+  try {
+    const k = JSON.parse(window.sessionStorage.getItem(KEPT_DRAFT_KEY) ?? "null") as Kept | null;
+    if (!k || typeof k.at !== "number" || now - k.at > KEPT_MS || !k.draft || !Array.isArray(k.draft.elements) || typeof k.name !== "string") return null;
+    return { draft: k.draft, name: k.name };
+  } catch {
+    return null;
+  }
+}
+/** true when the draft is kept (or there is none to keep); false when storage refused it. */
+function keepDraft(draft: Shown | null, name: string): boolean {
+  try {
+    if (!draft) window.sessionStorage.removeItem(KEPT_DRAFT_KEY);
+    else window.sessionStorage.setItem(KEPT_DRAFT_KEY, JSON.stringify({ draft, name, at: Date.now() } satisfies Kept));
+    return true;
+  } catch {
+    return false;
+  }
+}
 const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
 
 /** A Sign in link (new tab, so this page keeps what was typed) when a sentence says the sign-in ended. */
@@ -62,8 +92,13 @@ export function PlaybookDraft({ dealType, onSaved }: { dealType: DealType | ""; 
   const [info, setInfo] = useState<Info | null>(null);
   const [state, setState] = useState<"loading" | "ok" | "failed">("loading");
   const [readError, setReadError] = useState(DRAFT_READ_FAILED);
-  const [draft, setDraft] = useState<Shown | null>(null);
-  const [name, setName] = useState(DRAFT_NAME);
+  const [draft, setDraft] = useState<Shown | null>(() => (typeof window === "undefined" ? null : readKeptDraft()?.draft ?? null));
+  const [name, setName] = useState(() => (typeof window === "undefined" ? DRAFT_NAME : readKeptDraft()?.name ?? DRAFT_NAME));
+  // Whether the draft on screen is safe in session storage; only one that is not holds the automatic update.
+  const [kept, setKept] = useState(true);
+  useEffect(() => {
+    setKept(keepDraft(draft, name));
+  }, [draft, name]);
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
@@ -134,8 +169,10 @@ export function PlaybookDraft({ dealType, onSaved }: { dealType: DealType | ""; 
     }
     pending.current = null;
     setUnsure(null);
-    if (shows) onSaved();
-    else setSaveMsg(SAVE_NOT_SET);
+    if (shows) {
+      keepDraft(null, "");
+      onSaved();
+    } else setSaveMsg(SAVE_NOT_SET);
     return true;
   }, [onSaved]);
 
@@ -147,7 +184,10 @@ export function PlaybookDraft({ dealType, onSaved }: { dealType: DealType | ""; 
     setSaveMsg(null);
     const r = await sendJson("/api/coach/remote/playbooks", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
     setSaving(false);
-    if (r.ok) return onSaved();
+    if (r.ok) {
+      keepDraft(null, "");
+      return onSaved();
+    }
     if (r.unknown) {
       pending.current = { dealType, name: body.name, elements };
       setUnsure("checking");
@@ -162,8 +202,9 @@ export function PlaybookDraft({ dealType, onSaved }: { dealType: DealType | ""; 
 
   return (
     <div className="mt-2 space-y-2 text-xs" aria-label={BUTTON} role="group">
-      <UnsavedResult shown={!!draft} />
+      <UnsavedResult shown={!!draft && !kept} />
       <p className="text-secondary">{DRAFT_ABOUT}</p>
+      {dealType && <p className="text-secondary">{typeNote(DEAL_TYPE_WORD[dealType])}</p>}
       {state === "loading" && <p className="flex items-center gap-2 text-muted"><Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden /> Reading your won and lost deals…</p>}
       {state === "failed" && <LoadFailedLine onRetry={load} className="text-xs text-amber-700 dark:text-amber-300">{readError}</LoadFailedLine>}
       {state === "ok" && info && !draft && (

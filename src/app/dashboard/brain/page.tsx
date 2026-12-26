@@ -62,6 +62,7 @@ export default function BrainPage() {
   const learningRef = useRef(false);
   const [learnMessage, setLearnMessage] = useState("");
   // A lost or busy answer holds Run learning cycle until a run from that press has had time to finish (sweep 2026-12-26).
+  // unsaved-result: none (a learning cycle saves what it learned to the brain, which this page reads again)
   const learnRun = usePaidRunHold(LEARN_MAX_S, "brain-learn");
   const learnHold = learnRun.holds[LEARN_KEY];
   const [unlockOpen, setUnlockOpen] = useState(false);

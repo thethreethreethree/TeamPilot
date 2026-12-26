@@ -139,6 +139,7 @@ export default function TeamChatTopicPage() {
   const [summarizeOpen, setSummarizeOpen] = useState(false);
   // The summary's paid-run hold, here so it outlives the modal (sweep 2026-12-26): opening Summarize again while a lost
   // run may still be going shows the held line instead of paying for a second summary.
+  // unsaved-result: none (the summary shows only in SummarizeModal, which marks it while shown)
   const summarizeRun = usePaidRunHold(CHAT_SUMMARIZE_MAX_S, "chat-summarize");
   const [reviewOpen, setReviewOpen] = useState(false);
   // End-of-conversation Coach debrief (§3.6). Generated once when the

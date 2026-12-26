@@ -7,6 +7,7 @@ import type { SseState } from "@/lib/hooks/useSseStream";
 import { freedRunLine, heldRunLine, usePaidRunHold } from "@/lib/http/usePaidRunHold";
 import { sseRunAnswer } from "@/lib/http/sseRun";
 import { CHAT_SUMMARIZE_MAX_S } from "@/lib/http/webRunWindows";
+import { UnsavedResult } from "@/components/system/UnsavedResult";
 import type { ChatMessage, ChatTopic } from "@/lib/data/chats";
 
 /** The summary's paid-run hold (usePaidRunHold), passed by the page so it outlives the modal. */
@@ -183,6 +184,8 @@ export function SummarizeModal({
   return (
     <Modal open onClose={close} title="Summarize the conversation" size="xl">
       <div className="space-y-3">
+        {/* Cross-exam round 59: a finished summary is saved nowhere until it is posted, which closes the modal. */}
+        <UnsavedResult shown={ready} />
         <p className="text-xs text-muted leading-relaxed">
           What follows is the System&apos;s read — confirm, correct, or
           replace it. Posting it back to the conversation puts it on the

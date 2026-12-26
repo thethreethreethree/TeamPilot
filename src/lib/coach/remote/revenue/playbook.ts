@@ -165,12 +165,12 @@ export function parseReview(raw: string, elements: Element[], calls: CallLines[]
   for (const x of items) {
     if (!x || typeof x !== "object") continue;
     const o = x as { n?: unknown; answer?: unknown; cites?: unknown };
-    const n = Number(o.n);
+    const n = seqNumber(o.n);
     if (!Number.isInteger(n) || n < 1 || n > elements.length || byN.has(n)) continue;
     const answer = typeof o.answer === "string" ? o.answer.trim().slice(0, 600) : "";
     const cites: Cite[] = [];
     for (const c of Array.isArray(o.cites) ? o.cites : []) {
-      const callN = Number(String((c as { call?: unknown })?.call ?? "").replace(/^C/i, ""));
+      const callN = seqNumber(String((c as { call?: unknown })?.call ?? "").replace(/^C/i, ""));
       const seq = seqNumber((c as { seq?: unknown })?.seq);
       const call = calls[callN - 1];
       if (!call || !Number.isInteger(seq) || !lineAt[callN - 1]!.has(seq)) continue;
