@@ -26,9 +26,12 @@ export type KeptDraft = {
   step?: string;
 };
 
-/** The step a kept draft belongs to: its kind and title, and how many steps the flow has (review round 61). */
-export function stepSignature(step: { kind: string; title?: string | null } | null, stepCount: number): string {
-  return step ? `${step.kind}|${step.title ?? ""}|${stepCount}` : `none|${stepCount}`;
+/**
+ * The step a kept draft belongs to: its kind and title (review round 61). Not the flow's step count (supervisor round 62):
+ * a step added at the end of the flow does not change this step, and must not make its paid draft unreadable.
+ */
+export function stepSignature(step: { kind: string; title?: string | null } | null): string {
+  return step ? `${step.kind}|${step.title ?? ""}` : "none";
 }
 
 const PREFIX = "elostate-engage-draft:";
@@ -73,13 +76,19 @@ function sweep(now: number): void {
   for (const k of stale) sessionStorage.removeItem(k);
 }
 
+/** True when a kept signature names this step; the previous release added "|<step count>", which is read as the same step. */
+function sameStep(kept: string, step: string): boolean {
+  if (kept === step) return true;
+  return kept.startsWith(`${step}|`) && /^\d+$/.test(kept.slice(step.length + 1));
+}
+
 /** The card's kept draft, if one was kept in the last day for this step (a draft kept for another step is not). */
 export function readKeptDraft(key: string, now: number = Date.now(), step?: string): KeptDraft | null {
   try {
     if (typeof sessionStorage === "undefined") return null;
     sweep(now);
     const kept = parse(sessionStorage.getItem(PREFIX + key), now);
-    if (kept && step !== undefined && kept.step !== undefined && kept.step !== step) return null;
+    if (kept && step !== undefined && kept.step !== undefined && !sameStep(kept.step, step)) return null;
     return kept;
   } catch {
     return null;

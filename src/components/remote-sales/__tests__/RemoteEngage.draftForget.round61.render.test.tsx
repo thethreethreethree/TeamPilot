@@ -40,7 +40,7 @@ beforeEach(() => { window.sessionStorage.clear(); window.localStorage.clear(); }
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); vi.restoreAllMocks(); window.sessionStorage.clear(); window.localStorage.clear(); });
 
 describe("a finished step forgets its kept draft (review round 61)", () => {
-  for (const [label, kind] of [["Skip this step", "skip_step"], ["Take them out of this flow", "remove"]] as const) {
+  for (const [label, kind] of [["Skip this step", "skip_step"], ["Take them out of this flow", "remove"], ["They replied", "replied"]] as const) {
     it(`${label} clears the kept draft and does not write it back`, async () => {
       const st = serve();
       render(<RemoteEngage />);
@@ -58,7 +58,7 @@ describe("a finished step forgets its kept draft (review round 61)", () => {
 
 describe("a kept draft is shown only on the step it was written for (review round 61)", () => {
   it("a draft kept for another step at this position is not shown", async () => {
-    window.sessionStorage.setItem(KEY, kept("email|Old step|3"));
+    window.sessionStorage.setItem(KEY, kept("email|Old step"));
     serve();
     render(<RemoteEngage />);
     expect(await screen.findByRole("button", { name: "Draft from the last call" })).toBeTruthy();
@@ -69,10 +69,10 @@ describe("a kept draft is shown only on the step it was written for (review roun
     render(<RemoteEngage />);
     fireEvent.click(await screen.findByRole("button", { name: "Draft from the last call" }));
     await screen.findByDisplayValue(AI);
-    await waitFor(() => expect(JSON.parse(window.sessionStorage.getItem(KEY) ?? "{}").step).toBe("email|Step 1|2"));
+    await waitFor(() => expect(JSON.parse(window.sessionStorage.getItem(KEY) ?? "{}").step).toBe("email|Step 1"));
   });
   it("a draft kept for this step is shown", async () => {
-    window.sessionStorage.setItem(KEY, kept("email|Step 1|2"));
+    window.sessionStorage.setItem(KEY, kept("email|Step 1"));
     serve();
     render(<RemoteEngage />);
     expect(await screen.findByDisplayValue("Kept draft")).toBeTruthy();

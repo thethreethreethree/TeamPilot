@@ -245,13 +245,20 @@ function StepCard({ item, outcomes, onDone, templates = [], reasons }: { item: I
   // the list, so the card remounts; its draft is read back from this tab (draftKeep) instead of being thrown away.
   const keepKey = `${item.enrolmentId}:${item.stepIndex}`;
   // Review round 61: the draft is kept with the step it was written for, so a flow edited meanwhile never shows it on another.
-  const stepSig = stepSignature(item.step, item.stepCount);
+  // Cross-exam round 62: the signature is the step this card was opened on. A flow edit read while the card is open keeps
+  // the card (and what is on it) but never re-keeps its draft as the renamed step's.
+  const [stepSig] = useState(() => stepSignature(item.step));
   const [kept] = useState(() => readKeptDraft(keepKey, Date.now(), stepSig));
   // C-ENG-17: the subject as sent — the step's, or a picked template's (filled for this person).
   const [subject, setSubject] = useState<string | null>(kept?.subject ?? null);
   const [busy, setBusy] = useState(false);
   const [outcome, setOutcome] = useState("");
   const [note, setNote] = useState(kept?.note ?? "");
+  // What the Note box holds now (supervisor round 62): a pause that lands clears only the words it sent.
+  const noteRef = useRef(note);
+  useEffect(() => {
+    noteRef.current = note;
+  }, [note]);
   const [err, setErr] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
   // E32 (F24.1): an AI draft of this email from the deal's newest call. It replaces the flow's text only on this screen,
@@ -287,6 +294,8 @@ function StepCard({ item, outcomes, onDone, templates = [], reasons }: { item: I
     setDraftKept(keepDraft(keepKey, { draft, subject, paidShown, beforeRephrase, paidBeforeRephrase, draftOpened, templateUsed, note, step: stepSig }));
   }, [keepKey, stepSig, draft, subject, paidShown, beforeRephrase, paidBeforeRephrase, draftOpened, templateUsed, note]);
   const s = item.step;
+  // The Note box is drawn only on an active step that may be contacted (the action row below).
+  const noteShown = item.state === "active" && !!s && item.doNotContact !== true && item.doNotContact !== null;
   // A draft whose answer was lost, or that the route says is already being written, holds this button until that run
   // has had time to finish (usePaidRunHold, sweep 2026-12-25): the draft isn't saved, so one press pays for one draft.
   const draftRun = usePaidRunHold(DRAFT_MAX_S, `engage-draft:${item.enrolmentId}`);
@@ -346,8 +355,10 @@ function StepCard({ item, outcomes, onDone, templates = [], reasons }: { item: I
     setBusy(true);
     setErr(null);
     try {
-      // A snooze carries no note: the note box is for what happened on the step, and the step hasn't happened.
-      const withNote = kind !== "snooze" && note.trim() ? { note: note.trim() } : {};
+      // A snooze carries no note: the note box is for what happened on the step, and the step hasn't happened. Nor does a
+      // card whose Note box is not on screen (paused, asked not to be contacted): a kept note is never sent unseen
+      // (supervisor round 62).
+      const withNote = kind !== "snooze" && noteShown && note.trim() ? { note: note.trim() } : {};
       const withTemplate = kind === "complete_step" && s?.kind === "email" && templateUsed ? { templateId: templateUsed } : {};
       const r = await fetch("/api/coach/remote/engage/enrolments", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "step", enrolmentId: item.enrolmentId, kind, ...withNote, ...withTemplate, ...extra }) });
       const j = (await r.json().catch(() => ({}))) as { error?: string; already?: boolean };
@@ -362,8 +373,10 @@ function StepCard({ item, outcomes, onDone, templates = [], reasons }: { item: I
       } else if (withNote.note) {
         // Review round 61: a note sent with this step (a pause) is saved on it, so it is not kept to be sent a second time.
         // Kept now, not on the next render, because the card this step moves to may mount before this one renders again.
-        setNote("");
-        keepDraft(keepKey, { draft, subject, paidShown, beforeRephrase, paidBeforeRephrase, draftOpened, templateUsed, note: "", step: stepSig });
+        // Words typed while it saved stay (supervisor round 62): only a box still holding the note sent is cleared.
+        const left = noteRef.current.trim() === withNote.note ? "" : noteRef.current;
+        setNote(left);
+        keepDraft(keepKey, { draft, subject, paidShown, beforeRephrase, paidBeforeRephrase, draftOpened, templateUsed, note: left, step: stepSig });
       }
       onDone();
     } catch (e) {
@@ -575,6 +588,13 @@ function StepCard({ item, outcomes, onDone, templates = [], reasons }: { item: I
           <button type="button" disabled={busy} onClick={() => void act("pause")} title="Pause" aria-label="Pause" className="text-muted hover:text-primary"><Pause className="h-3.5 w-3.5" aria-hidden /></button>
           <button type="button" disabled={busy} onClick={() => void act("remove")} title="Take them out of this flow" aria-label="Take them out of this flow" className="text-muted hover:text-primary"><X className="h-3.5 w-3.5" aria-hidden /></button>
         </div>
+      )}
+      {!noteShown && note.trim() && (item.state === "active" || item.state === "paused") && (
+        // Supervisor round 62: a note kept from when the step was active is said, not hidden, and is not sent from here.
+        <p className="mt-2 text-[11px] text-secondary">
+          Your note is kept and not sent: “{note.trim()}”{" "}
+          <button type="button" onClick={() => setNote("")} className="text-primary underline-offset-2 hover:underline">Clear it</button>
+        </p>
       )}
       {item.state === "paused" && item.doNotContact !== true && item.doNotContact !== null && <button type="button" disabled={busy} onClick={() => void act("resume")} className="mt-2 inline-flex items-center gap-1 text-[11px] text-secondary hover:text-primary"><Play className="h-3.5 w-3.5" aria-hidden /> Resume</button>}
       {(item.state === "active" || item.state === "paused") && (

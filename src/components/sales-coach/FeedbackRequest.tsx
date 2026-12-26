@@ -1,9 +1,10 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import LoadFailedLine from "@/components/ui/LoadFailedLine";
 import { MessageSquarePlus } from "lucide-react";
 import { sendJson } from "@/lib/http/fetchJson";
+import { UnsavedResult } from "@/components/system/UnsavedResult";
 
 /**
  * "Request feedback" on a finished phone/video call (RSS Phase 4, Gong F16.1; docs/rss/docs/06-UI-SPEC.md).
@@ -28,6 +29,18 @@ export function FeedbackRequest({ sessionId }: { sessionId: string }) {
   const [wire, setWire] = useState<Wire | null>(null);
   const [writing, setWriting] = useState(false);
   const [note, setNote] = useState("");
+  // What the box holds now, read when a send finishes (supervisor round 62): words typed while it sent are not the note
+  // that was sent, so they stay, with the form open, instead of being wiped with it.
+  const noteRef = useRef(note);
+  noteRef.current = note;
+  const closeIfSent = (sent: string) => {
+    if (noteRef.current.trim() === sent) {
+      setNote("");
+      setWriting(false);
+      return true;
+    }
+    return false;
+  };
   const [to, setTo] = useState<string>("");
   const [sending, setSending] = useState(false);
   const [err, setErr] = useState<string | null>(null);
@@ -94,9 +107,8 @@ export function FeedbackRequest({ sessionId }: { sessionId: string }) {
     if (fresh.available && fresh.requests.some((q) => !h.before.has(q.id) && (q.message ?? "").trim() === h.note)) {
       setWire(fresh);
       setUnsure(null);
-      setWriting(false);
-      setNote((n) => (n.trim() === h.note ? "" : n));
-      return setInfo("The server did not answer, but the request was sent.");
+      const closed = closeIfSent(h.note);
+      return setInfo(closed ? "The server did not answer, but the request was sent." : "The server did not answer, but the request was sent. What you typed after pressing Send is kept here and was not sent.");
     }
     setUnsure({ ...h, read: "absent", still: false });
   };
@@ -128,8 +140,8 @@ export function FeedbackRequest({ sessionId }: { sessionId: string }) {
       // A 200 whose body was cut off: it was sent, so the form closes and the requests are read again to show it.
       if (r.ok && !j.request) {
         setUnsure(null);
-        setWriting(false);
-        setNote("");
+        const closed = closeIfSent(h.note);
+        if (!closed) setInfo("Sent. What you typed after pressing Send is kept here and was not sent.");
         const fresh = await readRequests();
         if (fresh) return setWire(fresh);
         return setInfo("Sent. The requests could not be read again, so it is not shown yet.");
@@ -146,8 +158,7 @@ export function FeedbackRequest({ sessionId }: { sessionId: string }) {
       }
       setWire({ ...wire, requests: [...wire.requests, j.request!] });
       setUnsure(null);
-      setWriting(false);
-      setNote("");
+      if (!closeIfSent(h.note)) setInfo("Sent. What you typed after pressing Send is kept here and was not sent.");
     } catch {
       setErr("Couldn't reach the server. Try again.");
     } finally {
@@ -168,6 +179,16 @@ export function FeedbackRequest({ sessionId }: { sessionId: string }) {
           <span className="font-semibold text-primary">Feedback requested</span> {when(latest.createdAt)} — waiting on{" "}
           {waitingOn}.
           {latest.message ? <span className="block text-muted mt-1">Your note: “{latest.message}”</span> : null}
+          {note.trim() ? (
+            <span className="block mt-1 text-amber-700 dark:text-amber-300">
+              {/* Shown and kept nowhere else, so it holds the update reload like a box with words in it. */}
+              <UnsavedResult shown={note.trim() !== ""} />
+              Typed after pressing Send, kept here and not sent: “{note.trim()}”{" "}
+              <button type="button" onClick={() => setNote("")} className="underline">
+                Clear it
+              </button>
+            </span>
+          ) : null}
         </p>
       ) : (
         <>

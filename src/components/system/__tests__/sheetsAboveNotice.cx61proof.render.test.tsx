@@ -38,6 +38,15 @@ describe("side sheets inside an overlay that ends above the update notice (cx61 
     expect(src).not.toContain("fixed inset-0 z-[70]");
     expect(src.split("fixed inset-x-0 top-0 bottom-[var(--update-banner-h,0px)] z-[70] bg-black/60 flex items-end").length - 1).toBe(3);
   });
+  it("each phone sheet's panel scrolls within the shortened overlay (cross-exam round 62)", () => {
+    const src = readFileSync("src/components/care/mobile/CareRadialHome.tsx", "utf8");
+    const panels = src.split("bg-black/60 flex items-end").slice(1).map((rest) => /className="([^"]*rounded-t-2xl[^"]*)"/.exec(rest)?.[1] ?? "");
+    expect(panels).toHaveLength(3);
+    for (const c of panels) {
+      expect(c).toMatch(/max-h-/);
+      expect(c).toMatch(/overflow-y-auto/);
+    }
+  });
   it("the C.A.R.E drawer's offsets are undone where it sits in the row (md and up)", () => {
     const line = panelLine("src/components/care/CareShell.tsx", /<aside className="w-56 flex-shrink-0 bg-brand-shell/);
     expect(line).toMatch(/md:top-auto md:bottom-auto/);

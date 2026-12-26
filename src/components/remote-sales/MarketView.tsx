@@ -18,9 +18,11 @@ import { UnsavedResult } from "@/components/system/UnsavedResult";
  */
 type Comp = { name: string; calls: number; share: number; closed: number; winRate: number | null; weeks: Array<{ weekStart: string; calls: number }> };
 type Res = { calls: number; withIntel: number; closed: number; winRate: number | null; competitors: Comp[]; topics: Array<{ name: string; calls: number; variants?: string[] }> };
-type Card = { competitor: string; busy: boolean; text?: string; citations?: Citation[]; calls?: number; error?: string; copyError?: string; copied?: boolean; labels?: Record<string, string> };
+type Card = { competitor: string; days?: number; busy: boolean; text?: string; citations?: Citation[]; calls?: number; error?: string; copyError?: string; copied?: boolean; labels?: Record<string, string> };
 /** The battlecard route's maxDuration (src/app/api/coach/remote/market/battlecard/route.ts). */
 const BATTLECARD_MAX_S = 60;
+/** A written card's place among the kept ones: its competitor and the period it was written for (cross-exam round 62). */
+const readyKey = (c: { competitor: string; days?: number }) => `${c.competitor}|${c.days ?? 0}`;
 const pct = (r: number | null) => (r === null ? "—" : `${Math.round(r * 100)}%`);
 
 /** Whether the company already has a tracker with this name (case and outer spaces ignored); false when it can't be read. */
@@ -50,7 +52,10 @@ export function MarketView({ module }: { module: "remote_sales" | "sales_coach" 
   // Written cards not on screen (cross-exam round 60): one that came back while another competitor's card was shown, or
   // one replaced by pressing another competitor's Battlecard. Each is paid for and saved nowhere, so it is kept here and
   // shown again for free, instead of being thrown away or landing on top of the other card.
+  // Keyed by competitor and period (cross-exam round 62): a card written for 90 days is never offered as the 30-day one.
   const [ready, setReady] = useState<Record<string, Card>>({});
+  // A battlecard that failed while another card was shown (supervisor round 62): said, not dropped in silence.
+  const [missed, setMissed] = useState<Record<string, string>>({});
   const cardRef = useRef<Card | null>(null);
   cardRef.current = card;
   // A card whose answer was lost, or that the route says is already being written, holds that competitor's button until
@@ -58,15 +63,15 @@ export function MarketView({ module }: { module: "remote_sales" | "sales_coach" 
   const battleRun = usePaidRunHold(BATTLECARD_MAX_S, `market-battlecard:${module}`);
   const keepShown = () => {
     const shown = cardRef.current;
-    if (shown?.text && !shown.error) setReady((r) => ({ ...r, [shown.competitor]: { ...shown, copied: false, copyError: undefined } }));
+    if (shown?.text && !shown.error) setReady((r) => ({ ...r, [readyKey(shown)]: { ...shown, copied: false, copyError: undefined } }));
   };
-  const showReady = (competitor: string) => {
-    const kept = ready[competitor];
+  const showReady = (key: string) => {
+    const kept = ready[key];
     if (!kept) return;
-    if (cardRef.current?.competitor !== competitor) keepShown();
+    if (!cardRef.current || readyKey(cardRef.current) !== key) keepShown();
     setReady((r) => {
       const rest = { ...r };
-      delete rest[competitor];
+      delete rest[key];
       return rest;
     });
     setCard(kept);
@@ -75,25 +80,36 @@ export function MarketView({ module }: { module: "remote_sales" | "sales_coach" 
   // written: it opens again, since it was paid for); otherwise a written card waits in `ready`.
   const land = (next: Card) => {
     const shown = cardRef.current;
-    if (shown && shown.competitor !== next.competitor) {
-      if (next.text) setReady((r) => ({ ...r, [next.competitor]: next }));
+    // Matched on competitor and period (review round 62): a kept card for the same competitor's other period, opened
+    // while this one was written, is not replaced by it.
+    if (shown && readyKey(shown) !== readyKey(next)) {
+      if (next.text) setReady((r) => ({ ...r, [readyKey(next)]: next }));
+      else if (next.error) setMissed((m) => ({ ...m, [next.competitor]: next.error! }));
       return;
     }
     setCard(next);
   };
   const battlecard = async (competitor: string) => {
-    if (ready[competitor]) return showReady(competitor);
+    const key = readyKey({ competitor, days });
+    if (ready[key]) return showReady(key);
     if (battleRun.held(competitor)) return;
+    // A new run for this competitor replaces the line saying its last one failed.
+    setMissed((m) => {
+      if (!(competitor in m)) return m;
+      const rest = { ...m };
+      delete rest[competitor];
+      return rest;
+    });
     keepShown();
-    setCard({ competitor, busy: true });
+    setCard({ competitor, days, busy: true });
     const out = await battleRun.send<{ answer?: string | null; citations?: Citation[]; calls?: number; error?: string; suppressed?: boolean; labels?: Record<string, string> }>(competitor, () =>
       fetch("/api/coach/remote/market/battlecard", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ competitor, module, days }) }));
     if (out.kind === "skipped") return;
     if (out.kind === "held") return setCard((c) => (c?.competitor === competitor ? null : c));
-    if (out.kind === "refused") return land({ competitor, busy: false, error: out.body?.error ?? "Couldn't write the battlecard." });
+    if (out.kind === "refused") return land({ competitor, days, busy: false, error: out.body?.error ?? "Couldn't write the battlecard." });
     const j = out.body;
-    if (j.suppressed || !j.answer) return land({ competitor, busy: false, error: "The coach isn't answering on this account right now." });
-    land({ competitor, busy: false, text: j.answer, citations: j.citations ?? [], calls: j.calls, labels: j.labels ?? {} });
+    if (j.suppressed || !j.answer) return land({ competitor, days, busy: false, error: "The coach isn't answering on this account right now." });
+    land({ competitor, days, busy: false, text: j.answer, citations: j.citations ?? [], calls: j.calls, labels: j.labels ?? {} });
   };
   const track = async (t: { name: string; variants?: string[] }) => {
     setTracked((x) => ({ ...x, [t.name]: "saving" }));
@@ -135,19 +151,33 @@ export function MarketView({ module }: { module: "remote_sales" | "sales_coach" 
   // The card sits under the competitors table while that table is drawn; when it isn't (another period, a recount that
   // failed or found no competitor), the card is drawn below instead, so a paid card is never hidden (cross-exam round 59).
   const tableDrawn = !failed && !!res && res.withIntel > 0 && res.competitors.length > 0;
-  const readyNames = Object.keys(ready).filter((n) => n !== card?.competitor);
+  const readyNames = Object.keys(ready).filter((k) => !card || k !== readyKey(card));
+  const missedNames = Object.keys(missed);
+  const missedLine = missedNames.length > 0 && (
+    <div role="alert" className="mt-2 space-y-0.5 text-xs text-amber-700 dark:text-amber-300">
+      {missedNames.map((n) => (
+        <p key={n}>The battlecard for {n} was not written: {missed[n]}</p>
+      ))}
+    </div>
+  );
   const readyLine = readyNames.length > 0 && (
     <p role="status" className="mt-2 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-secondary">
       Also written, kept here and not saved:
       {readyNames.map((n) => (
-        <button key={n} type="button" onClick={() => showReady(n)} className="text-primary underline-offset-2 hover:underline">Show the battlecard for {n}</button>
+        <button key={n} type="button" onClick={() => showReady(n)} className="text-primary underline-offset-2 hover:underline">
+          Show the battlecard for {ready[n]!.competitor}
+          {ready[n]!.days && ready[n]!.days !== days ? ` (last ${ready[n]!.days} days)` : ""}
+        </button>
       ))}
     </p>
   );
   const cardBlock = card && (
     <div role="region" aria-label={`Battlecard: ${card.competitor}`} className="mt-2 rounded-lg border border-default bg-base/40 p-2">
       <div className="flex items-center justify-between gap-2">
-        <p className="text-xs font-semibold text-primary">Battlecard: {card.competitor}</p>
+        <p className="text-xs font-semibold text-primary">
+          Battlecard: {card.competitor}
+          {card.days && card.days !== days && <span className="font-normal text-muted"> · written for the last {card.days} days</span>}
+        </p>
         <span className="flex items-center gap-3">
           {/* E14 residual R2: the card isn't saved, so it can be copied out (citations as call times). */}
           {card.text && (
@@ -248,6 +278,7 @@ export function MarketView({ module }: { module: "remote_sales" | "sales_coach" 
                 </table>
                 {tableDrawn && cardBlock}
                 {tableDrawn && readyLine}
+                {tableDrawn && missedLine}
                 {Object.entries(battleRun.holds).map(([name, hold]) => (
                   <p key={name} role="status" className="mt-1 text-xs text-amber-700 dark:text-amber-300">{heldRunLine(hold, `The battlecard for ${name}`, "its button stays off")}</p>
                 ))}
@@ -291,6 +322,7 @@ export function MarketView({ module }: { module: "remote_sales" | "sales_coach" 
       )}
       {!tableDrawn && cardBlock}
       {!tableDrawn && readyLine}
+      {!tableDrawn && missedLine}
 
       {/* Outside the counted view: recounting after an accept must not drop the suggestions still on screen. */}
       <TopicGroups module={module} onChanged={() => setVersion((v) => v + 1)} />

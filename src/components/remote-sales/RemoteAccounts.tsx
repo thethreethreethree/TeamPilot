@@ -73,6 +73,9 @@ export function RemoteAccounts() {
   // Which scope and search the rows on screen were loaded for (review round 61): for one render after a switch, and
   // while the next list loads, the rows are the last scope's or search's, and must not become the chosen panel's ids.
   const rowsFor = useRef<string | null>(null);
+  // What picked the ids above, kept with them (supervisor round 62): a search whose read failed leaves the old ids, and the
+  // label must name the search those ids came from, not the one in the box.
+  const askAboutFor = useRef<Partial<Record<"mine" | "team", string | undefined>>>({});
   const [q, setQ] = useState("");
   const [rows, setRows] = useState<Row[] | null>(null);
   const [capped, setCapped] = useState(false);
@@ -266,14 +269,22 @@ export function RemoteAccounts() {
         // key (review round 50): a panel per Mine/Team, so a hold or an answer from one is never shown under the other.
         // Each stays mounted once seen, hidden when not chosen or when a search leaves no accounts, so neither a switch
         // nor an empty search throws away a paid answer (supervisor round 60); a hidden panel keeps the accounts it had.
-        const ids = kept.length < rows.length || q.trim() ? kept.map((a) => a.id) : undefined;
+        // The ids and their label follow the search the rows on screen were read for (supervisor and cross-exam round 62):
+        // after a search whose read failed the old rows stay, and a filter ticked then still narrows the question to them.
+        // The scope the rows were read for gates the write: the render right after a switch still shows the other scope's rows.
+        const [rowsScope, ...rest] = (rowsFor.current ?? "").split("|");
+        const rowsSearch = rest.join("|");
+        const ids = kept.length < rows.length || rowsSearch ? kept.map((a) => a.id) : undefined;
         // What picked these accounts, said on an answer kept after the list changes (review round 61).
         const filtersOn = Object.entries(f).filter(([k]) => k !== "scope").map(([, v]) => v).filter((v) => v !== undefined && v !== null && v !== false).length;
-        const askAbout = [q.trim() ? `searched “${q.trim()}”` : "", filtersOn ? `${filtersOn} ${filtersOn === 1 ? "filter" : "filters"} on` : ""].filter(Boolean).join(", ") || undefined;
-        if (kept.length > 0 && rowsFor.current === `${scope}|${q.trim()}`) askIds.current[scope] = ids;
+        const askAbout = [rowsSearch ? `searched “${rowsSearch}”` : "", filtersOn ? `${filtersOn} ${filtersOn === 1 ? "filter" : "filters"} on` : ""].filter(Boolean).join(", ") || undefined;
+        if (kept.length > 0 && rowsScope === scope) {
+          askIds.current[scope] = ids;
+          askAboutFor.current[scope] = askAbout;
+        }
         return seenScopes.map((s) => (
           <div key={s} hidden={s !== scope || kept.length === 0}>
-            <AskAccounts scope={s} ids={askIds.current[s]} waiting={s === scope && state === "loading"} about={s === scope ? askAbout : undefined} />
+            <AskAccounts scope={s} ids={askIds.current[s]} waiting={s === scope && state === "loading"} about={askAboutFor.current[s]} />
           </div>
         ));
       })()}

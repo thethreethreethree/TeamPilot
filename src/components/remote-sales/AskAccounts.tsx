@@ -73,6 +73,11 @@ export function AskAccounts({ scope, ids, waiting = false, about }: { scope: "mi
         if (out.kind === "answer" && !out.body.suppressed && out.body.answer) {
           const turn: Turn = { question: text, answer: out.body.answer, citations: out.body.citations ?? [], accounts: out.body.accounts ?? 0, capped: !!out.body.capped, about: askedAbout };
           setEarlier((prev) => [...(prev ?? []), turn]);
+        } else if (out.kind === "refused") {
+          // Cross-exam round 62: a refusal for the accounts from before is said, not dropped in silence.
+          setNote(`The answer to “${text}” was not given: ${out.body?.error ?? "Couldn't get an answer."}`);
+        } else {
+          setNote(`The answer to “${text}” was not given: coaching answers are switched off for this account right now.`);
         }
         return;
       }

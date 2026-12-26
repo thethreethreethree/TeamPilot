@@ -39,4 +39,14 @@ describe("AskCalls — a plain Ask the server could not save", () => {
     await askWith({ chatId: "ch1", saved: true });
     expect(hasUnsentTyping()).toBe(false);
   });
+  it("a switched-off reply (no answer) is not marked (supervisor round 62)", async () => {
+    vi.stubGlobal("fetch", vi.fn(async (_u: string, init?: RequestInit) => {
+      if (init?.method === "POST") return new Response(JSON.stringify({ answer: null, suppressed: true }));
+      return new Response(JSON.stringify({ chats: [], agents: [] }));
+    }));
+    render(<AskCalls title="Ask" calls={calls} starters={["When?"]} />);
+    fireEvent.click(screen.getByRole("button", { name: "When?" }));
+    await screen.findByText(/isn't answering on this account/);
+    expect(hasUnsentTyping()).toBe(false);
+  });
 });

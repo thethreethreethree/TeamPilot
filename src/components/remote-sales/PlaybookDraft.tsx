@@ -110,7 +110,11 @@ export function isShown(x: unknown): x is Shown {
 /** true when the draft is kept (or there is none to keep); false when storage refused it. */
 function keepDraft(draft: Shown | null, name: string): boolean {
   try {
-    if (!draft) window.sessionStorage.removeItem(KEPT_DRAFT_KEY);
+    if (!draft) {
+      window.sessionStorage.removeItem(KEPT_DRAFT_KEY);
+      // Supervisor round 62: an old-key draft left in this tab must not come back after this one is used or discarded.
+      window.sessionStorage.removeItem(OLD_KEPT_DRAFT_KEY);
+    }
     else window.sessionStorage.setItem(KEPT_DRAFT_KEY, JSON.stringify({ draft, name, at: Date.now() } satisfies Kept));
     return true;
   } catch {

@@ -873,8 +873,10 @@ export function CareRadialHome() {
           className="fixed inset-x-0 top-0 bottom-[var(--update-banner-h,0px)] z-[70] bg-black/60 flex items-end"
           onClick={() => !reply.sending && setReply(null)}
         >
+          {/* max-h-full + scroll (cross-exam round 62): the overlay ends above the update notice, so on a short screen a
+              tall reply sheet scrolls instead of pushing its header and Close past the top. */}
           <div
-            className="w-full rounded-t-2xl border-t border-white/10 bg-[#111119] p-5 pb-[max(1.25rem,env(safe-area-inset-bottom))]"
+            className="w-full max-h-full overflow-y-auto rounded-t-2xl border-t border-white/10 bg-[#111119] p-5 pb-[max(1.25rem,env(safe-area-inset-bottom))]"
             onClick={(e) => e.stopPropagation()}
           >
             <div className="flex items-center justify-between mb-3">

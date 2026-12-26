@@ -991,7 +991,18 @@ function AskCoachPanel({ sessionId, onSeek }: { sessionId: string; onSeek?: (sec
     const v = lostVerdict(read, entry.run);
     if (found) {
       setChatId(found.chat.id);
-      setTurns(found.chat.turns);
+      // An answer on screen that was saved nowhere is kept after the saved chat (cross-exam round 62): the saved copy
+      // does not hold it, so replacing the thread would throw a paid answer away.
+      setTurns((cur) => {
+        const kept: AskTurn[] = [];
+        cur.forEach((t, i) => {
+          if (!t.unsaved) return;
+          const asked = cur[i - 1];
+          if (asked?.role === "user") kept.push(asked);
+          kept.push(t);
+        });
+        return [...found.chat.turns, ...kept];
+      });
     }
     if (found && !found.unclear) {
       // Only a box still holding the question asked is cleared.
@@ -1081,7 +1092,7 @@ function AskCoachPanel({ sessionId, onSeek }: { sessionId: string; onSeek?: (sec
       setTurns((t) => [
         ...t,
         { role: "user", content: q, citations: [] },
-        { role: "coach", content: d.answer ?? "The coach isn't answering on this account right now.", citations: d.citations ?? [], ...(d.answer && (d.saved === false || !d.chatId) ? { unsaved: true } : {}) },
+        { role: "coach", content: d.answer ?? "The coach isn't answering on this account right now.", citations: d.citations ?? [], ...(d.answer && (d.saved === false || (d.saved !== true && !d.chatId)) ? { unsaved: true } : {}) },
       ]);
       if (d.chatId) setChatId(d.chatId);
       // Only a box still holding the question asked is cleared: a follow-up typed while the coach answered stays.

@@ -344,7 +344,10 @@ export function AskCalls({ title, calls, starters = [], onDemand = false, dealId
       }
       if (!res.ok || !j) return setErr(j?.error ?? "The coach couldn't answer.");
       // Deep (E18): calls that couldn't be opened are said, not silently dropped.
-      setAnswerUnsaved(deepAsk || j.saved === false || !j.chatId);
+      // A switched-off reply is not a paid answer, so it is not marked (supervisor round 62).
+      // saved: true (the canned no-transcript line, no AI run) is never marked; a server without the flag marks a
+      // missing chat (cross-exam round 62).
+      setAnswerUnsaved(!!j.answer && (deepAsk || j.saved === false || (j.saved !== true && !j.chatId)));
       setAnswer({ text: (j.answer ?? "The coach isn't answering on this account right now.") + (j.skipped ? `\n\n(${j.skipped} of the calls couldn't be opened and were left out.)` : ""), citations: j.citations ?? [], recordLeftOut: !!recordWord && j.recordIncluded === false });
       // Only a real coach answer to a question can be kept (not an agent run, not "isn't answering").
       if (j.answer) setLastAsk({ question, sessionIds: askedIds, text: j.answer, citations: j.citations ?? [] });
@@ -443,7 +446,7 @@ export function AskCalls({ title, calls, starters = [], onDemand = false, dealId
       {answer?.recordLeftOut && <p className="mt-1 text-[11px] text-muted">From the calls only: this {recordWord}&apos;s record isn&apos;t open to you.</p>}
       {answer && <CitedAnswer text={answer.text} citations={answer.citations} labelFor={(c) => unique.find((x) => x.sessionId === c.sessionId)?.label ?? "call"} /* a deep answer cites calls past the newest 10 */ />}
       {answer && <CopyAnswer text={citedPlainText(answer.text, answer.citations, (c) => unique.find((x) => x.sessionId === c.sessionId)?.label ?? undefined)} />}
-      {answer && lastAsk && !ranAgent && <SaveAsDocument key={lastAsk.text} ask={lastAsk} />}
+      {answer && lastAsk && !ranAgent && <SaveAsDocument key={lastAsk.text} ask={lastAsk} onSaved={() => setAnswerUnsaved(false)} />}
     </form>
   );
 }
@@ -452,7 +455,7 @@ export function AskCalls({ title, calls, starters = [], onDemand = false, dealId
  * Save an Ask answer as a document (RSS Phase 22b, F13.11): a title (the question, editable) and the calls it was asked
  * about. The server opens every call as the saver before keeping it; the document is theirs alone, on Documents.
  */
-function SaveAsDocument({ ask }: { ask: { question: string; sessionIds: string[]; text: string; citations: Citation[] } }) {
+function SaveAsDocument({ ask, onSaved }: { ask: { question: string; sessionIds: string[]; text: string; citations: Citation[] }; onSaved?: () => void }) {
   const [title, setTitle] = useState(ask.question.slice(0, 120));
   const [state, setState] = useState<"idle" | "saving" | "saved">("idle");
   const [err, setErr] = useState<string | null>(null);
@@ -468,6 +471,10 @@ function SaveAsDocument({ ask }: { ask: { question: string; sessionIds: string[]
   const held = unsure !== null && title.trim() === unsure.title;
   const shut = held && unsure?.read === "failed";
   const savingRef = useRef(false);
+  // Kept as a document, the answer is no longer saved nowhere, so the page stops holding the update (cross-exam round 62).
+  useEffect(() => {
+    if (state === "saved") onSaved?.();
+  }, [state, onSaved]);
   if (state === "saved") {
     return (
       <p role="status" className="mt-1 text-[11px] text-secondary">

@@ -1337,7 +1337,8 @@ export function AskPipeline({ scope, onOpen, initial }: { scope: string; onOpen:
       if (j.suppressed || !j.answer) setNote("Coaching answers are switched off for this account right now.");
       else {
         setThread((t) => [...t, { question: text, answer: j.answer!, citations: j.citations ?? [], prospects: j.prospects ?? 0, capped: !!j.capped }]);
-        setQ("");
+        // Only a box still holding the question asked is cleared: a follow-up typed while it answered stays (supervisor round 62).
+        setQ((cur) => (cur.trim() === text.trim() ? "" : cur));
       }
     } finally {
       setBusy(false);
