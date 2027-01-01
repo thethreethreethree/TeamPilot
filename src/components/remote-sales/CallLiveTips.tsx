@@ -75,8 +75,10 @@ export function CallLiveTips({ sessionId, live, isRep }: { sessionId: string; li
     };
   }, [load, live]);
 
-  const newest = tips?.at(-1);
-  const showCard = isRep && live && !!newest && newest.id > seenId && !newest.you;
+  // The oldest tip not yet seen, one at a time, so two tips inside one check are both shown (supervisor round 70).
+  const unseen = (tips ?? []).filter((t) => t.id > seenId && !t.you);
+  const newest = unseen[0];
+  const showCard = isRep && live && !!newest;
 
   if (!failed && (!tips || tips.length === 0)) return null;
   return (
@@ -111,7 +113,10 @@ export function CallLiveTips({ sessionId, live, isRep }: { sessionId: string; li
           aria-label="New tip"
           className="fixed inset-x-4 bottom-[calc(1rem+var(--update-banner-h,0px))] z-[70] mx-auto max-w-md rounded-2xl border border-default bg-surface p-3 shadow-lg"
         >
-          <p className="text-xs text-secondary">Tip from {newest.name}{when(newest.at) ? ` at ${when(newest.at)}` : ""}</p>
+          <p className="text-xs text-secondary">
+            Tip from {newest.name}{when(newest.at) ? ` at ${when(newest.at)}` : ""}
+            {unseen.length > 1 ? ` · ${unseen.length - 1} more after this` : ""}
+          </p>
           <p className="mt-1 text-sm text-primary whitespace-pre-wrap break-words">{newest.text}</p>
           <button type="button" onClick={() => setSeenId(newest.id)} className="mt-2 rounded-lg border border-default px-2.5 py-1 text-xs text-primary">
             Got it

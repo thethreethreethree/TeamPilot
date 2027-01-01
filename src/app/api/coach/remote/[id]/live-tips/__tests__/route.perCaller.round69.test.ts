@@ -10,7 +10,7 @@ const lim = vi.hoisted(() => ({ calls: [] as Array<{ id: string; perCaller?: boo
 vi.mock("@/lib/api/rateLimit", () => ({
   rateLimit: (_req: unknown, a: { id: string; perCaller?: boolean; max: number }) => {
     lim.calls.push(a);
-    return NextResponse.json({ error: "busy" }, { status: 429 });
+    return a.perCaller ? NextResponse.json({ error: "busy" }, { status: 429 }) : null;
   },
 }));
 const auth = vi.hoisted(() => ({ ctx: { userId: "mgr1", companyId: "co1" } as { userId: string; companyId: string } | null }));
@@ -39,7 +39,7 @@ describe("supervisor round 69: live tips and listens are limited per person", ()
   ])("%s counts for the signed-in person", async (_n, run, id) => {
     const res = await run();
     expect(res.status).toBe(429);
-    expect(lim.calls).toEqual([expect.objectContaining({ id, perCaller: true })]);
+    expect(lim.calls.filter((c) => c.perCaller)).toEqual([expect.objectContaining({ id, perCaller: true })]);
   });
 
   it.each([
@@ -50,6 +50,6 @@ describe("supervisor round 69: live tips and listens are limited per person", ()
     auth.ctx = null;
     const res = await run();
     expect(res.status).toBe(401);
-    expect(lim.calls).toEqual([]);
+    expect(lim.calls.filter((c) => c.perCaller)).toEqual([]);
   });
 });

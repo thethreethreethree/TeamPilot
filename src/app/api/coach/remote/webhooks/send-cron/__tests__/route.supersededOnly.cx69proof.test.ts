@@ -14,6 +14,7 @@ const store = vi.hoisted(() => ({
   due: [] as unknown[],
   attempts: [] as Array<Record<string, unknown>>,
   newerCheckFails: false,
+  queued: [] as Array<Record<string, unknown>>,
 }));
 
 vi.mock("@/lib/supabase/admin", () => {
@@ -44,6 +45,7 @@ vi.mock("@/lib/supabase/admin", () => {
         res(gtUsed && store.newerCheckFails ? { data: null, error: { message: "boom" } } : { data: rows(), error: null }),
       insert: async (row: Row) => {
         if (table === "webhook_attempts") store.attempts.push(row);
+        if (table === "webhook_deliveries") store.queued.push(row);
         return { error: null };
       },
     };
@@ -72,6 +74,7 @@ beforeEach(() => {
   process.env.CRON_SECRET = "c";
   process.env.RSS_WEBHOOK_SIGNING_SECRET = "m";
   store.attempts = [];
+  store.queued = [];
   store.newerCheckFails = false;
   store.tables = {
     coaching_sessions: [{ id: "s7", company_id: "co1", agent_id: "r1", started_at: "2027-01-02T09:00:00Z", context: "phone", client_label: null, outcome: null }],
@@ -88,16 +91,18 @@ type Sent = { deliveryId?: number; data: { transcriptVersion?: number; brief?: {
 const sentBodies = () => vi.mocked(sendSigned).mock.calls.map((c) => JSON.parse(String(c[2])) as Sent);
 
 describe("cross-exam round 69: a superseded call.brief_ready must have a newer delivery to defer to", () => {
-  it("the only queued delivery for this endpoint (v1; the v2 brief enqueued nothing for it) still sends", async () => {
+  it("the only queued delivery for this endpoint (v1; the v2 brief enqueued nothing for it): v2 is queued for this endpoint and v1 closes", async () => {
     // remote_call_briefs holds v1 and v2; webhook_deliveries holds only the v1 delivery for this endpoint.
     store.tables.webhook_deliveries = [{ id: 31, company_id: "co1", endpoint_id: "ep", event: "call.brief_ready", payload: { sessionId: "s7", transcriptVersion: 1 } }];
     store.due = [delivery(31, 1)];
     const res = await GET(req);
     const body = (await res.json()) as { superseded?: number; delivered?: number };
-    expect(body.superseded ?? 0).toBe(0);
-    expect(vi.mocked(sendSigned)).toHaveBeenCalledTimes(1);
-    // It carries the newest brief, and says so: labelled with the version it carries, not the one it was queued for.
-    expect(sentBodies().map((b) => [b.data.transcriptVersion, b.data.brief?.keyPoints])).toEqual([[2, ["v2 point"]]]);
+    // Review round 70: delivery 31 never goes out with the v2 brief (a CRM de-duplicating on the id would drop it); v2
+    // gets its own delivery for this endpoint, sent on a later run with its own id.
+    expect(body.superseded).toBe(1);
+    expect(vi.mocked(sendSigned)).not.toHaveBeenCalled();
+    expect(store.queued).toEqual([{ company_id: "co1", endpoint_id: "ep", event: "call.brief_ready", payload: { sessionId: "s7", transcriptVersion: 2 } }]);
+    expect(sentBodies()).toEqual([]);
   });
 
   it("a later call.brief_ready queued for the same endpoint and call still closes the older one", async () => {
@@ -111,14 +116,35 @@ describe("cross-exam round 69: a superseded call.brief_ready must have a newer d
     expect(vi.mocked(sendSigned)).not.toHaveBeenCalled();
   });
 
-  it("a later delivery for ANOTHER endpoint does not close this one", async () => {
+  it("a later delivery for ANOTHER endpoint does not count: v2 is queued for this one", async () => {
     store.tables.webhook_deliveries = [
       { id: 31, company_id: "co1", endpoint_id: "ep", event: "call.brief_ready", payload: { sessionId: "s7", transcriptVersion: 1 } },
       { id: 32, company_id: "co1", endpoint_id: "ep-other", event: "call.brief_ready", payload: { sessionId: "s7", transcriptVersion: 2 } },
     ];
     store.due = [delivery(31, 1)];
     const body = (await (await GET(req)).json()) as { superseded?: number };
-    expect(body.superseded ?? 0).toBe(0);
-    expect(vi.mocked(sendSigned)).toHaveBeenCalledTimes(1);
+    expect(body.superseded).toBe(1);
+    expect(store.queued).toEqual([expect.objectContaining({ endpoint_id: "ep", payload: { sessionId: "s7", transcriptVersion: 2 } })]);
+    expect(vi.mocked(sendSigned)).not.toHaveBeenCalled();
+  });
+
+  it("the delivery of the newest version is sent with its own version's brief", async () => {
+    store.tables.webhook_deliveries = [{ id: 40, company_id: "co1", endpoint_id: "ep", event: "call.brief_ready", payload: { sessionId: "s7", transcriptVersion: 2 } }];
+    store.due = [delivery(40, 2)];
+    await GET(req);
+    expect(vi.mocked(sendSigned).mock.calls.map((c) => { const j = JSON.parse(String(c[2])) as { id: string } & Sent; return [j.id, j.data.transcriptVersion, j.data.brief?.keyPoints]; })).toEqual([["40", 2, ["v2 point"]]]);
+    expect(store.queued).toEqual([]);
+  });
+});
+
+describe("review round 70: call.to_crm carries no brief version", () => {
+  it("a call.to_crm is sent with the newest brief and no transcriptVersion label", async () => {
+    store.tables.webhook_deliveries = [];
+    store.due = [{ ...delivery(50, 1), event: "call.to_crm", payload: { sessionId: "s7" } }];
+    await GET(req);
+    const bodies = sentBodies();
+    expect(bodies).toHaveLength(1);
+    expect(bodies[0]!.data.brief?.keyPoints).toEqual(["v2 point"]);
+    expect("transcriptVersion" in bodies[0]!.data).toBe(false);
   });
 });

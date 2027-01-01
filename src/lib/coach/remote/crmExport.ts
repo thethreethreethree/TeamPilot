@@ -25,15 +25,17 @@ const must = <T extends { error: { message: string } | null }>(r: T, what: strin
   return r;
 };
 
-/** `out.briefVersion` is set to the transcript version of the brief put in the call (cross-exam round 69), so a sender
- *  can label the delivery with the version it actually carries. */
-export async function buildCrmCall(admin: SupabaseClient, companyId: string, sessionId: string, origin: string, out?: { briefVersion?: number | null }): Promise<CrmCall | null> {
+/** `opts.version`: the brief of that transcript version rather than the newest, so a call.brief_ready delivery always
+ *  carries its own version (cross-exam round 70). */
+export async function buildCrmCall(admin: SupabaseClient, companyId: string, sessionId: string, origin: string, opts?: { version?: number }): Promise<CrmCall | null> {
   const { data: s } = must(await admin.from("coaching_sessions").select("id, agent_id, started_at, context, client_label, outcome").eq("company_id", companyId).eq("id", sessionId).maybeSingle(), "call");
   if (!s) return null;
   const [rep, summary, brief, drafts, link] = await Promise.all([
     admin.from("profiles").select("full_name").eq("company_id", companyId).eq("id", s.agent_id).maybeSingle(),
     admin.from("events").select("payload").eq("company_id", companyId).eq("kind", "coach.session_summary_generated").eq("subject", `sales_session:${sessionId}`).order("created_at", { ascending: false }).limit(1).maybeSingle(),
-    admin.from("remote_call_briefs").select("key_points, next_steps, transcript_version").eq("company_id", companyId).eq("session_id", sessionId).order("transcript_version", { ascending: false }).limit(1).maybeSingle(),
+    typeof opts?.version === "number"
+      ? admin.from("remote_call_briefs").select("key_points, next_steps").eq("company_id", companyId).eq("session_id", sessionId).eq("transcript_version", opts.version).maybeSingle()
+      : admin.from("remote_call_briefs").select("key_points, next_steps").eq("company_id", companyId).eq("session_id", sessionId).order("transcript_version", { ascending: false }).limit(1).maybeSingle(),
     admin.from("remote_followup_drafts").select("channel, subject, body, created_at").eq("company_id", companyId).eq("session_id", sessionId).order("created_at", { ascending: false }).limit(20),
     admin.from("remote_prospect_calls").select("prospect_id").eq("company_id", companyId).eq("session_id", sessionId).maybeSingle(),
   ]);
@@ -47,7 +49,6 @@ export async function buildCrmCall(admin: SupabaseClient, companyId: string, ses
     if (p) prospect = { name: p.name, organization: p.organization, stage: p.stage_label, status: p.status, amount: p.amount === null ? null : Number(p.amount), nextCallDate: p.next_call_date };
   }
   const sum = (summary.data?.payload as { summary?: unknown } | null)?.summary;
-  if (out) out.briefVersion = typeof brief.data?.transcript_version === "number" ? brief.data.transcript_version : null;
   return {
     call: { id: String(s.id), startedAt: s.started_at, channel: s.context, client: s.client_label, rep: rep.data?.full_name ?? null, outcome: s.outcome, url: `${origin}/dashboard/remote-sales/calls/${s.id}` },
     brief: { summary: typeof sum === "string" ? plainBrief(sum) : null, keyPoints: texts(brief.data?.key_points), nextSteps: texts(brief.data?.next_steps) },

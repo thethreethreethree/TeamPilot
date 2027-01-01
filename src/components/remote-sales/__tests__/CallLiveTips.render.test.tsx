@@ -77,3 +77,18 @@ describe("tips on the call's page", () => {
     await waitFor(() => expect(screen.getByText("Tip 3")).toBeTruthy());
   });
 });
+
+describe("supervisor round 70: two tips inside one check", () => {
+  it("the card shows each unseen tip in turn, saying how many come after it", async () => {
+    stub([[tip(1), tip(2)]]);
+    render(<CallLiveTips sessionId="s1" live isRep />);
+    await waitFor(() => expect(screen.getByRole("status", { name: "New tip" }).textContent).toMatch(/Tip 1/));
+    expect(screen.getByRole("status", { name: "New tip" }).textContent).toMatch(/1 more after this/);
+    fireEvent.click(screen.getByRole("button", { name: "Got it" }));
+    await waitFor(() => expect(screen.getByRole("status", { name: "New tip" }).textContent).toMatch(/Tip 2/));
+    expect(screen.getByRole("status", { name: "New tip" }).textContent).not.toMatch(/more after this/);
+    fireEvent.click(screen.getByRole("button", { name: "Got it" }));
+    expect(screen.queryByRole("status", { name: "New tip" })).toBeNull();
+    expect(sessionStorage.getItem("elostate:live-tip-seen:s1")).toBe("2");
+  });
+});

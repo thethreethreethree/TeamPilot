@@ -51,7 +51,7 @@ type MeetingTurn = { speaker: "participant"; text: string };
  * clean-Stop persist below covers a Stopped call; the never-Stop case is stitched from these chunks by the cron.
  * Route path is sales-namespaced but session-generic (owner-gated on the coaching_sessions row).
  */
-function postMeetingAudioChunk(sessionId: string, seq: number, blob: Blob): Promise<boolean> {
+export function postMeetingAudioChunk(sessionId: string, seq: number, blob: Blob, wait?: (ms: number) => Promise<void>): Promise<boolean> {
   // Resolve true iff a chunk actually landed (audit M4) — so the hook can tell the facilitator the truth about
   // whether the recording is durable, rather than an unconditional "saving now". Tried again with growing waits while
   // the answer could change, like a sales call's chunks (supervisor round 69: one retry 1.5 s later lost a chunk for good
@@ -62,6 +62,7 @@ function postMeetingAudioChunk(sessionId: string, seq: number, blob: Blob): Prom
       headers: { "Content-Type": blob.type || "audio/webm" },
       body: blob,
     }),
+    wait,
   );
 }
 

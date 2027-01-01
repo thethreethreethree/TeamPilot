@@ -3083,6 +3083,8 @@ const ERASURE_EXTENSIONS = new Map([
     "Founder picker 2026-11-23: erasure also retires practice scenarios built from an erased call (the one change 0282's guard allows). Same function, same single caller."],
   ["0316_call_notes_and_erasure_coverage.sql",
     "Extends rss_erase_sessions to the Macro Mode tables (call briefs, checklist reviews, follow-up drafts, prospect name/organization, their Tasks), call notes, feedback-request messages and notification excerpts, which 0285 predates; makes those tables' rules erasure-aware with 0285's exact pattern. §3.1.1(2): erasure must reach every stored copy of the customer's words."],
+  ["0615_refuse_writes_after_erasure.sql",
+    "Extends, does not open a path (§3.1.1 points 2 and 5; supervisor and cross-exam round 69): rss_erase_sessions is 0501's exact body plus one statement marking the erased calls (coaching_sessions.erased_at) before anything is deleted, in the same transaction, and one deleting their live tips (a listener's free text, like the manager comments 0501 deletes). A before-insert trigger then refuses text written from an erased call's words (transcript lines, briefs, summaries, notes, drafts and the summary-kind events) by any writer. It never reads or sets the rss.erasure flag and deletes nothing. Same function, same single caller (the erasure route), same request checks. Proven by scripts/sql/probes/0615-refuse-writes-after-erasure.rls.sql."],
 ]);
 for (const name of migs) {
   if (/^0285_/.test(name) || ERASURE_EXTENSIONS.has(name)) continue;
@@ -3440,6 +3442,7 @@ const HIDE_ROUTE_ALLOWLIST = new Map([
   ["src/app/api/coach/remote/team-stats/route.ts", "stats are read through the caller's client (RLS, 0339); the service role only resolves ?team= (teamScope)."],
   ["src/app/api/coach/remote/[id]/followup/route.ts", "getSession (caller's client, RLS) first; the service role reads the rep's name and writes the draft."],
   ["src/app/api/coach/remote/[id]/callbacks/route.ts", "getSession (caller's client, RLS) first; the service role writes the callback task."],
+  ["src/app/api/coach/remote/webhooks/send-cron/route.ts", "cross-exam round 70: the service role reads only the newest brief version number of a call (company-pinned) to queue its delivery; every delivery about a call is first held while the call has an active hide (rss_call_hidden_for as an outside reader), so a hidden call's content is never sent."],
   ["src/app/api/coach/remote/[id]/brief/review/route.ts", "getSession (caller's client, RLS) first; the service role reads a name and writes the to-do."],
 ]);
 {

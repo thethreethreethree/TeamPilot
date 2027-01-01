@@ -16,6 +16,10 @@ import { readIn } from "@/lib/supabase/paginate";
  * check".
  */
 export async function GET(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
+  // A coarse limit by address first, so a signed-out flood doesn't reach the sign-in check unbounded (cross-exam
+  // round 70); high enough for an office of reps on one address. The per-person limit follows the sign-in.
+  const flood = rateLimit(req, { id: "remote-live-listens-addr", windowMs: 60_000, max: 240 });
+  if (flood) return flood;
   const ctx = await resolveApiAuth(req);
   if (!ctx) return NextResponse.json({ error: "Your sign-in has ended. Sign in again." }, { status: 401 });
   // Per person, not per address (supervisor round 69): an office of reps on one address polling their own live calls

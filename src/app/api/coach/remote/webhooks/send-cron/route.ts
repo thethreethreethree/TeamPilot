@@ -83,31 +83,19 @@ export async function GET(req: NextRequest) {
       continue;
     }
     // call.to_crm (0330) and call.brief_ready (0611): the queue holds only the call's id; the content is assembled now,
-    // so it is current and an erased call sends only what is left. The content is always the call's newest brief, so a
-    // call.brief_ready for an older transcript version is not sent once a later one is queued for the same endpoint, which carries
-    // that content (cross-exam round 68: both went out with the newest brief, the older one labelled with its old version).
+    // so it is current and an erased call sends only what is left. A call.brief_ready always carries the brief of its own
+    // transcript version, so one delivery id never goes out with two different contents (a CRM de-duplicates on the id;
+    // cross-exam round 70). An older version is not sent once a newer brief exists: a later delivery for this endpoint
+    // carries it, queued here when the brief's own trigger queued none for it (the endpoint was paused then; round 69).
     let payload = d.payload;
     let readFailed: string | null = null;
+    let briefVersion: number | null = null;
     if (d.event === "call.brief_ready") {
       const v = (d.payload as { transcriptVersion?: unknown } | null)?.transcriptVersion;
       const s = (d.payload as { sessionId?: unknown } | null)?.sessionId;
       if (typeof v === "number" && typeof s === "string") {
-        // Only a LATER call.brief_ready queued for this same endpoint and call closes this one: the trigger that queues
-        // a newer brief skips an endpoint paused at that moment and swallows a failed enqueue, so a newer brief alone
-        // does not mean this CRM will get it (cross-exam round 69).
-        const { data: newer, error: nErr } = await admin
-          .from("webhook_deliveries")
-          .select("id")
-          .eq("company_id", d.company_id)
-          .eq("endpoint_id", d.endpoint_id)
-          .eq("event", "call.brief_ready")
-          .eq("payload->>sessionId", s)
-          .gt("id", d.delivery_id)
-          .limit(1);
-        if (nErr) {
-          console.error(`[webhooks/send-cron] newer-brief check failed delivery=${d.delivery_id}: ${nErr.message}`);
-          readFailed = "Couldn't check for a newer summary of this call; will retry.";
-        } else if ((newer ?? []).length > 0) {
+        briefVersion = v;
+        const closeSuperseded = async () => {
           const { error: sErr } = await admin.from("webhook_attempts").insert({
             company_id: d.company_id, delivery_id: d.delivery_id, attempt_no: d.attempts + 1, ok: true, status: null,
             error: SUPERSEDED,
@@ -117,20 +105,57 @@ export async function GET(req: NextRequest) {
             console.error(`[webhooks/send-cron] superseded attempt not recorded delivery=${d.delivery_id}: ${sErr.message}`);
           }
           superseded += 1;
+        };
+        const [{ data: later, error: lErr }, { data: newest, error: nErr }] = await Promise.all([
+          admin
+            .from("webhook_deliveries")
+            .select("id")
+            .eq("company_id", d.company_id)
+            .eq("endpoint_id", d.endpoint_id)
+            .eq("event", "call.brief_ready")
+            .eq("payload->>sessionId", s)
+            .gt("id", d.delivery_id)
+            .limit(1),
+          admin
+            .from("remote_call_briefs")
+            .select("transcript_version")
+            .eq("company_id", d.company_id)
+            .eq("session_id", s)
+            .gt("transcript_version", v)
+            .order("transcript_version", { ascending: false })
+            .limit(1),
+        ]);
+        const newestVersion = (newest?.[0] as { transcript_version?: unknown } | undefined)?.transcript_version;
+        if (lErr || nErr) {
+          console.error(`[webhooks/send-cron] newer-brief check failed delivery=${d.delivery_id}: ${(lErr ?? nErr)?.message}`);
+          readFailed = "Couldn't check for a newer summary of this call; will retry.";
+        } else if ((later ?? []).length > 0) {
+          await closeSuperseded();
           continue;
+        } else if (typeof newestVersion === "number") {
+          // A newer brief with no delivery for this endpoint: queue one for it here, for this endpoint alone.
+          const { error: qErr } = await admin.from("webhook_deliveries").insert({
+            company_id: d.company_id, endpoint_id: d.endpoint_id, event: "call.brief_ready",
+            payload: { sessionId: s, transcriptVersion: newestVersion },
+          });
+          if (qErr) {
+            console.error(`[webhooks/send-cron] newer summary not queued delivery=${d.delivery_id}: ${qErr.message}`);
+            readFailed = "Couldn't queue the newer summary of this call; will retry.";
+          } else {
+            await closeSuperseded();
+            continue;
+          }
         }
       }
     }
     if (!readFailed && CALL_CONTENT_EVENTS.includes(d.event)) {
       const sid = (d.payload as { sessionId?: unknown } | null)?.sessionId;
-      const version = (d.payload as { transcriptVersion?: unknown } | null)?.transcriptVersion;
-      const extra = d.event === "call.brief_ready" ? { transcriptVersion: typeof version === "number" ? version : null } : {};
+      const extra = d.event === "call.brief_ready" ? { transcriptVersion: briefVersion } : {};
       try {
-        const sent: { briefVersion?: number | null } = {};
-        const built = typeof sid === "string" ? await buildCrmCall(admin, d.company_id, sid, origin, sent) : null;
-        // Labelled with the version of the brief it carries: when no later delivery was queued for this endpoint, the
-        // older one carries the newest brief (cross-exam round 69).
-        if (d.event === "call.brief_ready" && typeof sent.briefVersion === "number") extra.transcriptVersion = sent.briefVersion;
+        const built =
+          typeof sid === "string"
+            ? await buildCrmCall(admin, d.company_id, sid, origin, d.event === "call.brief_ready" && briefVersion !== null ? { version: briefVersion } : undefined)
+            : null;
         payload = built ? { ...built, ...extra } : { call: { id: sid ?? null }, missing: true, ...extra };
       } catch (e) {
         // A read failed: sending now would deliver a call with its summary or follow-up silently empty, and a CRM that

@@ -29,6 +29,10 @@ type TipRow = { id: number; sender_id: string | null; body: string; created_at: 
  * (the page couldn't tell whether it landed) writes nothing new and answers with the tip already written.
  */
 export async function GET(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
+  // A coarse limit by address first, so a signed-out flood doesn't reach the sign-in check unbounded (cross-exam
+  // round 70); high enough for an office of reps on one address. The per-person limit follows the sign-in.
+  const flood = rateLimit(req, { id: "remote-live-tips-read-addr", windowMs: 60_000, max: 240 });
+  if (flood) return flood;
   const ctx = await resolveApiAuth(req);
   if (!ctx) return NextResponse.json({ error: "Your sign-in has ended. Sign in again." }, { status: 401 });
   // Per person, not per address (supervisor round 69): an office of reps on one address polling their own live calls
@@ -60,6 +64,10 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ id: 
 }
 
 export async function POST(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
+  // A coarse limit by address first, so a signed-out flood doesn't reach the sign-in check unbounded (cross-exam
+  // round 70); high enough for an office of reps on one address. The per-person limit follows the sign-in.
+  const flood = rateLimit(req, { id: "remote-live-tips-send-addr", windowMs: 60_000, max: 240 });
+  if (flood) return flood;
   const ctx = await resolveApiAuth(req);
   if (!ctx) return NextResponse.json({ error: "Your sign-in has ended. Sign in again." }, { status: 401 });
   // Per person, not per address (supervisor round 69): an office of reps on one address polling their own live calls
@@ -76,6 +84,11 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
   const text = typeof body.text === "string" ? body.text.trim() : "";
   const key = typeof body.key === "string" ? body.key : "";
   if (!text) return NextResponse.json({ error: "Write the tip first." }, { status: 400 });
+  // A control character can't be stored (a NUL fails every write) and a tip of only invisible characters shows blank
+  // (cross-exam round 70).
+  // eslint-disable-next-line no-control-regex
+  if (/[\u0000-\u0008\u000b-\u001f\u007f]/.test(text)) return NextResponse.json({ error: "The tip has a character that can't be sent. Retype it." }, { status: 400 });
+  if (!text.replace(/[\s\u200b-\u200d\u2060\ufeff]/g, "")) return NextResponse.json({ error: "Write the tip first." }, { status: 400 });
   if (text.length > TIP_MAX) return NextResponse.json({ error: `A tip is up to ${TIP_MAX} characters.` }, { status: 400 });
   if (!UUID.test(key)) return NextResponse.json({ error: "Couldn't read the tip." }, { status: 400 });
 

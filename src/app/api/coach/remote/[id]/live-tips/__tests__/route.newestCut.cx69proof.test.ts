@@ -38,5 +38,8 @@ describe("cross-exam round 69: the newest tips on a long call", () => {
     const res = await GET(r as never, { params: Promise.resolve({ id: "s1" }) });
     const j = (await res.json()) as { tips: Array<{ id: number }> };
     expect(j.tips.at(-1)?.id).toBe(250);
+    // Review round 70: the newest 200, oldest first (51..250).
+    expect(j.tips).toHaveLength(200);
+    expect(j.tips[0]?.id).toBe(51);
   });
 });
