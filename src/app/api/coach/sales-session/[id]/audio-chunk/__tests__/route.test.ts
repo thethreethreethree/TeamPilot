@@ -161,10 +161,11 @@ describe("POST audio-chunk — the recorder start (0300)", () => {
     expect(await res.json()).toMatchObject({ removed: true });
     expect(upd.removed).toEqual([["co1/s1/chunks/4.webm"]]);
   });
-  it("a failed re-check keeps the stored chunk (unknown is not removed)", async () => {
+  it("a failed re-check removes the stored chunk and asks for it again (cross-exam round 68)", async () => {
     upd.recheckError = { message: "boom" };
     const res = await POST(req({ seq: "4" }), ctx);
-    expect(res.status).toBe(200);
-    expect(upd.removed).toEqual([]);
+    expect(res.status).toBe(503);
+    expect(upd.removed).toHaveLength(1);
+    expect(String(upd.removed[0])).toMatch(/4/);
   });
 });

@@ -1,3 +1,4 @@
+// @vitest-environment jsdom
 import { describe, it, expect, vi, beforeEach } from "vitest";
 
 /**
@@ -13,6 +14,7 @@ vi.mock("@/lib/supabase/client", () => ({
 }));
 
 import { persistRecording } from "../persistRecording";
+import { recordingHolds } from "@/lib/recordingHold";
 
 const blob = new Blob([new Uint8Array([1, 2, 3])], { type: "audio/webm" });
 
@@ -71,5 +73,23 @@ describe("persistRecording", () => {
       { ok: false, body: { error: "stamp failed" } },
     ]);
     await expect(persistRecording("s", blob)).rejects.toThrow();
+  });
+
+  // Cross-exam round 68: the save holds the automatic update for as long as it runs, and gives it back either way.
+  it("holds the update while saving and gives it back when done", async () => {
+    let during = -1;
+    uploadToSignedUrl.mockImplementation(async () => ((during = recordingHolds()), { error: null }));
+    mockFetch([
+      { ok: true, body: { bucket: "assets", storagePath: "co1/x/live.webm", token: "tok" } },
+      { ok: true, body: { ok: true } },
+    ]);
+    await persistRecording("sess1", blob);
+    expect(during).toBe(1);
+    expect(recordingHolds()).toBe(0);
+  });
+  it("gives the hold back when the save fails", async () => {
+    mockFetch([{ ok: false, body: { error: "sign failed" } }]);
+    await expect(persistRecording("s", blob)).rejects.toThrow();
+    expect(recordingHolds()).toBe(0);
   });
 });

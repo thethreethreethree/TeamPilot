@@ -18,6 +18,8 @@ import { CALL_CONTENT_EVENTS, endpointSecret, sendSigned, webhookBody, webhooksC
  */
 export const maxDuration = 300;
 const BATCH = 50;
+// Recorded as the attempt of a call.brief_ready that a newer brief replaced (cross-exam round 68); shown in settings.
+const SUPERSEDED = "Not sent, because a newer summary of this call goes in its own delivery";
 
 export async function GET(req: NextRequest) {
   const cronSecret = process.env.CRON_SECRET;
@@ -44,6 +46,7 @@ export async function GET(req: NextRequest) {
   let claimErrors = 0;
   let held = 0;
   let recordErrors = 0;
+  let superseded = 0;
   for (const d of due) {
     const sid = (d.payload as { sessionId?: unknown } | null)?.sessionId;
     if (typeof sid === "string") {
@@ -80,11 +83,40 @@ export async function GET(req: NextRequest) {
       continue;
     }
     // call.to_crm (0330) and call.brief_ready (0611): the queue holds only the call's id; the content is assembled now,
-    // so it is current and an erased call sends only what is left. call.brief_ready also names the transcript version
-    // its brief was written from, so a CRM can tell a corrected transcript's resend from the first one.
+    // so it is current and an erased call sends only what is left. The content is always the call's newest brief, so a
+    // call.brief_ready for an older transcript version is not sent once a newer brief exists: its own delivery carries
+    // that content (cross-exam round 68: both went out with the newest brief, the older one labelled with its old version).
     let payload = d.payload;
     let readFailed: string | null = null;
-    if (CALL_CONTENT_EVENTS.includes(d.event)) {
+    if (d.event === "call.brief_ready") {
+      const v = (d.payload as { transcriptVersion?: unknown } | null)?.transcriptVersion;
+      const s = (d.payload as { sessionId?: unknown } | null)?.sessionId;
+      if (typeof v === "number" && typeof s === "string") {
+        const { data: newer, error: nErr } = await admin
+          .from("remote_call_briefs")
+          .select("transcript_version")
+          .eq("company_id", d.company_id)
+          .eq("session_id", s)
+          .gt("transcript_version", v)
+          .limit(1);
+        if (nErr) {
+          console.error(`[webhooks/send-cron] newer-brief check failed delivery=${d.delivery_id}: ${nErr.message}`);
+          readFailed = "Couldn't check for a newer summary of this call; will retry.";
+        } else if ((newer ?? []).length > 0) {
+          const { error: sErr } = await admin.from("webhook_attempts").insert({
+            company_id: d.company_id, delivery_id: d.delivery_id, attempt_no: d.attempts + 1, ok: true, status: null,
+            error: SUPERSEDED,
+          });
+          if (sErr && sErr.code !== "23505") {
+            recordErrors += 1;
+            console.error(`[webhooks/send-cron] superseded attempt not recorded delivery=${d.delivery_id}: ${sErr.message}`);
+          }
+          superseded += 1;
+          continue;
+        }
+      }
+    }
+    if (!readFailed && CALL_CONTENT_EVENTS.includes(d.event)) {
       const sid = (d.payload as { sessionId?: unknown } | null)?.sessionId;
       const version = (d.payload as { transcriptVersion?: unknown } | null)?.transcriptVersion;
       const extra = d.event === "call.brief_ready" ? { transcriptVersion: typeof version === "number" ? version : null } : {};
@@ -120,9 +152,9 @@ export async function GET(req: NextRequest) {
     if (r.ok) delivered += 1;
     else failed += 1;
   }
-  if (claimErrors) return NextResponse.json({ error: "Some webhooks couldn't be checked or claimed, so they weren't sent.", tried: due.length, delivered, failed, skipped, held, claimErrors, recordErrors }, { status: 500 });
-  if (recordErrors) return NextResponse.json({ error: "Some attempts were sent but not recorded; they may be sent again.", tried: due.length, delivered, failed, skipped, held, recordErrors }, { status: 500 });
-  return NextResponse.json({ tried: due.length, delivered, failed, skipped, held, bounded: due.length >= BATCH });
+  if (claimErrors) return NextResponse.json({ error: "Some webhooks couldn't be checked or claimed, so they weren't sent.", tried: due.length, delivered, failed, skipped, held, superseded, claimErrors, recordErrors }, { status: 500 });
+  if (recordErrors) return NextResponse.json({ error: "Some attempts were sent but not recorded; they may be sent again.", tried: due.length, delivered, failed, skipped, held, superseded, recordErrors }, { status: 500 });
+  return NextResponse.json({ tried: due.length, delivered, failed, skipped, held, superseded, bounded: due.length >= BATCH });
 }
 
 /** Longer than a run's whole budget (maxDuration 300 s): a claim this old with no attempt belongs to a run that died. */

@@ -36,7 +36,7 @@ const addBtn = () => screen.getByRole("button", { name: /Add webhook|Adding/ }) 
  * 0611 (Gong C-PLAT-19, 2027-01-02): "Every call's summary and next steps" goes to the CRM by itself, so a new address
  * starts with it unticked; ticking it sends it with the add. The panel says how to change an address's events.
  */
-const WORDS = "Every call's summary and next steps, sent to your CRM by themselves about 10 minutes after they're written";
+const WORDS = "Each phone or video sales call's summary and next steps, sent to your CRM by themselves about 10 minutes after they're written";
 describe("Webhooks: automatic CRM sending is opt-in", () => {
   it("starts unticked and is left out of the add; the other events go", async () => {
     const posts: Array<{ events?: string[] }> = [];
@@ -67,5 +67,21 @@ describe("Webhooks: automatic CRM sending is opt-in", () => {
     expect(posts[0]!.events).toContain("call.brief_ready");
     const region = screen.getByRole("region", { name: "Webhooks" });
     expect(await within(region).findAllByText(WORDS)).not.toHaveLength(0);
+  });
+  it("a summary closed because a newer one replaced it says it wasn't sent, never delivered (cross-exam round 68)", async () => {
+    const last = { ok: true, status: null, error: "Not sent, because a newer summary of this call goes in its own delivery", at: "2027-01-02T10:00:00Z", event: "call.brief_ready" };
+    serve({ list: async () => res(200, { configured: true, endpoints: [{ ...EP, events: ["call.brief_ready"], last }] }) });
+    render(<ProtectionSettings />);
+    const region = await screen.findByRole("region", { name: "Webhooks" });
+    const line = await within(region).findByText(/^Last: Not sent, because a newer summary of this call goes in its own delivery, /);
+    expect(line.textContent).not.toMatch(/delivered/);
+  });
+  it("says the CRM events send the call itself, names included, and that a corrected call is sent again (supervisor round 68)", async () => {
+    serve({ list: async () => res(200, { configured: true, endpoints: [] }) });
+    render(<ProtectionSettings />);
+    const region = await screen.findByRole("region", { name: "Webhooks" });
+    expect(region.textContent).toMatch(/The two CRM events are different: they send the call itself, with the client's and prospect's names, the summary, key points, next steps and the follow-up draft\./);
+    expect(region.textContent).toMatch(/A call is sent again when its transcript is corrected\./);
+    expect(region.textContent).toMatch(/the new one gets its own signing key, and sends still waiting for the old one stop/);
   });
 });

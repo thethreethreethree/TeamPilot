@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Headphones } from "lucide-react";
 import { holdForRecording } from "@/lib/recordingHold";
+import { LiveTipBox } from "./LiveTipBox";
 
 /**
  * Listen in on a live call (C-CI-34, 2026-12-26), about 15 seconds behind it. The rep's recorder uploads a chunk of
@@ -12,10 +13,10 @@ import { holdForRecording } from "@/lib/recordingHold";
  */
 type State =
   | { kind: "idle" }
-  | { kind: "starting"; catching?: number; mb?: number }
+  | { kind: "starting"; catching?: number; mb?: number; busy?: boolean }
   // Supervisor round 64: "waiting" is before any audio is stored; "waiting" on playing is a browser that wouldn't start
   // the audio it has loaded by itself; "ending" is a call that ended while its last seconds still play.
-  | { kind: "waiting" }
+  | { kind: "waiting"; busy?: boolean }
   | { kind: "playing"; waiting: boolean; stalled?: boolean; gap?: boolean; busy?: boolean }
   | { kind: "ending"; line: string }
   | { kind: "stopped"; line: string; alert: boolean; noRetry?: boolean };
@@ -58,6 +59,8 @@ export const UNSUPPORTED_LINE = "This browser can't play the call while it is li
 export const BUSY_LINE = "EloState is busy right now, so this call's audio is arriving late. Still trying; nothing is wrong with the rep's recording.";
 export const BUSY_STOP_LINE =
   "Listening stopped: EloState has been too busy to send this call's audio for 3 minutes. Listen again in a minute.";
+/** A connecting or waiting listen marked busy; any other state is left as it is. */
+const busyBeforeAudio = (s: State): State => (s.kind === "starting" || s.kind === "waiting" ? { ...s, busy: true } : s);
 export const FULL_LINE = "Listening stopped: this browser had no room for more of the call's audio. Listen again to hear the call as it is now.";
 
 /** Where the next read starts: the route's X-Next-Seq for a batch, else the chunk after this one. */
@@ -236,6 +239,8 @@ export function LiveListen({ sessionId, live = true }: { sessionId: string; live
     const span = now - r.busySince;
     if (span >= STALL_STOP_MS) return stop(BUSY_STOP_LINE, false);
     if (r.started && span >= STALL_MS) setState((s) => ({ kind: "playing", waiting: s.kind === "playing" && s.waiting, busy: true }));
+    // Cross-exam round 68: while a long call is still being caught up, the same minute is said as busy too.
+    else if (span >= STALL_MS) setState(busyBeforeAudio);
     r.timer = setTimeout(() => void tickRef.current(id), RATE_WAIT_MS);
   }, [stop]);
   const tickRef = useRef<(id: number) => Promise<void>>(async () => undefined);
@@ -250,7 +255,6 @@ export function LiveListen({ sessionId, live = true }: { sessionId: string; live
         // (supervisor round 65: here it stopped, and Listen again began from the call's start).
         return busy(r, id);
       }
-      r.busySince = null;
       if (!head.ok) {
         if (head.status >= 500) throw new Error("unavailable");
         if (head.status === 409 && r.started) return refuse(id, head, finish);
@@ -290,9 +294,11 @@ export function LiveListen({ sessionId, live = true }: { sessionId: string; live
           await append(r.sb!, bytes, r.started);
           r.next = next;
           r.lastNew = Date.now();
+          r.busySince = null;
         }
       }
       r.misses = 0;
+      r.busySince = null; // a whole check ran with no 429 (cross-exam round 68: not on the count's 200 alone)
       const a = audioRef.current;
       if (ended && r.started) return finish(endLine);
       if (ended && !(r.sb && r.sb.buffered.length > 0)) return stop(endLine, false);
@@ -360,6 +366,8 @@ export function LiveListen({ sessionId, live = true }: { sessionId: string; live
       const now = Date.now();
       r.busySince ??= now;
       if (now - r.busySince >= STALL_STOP_MS) return stop(BUSY_STOP_LINE, false);
+      // Cross-exam round 68: said after a minute before the first audio too, not only "Connecting" until the stop.
+      if (now - r.busySince >= STALL_MS) setState(busyBeforeAudio);
       r.timer = setTimeout(() => void check(id), RATE_WAIT_MS);
     };
     try {
@@ -367,7 +375,6 @@ export function LiveListen({ sessionId, live = true }: { sessionId: string; live
       if (run.current?.id !== id) return;
       if (!head || head.status >= 500) return miss();
       if (head.status === 429) return busyCheck();
-      run.current!.busySince = null;
       if (!head.ok) return refuse(id, head, (line) => stop(line, head.status !== 409));
       run.current!.misses = 0;
       const { chunks, gap, ended, line } = (await head.json()) as { chunks?: number; gap?: boolean; ended?: boolean; line?: string };
@@ -384,7 +391,7 @@ export function LiveListen({ sessionId, live = true }: { sessionId: string; live
       const first = await fetch(`${base}?batch=1&seq=0&until=${chunks}`, { cache: "no-store" }).catch(() => null);
       if (run.current?.id !== id) return;
       if (first?.status === 429) return busyCheck();
-      if (first) run.current!.busySince = null;
+      if (first?.ok) run.current!.busySince = null;
       if (!first || first.status >= 500 || first.status === 404) return miss();
       if (!first.ok) return refuse(id, first, (line) => stop(line, first.status !== 409));
       const type = mediaTypeFor(first.headers.get("Content-Type") ?? "audio/webm");
@@ -463,9 +470,11 @@ export function LiveListen({ sessionId, live = true }: { sessionId: string; live
       {state.kind === "playing" && state.waiting && (
         <p role="status" className="text-xs text-secondary">The call&apos;s audio is loaded. Press play to hear it.</p>
       )}
-      {state.kind === "playing" && state.busy && <p role="status" className="text-xs text-secondary">{BUSY_LINE}</p>}
+      {(state.kind === "playing" || state.kind === "starting" || state.kind === "waiting") && state.busy && <p role="status" className="text-xs text-secondary">{BUSY_LINE}</p>}
       {state.kind === "playing" && state.stalled && <p role="status" className="text-xs text-secondary">{state.gap ? GAP_LINE : STALL_LINE}</p>}
       {state.kind === "ending" && <p role="status" className="text-xs text-secondary">{state.line} Its last seconds are still playing.</p>}
+      {/* C-CI-34 (2027-01-02): once the listen is on the call's record, a short written tip can go to the rep. */}
+      {live && (state.kind === "waiting" || state.kind === "playing") && <LiveTipBox sessionId={sessionId} />}
       {state.kind === "stopped" && (
         <p role={state.alert ? "alert" : "status"} className={`text-xs ${state.alert ? "text-amber-700 dark:text-amber-300" : "text-secondary"}`}>
           {state.line}

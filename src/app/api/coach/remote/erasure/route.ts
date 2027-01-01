@@ -51,6 +51,9 @@ const MISSING = new Set(["PGRST205", "PGRST202", "42P01", "42883"]);
 
 type Match = { session_id: string; started_at: string; agent_id: string; client_label: string | null; context: string; snippet: string | null };
 
+/** How long after a call ends its finish step may still write its summary and brief (finalize maxDuration 300 s, plus a minute). */
+const JUST_ENDED_MS = 6 * 60 * 1000;
+
 export const maxDuration = 300;
 
 /**
@@ -220,22 +223,33 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: "Some of those don't mention this customer. Search again and pick from the results." }, { status: 400 });
   }
   // A call still going on keeps recording, transcribing and uploading after it is erased, so its customer's words would
-  // be stored again (supervisor round 67). Refused, nothing erased, until every asked call has ended.
-  let live = 0;
+  // be stored again (supervisor round 67). A call that ended moments ago is still having its summary, brief and notes
+  // written by the finish step (up to its 300 s budget), which would write them back after the erasure and queue them
+  // for a CRM (supervisor round 68). Both are refused, nothing erased, and the calls are named so they can be unticked.
+  const settledBefore = new Date(Date.now() - JUST_ENDED_MS).toISOString();
+  const liveIds: string[] = [];
+  const justEndedIds: string[] = [];
   for (let i = 0; i < asked.length; i += 150) {
     const chunk = asked.slice(i, i + 150);
-    const { data: rows, error: lErr } = await admin.from("coaching_sessions").select("id").eq("company_id", ctx.companyId).eq("status", "active").in("id", chunk);
+    const { data: rows, error: lErr } = await admin
+      .from("coaching_sessions")
+      .select("id, status")
+      .eq("company_id", ctx.companyId)
+      .in("id", chunk)
+      .or(`status.eq.active,ended_at.gt.${settledBefore}`);
     if (lErr) {
       console.error(`[erasure] live-call check failed company=${ctx.companyId}: ${lErr.message}`);
       return NextResponse.json({ error: "Couldn't check whether these calls have ended. Nothing was erased." }, { status: 500 });
     }
-    live += (rows ?? []).length;
+    for (const r of (rows ?? []) as Array<{ id: string; status: string | null }>) (r.status === "active" ? liveIds : justEndedIds).push(String(r.id));
   }
-  if (live > 0) {
-    return NextResponse.json(
-      { error: `${live === 1 ? "One of these calls is" : `${live} of these calls are`} still going on. Nothing was erased: erase once ${live === 1 ? "it has" : "they have"} ended.`, liveCalls: live },
-      { status: 409 },
-    );
+  const live = liveIds.length;
+  if (live > 0 || justEndedIds.length > 0) {
+    const error =
+      live > 0
+        ? `${live === 1 ? "One of these calls is" : `${live} of these calls are`} still going on, marked below. Nothing was erased: untick ${live === 1 ? "it" : "them"}, or erase once ${live === 1 ? "it has" : "they have"} ended. A call left open is normally closed by itself within 6 hours.`
+        : `${justEndedIds.length === 1 ? "One of these calls" : `${justEndedIds.length} of these calls`} ended less than 6 minutes ago, marked below, and ${justEndedIds.length === 1 ? "its" : "their"} summary may still be being written. Nothing was erased: erase again in a few minutes.`;
+    return NextResponse.json({ error, liveCalls: live, liveCallIds: liveIds, justEndedIds }, { status: 409 });
   }
 
   let hash: string;

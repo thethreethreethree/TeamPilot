@@ -1,4 +1,5 @@
 import { createClient } from "@/lib/supabase/client";
+import { holdForRecording } from "@/lib/recordingHold";
 
 /**
  * persistRecording — save a live-recorded audio blob to Storage and stamp the session's `audio_asset_url`,
@@ -16,6 +17,17 @@ import { createClient } from "@/lib/supabase/client";
  * whether to block, retry, or fall back to the manual upload UI.
  */
 export async function persistRecording(sessionId: string, blob: Blob): Promise<void> {
+  // The save holds the automatic update for as long as it runs (cross-exam round 68): the recorder's own hold is given
+  // back at Stop, and a reload during a large upload would lose the recording this exists to keep.
+  const release = holdForRecording();
+  try {
+    await saveRecording(sessionId, blob);
+  } finally {
+    release({ announce: false });
+  }
+}
+
+async function saveRecording(sessionId: string, blob: Blob): Promise<void> {
   // 1. Mint a signed upload target (server validates owner/manager access, size, type).
   const signRes = await fetch(
     `/api/coach/sales-session/${sessionId}/upload-recording/sign`,

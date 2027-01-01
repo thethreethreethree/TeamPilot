@@ -9,7 +9,11 @@ vi.mock("@/lib/supabase/admin", () => ({
       return db.hideBroken ? { data: null, error: { message: "boom" } } : { data: db.hidden.has(String(args.p_session)), error: null };
     },
     from: (table: string) => ({
-      select: () => ({ eq: () => ({ eq: () => ({ eq: () => ({ maybeSingle: async () => ({ data: { created_at: db.claimAt }, error: null }) }) }) }) }),
+      select: () =>
+        table === "remote_call_briefs"
+          ? // the newer-brief check (cross-exam round 68): no newer brief in these calls
+            { eq: () => ({ eq: () => ({ gt: () => ({ limit: async () => ({ data: [], error: null }) }) }) }) }
+          : { eq: () => ({ eq: () => ({ eq: () => ({ maybeSingle: async () => ({ data: { created_at: db.claimAt }, error: null }) }) }) }) },
       insert: async (row: Record<string, unknown>) => {
         if (table === "webhook_send_claims") {
           if (db.claimBroken) return { error: { code: "42P01", message: "missing" } };
@@ -36,6 +40,7 @@ vi.mock("@/lib/coach/remote/crmExport", () => {
     CrmReadError,
     buildCrmCall: vi.fn(async (_a: unknown, _c: string, sid: string) => {
       if (sid === "s-broken") throw new CrmReadError("summary read failed: boom");
+      if (sid === "s-gone") return null;
       return { call: { id: sid }, brief: { summary: "built at send time" } };
     }),
   };
@@ -72,6 +77,13 @@ describe("webhook send cron: call.brief_ready", () => {
     expect(body).toMatchObject({ delivered: 1 });
     const sent = String(vi.mocked(sendSigned).mock.calls.at(-1)![2]);
     expect(JSON.parse(sent)).toMatchObject({ id: "21", event: "call.brief_ready", data: { call: { id: "s7" }, brief: { summary: "built at send time" }, transcriptVersion: 2 } });
+  });
+  it("a call that is gone is sent as missing and still names its transcript version (cross-exam round 68)", async () => {
+    vi.mocked(sendSigned).mockClear();
+    db.due = [{ ...due(23, "https://crm.example.com"), event: "call.brief_ready", payload: { sessionId: "s-gone", transcriptVersion: 3 } }];
+    await GET(req("Bearer c"));
+    const sent = JSON.parse(String(vi.mocked(sendSigned).mock.calls.at(-1)![2]));
+    expect(sent.data).toEqual({ call: { id: "s-gone" }, missing: true, transcriptVersion: 3 });
   });
   it("a call whose parts can't be read is not sent; a failed try is recorded so it retries", async () => {
     vi.mocked(sendSigned).mockClear();

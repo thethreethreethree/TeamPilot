@@ -104,6 +104,23 @@ describe("supervisor round 67: busy is said as busy", () => {
     expect(screen.getByRole("button", { name: /Stop/ })).toBeTruthy();
   });
 
+  it("the busy line goes once the call's audio arrives again, and 2.5 minutes of 429s is not yet a stop (cross-exam round 68)", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    let open = false;
+    let chunks = 2;
+    stub(2, () => (open ? new Response(JSON.stringify({ chunks: ++chunks })) : tooMany()));
+    render(<LiveListen sessionId="s1" />);
+    fireEvent.click(screen.getByRole("button", { name: "Listen" }));
+    await waitFor(() => expect(appended).toBe(2));
+    await act(async () => { await vi.advanceTimersByTimeAsync(150_000); });
+    expect(said()).toContain(BUSY_LINE);
+    expect(said()).not.toContain(BUSY_STOP_LINE);
+    open = true;
+    await act(async () => { await vi.advanceTimersByTimeAsync(30_000); });
+    expect(said()).not.toContain(BUSY_LINE);
+    expect(screen.getByRole("button", { name: /Stop/ })).toBeTruthy();
+  });
+
   it("before any audio arrives, 3 minutes of 429s on the first check stop with the busy sentence", async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     stub(0, tooMany);

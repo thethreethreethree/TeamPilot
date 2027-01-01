@@ -114,6 +114,8 @@ type Session = {
   // typing it here lets After-Pitch offer the one-tap re-transcribe when the audio saved but the transcript
   // didn't land — the exact STT-outage recovery scenario that produces this screen's empty state.
   audioAssetUrl: string | null;
+  /** Set when the call's recording was deleted or erased (0610): it takes no recording again (supervisor round 68). */
+  audioRemovedAt?: string | null;
   territory: string | null;
   approach: string | null;
   offer: string | null;
@@ -971,6 +973,7 @@ export default function AfterPitchPage() {
                 onTranscriptArrived={generate}
                 arrivedAction="Build my review"
                 hasSavedRecording={!!session?.audioAssetUrl}
+                recordingRemoved={!!session?.audioRemovedAt}
                 // Auto-recover (#2): if the audio was saved (live capture failed but the recording is safe),
                 // re-transcribe it automatically so the rep lands on the one-tap "which voice is you?" instead
                 // of having to tap "Re-transcribe" first. Only when the first read of the call found it, once.

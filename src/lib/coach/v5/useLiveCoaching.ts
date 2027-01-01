@@ -346,6 +346,8 @@ export function useLiveCoaching(sessionId: string, context?: SalesContext) {
   const [error, setError] = useState<string | null>(null);
   // RECORDING_DELETED_LINE is said once per hook, not once per refused chunk (supervisor round 67).
   const recordingDeletedSaidRef = useRef(false);
+  // Kept in its own state (supervisor round 68): through setError, the next error replaced it and it was never said again.
+  const [recordingDeleted, setRecordingDeleted] = useState(false);
   // Visible cue lifecycle so failures show ON SCREEN, not just console
   // (the audio-cue debugging, 2026-06-27).
   const [cueStatus, setCueStatus] = useState<string>("");
@@ -1306,7 +1308,7 @@ export function useLiveCoaching(sessionId: string, context?: SalesContext) {
             void postAudioChunk(sessionId, audioChunkSeqRef.current++, e.data, recorderStartedAtRef.current, () => {
               if (recordingDeletedSaidRef.current) return;
               recordingDeletedSaidRef.current = true;
-              setError(RECORDING_DELETED_LINE);
+              setRecordingDeleted(true);
             });
           };
           rec.onstop = () => {
@@ -2095,6 +2097,7 @@ export function useLiveCoaching(sessionId: string, context?: SalesContext) {
     mode,
     setMode: updateMode,
     error,
+    recordingDeleted,
     start,
     stop,
     requestCue,

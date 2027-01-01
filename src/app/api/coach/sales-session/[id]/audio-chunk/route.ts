@@ -91,14 +91,16 @@ export async function POST(req: NextRequest, context: { params: Promise<{ id: st
   }
   // Check again now it is stored (supervisor round 67): a deletion that marked the call after the check above, and
   // cleared its chunk folder before this landed, would otherwise leave this piece behind for a later stitch to turn back
-  // into a recording. Unknown is not "not removed": the piece stays, as before, and the log says so. Keeping it is safe
-  // (cross-exam round 67 F2, closed): a stitch of a marked call is refused by the database (0612) and clears its chunks,
-  // while deleting it and asking for a retry would lose real audio whenever the database is briefly unreachable.
+  // into a recording. Unknown is not "not removed" either (cross-exam round 68, correcting round 67's closure): a piece
+  // kept on an unknown answer, for an ended call whose recording was deleted, is never stitched or swept, so it would
+  // stay. So the piece is removed and the recorder is asked to send it again; the live recorder sends until it lands
+  // (chunkRetry.ts), and the next try checks again.
   const { data: after, error: reErr } = await createAdminClient().from("coaching_sessions").select("audio_removed_at").eq("id", id).eq("company_id", companyId).maybeSingle();
-  if (reErr) console.error(`[audio-chunk] removal re-check failed session=${id} seq=${seq}: ${reErr.message}`);
-  else if ((after as { audio_removed_at?: string | null } | null)?.audio_removed_at) {
+  if (reErr || (after as { audio_removed_at?: string | null } | null)?.audio_removed_at) {
+    if (reErr) console.error(`[audio-chunk] removal re-check failed session=${id} seq=${seq}: ${reErr.message}`);
     const { error: rmErr } = await createAdminClient().storage.from(ASSETS_BUCKET).remove([storagePath]);
     if (rmErr) console.error(`[audio-chunk] late chunk not removed session=${id} seq=${seq}: ${rmErr.message}`);
+    if (reErr) return NextResponse.json({ error: "Couldn't check this call just now, so this piece wasn't kept. Send it again." }, { status: 503 });
     return NextResponse.json({ error: "This call's recording was deleted, so its audio isn't stored again.", removed: true }, { status: 410 });
   }
   if (seq === 0) await recordAudioStart(req, id, companyId, session.startedAt);

@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Radio, Square, Sparkles, Hand, CheckCircle2, Mic, AlertTriangle, Loader2 } from "lucide-react";
 import { useTapControls } from "@/lib/coach/v5/useTapControls";
-import { useLiveCoaching } from "@/lib/coach/v5/useLiveCoaching";
+import { useLiveCoaching, RECORDING_DELETED_LINE } from "@/lib/coach/v5/useLiveCoaching";
 import { notRecordingBanner } from "@/components/sales-coach/notRecordingBanner";
 import type { SalesContext } from "@/lib/data/salesCoach";
 import { SessionRecordingUpload } from "./SessionRecordingUpload";
@@ -73,6 +73,7 @@ export function LiveCoachingPanel({
     mode,
     setMode,
     error,
+    recordingDeleted,
     start,
     stop,
     requestCue,
@@ -711,6 +712,11 @@ export function LiveCoachingPanel({
       {error && (
         <p role="alert" className="text-xs text-amber-700 dark:text-amber-300 mt-2">
           {error}
+        </p>
+      )}
+      {recordingDeleted && (
+        <p role="status" className="text-xs text-amber-700 dark:text-amber-300 mt-2">
+          {RECORDING_DELETED_LINE}
         </p>
       )}
 

@@ -23,6 +23,7 @@ const NO_CUSTOMER_WORDS: Record<string, string> = {
   dial_step_claims: "0554: a step name ('ring'/'connect') and a time — no customer words; kept as a non-personal fact",
   call_share_links: "0399: ids, clip times, an expiry and a token hash — no words; an erased call leaves a link nothing to show",
   call_hides: "0337: which company phrase hid the call — the admin's own rule text, copied at hide time so the record says why; no transcript words are stored (the match is computed, not quoted)",
+  live_tips: "0614: a listener's own short tip to the rep during a live call — a person's own words, the stated 0285 exclusion (like comments and access-grant reasons); the customer's words stay in the erased tables",
   call_access_grants: "0336: who was given access and the admin's own reason — a person's retyped note, the stated 0285 exclusion (like comments); the call's words stay in the erased tables the shared view reads",
   remote_prospect_calls: "a link between ids",
   agent_point_ledger: "reason enum and a score snapshot (bands, points) — no words",

@@ -19,6 +19,8 @@ vi.mock("@/lib/coach/remote/marketErasure", () => ({ topicMembersOnlyIn: vi.fn(a
 const db = vi.hoisted(() => ({
   live: [] as string[],
   liveError: null as unknown,
+  liveQueries: [] as Array<{ company: unknown; ids: string[]; or: string }>,
+  justEnded: [] as string[],
   log: [] as string[],
   matches: [] as unknown[],
   inserts: [] as Array<{ table: string; row: Record<string, unknown> }>,
@@ -70,11 +72,24 @@ vi.mock("@/lib/supabase/admin", () => ({
     from: (table: string) => {
       const b: Record<string, unknown> = {};
       let liveCheck = false;
-      for (const m of ["select", "in", "not", "order", "limit"]) b[m] = () => b;
-      b.eq = (c: string, v: unknown) => ((liveCheck ||= c === "status" && v === "active"), b);
+      let company: unknown = undefined;
+      let inIds: string[] | null = null;
+      let orText = "";
+      for (const m of ["select", "not", "order", "limit"]) b[m] = () => b;
+      b.in = (_c: string, v: string[]) => ((inIds = v), b);
+      b.or = (f: string) => ((orText = f), (liveCheck ||= f.startsWith("status.eq.active,ended_at.gt.")), b);
+      b.eq = (c: string, v: unknown) => {
+        if (c === "company_id") company = v;
+        return b;
+      };
       b.then = (res: (v: unknown) => unknown) => {
-        // The still-going-on check (supervisor round 67): the asked calls that are active.
-        if (table === "coaching_sessions" && liveCheck) return res(db.liveError ? { data: null, error: db.liveError } : { data: db.live.map((id) => ({ id })), error: null });
+        // The still-going-on check (supervisor round 67): the asked calls that are active, within the ids asked about.
+        if (table === "coaching_sessions" && liveCheck) {
+          db.liveQueries.push({ company, ids: inIds ?? [], or: orText });
+          if (db.liveError) return res({ data: null, error: db.liveError });
+          const within = (id: string) => inIds === null || inIds.includes(id);
+          return res({ data: [...db.live.filter(within).map((id) => ({ id, status: "active" })), ...db.justEnded.filter(within).map((id) => ({ id, status: "ended" }))], error: null });
+        }
         if (table === "erasure_requests") return res({ data: db.requests, error: null });
         if (table === "erasure_completions") return res({ data: db.completionsError ? null : db.completions, error: db.completionsError });
         if (table === "profiles") return res({ data: [{ id: "ceo", full_name: "Casey CEO" }], error: null });
@@ -105,6 +120,8 @@ beforeEach(() => {
   process.env.SUPABASE_SERVICE_ROLE_KEY = "test-key";
   db.live = [];
   db.liveError = null;
+  db.liveQueries = [];
+  db.justEnded = [];
   db.log = [];
   db.inserts = [];
   db.matches = [M("s1"), M("s2")];
@@ -146,11 +163,37 @@ describe("POST /api/coach/remote/erasure", () => {
     db.live = ["s2"];
     const res = await POST(post({ action: "erase", kind: "phone", value: "5550100123", sessionIds: ["s1", "s2"] }));
     expect(res.status).toBe(409);
-    expect(await res.json()).toMatchObject({ liveCalls: 1, error: "One of these calls is still going on. Nothing was erased: erase once it has ended." });
+    expect(await res.json()).toMatchObject({ liveCalls: 1, liveCallIds: ["s2"], justEndedIds: [], error: "One of these calls is still going on, marked below. Nothing was erased: untick it, or erase once it has ended. A call left open is normally closed by itself within 6 hours." });
     expect(marked.ids).toEqual([]);
     expect(db.inserts.filter((i) => i.table === "erasure_requests")).toEqual([]);
     expect(removeRecordingAudio).not.toHaveBeenCalled();
     expect(removeSessionChunks).not.toHaveBeenCalled();
+  });
+  it("a call that ended under 6 minutes ago is refused too, named, nothing erased: its summary may still be written (supervisor round 68)", async () => {
+    marked.ids = [];
+    db.justEnded = ["s1"];
+    const before = Date.now();
+    const res = await POST(post({ action: "erase", kind: "phone", value: "5550100123", sessionIds: ["s1", "s2"] }));
+    expect(res.status).toBe(409);
+    expect(await res.json()).toMatchObject({ liveCalls: 0, liveCallIds: [], justEndedIds: ["s1"], error: "One of these calls ended less than 6 minutes ago, marked below, and its summary may still be being written. Nothing was erased: erase again in a few minutes." });
+    const at = Date.parse(db.liveQueries[0]!.or.replace("status.eq.active,ended_at.gt.", ""));
+    expect(before - at).toBeGreaterThanOrEqual(6 * 60 * 1000 - 50);
+    expect(before - at).toBeLessThan(6 * 60 * 1000 + 1000);
+    expect(marked.ids).toEqual([]);
+    expect(db.inserts.filter((i) => i.table === "erasure_requests")).toEqual([]);
+    expect(removeRecordingAudio).not.toHaveBeenCalled();
+  });
+  it("a call still going on past the first 150 asked is found too, and every check is this company's (cross-exam round 68)", async () => {
+    marked.ids = [];
+    const ids = Array.from({ length: 200 }, (_, i) => `s${i}`);
+    db.matches = ids.map(M);
+    db.live = ["s180"];
+    const res = await POST(post({ action: "erase", kind: "phone", value: "5550100123", sessionIds: ids }));
+    expect(res.status).toBe(409);
+    expect(await res.json()).toMatchObject({ liveCalls: 1 });
+    expect(db.liveQueries.map((q) => q.ids.length)).toEqual([150, 50]);
+    expect(db.liveQueries.every((q) => q.company === "co1")).toBe(true);
+    expect(marked.ids).toEqual([]);
   });
   it("the still-going-on check failing stops the erasure before anything happens", async () => {
     marked.ids = [];

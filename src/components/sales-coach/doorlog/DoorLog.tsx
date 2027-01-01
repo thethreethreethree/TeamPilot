@@ -12,6 +12,7 @@ import { computeLocalSalesDate, deviceTimeZone } from "@/lib/coach/doorlog/sales
 import { createClient } from "@/lib/supabase/client";
 import { isRetryableStatus, needsSessionRefresh, failReasonFor } from "@/lib/coach/doorlog/saveRetry";
 import { useDoorRecorder, type CaptureDiag } from "./useDoorRecorder";
+import { holdForRecording, type ReleaseHold } from "@/lib/recordingHold";
 import { isCaptureViable } from "@/lib/coach/captureDiag";
 
 // Online-only send. The client offline queue (IndexedDB + auto-drain) is WITHHELD for now — founder
@@ -100,6 +101,15 @@ export function DoorLog() {
   } | null>(null);
   // Minted at Record-tap, read at Save (a ref so the async chunk uploads + save never see a stale closure).
   const recordingIdRef = useRef<string | null>(null);
+  // Cross-exam round 68: the recorder gives its hold back at Stop, but the pitch's audio is then only in this page
+  // until its save lands (naming, then sendPitch). This hold keeps the automatic update from reloading over it, from
+  // Stop until the save settles or the recording is dropped.
+  const saveHoldRef = useRef<ReleaseHold | null>(null);
+  const releaseSaveHold = useCallback(() => {
+    saveHoldRef.current?.({ announce: false });
+    saveHoldRef.current = null;
+  }, []);
+  useEffect(() => () => releaseSaveHold(), [releaseSaveHold]);
   const [busy, setBusy] = useState(false);
   const [micDenied, setMicDenied] = useState(false);
   // No-mic path (founder 2026-08-21): true while the rep is tagging an outcome they DIDN'T record (mic
@@ -371,9 +381,10 @@ export function DoorLog() {
     });
     setKpi((k) => (k ? { ...k, doorsKnocked: k.doorsKnocked + 1 } : k));
     setRecorded(null);
+    releaseSaveHold();
     setNoRecord(false);
     setState((s) => transition(s, { type: "NO_ANSWER" }));
-  }, [localDate, postDoorLog, loadKpi, offerUndo]);
+  }, [localDate, postDoorLog, loadKpi, offerUndo, releaseSaveHold]);
 
   // No-mic path (founder 2026-08-21): jump straight to the OUTCOME screen without recording, so a rep
   // whose mic is unavailable can still log Sold / Go-Back / Not-Interested — previously they could log
@@ -405,10 +416,11 @@ export function DoorLog() {
       });
       setKpi((k) => (k ? { ...k, doorsKnocked: k.doorsKnocked + 1 } : k));
       setRecorded(null);
+      releaseSaveHold();
       setNoRecord(false);
       setState("idle");
     },
-    [localDate, postDoorLog, loadKpi, offerUndo]
+    [localDate, postDoorLog, loadKpi, offerUndo, releaseSaveHold]
   );
 
   const recordPitch = useCallback(async () => {
@@ -429,6 +441,9 @@ export function DoorLog() {
   }, [recorder]);
 
   const stopRecord = useCallback(async () => {
+    // Taken before the recorder gives its own back, so there is no moment with neither held.
+    saveHoldRef.current?.({ announce: false });
+    saveHoldRef.current = holdForRecording();
     const result = await recorder.stop();
     setRecorded({ ...result, recordingId: recordingIdRef.current });
     setState((s) => transition(s, { type: "STOP_RECORD" }));
@@ -490,6 +505,8 @@ export function DoorLog() {
     setSendError(null);
     setNotice(null);
     const id = newId();
+    const hold = saveHoldRef.current; // given back once this save settles, not when the screen moves on
+    saveHoldRef.current = null;
     // Fire-and-forget the upload + POST so the rep returns to IDLE immediately (zero waiting). Online-only:
     // there is no client retry (offline queue withheld); server dedupe on clientKnockId still prevents dups.
     // sendPitch NEVER loses the outcome: no usable audio → it logs the disposition as a knock and reports
@@ -518,7 +535,7 @@ export function DoorLog() {
       // in IDLE. The result itself processes async; the button just opens that pitch's report-card detail.
       else setJustSavedPitch(true);
       void loadKpi();
-    });
+    }).finally(() => hold?.({ announce: false }));
     setKpi((k) => (k ? { ...k, doorsKnocked: k.doorsKnocked + 1 } : k));
     setRecorded(null);
     setName("");

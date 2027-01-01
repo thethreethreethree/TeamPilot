@@ -29,6 +29,7 @@ import { LinkProgress } from "@/components/sales-coach/ui/NavigationProgress";
 import { SessionRecordingUpload } from "@/components/sales-coach/SessionRecordingUpload";
 import { LiveCoachingPanel } from "@/components/sales-coach/LiveCoachingPanel";
 import { LiveListen } from "@/components/remote-sales/LiveListen";
+import { CallLiveTips } from "@/components/remote-sales/CallLiveTips";
 import { CallLiveListens } from "@/components/remote-sales/CallLiveListens";
 import { LearningHint } from "@/components/learning/LearningHint";
 import { speakerName } from "@/lib/coach/v5/speakerName";
@@ -121,6 +122,8 @@ type Session = {
   offer: string | null;
   outcome: SalesOutcome | null;
   dealValue: number | null;
+  /** Set when the call's recording was deleted or erased (0610); getSession returns it. It takes no recording again. */
+  audioRemovedAt?: string | null;
   // Present when a recording was saved (getSession returns it). Used to offer the
   // re-transcribe-from-storage recovery when the transcript is empty.
   audioAssetUrl: string | null;
@@ -831,6 +834,7 @@ export function SessionDetailView({ module }: { module: SessionModule }) {
           <HiddenCallNotice sessionId={id} />
           {/* Cross-exam round 66: who listened live is on this page too, for the rep to see (the listener is told the rep sees it). */}
           <CallLiveListens sessionId={id} live={false} />
+          <CallLiveTips sessionId={id} live={false} isRep={!!viewerId && viewerId === session?.agentId} />
           <StageChips sessionId={id} hideWhenReady onChange={watcher ? refreshOnStage : undefined} />
           <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(0,26rem)] lg:items-start">
             <div className="lg:sticky lg:top-4 lg:order-2">
@@ -986,6 +990,10 @@ export function SessionDetailView({ module }: { module: SessionModule }) {
         {!coachingView && !loading && module === "remote_sales" && session && isRemoteContext(session.context) && !macroLiveRep && <CallContacts sessionId={id} />}
         {/* Review round 64: who listened live, on the call for its rep to see (and a manager over the rep). */}
         {!loading && session && isRemoteContext(session.context) && <CallLiveListens sessionId={id} live={session.status === "active"} />}
+        {/* C-CI-34 (2027-01-02): tips sent to the rep during the live call, on the call for them and their managers. */}
+        {!loading && session && isRemoteContext(session.context) && (
+          <CallLiveTips sessionId={id} live={session.status === "active"} isRep={!!viewerId && viewerId === session.agentId} />
+        )}
         {/* F17.3: a manager turns this call into a practice scenario (drafted by AI, edited, saved linked to the call). */}
         {!coachingView && !loading && module === "remote_sales" && session && isRemoteContext(session.context) && session.status !== "active" && <ScenarioFromCallLink sessionId={id} />}
         {/* F3.8 (0336): company admins give one teammate access to this call; renders nothing for anyone else. */}
@@ -1700,6 +1708,7 @@ export function SessionDetailView({ module }: { module: SessionModule }) {
                 onLabeled={openNaming}
                 onTranscriptArrived={load}
                 hasSavedRecording={!!session?.audioAssetUrl}
+                recordingRemoved={!!session?.audioRemovedAt}
                 // The call's own rep confirms consent; a manager uploading for them is not asked for a promise only the rep
                 // can make (independent review 2026-11-22: the 403 had blocked manager uploads).
                 requireConsent={!!session && isRemoteContext(session.context) && !!viewerId && session.agentId === viewerId}

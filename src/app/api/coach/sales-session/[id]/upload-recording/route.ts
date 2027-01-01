@@ -147,15 +147,18 @@ export async function POST(
     );
   }
   // A call whose recording was deleted or erased takes no recording again (0610/0612, supervisor round 67). The database
-  // refuses the pointer too (0612), so a deletion landing after this check is still caught below.
-  if (session.audioRemovedAt) return NextResponse.json({ error: AUDIO_REMOVED_LINE, removed: true }, { status: 410 });
+  // refuses the pointer too (0612), so a deletion landing after this check is still caught below. A finalize's bytes are
+  // already in storage, so it is refused further down, once the path is known to be this call's upload, and the bytes
+  // are deleted with it (cross-exam round 68).
+  const isFinalize = (req.headers.get("content-type") ?? "").includes("application/json");
+  if (session.audioRemovedAt && !isFinalize) return NextResponse.json({ error: AUDIO_REMOVED_LINE, removed: true }, { status: 410 });
 
   // ── Direct-to-storage finalize (JSON branch) ────────────────────────────────
   // The browser already PUT the bytes straight to Storage via a signed target
   // (/upload-recording/sign), bypassing the ~4.5 MB Vercel serverless body limit that
   // killed real phone recordings on the multipart path below. Here we get only the
   // { storagePath } and transcribe FROM storage (same work as /retranscribe).
-  if ((req.headers.get("content-type") ?? "").includes("application/json")) {
+  if (isFinalize) {
     const body = (await readJsonObject(req).catch(() => null)) as
       | { storagePath?: string; persistOnly?: boolean }
       | null;
@@ -208,6 +211,8 @@ export async function POST(
       if ((calls.data ?? []).length > 0 || (files.data ?? []).length > 0) {
         return NextResponse.json({ error: "That isn't an upload made for this call. Please upload again." }, { status: 403 });
       }
+      // A minted upload of this company that nothing else holds: the one the browser just stored for this call.
+      if (session.audioRemovedAt) return refusedAfterRemoval(admin, id, storagePath);
     }
     // The client-claimed size/type is untrusted — read the REAL object from storage.
     const info = await getAssetObjectInfo(storagePath);

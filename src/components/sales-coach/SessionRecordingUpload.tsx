@@ -45,8 +45,12 @@ export function SessionRecordingUpload({
   onTranscriptArrived,
   arrivedAction,
   onAutoRetranscribe,
+  recordingRemoved = false,
 }: {
   sessionId: string;
+  /** The call's recording was deleted or erased (0610/0612): the server refuses another one for it, so the card says so
+   *  and where a recording can go instead, rather than offering an upload that answers 410 (supervisor round 68). */
+  recordingRemoved?: boolean;
   /** Reads the call again on the screen that shows its transcript, so lines that arrived after a lost answer are shown in
    *  place: "Reload the page" threw away whatever else was open or typed there (sweep 2026-12-25). */
   onTranscriptArrived?: () => Promise<unknown> | void;
@@ -352,6 +356,15 @@ export function SessionRecordingUpload({
   };
 
   // Speaker-selection step (after a successful upload).
+  if (recordingRemoved) {
+    return (
+      <p role="status" className="rounded-xl border border-default bg-surface p-3 text-xs text-secondary">
+        This call&apos;s recording was deleted, so it can&apos;t take another one. To review a recording of this call, start a
+        new call and upload it there.
+      </p>
+    );
+  }
+
   if (speakers.length > 0) {
     return (
       <section className="rounded-xl border border-ember-400/30 bg-ember-400/[0.04] p-4">

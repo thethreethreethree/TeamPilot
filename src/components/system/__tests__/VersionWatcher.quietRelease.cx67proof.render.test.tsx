@@ -69,4 +69,15 @@ describe("VersionWatcher: an update held by a listen or recording that ended qui
     await advance(2_000);
     expect(reload).toHaveBeenCalledTimes(1);
   });
+
+  it("a countdown refused while held is counted again, so a hold that ends with no event still updates the tab (cross-exam round 68)", async () => {
+    render(<VersionWatcher />);
+    document.body.dataset.recording = "1"; // held with no release event to come (the mark alone)
+    await advance(10);
+    await advance(IDLE + 10); // refused while held
+    expect(reload).not.toHaveBeenCalled();
+    delete document.body.dataset.recording; // no event
+    await advance(IDLE + 2_000); // the re-counted countdown, then the 1.5 s "Updating…" beat
+    expect(reload).toHaveBeenCalledTimes(1);
+  });
 });

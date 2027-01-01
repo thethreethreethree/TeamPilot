@@ -347,6 +347,8 @@ function ErasurePanel() {
   const [value, setValue] = useState("");
   const [found, setFound] = useState<{ hint: string; capped: boolean; matches: Found[]; dayPlans?: DayPlanMatch[]; prospects?: ProspectMatch[]; contacts?: PersonMatch[]; accounts?: PersonMatch[]; briefs?: BriefMatch[] } | null>(null);
   const [picked, setPicked] = useState<Set<string>>(new Set());
+  // Calls the last erase was refused for (supervisor round 68): still going on, or ended moments ago.
+  const [blocked, setBlocked] = useState<Map<string, "live" | "justEnded">>(new Map());
   // Reps' day plans that mention the customer (0322) — rep and day only; a plan's words are the rep's own.
   const [pickedPlans, setPickedPlans] = useState<Set<number>>(new Set());
   // Pipeline prospects whose name/organization mentions the customer (0323) — shown by name; ticked by default.
@@ -391,6 +393,7 @@ function ErasurePanel() {
       }
       const f = j as unknown as { hint: string; capped: boolean; matches: Found[]; dayPlans?: DayPlanMatch[]; prospects?: ProspectMatch[]; contacts?: PersonMatch[]; accounts?: PersonMatch[]; briefs?: BriefMatch[] };
       setFound(f);
+      setBlocked(new Map());
       setPicked(new Set(f.matches.map((m) => m.sessionId)));
       setPickedPlans(new Set((f.dayPlans ?? []).map((d) => d.id)));
       setPickedProspects(new Set((f.prospects ?? []).map((p) => p.id)));
@@ -410,6 +413,8 @@ function ErasurePanel() {
       const { ok, j } = await call({ action: "erase", kind, value, sessionIds: [...picked], dayPlanIds: [...pickedPlans], prospectIds: [...pickedProspects], contactIds: [...pickedContacts], accountIds: [...pickedAccounts] });
       if (!ok) {
         setMsg(String(j.error ?? "Nothing was erased."));
+        const ids = (k: string) => (Array.isArray(j[k]) ? (j[k] as unknown[]).map(String) : []);
+        setBlocked(new Map([...ids("justEndedIds").map((id) => [id, "justEnded"] as const), ...ids("liveCallIds").map((id) => [id, "live"] as const)]));
         return;
       }
       const plans = Number(j.plansErased ?? 0);
@@ -552,6 +557,11 @@ function ErasurePanel() {
                         {new Date(m.startedAt).toLocaleDateString(undefined, { dateStyle: "medium" })} · {CHANNEL_WORDS[m.channel] ?? m.channel} ·{" "}
                         {m.repName ?? "a former rep"}{m.clientLabel ? ` · ${m.clientLabel}` : ""}
                       </span>
+                      {blocked.has(m.sessionId) && (
+                        <span className="block font-medium text-amber-700 dark:text-amber-300">
+                          {blocked.get(m.sessionId) === "live" ? "Still going on" : "Ended less than 6 minutes ago"}
+                        </span>
+                      )}
                       {m.line && <span className="block truncate text-secondary">“{m.line}”</span>}
                     </span>
                   </li>
@@ -707,7 +717,7 @@ const EVENT_WORDS: Record<string, string> = {
   "agent.ran": "An agent acted on a deal (Engage → Agents)",
   "deal.created": "A pipeline deal is added",
   "deal.stage_changed": "A pipeline deal changes stage (incl. won / lost)",
-  "call.brief_ready": "Every call's summary and next steps, sent to your CRM by themselves about 10 minutes after they're written",
+  "call.brief_ready": "Each phone or video sales call's summary and next steps, sent to your CRM by themselves about 10 minutes after they're written",
 };
 // Sending every call by itself is a bigger step than the others, so a new endpoint starts with it unticked (0611).
 const OPT_IN_EVENTS = new Set(["call.brief_ready"]);
@@ -899,8 +909,10 @@ function WebhooksPanel() {
     <section className="rounded-xl border border-default bg-surface p-4" aria-label="Webhooks">
       <h3 className="text-sm font-semibold text-primary">Webhooks</h3>
       <p className="mt-1 text-xs text-secondary">
-        Tell your own systems when a call is scored, ends, or closes a deal. We send ids, times, outcome, deal value and
-        score, never what was said or the customer&apos;s name. Each request is signed so you can check it came from us.
+        Tell your own systems when a call is scored, ends, or closes a deal. Those send ids, times, outcome, deal value and
+        score, never what was said or the customer&apos;s name. The two CRM events are different: they send the call itself,
+        with the client&apos;s and prospect&apos;s names, the summary, key points, next steps and the follow-up draft. A call
+        is sent again when its transcript is corrected. Each request is signed so you can check it came from us.
       </p>
       {!data && loadFailed ? (
         <p role="alert" className="mt-3 text-xs text-muted">
@@ -930,7 +942,7 @@ function WebhooksPanel() {
                   <p className="mt-0.5 text-secondary">{e.events.map((ev) => EVENT_WORDS[ev] ?? ev).join(" · ")}</p>
                   <p className="mt-0.5 text-muted">
                     {e.last
-                      ? `Last: ${e.last.ok ? "delivered" : "failed"}${e.last.status ? ` (${e.last.status})` : e.last.error ? ` (${e.last.error})` : ""}, ${new Date(e.last.at).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" })}`
+                      ? `Last: ${e.last.ok && e.last.error ? e.last.error /* closed without sending (cross-exam round 68) */ : `${e.last.ok ? "delivered" : "failed"}${e.last.status ? ` (${e.last.status})` : e.last.error ? ` (${e.last.error})` : ""}`}, ${new Date(e.last.at).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" })}`
                       : data.historyUnreadable
                         ? "Couldn't load the last delivery."
                         : "Nothing sent yet."}
@@ -981,7 +993,7 @@ function WebhooksPanel() {
                 </label>
               ))}
             </fieldset>
-            <p className="text-xs text-secondary">An address already added keeps the events it was added with. To change them, turn it off and add it again with the boxes you want.</p>
+            <p className="text-xs text-secondary">An address already added keeps the events it was added with. To change them, turn it off and add it again with the boxes you want: the new one gets its own signing key, and sends still waiting for the old one stop.</p>
             <button type="submit" disabled={!!busy || shut || !url.trim() || events.size === 0}
               className="rounded-lg bg-ember-400 px-3 py-1.5 text-xs font-semibold text-ink-950 disabled:opacity-50">
               {busy === "add" ? "Adding…" : held && !shut ? "Add webhook again anyway" : "Add webhook"}
