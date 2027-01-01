@@ -4,6 +4,7 @@ import { errorText } from "@/lib/http/errorText";
 import type { CueMode } from "@/lib/data/salesCoach";
 import { persistRecording } from "@/lib/coach/v5/persistRecording";
 import { reportCaptureDiag, buildCaptureDiag } from "@/lib/coach/captureDiag";
+import { sendUntilStored } from "@/lib/coach/v5/chunkRetry";
 
 /**
  * useMeetingCoaching — the LIVE capture + cue loop for Meeting Coach (Team-Sync), sibling of useLiveCoaching but
@@ -51,22 +52,16 @@ type MeetingTurn = { speaker: "participant"; text: string };
  * Route path is sales-namespaced but session-generic (owner-gated on the coaching_sessions row).
  */
 function postMeetingAudioChunk(sessionId: string, seq: number, blob: Blob): Promise<boolean> {
-  const attempt = () =>
+  // Resolve true iff a chunk actually landed (audit M4) — so the hook can tell the facilitator the truth about
+  // whether the recording is durable, rather than an unconditional "saving now". Tried again with growing waits while
+  // the answer could change, like a sales call's chunks (supervisor round 69: one retry 1.5 s later lost a chunk for good
+  // when the route asked for it to be sent again).
+  return sendUntilStored(() =>
     fetch(`/api/coach/sales-session/${sessionId}/audio-chunk?seq=${seq}`, {
       method: "POST",
       headers: { "Content-Type": blob.type || "audio/webm" },
       body: blob,
-    }).then((r) => {
-      if (!r.ok) throw new Error(`chunk ${seq} HTTP ${r.status}`);
-      return true;
-    });
-  // Resolve true iff a chunk actually landed (audit M4) — so the hook can tell the facilitator the truth about
-  // whether the recording is durable, rather than an unconditional "saving now".
-  return attempt().catch(
-    () =>
-      new Promise<boolean>((resolve) => {
-        setTimeout(() => void attempt().then(() => resolve(true)).catch(() => resolve(false)), 1500);
-      })
+    }),
   );
 }
 

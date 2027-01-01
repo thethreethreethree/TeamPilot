@@ -106,3 +106,17 @@ describe("the live tip box", () => {
     expect(box().value).toBe("Too late");
   });
 });
+
+describe("cross-exam round 69: a busy answer keeps the press's key", () => {
+  it("the same words sent again after a 429 carry the same key, so the rep gets one tip", async () => {
+    const sent = stub([() => new Response("{}", { status: 429 }), ok]);
+    render(<LiveTipBox sessionId="s1" />);
+    type("Ask about their timeline");
+    send();
+    await waitFor(() => expect(screen.getByRole("alert").textContent).toMatch(/busy right now/));
+    send();
+    await waitFor(() => expect(screen.getByRole("status").textContent).toBe("Sent to the rep."));
+    expect(sent).toHaveLength(2);
+    expect(sent[1]!.key).toBe(sent[0]!.key);
+  });
+});

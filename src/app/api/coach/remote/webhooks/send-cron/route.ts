@@ -84,7 +84,7 @@ export async function GET(req: NextRequest) {
     }
     // call.to_crm (0330) and call.brief_ready (0611): the queue holds only the call's id; the content is assembled now,
     // so it is current and an erased call sends only what is left. The content is always the call's newest brief, so a
-    // call.brief_ready for an older transcript version is not sent once a newer brief exists: its own delivery carries
+    // call.brief_ready for an older transcript version is not sent once a later one is queued for the same endpoint, which carries
     // that content (cross-exam round 68: both went out with the newest brief, the older one labelled with its old version).
     let payload = d.payload;
     let readFailed: string | null = null;
@@ -92,12 +92,17 @@ export async function GET(req: NextRequest) {
       const v = (d.payload as { transcriptVersion?: unknown } | null)?.transcriptVersion;
       const s = (d.payload as { sessionId?: unknown } | null)?.sessionId;
       if (typeof v === "number" && typeof s === "string") {
+        // Only a LATER call.brief_ready queued for this same endpoint and call closes this one: the trigger that queues
+        // a newer brief skips an endpoint paused at that moment and swallows a failed enqueue, so a newer brief alone
+        // does not mean this CRM will get it (cross-exam round 69).
         const { data: newer, error: nErr } = await admin
-          .from("remote_call_briefs")
-          .select("transcript_version")
+          .from("webhook_deliveries")
+          .select("id")
           .eq("company_id", d.company_id)
-          .eq("session_id", s)
-          .gt("transcript_version", v)
+          .eq("endpoint_id", d.endpoint_id)
+          .eq("event", "call.brief_ready")
+          .eq("payload->>sessionId", s)
+          .gt("id", d.delivery_id)
           .limit(1);
         if (nErr) {
           console.error(`[webhooks/send-cron] newer-brief check failed delivery=${d.delivery_id}: ${nErr.message}`);
@@ -121,7 +126,11 @@ export async function GET(req: NextRequest) {
       const version = (d.payload as { transcriptVersion?: unknown } | null)?.transcriptVersion;
       const extra = d.event === "call.brief_ready" ? { transcriptVersion: typeof version === "number" ? version : null } : {};
       try {
-        const built = typeof sid === "string" ? await buildCrmCall(admin, d.company_id, sid, origin) : null;
+        const sent: { briefVersion?: number | null } = {};
+        const built = typeof sid === "string" ? await buildCrmCall(admin, d.company_id, sid, origin, sent) : null;
+        // Labelled with the version of the brief it carries: when no later delivery was queued for this endpoint, the
+        // older one carries the newest brief (cross-exam round 69).
+        if (d.event === "call.brief_ready" && typeof sent.briefVersion === "number") extra.transcriptVersion = sent.briefVersion;
         payload = built ? { ...built, ...extra } : { call: { id: sid ?? null }, missing: true, ...extra };
       } catch (e) {
         // A read failed: sending now would deliver a call with its summary or follow-up silently empty, and a CRM that

@@ -928,6 +928,7 @@ export function LiveCoachingPanel({
               onRecordingSaved?.();
             }}
             onTranscriptArrived={onTranscriptArrived}
+            recordingRemoved={recordingDeleted}
           />
         </div>
       )}

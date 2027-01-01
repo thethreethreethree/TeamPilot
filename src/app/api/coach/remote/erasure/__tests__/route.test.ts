@@ -163,7 +163,7 @@ describe("POST /api/coach/remote/erasure", () => {
     db.live = ["s2"];
     const res = await POST(post({ action: "erase", kind: "phone", value: "5550100123", sessionIds: ["s1", "s2"] }));
     expect(res.status).toBe(409);
-    expect(await res.json()).toMatchObject({ liveCalls: 1, liveCallIds: ["s2"], justEndedIds: [], error: "One of these calls is still going on, marked below. Nothing was erased: untick it, or erase once it has ended. A call left open is normally closed by itself within 6 hours." });
+    expect(await res.json()).toMatchObject({ liveCalls: 1, liveCallIds: ["s2"], justEndedIds: [], error: "One of these calls is still going on, marked below. Nothing was erased: untick it, or erase once it has ended. A call left open is normally closed by itself up to about 7 hours after it started." });
     expect(marked.ids).toEqual([]);
     expect(db.inserts.filter((i) => i.table === "erasure_requests")).toEqual([]);
     expect(removeRecordingAudio).not.toHaveBeenCalled();

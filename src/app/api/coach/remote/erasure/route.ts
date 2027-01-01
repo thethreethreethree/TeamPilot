@@ -247,7 +247,7 @@ export async function POST(req: NextRequest) {
   if (live > 0 || justEndedIds.length > 0) {
     const error =
       live > 0
-        ? `${live === 1 ? "One of these calls is" : `${live} of these calls are`} still going on, marked below. Nothing was erased: untick ${live === 1 ? "it" : "them"}, or erase once ${live === 1 ? "it has" : "they have"} ended. A call left open is normally closed by itself within 6 hours.`
+        ? `${live === 1 ? "One of these calls is" : `${live} of these calls are`} still going on, marked below. Nothing was erased: untick ${live === 1 ? "it" : "them"}, or erase once ${live === 1 ? "it has" : "they have"} ended. A call left open is normally closed by itself up to about 7 hours after it started.`
         : `${justEndedIds.length === 1 ? "One of these calls" : `${justEndedIds.length} of these calls`} ended less than 6 minutes ago, marked below, and ${justEndedIds.length === 1 ? "its" : "their"} summary may still be being written. Nothing was erased: erase again in a few minutes.`;
     return NextResponse.json({ error, liveCalls: live, liveCallIds: liveIds, justEndedIds }, { status: 409 });
   }

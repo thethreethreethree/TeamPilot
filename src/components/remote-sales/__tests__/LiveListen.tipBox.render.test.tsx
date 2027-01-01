@@ -51,3 +51,31 @@ describe("the tip box in the listen panel", () => {
     await waitFor(() => expect(screen.queryByLabelText(/Tip for the rep/)).toBeNull());
   });
 });
+
+describe("cross-exam round 69: when the tip box is not offered", () => {
+  it("not while the listen is still being put on the call's record", async () => {
+    let posted = false;
+    vi.stubGlobal("fetch", vi.fn((_u: string, init?: RequestInit) => {
+      if (init?.method === "POST") { posted = true; return new Promise<Response>(() => undefined); }
+      return Promise.resolve(new Response(JSON.stringify({ chunks: 0 })));
+    }));
+    render(<LiveListen sessionId="s1" />);
+    fireEvent.click(screen.getByRole("button", { name: "Listen" }));
+    await waitFor(() => expect(posted).toBe(true));
+    await new Promise((r) => setTimeout(r, 20));
+    expect(screen.queryByLabelText(/Tip for the rep/)).toBeNull();
+  });
+  it("gone once the call is no longer live, even while its last seconds play", async () => {
+    vi.stubGlobal("fetch", vi.fn(async (u: string, init?: RequestInit) => {
+      if (init?.method === "POST") return new Response(JSON.stringify({ noted: true }), { status: 201 });
+      const m = /seq=(\d+)/.exec(u);
+      if (m) return chunkRes(Number(m[1]));
+      return new Response(JSON.stringify({ chunks: 2 }));
+    }));
+    const { rerender } = render(<LiveListen sessionId="s1" />);
+    fireEvent.click(screen.getByRole("button", { name: "Listen" }));
+    await waitFor(() => expect(screen.getByLabelText(/Tip for the rep/)).toBeTruthy());
+    rerender(<LiveListen sessionId="s1" live={false} />);
+    await waitFor(() => expect(screen.queryByLabelText(/Tip for the rep/)).toBeNull());
+  });
+});

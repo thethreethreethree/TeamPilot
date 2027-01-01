@@ -7,6 +7,11 @@ import { render, screen, fireEvent, waitFor, cleanup, act } from "@testing-libra
  * the page (naming, then the save). The page holds the update from Stop until the save settles, and gives it back when
  * the recording is dropped.
  */
+const rec = vi.hoisted(() => ({
+  result: null as null | Record<string, unknown>,
+  gate: null as null | Promise<void>,
+}));
+const FULL = { blob: new Blob(["x"]), durationMs: 60_000, chunksUploaded: 4, seq0Uploaded: true, diag: { capturedBytes: 50_000 } };
 vi.mock("../useDoorRecorder", () => ({
   useDoorRecorder: () => ({
     armed: true,
@@ -15,7 +20,10 @@ vi.mock("../useDoorRecorder", () => ({
     elapsedMs: 0,
     arm: vi.fn(async () => true),
     start: vi.fn(async () => true),
-    stop: vi.fn(async () => ({ blob: new Blob(["x"]), durationMs: 60_000, chunksUploaded: 4, seq0Uploaded: true, diag: { capturedBytes: 50_000 } })),
+    stop: vi.fn(async () => {
+      if (rec.gate) await rec.gate;
+      return rec.result ?? FULL;
+    }),
   }),
 }));
 vi.mock("@/lib/supabase/client", () => ({
@@ -50,6 +58,8 @@ afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
   finishPitch = null;
+  rec.result = null;
+  rec.gate = null;
 });
 
 async function toOutcome() {
@@ -87,6 +97,34 @@ describe("DoorLog holds the update from Stop until the pitch's save settles", ()
   it("leaving the page gives the hold back", async () => {
     serve();
     await toOutcome();
+    expect(recordingHolds()).toBe(1);
+    cleanup();
+    expect(recordingHolds()).toBe(0);
+  });
+});
+
+describe("cross-exam round 69: the other ways the Stop hold ends", () => {
+  it("a recording with no audio logs the door and gives the hold back", async () => {
+    serve();
+    rec.result = { blob: null, durationMs: 60_000, chunksUploaded: 0, seq0Uploaded: false, diag: { capturedBytes: 0 } };
+    await toOutcome();
+    expect(recordingHolds()).toBe(1);
+    fireEvent.click(screen.getByText("Sold"));
+    await waitFor(() => expect(recordingHolds()).toBe(0));
+  });
+
+  it("Stop pressed twice holds the update once, not twice", async () => {
+    serve();
+    let open: () => void = () => undefined;
+    rec.gate = new Promise<void>((r) => (open = r));
+    render(<DoorLog />);
+    await waitFor(() => expect(screen.getByText("Record Pitch")).toBeTruthy());
+    fireEvent.click(screen.getByText("Record Pitch"));
+    await waitFor(() => expect(screen.getByText("Stop")).toBeTruthy());
+    fireEvent.click(screen.getByText("Stop"));
+    fireEvent.click(screen.getByText("Stop"));
+    await act(async () => open());
+    await waitFor(() => expect(screen.getByText("How did it go?")).toBeTruthy());
     expect(recordingHolds()).toBe(1);
     cleanup();
     expect(recordingHolds()).toBe(0);

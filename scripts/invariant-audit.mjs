@@ -3441,7 +3441,6 @@ const HIDE_ROUTE_ALLOWLIST = new Map([
   ["src/app/api/coach/remote/[id]/followup/route.ts", "getSession (caller's client, RLS) first; the service role reads the rep's name and writes the draft."],
   ["src/app/api/coach/remote/[id]/callbacks/route.ts", "getSession (caller's client, RLS) first; the service role writes the callback task."],
   ["src/app/api/coach/remote/[id]/brief/review/route.ts", "getSession (caller's client, RLS) first; the service role reads a name and writes the to-do."],
-  ["src/app/api/coach/remote/webhooks/send-cron/route.ts", "cross-exam round 68: the service role asks only whether a newer brief version of the call exists (a number, company-pinned); every delivery about a call is first held while the call has an active hide (rss_call_hidden_for as an outside reader), so a hidden call's content is never sent."],
 ]);
 {
   const seen = new Set();

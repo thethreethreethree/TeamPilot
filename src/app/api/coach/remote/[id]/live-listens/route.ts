@@ -16,10 +16,12 @@ import { readIn } from "@/lib/supabase/paginate";
  * check".
  */
 export async function GET(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
-  const limited = rateLimit(req, { id: "remote-live-listens", windowMs: 60_000, max: 60 });
-  if (limited) return limited;
   const ctx = await resolveApiAuth(req);
   if (!ctx) return NextResponse.json({ error: "Your sign-in has ended. Sign in again." }, { status: 401 });
+  // Per person, not per address (supervisor round 69): an office of reps on one address polling their own live calls
+  // shared one bucket and were told their checks failed.
+  const limited = rateLimit(req, { id: `remote-live-listens:${ctx.userId}`, windowMs: 60_000, max: 20, perCaller: true });
+  if (limited) return limited;
   const { id } = await params;
   const db = callerScopedDb(req) ?? (await createClient());
   const session = await getSession(id, db);

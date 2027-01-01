@@ -10,9 +10,9 @@ vi.mock("@/lib/supabase/admin", () => ({
     },
     from: (table: string) => ({
       select: () =>
-        table === "remote_call_briefs"
-          ? // the newer-brief check (cross-exam round 68): no newer brief in these calls
-            { eq: () => ({ eq: () => ({ gt: () => ({ limit: async () => ({ data: [], error: null }) }) }) }) }
+        table === "webhook_deliveries"
+          ? // the later-delivery check (cross-exam round 69): nothing later is queued in these calls
+            { eq: () => ({ eq: () => ({ eq: () => ({ eq: () => ({ gt: () => ({ limit: async () => ({ data: [], error: null }) }) }) }) }) }) }
           : { eq: () => ({ eq: () => ({ eq: () => ({ maybeSingle: async () => ({ data: { created_at: db.claimAt }, error: null }) }) }) }) },
       insert: async (row: Record<string, unknown>) => {
         if (table === "webhook_send_claims") {

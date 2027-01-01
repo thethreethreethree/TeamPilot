@@ -21,7 +21,7 @@ type TipRow = { id: number; sender_id: string | null; body: string; created_at: 
  * /api/coach/remote/:id/live-tips — a short written tip to the rep while their remote call is live (C-CI-34, 2027-01-02;
  * live_tips, 0614).
  *
- * GET: the tips on this call, oldest first, through the caller's own RLS read: the rep and the managers over them see
+ * GET: the newest 200 tips on this call, oldest first, through the caller's own RLS read: the rep and the managers over them see
  * every one, anyone else only their own. A failed read is a 503, never an empty list.
  *
  * POST { text, key }: someone other than the rep, who can open the live call and is on its listen record (live_listens),
@@ -29,10 +29,12 @@ type TipRow = { id: number; sender_id: string | null; body: string; created_at: 
  * (the page couldn't tell whether it landed) writes nothing new and answers with the tip already written.
  */
 export async function GET(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
-  const limited = rateLimit(req, { id: "remote-live-tips-read", windowMs: 60_000, max: 90 });
-  if (limited) return limited;
   const ctx = await resolveApiAuth(req);
   if (!ctx) return NextResponse.json({ error: "Your sign-in has ended. Sign in again." }, { status: 401 });
+  // Per person, not per address (supervisor round 69): an office of reps on one address polling their own live calls
+  // shared one bucket and were told their checks failed.
+  const limited = rateLimit(req, { id: `remote-live-tips-read:${ctx.userId}`, windowMs: 60_000, max: 30, perCaller: true });
+  if (limited) return limited;
   const { id } = await params;
   const db = callerScopedDb(req) ?? (await createClient());
   const session = await getSession(id, db);
@@ -44,23 +46,26 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ id: 
     .select("id, sender_id, body, created_at, client_key")
     .eq("company_id", session.companyId)
     .eq("session_id", id)
-    .order("id", { ascending: true })
+    // The newest 200, then put back in order (cross-exam round 69: ascending with a limit dropped the newest).
+    .order("id", { ascending: false })
     .limit(200);
   if (error) {
     console.error(`[live-tips] read failed session=${id}: ${error.message}`);
     return NextResponse.json({ error: "Couldn't check the tips sent on this call." }, { status: 503 });
   }
-  const rows = (data ?? []) as TipRow[];
+  const rows = ((data ?? []) as TipRow[]).reverse();
   const names = await senderNames(session.companyId, rows);
   if (!names) return NextResponse.json({ error: "Couldn't check the tips sent on this call." }, { status: 503 });
   return NextResponse.json({ tips: rows.map((r) => shape(r, ctx.userId, names)) }, { headers: { "Cache-Control": "private, no-store" } });
 }
 
 export async function POST(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
-  const limited = rateLimit(req, { id: "remote-live-tips-send", windowMs: 60_000, max: 20 });
-  if (limited) return limited;
   const ctx = await resolveApiAuth(req);
   if (!ctx) return NextResponse.json({ error: "Your sign-in has ended. Sign in again." }, { status: 401 });
+  // Per person, not per address (supervisor round 69): an office of reps on one address polling their own live calls
+  // shared one bucket and were told their checks failed.
+  const limited = rateLimit(req, { id: `remote-live-tips-send:${ctx.userId}`, windowMs: 60_000, max: 20, perCaller: true });
+  if (limited) return limited;
   const { id } = await params;
   let body: { text?: unknown; key?: unknown };
   try {

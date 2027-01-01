@@ -200,15 +200,25 @@ export async function POST(
     }
     {
       const admin = createAdminClient();
-      const [calls, files] = await Promise.all([
+      // Every column that can hold an upload's path, the same list as rss_unreferenced_uploads (0299), so a finalize on
+      // a removed call never deletes bytes a door pitch, a meeting-prep document or a C.A.R.E attachment still uses
+      // (cross-exam round 69).
+      const contains = `%${storagePath}%`;
+      const checks = await Promise.all([
         admin.from("coaching_sessions").select("id").eq("company_id", companyId).eq("audio_asset_url", `${ASSETS_BUCKET}/${storagePath}`).neq("id", id).limit(1),
         admin.from("files").select("id").eq("company_id", companyId).eq("storage_path", storagePath).limit(1),
+        admin.from("coaching_retranscribe_cache").select("audio_asset_url").eq("company_id", companyId).like("audio_asset_url", contains).neq("session_id", id).limit(1),
+        admin.from("care_rcd_media").select("id").eq("company_id", companyId).like("storage_path", contains).limit(1),
+        admin.from("meeting_prep_documents").select("id").eq("company_id", companyId).like("storage_path", contains).limit(1),
+        admin.from("pitch_scores").select("id").eq("company_id", companyId).like("audio_url", contains).limit(1),
+        admin.from("pitches").select("id").eq("company_id", companyId).like("audio_path", contains).limit(1),
       ]);
-      if (calls.error || files.error) {
-        console.error(`[upload-recording] path check failed session=${id}: ${(calls.error ?? files.error)?.message}`);
+      const failed = checks.find((c) => c.error);
+      if (failed) {
+        console.error(`[upload-recording] path check failed session=${id}: ${failed.error?.message}`);
         return NextResponse.json({ error: "Couldn't check the upload. Try again." }, { status: 503 });
       }
-      if ((calls.data ?? []).length > 0 || (files.data ?? []).length > 0) {
+      if (checks.some((c) => (c.data ?? []).length > 0)) {
         return NextResponse.json({ error: "That isn't an upload made for this call. Please upload again." }, { status: 403 });
       }
       // A minted upload of this company that nothing else holds: the one the browser just stored for this call.

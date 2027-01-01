@@ -96,7 +96,8 @@ beforeEach(() => {
 describe("GET live tips", () => {
   it("reads through the caller's client pinned to the call, with each sender's name; a key only on your own", async () => {
     auth.ctx = { userId: "rep1", companyId: "co1" };
-    h.rows = [row(), row({ id: 8, sender_id: null, body: "Slow down", client_key: "x" })];
+    // The database answers newest first (review round 69); the route puts them back in order.
+    h.rows = [row({ id: 8, sender_id: null, body: "Slow down", client_key: "x" }), row()];
     const r = await GET(req("GET"), P);
     expect(r.status).toBe(200);
     const j = (await r.json()) as { tips: Array<Record<string, unknown>> };

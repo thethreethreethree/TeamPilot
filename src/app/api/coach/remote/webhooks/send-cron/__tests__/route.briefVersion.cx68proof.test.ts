@@ -23,7 +23,9 @@ vi.mock("@/lib/supabase/admin", () => {
     let order: { col: string; asc: boolean } | null = null;
     let lim = Infinity;
     const rows = () => {
-      let r = (store.tables[table] ?? []).filter((x) => filters.every(([c, v]) => x[c] === v) && above.every(([c, v]) => Number(x[c]) > v));
+      // A queued delivery row (webhook_deliveries) reads "payload->>key" as the route filters on it.
+      const val = (x: Record<string, unknown>, c: string) => (c.startsWith("payload->>") ? String((x.payload as Record<string, unknown> | null)?.[c.slice(10)] ?? "") : x[c]);
+      let r = (store.tables[table] ?? []).filter((x) => filters.every(([c, v]) => val(x, c) === v) && above.every(([c, v]) => Number(val(x, c)) > v));
       if (order) {
         const { col, asc } = order;
         r = [...r].sort((a, b) => (Number(a[col]) - Number(b[col])) * (asc ? 1 : -1));
@@ -80,20 +82,25 @@ beforeEach(() => {
   };
   vi.mocked(sendSigned).mockClear();
 });
+// What is due is also what is queued (review round 69: the newer-delivery check reads webhook_deliveries).
+const queue = (...ds: Array<ReturnType<typeof delivery>>) => {
+  store.due = ds;
+  store.tables.webhook_deliveries = ds.map((x) => ({ id: x.delivery_id, company_id: x.company_id, endpoint_id: x.endpoint_id, event: x.event, payload: x.payload }));
+};
 
 type Sent = { deliveryId?: number; data: { transcriptVersion?: number; brief?: { keyPoints?: string[] } } };
 const sentBodies = () => vi.mocked(sendSigned).mock.calls.map((c) => JSON.parse(String(c[2])) as Sent);
 
 describe("cross-exam round 68: call.brief_ready version label vs content", () => {
   it("a delivery labelled transcriptVersion 1 never carries the version-2 brief", async () => {
-    store.due = [delivery(31, 1), delivery(32, 2)];
+    queue(delivery(31, 1), delivery(32, 2));
     await GET(req);
     const mislabelled = sentBodies().filter((b) => b.data.transcriptVersion === 1 && (b.data.brief?.keyPoints ?? []).includes("v2 point"));
     expect(mislabelled).toEqual([]);
   });
 
   it("the older version is closed with an ok attempt that says why, and the newest is sent as itself", async () => {
-    store.due = [delivery(31, 1), delivery(32, 2)];
+    queue(delivery(31, 1), delivery(32, 2));
     const res = await GET(req);
     const body = (await res.json()) as { superseded?: number; delivered?: number };
     expect(body.superseded).toBe(1);
@@ -108,7 +115,7 @@ describe("cross-exam round 68: call.brief_ready version label vs content", () =>
   });
 
   it("a failed check for a newer brief sends nothing and records a failed attempt, so it retries", async () => {
-    store.due = [delivery(31, 1)];
+    queue(delivery(31, 1));
     store.newerCheckFails = true;
     await GET(req);
     expect(vi.mocked(sendSigned)).not.toHaveBeenCalled();
@@ -116,7 +123,7 @@ describe("cross-exam round 68: call.brief_ready version label vs content", () =>
   });
 
   it("a delivery with no newer brief is sent as before", async () => {
-    store.due = [delivery(32, 2)];
+    queue(delivery(32, 2));
     await GET(req);
     expect(sentBodies().map((b) => b.data.transcriptVersion)).toEqual([2]);
   });

@@ -92,6 +92,7 @@ const mockAdmin = () =>
       };
       chain.select = () => chain;
       chain.neq = () => chain;
+      chain.like = () => chain;
       chain.limit = () => chain;
       chain.then = (r: (v: unknown) => unknown) =>
         r(pointerRefused.value && updatePayloads.length ? { data: null, error: { message: "RSS: audio removed — this call's recording was deleted" } }

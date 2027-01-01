@@ -40,6 +40,8 @@ export function CallLiveTips({ sessionId, live, isRep }: { sessionId: string; li
   const load = useCallback(async () => {
     try {
       const r = await fetch(`/api/coach/remote/${encodeURIComponent(sessionId)}/live-tips`, { cache: "no-store" });
+      // A busy answer during the call is not a failed check: the next look, 5 s later, reads again (supervisor round 69).
+      if (r.status === 429 && live) return;
       if (!r.ok) throw new Error(String(r.status));
       const j = (await r.json()) as { tips?: LiveTip[] };
       setTips(Array.isArray(j.tips) ? j.tips : []);
@@ -47,7 +49,7 @@ export function CallLiveTips({ sessionId, live, isRep }: { sessionId: string; li
     } catch {
       setFailed(true);
     }
-  }, [sessionId]);
+  }, [sessionId, live]);
 
   useEffect(() => {
     setTips(null);
