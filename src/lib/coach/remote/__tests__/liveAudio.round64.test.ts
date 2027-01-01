@@ -8,8 +8,20 @@ import { describe, it, expect, vi, beforeEach } from "vitest";
  */
 const st = vi.hoisted(() => ({ names: [] as string[], listErr: null as null | { message: string }, listed: [] as string[], dl: null as null | { ok: boolean; bytes?: Buffer; contentType?: string }, asked: [] as string[], trims: new Map<string, unknown[]>(), trimArgs: [] as unknown[], trimThrow: false }));
 vi.mock("server-only", () => ({}));
+// Cross-exam round 66: live_listens rows, filtered as the query asks, so a dropped filter shows.
+const ll = vi.hoisted(() => ({ rows: [] as Array<Record<string, string>>, inserted: [] as unknown[], err: null as null | { message: string } }));
 vi.mock("@/lib/supabase/admin", () => ({
   createAdminClient: () => ({
+    from: () => {
+      const f: Array<[string, string]> = [];
+      const q = {
+        select: () => q,
+        eq: (c: string, v: string) => (f.push([c, v]), q),
+        limit: async (n: number) => ({ data: ll.err ? null : ll.rows.filter((r) => f.every(([c, v]) => r[c] === v)).slice(0, n), error: ll.err }),
+        insert: async (row: unknown) => (ll.inserted.push(row), { error: ll.err }),
+      };
+      return q;
+    },
     storage: { from: () => ({ list: async (prefix: string) => (st.listed.push(prefix), { data: st.listErr ? null : st.names.map((name) => ({ name })), error: st.listErr }) }) },
   }),
 }));
@@ -24,7 +36,7 @@ vi.mock("@/lib/coach/remote/trimRead", () => ({
     return st.trims;
   }),
 }));
-import { liveCallTrimmed, liveChunkCount, liveChunkStatus, readLiveChunk } from "../liveAudio";
+import { liveCallTrimmed, liveChunkCount, liveChunkStatus, liveListenNoted, noteLiveListen, readLiveChunk } from "../liveAudio";
 
 const EBML = Buffer.from([0x1a, 0x45, 0xdf, 0xa3, 0, 0, 0, 0]);
 beforeEach(() => {
@@ -82,5 +94,26 @@ describe("liveChunkStatus (supervisor round 65)", () => {
   it("throws on a failed list", async () => {
     st.listErr = { message: "down" };
     await expect(liveChunkStatus("co1", "s1")).rejects.toThrow(/chunk list failed/);
+  });
+});
+
+describe("live listens (cross-exam round 66)", () => {
+  beforeEach(() => { ll.rows = []; ll.inserted = []; ll.err = null; });
+  it("a listen counts only for its own listener, on its own call, in its own company", async () => {
+    ll.rows = [{ company_id: "co1", session_id: "s1", listener_id: "mgrA", id: "1" }];
+    expect(await liveListenNoted("co1", "s1", "mgrA")).toBe(true);
+    expect(await liveListenNoted("co1", "s1", "mgrB")).toBe(false); // another listener's row unlocks nothing
+    expect(await liveListenNoted("co2", "s1", "mgrA")).toBe(false);
+    expect(await liveListenNoted("co1", "s2", "mgrA")).toBe(false);
+  });
+  it("a failed read throws, so nothing is played unnoted", async () => {
+    ll.err = { message: "down" };
+    await expect(liveListenNoted("co1", "s1", "mgrA")).rejects.toThrow(/listen read failed/);
+  });
+  it("a note writes the company, call, rep and listener, and throws when it can't", async () => {
+    await noteLiveListen("co1", "s1", "rep1", "mgrA");
+    expect(ll.inserted).toEqual([{ company_id: "co1", session_id: "s1", rep_id: "rep1", listener_id: "mgrA" }]);
+    ll.err = { message: "down" };
+    await expect(noteLiveListen("co1", "s1", "rep1", "mgrA")).rejects.toThrow(/listen note failed/);
   });
 });

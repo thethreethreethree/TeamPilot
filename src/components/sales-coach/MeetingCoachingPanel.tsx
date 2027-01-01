@@ -6,6 +6,7 @@ import { useMeetingCoaching } from "@/lib/coach/v5/useMeetingCoaching";
 import { MeetingTrendTile } from "@/components/sales-coach/MeetingTrendTile";
 import { MeetingHistoryList } from "@/components/sales-coach/MeetingHistoryList";
 import { sendJson } from "@/lib/http/fetchJson";
+import { holdForRecording } from "@/lib/recordingHold";
 
 /**
  * MeetingCoachingPanel — the facilitator's surface for a live Meeting/Huddle Coach session (Team-Sync).
@@ -80,6 +81,16 @@ export function MeetingCoachingPanel({ initialPrepId }: { initialPrepId?: string
   useEffect(() => {
     if (coach.status === "live") wasLiveRef.current = true;
   }, [coach.status]);
+  // Cross-exam round 66: the meeting's recorder runs from start to Stop (through a reconnect, and after a dropped
+  // transcription that says "Tap Stop"), so the page's recording hold is taken for all of it and the automatic update
+  // never reloads the page mid-meeting (recordingHold.ts).
+  const meetingRecording = coach.status !== "idle";
+  useEffect(() => {
+    if (!meetingRecording) return;
+    const release = holdForRecording();
+    // Quietly: Stop is followed by the recording's save, which an immediate reload would cut off (as the door recorder).
+    return () => release({ announce: false });
+  }, [meetingRecording]);
 
   // End the session and return to setup — so a mic-permission failure (or a finished meeting) is never a
   // dead-end: the facilitator can start over or begin another meeting. Resets the once-latch so the next

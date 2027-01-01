@@ -829,6 +829,8 @@ export function SessionDetailView({ module }: { module: SessionModule }) {
               right; on a phone the player comes first. "That's it. Nothing else." (founder 2026-11-25) — stage chips,
               consent, downloads, clips, trims, stats and notes are in the full call page (stage chips only while it's processing), one tap away. */}
           <HiddenCallNotice sessionId={id} />
+          {/* Cross-exam round 66: who listened live is on this page too, for the rep to see (the listener is told the rep sees it). */}
+          <CallLiveListens sessionId={id} live={false} />
           <StageChips sessionId={id} hideWhenReady onChange={watcher ? refreshOnStage : undefined} />
           <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(0,26rem)] lg:items-start">
             <div className="lg:sticky lg:top-4 lg:order-2">

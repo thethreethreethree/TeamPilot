@@ -129,11 +129,16 @@ export function LiveCoachingPanel({
   // the exact failure the capture fix prevents. While recording is live we flag it on <body> so the watcher holds
   // its reload until the call ends (then it updates on the next safe check/resume). Cleared on stop/unmount.
   // A shared hold (cross-exam round 65): giving it back tells the watcher it may update only once no other call holds it.
+  // Cross-exam round 66: held while the recorder captures, not only while the transcription is "live": a dropped socket
+  // reconnects ("connecting") or fails ("error") with the recorder still running, and the update must not reload then.
+  const holding = live || audioCapturing;
   useEffect(() => {
-    if (!live) return;
+    if (!holding) return;
     const release = holdForRecording();
-    return () => release();
-  }, [live]);
+    // Given back quietly (cross-exam round 66): Stop is followed straight away by the recording's save, which a reload
+    // announced now would cut off; the held update goes at its next quiet check, as after the door recorder.
+    return () => release({ announce: false });
+  }, [holding]);
 
   // ── "Never lose the audio" (founder priority 2026-08-12, first-client incident) ────────────────────────────
   // The instant recording stops, PERSIST the recorded audio to Storage — BEFORE anything navigates away — so a

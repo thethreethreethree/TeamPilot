@@ -64,6 +64,19 @@ beforeEach(() => {
 });
 
 describe("POST audio-chunk", () => {
+  // Cross-exam round 66 (0610): a chunk still being retried after the call's audio was deleted, purged or erased.
+  it("410 for a call whose audio was removed, and nothing is stored", async () => {
+    (getSession as unknown as ReturnType<typeof vi.fn>).mockResolvedValue({ id: "s1", agentId: OWNER, startedAt: STARTED, audioRemovedAt: "2026-12-31T10:00:00.000Z" });
+    const res = await POST(req({ seq: "3" }), ctx);
+    expect(res.status).toBe(410);
+    expect(await res.json()).toMatchObject({ removed: true, error: expect.stringMatching(/recording was deleted/) });
+    expect(uploadAssetBytes).not.toHaveBeenCalled();
+  });
+  it("a call with no removal mark stores the chunk as before", async () => {
+    (getSession as unknown as ReturnType<typeof vi.fn>).mockResolvedValue({ id: "s1", agentId: OWNER, startedAt: STARTED, audioRemovedAt: null });
+    expect((await POST(req({ seq: "3" }), ctx)).status).toBeLessThan(300);
+    expect(uploadAssetBytes).toHaveBeenCalledOnce();
+  });
   it("401 when unauthenticated", async () => {
     setAuth(null);
     expect((await POST(req(), ctx)).status).toBe(401);

@@ -33,7 +33,8 @@ const ENDED_GRACE_MS = 3 * 60_000;
  * could not be checked.
  *
  * POST first (review round 64): anyone but the call's rep starts listening by putting it on the call's record
- * (live_listens, 0609), which the rep sees on the call's page; GET serves them audio only once that is there.
+ * (live_listens, 0609), which the rep sees on the call's page; GET serves them audio only once that is there, and writes
+ * it first for a page that did not send the POST (supervisor round 66).
  */
 export async function GET(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   const limited = rateLimit(req, { id: "remote-live-audio", windowMs: 60_000, max: 300 });
@@ -66,7 +67,12 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ id: 
   if (ctx.userId !== session.agentId) {
     try {
       if (!(await liveListenNoted(session.companyId, id, ctx.userId))) {
-        return NextResponse.json({ unnoted: true, error: "Press Listen to start: the call's rep is shown who listens to it live." }, { status: 403 });
+        // A page opened before the start request existed never sends it (supervisor round 66: it was told to press
+        // Listen, which could never work, and a manager listening across the update was cut off). The listen is put on
+        // the call's record here instead, before any audio is served, so the rep still sees every listener. After the
+        // call has ended no new listen starts, as with the start request.
+        if (inGrace) return NextResponse.json({ ended: true, error: ENDED_LINE }, { status: 409 });
+        await noteLiveListen(session.companyId, id, session.agentId ?? null, ctx.userId);
       }
     } catch (e) {
       console.error(e instanceof Error ? e.message : String(e));

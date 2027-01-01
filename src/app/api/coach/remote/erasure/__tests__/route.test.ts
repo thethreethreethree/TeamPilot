@@ -1,6 +1,15 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 
 vi.mock("server-only", () => ({}));
+// Cross-exam round 66 (0610): the call is marked as having its audio removed before anything is removed. The mark is
+// tested on its own (audioRemovedMark.round66 and the order tests); here it succeeds and is counted.
+const marked = vi.hoisted(() => ({ ids: [] as string[], fail: false }));
+vi.mock("@/lib/coach/v5/audioRemovedMark", () => ({
+  markAudioRemoved: vi.fn(async (_db: unknown, _co: string, id: string) => {
+    marked.ids.push(id);
+    return marked.fail ? { ok: false, message: "down" } : { ok: true };
+  }),
+}));
 vi.mock("@/lib/api/rateLimit", () => ({ rateLimit: () => null }));
 vi.mock("@/lib/api/resolveApiAuth", () => ({ resolveApiAuth: vi.fn() }));
 vi.mock("@/lib/audit/recordAudit", () => ({ recordAudit: vi.fn(async () => true) }));
@@ -112,6 +121,30 @@ beforeEach(() => {
 });
 
 describe("POST /api/coach/remote/erasure", () => {
+  // Cross-exam round 66 (0610): every asked call is marked before any audio is removed.
+  it("marks every asked call's audio removed before any recording or chunk is removed", async () => {
+    marked.ids = [];
+    marked.fail = false;
+    db.audio = [{ id: "s1", company_id: "co1", audio_asset_url: "assets-v1/co1/s1/recording.webm" }];
+    const res = await POST(post({ action: "erase", kind: "phone", value: "5550100123", sessionIds: ["s1", "s2"] }));
+    expect(res.status).toBe(200);
+    expect(marked.ids).toEqual(["s1", "s2"]);
+    const { markAudioRemoved } = await import("@/lib/coach/v5/audioRemovedMark");
+    const lastMark = Math.max(...vi.mocked(markAudioRemoved).mock.invocationCallOrder.slice(-2));
+    expect(lastMark).toBeLessThan(Math.min(...vi.mocked(removeRecordingAudio).mock.invocationCallOrder, ...vi.mocked(removeSessionChunks).mock.invocationCallOrder));
+  });
+  it("a mark that can't be written stops the erasure before anything is removed or erased", async () => {
+    marked.fail = true;
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    db.audio = [{ id: "s1", company_id: "co1", audio_asset_url: "assets-v1/co1/s1/recording.webm" }];
+    const res = await POST(post({ action: "erase", kind: "phone", value: "5550100123", sessionIds: ["s1"] }));
+    marked.fail = false;
+    expect(res.status).toBe(500);
+    expect(((await res.json()) as { error: string }).error).toMatch(/Nothing was erased/);
+    expect(removeRecordingAudio).not.toHaveBeenCalled();
+    expect(removeSessionChunks).not.toHaveBeenCalled();
+    expect(db.log).not.toContain("rpc:rss_erase_sessions");
+  });
   beforeEach(() => {
     topics.result = { groups: [], members: [] };
   });

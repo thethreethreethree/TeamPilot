@@ -53,6 +53,12 @@ export async function POST(req: NextRequest, context: { params: Promise<{ id: st
     return NextResponse.json({ error: "Only the session's own rep can upload its recording." }, { status: 403 });
   }
 
+  // A call whose audio was deleted, purged or erased takes no more chunks (cross-exam round 66, 0610): the recorder
+  // retries a chunk for about ten minutes, and one landing after the removal would put the audio back. 410 is not retried.
+  if (session.audioRemovedAt) {
+    return NextResponse.json({ error: "This call's recording was deleted, so its audio isn't stored again.", removed: true }, { status: 410 });
+  }
+
   // Six-hour cap (callCap.ts, Gong F5.7): the recorder stops itself at six hours; this refuses any chunk past six hours
   // (plus 15 minutes) of 15-second chunks, so a recorder that missed its own stop can't keep filling storage. Counted
   // by chunk number, not by clock (review 2026-11-27: a browser clock can be off, and meeting recorders send no start

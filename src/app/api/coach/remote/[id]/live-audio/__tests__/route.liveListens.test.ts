@@ -88,12 +88,33 @@ describe("starting to listen (POST)", () => {
 });
 
 describe("audio only once the start is on the record (GET)", () => {
-  it("a manager with no start on the record is refused before any audio is read", async () => {
+  // Supervisor round 66: a page opened before the start request existed never sends it; its listen is written here,
+  // before any audio is read, rather than refused with a sentence telling it to press a Listen that sends nothing new.
+  it("a manager with no start on the record (a page from before the update) has it written first, then hears the call", async () => {
     live.noted = false;
     const r = await GET(req(), P);
-    expect(r.status).toBe(403);
-    expect(await r.json()).toMatchObject({ unnoted: true });
-    expect(live.calls).toEqual([["noted", "coS", "s1", "mgr1"]]);
+    expect(r.status).toBe(200);
+    expect(live.calls).toEqual([["noted", "coS", "s1", "mgr1"], ["note", "coS", "s1", "rep1", "mgr1"], ["count", "coS", "s1"]]);
+  });
+  it("a start that can't be written there plays nothing", async () => {
+    live.noted = false;
+    live.write = "fail";
+    const r = await GET(req(), P);
+    expect(r.status).toBe(503);
+    expect(live.calls.map((c) => c[0])).toEqual(["noted", "note"]);
+  });
+  it("after the call has ended, no new listen starts there, even in the last minutes still served", async () => {
+    live.noted = false;
+    mock(getSession).mockResolvedValue({ id: "s1", companyId: "coS", context: "phone", status: "ended", agentId: "rep1", endedAt: new Date(Date.now() - 30_000).toISOString() });
+    const r = await GET(req(), P);
+    expect(r.status).toBe(409);
+    expect(live.calls.map((c) => c[0])).toEqual(["noted"]);
+  });
+  it("a listener already on the record keeps hearing the last minutes after the end", async () => {
+    mock(getSession).mockResolvedValue({ id: "s1", companyId: "coS", context: "phone", status: "ended", agentId: "rep1", endedAt: new Date(Date.now() - 30_000).toISOString() });
+    const r = await GET(req(), P);
+    expect(r.status).toBe(200);
+    expect(live.calls.map((c) => c[0])).toEqual(["noted", "count"]);
   });
   it("a manager whose start is on the record hears the call", async () => {
     const r = await GET(req(), P);

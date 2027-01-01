@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { constantTimeEqual } from "@/lib/api/constantTime";
 import { isRemovablePointer, removeRecordingAudio } from "@/lib/coach/v5/removeRecordingAudio";
+import { markAudioRemoved } from "@/lib/coach/v5/audioRemovedMark";
 import { fetchAllPaged, fetchAllPagedIn } from "@/lib/supabase/paginate";
 import { DEFAULT_RETENTION_DAYS, loadRetention, outsideRetention, ruleFor, TRANSCRIPT_ONLY_GRACE_HOURS } from "@/lib/coach/remote/retention";
 
@@ -164,6 +165,15 @@ export async function GET(req: NextRequest) {
      * outcomes this loop has always distinguished: a pointer we cannot interpret (flag it, touch nothing) and
      * a real storage failure (leave the row for the next run rather than orphan a live asset's pointer).
      */
+    // Marked first (cross-exam round 66, 0610), so a recorder chunk still being retried is refused, not stored again.
+    if (row.company_id) {
+      const mark = await markAudioRemoved(admin, row.company_id as string, row.id as string);
+      if (!mark.ok) {
+        assetErrors += 1;
+        console.error(`[coach/recording-purge-cron] couldn't mark audio removed session=${row.id}: ${mark.message}`);
+        continue;
+      }
+    }
     const removal = await removeRecordingAudio(admin.storage, {
       audioAssetUrl: row.audio_asset_url as string,
       companyId: row.company_id as string | null,

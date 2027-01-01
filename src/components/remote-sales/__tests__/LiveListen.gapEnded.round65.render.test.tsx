@@ -131,7 +131,10 @@ describe("supervisor round 65: the player", () => {
     }));
     render(<LiveListen sessionId="s1" />);
     fireEvent.click(screen.getByRole("button", { name: "Listen" }));
-    expect((await screen.findByText(/Catching up on the call from its start \(50%\)…/)).getAttribute("role")).toBe("status");
+    // Supervisor round 66: with how much has been read, since a long call is downloaded from its start.
+    const line = await screen.findByText(/Catching up on the call from its start \(50%, 0 MB read so far\)/);
+    expect(line.getAttribute("role")).toBe("status");
+    expect(line.textContent).toMatch(/a long call is downloaded first/);
     release();
     await waitFor(() => expect(appended).toBe(100));
   });
@@ -169,5 +172,55 @@ describe("supervisor round 65: the player", () => {
     fireEvent.click(screen.getByRole("button", { name: "Listen" }));
     await act(async () => { await vi.advanceTimersByTimeAsync(50_000); });
     expect(said()).toContain(NO_START_LINE);
+  });
+
+  it("a listen that stops by itself keeps its reason on screen: a waiting update is not told to reload at once (supervisor round 66)", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const freed = vi.fn();
+    window.addEventListener("elostate:recording-ended", freed);
+    vi.stubGlobal("fetch", vi.fn(async (u: string, init?: RequestInit) => {
+      if (init?.method === "POST") return posted();
+      const m = /seq=(\d+)/.exec(u);
+      return m ? chunkRes(Number(m[1])) : new Response(JSON.stringify({ chunks: 2, gap: true }));
+    }));
+    render(<LiveListen sessionId="s1" />);
+    fireEvent.click(screen.getByRole("button", { name: "Listen" }));
+    await waitFor(() => expect(appended).toBe(2));
+    await act(async () => { await vi.advanceTimersByTimeAsync(185_000); });
+    expect(said()).toContain(GAP_STOP_LINE);
+    expect(document.body.dataset.recording).toBeUndefined();
+    expect(freed).not.toHaveBeenCalled();
+    // The listener's own Stop still lets the update go straight away.
+    fireEvent.click(screen.getByRole("button", { name: "Listen again" }));
+    await waitFor(() => expect(screen.getByRole("button", { name: "Stop" })).toBeTruthy());
+    fireEvent.click(screen.getByRole("button", { name: "Stop" }));
+    expect(freed).toHaveBeenCalledTimes(1);
+    window.removeEventListener("elostate:recording-ended", freed);
+  });
+
+  it("the stop lines for missing audio say to listen again in a few minutes, since the recorder keeps sending it", () => {
+    for (const l of [GAP_STOP_LINE, NO_START_LINE]) {
+      expect(l).toMatch(/keeps sending it for a few minutes more: Listen again then to check\./);
+      expect(l).not.toMatch(/can't go past it\./);
+    }
+  });
+
+  it("the catch-up line counts the audio read so far", async () => {
+    let release: () => void = () => {};
+    const held = new Promise<void>((r) => { release = r; });
+    vi.stubGlobal("fetch", vi.fn(async (u: string, init?: RequestInit) => {
+      if (init?.method === "POST") return posted();
+      const m = /seq=(\d+)/.exec(u);
+      if (!m) return new Response(JSON.stringify({ chunks: 100 }));
+      const seq = Number(m[1]);
+      if (seq === 50) await held;
+      // 60 KB a chunk: chunks 0 to 49 are 3 MB.
+      return new Response(new Uint8Array(60_000), { headers: { "Content-Type": "audio/webm;codecs=opus", "X-Recording-Start": seq === 0 ? "1" : "0" } });
+    }));
+    render(<LiveListen sessionId="s1" />);
+    fireEvent.click(screen.getByRole("button", { name: "Listen" }));
+    expect(await screen.findByText(/\(50%, 3 MB read so far\)/)).toBeTruthy();
+    release();
+    await waitFor(() => expect(appended).toBe(100));
   });
 });

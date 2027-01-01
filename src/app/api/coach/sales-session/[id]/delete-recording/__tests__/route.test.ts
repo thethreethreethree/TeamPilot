@@ -18,6 +18,15 @@ import { describe, it, expect, vi, beforeEach } from "vitest";
  */
 vi.mock("@/lib/supabase/server", () => ({ createClient: vi.fn() }));
 vi.mock("@/lib/supabase/admin", () => ({ createAdminClient: vi.fn() }));
+// Cross-exam round 66 (0610): the call is marked as having its audio removed before anything is removed. The mark is
+// tested on its own (audioRemovedMark.round66 and the order tests); here it succeeds and is counted.
+const marked = vi.hoisted(() => ({ ids: [] as string[], fail: false }));
+vi.mock("@/lib/coach/v5/audioRemovedMark", () => ({
+  markAudioRemoved: vi.fn(async (_db: unknown, _co: string, id: string) => {
+    marked.ids.push(id);
+    return marked.fail ? { ok: false, message: "down" } : { ok: true };
+  }),
+}));
 vi.mock("@/lib/api/rateLimit", () => ({ rateLimit: () => null }));
 vi.mock("@/lib/coach/v5/removeRecordingAudio", () => ({ removeRecordingAudio: vi.fn() }));
 vi.mock("@/lib/audit/recordAudit", () => ({ recordAudit: vi.fn(async () => true) }));
@@ -130,6 +139,28 @@ describe("who may delete a recording", () => {
 });
 
 describe("the bytes go before the pointer", () => {
+  // Cross-exam round 66 (0610): a recorder chunk still being retried must not land after the deletion.
+  it("marks the call's audio removed before removing the bytes, in the call's company", async () => {
+    setup({});
+    marked.ids = [];
+    marked.fail = false;
+    expect((await POST(req(), ctx("8ddf8780-39b7-4767-84a5-bcf4f0c4f65e"))).status).toBe(200);
+    expect(marked.ids).toEqual(["8ddf8780-39b7-4767-84a5-bcf4f0c4f65e"]);
+    const { markAudioRemoved } = await import("@/lib/coach/v5/audioRemovedMark");
+    expect(vi.mocked(markAudioRemoved).mock.calls.at(-1)?.[1]).toBe("c1");
+    expect(vi.mocked(markAudioRemoved).mock.invocationCallOrder.at(-1)!).toBeLessThan(vi.mocked(removeRecordingAudio).mock.invocationCallOrder.at(-1)!);
+  });
+  it("a mark that can't be written deletes nothing and says nothing changed", async () => {
+    setup({});
+    marked.fail = true;
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    const res = await POST(req(), ctx("8ddf8780-39b7-4767-84a5-bcf4f0c4f65e"));
+    marked.fail = false;
+    expect(res.status).toBe(500);
+    expect(((await res.json()) as { error: string }).error).toMatch(/Nothing was changed/);
+    expect(removeRecordingAudio).not.toHaveBeenCalled();
+    expect(updates).toHaveLength(0);
+  });
   it("does NOT clear the row when storage refuses", async () => {
     setup({});
     vi.mocked(removeRecordingAudio).mockResolvedValue({

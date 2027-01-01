@@ -2,14 +2,16 @@
  * Sending a live call's audio chunk until it lands (supervisor round 65). The recorder used to try a chunk twice, 1.5 s
  * apart; a blip longer than that left a hole for good, and a manager listening live could never get past it (the
  * stored run of chunks stops at the first missing one). A chunk is now tried again with growing waits, about ten
- * minutes in all, while the answer could change: no answer, a server error, 408 or 429. A refusal that won't change
+ * minutes in all, while the answer could change: no answer, a server error, 401, 408 or 429. A refusal that won't change
  * (a bad chunk, signed out, not the rep's call, the call's length cap) is not retried. The route keeps one copy per
  * chunk, so a retry of a chunk that did land changes nothing. Pure apart from the timers.
  */
 export const CHUNK_RETRY_MS: readonly number[] = [1_500, 5_000, 15_000, 30_000, 60_000, 60_000, 60_000, 120_000, 120_000, 120_000];
 
 /** Whether an answer (null: none came back) is worth trying the chunk again for. */
-export const chunkRetryWorth = (status: number | null) => status === null || status >= 500 || status === 408 || status === 429;
+// 401 too (cross-exam round 66): the route answers 401 when its sign-in check fails for a moment, and a refreshed session
+// lets the chunk land; the old code tried it a second time.
+export const chunkRetryWorth = (status: number | null) => status === null || status >= 500 || status === 401 || status === 408 || status === 429;
 
 /** Sends once, and again after each wait while the answer is worth retrying. Resolves true once it lands. */
 export function sendUntilStored(

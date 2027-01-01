@@ -8,6 +8,15 @@ import { describe, it, expect, vi, afterEach } from "vitest";
  * constantTimeEqual is the real primitive; createAdminClient is mocked.
  */
 vi.mock("@/lib/supabase/admin", () => ({ createAdminClient: vi.fn() }));
+// Cross-exam round 66 (0610): the call is marked as having its audio removed before anything is removed. The mark is
+// tested on its own (audioRemovedMark.round66 and the order tests); here it succeeds and is counted.
+const marked = vi.hoisted(() => ({ ids: [] as string[], fail: false }));
+vi.mock("@/lib/coach/v5/audioRemovedMark", () => ({
+  markAudioRemoved: vi.fn(async (_db: unknown, _co: string, id: string) => {
+    marked.ids.push(id);
+    return marked.fail ? { ok: false, message: "down" } : { ok: true };
+  }),
+}));
 
 import { createAdminClient } from "@/lib/supabase/admin";
 import { GET } from "../route";
@@ -197,6 +206,29 @@ describe("GET /api/coach/sales-session/recording-purge-cron", () => {
     expect(removed).toContain("co1/s21/recording.webm"); // the OLDEST recording, not the recent ones
     expect(listed).toContain("co1/s21/chunks"); // its chunks cleaned up
     expect(updated).toEqual(["s21"]); // ONLY s21 nulled — s1..s20 (the kept window) are untouched
+  });
+
+  // Cross-exam round 66 (0610): the call is marked before its audio goes, and a mark that fails removes nothing.
+  it("marks the purged call before removing it; a mark that can't be written leaves its audio for the next run", async () => {
+    process.env.CRON_SECRET = "s3cret";
+    retention = { rows: [{ id: 1, company_id: "co1", keep_last_per_rep: 20 }] };
+    marked.ids = [];
+    marked.fail = false;
+    let removed: string[] = [];
+    let updated: string[] = [];
+    setAdmin(purgeFakeTop(repRows(21, { oldestDaysAgo: 91 }), removed, updated));
+    expect((await (await GET(req("Bearer s3cret"))).json()).purged).toBe(1);
+    expect(marked.ids).toEqual(["s21"]);
+    marked.fail = true;
+    removed = [];
+    updated = [];
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    setAdmin(purgeFakeTop(repRows(21, { oldestDaysAgo: 91 }), removed, updated));
+    const body = await (await GET(req("Bearer s3cret"))).json();
+    expect(body.purged).toBe(0);
+    expect(removed).toEqual([]);
+    expect(updated).toEqual([]);
+    marked.fail = false;
   });
 
   // A fake that records what was removed and nulled, for the retention-setting cases.

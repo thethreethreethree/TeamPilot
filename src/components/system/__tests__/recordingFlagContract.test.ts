@@ -32,6 +32,8 @@ const HOLDERS = [
   "care/voice/useVoiceMode.ts",
   "sales-coach/doorlog/useDoorRecorder.ts",
   "remote-sales/LiveListen.tsx",
+  // Cross-exam round 66: the meeting coach's recorder uploads to the same chunk route and now holds it too.
+  "sales-coach/MeetingCoachingPanel.tsx",
 ];
 const READER = "system/VersionWatcher.tsx";
 

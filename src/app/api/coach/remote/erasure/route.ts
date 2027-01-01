@@ -5,6 +5,7 @@ import { rateLimit } from "@/lib/api/rateLimit";
 import { resolveApiAuth } from "@/lib/api/resolveApiAuth";
 import { recordAudit } from "@/lib/audit/recordAudit";
 import { removeRecordingAudio, removeSessionChunks } from "@/lib/coach/v5/removeRecordingAudio";
+import { markAudioRemoved } from "@/lib/coach/v5/audioRemovedMark";
 import {
   ERASURE_KINDS,
   ErasureInputError,
@@ -238,6 +239,15 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: "Couldn't record the request. Nothing was erased." }, { status: 500 });
   }
 
+  // Every asked call is marked first (cross-exam round 66, 0610): a recorder chunk still being retried is then refused
+  // by the chunk route, so no piece of the erased audio lands after it is removed. Nothing is removed before this.
+  for (const id of asked) {
+    const mark = await markAudioRemoved(admin, ctx.companyId, id);
+    if (!mark.ok) {
+      console.error(`[erasure] audio not marked removed session=${id} request=${request.id}: ${mark.message}`);
+      return NextResponse.json({ error: "Couldn't prepare the calls' recordings for removal. Nothing was erased." }, { status: 500 });
+    }
+  }
   // Audio files first (see the header, step 3).
   const { data: withAudio, error: aErr } = await admin
     .from("coaching_sessions")

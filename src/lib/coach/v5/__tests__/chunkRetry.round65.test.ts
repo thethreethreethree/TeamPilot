@@ -10,7 +10,7 @@ describe("sendUntilStored", () => {
     expect(await sendUntilStored(async () => res(201), wait)).toBe(true);
     expect(wait).not.toHaveBeenCalled();
   });
-  it.each([[null], [500], [502], [503], [408], [429]])("tries again after %s, with the growing waits in order", async (first) => {
+  it.each([[null], [500], [502], [503], [401], [408], [429]])("tries again after %s, with the growing waits in order", async (first) => {
     const waits: number[] = [];
     let n = 0;
     const send = async () => {
@@ -22,7 +22,7 @@ describe("sendUntilStored", () => {
     expect(n).toBe(4);
     expect(waits).toEqual(CHUNK_RETRY_MS.slice(0, 3));
   });
-  it.each([[400], [401], [403], [404], [409], [413]])("a %s won't change, so it is not sent again", async (status) => {
+  it.each([[400], [403], [404], [409], [410], [413]])("a %s won't change, so it is not sent again", async (status) => {
     const send = vi.fn(async () => res(status));
     const wait = vi.fn(async () => {});
     expect(await sendUntilStored(send, wait)).toBe(false);
@@ -54,7 +54,7 @@ describe("sendUntilStored", () => {
 
 describe("chunkRetryWorth", () => {
   it("is worth it for no answer, server errors, timeouts and too many requests only", () => {
-    expect([null, 500, 599, 408, 429].map(chunkRetryWorth)).toEqual([true, true, true, true, true]);
-    expect([200, 201, 400, 401, 403, 404, 409, 413, 422].map(chunkRetryWorth).some(Boolean)).toBe(false);
+    expect([null, 500, 599, 401, 408, 429].map(chunkRetryWorth)).toEqual([true, true, true, true, true, true]);
+    expect([200, 201, 400, 403, 404, 409, 410, 413, 422].map(chunkRetryWorth).some(Boolean)).toBe(false);
   });
 });

@@ -12,7 +12,7 @@ import { holdForRecording } from "@/lib/recordingHold";
  */
 type State =
   | { kind: "idle" }
-  | { kind: "starting"; catching?: number }
+  | { kind: "starting"; catching?: number; mb?: number }
   // Supervisor round 64: "waiting" is before any audio is stored; "waiting" on playing is a browser that wouldn't start
   // the audio it has loaded by itself; "ending" is a call that ended while its last seconds still play.
   | { kind: "waiting" }
@@ -46,11 +46,15 @@ export const STALL_STOP_LINE =
 // said as that, not as the rep's recording having stopped; the rep's recorder keeps sending a chunk until it lands.
 export const GAP_LINE =
   "Part of this call's audio hasn't reached EloState yet, so listening is held where it's missing. The rep's recorder keeps sending it; the rest plays once it arrives.";
+// The rep's recorder keeps sending a missing chunk for about ten minutes (chunkRetry.ts), so a stop here is not final
+// (supervisor round 66: it said listening could not go past it, and Listen again later did).
 export const GAP_STOP_LINE =
-  "Listening stopped: part of this call's audio still hasn't reached EloState, so live listening can't go past it. The whole call plays on this page once it ends.";
+  "Listening stopped: part of this call's audio still hasn't reached EloState, and live listening can't go past it until it does. The rep's recorder keeps sending it for a few minutes more: Listen again then to check.";
 export const NO_START_LINE =
-  "The start of this call's audio hasn't reached EloState, and live listening has to begin there. The whole call plays on this page once it ends.";
+  "The start of this call's audio hasn't reached EloState, and live listening has to begin there. The rep's recorder keeps sending it for a few minutes more: Listen again then to check.";
 export const UNSUPPORTED_LINE = "This browser can't play the call while it is live. Its recording plays on this page once the call ends.";
+export const BUSY_STOP_LINE =
+  "Listening stopped: EloState has been too busy to send this call's audio for 3 minutes. Listen again in a minute.";
 export const FULL_LINE = "Listening stopped: this browser had no room for more of the call's audio. Listen again to hear the call as it is now.";
 
 /** Where the next read starts: the route's X-Next-Seq for a batch, else the chunk after this one. */
@@ -90,6 +94,13 @@ const settle = (sb: SourceBuffer, act: () => void) =>
     }
   });
 
+// A refusal the route explains (ended, cut, not accessible) stops listening with its sentence.
+const refusal = async (r: Response): Promise<string> => {
+  const j = (await r.json().catch(() => ({}))) as { error?: string };
+  if (r.status === 401) return "Your sign-in has ended. Sign in again to listen.";
+  return j.error ?? "Couldn't listen to this call.";
+};
+
 const NOTE_FAILED_LINE =
   "Listening didn't start: EloState couldn't put it on the call for its rep to see, and a call isn't played without that. Listen again to retry.";
 
@@ -104,7 +115,8 @@ export function LiveListen({ sessionId, live = true }: { sessionId: string; live
   useEffect(() => setCanPlay(typeof window !== "undefined" && !!window.MediaSource), []);
   const audioRef = useRef<HTMLAudioElement | null>(null);
   // Everything a listening run owns, so Stop, an unmount or a restart tears down exactly that run.
-  const run = useRef<{ id: number; ms: MediaSource | null; sb: SourceBuffer | null; url: string | null; next: number; timer: ReturnType<typeof setTimeout> | null; misses: number; type: string; started: boolean; empty: number; lastNew: number; gap: boolean } | null>(null);
+  const userStopped = useRef(false);
+  const run = useRef<{ id: number; ms: MediaSource | null; sb: SourceBuffer | null; url: string | null; next: number; timer: ReturnType<typeof setTimeout> | null; misses: number; type: string; started: boolean; empty: number; lastNew: number; gap: boolean; read: number } | null>(null);
   const runId = useRef(0);
   const base = `/api/coach/remote/${encodeURIComponent(sessionId)}/live-audio`;
 
@@ -149,12 +161,12 @@ export function LiveListen({ sessionId, live = true }: { sessionId: string; live
     setState({ kind: "ending", line });
   }, [stop]);
 
-  // A refusal the route explains (ended, cut, not accessible) stops listening with its sentence.
-  const refusal = async (r: Response): Promise<string> => {
-    const j = (await r.json().catch(() => ({}))) as { error?: string };
-    if (r.status === 401) return "Your sign-in has ended. Sign in again to listen.";
-    return j.error ?? "Couldn't listen to this call.";
-  };
+  // Cross-exam round 66: reading a refusal's body is an await, so the run may have been stopped or replaced by the time
+  // it arrives; its sentence is acted on only for the run that asked.
+  const refuse = useCallback(async (id: number, r: Response, act: (line: string) => void) => {
+    const line = await refusal(r);
+    if (run.current?.id === id) act(line);
+  }, []);
 
   // Drops what is long past: behind what plays while it plays; behind the newest audio while catching up to it, or while
   // the player is paused or waits for a press (cross-exam round 64: a paused player was never trimmed, so its buffer
@@ -212,6 +224,15 @@ export function LiveListen({ sessionId, live = true }: { sessionId: string; live
     return true;
   }, [append]);
 
+  // Cross-exam round 66: a 429 waits, but the time since the last new audio still counts, so a limit that keeps
+  // answering 429 is said after a minute and stops after three rather than holding the update for ever in silence.
+  const busy = useCallback((r: NonNullable<typeof run.current>, id: number) => {
+    const quiet = Date.now() - r.lastNew;
+    if (quiet >= STALL_STOP_MS) return stop(BUSY_STOP_LINE, false);
+    if (r.started && quiet >= STALL_MS) setState((s) => ({ kind: "playing", waiting: s.kind === "playing" && s.waiting, stalled: true, gap: r.gap }));
+    r.timer = setTimeout(() => void tickRef.current(id), RATE_WAIT_MS);
+  }, [stop]);
+  const tickRef = useRef<(id: number) => Promise<void>>(async () => undefined);
   const tick = useCallback(async (id: number) => {
     const r = run.current;
     if (!r || r.id !== id) return;
@@ -221,13 +242,12 @@ export function LiveListen({ sessionId, live = true }: { sessionId: string; live
       if (head.status === 429) {
         // Too many requests on the count, as on a batch: not a failure; check again once the limit's minute has passed
         // (supervisor round 65: here it stopped, and Listen again began from the call's start).
-        r.timer = setTimeout(() => void tick(id), RATE_WAIT_MS);
-        return;
+        return busy(r, id);
       }
       if (!head.ok) {
         if (head.status >= 500) throw new Error("unavailable");
-        if (head.status === 409 && r.started) return finish(await refusal(head));
-        return stop(await refusal(head), head.status !== 409);
+        if (head.status === 409 && r.started) return refuse(id, head, finish);
+        return refuse(id, head, (line) => stop(line, head.status !== 409));
       }
       const { chunks, gap, ended, line } = (await head.json()) as { chunks?: number; gap?: boolean; ended?: boolean; line?: string };
       r.gap = gap === true;
@@ -235,7 +255,8 @@ export function LiveListen({ sessionId, live = true }: { sessionId: string; live
       // Read in batches (cross-exam round 64): the route joins the chunks from `seq` on and says where the next batch starts.
       for (let seq = r.next; seq < (chunks ?? 0); seq = r.next) {
         // A long call is read from its start before it plays: say how far along that is (supervisor round 65).
-        if (!r.started && (chunks ?? 0) > 40) setState({ kind: "starting", catching: Math.round((seq / (chunks ?? 1)) * 100) });
+        // With how much has been read so far, since a long call is downloaded from its first second (supervisor round 66).
+        if (!r.started && (chunks ?? 0) > 40) setState({ kind: "starting", catching: Math.round((seq / (chunks ?? 1)) * 100), mb: Math.round(r.read / 1e6) });
         const c = await fetch(`${base}?batch=1&seq=${seq}&until=${chunks}`, { cache: "no-store" });
         if (run.current?.id !== id) return;
         // The call has ended and its chunks are being put together into its recording: what's loaded plays out.
@@ -244,15 +265,15 @@ export function LiveListen({ sessionId, live = true }: { sessionId: string; live
           if (c.status === 429) {
             // Too many requests (catching up on a long call can reach the limit): not a failure; carry on from this chunk
             // once the limit's minute has had time to pass (supervisor round 64: it stopped, and Listen again began at 0).
-            r.timer = setTimeout(() => void tick(id), RATE_WAIT_MS);
-            return;
+            return busy(r, id);
           }
           if (c.status >= 500 || c.status === 404) throw new Error("unavailable");
-          if (c.status === 409 && r.started) return finish(await refusal(c));
-          return stop(await refusal(c), c.status !== 409);
+          if (c.status === 409 && r.started) return refuse(id, c, finish);
+          return refuse(id, c, (line) => stop(line, c.status !== 409));
         }
         const bytes = await c.arrayBuffer();
         if (run.current?.id !== id) return;
+        r.read += bytes.byteLength;
         const next = nextSeq(c, seq);
         if (c.headers.get("X-Recording-Start") === "1") {
           // The rep's recorder restarted (a phone lock, a dropped microphone): its audio starts afresh here.
@@ -292,22 +313,24 @@ export function LiveListen({ sessionId, live = true }: { sessionId: string; live
       if (r.misses >= MAX_MISSES) return stop("Listening stopped: the call's audio couldn't be reached. Listen again to retry.", true);
       r.timer = setTimeout(() => void tick(id), POLL_MS);
     }
-  }, [append, base, finish, open, stop]);
+  }, [append, base, busy, finish, open, refuse, stop]);
+  tickRef.current = tick;
 
   const start = async () => {
+    userStopped.current = false;
     // No Media Source (iPhone Safari): said before anything is downloaded, with no retry that could never work
     // (supervisor round 65).
     if (typeof window === "undefined" || !window.MediaSource) return stop(UNSUPPORTED_LINE, false, true);
     teardown();
     const id = ++runId.current;
     setState({ kind: "starting" });
-    run.current = { id, ms: null, sb: null, url: null, next: 0, timer: null, misses: 0, type: "", started: false, empty: 0, lastNew: Date.now(), gap: false };
+    run.current = { id, ms: null, sb: null, url: null, next: 0, timer: null, misses: 0, type: "", started: false, empty: 0, lastNew: Date.now(), gap: false, read: 0 };
     // Review round 64: starting to listen is put on the call's record first, for its rep to see; the call isn't played
     // without it.
     const noted = await fetch(base, { method: "POST", cache: "no-store" }).catch(() => null);
     if (run.current?.id !== id) return;
     if (!noted) return stop(NOTE_FAILED_LINE, true);
-    if (!noted.ok) return stop(noted.status >= 500 ? NOTE_FAILED_LINE : await refusal(noted), noted.status !== 409);
+    if (!noted.ok) return noted.status >= 500 ? stop(NOTE_FAILED_LINE, true) : refuse(id, noted, (line) => stop(line, noted.status !== 409));
     await check(id);
   };
 
@@ -321,15 +344,20 @@ export function LiveListen({ sessionId, live = true }: { sessionId: string; live
       if (r.misses >= MAX_MISSES) return stop("Listening stopped: the call's audio couldn't be reached. Listen again to retry.", true);
       r.timer = setTimeout(() => void check(id), POLL_MS);
     };
+    // Before the first audio too, a limit that keeps answering 429 stops after 3 minutes from the start, with a sentence
+    // (cross-exam round 66 left this one open).
+    const busyCheck = () => {
+      const r = run.current;
+      if (!r || r.id !== id) return;
+      if (Date.now() - r.lastNew >= STALL_STOP_MS) return stop(BUSY_STOP_LINE, false);
+      r.timer = setTimeout(() => void check(id), RATE_WAIT_MS);
+    };
     try {
       const head = await fetch(base, { cache: "no-store" }).catch(() => null);
       if (run.current?.id !== id) return;
       if (!head || head.status >= 500) return miss();
-      if (head.status === 429) {
-        run.current!.timer = setTimeout(() => void check(id), RATE_WAIT_MS);
-        return;
-      }
-      if (!head.ok) return stop(await refusal(head), head.status !== 409);
+      if (head.status === 429) return busyCheck();
+      if (!head.ok) return refuse(id, head, (line) => stop(line, head.status !== 409));
       run.current!.misses = 0;
       const { chunks, gap, ended, line } = (await head.json()) as { chunks?: number; gap?: boolean; ended?: boolean; line?: string };
       if (ended) return stop(line || "The call has ended.", false);
@@ -344,17 +372,16 @@ export function LiveListen({ sessionId, live = true }: { sessionId: string; live
       }
       const first = await fetch(`${base}?batch=1&seq=0&until=${chunks}`, { cache: "no-store" }).catch(() => null);
       if (run.current?.id !== id) return;
-      if (first?.status === 429) {
-        run.current!.timer = setTimeout(() => void check(id), RATE_WAIT_MS);
-        return;
-      }
+      if (first?.status === 429) return busyCheck();
       if (!first || first.status >= 500 || first.status === 404) return miss();
-      if (!first.ok) return stop(await refusal(first), first.status !== 409);
+      if (!first.ok) return refuse(id, first, (line) => stop(line, first.status !== 409));
       const type = mediaTypeFor(first.headers.get("Content-Type") ?? "audio/webm");
       const MS = typeof window !== "undefined" ? window.MediaSource : undefined;
       if (!MS || !MS.isTypeSupported(type)) return stop(UNSUPPORTED_LINE, false, true);
       run.current!.type = type;
-      if (!(await open(id, type, 0, await first.arrayBuffer(), nextSeq(first, 0)))) return;
+      const firstBytes = await first.arrayBuffer();
+      run.current!.read += firstBytes.byteLength;
+      if (!(await open(id, type, 0, firstBytes, nextSeq(first, 0)))) return;
       await tick(id);
     } catch (e) {
       // A browser with no room even for the first audio says that, not a general failure (cross-exam round 65).
@@ -370,7 +397,10 @@ export function LiveListen({ sessionId, live = true }: { sessionId: string; live
   useEffect(() => {
     if (!listening) return;
     const release = holdForRecording();
-    return () => release();
+    // Supervisor round 66: an update waiting for this listen reloaded the page 1.5 s after it stopped, so the reason it
+    // stopped could not be read. Only the listener's own Stop lets a held update go at once; otherwise it goes at its
+    // next quiet check.
+    return () => release({ announce: userStopped.current });
   }, [listening]);
   if (!live && state.kind === "idle") return null;
   return (
@@ -380,7 +410,7 @@ export function LiveListen({ sessionId, live = true }: { sessionId: string; live
         <p className="text-sm font-semibold text-primary">Listen in</p>
         <p className="text-xs text-muted">About 15 seconds behind the call. You only listen: nobody on the call hears you. Its rep sees on this call that you listened. You hear what the rep&apos;s recorder hears: the customer too when the rep shared the call&apos;s tab or has the phone on speaker, otherwise only the rep.</p>
         {listening ? (
-          <button type="button" onClick={() => stop("Stopped listening.", false)} className="ml-auto rounded-lg border border-default px-2.5 py-1 text-xs text-primary">
+          <button type="button" onClick={() => { userStopped.current = true; stop("Stopped listening.", false); }} className="ml-auto rounded-lg border border-default px-2.5 py-1 text-xs text-primary">
             Stop
           </button>
         ) : !live || !canPlay || (state.kind === "stopped" && state.noRetry) ? null : (
@@ -411,7 +441,9 @@ export function LiveListen({ sessionId, live = true }: { sessionId: string; live
       />
       {state.kind === "starting" && (
         <p role="status" className="text-xs text-secondary">
-          {state.catching !== undefined ? `Catching up on the call from its start (${state.catching}%)…` : "Connecting to the call…"}
+          {state.catching !== undefined
+            ? `Catching up on the call from its start (${state.catching}%, ${state.mb ?? 0} MB read so far): live listening plays from its start's audio, so a long call is downloaded first.`
+            : "Connecting to the call…"}
         </p>
       )}
       {!canPlay && state.kind === "idle" && <p role="status" className="text-xs text-secondary">{UNSUPPORTED_LINE}</p>}

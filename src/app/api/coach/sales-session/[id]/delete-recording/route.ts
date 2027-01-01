@@ -5,6 +5,7 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { rateLimit } from "@/lib/api/rateLimit";
 import { isSalesCoachManager } from "@/lib/coach/v5/skillAccess";
 import { removeRecordingAudio } from "@/lib/coach/v5/removeRecordingAudio";
+import { markAudioRemoved } from "@/lib/coach/v5/audioRemovedMark";
 import { recordAudit } from "@/lib/audit/recordAudit";
 import { treeAllowsRepChecked } from "@/lib/api/treeAccess";
 import { hiddenFrom } from "@/lib/coach/remote/hidePhrases";
@@ -115,6 +116,14 @@ export async function POST(req: NextRequest, context: { params: Promise<{ id: st
     // Already gone — by the nightly rule, or by an earlier delete. The end state the caller asked for already
     // holds, so this is a success rather than an error, and it is idempotent for a double-tap.
     return NextResponse.json({ deleted: true, alreadyGone: true });
+  }
+
+  // Marked first (cross-exam round 66, 0610): the rep's recorder may still be sending a chunk, and once this is set the
+  // chunk route refuses it, so no piece of the deleted audio lands after the removal.
+  const mark = await markAudioRemoved(admin, companyId, session.id as string);
+  if (!mark.ok) {
+    console.error("[delete-recording] couldn't mark the audio removed:", mark.message);
+    return NextResponse.json({ error: "Couldn't delete the recording. Nothing was changed." }, { status: 500 });
   }
 
   const removal = await removeRecordingAudio(admin.storage, {
