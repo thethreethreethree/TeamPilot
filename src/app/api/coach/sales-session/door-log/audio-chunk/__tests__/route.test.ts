@@ -24,12 +24,12 @@ function setAuth(userId: string | null) {
     auth: { getUser: async () => ({ data: { user: userId ? { id: userId } : null } }) },
   });
 }
-function req(opts: { rid?: string; seq?: string; bytes?: number } = {}): NextRequest {
+function req(opts: { rid?: string; seq?: string; bytes?: number; type?: string } = {}): NextRequest {
   const rid = opts.rid ?? RID;
   const seq = opts.seq ?? "0";
   return {
     nextUrl: { searchParams: new URLSearchParams(`rid=${rid}&seq=${seq}`) },
-    headers: new Headers({ "content-type": "audio/webm" }),
+    headers: new Headers({ "content-type": opts.type ?? "audio/webm" }),
     arrayBuffer: async () => new ArrayBuffer(opts.bytes ?? 128),
   } as unknown as NextRequest;
 }
@@ -41,6 +41,12 @@ beforeEach(() => {
 });
 
 describe("POST door-log audio-chunk", () => {
+  // Supervisor round 64: only an audio type is stored for a recording chunk, whatever the caller sent.
+  it.each([["text/html", "audio/webm"], ["image/svg+xml", "audio/webm"], ["audio/mp4", "audio/mp4"]])("a chunk sent as %s is stored as %s", async (sent, stored) => {
+    const r = await POST(req({ type: sent }));
+    expect(r.status).toBe(200);
+    expect((uploadAssetBytes as unknown as ReturnType<typeof vi.fn>).mock.calls.at(-1)?.[0]).toMatchObject({ contentType: stored });
+  });
   it("401 when unauthenticated", async () => {
     setAuth(null);
     expect((await POST(req())).status).toBe(401);

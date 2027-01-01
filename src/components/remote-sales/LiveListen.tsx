@@ -12,7 +12,11 @@ import { Headphones } from "lucide-react";
 type State =
   | { kind: "idle" }
   | { kind: "starting" }
-  | { kind: "playing"; waiting: boolean }
+  // Supervisor round 64: "waiting" is before any audio is stored; "waiting" on playing is a browser that wouldn't start
+  // the audio it has loaded by itself; "ending" is a call that ended while its last seconds still play.
+  | { kind: "waiting" }
+  | { kind: "playing"; waiting: boolean; stalled?: boolean }
+  | { kind: "ending"; line: string }
   | { kind: "stopped"; line: string; alert: boolean };
 
 const POLL_MS = 5_000;
@@ -23,6 +27,27 @@ const EDGE_S = 2;
 // Audio more than this far behind what plays is dropped from the buffer: a browser holds only a few minutes of audio
 // (Chrome about 12 MB), and a long call would otherwise stop with the buffer full.
 const KEEP_S = 30;
+// Checks with no stored audio before listening stops and says so (supervisor round 64: it waited forever, telling the
+// listener to press a play button with nothing loaded behind it). 9 checks 5 s apart: 45 s.
+export const NO_AUDIO_CHECKS = 9;
+// How long to wait after a "too many requests" before reading on.
+const RATE_WAIT_MS = 20_000;
+// No new audio for this long on a call still in progress is said (cross-exam round 64: a lost chunk, or a rep whose
+// recording stopped, left the listener in silence with nothing on screen).
+const STALL_MS = 60_000;
+export const STALL_LINE = "No new audio has reached EloState for a minute: the rep's recording may have stopped, or part of it was lost. Still checking.";
+export const FULL_LINE = "Listening stopped: this browser had no room for more of the call's audio. Listen again to hear the call as it is now.";
+
+/** Where the next read starts: the route's X-Next-Seq for a batch, else the chunk after this one. */
+export const nextSeq = (r: Response, seq: number) => {
+  const n = Number(r.headers.get("X-Next-Seq"));
+  return Number.isInteger(n) && n > seq ? n : seq + 1;
+};
+
+/** A browser's SourceBuffer is full (Chrome holds about 12 MB of audio). */
+// A DOMException is not always an Error (jsdom's is not), so its name is read as it comes.
+const isQuota = (e: unknown) => !!e && typeof e === "object" && ((e as { name?: unknown }).name === "QuotaExceededError" || (e as { message?: unknown }).message === "quota");
+export const NO_AUDIO_LINE = "No audio from this call has reached EloState yet, so it can't be played live. Listen again to check once more.";
 
 /** The type a SourceBuffer needs: a recorder's "audio/webm" carries no codec, and Chrome records Opus. */
 export function mediaTypeFor(contentType: string): string {
@@ -40,14 +65,21 @@ const settle = (sb: SourceBuffer, act: () => void) =>
     const fail = () => { sb.removeEventListener("updateend", done); sb.removeEventListener("error", fail); reject(new Error("append failed")); };
     sb.addEventListener("updateend", done);
     sb.addEventListener("error", fail);
-    act();
+    try {
+      act();
+    } catch (e) {
+      // A change refused outright (a full buffer throws QuotaExceededError) leaves no listener behind (cross-exam round 64).
+      sb.removeEventListener("updateend", done);
+      sb.removeEventListener("error", fail);
+      reject(e);
+    }
   });
 
 export function LiveListen({ sessionId }: { sessionId: string }) {
   const [state, setState] = useState<State>({ kind: "idle" });
   const audioRef = useRef<HTMLAudioElement | null>(null);
   // Everything a listening run owns, so Stop, an unmount or a restart tears down exactly that run.
-  const run = useRef<{ id: number; ms: MediaSource | null; sb: SourceBuffer | null; url: string | null; next: number; timer: ReturnType<typeof setTimeout> | null; misses: number; type: string; started: boolean } | null>(null);
+  const run = useRef<{ id: number; ms: MediaSource | null; sb: SourceBuffer | null; url: string | null; next: number; timer: ReturnType<typeof setTimeout> | null; misses: number; type: string; started: boolean; empty: number; lastNew: number } | null>(null);
   const runId = useRef(0);
   const base = `/api/coach/remote/${encodeURIComponent(sessionId)}/live-audio`;
 
@@ -75,6 +107,23 @@ export function LiveListen({ sessionId }: { sessionId: string }) {
     setState({ kind: "stopped", line, alert });
   }, [teardown]);
 
+  // The call ended (409) after its audio started playing: no more checks, and what is already loaded plays to its end
+  // before the sentence shows (supervisor round 64: the close was cut off mid-sentence).
+  const finish = useCallback((line: string) => {
+    const r = run.current;
+    if (!r) return;
+    if (r.timer) clearTimeout(r.timer);
+    r.timer = null;
+    try {
+      if (r.ms && r.ms.readyState === "open") r.ms.endOfStream();
+    } catch {
+      /* already closed */
+    }
+    const a = audioRef.current;
+    if (!a || a.paused || a.ended) return stop(line, false);
+    setState({ kind: "ending", line });
+  }, [stop]);
+
   // A refusal the route explains (ended, cut, not accessible) stops listening with its sentence.
   const refusal = async (r: Response): Promise<string> => {
     const j = (await r.json().catch(() => ({}))) as { error?: string };
@@ -82,17 +131,39 @@ export function LiveListen({ sessionId }: { sessionId: string }) {
     return j.error ?? "Couldn't listen to this call.";
   };
 
-  const append = useCallback(async (sb: SourceBuffer, bytes: ArrayBuffer, started: boolean) => {
-    await settle(sb, () => sb.appendBuffer(bytes));
-    // Drop what is long past: behind what plays once playing, behind the newest audio while catching up to it.
+  // Drops what is long past: behind what plays while it plays; behind the newest audio while catching up to it, or while
+  // the player is paused or waits for a press (cross-exam round 64: a paused player was never trimmed, so its buffer
+  // filled). Playing again from a dropped part jumps to the call as it is now (onPlay).
+  const trim = useCallback(async (sb: SourceBuffer, started: boolean) => {
     if (sb.buffered.length === 0) return;
+    const a = audioRef.current;
     const from = sb.buffered.start(0);
-    const until = (started ? audioRef.current?.currentTime ?? 0 : sb.buffered.end(sb.buffered.length - 1)) - KEEP_S;
+    const until = (started && a && !a.paused ? a.currentTime : sb.buffered.end(sb.buffered.length - 1)) - KEEP_S;
     if (until > from + KEEP_S) await settle(sb, () => sb.remove(from, until));
   }, []);
 
+  const append = useCallback(async (sb: SourceBuffer, bytes: ArrayBuffer, started: boolean) => {
+    try {
+      await settle(sb, () => sb.appendBuffer(bytes));
+    } catch (e) {
+      if (!isQuota(e)) throw e;
+      // Full: drop all but the newest seconds and try once more; still full is said as it is, never as a lost call.
+      if (sb.buffered.length > 0) {
+        const end = sb.buffered.end(sb.buffered.length - 1);
+        const from = sb.buffered.start(0);
+        if (end - EDGE_S > from) await settle(sb, () => sb.remove(from, end - EDGE_S)).catch(() => undefined);
+      }
+      try {
+        await settle(sb, () => sb.appendBuffer(bytes));
+      } catch (again) {
+        throw isQuota(again) ? new Error("quota") : again;
+      }
+    }
+    await trim(sb, started);
+  }, [trim]);
+
   // A fresh Media Source for a recording that starts at chunk `from`, whose first chunk is already read.
-  const open = useCallback(async (id: number, type: string, from: number, first: ArrayBuffer): Promise<boolean> => {
+  const open = useCallback(async (id: number, type: string, from: number, first: ArrayBuffer, next = from + 1): Promise<boolean> => {
     const a = audioRef.current;
     if (!a || run.current?.id !== id) return false;
     const r = run.current;
@@ -111,7 +182,8 @@ export function LiveListen({ sessionId }: { sessionId: string }) {
     sb.mode = "sequence";
     r.sb = sb;
     await append(sb, first, false);
-    r.next = from + 1;
+    r.next = next;
+    r.lastNew = Date.now();
     return true;
   }, [append]);
 
@@ -123,24 +195,35 @@ export function LiveListen({ sessionId }: { sessionId: string }) {
       if (run.current?.id !== id) return;
       if (!head.ok) {
         if (head.status >= 500) throw new Error("unavailable");
+        if (head.status === 409 && r.started) return finish(await refusal(head));
         return stop(await refusal(head), head.status !== 409);
       }
       const { chunks } = (await head.json()) as { chunks?: number };
-      for (let seq = r.next; seq < (chunks ?? 0); seq++) {
-        const c = await fetch(`${base}?seq=${seq}`, { cache: "no-store" });
+      // Read in batches (cross-exam round 64): the route joins the chunks from `seq` on and says where the next batch starts.
+      for (let seq = r.next; seq < (chunks ?? 0); seq = r.next) {
+        const c = await fetch(`${base}?batch=1&seq=${seq}`, { cache: "no-store" });
         if (run.current?.id !== id) return;
         if (!c.ok) {
+          if (c.status === 429) {
+            // Too many requests (catching up on a long call can reach the limit): not a failure; carry on from this chunk
+            // once the limit's minute has had time to pass (supervisor round 64: it stopped, and Listen again began at 0).
+            r.timer = setTimeout(() => void tick(id), RATE_WAIT_MS);
+            return;
+          }
           if (c.status >= 500 || c.status === 404) throw new Error("unavailable");
+          if (c.status === 409 && r.started) return finish(await refusal(c));
           return stop(await refusal(c), c.status !== 409);
         }
         const bytes = await c.arrayBuffer();
         if (run.current?.id !== id) return;
+        const next = nextSeq(c, seq);
         if (c.headers.get("X-Recording-Start") === "1") {
           // The rep's recorder restarted (a phone lock, a dropped microphone): its audio starts afresh here.
-          if (!(await open(id, r.type, seq, bytes))) return;
+          if (!(await open(id, r.type, seq, bytes, next))) return;
         } else {
           await append(r.sb!, bytes, r.started);
-          r.next = seq + 1;
+          r.next = next;
+          r.lastNew = Date.now();
         }
       }
       r.misses = 0;
@@ -157,35 +240,56 @@ export function LiveListen({ sessionId }: { sessionId: string }) {
         }
       }
       if (run.current?.id === id) {
-        setState((s) => (s.kind === "playing" && s.waiting ? s : { kind: "playing", waiting: false }));
+        const stalled = Date.now() - r.lastNew >= STALL_MS;
+        setState((s) => ({ kind: "playing", waiting: s.kind === "playing" && s.waiting, stalled }));
         r.timer = setTimeout(() => void tick(id), POLL_MS);
       }
-    } catch {
+    } catch (e) {
       if (run.current?.id !== id) return;
+      if (e instanceof Error && e.message === "quota") return stop(FULL_LINE, true);
       r.misses += 1;
       if (r.misses >= MAX_MISSES) return stop("Listening stopped: the call's audio couldn't be reached. Listen again to retry.", true);
       r.timer = setTimeout(() => void tick(id), POLL_MS);
     }
-  }, [append, base, open, stop]);
+  }, [append, base, finish, open, stop]);
 
   const start = async () => {
     teardown();
     const id = ++runId.current;
     setState({ kind: "starting" });
-    run.current = { id, ms: null, sb: null, url: null, next: 0, timer: null, misses: 0, type: "", started: false };
+    run.current = { id, ms: null, sb: null, url: null, next: 0, timer: null, misses: 0, type: "", started: false, empty: 0, lastNew: Date.now() };
+    await check(id);
+  };
+
+  // Reads how much is stored and starts playing from the first chunk; with nothing stored yet, checks again shortly.
+  const check = async (id: number) => {
+    // A failed check while waiting is retried quietly, as it is once playing; three in a row stop (cross-exam round 64).
+    const miss = () => {
+      const r = run.current;
+      if (!r || r.id !== id) return;
+      r.misses += 1;
+      if (r.misses >= MAX_MISSES) return stop("Listening stopped: the call's audio couldn't be reached. Listen again to retry.", true);
+      r.timer = setTimeout(() => void check(id), POLL_MS);
+    };
     try {
-      const head = await fetch(base, { cache: "no-store" });
+      const head = await fetch(base, { cache: "no-store" }).catch(() => null);
       if (run.current?.id !== id) return;
+      if (!head || head.status >= 500) return miss();
       if (!head.ok) return stop(await refusal(head), head.status !== 409);
+      run.current!.misses = 0;
       const { chunks } = (await head.json()) as { chunks?: number };
       if (!chunks) {
-        // Nothing stored yet (the first 15 seconds are not saved): check again shortly.
-        setState({ kind: "playing", waiting: true });
-        run.current!.timer = setTimeout(() => void start(), POLL_MS);
+        // Nothing stored yet (the first 15 seconds are not saved): check again shortly, up to NO_AUDIO_CHECKS times.
+        const r = run.current!;
+        r.empty += 1;
+        if (r.empty >= NO_AUDIO_CHECKS) return stop(NO_AUDIO_LINE, false);
+        setState({ kind: "waiting" });
+        r.timer = setTimeout(() => void check(id), POLL_MS);
         return;
       }
-      const first = await fetch(`${base}?seq=0`, { cache: "no-store" });
+      const first = await fetch(`${base}?batch=1&seq=0`, { cache: "no-store" }).catch(() => null);
       if (run.current?.id !== id) return;
+      if (!first || first.status >= 500 || first.status === 404 || first.status === 429) return miss();
       if (!first.ok) return stop(await refusal(first), first.status !== 409);
       const type = mediaTypeFor(first.headers.get("Content-Type") ?? "audio/webm");
       const MS = typeof window !== "undefined" ? window.MediaSource : undefined;
@@ -193,14 +297,28 @@ export function LiveListen({ sessionId }: { sessionId: string }) {
         return stop("This browser can't play the call while it is live. Its recording plays on this page once the call ends.", false);
       }
       run.current!.type = type;
-      if (!(await open(id, type, 0, await first.arrayBuffer()))) return;
+      if (!(await open(id, type, 0, await first.arrayBuffer(), nextSeq(first, 0)))) return;
       await tick(id);
     } catch {
       if (run.current?.id === id) stop("Couldn't start listening. Listen again to retry.", true);
     }
   };
 
-  const listening = state.kind === "starting" || state.kind === "playing";
+  const listening = state.kind === "starting" || state.kind === "waiting" || state.kind === "playing" || state.kind === "ending";
+
+  // Supervisor round 64: while listening, the page counts as a call in progress, so the automatic update waits for it
+  // (VersionWatcher holds its reload while <body data-recording> is set) instead of cutting the listener off. The mark
+  // is only taken when no one else holds it, and only the one that took it clears it and lets the update go.
+  useEffect(() => {
+    if (!listening || typeof document === "undefined" || document.body.dataset.recording) return;
+    document.body.dataset.recording = "1";
+    return () => {
+      if (document.body.dataset.recording === "1") {
+        delete document.body.dataset.recording;
+        window.dispatchEvent(new Event("elostate:recording-ended"));
+      }
+    };
+  }, [listening]);
   return (
     <section aria-label="Listen in" className="rounded-2xl border border-default bg-base p-3 space-y-2">
       <div className="flex flex-wrap items-center gap-2">
@@ -222,12 +340,25 @@ export function LiveListen({ sessionId }: { sessionId: string }) {
         controls
         hidden={!listening}
         onPlaying={() => setState((s) => (s.kind === "playing" && s.waiting ? { kind: "playing", waiting: false } : s))}
+        onEnded={() => { if (state.kind === "ending") stop(state.line, false); }}
+        onPlay={() => {
+          // Played again after a pause: from a part already dropped, or more than KEEP_S behind, it jumps to the call as it
+          // is now, so "about 15 seconds behind" stays true (cross-exam round 64).
+          const sb = run.current?.sb;
+          const a = audioRef.current;
+          if (!sb || !a || sb.buffered.length === 0) return;
+          const end = sb.buffered.end(sb.buffered.length - 1);
+          if (a.currentTime < sb.buffered.start(0) || end - a.currentTime > KEEP_S) a.currentTime = Math.max(0, end - EDGE_S);
+        }}
         className="w-full"
       />
       {state.kind === "starting" && <p role="status" className="text-xs text-secondary">Connecting to the call…</p>}
+      {state.kind === "waiting" && <p role="status" className="text-xs text-secondary">Waiting for the call&apos;s first audio…</p>}
       {state.kind === "playing" && state.waiting && (
-        <p role="status" className="text-xs text-secondary">Waiting for the call&apos;s audio. If nothing plays, press play.</p>
+        <p role="status" className="text-xs text-secondary">The call&apos;s audio is loaded. Press play to hear it.</p>
       )}
+      {state.kind === "playing" && state.stalled && <p role="status" className="text-xs text-secondary">{STALL_LINE}</p>}
+      {state.kind === "ending" && <p role="status" className="text-xs text-secondary">{state.line} Its last seconds are still playing.</p>}
       {state.kind === "stopped" && (
         <p role={state.alert ? "alert" : "status"} className={`text-xs ${state.alert ? "text-amber-700 dark:text-amber-300" : "text-secondary"}`}>
           {state.line}

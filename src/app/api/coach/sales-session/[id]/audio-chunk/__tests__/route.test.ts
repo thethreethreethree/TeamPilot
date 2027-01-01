@@ -45,11 +45,11 @@ function setAuth(userId: string | null) {
     auth: { getUser: async () => ({ data: { user: userId ? { id: userId } : null } }) },
   });
 }
-function req(opts: { seq?: string; bytes?: number; recStart?: number } = {}): NextRequest {
+function req(opts: { seq?: string; bytes?: number; recStart?: number; type?: string } = {}): NextRequest {
   const qs = `seq=${opts.seq ?? "0"}${opts.recStart !== undefined ? `&recStart=${opts.recStart}` : ""}`;
   return {
     nextUrl: { searchParams: new URLSearchParams(qs) },
-    headers: new Headers({ "content-type": "audio/webm" }),
+    headers: new Headers({ "content-type": opts.type ?? "audio/webm" }),
     arrayBuffer: async () => new ArrayBuffer(opts.bytes ?? 128),
   } as unknown as NextRequest;
 }
@@ -107,6 +107,12 @@ describe("POST audio-chunk", () => {
 
 // 0300: chunk 0 carries the recorder's start on the browser clock spokenAt uses, stored once as audio_started_at.
 describe("POST audio-chunk — the recorder start (0300)", () => {
+  // Supervisor round 64: the live-listen route serves a chunk with its stored type, so only an audio type is stored.
+  it.each([["image/svg+xml", "audio/webm"], ["text/html", "audio/webm"], ["audio/mp4", "audio/mp4"], ["audio/webm;codecs=opus", "audio/webm;codecs=opus"]])("a chunk sent as %s is stored as %s", async (sent, stored) => {
+    const r = await POST(req({ seq: "3", type: sent }), ctx);
+    expect(r.status).toBe(200);
+    expect((uploadAssetBytes as unknown as ReturnType<typeof vi.fn>).mock.calls[0]?.[0]).toMatchObject({ contentType: stored });
+  });
   it("chunk 0 with a plausible recStart stores it once: company-scoped, only while unset", async () => {
     const late = START_MS + 56_000; // the production case: a recorder ~56 s after the session row
     const res = await POST(req({ seq: "0", recStart: late }), ctx);

@@ -65,7 +65,9 @@ export function MarketView({ module }: { module: "remote_sales" | "sales_coach" 
   cardRef.current = card;
   // A card whose answer was lost, or that the route says is already being written, holds that competitor's button until
   // the run has had time to finish (usePaidRunHold, sweep 2026-12-25): the card isn't saved, so one press pays once.
-  const battleRun = usePaidRunHold(BATTLECARD_MAX_S, `market-battlecard:${module}`);
+  // Stored under a new name (supervisor round 64): the release before 465408fd8 kept holds by competitor alone, and read
+  // back here they said a button was off that was on. The server's own claim still refuses a second run in that window.
+  const battleRun = usePaidRunHold(BATTLECARD_MAX_S, `market-battlecard-by-period:${module}`);
   const keepShown = () => {
     const shown = cardRef.current;
     if (shown?.text && !shown.error) setReady((r) => ({ ...r, [readyKey(shown)]: { ...shown, copied: false, copyError: undefined } }));

@@ -1,3 +1,4 @@
+import { safeAudioType } from "@/lib/coach/remote/audioType";
 import { NextRequest, NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
 import { getCurrentCompanyId } from "@/lib/supabase/auth-helpers";
@@ -70,7 +71,7 @@ export async function POST(req: NextRequest, context: { params: Promise<{ id: st
   const res = await uploadAssetBytes({
     storagePath,
     bytes: buf,
-    contentType: req.headers.get("content-type") || "audio/webm",
+    contentType: safeAudioType(req.headers.get("content-type")), // supervisor round 64: only an audio type is stored
   });
   if (!res.ok) {
     // Idempotent on (session, seq): upsert:false means a retry of an already-stored chunk returns "exists" —

@@ -153,7 +153,8 @@ export function FeedbackRequest({ sessionId }: { sessionId: string }) {
         if (!closed) setInfo(`Sent. ${KEPT_AFTER_SEND}`);
         const fresh = await readRequests();
         if (fresh) return setWire(fresh);
-        return setInfo("Sent. The requests could not be read again, so it is not shown yet.");
+        // Keeps the kept-words sentence when words stay in the box (cross-exam round 64: it was overwritten).
+        return setInfo(`Sent. The requests could not be read again, so it is not shown yet.${closed ? "" : ` ${KEPT_AFTER_SEND}`}`);
       }
       // No answer: the request may have been sent. The requests are read again to settle it.
       if (r.unknown) {

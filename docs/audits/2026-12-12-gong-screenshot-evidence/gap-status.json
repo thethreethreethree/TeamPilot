@@ -4973,9 +4973,11 @@
   "importance": "MEDIUM",
   "evidence_code": [
    "src/app/api/coach/remote/revenue-daily-cron",
-   "src/lib/coach/remote/dealRisk.ts"
+   "src/lib/coach/remote/dealRisk.ts",
+   "src/lib/coach/remote/revenue/daily.ts",
+   "supabase/migrations/0608_agent_deal_at_risk.sql"
   ],
-  "missing": "Nightly warnings over every open deal and nightly agent triggers; no continuous per-account/play prescriptions",
+  "missing": "Nightly warnings over every open deal, and nightly agent triggers including a deal turning at risk (brief, notify, to-do); checked once a night, not continuously, and no per-account or per-play prescriptions",
   "note": ""
  },
  {

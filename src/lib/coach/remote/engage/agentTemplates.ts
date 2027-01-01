@@ -98,6 +98,14 @@ export const AGENT_TEMPLATES: AgentTemplate[] = [
     trigger: { kind: "collateral_opened" },
     actions: [{ kind: "notify", to: "rep" }, { kind: "todo", title: "Follow up on collateral opened on this deal (which piece: the deal's Overview)", due_days: 0 }],
   },
+  // C-AI-60 (2027-01-02, Gong's always-on deal agents): act when a deal's warnings first add up to at risk.
+  {
+    key: "turned_at_risk",
+    name: "Deal turned at risk",
+    why: "When an open deal first shows as at risk on the board (two or more of its warnings), its brief is written fresh and the rep is told, with a to-do to work on what the warnings say.",
+    trigger: { kind: "deal_at_risk" },
+    actions: [{ kind: "brief" }, { kind: "notify", to: "rep" }, { kind: "todo", title: "Work on what put this deal at risk (its warnings are on the deal)", due_days: 1 }],
+  },
   {
     key: "meeting_booked",
     name: "Meeting booked",

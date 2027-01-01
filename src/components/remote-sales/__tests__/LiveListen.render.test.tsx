@@ -82,7 +82,7 @@ describe("LiveListen", () => {
     render(<LiveListen sessionId="s1" />);
     fireEvent.click(screen.getByRole("button", { name: "Listen" }));
     expect(await screen.findByText(/can't play the call while it is live/)).toBeTruthy();
-    expect(got.filter((u) => u.includes("seq="))).toEqual(["/api/coach/remote/s1/live-audio?seq=0"]);
+    expect(got.filter((u) => u.includes("seq="))).toEqual(["/api/coach/remote/s1/live-audio?batch=1&seq=0"]); // cross-exam round 64: read in batches
     expect(appended).toEqual([]);
   });
   it("appends the chunks in order and starts playing near the newest", async () => {

@@ -2815,6 +2815,19 @@ async function run() {
     })
   );
 
+  // ── CLAIM — the "a deal turns at risk" agent trigger (0608) ──────────────────────────────────────────────────
+  results.push(
+    await claim(c, "0608: a deal-at-risk trigger is nothing but its kind (and conditions); earlier shapes stay valid", async () => {
+      const ok = async (t, a) => (await c.query(`select rss_valid_agent($1::jsonb, $2::jsonb) v`, [JSON.stringify(t), JSON.stringify(a)])).rows[0].v;
+      must(await ok({ kind: "deal_at_risk" }, [{ kind: "brief" }, { kind: "notify", to: "rep" }, { kind: "todo", title: "Work on the warnings", due_days: 1 }]), "an at-risk agent was refused");
+      must(await ok({ kind: "deal_at_risk", when: { min_amount: 500 } }, [{ kind: "brief" }]), "a condition on the trigger was refused");
+      must(!(await ok({ kind: "deal_at_risk", level: "watch" }, [{ kind: "brief" }])), "an extra key was accepted");
+      must((await ok({ kind: "deal_at_risk" }, [])) === false, "no actions was accepted (or answered null)");
+      must(await ok({ kind: "collateral_opened" }, [{ kind: "brief" }]), "a 0606 shape was refused");
+      must(await ok({ kind: "deal_gone_quiet" }, [{ kind: "notify", to: "rep" }]), "a 0389 shape was refused");
+    })
+  );
+
   // ── CLAIM — the "the buyer opens collateral" agent trigger (0606) ──────────────────────────────────────────
   results.push(
     await claim(c, "0606: a collateral-opened trigger is nothing but its kind (and conditions); earlier shapes stay valid", async () => {

@@ -141,7 +141,9 @@ export function noteLeftAfterSend(box: string, sent: string): string {
   const was = sent.trim();
   if (now === was) return "";
   if (!was) return box;
-  // Only at a word's end: "Out of office" then "s are shut" was a different word, not words added.
-  if (now.startsWith(was) && /^[\s.,;:!?-]/.test(now.slice(was.length))) return now.slice(was.length).replace(/^[\s.,;:!?-]+/, "");
+  // Only at a word's end: "Out of office" then "s are shut" was a different word, not words added. Punctuation ends the
+  // word only when a space or the end follows it (cross-exam round 64): "5" then ".50", "1" then ",000" or "follow"
+  // then "-up" carried the same word on.
+  if (now.startsWith(was) && /^(?:\s|[.,;:!?-]+(?:\s|$))/.test(now.slice(was.length))) return now.slice(was.length).replace(/^[\s.,;:!?-]+/, "");
   return box;
 }

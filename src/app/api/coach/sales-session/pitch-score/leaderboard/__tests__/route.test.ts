@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
+import { describe, it, expect, vi, onTestFinished, beforeEach, afterEach } from "vitest";
 
 /**
  * GET /api/coach/sales-session/pitch-score/leaderboard.
@@ -253,6 +253,10 @@ describe("a failed read is not an empty board", () => {
 
 describe("the period", () => {
   it("passes a window for week and month", async () => {
+    // Mid-month (2027-01-02): in a month's first days its start falls after the week's, so a real clock failed this.
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date("2026-12-16T12:00:00Z"));
+    onTestFinished(() => { vi.useRealTimers(); });
     await GET(req("week"));
     const week = (asMock(readPitchPeriod).mock.calls[0]![0] as { from?: string }).from;
     expect(typeof week).toBe("string");

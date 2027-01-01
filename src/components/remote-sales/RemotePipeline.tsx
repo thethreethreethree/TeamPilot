@@ -1157,12 +1157,15 @@ function ProspectDetail({ id, listed, all, onChanged, onClose, day }: { id: stri
             disabled={busy || !todo.trim()}
             onClick={async () => {
               const title = todo.trim();
+              const sentDue = due;
+              const sentFor = forId;
               if (await post({ action: "todo", title, due: due || null, ...(forId ? { assigneeId: forId } : {}) })) {
                 // Only a box still holding the to-do just added is cleared (cross-exam round 63): the box stays open while
-                // it saves, and the next to-do typed meanwhile was wiped.
+                // it saves, and the next to-do typed meanwhile was wiped. The date and the person likewise (supervisor
+                // round 64): one picked for the next to-do while this one saved is kept.
                 setTodo((cur) => (cur.trim() === title ? "" : cur));
-                setDue("");
-                setForId("");
+                setDue((cur) => (cur === sentDue ? "" : cur));
+                setForId((cur) => (cur === sentFor ? "" : cur));
               }
             }}
             className="rounded-lg border border-default px-2 py-1 text-xs text-primary disabled:opacity-50"

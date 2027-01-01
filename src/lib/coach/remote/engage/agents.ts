@@ -38,6 +38,8 @@ export type Trigger =
   | { kind: "deal_created" }
   // 0606 (C-ENG-04): the buyer opened collateral sent from the deal (once per agent and link).
   | { kind: "collateral_opened" }
+  // C-AI-60 (2027-01-02): an open deal turns at risk — dealRisk's level, the board's verdict (nightly, once per spell).
+  | { kind: "deal_at_risk" }
   // 0505 (C-CI-85): a manager's comment on one of the deal's calls carries this #tag (no "#", lower case).
   | { kind: "comment_tagged"; tag: string }
   // 0469 (C-AI-19): a contact joins a deal, optionally only with one role (once per agent, deal and contact).
