@@ -57,4 +57,11 @@ describe("Engage → Agents, a deal turns at risk", () => {
     fireEvent.click(screen.getByRole("button", { name: "Deal turned at risk" }));
     await waitFor(() => expect(screen.getByRole("button", { name: "A deal turns at risk" }).getAttribute("aria-pressed")).toBe("true"));
   });
+  it("a trigger this page doesn't know yet says so and asks for a reload, not 'When a deal :' (supervisor round 65)", async () => {
+    stub({ agents: [{ ...AGENT, needs_approval: false, trigger: { kind: "some_future_kind" } }], runs: [], decisions: [], viewerId: "me" }, []);
+    render(<RemoteEngage />);
+    fireEvent.click(await screen.findByRole("tab", { name: "Agents" }));
+    expect(await screen.findByText(/This agent starts on something this page doesn't know yet\. Reload the page to see it\./)).toBeTruthy();
+    expect(screen.queryByText(/When a deal :/)).toBeNull();
+  });
 });

@@ -6,18 +6,22 @@ import { rateLimit } from "@/lib/api/rateLimit";
 import { resolveApiAuth } from "@/lib/api/resolveApiAuth";
 import { getSession } from "@/lib/data/salesCoach";
 import { isRemoteContext } from "@/lib/coach/sessionContext";
-import { liveCallTrimmed, liveChunkCount, liveListenNoted, noteLiveListen, readLiveChunk } from "@/lib/coach/remote/liveAudio";
+import { liveCallTrimmed, liveChunkStatus, liveListenNoted, noteLiveListen, readLiveChunk } from "@/lib/coach/remote/liveAudio";
 
 // A response stays well under the 4.5 MB a function may return; chunks are about 150 to 300 KB each.
 const BATCH_BYTES = 3_500_000;
 const BATCH_CHUNKS = 40;
 // Chunks read side by side per step of a batch.
 const BATCH_STEP = 8;
+const ENDED_LINE = "The call has ended. Its recording plays on this page once it is saved.";
+// How long after a call ends its stored audio is still served to a listener (supervisor round 65).
+const ENDED_GRACE_MS = 3 * 60_000;
 
 /**
  * GET /api/coach/remote/:id/live-audio — listen to a phone or video call while it is live (C-CI-34, 2026-12-26).
  *
- *   no seq   → { chunks }: how many of the call's 15-second audio chunks are stored so far, in order.
+ *   no seq   → { chunks, gap? }: how many of the call's 15-second audio chunks are stored so far, in order, and gap: true
+ *              when a later one is stored past a missing one (supervisor round 65).
  *   ?seq=N   → chunk N's audio, with X-Recording-Start: 1 when it begins a recording (the player starts afresh there).
  *   ?batch=1&seq=N[&until=M] → chunk N and the chunks after it (before M, when given), joined, up to BATCH_BYTES and BATCH_CHUNKS and never past the
  *              start of another recording; X-Next-Seq is the first chunk not included (cross-exam round 64: reading a
@@ -43,8 +47,12 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ id: 
   if (!session || !isRemoteContext(session.context)) {
     return NextResponse.json({ error: "Call not found or not accessible." }, { status: 404 });
   }
-  if (session.status !== "active") {
-    return NextResponse.json({ ended: true, error: "The call has ended. Its recording plays on this page once it is saved." }, { status: 409 });
+  // Supervisor round 65: for a short while after the call ends, the audio already stored is still served, so a listener
+  // hears its last seconds; the count says the call has ended. After that, and for a call with no end time, it is a 409.
+  const endedAgo = session.endedAt ? Date.now() - Date.parse(session.endedAt) : NaN;
+  const inGrace = session.status !== "active" && Number.isFinite(endedAgo) && endedAgo > -60_000 && endedAgo <= ENDED_GRACE_MS;
+  if (session.status !== "active" && !inGrace) {
+    return NextResponse.json({ ended: true, error: ENDED_LINE }, { status: 409 });
   }
   try {
     if (await liveCallTrimmed(session.companyId, id)) {
@@ -69,7 +77,11 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ id: 
   const seqRaw = req.nextUrl.searchParams.get("seq");
   if (seqRaw === null) {
     try {
-      return NextResponse.json({ chunks: await liveChunkCount(session.companyId, id) }, { headers: { "Cache-Control": "private, no-store" } });
+      const { chunks, gap } = await liveChunkStatus(session.companyId, id);
+      return NextResponse.json(
+        { chunks, ...(gap ? { gap: true } : {}), ...(inGrace ? { ended: true, line: ENDED_LINE } : {}) },
+        { headers: { "Cache-Control": "private, no-store" } },
+      );
     } catch (e) {
       console.error(e instanceof Error ? e.message : String(e));
       return NextResponse.json({ error: "Couldn't read the call's audio just now." }, { status: 503 });
@@ -141,7 +153,7 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
     return NextResponse.json({ error: "Call not found or not accessible." }, { status: 404 });
   }
   if (session.status !== "active") {
-    return NextResponse.json({ ended: true, error: "The call has ended. Its recording plays on this page once it is saved." }, { status: 409 });
+    return NextResponse.json({ ended: true, error: ENDED_LINE }, { status: 409 });
   }
   if (ctx.userId === session.agentId) return NextResponse.json({ noted: false });
   try {

@@ -14,13 +14,28 @@ import { activeTrimsBySession } from "@/lib/coach/remote/trimRead";
  * is what decides whether they may hear it, exactly as it decides whether they may read its live transcript.
  */
 
-/** How many chunks are stored, counted from the first with no gap (the part that plays in order). Throws on a failed list. */
-export async function liveChunkCount(companyId: string, sessionId: string): Promise<number> {
+/**
+ * How many chunks are stored, counted from the first with no gap (the part that plays in order), and whether any is
+ * stored past a missing one (supervisor round 65: the listener was told to keep waiting at a hole that only the rep's
+ * recorder sending the chunk again can fill). Throws on a failed list.
+ */
+export async function liveChunkStatus(companyId: string, sessionId: string): Promise<{ chunks: number; gap: boolean }> {
   const { data, error } = await createAdminClient()
     .storage.from(ASSETS_BUCKET)
     .list(chunkPrefix(companyId, sessionId), { limit: 2000 });
   if (error) throw new Error(`[live-audio] chunk list failed session=${sessionId}: ${error.message}`);
-  return orderedChunkSeqs((data ?? []).map((o) => o.name)).length;
+  const names = (data ?? []).map((o) => o.name);
+  const chunks = orderedChunkSeqs(names).length;
+  const gap = names.some((n) => {
+    const seq = Number(String(n).replace(/\.webm$/i, ""));
+    return Number.isInteger(seq) && seq > chunks;
+  });
+  return { chunks, gap };
+}
+
+/** How many chunks are stored, counted from the first with no gap. Throws on a failed list. */
+export async function liveChunkCount(companyId: string, sessionId: string): Promise<number> {
+  return (await liveChunkStatus(companyId, sessionId)).chunks;
 }
 
 /**

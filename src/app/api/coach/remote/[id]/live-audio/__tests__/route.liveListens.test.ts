@@ -18,6 +18,8 @@ const live = vi.hoisted(() => ({
   calls: [] as unknown[][],
 }));
 vi.mock("@/lib/coach/remote/liveAudio", () => ({
+  // Supervisor round 65: the route reads the count and the gap together; here it is the count this file mocks, no gap.
+  liveChunkStatus: vi.fn(async (...a: unknown[]) => ({ chunks: await (await import("@/lib/coach/remote/liveAudio")).liveChunkCount(...(a as [string, string])), gap: false })),
   liveCallTrimmed: vi.fn(async () => live.trimmed),
   liveChunkCount: vi.fn(async (...a: unknown[]) => (live.calls.push(["count", ...a]), 2)),
   readLiveChunk: vi.fn(async () => null),

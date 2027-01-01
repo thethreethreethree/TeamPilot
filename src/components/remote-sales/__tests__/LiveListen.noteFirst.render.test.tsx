@@ -1,9 +1,16 @@
 // @vitest-environment jsdom
-import { describe, it, expect, vi, afterEach } from "vitest";
+import { describe, it, expect, vi, afterEach, beforeEach } from "vitest";
 import { render, screen, cleanup, fireEvent, act } from "@testing-library/react";
 import { LiveListen } from "../LiveListen";
 
 /** Review round 64: starting to listen goes on the call's record for its rep first; nothing is read without it. */
+// Supervisor round 65: Listen is offered only where the browser can play a live stream, so these tests give it one.
+class FakeMS extends EventTarget {
+  static isTypeSupported = () => true;
+  readyState = "open";
+  addSourceBuffer() { return new EventTarget(); }
+}
+beforeEach(() => { vi.stubGlobal("MediaSource", FakeMS); });
 afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
@@ -54,5 +61,7 @@ describe("Listen puts it on the call first", () => {
     vi.stubGlobal("fetch", vi.fn());
     render(<LiveListen sessionId="s1" />);
     expect(screen.getByText(/Its rep sees on this call that you listened/)).toBeTruthy();
+    // Review round 64's open point: the customer is heard only when the rep's recorder takes in their side.
+    expect(screen.getByText(/the customer too when the rep shared the call's tab or has the phone on speaker, otherwise only the rep/)).toBeTruthy();
   });
 });

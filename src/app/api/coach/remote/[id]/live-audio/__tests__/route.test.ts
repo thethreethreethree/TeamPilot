@@ -13,6 +13,8 @@ vi.mock("@/lib/supabase/server", () => ({ createClient: async () => ({ tag: "cal
 vi.mock("@/lib/data/salesCoach", () => ({ getSession: vi.fn() }));
 const live = vi.hoisted(() => ({ trimmed: false as boolean | "fail", count: 3 as number | "fail", calls: [] as unknown[][], chunk: null as null | { bytes: Buffer; contentType: string; start: boolean } }));
 vi.mock("@/lib/coach/remote/liveAudio", () => ({
+  // Supervisor round 65: the route reads the count and the gap together; here it is the count this file mocks, no gap.
+  liveChunkStatus: vi.fn(async (...a: unknown[]) => ({ chunks: await (await import("@/lib/coach/remote/liveAudio")).liveChunkCount(...(a as [string, string])), gap: false })),
   liveListenNoted: vi.fn(async () => true),
   noteLiveListen: vi.fn(async () => {}),
   liveCallTrimmed: vi.fn(async (...a: unknown[]) => {

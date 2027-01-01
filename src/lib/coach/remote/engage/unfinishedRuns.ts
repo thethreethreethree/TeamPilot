@@ -40,9 +40,9 @@ export type Unfinished = { agent_id: string; created_at: string; deal_id?: strin
 
 /**
  * The deal a fire key names, so the line can point to where to look (review round 57): change:, call:, created:,
- * contact:, close:, quiet: and nextcall: keys carry the deal id second; open:, tag: and call-outcome keys don't. Pure.
+ * contact:, close:, quiet:, nextcall: and atrisk: keys carry the deal id second; open:, tag: and call-outcome keys don't. Pure.
  */
-const DEAL_KEYS = new Set(["change", "call", "created", "contact", "close", "quiet", "nextcall"]);
+const DEAL_KEYS = new Set(["change", "call", "created", "contact", "close", "quiet", "nextcall", "atrisk"]);
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 export function dealOfKey(key: string): string | null {
   const [kind, id] = key.split(":");

@@ -1502,3 +1502,25 @@ Full check 1323 on this batch, with the local Postgres running, check=0:
   Violations:           0
   RLS probes:              16 run, 0 failed (0609's among them)
   SQL harness rebuilt and run, 0608's claim among its checks.
+
+Review round 64's other open points. Listen now says the listener hears what the rep's recorder hears: the customer too only when the rep shared the call's tab or has the phone on speaker (the recording mixes the tab's audio in only then, and which source the rep chose is not stored on the server, so the sentence is general) (LiveListen.noteFirst, extended; Jeff says the same). Listen on a dialer call closes on the record with no change: the dialer is off until the founder sets its Telnyx values, a dialer call is a phone call with no mark of its own, and when no audio reaches EloState Listen says so after 45 s (NO_AUDIO_LINE).
+
+Supervisor round 65 (it answered NOT READY after the batch above was committed; every point is below).
+Broken 1, one lost chunk stopped live listening for the rest of the call with words that blamed the rep's recording. The live coaching recorder now sends a chunk until it lands, with growing waits of about ten minutes in all, while the answer could change (no answer, a 5xx, 408 or 429), and not for an answer that won't (400, 401, 403, 404, 409, 413); the route keeps one copy per chunk, so a retry of a chunk that did land changes nothing (lib/coach/v5/chunkRetry.ts; chunkRetry.round65, 16 tests). The door recorder keeps its one retry on purpose: its Stop counts the uploaded chunks for its save, and a door call is never played live. The count now says when a chunk past the first missing one is stored (liveChunkStatus; liveAudio.round64, 3 more tests), and the player says that part of the audio hasn't arrived and it is held there, then after 3 minutes stops with its own sentence; a call whose first chunk is missing while later ones are stored says the start is missing (LiveListen.gapEnded.round65).
+Improve 1, an ended call's last seconds were refused. For 3 minutes after the call's end time, the count and chunks are still served and the count says the call ended, with its sentence; after that, with no end time, or with an end time more than a minute ahead of the server's clock, it is a 409; a new listen still can't start once the call has ended (route.grace.round65, 8 tests). The player reads what is left, plays it out and then says the call ended; a chunk already folded into the saved recording (a 404 after the end) plays out what is loaded (LiveListen.gapEnded.round65).
+Improve 2, a long call catching up from its start now says how far along it is ("Catching up on the call from its start (N%)…"), in place of "Connecting to the call…".
+Improve 3, a browser with no Media Source (iPhone Safari) says it can't play the call live before anything is read, with no Listen button; audio in a form the browser can't play stops with that sentence and no Listen again. The other Listen tests now give the browser a Media Source, since Listen is offered only where one exists.
+Improve 4, too many requests on the count waits for the limit's minute and carries on, as a batch did.
+Improve 5, an at-risk run cut off mid-way now shows its deal link, like the other deal triggers (unfinishedRuns.everyDealKey.round65, 7 tests: every deal trigger's key is in DEAL_KEYS).
+Improve 6, an uploaded chunk sent as audio/aac or audio/mpeg keeps that type, and a video type turned into audio drops its video codecs (audioType.round64, updated).
+Improve 7, the at-risk template says "When an open deal turns at risk on the board after a night it wasn't".
+Improve 8, a page opened before a trigger kind existed describes a run of that kind as one the page doesn't know yet and asks for a reload, in place of "When a deal :" (RemoteEngage.dealAtRisk.render, 1 more test).
+Mutations, one at a time, each file compared byte for byte after its restore: the player's break on a 404 after the end, its gap sentence, and the chunk retry on a 429 were each killed.
+tsc=0, eslint=0 on the changed files.
+Full check 1324 on this batch, with the local Postgres running, check=0:
+ Test Files  2611 passed | 1 skipped (2612)
+      Tests  18630 passed | 15 skipped (18645)
+  Violations:           0
+  RLS probes:              16 run, 0 failed
+  SQL harness rebuilt and run.
+No migration in this batch.

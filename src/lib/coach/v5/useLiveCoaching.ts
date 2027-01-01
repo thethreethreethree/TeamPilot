@@ -53,6 +53,7 @@ import {
 import { keytermsQuery } from "@/lib/coach/remote/vocabulary";
 
 import { CALL_CAP_MESSAGE, msUntilCap } from "@/lib/coach/v5/callCap";
+import { sendUntilStored } from "@/lib/coach/v5/chunkRetry";
 
 /**
  * useLiveCoaching — Live Sales Coach S1b (the realtime loop).
@@ -124,25 +125,16 @@ function postAudioChunk(sessionId: string, seq: number, blob: Blob, recorderStar
   // Chunk 0 also carries WHEN the recorder started, on this browser's clock — the same clock every spokenAt uses — so
   // the server can place each line in the audio exactly (0300 audio_started_at; a trim then hides the right words).
   const recStart = seq === 0 && recorderStartedAt && Number.isFinite(recorderStartedAt) ? `&recStart=${Math.round(recorderStartedAt)}` : "";
-  const attempt = () =>
+  // Tried until it lands, with growing waits (supervisor round 65; chunkRetry.ts). seq 0 matters most — it carries the
+  // webm header — and every chunk matters to a manager listening live, who can't hear past a missing one. The route
+  // dedups on session+seq; the chunk is also in chunksRef for the clean-Stop full-blob persist.
+  void sendUntilStored(() =>
     fetch(`/api/coach/sales-session/${sessionId}/audio-chunk?seq=${seq}${recStart}`, {
       method: "POST",
       headers: { "Content-Type": blob.type || "audio/webm" },
       body: blob,
-    }).then((r) => {
-      if (!r.ok) throw new Error(`chunk ${seq} HTTP ${r.status}`);
-    });
-  // ONE idempotent retry (the route dedups on session+seq). This matters most for seq 0 — it carries the webm
-  // header, so if that chunk is lost to a transient mobile blip the whole never-Stopped recording is
-  // unrecoverable (later chunks are headerless fragments). Still best-effort: the chunk is also in chunksRef
-  // for the clean-Stop full-blob persist, and the stitch keeps whatever contiguous run did land.
-  void attempt().catch(() => {
-    setTimeout(() => {
-      void attempt().catch(() => {
-        /* best-effort — clean-Stop persist + stitch cover the rest */
-      });
-    }, 1500);
-  });
+    }),
+  );
 }
 // Endpointing: Scribe's VAD commits a transcript at end-of-utterance, so a
 // committed_transcript already means "they paused". This short SETTLE on

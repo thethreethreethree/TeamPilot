@@ -102,7 +102,7 @@ export const AGENT_TEMPLATES: AgentTemplate[] = [
   {
     key: "turned_at_risk",
     name: "Deal turned at risk",
-    why: "When an open deal first shows as at risk on the board (two or more of its warnings, not counting a missing amount or to-do), its brief is written fresh and the rep is told, with a to-do to work on what the warnings say.",
+    why: "When an open deal turns at risk on the board after a night it wasn't (two or more of its warnings, not counting a missing amount or to-do), its brief is written fresh and the rep is told, with a to-do to work on what the warnings say.",
     trigger: { kind: "deal_at_risk" },
     actions: [{ kind: "brief" }, { kind: "notify", to: "rep" }, { kind: "todo", title: "Work on what put this deal at risk (its warnings are on the deal)", due_days: 1 }],
   },

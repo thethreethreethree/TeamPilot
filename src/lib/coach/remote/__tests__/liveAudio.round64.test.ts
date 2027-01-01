@@ -24,7 +24,7 @@ vi.mock("@/lib/coach/remote/trimRead", () => ({
     return st.trims;
   }),
 }));
-import { liveCallTrimmed, liveChunkCount, readLiveChunk } from "../liveAudio";
+import { liveCallTrimmed, liveChunkCount, liveChunkStatus, readLiveChunk } from "../liveAudio";
 
 const EBML = Buffer.from([0x1a, 0x45, 0xdf, 0xa3, 0, 0, 0, 0]);
 beforeEach(() => {
@@ -61,5 +61,26 @@ describe("liveAudio", () => {
     expect(st.trimArgs.at(-1)).toEqual(["co1", ["s1"]]);
     st.trimThrow = true;
     await expect(liveCallTrimmed("co1", "s1")).rejects.toThrow();
+  });
+});
+
+describe("liveChunkStatus (supervisor round 65)", () => {
+  it("says there is a gap when a chunk past the first missing one is stored", async () => {
+    st.names = ["0.webm", "1.webm", "3.webm"];
+    expect(await liveChunkStatus("co1", "s1")).toEqual({ chunks: 2, gap: true });
+    st.names = ["1.webm"];
+    expect(await liveChunkStatus("co1", "s1")).toEqual({ chunks: 0, gap: true });
+  });
+  it("says no gap for an unbroken run, an empty call, or a name that isn't a chunk number", async () => {
+    st.names = ["0.webm", "1.webm", "2.webm"];
+    expect(await liveChunkStatus("co1", "s1")).toEqual({ chunks: 3, gap: false });
+    st.names = [];
+    expect(await liveChunkStatus("co1", "s1")).toEqual({ chunks: 0, gap: false });
+    st.names = ["0.webm", "9x.webm", "notes.txt"];
+    expect(await liveChunkStatus("co1", "s1")).toEqual({ chunks: 1, gap: false });
+  });
+  it("throws on a failed list", async () => {
+    st.listErr = { message: "down" };
+    await expect(liveChunkStatus("co1", "s1")).rejects.toThrow(/chunk list failed/);
   });
 });

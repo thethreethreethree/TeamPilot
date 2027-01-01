@@ -13,6 +13,8 @@ vi.mock("@/lib/api/callerScopedDb", () => ({ callerScopedDb: () => null }));
 vi.mock("@/lib/supabase/server", () => ({ createClient: async () => ({ tag: "caller" }) }));
 vi.mock("@/lib/data/salesCoach", () => ({ getSession: vi.fn(async () => ({ id: "s1", companyId: "co1", context: "phone", status: "active", agentId: "rep1" })) }));
 vi.mock("@/lib/coach/remote/liveAudio", () => ({
+  // Supervisor round 65: the route reads the count and the gap together; here it is the count this file mocks, no gap.
+  liveChunkStatus: vi.fn(async (...a: unknown[]) => ({ chunks: await (await import("@/lib/coach/remote/liveAudio")).liveChunkCount(...(a as [string, string])), gap: false })),
   liveListenNoted: vi.fn(async () => true),
   noteLiveListen: vi.fn(async () => {}),
   liveCallTrimmed: vi.fn(async () => false),
