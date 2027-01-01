@@ -49,7 +49,9 @@ describe("cx64: the call's audio not arriving", () => {
   it("F2: a count that stops growing for a minute of an active call is said, not left silent", async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     // Chunk 2's upload was lost: 3, 4, 5… are stored, but the count from 0 with no gap stays 2 for the rest of the call.
-    vi.stubGlobal("fetch", vi.fn(async (u: string) => {
+    vi.stubGlobal("fetch", vi.fn(async (u: string, init?: RequestInit) => {
+    // Review round 64: the start goes on the call's record first.
+    if (init?.method === "POST") return new Response(JSON.stringify({ noted: true }), { status: 201 });
       const m = /seq=(\d+)/.exec(u);
       return m ? chunkRes(Number(m[1])) : new Response(JSON.stringify({ chunks: 2 }));
     }));
@@ -65,7 +67,9 @@ describe("cx64: the call's audio not arriving", () => {
   it("F3: one failed check while nothing is stored yet is retried quietly, as it is once playing", async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     let heads = 0;
-    vi.stubGlobal("fetch", vi.fn(async (u: string) => {
+    vi.stubGlobal("fetch", vi.fn(async (u: string, init?: RequestInit) => {
+    // Review round 64: the start goes on the call's record first.
+    if (init?.method === "POST") return new Response(JSON.stringify({ noted: true }), { status: 201 });
       const m = /seq=(\d+)/.exec(u);
       if (m) return chunkRes(Number(m[1]));
       heads += 1;
@@ -90,7 +94,9 @@ describe("cx64: the call's audio not arriving", () => {
   it("F4: a full buffer is not reported as the call's audio being unreachable", async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     let n = 2;
-    vi.stubGlobal("fetch", vi.fn(async (u: string) => {
+    vi.stubGlobal("fetch", vi.fn(async (u: string, init?: RequestInit) => {
+    // Review round 64: the start goes on the call's record first.
+    if (init?.method === "POST") return new Response(JSON.stringify({ noted: true }), { status: 201 });
       const m = /seq=(\d+)/.exec(u);
       return m ? chunkRes(Number(m[1])) : new Response(JSON.stringify({ chunks: n }));
     }));

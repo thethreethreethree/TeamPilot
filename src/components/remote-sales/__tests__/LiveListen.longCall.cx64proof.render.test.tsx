@@ -13,6 +13,8 @@ vi.mock("@/lib/api/callerScopedDb", () => ({ callerScopedDb: () => null }));
 vi.mock("@/lib/supabase/server", () => ({ createClient: async () => ({ tag: "caller" }) }));
 vi.mock("@/lib/data/salesCoach", () => ({ getSession: vi.fn(async () => ({ id: "s1", companyId: "co1", context: "phone", status: "active", agentId: "rep1" })) }));
 vi.mock("@/lib/coach/remote/liveAudio", () => ({
+  liveListenNoted: vi.fn(async () => true),
+  noteLiveListen: vi.fn(async () => {}),
   liveCallTrimmed: vi.fn(async () => false),
   liveChunkCount: vi.fn(async () => 400),
   readLiveChunk: vi.fn(async (_c: string, _s: string, seq: number) => ({ bytes: Buffer.from([seq % 256]), contentType: "audio/webm;codecs=opus", start: seq === 0 })),
@@ -41,7 +43,9 @@ beforeEach(() => {
   URL.revokeObjectURL = vi.fn();
   vi.spyOn(HTMLMediaElement.prototype, "play").mockImplementation(() => Promise.resolve());
   vi.spyOn(HTMLMediaElement.prototype, "pause").mockImplementation(() => undefined);
-  vi.stubGlobal("fetch", vi.fn(async (u: string) => {
+  vi.stubGlobal("fetch", vi.fn(async (u: string, init?: RequestInit) => {
+    // Review round 64: the start goes on the call's record first.
+    if (init?.method === "POST") return new Response(JSON.stringify({ noted: true }), { status: 201 });
     const req = new NextRequest(`http://t${u}`, { headers: { "x-real-ip": "10.0.0.9" } });
     return GET(req, { params: Promise.resolve({ id: "s1" }) });
   }));

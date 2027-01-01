@@ -35,7 +35,9 @@ class FakeMS extends EventTarget {
 
 function stub(opts: { chunks: () => number; start?: number[]; headFail?: () => number | null; type?: string }) {
   const got: string[] = [];
-  vi.stubGlobal("fetch", vi.fn(async (u: string) => {
+  vi.stubGlobal("fetch", vi.fn(async (u: string, init?: RequestInit) => {
+    // Review round 64: the start goes on the call's record first.
+    if (init?.method === "POST") return new Response(JSON.stringify({ noted: true }), { status: 201 });
     got.push(u);
     const m = /seq=(\d+)/.exec(u);
     if (!m) {
@@ -82,7 +84,7 @@ describe("LiveListen", () => {
     render(<LiveListen sessionId="s1" />);
     fireEvent.click(screen.getByRole("button", { name: "Listen" }));
     expect(await screen.findByText(/can't play the call while it is live/)).toBeTruthy();
-    expect(got.filter((u) => u.includes("seq="))).toEqual(["/api/coach/remote/s1/live-audio?batch=1&seq=0"]); // cross-exam round 64: read in batches
+    expect(got.filter((u) => u.includes("seq="))).toEqual(["/api/coach/remote/s1/live-audio?batch=1&seq=0&until=3"]); // cross-exam round 64: read in batches; round 65: no further than the stored count
     expect(appended).toEqual([]);
   });
   it("appends the chunks in order and starts playing near the newest", async () => {
@@ -166,7 +168,9 @@ describe("LiveListen", () => {
   });
   it("a call that ends between the count and a chunk's read stops with the route's sentence, as a status (round 63 mutation)", async () => {
     let counts = 0;
-    vi.stubGlobal("fetch", vi.fn(async (u: string) => {
+    vi.stubGlobal("fetch", vi.fn(async (u: string, init?: RequestInit) => {
+    // Review round 64: the start goes on the call's record first.
+    if (init?.method === "POST") return new Response(JSON.stringify({ noted: true }), { status: 201 });
       if (!/seq=/.test(u)) return new Response(JSON.stringify({ chunks: ++counts > 1 ? 2 : 1 }));
       if (/seq=0/.test(u)) return new Response(new Uint8Array([0]), { headers: { "Content-Type": "audio/webm;codecs=opus", "X-Recording-Start": "1" } });
       return new Response(JSON.stringify({ ended: true, error: "The call has ended. Its recording plays on this page once it is saved." }), { status: 409 });

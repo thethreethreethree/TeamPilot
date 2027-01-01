@@ -2,6 +2,7 @@
 import { describe, it, expect, vi, afterEach, beforeEach } from "vitest";
 import { render, screen, cleanup, fireEvent, act } from "@testing-library/react";
 import { LiveListen, NO_AUDIO_LINE, STALL_LINE } from "../LiveListen";
+import { holdForRecording } from "@/lib/recordingHold";
 
 /**
  * Supervisor round 64 (its probes, turned around): a call with no stored audio stops after 45 s with a true sentence
@@ -37,7 +38,9 @@ afterEach(() => { cleanup(); vi.useRealTimers(); vi.unstubAllGlobals(); vi.resto
 
 function stub(head: () => Response, chunk?: (seq: number) => Response) {
   let heads = 0;
-  vi.stubGlobal("fetch", vi.fn(async (u: string) => {
+  vi.stubGlobal("fetch", vi.fn(async (u: string, init?: RequestInit) => {
+    // Review round 64: the start goes on the call's record first.
+    if (init?.method === "POST") return new Response(JSON.stringify({ noted: true }), { status: 201 });
     const m = /seq=(\d+)/.exec(u);
     if (!m) { heads += 1; return head(); }
     chunkFetches += 1;
@@ -240,14 +243,16 @@ describe("the update waits while someone listens (supervisor round 64)", () => {
     fireEvent.click(screen.getByRole("button", { name: "Stop" }));
     expect(document.body.dataset.recording).toBeUndefined();
     expect(freed).toHaveBeenCalledTimes(1);
-    // A call being recorded on this page holds the mark: listening neither takes it nor frees it.
-    document.body.dataset.recording = "1";
+    // A call being recorded on this page holds it too (cross-exam round 65): Stop leaves that hold and its mark alone.
+    const other = holdForRecording();
     fireEvent.click(screen.getByRole("button", { name: "Listen again" }));
     await act(async () => { await vi.advanceTimersByTimeAsync(100); });
     fireEvent.click(screen.getByRole("button", { name: "Stop" }));
     expect(document.body.dataset.recording).toBe("1");
     expect(freed).toHaveBeenCalledTimes(1);
-    delete document.body.dataset.recording;
+    other();
+    expect(document.body.dataset.recording).toBeUndefined();
+    expect(freed).toHaveBeenCalledTimes(2);
     window.removeEventListener("elostate:recording-ended", freed);
   });
 });

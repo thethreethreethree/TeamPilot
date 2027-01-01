@@ -5,6 +5,7 @@ import type { VoicePhase } from "./VoiceSurface";
 import { detectBrowser, getRecoverySteps } from "./micPermission";
 import { reportCaptureDiag, buildCaptureDiag } from "@/lib/coach/captureDiag";
 import { sendVoiceTurn } from "./sendVoiceTurn";
+import { holdForRecording } from "@/lib/recordingHold";
 
 /**
  * Voice call hook — Phase 9, rewritten to "phone call" shape
@@ -118,20 +119,11 @@ export function useVoiceMode(args: {
   // NOT be auto-reloaded during a live CARE voice call — that would drop the call. While voice mode is on we flag
   // it on <body>; the watcher holds any update until the call ends (then applies it via 'elostate:recording-ended'
   // or the next safe check). Same signal the sales-coach live panel uses; only one voice surface is active at once.
+  // A shared hold (cross-exam round 65): ending voice mode no longer clears another surface's hold.
   useEffect(() => {
-    if (typeof document === "undefined") return;
-    if (voiceMode) {
-      document.body.dataset.recording = "1";
-    } else if (document.body.dataset.recording) {
-      delete document.body.dataset.recording;
-      window.dispatchEvent(new Event("elostate:recording-ended"));
-    }
-    return () => {
-      if (typeof document !== "undefined" && document.body.dataset.recording) {
-        delete document.body.dataset.recording;
-        window.dispatchEvent(new Event("elostate:recording-ended"));
-      }
-    };
+    if (!voiceMode) return;
+    const release = holdForRecording();
+    return () => release();
   }, [voiceMode]);
   const [voiceTranscript, setVoiceTranscript] = useState<string | null>(null);
   const [permissionDeniedSteps, setPermissionDeniedSteps] = useState<

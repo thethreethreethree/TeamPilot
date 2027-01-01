@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { buildCaptureDiag, type CaptureDiag } from "@/lib/coach/captureDiag";
+import { holdForRecording, type ReleaseHold } from "@/lib/recordingHold";
 
 // Re-exported so existing consumers (DoorLog) keep importing CaptureDiag from here; the canonical definition +
 // builder live in @/lib/coach/captureDiag (shared with the live/meeting/C.A.R.E recorders — one source, no drift).
@@ -70,6 +71,8 @@ export function useDoorRecorder() {
 
   const streamRef = useRef<MediaStream | null>(null);
   const recorderRef = useRef<MediaRecorder | null>(null);
+  // The page's recording hold while capturing (cross-exam round 65), given back on stop or unmount.
+  const holdRef = useRef<ReleaseHold | null>(null);
   const chunksRef = useRef<Blob[]>([]);
   const audioCtxRef = useRef<AudioContext | null>(null);
   const analyserRef = useRef<AnalyserNode | null>(null);
@@ -326,7 +329,8 @@ export function useDoorRecorder() {
         setRecording(true);
         // Mark a recording in progress so VersionWatcher never auto-reloads mid-pitch (it guards on this exact
         // flag — the same protection the live-coaching recorder gets). Cleared on stop/teardown.
-        if (typeof document !== "undefined") document.body.dataset.recording = "1";
+        holdRef.current?.({ announce: false });
+        holdRef.current = holdForRecording();
         void requestWakeLock();
         timerRef.current = setInterval(() => setElapsedMs(Date.now() - startedAtRef.current), 250);
         rafRef.current = requestAnimationFrame(tickLevel);
@@ -351,7 +355,8 @@ export function useDoorRecorder() {
     setRecording(false);
     setLevel(0);
     releaseWakeLock();
-    if (typeof document !== "undefined") delete document.body.dataset.recording;
+    holdRef.current?.({ announce: false });
+    holdRef.current = null;
     const rec = recorderRef.current;
     // Assemble the diagnostic via the SHARED builder (one source of the shape + defaults across all recorders).
     const buildDiag = (): CaptureDiag =>
@@ -414,7 +419,8 @@ export function useDoorRecorder() {
       if (chunkForceRef.current) clearInterval(chunkForceRef.current);
       if (rafRef.current) cancelAnimationFrame(rafRef.current);
       releaseWakeLock();
-      if (typeof document !== "undefined") delete document.body.dataset.recording;
+      holdRef.current?.({ announce: false });
+      holdRef.current = null;
       try {
         if (recorderRef.current && recorderRef.current.state !== "inactive") {
           recorderRef.current.stop();

@@ -6,7 +6,7 @@ import { rateLimit } from "@/lib/api/rateLimit";
 import { resolveApiAuth } from "@/lib/api/resolveApiAuth";
 import { getSession } from "@/lib/data/salesCoach";
 import { isRemoteContext } from "@/lib/coach/sessionContext";
-import { liveCallTrimmed, liveChunkCount, readLiveChunk } from "@/lib/coach/remote/liveAudio";
+import { liveCallTrimmed, liveChunkCount, liveListenNoted, noteLiveListen, readLiveChunk } from "@/lib/coach/remote/liveAudio";
 
 // A response stays well under the 4.5 MB a function may return; chunks are about 150 to 300 KB each.
 const BATCH_BYTES = 3_500_000;
@@ -19,7 +19,7 @@ const BATCH_STEP = 8;
  *
  *   no seq   → { chunks }: how many of the call's 15-second audio chunks are stored so far, in order.
  *   ?seq=N   → chunk N's audio, with X-Recording-Start: 1 when it begins a recording (the player starts afresh there).
- *   ?batch=1&seq=N → chunk N and the chunks after it, joined, up to BATCH_BYTES and BATCH_CHUNKS and never past the
+ *   ?batch=1&seq=N[&until=M] → chunk N and the chunks after it (before M, when given), joined, up to BATCH_BYTES and BATCH_CHUNKS and never past the
  *              start of another recording; X-Next-Seq is the first chunk not included (cross-exam round 64: reading a
  *              long call one chunk per request ran into this route's limit of 300 a minute, so it could never be heard).
  *
@@ -27,6 +27,9 @@ const BATCH_STEP = 8;
  * transcript (a call they cannot open is a 404). Only a live remote call is played: an ended call answers 409 (its
  * recording plays from the call page once saved), and a call with any part cut is not played live at all, nor when that
  * could not be checked.
+ *
+ * POST first (review round 64): anyone but the call's rep starts listening by putting it on the call's record
+ * (live_listens, 0609), which the rep sees on the call's page; GET serves them audio only once that is there.
  */
 export async function GET(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   const limited = rateLimit(req, { id: "remote-live-audio", windowMs: 60_000, max: 300 });
@@ -52,6 +55,17 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ id: 
     return NextResponse.json({ error: "Couldn't check this call just now, so it isn't played. Try again." }, { status: 503 });
   }
 
+  if (ctx.userId !== session.agentId) {
+    try {
+      if (!(await liveListenNoted(session.companyId, id, ctx.userId))) {
+        return NextResponse.json({ unnoted: true, error: "Press Listen to start: the call's rep is shown who listens to it live." }, { status: 403 });
+      }
+    } catch (e) {
+      console.error(e instanceof Error ? e.message : String(e));
+      return NextResponse.json({ error: "Couldn't check this call just now, so it isn't played. Try again." }, { status: 503 });
+    }
+  }
+
   const seqRaw = req.nextUrl.searchParams.get("seq");
   if (seqRaw === null) {
     try {
@@ -73,8 +87,14 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ id: 
     const parts: Buffer[] = [chunk.bytes];
     let size = chunk.bytes.length;
     let open = true;
-    while (open && next - seq < BATCH_CHUNKS) {
-      const step = Array.from({ length: Math.min(BATCH_STEP, BATCH_CHUNKS - (next - seq)) }, (_, i) => next + i);
+    // &until=N: the player knows N chunks are stored, so nothing from N on is read (cross-exam round 65).
+    const untilRaw = req.nextUrl.searchParams.get("until") ?? "";
+    const until = /^\d{1,6}$/.test(untilRaw) && Number(untilRaw) > seq && Number(untilRaw) <= 100_001 ? Number(untilRaw) : Infinity;
+    while (open && next - seq < BATCH_CHUNKS && next < until) {
+      // The first chunk after the one asked for is read alone: a listener who is caught up asks for the newest chunk,
+      // and fanning out there downloaded eight chunks that don't exist yet on every read (cross-exam round 65).
+      const width = next === seq + 1 ? 1 : BATCH_STEP;
+      const step = Array.from({ length: Math.min(width, BATCH_CHUNKS - (next - seq), until - next) }, (_, i) => next + i);
       const got = await Promise.all(step.map((n) => readLiveChunk(session.companyId, id, n)));
       for (const c of got) {
         // Stops at a chunk not stored yet, at the start of another recording (it needs a fresh player), and at the size.
@@ -102,4 +122,39 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ id: 
       "X-Next-Seq": String(next),
     },
   });
+}
+
+/**
+ * POST /api/coach/remote/:id/live-audio — start listening: one row on the call's record saying who started listening
+ * and when, shown to the call's rep on its page (review round 64). Nothing is written for the rep's own call or for a
+ * call that would not be played (ended, cut, not accessible); a row that could not be written is a 503, and the
+ * listener is not played the call.
+ */
+export async function POST(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
+  const limited = rateLimit(req, { id: "remote-live-listen", windowMs: 60_000, max: 20 });
+  if (limited) return limited;
+  const ctx = await resolveApiAuth(req);
+  if (!ctx) return NextResponse.json({ error: "Your sign-in has ended. Sign in again." }, { status: 401 });
+  const { id } = await params;
+  const session = await getSession(id, callerScopedDb(req) ?? (await createClient()));
+  if (!session || !isRemoteContext(session.context)) {
+    return NextResponse.json({ error: "Call not found or not accessible." }, { status: 404 });
+  }
+  if (session.status !== "active") {
+    return NextResponse.json({ ended: true, error: "The call has ended. Its recording plays on this page once it is saved." }, { status: 409 });
+  }
+  if (ctx.userId === session.agentId) return NextResponse.json({ noted: false });
+  try {
+    if (await liveCallTrimmed(session.companyId, id)) {
+      return NextResponse.json({ withheld: true, error: "Part of this call has been cut, so it isn't played live." }, { status: 403 });
+    }
+    await noteLiveListen(session.companyId, id, session.agentId ?? null, ctx.userId);
+  } catch (e) {
+    console.error(e instanceof Error ? e.message : String(e));
+    return NextResponse.json(
+      { error: "Couldn't start listening: EloState couldn't put it on the call for its rep to see, and a call isn't played without that. Try again." },
+      { status: 503 },
+    );
+  }
+  return NextResponse.json({ noted: true }, { status: 201 });
 }

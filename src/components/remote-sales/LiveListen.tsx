@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Headphones } from "lucide-react";
+import { holdForRecording } from "@/lib/recordingHold";
 
 /**
  * Listen in on a live call (C-CI-34, 2026-12-26), about 15 seconds behind it. The rep's recorder uploads a chunk of
@@ -36,6 +37,11 @@ const RATE_WAIT_MS = 20_000;
 // recording stopped, left the listener in silence with nothing on screen).
 const STALL_MS = 60_000;
 export const STALL_LINE = "No new audio has reached EloState for a minute: the rep's recording may have stopped, or part of it was lost. Still checking.";
+// No new audio for this long stops listening and says why (cross-exam round 65: a chunk lost for good leaves the count
+// stuck below it, so nothing after it can ever play; it polled every 5 s for the rest of the call, holding the update).
+const STALL_STOP_MS = 180_000;
+export const STALL_STOP_LINE =
+  "Listening stopped: no new audio has reached EloState for 3 minutes, so the rep's recording may have stopped or part of it was lost. Listen again to check once more.";
 export const FULL_LINE = "Listening stopped: this browser had no room for more of the call's audio. Listen again to hear the call as it is now.";
 
 /** Where the next read starts: the route's X-Next-Seq for a batch, else the chunk after this one. */
@@ -75,7 +81,14 @@ const settle = (sb: SourceBuffer, act: () => void) =>
     }
   });
 
-export function LiveListen({ sessionId }: { sessionId: string }) {
+const NOTE_FAILED_LINE =
+  "Listening didn't start: EloState couldn't put it on the call for its rep to see, and a call isn't played without that. Listen again to retry.";
+
+/**
+ * `live` is false once the call's page sees the call is no longer in progress: listening already under way carries on to
+ * its end and closing sentence, and nothing new is offered (cross-exam round 65).
+ */
+export function LiveListen({ sessionId, live = true }: { sessionId: string; live?: boolean }) {
   const [state, setState] = useState<State>({ kind: "idle" });
   const audioRef = useRef<HTMLAudioElement | null>(null);
   // Everything a listening run owns, so Stop, an unmount or a restart tears down exactly that run.
@@ -201,7 +214,7 @@ export function LiveListen({ sessionId }: { sessionId: string }) {
       const { chunks } = (await head.json()) as { chunks?: number };
       // Read in batches (cross-exam round 64): the route joins the chunks from `seq` on and says where the next batch starts.
       for (let seq = r.next; seq < (chunks ?? 0); seq = r.next) {
-        const c = await fetch(`${base}?batch=1&seq=${seq}`, { cache: "no-store" });
+        const c = await fetch(`${base}?batch=1&seq=${seq}&until=${chunks}`, { cache: "no-store" });
         if (run.current?.id !== id) return;
         if (!c.ok) {
           if (c.status === 429) {
@@ -240,6 +253,7 @@ export function LiveListen({ sessionId }: { sessionId: string }) {
         }
       }
       if (run.current?.id === id) {
+        if (Date.now() - r.lastNew >= STALL_STOP_MS) return stop(STALL_STOP_LINE, false);
         const stalled = Date.now() - r.lastNew >= STALL_MS;
         setState((s) => ({ kind: "playing", waiting: s.kind === "playing" && s.waiting, stalled }));
         r.timer = setTimeout(() => void tick(id), POLL_MS);
@@ -258,6 +272,12 @@ export function LiveListen({ sessionId }: { sessionId: string }) {
     const id = ++runId.current;
     setState({ kind: "starting" });
     run.current = { id, ms: null, sb: null, url: null, next: 0, timer: null, misses: 0, type: "", started: false, empty: 0, lastNew: Date.now() };
+    // Review round 64: starting to listen is put on the call's record first, for its rep to see; the call isn't played
+    // without it.
+    const noted = await fetch(base, { method: "POST", cache: "no-store" }).catch(() => null);
+    if (run.current?.id !== id) return;
+    if (!noted) return stop(NOTE_FAILED_LINE, true);
+    if (!noted.ok) return stop(noted.status >= 500 ? NOTE_FAILED_LINE : await refusal(noted), noted.status !== 409);
     await check(id);
   };
 
@@ -287,7 +307,7 @@ export function LiveListen({ sessionId }: { sessionId: string }) {
         r.timer = setTimeout(() => void check(id), POLL_MS);
         return;
       }
-      const first = await fetch(`${base}?batch=1&seq=0`, { cache: "no-store" }).catch(() => null);
+      const first = await fetch(`${base}?batch=1&seq=0&until=${chunks}`, { cache: "no-store" }).catch(() => null);
       if (run.current?.id !== id) return;
       if (!first || first.status >= 500 || first.status === 404 || first.status === 429) return miss();
       if (!first.ok) return stop(await refusal(first), first.status !== 409);
@@ -299,8 +319,9 @@ export function LiveListen({ sessionId }: { sessionId: string }) {
       run.current!.type = type;
       if (!(await open(id, type, 0, await first.arrayBuffer(), nextSeq(first, 0)))) return;
       await tick(id);
-    } catch {
-      if (run.current?.id === id) stop("Couldn't start listening. Listen again to retry.", true);
+    } catch (e) {
+      // A browser with no room even for the first audio says that, not a general failure (cross-exam round 65).
+      if (run.current?.id === id) stop(isQuota(e) ? FULL_LINE : "Couldn't start listening. Listen again to retry.", true);
     }
   };
 
@@ -308,28 +329,24 @@ export function LiveListen({ sessionId }: { sessionId: string }) {
 
   // Supervisor round 64: while listening, the page counts as a call in progress, so the automatic update waits for it
   // (VersionWatcher holds its reload while <body data-recording> is set) instead of cutting the listener off. The mark
-  // is only taken when no one else holds it, and only the one that took it clears it and lets the update go.
+  // is a shared hold (cross-exam round 65): giving it back lets the update go only once no recorder holds it either.
   useEffect(() => {
-    if (!listening || typeof document === "undefined" || document.body.dataset.recording) return;
-    document.body.dataset.recording = "1";
-    return () => {
-      if (document.body.dataset.recording === "1") {
-        delete document.body.dataset.recording;
-        window.dispatchEvent(new Event("elostate:recording-ended"));
-      }
-    };
+    if (!listening) return;
+    const release = holdForRecording();
+    return () => release();
   }, [listening]);
+  if (!live && state.kind === "idle") return null;
   return (
     <section aria-label="Listen in" className="rounded-2xl border border-default bg-base p-3 space-y-2">
       <div className="flex flex-wrap items-center gap-2">
         <Headphones className="h-4 w-4 text-secondary" aria-hidden />
         <p className="text-sm font-semibold text-primary">Listen in</p>
-        <p className="text-xs text-muted">About 15 seconds behind the call. You only listen: nobody on the call hears you.</p>
+        <p className="text-xs text-muted">About 15 seconds behind the call. You only listen: nobody on the call hears you. Its rep sees on this call that you listened.</p>
         {listening ? (
           <button type="button" onClick={() => stop("Stopped listening.", false)} className="ml-auto rounded-lg border border-default px-2.5 py-1 text-xs text-primary">
             Stop
           </button>
-        ) : (
+        ) : !live ? null : (
           <button type="button" onClick={() => void start()} className="ml-auto rounded-lg bg-ember-400 px-2.5 py-1 text-xs font-semibold text-ink-950">
             {state.kind === "stopped" ? "Listen again" : "Listen"}
           </button>
@@ -341,6 +358,9 @@ export function LiveListen({ sessionId }: { sessionId: string }) {
         hidden={!listening}
         onPlaying={() => setState((s) => (s.kind === "playing" && s.waiting ? { kind: "playing", waiting: false } : s))}
         onEnded={() => { if (state.kind === "ending") stop(state.line, false); }}
+        // Paused while the last seconds play: nothing more is coming, so it ends here rather than waiting for ever
+        // (cross-exam round 65: "still playing" stayed up and held the update for as long as the page was open).
+        onPause={() => { if (state.kind === "ending") stop(state.line, false); }}
         onPlay={() => {
           // Played again after a pause: from a part already dropped, or more than KEEP_S behind, it jumps to the call as it
           // is now, so "about 15 seconds behind" stays true (cross-exam round 64).

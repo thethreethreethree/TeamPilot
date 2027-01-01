@@ -11,7 +11,7 @@ import { describe, expect, it } from "vitest";
  * The guard is a three-file contract carried by two plain strings:
  *   - the flag  `document.body.dataset.recording === "1"`
  *   - the event `elostate:recording-ended`
- * The SETTERS (LiveCoachingPanel, CARE useVoiceMode) write the flag + dispatch the event; the READER
+ * The WRITER (lib/recordingHold.ts, used by every recorder and by live listening) writes the flag + dispatches the event; the READER
  * (VersionWatcher) reads the flag + listens for the event. Nothing but a comment ties the three together, so a
  * rename in ONE file would silently break the guard and let a reload land mid-call. This test fails the build if
  * they ever drift out of agreement. (Verified consistent by hand 2026-08-13; this pins it.)
@@ -25,17 +25,27 @@ const FLAG_READ = 'document.body.dataset.recording === "1"';
 const EVENT_DISPATCH = 'dispatchEvent(new Event("elostate:recording-ended"))';
 const EVENT_LISTEN = '"elostate:recording-ended"';
 
-const SETTERS = [
+// Cross-exam round 65: the flag has one writer, a shared hold with a count, so one call ending never clears another's.
+const WRITER = "../lib/recordingHold.ts";
+const HOLDERS = [
   "sales-coach/LiveCoachingPanel.tsx",
   "care/voice/useVoiceMode.ts",
+  "sales-coach/doorlog/useDoorRecorder.ts",
+  "remote-sales/LiveListen.tsx",
 ];
 const READER = "system/VersionWatcher.tsx";
 
 describe("recording-flag contract (VersionWatcher forced-update guard)", () => {
-  it.each(SETTERS)("%s writes the flag and dispatches the recording-ended event", (rel) => {
+  it("the shared hold writes the flag and dispatches the recording-ended event", () => {
+    const code = src(WRITER);
+    expect(code).toContain(FLAG_WRITE);
+    expect(code).toContain(EVENT_DISPATCH);
+  });
+  it.each(HOLDERS)("%s takes the shared hold and never writes or deletes the flag itself", (rel) => {
     const code = src(rel);
-    expect(code, `${rel} must set document.body.dataset.recording = "1" while a call is live`).toContain(FLAG_WRITE);
-    expect(code, `${rel} must dispatch elostate:recording-ended when the call ends`).toContain(EVENT_DISPATCH);
+    expect(code, `${rel} must take the page's recording hold through holdForRecording`).toContain("holdForRecording()");
+    expect(code, `${rel} must not write the flag directly`).not.toMatch(/dataset\.recording\s*=/);
+    expect(code, `${rel} must not delete the flag directly`).not.toMatch(/delete\s+document\.body\.dataset\.recording/);
   });
 
   it("VersionWatcher reads the same flag and listens for the same event", () => {

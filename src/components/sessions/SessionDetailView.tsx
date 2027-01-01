@@ -29,6 +29,7 @@ import { LinkProgress } from "@/components/sales-coach/ui/NavigationProgress";
 import { SessionRecordingUpload } from "@/components/sales-coach/SessionRecordingUpload";
 import { LiveCoachingPanel } from "@/components/sales-coach/LiveCoachingPanel";
 import { LiveListen } from "@/components/remote-sales/LiveListen";
+import { CallLiveListens } from "@/components/remote-sales/CallLiveListens";
 import { LearningHint } from "@/components/learning/LearningHint";
 import { speakerName } from "@/lib/coach/v5/speakerName";
 import { isSalesCall } from "@/lib/coach/v5/salesOnly";
@@ -343,6 +344,21 @@ export function SessionDetailView({ module }: { module: SessionModule }) {
     void load();
     setStageNonce((n) => n + 1);
   }, [load]);
+  // C-CI-34: Listen is offered to a watcher of a live remote call, and once shown it stays mounted — outside the
+  // content the stage change remounts, and in the same place whichever layout the ended call then takes — so the
+  // call's last seconds play out and its closing sentence shows (cross-exam round 65: the stage change unmounted it).
+  const liveListenable = !loading && !!session && watcher && session.status === "active" && isRemoteContext(session.context);
+  const [listenKept, setListenKept] = useState(false);
+  useEffect(() => setListenKept(false), [id]);
+  useEffect(() => {
+    if (liveListenable) setListenKept(true);
+  }, [liveListenable]);
+  const listenSlot =
+    liveListenable || listenKept ? (
+      <div className="px-4 pt-4 max-w-md mx-auto w-full empty:hidden">
+        <LiveListen sessionId={id} live={liveListenable} />
+      </div>
+    ) : null;
 
   // Reset the local composer/draft state on session switch. TODAY each session is its own route
   // mount (nav never goes session→session while this page stays mounted), so this can't bite — but
@@ -793,6 +809,7 @@ export function SessionDetailView({ module }: { module: SessionModule }) {
     return (
       <>
         <TopBar title={session.clientLabel ?? "Call"} subtitle={`${CONTEXT_LABEL[session.context] ?? "Call"} · Action`} />
+        {listenSlot}
         <div key={stageNonce} className="flex-1 overflow-y-auto px-4 py-6 max-w-6xl mx-auto w-full space-y-4 bg-base">
           {/* Founder edits 2026-11-30 (E5): in Macro Mode the calls are listed under Recordings. */}
           <div className="flex flex-wrap items-center justify-between gap-2">
@@ -864,6 +881,7 @@ export function SessionDetailView({ module }: { module: SessionModule }) {
             : module === "remote_sales" ? "Remote Sales" : "Live Sales Coach"
         }
       />
+      {listenSlot}
       <div key={stageNonce} className="flex-1 overflow-y-auto px-4 py-6 max-w-md mx-auto w-full space-y-5 bg-base">
         {/* Founder edits 2026-12-01 (M1/M2): calls are listed under Recordings; in Macro Mode a call starts from Today. */}
         <Link
@@ -964,8 +982,8 @@ export function SessionDetailView({ module }: { module: SessionModule }) {
         {/* Which prospect this call belongs to — in the full view too (2026-11-23); before, only Macro Mode had it. */}
         {!coachingView && !loading && module === "remote_sales" && session && isRemoteContext(session.context) && !macroLiveRep && <CallPipelineLink sessionId={id} />}
         {!coachingView && !loading && module === "remote_sales" && session && isRemoteContext(session.context) && !macroLiveRep && <CallContacts sessionId={id} />}
-        {/* C-CI-34 (2026-12-26): someone watching another rep's live remote call can listen in, about 15 seconds behind. */}
-        {!loading && session && watcher && session.status === "active" && isRemoteContext(session.context) && <LiveListen sessionId={id} />}
+        {/* Review round 64: who listened live, on the call for its rep to see (and a manager over the rep). */}
+        {!loading && session && isRemoteContext(session.context) && <CallLiveListens sessionId={id} live={session.status === "active"} />}
         {/* F17.3: a manager turns this call into a practice scenario (drafted by AI, edited, saved linked to the call). */}
         {!coachingView && !loading && module === "remote_sales" && session && isRemoteContext(session.context) && session.status !== "active" && <ScenarioFromCallLink sessionId={id} />}
         {/* F3.8 (0336): company admins give one teammate access to this call; renders nothing for anyone else. */}

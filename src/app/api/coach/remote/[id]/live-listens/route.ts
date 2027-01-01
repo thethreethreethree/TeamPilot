@@ -1,0 +1,67 @@
+import { NextRequest, NextResponse } from "next/server";
+import { callerScopedDb } from "@/lib/api/callerScopedDb";
+import { createClient } from "@/lib/supabase/server";
+import { createAdminClient } from "@/lib/supabase/admin";
+import { rateLimit } from "@/lib/api/rateLimit";
+import { resolveApiAuth } from "@/lib/api/resolveApiAuth";
+import { getSession } from "@/lib/data/salesCoach";
+import { isRemoteContext } from "@/lib/coach/sessionContext";
+import { readIn } from "@/lib/supabase/paginate";
+
+/**
+ * GET /api/coach/remote/:id/live-listens — who started listening to this call while it was live, and when (review
+ * round 64; live_listens, 0609). The call's rep sees every one, a manager who may see the rep sees them too, and anyone
+ * else sees only their own: the rows come through the caller's own RLS read. Names are read for those rows only, pinned
+ * to the call's company. A failed read is a 503, never an empty list: "nobody listened" must not stand in for "couldn't
+ * check".
+ */
+export async function GET(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
+  const limited = rateLimit(req, { id: "remote-live-listens", windowMs: 60_000, max: 60 });
+  if (limited) return limited;
+  const ctx = await resolveApiAuth(req);
+  if (!ctx) return NextResponse.json({ error: "Your sign-in has ended. Sign in again." }, { status: 401 });
+  const { id } = await params;
+  const db = callerScopedDb(req) ?? (await createClient());
+  const session = await getSession(id, db);
+  if (!session || !isRemoteContext(session.context)) {
+    return NextResponse.json({ error: "Call not found or not accessible." }, { status: 404 });
+  }
+  const { data, error } = await db
+    .from("live_listens")
+    .select("id, listener_id, started_at")
+    .eq("company_id", session.companyId)
+    .eq("session_id", id)
+    .order("started_at", { ascending: true })
+    .order("id", { ascending: true })
+    .limit(200);
+  if (error) {
+    console.error(`[live-listens] read failed session=${id}: ${error.message}`);
+    return NextResponse.json({ error: "Couldn't check who listened to this call live." }, { status: 503 });
+  }
+  const rows = (data ?? []) as Array<{ id: number; listener_id: string | null; started_at: string }>;
+  const ids = [...new Set(rows.map((r) => r.listener_id).filter((x): x is string => !!x))];
+  const names = new Map<string, string>();
+  if (ids.length) {
+    const admin = createAdminClient();
+    const { data: people, error: pErr } = await readIn<{ id: string; full_name: string | null }>(
+      ids,
+      (chunk) => admin.from("profiles").select("id, full_name").eq("company_id", session.companyId).in("id", chunk).order("id").limit(chunk.length),
+      { cap: ids.length },
+    );
+    if (pErr) {
+      console.error(`[live-listens] names read failed session=${id}: ${pErr.message}`);
+      return NextResponse.json({ error: "Couldn't check who listened to this call live." }, { status: 503 });
+    }
+    for (const p of people) names.set(p.id, p.full_name?.trim() || "A teammate");
+  }
+  return NextResponse.json(
+    {
+      listens: rows.map((r) => ({
+        at: r.started_at,
+        you: r.listener_id === ctx.userId,
+        name: r.listener_id ? names.get(r.listener_id) ?? "A former teammate" : "A former teammate",
+      })),
+    },
+    { headers: { "Cache-Control": "private, no-store" } },
+  );
+}

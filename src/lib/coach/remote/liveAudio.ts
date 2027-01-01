@@ -7,7 +7,8 @@ import { activeTrimsBySession } from "@/lib/coach/remote/trimRead";
 /**
  * Listening to a call while it is live (C-CI-34, 2026-12-26). The live recorder already uploads a chunk of audio about
  * every 15 seconds (stitchSessionAudio.ts owns that storage layout); a manager hears the call by playing those chunks in
- * order as they arrive, so they are about 15 seconds behind it. Nothing here records anything new.
+ * order as they arrive, so they are about 15 seconds behind it. The only thing written is who started listening and
+ * when (live_listens, 0609), for the call's rep to see.
  *
  * Service-role reads, pinned to the session's company and id. The caller's own RLS read of the session (in the route)
  * is what decides whether they may hear it, exactly as it decides whether they may read its live transcript.
@@ -40,4 +41,28 @@ export async function readLiveChunk(
 export async function liveCallTrimmed(companyId: string, sessionId: string): Promise<boolean> {
   const active = (await activeTrimsBySession(createAdminClient(), companyId, [sessionId])).get(sessionId) ?? [];
   return active.length > 0;
+}
+
+/**
+ * Whether this listener's start on this call is on the record (review round 64: a live listen the rep could not see).
+ * Audio is served to anyone but the call's rep only once it is. Throws on a failed read, so nothing is played unnoted.
+ */
+export async function liveListenNoted(companyId: string, sessionId: string, listenerId: string): Promise<boolean> {
+  const { data, error } = await createAdminClient()
+    .from("live_listens")
+    .select("id")
+    .eq("company_id", companyId)
+    .eq("session_id", sessionId)
+    .eq("listener_id", listenerId)
+    .limit(1);
+  if (error) throw new Error(`[live-audio] listen read failed session=${sessionId}: ${error.message}`);
+  return (data ?? []).length > 0;
+}
+
+/** Puts a start of live listening on the call's record, for its rep to see. Throws when it could not be written. */
+export async function noteLiveListen(companyId: string, sessionId: string, repId: string | null, listenerId: string): Promise<void> {
+  const { error } = await createAdminClient()
+    .from("live_listens")
+    .insert({ company_id: companyId, session_id: sessionId, rep_id: repId, listener_id: listenerId });
+  if (error) throw new Error(`[live-audio] listen note failed session=${sessionId}: ${error.message}`);
 }

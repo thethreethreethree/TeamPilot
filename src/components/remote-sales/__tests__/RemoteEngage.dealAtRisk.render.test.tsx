@@ -42,7 +42,7 @@ describe("Engage → Agents, a deal turns at risk", () => {
     fireEvent.click(await screen.findByRole("button", { name: /New agent/ }));
     fireEvent.change(screen.getByLabelText("Agent name"), { target: { value: "At risk" } });
     fireEvent.click(screen.getByRole("button", { name: "A deal turns at risk" }));
-    expect(screen.getByText(/When an open deal turns at risk — the board's verdict, two or more of its warnings/)).toBeTruthy();
+    expect(screen.getByText(/When an open deal turns at risk — the board's verdict, two or more of its warnings under your company's Warning limits, not counting a missing amount or to-do/)).toBeTruthy();
     expect(screen.getByText(/deals already at risk when you switch it on are left alone/)).toBeTruthy();
     expect(screen.queryByLabelText("Stage")).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "Save agent" }));
@@ -53,7 +53,7 @@ describe("Engage → Agents, a deal turns at risk", () => {
     stub({ agents: [{ ...AGENT, needs_approval: false, trigger: { kind: "deal_at_risk" } }], runs: [], decisions: [], viewerId: "me" }, []);
     render(<RemoteEngage />);
     fireEvent.click(await screen.findByRole("tab", { name: "Agents" }));
-    expect(await screen.findByText(/When an open deal turns at risk on the board — two or more of its warnings \(checked each night, once each time it turns\)/)).toBeTruthy();
+    expect(await screen.findByText(/When an open deal turns at risk on the board — two or more of its warnings, not counting a missing amount or to-do \(checked each night, once each time it turns\)/)).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Deal turned at risk" }));
     await waitFor(() => expect(screen.getByRole("button", { name: "A deal turns at risk" }).getAttribute("aria-pressed")).toBe("true"));
   });

@@ -15,6 +15,7 @@ import { callAudioNote, callAudioSupported, effectiveProspectSource, PROSPECT_SO
 import { micHearsRepOnly } from "@/lib/coach/sessionContext";
 import { canStartLive, ConsentCheck, confirmRecordingConsent } from "@/components/remote-sales/RecordingConsent";
 import { errorText } from "@/lib/http/errorText";
+import { holdForRecording } from "@/lib/recordingHold";
 
 /**
  * LiveCoachingPanel — Live Sales Coach S1b surface.
@@ -127,21 +128,11 @@ export function LiveCoachingPanel({
   // onto the latest build). A stale client MUST NOT be auto-reloaded mid-call — that would destroy the recording,
   // the exact failure the capture fix prevents. While recording is live we flag it on <body> so the watcher holds
   // its reload until the call ends (then it updates on the next safe check/resume). Cleared on stop/unmount.
+  // A shared hold (cross-exam round 65): giving it back tells the watcher it may update only once no other call holds it.
   useEffect(() => {
-    if (typeof document === "undefined") return;
-    if (live) {
-      document.body.dataset.recording = "1";
-    } else if (document.body.dataset.recording) {
-      // Recording just ended → clear the flag and tell the watcher it's now SAFE to apply a held update.
-      delete document.body.dataset.recording;
-      window.dispatchEvent(new Event("elostate:recording-ended"));
-    }
-    return () => {
-      if (typeof document !== "undefined" && document.body.dataset.recording) {
-        delete document.body.dataset.recording;
-        window.dispatchEvent(new Event("elostate:recording-ended"));
-      }
-    };
+    if (!live) return;
+    const release = holdForRecording();
+    return () => release();
   }, [live]);
 
   // ── "Never lose the audio" (founder priority 2026-08-12, first-client incident) ────────────────────────────

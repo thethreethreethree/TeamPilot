@@ -13,6 +13,8 @@ vi.mock("@/lib/supabase/server", () => ({ createClient: async () => ({ tag: "cal
 vi.mock("@/lib/data/salesCoach", () => ({ getSession: vi.fn() }));
 const live = vi.hoisted(() => ({ trimmed: false as boolean | "fail", count: 3 as number | "fail", calls: [] as unknown[][], chunk: null as null | { bytes: Buffer; contentType: string; start: boolean } }));
 vi.mock("@/lib/coach/remote/liveAudio", () => ({
+  liveListenNoted: vi.fn(async () => true),
+  noteLiveListen: vi.fn(async () => {}),
   liveCallTrimmed: vi.fn(async (...a: unknown[]) => {
     live.calls.push(["trimmed", ...a]);
     if (live.trimmed === "fail") throw new Error("boom");
