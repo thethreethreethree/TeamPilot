@@ -707,12 +707,15 @@ const EVENT_WORDS: Record<string, string> = {
   "agent.ran": "An agent acted on a deal (Engage → Agents)",
   "deal.created": "A pipeline deal is added",
   "deal.stage_changed": "A pipeline deal changes stage (incl. won / lost)",
+  "call.brief_ready": "Every call's summary and next steps, sent to your CRM by themselves about 10 minutes after they're written",
 };
+// Sending every call by itself is a bigger step than the others, so a new endpoint starts with it unticked (0611).
+const OPT_IN_EVENTS = new Set(["call.brief_ready"]);
 
 function WebhooksPanel() {
   const [data, setData] = useState<{ configured: boolean; endpoints: Endpoint[]; notReady?: string; historyUnreadable?: boolean } | null>(null);
   const [url, setUrl] = useState("");
-  const [events, setEvents] = useState<Set<string>>(new Set(Object.keys(EVENT_WORDS)));
+  const [events, setEvents] = useState<Set<string>>(new Set(Object.keys(EVENT_WORDS).filter((e) => !OPT_IN_EVENTS.has(e))));
   const [busy, setBusy] = useState<string | null>(null);
   const [msg, setMsg] = useState<string | null>(null);
   const [secret, setSecret] = useState<{ id: string; value: string } | null>(null);
@@ -978,6 +981,7 @@ function WebhooksPanel() {
                 </label>
               ))}
             </fieldset>
+            <p className="text-xs text-secondary">An address already added keeps the events it was added with. To change them, turn it off and add it again with the boxes you want.</p>
             <button type="submit" disabled={!!busy || shut || !url.trim() || events.size === 0}
               className="rounded-lg bg-ember-400 px-3 py-1.5 text-xs font-semibold text-ink-950 disabled:opacity-50">
               {busy === "add" ? "Adding…" : held && !shut ? "Add webhook again anyway" : "Add webhook"}

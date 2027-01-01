@@ -17,6 +17,8 @@ vi.mock("@/lib/coach/v5/removeRecordingAudio", () => ({ removeRecordingAudio: vi
 const topics = vi.hoisted(() => ({ result: { groups: [], members: [] } as { groups: string[]; members: string[] } | null }));
 vi.mock("@/lib/coach/remote/marketErasure", () => ({ topicMembersOnlyIn: vi.fn(async () => topics.result) }));
 const db = vi.hoisted(() => ({
+  live: [] as string[],
+  liveError: null as unknown,
   log: [] as string[],
   matches: [] as unknown[],
   inserts: [] as Array<{ table: string; row: Record<string, unknown> }>,
@@ -67,8 +69,12 @@ vi.mock("@/lib/supabase/admin", () => ({
     },
     from: (table: string) => {
       const b: Record<string, unknown> = {};
-      for (const m of ["select", "eq", "in", "not", "order", "limit"]) b[m] = () => b;
+      let liveCheck = false;
+      for (const m of ["select", "in", "not", "order", "limit"]) b[m] = () => b;
+      b.eq = (c: string, v: unknown) => ((liveCheck ||= c === "status" && v === "active"), b);
       b.then = (res: (v: unknown) => unknown) => {
+        // The still-going-on check (supervisor round 67): the asked calls that are active.
+        if (table === "coaching_sessions" && liveCheck) return res(db.liveError ? { data: null, error: db.liveError } : { data: db.live.map((id) => ({ id })), error: null });
         if (table === "erasure_requests") return res({ data: db.requests, error: null });
         if (table === "erasure_completions") return res({ data: db.completionsError ? null : db.completions, error: db.completionsError });
         if (table === "profiles") return res({ data: [{ id: "ceo", full_name: "Casey CEO" }], error: null });
@@ -97,6 +103,8 @@ const M = (id: string) => ({ session_id: id, started_at: "2026-11-19T10:00:00Z",
 beforeEach(() => {
   vi.clearAllMocks();
   process.env.SUPABASE_SERVICE_ROLE_KEY = "test-key";
+  db.live = [];
+  db.liveError = null;
   db.log = [];
   db.inserts = [];
   db.matches = [M("s1"), M("s2")];
@@ -132,6 +140,27 @@ describe("POST /api/coach/remote/erasure", () => {
     const { markAudioRemoved } = await import("@/lib/coach/v5/audioRemovedMark");
     const lastMark = Math.max(...vi.mocked(markAudioRemoved).mock.invocationCallOrder.slice(-2));
     expect(lastMark).toBeLessThan(Math.min(...vi.mocked(removeRecordingAudio).mock.invocationCallOrder, ...vi.mocked(removeSessionChunks).mock.invocationCallOrder));
+  });
+  it("a call still going on: 409, nothing marked, recorded or erased (supervisor round 67)", async () => {
+    marked.ids = [];
+    db.live = ["s2"];
+    const res = await POST(post({ action: "erase", kind: "phone", value: "5550100123", sessionIds: ["s1", "s2"] }));
+    expect(res.status).toBe(409);
+    expect(await res.json()).toMatchObject({ liveCalls: 1, error: "One of these calls is still going on. Nothing was erased: erase once it has ended." });
+    expect(marked.ids).toEqual([]);
+    expect(db.inserts.filter((i) => i.table === "erasure_requests")).toEqual([]);
+    expect(removeRecordingAudio).not.toHaveBeenCalled();
+    expect(removeSessionChunks).not.toHaveBeenCalled();
+  });
+  it("the still-going-on check failing stops the erasure before anything happens", async () => {
+    marked.ids = [];
+    db.liveError = { message: "boom" };
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    const res = await POST(post({ action: "erase", kind: "phone", value: "5550100123", sessionIds: ["s1"] }));
+    expect(res.status).toBe(500);
+    expect((await res.json()).error).toMatch(/Nothing was erased/);
+    expect(marked.ids).toEqual([]);
+    expect(db.inserts.filter((i) => i.table === "erasure_requests")).toEqual([]);
   });
   it("a mark that can't be written stops the erasure before anything is removed or erased", async () => {
     marked.fail = true;

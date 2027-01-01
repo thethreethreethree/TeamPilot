@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { useConfirmDialog } from "@/components/ui/usePromptDialog";
 import { RefreshCw } from "lucide-react";
 import { hasUnsentTyping, trackTyping } from "@/lib/ui/unsentTyping";
+import { RECORDING_QUIET_END } from "@/lib/recordingHold";
 
 /**
  * VersionWatcher — the structural cure for the recurring "I keep seeing the old version" reports.
@@ -311,15 +312,21 @@ export function VersionWatcher() {
       if (idleTimer !== null) window.clearTimeout(idleTimer);
       idleTimer = window.setTimeout(() => {
         // Re-check recording at fire time; scheduleReload re-checks every other guard (stale/loop/already-reloaded).
+        // Held by a recording or a listen: counted again rather than dropped (cross-exam round 67: a tab nobody touched
+        // was then never updated after a hold given back quietly).
         if (!isRecordingActive()) scheduleReload();
+        else arm();
       }, IDLE_AUTO_UPDATE_MS);
     };
     const events: (keyof WindowEventMap)[] = ["pointerdown", "keydown", "touchstart", "scroll", "wheel"];
     events.forEach((e) => window.addEventListener(e, arm, { passive: true }));
+    // A hold given back quietly (an automatic stop, a Stop followed by a save) starts the countdown afresh.
+    window.addEventListener(RECORDING_QUIET_END, arm);
     arm(); // start the idle countdown as soon as the banner goes up
     return () => {
       if (idleTimer !== null) window.clearTimeout(idleTimer);
       events.forEach((e) => window.removeEventListener(e, arm));
+      window.removeEventListener(RECORDING_QUIET_END, arm);
     };
   }, [stale, dataDown, scheduleReload]);
 

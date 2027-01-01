@@ -17,7 +17,11 @@ import { request as httpsRequest } from "node:https";
  */
 // call.to_crm (0330): a call sent to the company's CRM from Highlights ("Send to CRM").
 // deal.created / deal.stage_changed (0445): a pipeline deal added, or its stage actually changed — ids, stage and times only.
-export const WEBHOOK_EVENTS = ["session.scored", "session.closed", "deal.closed", "call.to_crm", "agent.ran", "deal.created", "deal.stage_changed"] as const;
+// call.brief_ready (0611; Gong C-PLAT-19, 2027-01-02): a phone or video sales call's brief was stored — the call goes to the
+// CRM by itself, filled in at send time like call.to_crm. An admin opts in per endpoint.
+export const WEBHOOK_EVENTS = ["session.scored", "session.closed", "deal.closed", "call.to_crm", "agent.ran", "deal.created", "deal.stage_changed", "call.brief_ready"] as const;
+/** The events whose delivery is the whole call, assembled at send time from its id (crmExport.buildCrmCall). */
+export const CALL_CONTENT_EVENTS: readonly string[] = ["call.to_crm", "call.brief_ready"];
 export type WebhookEvent = (typeof WEBHOOK_EVENTS)[number];
 export const MAX_SKEW_SECONDS = 300;
 export const MAX_ATTEMPTS = 6;

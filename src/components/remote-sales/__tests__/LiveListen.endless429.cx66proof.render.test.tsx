@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { render, screen, cleanup, fireEvent, waitFor, act } from "@testing-library/react";
-import { LiveListen, STALL_LINE, STALL_STOP_LINE } from "../LiveListen";
+import { LiveListen, STALL_LINE, BUSY_STOP_LINE } from "../LiveListen";
 import { recordingHolds } from "@/lib/recordingHold";
 
 /**
@@ -54,9 +54,11 @@ describe("cross-exam round 66 F3: a count that keeps answering 429 never ends", 
     await waitFor(() => expect(appended).toBe(2));
     await act(async () => { await vi.advanceTimersByTimeAsync(10 * 60_000); });
     expect(heads).toBeGreaterThan(3); // it kept asking, every 20 s (on the current code, for the whole 10 minutes)
-    // No new audio for 10 minutes: at least the stall line, and by now the 3-minute stop.
+    // Supervisor round 67: a run of 429s is said as EloState being busy and stops after 3 minutes, never as a stalled
+    // recording.
     const words = said();
-    expect(words.includes(STALL_LINE) || words.includes(STALL_STOP_LINE) || /Listening stopped/.test(words)).toBe(true);
+    expect(words).toContain(BUSY_STOP_LINE);
+    expect(words).not.toContain(STALL_LINE);
     expect(recordingHolds()).toBe(0);
   });
 });

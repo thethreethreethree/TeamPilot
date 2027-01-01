@@ -1,6 +1,7 @@
 import "server-only";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { ASSETS_BUCKET, downloadAssetBytes } from "@/lib/storage/assets";
+import { isAudioRemovedRefusal } from "@/lib/coach/v5/audioRemovedMark";
 
 /**
  * Stitch a live session's incrementally-uploaded audio chunks into one recording and stamp `audio_asset_url`
@@ -201,7 +202,17 @@ export async function stitchSessionAudio(args: {
     .eq("id", args.sessionId)
     .is("audio_asset_url", null)
     .select("id");
-  if (updErr) throw new Error(`[stitch] pointer stamp failed session=${args.sessionId}: ${updErr.message}`);
+  if (updErr) {
+    // The call's recording was deleted or erased while this ran (0612, supervisor round 67): the stitched file and its
+    // chunks are removed too, and that is final, so it is returned, not thrown for a retry.
+    if (isAudioRemovedRefusal(updErr)) {
+      const paths = [fpath, ...order.map((s) => chunkObjectPath(args.companyId, args.sessionId, s))];
+      const { error: rmErr } = await admin.storage.from(ASSETS_BUCKET).remove(paths);
+      if (rmErr) console.error(`[stitch] refused recording not removed session=${args.sessionId}: ${rmErr.message}`);
+      return { stitched: false, reason: "recording removed" };
+    }
+    throw new Error(`[stitch] pointer stamp failed session=${args.sessionId}: ${updErr.message}`);
+  }
   if ((stamped?.length ?? 0) === 0) return { stitched: false, reason: "raced — audio set concurrently" };
 
   // Best-effort: drop the chunk objects now that the canonical recording exists.

@@ -32,6 +32,11 @@ vi.mock("@/lib/coach/remote/liveAudio", () => ({
     live.calls.push(["note", ...a]);
     if (live.write === "fail") throw new Error("boom");
   }),
+  // GET writes only if still none (cross-exam round 67 F5).
+  noteLiveListenIfNone: vi.fn(async (...a: unknown[]) => {
+    live.calls.push(["noteIfNone", ...a]);
+    if (live.write === "fail") throw new Error("boom");
+  }),
 }));
 
 import { getSession } from "@/lib/data/salesCoach";
@@ -94,14 +99,14 @@ describe("audio only once the start is on the record (GET)", () => {
     live.noted = false;
     const r = await GET(req(), P);
     expect(r.status).toBe(200);
-    expect(live.calls).toEqual([["noted", "coS", "s1", "mgr1"], ["note", "coS", "s1", "rep1", "mgr1"], ["count", "coS", "s1"]]);
+    expect(live.calls).toEqual([["noted", "coS", "s1", "mgr1"], ["noteIfNone", "coS", "s1", "rep1", "mgr1"], ["count", "coS", "s1"]]);
   });
   it("a start that can't be written there plays nothing", async () => {
     live.noted = false;
     live.write = "fail";
     const r = await GET(req(), P);
     expect(r.status).toBe(503);
-    expect(live.calls.map((c) => c[0])).toEqual(["noted", "note"]);
+    expect(live.calls.map((c) => c[0])).toEqual(["noted", "noteIfNone"]);
   });
   it("after the call has ended, no new listen starts there, even in the last minutes still served", async () => {
     live.noted = false;

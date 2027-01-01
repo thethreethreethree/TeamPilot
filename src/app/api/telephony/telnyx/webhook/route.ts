@@ -7,6 +7,7 @@ import { recoverSessionTranscript } from "@/lib/coach/v5/transcriptRecovery";
 import { ASSETS_BUCKET, buildStoragePath, recordingMaxBytes, uploadAssetBytes } from "@/lib/storage/assets";
 import { claimDialStep, type ClaimResult } from "@/lib/telephony/dialClaims";
 import { encodeClientState, parseCallAnswered, parseRecordingSaved, telnyxApi, telnyxConfig, verifyTelnyxWebhook } from "@/lib/telephony/telnyx";
+import { isAudioRemovedRefusal } from "@/lib/coach/v5/audioRemovedMark";
 
 /**
  * POST /api/telephony/telnyx/webhook — Telnyx call events for Dial from EloState (D13, founder picker 2026-12-18;
@@ -157,6 +158,13 @@ export async function POST(req: NextRequest) {
     .is("audio_asset_url", null)
     .select("id");
   if (uErr) {
+    // The call's recording was deleted or erased (0612, supervisor round 67): the file just saved is removed, and Telnyx
+    // is told yes so it does not send it again.
+    if (isAudioRemovedRefusal(uErr)) {
+      const { error: rmErr } = await admin.storage.from(ASSETS_BUCKET).remove([storagePath]);
+      if (rmErr) console.error(`[telnyx/webhook] refused recording not removed for ${rec.sessionId}: ${rmErr.message}`);
+      return ok({ ok: true, removed: true });
+    }
     console.error(`[telnyx/webhook] call update failed for ${rec.sessionId}: ${uErr.message}`);
     return NextResponse.json({ error: "Couldn't save the recording." }, { status: 500 });
   }

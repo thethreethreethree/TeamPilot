@@ -16,6 +16,7 @@ vi.mock("@/lib/coach/remote/liveAudio", () => ({
   liveChunkCount: vi.fn(async () => live.status.chunks),
   liveListenNoted: vi.fn(async () => true),
   noteLiveListen: vi.fn(async (...a: unknown[]) => { live.noted.push(a); }),
+  noteLiveListenIfNone: vi.fn(async (...a: unknown[]) => { live.noted.push(a); }),
   liveCallTrimmed: vi.fn(async () => false),
   readLiveChunk: vi.fn(async (_c: string, _s: string, seq: number) => ({ bytes: Buffer.from([seq]), contentType: "audio/webm", start: seq === 0 })),
 }));

@@ -15,6 +15,7 @@ import {
   EXECUTABLE_EXTENSIONS,
 } from "@/lib/storage/assets";
 import { recordSessionFailure } from "@/lib/coach/remote/session/failures";
+import { AUDIO_REMOVED_LINE } from "@/lib/coach/v5/audioRemovedMark";
 
 /**
  * POST /api/coach/sales-session/[id]/upload-recording/sign
@@ -100,6 +101,9 @@ export async function POST(
       { status: 403 }
     );
   }
+  // No upload to a call whose recording was deleted or erased (0610/0612, supervisor round 67): refused before any byte
+  // is sent.
+  if (session.audioRemovedAt) return NextResponse.json({ error: AUDIO_REMOVED_LINE, removed: true }, { status: 410 });
 
   const body = await readBody(req, Body);
   if (body instanceof NextResponse) return body;

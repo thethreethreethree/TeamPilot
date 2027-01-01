@@ -17,3 +17,14 @@ export async function markAudioRemoved(db: SupabaseClient, companyId: string, se
   if (isMissingColumnError(error, "audio_removed_at")) return { ok: true, skipped: true };
   return { ok: false, message: error.message };
 }
+
+/** What a writer answers when a call's recording was removed (the audio-chunk route's own words). */
+export const AUDIO_REMOVED_LINE = "This call's recording was deleted, so its audio isn't stored again.";
+
+/**
+ * Was this write refused because the call's recording was removed (0612's trigger, supervisor round 67)? The database
+ * refuses every writer that tries to give a marked call a recording; the writer then deletes the file it just stored.
+ */
+export function isAudioRemovedRefusal(error: { message?: string | null } | null | undefined): boolean {
+  return Boolean(error && String(error.message ?? "").includes("RSS: audio removed"));
+}

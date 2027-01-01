@@ -11,6 +11,8 @@ const st = vi.hoisted(() => ({
   readError: null as { message: string } | null,
   updates: [] as Array<{ patch: Record<string, unknown>; filters: Array<[string, string, unknown]> }>,
   stampedRows: 1,
+  refused: false,
+  removedFiles: [] as string[][],
   uploads: [] as Array<{ storagePath: string; contentType: string; size: number }>,
   statuses: [] as unknown[],
   recovered: [] as unknown[],
@@ -54,6 +56,7 @@ vi.mock("@/lib/storage/assets", () => ({
 }));
 vi.mock("@/lib/supabase/admin", () => ({
   createAdminClient: () => ({
+    storage: { from: () => ({ remove: async (paths: string[]) => (st.removedFiles.push(paths), { error: null }) }) },
     from: (table: string) => {
       if (table === "dial_step_claims")
         return {
@@ -74,6 +77,7 @@ vi.mock("@/lib/supabase/admin", () => ({
       b.maybeSingle = async () => ({ data: st.session, error: st.readError });
       b.then = (res: (v: unknown) => unknown) => {
         if (patch) st.updates.push({ patch, filters });
+        if (patch && st.refused) return res({ data: null, error: { message: "RSS: audio removed — this call's recording was deleted" } });
         return res({ data: Array.from({ length: st.stampedRows }, () => ({ id: "x" })), error: null });
       };
       return b;
@@ -113,6 +117,8 @@ beforeEach(() => {
   st.readError = null;
   st.updates = [];
   st.stampedRows = 1;
+  st.refused = false;
+  st.removedFiles = [];
   st.uploads = [];
   st.statuses = [];
   st.recovered = [];
@@ -146,6 +152,16 @@ describe("Telnyx webhook", () => {
     expect(st.recovered).toEqual([expect.objectContaining({ sessionId: CALL, companyId: "co1", actorId: "rep1" })]);
     // The call is over, so its browser login is removed.
     expect(st.cleaned).toEqual([CALL]);
+  });
+  it("a call whose recording was deleted or erased: the saved file is removed, Telnyx is told yes, nothing is transcribed (supervisor round 67)", async () => {
+    st.refused = true;
+    const r = await post(event());
+    expect(r.status).toBe(200);
+    expect(await r.json()).toEqual({ ok: true, removed: true });
+    expect(st.removedFiles).toEqual([["co1/2026/12/file.mp3"]]);
+    expect(st.statuses).toEqual([]);
+    for (const fn of st.after.splice(0)) await fn();
+    expect(st.recovered).toEqual([]);
   });
   it("a login that can't be removed still lets the call's words be read", async () => {
     st.cleanFail = true;

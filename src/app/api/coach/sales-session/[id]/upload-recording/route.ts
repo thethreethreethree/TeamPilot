@@ -20,6 +20,7 @@ import {
 import { transcribeUploadedAudio } from "@/lib/coach/v5/transcribeUpload";
 import { recordSessionFailure } from "@/lib/coach/remote/session/failures";
 import { readJsonObject } from "@/lib/api/readJsonObject";
+import { AUDIO_REMOVED_LINE, isAudioRemovedRefusal } from "@/lib/coach/v5/audioRemovedMark";
 
 /** Distinct speakers + a sample line each, for the one-tap "which voice is you?" UI.
  *  Shared by both entry points (multipart upload + direct-to-storage finalize) so their
@@ -145,6 +146,9 @@ export async function POST(
       { status: 403 }
     );
   }
+  // A call whose recording was deleted or erased takes no recording again (0610/0612, supervisor round 67). The database
+  // refuses the pointer too (0612), so a deletion landing after this check is still caught below.
+  if (session.audioRemovedAt) return NextResponse.json({ error: AUDIO_REMOVED_LINE, removed: true }, { status: 410 });
 
   // ── Direct-to-storage finalize (JSON branch) ────────────────────────────────
   // The browser already PUT the bytes straight to Storage via a signed target
@@ -260,6 +264,7 @@ export async function POST(
     // Review 2026-12-14: this write was unchecked, so a failure answered audioSaved while the call pointed at nothing —
     // and the orphan-upload sweep deletes an unreferenced upload after its grace period. Fail so the client retries.
     if (pointerErr) {
+      if (isAudioRemovedRefusal(pointerErr)) return refusedAfterRemoval(admin, id, storagePath);
       console.error(`[upload-recording] pointer write failed session=${id}: ${pointerErr.message}`);
       return NextResponse.json({ error: "Couldn't save the recording right now — please try again in a moment." }, { status: 500 });
     }
@@ -380,6 +385,7 @@ export async function POST(
   // Review 2026-12-14: unchecked, a failure went on to transcribe a call that points at no audio, and the orphan-upload
   // sweep later deletes the unreferenced file. Fail so the client retries.
   if (pointerErr) {
+    if (isAudioRemovedRefusal(pointerErr)) return refusedAfterRemoval(admin, id, storagePath);
     console.error(`[upload-recording] pointer write failed session=${id}: ${pointerErr.message}`);
     return NextResponse.json({ error: "Couldn't save the recording right now — please try again in a moment." }, { status: 500 });
   }
@@ -405,4 +411,14 @@ export async function POST(
   }
   // 3. Distinct speakers + a sample line each, for the one-tap UI.
   return NextResponse.json(buildSpeakerResponse(tm.segments));
+}
+
+/**
+ * The call's recording was removed while this upload ran (0612 refused the pointer; supervisor round 67): the file just
+ * stored is deleted too, so the erased or deleted audio is not left in storage with nothing pointing at it.
+ */
+async function refusedAfterRemoval(admin: ReturnType<typeof createAdminClient>, id: string, storagePath: string) {
+  const { error } = await admin.storage.from(ASSETS_BUCKET).remove([storagePath]);
+  if (error) console.error(`[upload-recording] refused upload not removed session=${id}: ${error.message}`);
+  return NextResponse.json({ error: AUDIO_REMOVED_LINE, removed: true }, { status: 410 });
 }

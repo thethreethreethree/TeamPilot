@@ -219,6 +219,24 @@ export async function POST(req: NextRequest) {
       || askedContacts.some((id) => !allowedContacts.has(id)) || askedAccounts.some((id) => !allowedAccounts.has(id))) {
     return NextResponse.json({ error: "Some of those don't mention this customer. Search again and pick from the results." }, { status: 400 });
   }
+  // A call still going on keeps recording, transcribing and uploading after it is erased, so its customer's words would
+  // be stored again (supervisor round 67). Refused, nothing erased, until every asked call has ended.
+  let live = 0;
+  for (let i = 0; i < asked.length; i += 150) {
+    const chunk = asked.slice(i, i + 150);
+    const { data: rows, error: lErr } = await admin.from("coaching_sessions").select("id").eq("company_id", ctx.companyId).eq("status", "active").in("id", chunk);
+    if (lErr) {
+      console.error(`[erasure] live-call check failed company=${ctx.companyId}: ${lErr.message}`);
+      return NextResponse.json({ error: "Couldn't check whether these calls have ended. Nothing was erased." }, { status: 500 });
+    }
+    live += (rows ?? []).length;
+  }
+  if (live > 0) {
+    return NextResponse.json(
+      { error: `${live === 1 ? "One of these calls is" : `${live} of these calls are`} still going on. Nothing was erased: erase once ${live === 1 ? "it has" : "they have"} ended.`, liveCalls: live },
+      { status: 409 },
+    );
+  }
 
   let hash: string;
   try {

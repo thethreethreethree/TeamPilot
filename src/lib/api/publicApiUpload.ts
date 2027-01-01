@@ -16,6 +16,7 @@ import { transcribeUploadedAudio } from "@/lib/coach/v5/transcribeUpload";
 import { recordAudit } from "@/lib/audit/recordAudit";
 import { recordApiUsage, type ApiCaller } from "./publicApi";
 import { claimOnce, releaseOnce, releaseStaleOnce } from "@/lib/coach/remote/onceClaims";
+import { AUDIO_REMOVED_LINE, isAudioRemovedRefusal } from "@/lib/coach/v5/audioRemovedMark";
 
 /**
  * Upload a call by API (Engage plan E6; Gong F6.9; founder pickers 2026-11-27 "Add an 'upload calls' key scope" and, for
@@ -192,6 +193,12 @@ async function finishCall(admin: ReturnType<typeof createAdminClient>, caller: A
     .is("audio_asset_url", null)
     .select("id");
   if (pErr) {
+    // The call's recording was deleted or erased (0612, supervisor round 67): the stored file is removed and nothing goes on.
+    if (isAudioRemovedRefusal(pErr)) {
+      const { error: rmErr } = await admin.storage.from(ASSETS_BUCKET).remove([storagePath]);
+      if (rmErr) console.error(`[api-upload] refused recording not removed session=${session.id}: ${rmErr.message}`);
+      return done(caller, { error: AUDIO_REMOVED_LINE, id: session.id }, 410, route);
+    }
     console.error(`[api-upload] audio pointer not set session=${session.id}: ${pErr.message}`);
     return done(caller, { error: "Couldn't attach the recording. Try finalize again.", id: session.id }, 500, route);
   }

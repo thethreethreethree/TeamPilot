@@ -6,7 +6,7 @@ import { rateLimit } from "@/lib/api/rateLimit";
 import { resolveApiAuth } from "@/lib/api/resolveApiAuth";
 import { getSession } from "@/lib/data/salesCoach";
 import { isRemoteContext } from "@/lib/coach/sessionContext";
-import { liveCallTrimmed, liveChunkStatus, liveListenNoted, noteLiveListen, readLiveChunk } from "@/lib/coach/remote/liveAudio";
+import { liveCallTrimmed, liveChunkStatus, liveListenNoted, noteLiveListen, noteLiveListenIfNone, readLiveChunk } from "@/lib/coach/remote/liveAudio";
 
 // A response stays well under the 4.5 MB a function may return; chunks are about 150 to 300 KB each.
 const BATCH_BYTES = 3_500_000;
@@ -71,8 +71,9 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ id: 
         // Listen, which could never work, and a manager listening across the update was cut off). The listen is put on
         // the call's record here instead, before any audio is served, so the rep still sees every listener. After the
         // call has ended no new listen starts, as with the start request.
+        // Written only if still none, in one locked database step (cross-exam round 67: two reads at once wrote two).
         if (inGrace) return NextResponse.json({ ended: true, error: ENDED_LINE }, { status: 409 });
-        await noteLiveListen(session.companyId, id, session.agentId ?? null, ctx.userId);
+        await noteLiveListenIfNone(session.companyId, id, session.agentId ?? null, ctx.userId);
       }
     } catch (e) {
       console.error(e instanceof Error ? e.message : String(e));

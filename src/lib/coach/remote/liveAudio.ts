@@ -74,6 +74,20 @@ export async function liveListenNoted(companyId: string, sessionId: string, list
   return (data ?? []).length > 0;
 }
 
+/**
+ * Puts this listener's start on the call's record only when it has none yet, in one database step under a lock on
+ * (call, listener) (cross-exam round 67 F5: two reads at once each found none and each wrote one). Throws on a failure.
+ */
+export async function noteLiveListenIfNone(companyId: string, sessionId: string, repId: string | null, listenerId: string): Promise<void> {
+  const { error } = await createAdminClient().rpc("rss_note_live_listen_if_none", {
+    p_company: companyId,
+    p_session: sessionId,
+    p_rep: repId,
+    p_listener: listenerId,
+  });
+  if (error) throw new Error(`[live-audio] listen note failed session=${sessionId}: ${error.message}`);
+}
+
 /** Puts a start of live listening on the call's record, for its rep to see. Throws when it could not be written. */
 export async function noteLiveListen(companyId: string, sessionId: string, repId: string | null, listenerId: string): Promise<void> {
   const { error } = await createAdminClient()

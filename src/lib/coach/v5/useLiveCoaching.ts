@@ -53,7 +53,7 @@ import {
 import { keytermsQuery } from "@/lib/coach/remote/vocabulary";
 
 import { CALL_CAP_MESSAGE, msUntilCap } from "@/lib/coach/v5/callCap";
-import { sendUntilStored } from "@/lib/coach/v5/chunkRetry";
+import { sendUntilStoredTellingRemoved } from "@/lib/coach/v5/chunkRetry";
 
 /**
  * useLiveCoaching — Live Sales Coach S1b (the realtime loop).
@@ -121,19 +121,25 @@ function detachAndCloseWs(ws: WebSocket | null): void {
   }
 }
 
-function postAudioChunk(sessionId: string, seq: number, blob: Blob, recorderStartedAt?: number): void {
+/** Said once when the chunk route answers that this call's recording was deleted (410; 0610/0612, supervisor round 67). */
+export const RECORDING_DELETED_LINE = "This call's recording was deleted, so the rest of it isn't being saved. Coaching carries on; start a new call to record again.";
+
+function postAudioChunk(sessionId: string, seq: number, blob: Blob, recorderStartedAt?: number, onRemoved?: () => void): void {
   // Chunk 0 also carries WHEN the recorder started, on this browser's clock — the same clock every spokenAt uses — so
   // the server can place each line in the audio exactly (0300 audio_started_at; a trim then hides the right words).
   const recStart = seq === 0 && recorderStartedAt && Number.isFinite(recorderStartedAt) ? `&recStart=${Math.round(recorderStartedAt)}` : "";
   // Tried until it lands, with growing waits (supervisor round 65; chunkRetry.ts). seq 0 matters most — it carries the
   // webm header — and every chunk matters to a manager listening live, who can't hear past a missing one. The route
   // dedups on session+seq; the chunk is also in chunksRef for the clean-Stop full-blob persist.
-  void sendUntilStored(() =>
-    fetch(`/api/coach/sales-session/${sessionId}/audio-chunk?seq=${seq}${recStart}`, {
-      method: "POST",
-      headers: { "Content-Type": blob.type || "audio/webm" },
-      body: blob,
-    }),
+  // A 410 (the call's recording was deleted) is never retried (chunkRetryWorth); the rep is told, once.
+  void sendUntilStoredTellingRemoved(
+    () =>
+      fetch(`/api/coach/sales-session/${sessionId}/audio-chunk?seq=${seq}${recStart}`, {
+        method: "POST",
+        headers: { "Content-Type": blob.type || "audio/webm" },
+        body: blob,
+      }),
+    () => onRemoved?.(),
   );
 }
 // Endpointing: Scribe's VAD commits a transcript at end-of-utterance, so a
@@ -338,6 +344,8 @@ export function useLiveCoaching(sessionId: string, context?: SalesContext) {
   const [cueMarked, setCueMarked] = useState(false);
   const [mode, setMode] = useState<CueMode>("suggestion");
   const [error, setError] = useState<string | null>(null);
+  // RECORDING_DELETED_LINE is said once per hook, not once per refused chunk (supervisor round 67).
+  const recordingDeletedSaidRef = useRef(false);
   // Visible cue lifecycle so failures show ON SCREEN, not just console
   // (the audio-cue debugging, 2026-06-27).
   const [cueStatus, setCueStatus] = useState<string>("");
@@ -1295,7 +1303,11 @@ export function useLiveCoaching(sessionId: string, context?: SalesContext) {
             // "Never lose the recording" (founder 2026-08-21): upload each chunk fire-and-forget so the audio
             // is in storage no matter how the session ends (drop / tab-close / never-Stop). Sequential
             // MediaRecorder chunks byte-concatenate into a valid webm — seq order is preserved server-side.
-            void postAudioChunk(sessionId, audioChunkSeqRef.current++, e.data, recorderStartedAtRef.current);
+            void postAudioChunk(sessionId, audioChunkSeqRef.current++, e.data, recorderStartedAtRef.current, () => {
+              if (recordingDeletedSaidRef.current) return;
+              recordingDeletedSaidRef.current = true;
+              setError(RECORDING_DELETED_LINE);
+            });
           };
           rec.onstop = () => {
             // Capture has ended (stop/teardown) — the banner must no longer claim audio is recording.

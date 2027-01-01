@@ -79,6 +79,14 @@ describe("POST /upload-recording/sign", () => {
     expect((await POST(sign(), ctx)).status).toBe(404);
   });
 
+  it("410 for a call whose recording was deleted or erased: no upload target is made (supervisor round 67)", async () => {
+    setAuth("rep1");
+    (getSession as unknown as ReturnType<typeof vi.fn>).mockResolvedValue({ id: "sess1", agentId: "rep1", audioRemovedAt: "2027-01-01T21:00:00Z" });
+    const res = await POST(sign(), ctx);
+    expect(res.status).toBe(410);
+    expect(await res.json()).toMatchObject({ removed: true });
+    expect(createSignedUploadTarget).not.toHaveBeenCalled();
+  });
   it("403 for a colleague who is neither the owner nor a manager (INV19)", async () => {
     setAuth("rep2"); // session.agentId is rep1; isSalesCoachManager returns false
     expect((await POST(sign(), ctx)).status).toBe(403);

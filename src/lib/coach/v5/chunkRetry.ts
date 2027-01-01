@@ -34,3 +34,19 @@ export function sendUntilStored(
   };
   return go(0);
 }
+
+/**
+ * sendUntilStored, and `onRemoved` is called when the route answers 410: the call's recording was deleted or erased
+ * (0610/0612), so no later chunk will be stored either. A 410 is not retried (chunkRetryWorth). Supervisor round 67.
+ */
+export function sendUntilStoredTellingRemoved(
+  send: () => Promise<Response>,
+  onRemoved: () => void,
+  wait?: (ms: number) => Promise<void>,
+): Promise<boolean> {
+  return sendUntilStored(async () => {
+    const r = await send();
+    if (r.status === 410) onRemoved();
+    return r;
+  }, wait);
+}

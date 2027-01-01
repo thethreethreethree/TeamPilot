@@ -4,7 +4,7 @@ import { createClient } from "@/lib/supabase/server";
 import { getCurrentCompanyId } from "@/lib/supabase/auth-helpers";
 import { rateLimit } from "@/lib/api/rateLimit";
 import { getSession } from "@/lib/data/salesCoach";
-import { uploadAssetBytes } from "@/lib/storage/assets";
+import { ASSETS_BUCKET, uploadAssetBytes } from "@/lib/storage/assets";
 import { chunkObjectPath } from "@/lib/coach/v5/stitchSessionAudio";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { CALL_CAP_MESSAGE, pastCapChunk } from "@/lib/coach/v5/callCap";
@@ -88,6 +88,18 @@ export async function POST(req: NextRequest, context: { params: Promise<{ id: st
     // F7 (CWE-209): log the raw storage error, return a generic message.
     console.error(`[audio-chunk] upload failed session=${id} seq=${seq}:`, res.error);
     return NextResponse.json({ error: "Couldn't store the recording chunk." }, { status: 502 });
+  }
+  // Check again now it is stored (supervisor round 67): a deletion that marked the call after the check above, and
+  // cleared its chunk folder before this landed, would otherwise leave this piece behind for a later stitch to turn back
+  // into a recording. Unknown is not "not removed": the piece stays, as before, and the log says so. Keeping it is safe
+  // (cross-exam round 67 F2, closed): a stitch of a marked call is refused by the database (0612) and clears its chunks,
+  // while deleting it and asking for a retry would lose real audio whenever the database is briefly unreachable.
+  const { data: after, error: reErr } = await createAdminClient().from("coaching_sessions").select("audio_removed_at").eq("id", id).eq("company_id", companyId).maybeSingle();
+  if (reErr) console.error(`[audio-chunk] removal re-check failed session=${id} seq=${seq}: ${reErr.message}`);
+  else if ((after as { audio_removed_at?: string | null } | null)?.audio_removed_at) {
+    const { error: rmErr } = await createAdminClient().storage.from(ASSETS_BUCKET).remove([storagePath]);
+    if (rmErr) console.error(`[audio-chunk] late chunk not removed session=${id} seq=${seq}: ${rmErr.message}`);
+    return NextResponse.json({ error: "This call's recording was deleted, so its audio isn't stored again.", removed: true }, { status: 410 });
   }
   if (seq === 0) await recordAudioStart(req, id, companyId, session.startedAt);
   return NextResponse.json({ ok: true, seq });

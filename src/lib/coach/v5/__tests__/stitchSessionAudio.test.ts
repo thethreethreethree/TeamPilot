@@ -18,7 +18,8 @@ const state = vi.hoisted(() => ({
   stamped: false,
   headerSeqs: new Set<number>(), // seqs whose downloaded bytes begin with a NEW webm header (recreated recorder)
   mp4HeaderSeqs: new Set<number>(), // seqs that begin with a NEW mp4 ftyp init (iOS recreated recorder)
-  fail: "" as "" | "read" | "list" | "upload" | "stamp", // which step returns an error (review 2026-12-14)
+  fail: "" as "" | "read" | "list" | "upload" | "stamp" | "removed", // which step returns an error (review 2026-12-14)
+  removed: [] as string[][],
 }));
 
 vi.mock("@/lib/supabase/admin", () => ({
@@ -34,6 +35,7 @@ vi.mock("@/lib/supabase/admin", () => ({
           is: () => ({
             select: async () => {
               if (state.fail === "stamp") return { data: null, error: { message: "db down" } };
+              if (state.fail === "removed") return { data: null, error: { message: "RSS: audio removed — this call's recording was deleted" } };
               state.stamped = true;
               return { data: [{ id: "s1" }], error: null };
             },
@@ -50,7 +52,7 @@ vi.mock("@/lib/supabase/admin", () => ({
           state.uploadedContentType = opts?.contentType ?? null;
           return { error: null };
         },
-        remove: async () => ({ error: null }),
+        remove: async (paths: string[]) => (state.removed.push(paths), { error: null }),
       }),
     },
   }),
@@ -80,6 +82,7 @@ beforeEach(() => {
   state.headerSeqs = new Set<number>();
   state.mp4HeaderSeqs = new Set<number>();
   state.fail = "";
+  state.removed = [];
 });
 
 describe("startsWithEbmlHeader — detect a new webm recording (recreated-recorder seam)", () => {
@@ -179,6 +182,14 @@ describe("stitchSessionAudio idempotency + safety", () => {
     expect(r.reason).toMatch(/already/i);
     expect(state.uploaded).toHaveLength(0); // nothing written
     expect(state.stamped).toBe(false);
+  });
+
+  it("a call whose recording was removed meanwhile (0612 refuses the pointer): the stitched file and its chunks are removed, returned not thrown (supervisor round 67)", async () => {
+    state.chunkNames = ["0.webm", "1.webm"];
+    state.fail = "removed";
+    const r = await stitchSessionAudio({ companyId: "co", sessionId: "s1" });
+    expect(r).toEqual({ stitched: false, reason: "recording removed" });
+    expect(state.removed).toEqual([["co/s1/recording.webm", "co/s1/chunks/0.webm", "co/s1/chunks/1.webm"]]);
   });
 
   it("no-ops cheaply when there are no chunks (a pre-feature / never-recorded session)", async () => {

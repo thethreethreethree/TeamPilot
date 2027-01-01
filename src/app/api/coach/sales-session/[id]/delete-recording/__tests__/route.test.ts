@@ -170,6 +170,10 @@ describe("the bytes go before the pointer", () => {
     });
     const res = await POST(req(), ctx("8ddf8780-39b7-4767-84a5-bcf4f0c4f65e"));
     expect(res.status).toBe(500);
+    // Marked already, so it never says nothing changed (cross-exam round 67).
+    const said = ((await res.json()) as { error: string }).error;
+    expect(said).toMatch(/still there/);
+    expect(said).not.toMatch(/Nothing was changed/);
     // The whole point: a cleared pointer plus live bytes is a recording nobody can find and nothing will remove.
     expect(updates).toHaveLength(0);
     expect(recordAudit).not.toHaveBeenCalled(); // nothing was deleted, so nothing is recorded

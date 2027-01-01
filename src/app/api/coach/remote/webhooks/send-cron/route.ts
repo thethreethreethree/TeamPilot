@@ -3,7 +3,7 @@ import { buildCrmCall, CrmReadError } from "@/lib/coach/remote/crmExport";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { constantTimeEqual } from "@/lib/api/constantTime";
 import { OUTSIDE_READER } from "@/lib/api/publicApi";
-import { endpointSecret, sendSigned, webhookBody, webhooksConfigured } from "@/lib/coach/remote/webhooks";
+import { CALL_CONTENT_EVENTS, endpointSecret, sendSigned, webhookBody, webhooksConfigured } from "@/lib/coach/remote/webhooks";
 
 /**
  * GET /api/coach/remote/webhooks/send-cron — deliver due webhooks (RSS Phase 9, migration 0286; Gong F31.8).
@@ -79,15 +79,18 @@ export async function GET(req: NextRequest) {
       skipped += 1; // another run has it
       continue;
     }
-    // call.to_crm (0330): the queue holds only the call's id; the content is assembled now, so it is current and an
-    // erased call sends only what is left.
+    // call.to_crm (0330) and call.brief_ready (0611): the queue holds only the call's id; the content is assembled now,
+    // so it is current and an erased call sends only what is left. call.brief_ready also names the transcript version
+    // its brief was written from, so a CRM can tell a corrected transcript's resend from the first one.
     let payload = d.payload;
     let readFailed: string | null = null;
-    if (d.event === "call.to_crm") {
+    if (CALL_CONTENT_EVENTS.includes(d.event)) {
       const sid = (d.payload as { sessionId?: unknown } | null)?.sessionId;
+      const version = (d.payload as { transcriptVersion?: unknown } | null)?.transcriptVersion;
+      const extra = d.event === "call.brief_ready" ? { transcriptVersion: typeof version === "number" ? version : null } : {};
       try {
         const built = typeof sid === "string" ? await buildCrmCall(admin, d.company_id, sid, origin) : null;
-        payload = built ?? { call: { id: sid ?? null }, missing: true };
+        payload = built ? { ...built, ...extra } : { call: { id: sid ?? null }, missing: true, ...extra };
       } catch (e) {
         // A read failed: sending now would deliver a call with its summary or follow-up silently empty, and a CRM that
         // accepts it would close the delivery for good. Record a failed attempt without sending, so it retries.

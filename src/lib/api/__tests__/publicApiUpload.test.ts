@@ -28,6 +28,8 @@ const st = vi.hoisted(() => ({
   updates: [] as Array<{ table: string; patch: unknown }>,
   // Rows the conditional pointer write returns: empty when another finalize already set it.
   updatedRows: [{ id: "x" }] as unknown[],
+  pointerRefused: false,
+  removedFiles: [] as string[][],
   auditOk: true,
   transcribe: { ok: true, segments: [{ speakerId: "speaker_0", text: "hi" }], durationSeconds: 60 } as unknown,
 }));
@@ -62,6 +64,7 @@ vi.mock("@/lib/coach/remote/onceClaims", () => ({
 vi.mock("@/lib/audit/recordAudit", () => ({ recordAudit: vi.fn(async () => st.auditOk) }));
 vi.mock("@/lib/supabase/admin", () => ({
   createAdminClient: () => ({
+    storage: { from: () => ({ remove: async (paths: string[]) => (st.removedFiles.push(paths), { error: null }) }) },
     from: (table: string) => {
       const q: Record<string, unknown> = {};
       q.select = () => q;
@@ -72,7 +75,7 @@ vi.mock("@/lib/supabase/admin", () => ({
       q.update = (patch: unknown) => (st.updates.push({ table, patch }), (q.__upd = true), q);
       q.is = () => q;
       // counts: audit_log is read for the daily cap (by key) and for "made through the API" (by object id)
-      q.then = (r: (v: unknown) => unknown) => r({ error: null, data: q.__upd ? st.updatedRows : undefined, count: table === "audit_log" ? (st.eqs.some(([t, c]) => t === "audit_log" && c === "object_id") ? st.apiMade : st.uploadsToday) : 0 });
+      q.then = (r: (v: unknown) => unknown) => q.__upd && st.pointerRefused ? r({ error: { message: "RSS: audio removed — this call's recording was deleted" }, data: null }) : r({ error: null, data: q.__upd ? st.updatedRows : undefined, count: table === "audit_log" ? (st.eqs.some(([t, c]) => t === "audit_log" && c === "object_id") ? st.apiMade : st.uploadsToday) : 0 });
       q.insert = async (row: unknown) => (st.inserts.push({ table, row }), { error: null });
       return q;
     },
@@ -92,6 +95,8 @@ function multipart(fields: Record<string, string | File>) {
 const fin = (path: string, id = CALL) => FINALIZE(new Request(`http://x/api/v1/calls/${id}/finalize`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ path }) }), { params: Promise.resolve({ id }) });
 const META = { repId: REP, channel: "phone", filename: "call.mp3", sizeBytes: 10, mimeType: "audio/mpeg" };
 beforeEach(() => {
+  st.pointerRefused = false;
+  st.removedFiles = [];
   st.auth = { keyId: "k1", companyId: "co1", createdBy: "admin-1", scopes: ["read", "upload"] };
   st.rep = { id: REP, status: "active" };
   st.uploadsToday = 0;
@@ -250,6 +255,14 @@ describe("POST /api/v1/calls/:id/finalize", () => {
     st.updatedRows = [];
     const res = await fin(`co1/2026/11/${CALL}.mp3`);
     expect(res.status).toBe(409);
+    expect(transcribeUploadedAudio).not.toHaveBeenCalled();
+  });
+  it("a call whose recording was deleted meanwhile: the stored file is removed, 410, nothing transcribed (supervisor round 67)", async () => {
+    st.pointerRefused = true;
+    const res = await fin(`co1/2026/11/${CALL}.mp3`);
+    expect(res.status).toBe(410);
+    expect((await res.json()).error).toBe("This call's recording was deleted, so its audio isn't stored again.");
+    expect(st.removedFiles).toEqual([[`co1/2026/11/${CALL}.mp3`]]);
     expect(transcribeUploadedAudio).not.toHaveBeenCalled();
   });
   it("only this call's own file, in this company's space", async () => {

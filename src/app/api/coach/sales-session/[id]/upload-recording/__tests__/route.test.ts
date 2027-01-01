@@ -79,6 +79,7 @@ const updateEqs: Array<{ col: string; val: unknown }> = [];
 const updatePayloads: Array<Record<string, unknown>> = [];
 const mockAdmin = () =>
   (createAdminClient as unknown as ReturnType<typeof vi.fn>).mockReturnValue({
+    storage: { from: () => ({ remove: async (paths: string[]) => (removedPaths.push(paths), { error: null }) }) },
     from: () => {
       const chain: Record<string, unknown> = {};
       chain.update = (payload: Record<string, unknown>) => {
@@ -93,12 +94,15 @@ const mockAdmin = () =>
       chain.neq = () => chain;
       chain.limit = () => chain;
       chain.then = (r: (v: unknown) => unknown) =>
-        r(pointerFails.value && updatePayloads.length ? { data: null, error: { message: "down" } } : { data: pathTaken.value ? [{ id: "other" }] : null, error: null });
+        r(pointerRefused.value && updatePayloads.length ? { data: null, error: { message: "RSS: audio removed — this call's recording was deleted" } }
+          : pointerFails.value && updatePayloads.length ? { data: null, error: { message: "down" } } : { data: pathTaken.value ? [{ id: "other" }] : null, error: null });
       return chain;
     },
   });
 const pathTaken = { value: false };
 const pointerFails = { value: false };
+const pointerRefused = { value: false };
+const removedPaths: string[][] = [];
 
 const ctx = { params: Promise.resolve({ id: "sess1" }) };
 // A multipart request whose formData() yields the given FormData. content-type is non-JSON so the
@@ -125,6 +129,8 @@ beforeEach(() => {
   updateEqs.length = 0;
   pathTaken.value = false;
   pointerFails.value = false;
+  pointerRefused.value = false;
+  removedPaths.length = 0;
   updatePayloads.length = 0;
   mockAdmin();
   (getCurrentCompanyId as unknown as ReturnType<typeof vi.fn>).mockResolvedValue("co1");
@@ -311,5 +317,36 @@ describe("POST /upload-recording (direct-to-storage finalize, JSON)", () => {
     const res = await POST(jsonReq({ storagePath: "co1/2026/12/5f0c2a1e-8b3d-4c7a-9e21-0a1b2c3d4e5f.webm", persistOnly: true }), ctx);
     expect(res.status).toBe(500);
     expect((await res.json()).audioSaved).toBeUndefined();
+  });
+});
+
+// Supervisor round 67 (0610/0612): a call whose recording was deleted or erased takes no recording again.
+describe("POST /upload-recording: a call whose recording was removed", () => {
+  const PATH = "co1/2026/12/5f0c2a1e-8b3d-4c7a-9e21-0a1b2c3d4e5f.webm";
+  it("already marked: 410 before anything is stored or pointed", async () => {
+    setAuth("rep1");
+    (getSession as unknown as ReturnType<typeof vi.fn>).mockResolvedValue({ id: "sess1", context: "phone", agentId: "rep1", audioRemovedAt: "2027-01-01T21:00:00Z" });
+    const res = await POST(reqWith(fileForm(10, "call.webm", "audio/webm")), ctx);
+    expect(res.status).toBe(410);
+    expect(await res.json()).toMatchObject({ removed: true, error: "This call's recording was deleted, so its audio isn't stored again." });
+    expect(uploadAssetBytes).not.toHaveBeenCalled();
+    expect(updatePayloads).toEqual([]);
+  });
+  it("marked while the Stop-save uploaded (the database refuses the pointer): the uploaded file is deleted, 410", async () => {
+    setAuth("rep1");
+    pointerRefused.value = true;
+    const res = await POST(jsonReq({ storagePath: PATH, persistOnly: true }), ctx);
+    expect(res.status).toBe(410);
+    expect((await res.json()).audioSaved).toBeUndefined();
+    expect(removedPaths).toEqual([[PATH]]);
+  });
+  it("the multipart path deletes its own stored file on the same refusal", async () => {
+    setAuth("rep1");
+    (getSession as unknown as ReturnType<typeof vi.fn>).mockResolvedValue({ id: "sess1", context: "phone", agentId: "rep1" });
+    pointerRefused.value = true;
+    const res = await POST(reqWith(fileForm(10, "call.webm", "audio/webm")), ctx);
+    expect(res.status).toBe(410);
+    expect(removedPaths).toEqual([["co1/abc/recording.webm"]]);
+    expect(transcribeWithDiarization).not.toHaveBeenCalled();
   });
 });

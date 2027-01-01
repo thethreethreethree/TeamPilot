@@ -143,7 +143,12 @@ export async function POST(req: NextRequest, context: { params: Promise<{ id: st
       );
     }
     console.error("[delete-recording] storage refused:", removal.message);
-    return NextResponse.json({ error: "Couldn't delete the recording. Nothing was changed." }, { status: 500 });
+    // The call is already marked here, so "nothing was changed" would be false (cross-exam round 67): the recording is
+    // still there, and no more of the call's audio is stored from now on.
+    return NextResponse.json(
+      { error: "Couldn't delete the recording: it is still there. Try again. No more of this call's audio is stored from now on." },
+      { status: 500 },
+    );
   }
 
   // The bytes are gone. Only now does the pointer go, and `recording_saved` goes with it — leaving a deleted

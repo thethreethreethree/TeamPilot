@@ -83,8 +83,9 @@ export function MeetingCoachingPanel({ initialPrepId }: { initialPrepId?: string
   }, [coach.status]);
   // Cross-exam round 66: the meeting's recorder runs from start to Stop (through a reconnect, and after a dropped
   // transcription that says "Tap Stop"), so the page's recording hold is taken for all of it and the automatic update
-  // never reloads the page mid-meeting (recordingHold.ts).
-  const meetingRecording = coach.status !== "idle";
+  // never reloads the page mid-meeting (recordingHold.ts). Supervisor round 67: held while connecting, live, or while
+  // the recorder still runs; a failed start that tore the recorder down holds nothing.
+  const meetingRecording = coach.status === "connecting" || coach.status === "live" || coach.recorderRunning === true;
   useEffect(() => {
     if (!meetingRecording) return;
     const release = holdForRecording();

@@ -7,9 +7,12 @@
  *
  * `announce: false` gives a hold back without telling VersionWatcher it may reload now: the door recorder's Stop is
  * followed straight away by its save, which an immediate reload would cut off (it then waits for the next quiet check,
- * as before).
+ * as before). It dispatches RECORDING_QUIET_END instead, which restarts VersionWatcher's idle countdown.
  */
 let holds = 0;
+
+/** Dispatched on window when the last hold is given back with `announce: false`. */
+export const RECORDING_QUIET_END = "elostate:recording-quiet-end";
 
 export type ReleaseHold = (opts?: { announce?: boolean }) => void;
 
@@ -25,6 +28,9 @@ export function holdForRecording(): ReleaseHold {
     if (holds > 0 || typeof document === "undefined") return;
     delete document.body.dataset.recording;
     if (opts?.announce !== false) window.dispatchEvent(new Event("elostate:recording-ended"));
+    // Cross-exam round 67: a quiet release still says the last hold is back, so VersionWatcher starts its idle countdown
+    // afresh from here (a whole idle span to read what the page says, then the held update for a tab left alone).
+    else window.dispatchEvent(new Event(RECORDING_QUIET_END));
   };
 }
 

@@ -11,11 +11,14 @@ vi.mock("@/lib/api/rateLimit", () => ({ rateLimit: () => null }));
 vi.mock("@/lib/supabase/server", () => ({ createClient: vi.fn() }));
 vi.mock("@/lib/supabase/auth-helpers", () => ({ getCurrentCompanyId: vi.fn(async () => "co1") }));
 vi.mock("@/lib/data/salesCoach", () => ({ getSession: vi.fn() }));
-vi.mock("@/lib/storage/assets", () => ({ uploadAssetBytes: vi.fn(async () => ({ ok: true })) }));
-const upd = vi.hoisted(() => ({ calls: [] as Array<{ patch: unknown; filters: string[] }>, error: null as unknown }));
+vi.mock("@/lib/storage/assets", () => ({ ASSETS_BUCKET: "assets", uploadAssetBytes: vi.fn(async () => ({ ok: true })) }));
+const upd = vi.hoisted(() => ({ calls: [] as Array<{ patch: unknown; filters: string[] }>, error: null as unknown, removedAt: null as string | null, recheckError: null as unknown, removed: [] as string[][] }));
 vi.mock("@/lib/supabase/admin", () => ({
   createAdminClient: () => ({
+    storage: { from: () => ({ remove: async (paths: string[]) => (upd.removed.push(paths), { error: null }) }) },
     from: (t: string) => ({
+      // The after-store re-check of the removal mark (supervisor round 67).
+      select: () => ({ eq: () => ({ eq: () => ({ maybeSingle: async () => ({ data: upd.recheckError ? null : { audio_removed_at: upd.removedAt }, error: upd.recheckError }) }) }) }),
       update: (patch: unknown) => {
         const filters: string[] = [`table:${t}`];
         const b = {
@@ -57,6 +60,9 @@ const ctx = { params: Promise.resolve({ id: "s1" }) };
 
 beforeEach(() => {
   vi.clearAllMocks();
+  upd.removedAt = null;
+  upd.recheckError = null;
+  upd.removed = [];
   setAuth(OWNER);
   (getSession as unknown as ReturnType<typeof vi.fn>).mockResolvedValue({ id: "s1", agentId: OWNER, startedAt: STARTED });
   upd.calls = [];
@@ -148,5 +154,17 @@ describe("POST audio-chunk — the recorder start (0300)", () => {
     const res = await POST(req({ seq: "0", recStart: START_MS + 1000 }), ctx);
     expect(res.status).toBe(200);
   });
+  it("a call marked removed while its chunk was being stored: the chunk is removed and 410 (supervisor round 67)", async () => {
+    upd.removedAt = "2027-01-01T21:00:00.000Z";
+    const res = await POST(req({ seq: "4" }), ctx);
+    expect(res.status).toBe(410);
+    expect(await res.json()).toMatchObject({ removed: true });
+    expect(upd.removed).toEqual([["co1/s1/chunks/4.webm"]]);
+  });
+  it("a failed re-check keeps the stored chunk (unknown is not removed)", async () => {
+    upd.recheckError = { message: "boom" };
+    const res = await POST(req({ seq: "4" }), ctx);
+    expect(res.status).toBe(200);
+    expect(upd.removed).toEqual([]);
+  });
 });
-

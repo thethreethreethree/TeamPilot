@@ -113,6 +113,9 @@ export function useMeetingCoaching(sessionId: string, kind: "meeting" | "huddle"
   const procRef = useRef<ScriptProcessorNode | null>(null);
   const streamRef = useRef<MediaStream | null>(null);
   const recorderRef = useRef<MediaRecorder | null>(null);
+  // True from the recorder's start to its teardown (supervisor round 67): the panel's update hold follows the recorder,
+  // so a start that failed and tore it down no longer keeps the page from updating.
+  const [recorderRunning, setRecorderRunning] = useState(false);
   const chunksRef = useRef<Blob[]>([]);
   const audioSeqRef = useRef(0);
   // iOS Safari IGNORES MediaRecorder.start(timeslice) → no periodic chunks → the meeting recording is lost on iOS
@@ -184,6 +187,7 @@ export function useMeetingCoaching(sessionId: string, kind: "meeting" | "huddle"
       /* ignore */
     }
     recorderRef.current = null;
+    setRecorderRunning(false);
     if (chunkForceRef.current) { clearInterval(chunkForceRef.current); chunkForceRef.current = null; }
     streamRef.current?.getTracks().forEach((t) => t.stop());
     streamRef.current = null;
@@ -402,6 +406,7 @@ export function useMeetingCoaching(sessionId: string, kind: "meeting" | "huddle"
               }
             }, AUDIO_CHUNK_MS);
             recorderRef.current = rec;
+            setRecorderRunning(true);
           } catch {
             /* a recorder failure must never block live coaching — the transcript + cues still run */
           }
@@ -575,5 +580,6 @@ export function useMeetingCoaching(sessionId: string, kind: "meeting" | "huddle"
     requestCue,
     markNearingEnd,
     recordingSaved,
+    recorderRunning,
   };
 }

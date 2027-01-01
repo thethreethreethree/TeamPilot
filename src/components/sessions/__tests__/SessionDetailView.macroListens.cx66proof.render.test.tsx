@@ -3,7 +3,7 @@ import { describe, it, expect, vi, afterEach } from "vitest";
 import { render, screen, cleanup, act } from "@testing-library/react";
 
 /**
- * Cross-exam round 66, F2: "Its rep sees on this call that you listened" (LiveListen's own words; 0609's purpose, §A10).
+ * Cross-exam round 66, F2: "Its rep sees on this call that you listened" (LiveListen's own words; what 0609 is for).
  * In Macro Mode an ended remote call renders its own short page, which has no "Listened to live" line, so the rep who
  * opens their ended call never sees who listened to it live. The full page shows it; the Macro page must too.
  */
