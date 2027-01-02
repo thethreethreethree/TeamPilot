@@ -17,7 +17,17 @@ vi.mock("next/server", async (orig) => ({ ...(await orig<typeof import("next/ser
 vi.mock("@/lib/api/rateLimit", () => ({ rateLimit: () => null }));
 vi.mock("@/lib/api/resolveApiAuth", () => ({ resolveApiAuth: vi.fn(async () => ({ userId: "rep-1", companyId: "co1" })) }));
 vi.mock("@/lib/supabase/server", () => ({ createClient: vi.fn() }));
-vi.mock("@/lib/supabase/admin", () => ({ createAdminClient: vi.fn(() => ({})) }));
+// The to-do path reads who it is for (the deal's rep) through the admin client.
+vi.mock("@/lib/supabase/admin", () => ({
+  createAdminClient: vi.fn(() => ({
+    from: () => {
+      const q: Record<string, unknown> = {};
+      for (const m of ["select", "eq", "neq"]) q[m] = () => q;
+      q.maybeSingle = async () => ({ data: { full_name: "Rae Rep" }, error: null });
+      return q;
+    },
+  })),
+}));
 const atRiskNow = vi.hoisted(() => vi.fn(async () => ({ acted: 0 })));
 vi.mock("@/lib/coach/remote/revenue/daily", () => ({ runAtRiskAgentsNow: atRiskNow }));
 vi.mock("@/lib/coach/remote/engage/agents", async (orig) => ({ ...(await orig<typeof import("@/lib/coach/remote/engage/agents")>()), runAgentsForContactAdded: agents.contact, runAgentsForFieldChanged: agents.field, runAgentsForCallLinked: agents.linked, fireCallOutcomeOnLink: agents.outcome }));
@@ -35,7 +45,8 @@ vi.mock("@/lib/api/callerScopedDb", () => ({
         return st.beforeErr ? { data: null, error: { message: "boom" } } : { data: st.before, error: null };
       };
       q.then = (res: (v: unknown) => unknown) => res({ data: [], error: null });
-      q.insert = async () => ({ error: table === "remote_prospect_calls" ? agents.linkErr : null });
+      q.insert = (row: unknown) => (table === "tasks" ? q : Promise.resolve({ error: table === "remote_prospect_calls" ? agents.linkErr : null, row }));
+      q.single = async () => ({ data: { id: "task-1" }, error: null });
       return q;
     },
   }),
@@ -145,6 +156,10 @@ describe("deal writes run agent triggers", () => {
       await runAfters();
     }
     expect(atRiskNow).toHaveBeenCalledTimes(3);
+    // A to-do added from the deal (a missing to-do is one of the warnings).
+    expect((await post({ action: "todo", title: "Send the quote", due: "2027-01-05" })).status).toBe(200);
+    await runAfters();
+    expect(atRiskNow).toHaveBeenCalledTimes(4);
     expect(atRiskNow).toHaveBeenLastCalledWith(expect.anything(), { companyId: "co1", prospectId: PID });
     atRiskNow.mockClear();
     agents.linkErr = { code: "23505", message: "dup" };

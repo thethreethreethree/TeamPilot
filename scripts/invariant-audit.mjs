@@ -3023,6 +3023,8 @@ for (const f of FILES) {
 // append-only rules yield to it — are not a second door: the function stays single and only the erasure route calls it
 // (checked above). Each is named here WITH what it adds, so a new mention of the flag still fails until reviewed.
 const ERASURE_EXTENSIONS = new Map([
+  ["0624_erased_call_deal_facts.sql",
+    "Keeps two non-personal facts through erasure (§3.1.1 point 3; review round 76): a statement trigger on the transcript-line delete that rss_erase_sessions already runs (0598's pattern), acting only while rss.erasure is on (inside that function), writes per erased call whether a customer line and a pricing line were on its current version (call, fact, company; no words, no time) so the deal's ghosted and no-pricing warnings read the call as they did before. It never sets the flag, deletes nothing and opens no path. Same function, same single caller. Proven by scripts/sql/probes/0624-erased-call-deal-facts.rls.sql."],
   ["0622_erased_call_tracker_facts.sql",
     "Keeps a non-personal fact through erasure (§3.1.1 point 3; cross-exam round 75): a row trigger on the tracker_hits delete that rss_erase_sessions already runs, acting only while rss.erasure is on (inside that function), writes which tracker fired on the erased call (call, tracker, company, rep; no words, no time) so the deal's stage checklist stays met. It never sets the flag, deletes nothing and opens no path. Same function, same single caller. Proven by scripts/sql/probes/0622-erased-call-tracker-facts.rls.sql."],
   ["0600_personal_deal_fields.sql",

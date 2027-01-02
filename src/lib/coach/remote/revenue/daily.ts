@@ -197,8 +197,20 @@ export async function runAtRiskAgentsNow(admin: SupabaseClient, e: { companyId: 
     if (sErr) throw new Error(`snapshot read failed: ${sErr.message}`);
     const fires = atRiskFires(watching, deals, day, new Set(), newestLevelPerDeal((rows ?? []) as Array<{ prospect_id: string; day: string; level: string | null }>), limits, tz, { today: true });
     let acted = 0;
+    // Acting on a turn before tonight's snapshot exists also takes today's key for that agent (supervisor round 77): the
+    // night may be mid-run, writing today's snapshot from a read made before this save ("not at risk"), and every later
+    // check would then key the same turn on today and act again. So a deal acts at most once per company day.
+    const todayKey = atRiskFireKey(e.prospectId, day);
     for (const f of fires) {
-      const claim = () => claimFire(admin, f.agent.id, f.fireKey, e.companyId); // the night run, or another save, may have it
+      const claim = async () => {
+        const got = await claimFire(admin, f.agent.id, f.fireKey, e.companyId); // the night run, or another save, may have it
+        if (got && f.fireKey !== todayKey) {
+          await claimFire(admin, f.agent.id, todayKey, e.companyId).catch((err) =>
+            console.error(`[at-risk-now] today's key not taken agent=${f.agent.id} deal=${e.prospectId}: ${err instanceof Error ? err.message : String(err)}`),
+          );
+        }
+        return got;
+      };
       const r = await runAgent(admin, f.agent, f.prospectId, false, { fireKey: f.fireKey, claim });
       if (r.acted) acted += 1;
     }

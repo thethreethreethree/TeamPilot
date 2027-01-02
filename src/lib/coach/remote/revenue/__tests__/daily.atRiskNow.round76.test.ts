@@ -132,6 +132,24 @@ describe("runAtRiskAgentsNow and the night run (review round 76)", () => {
     st.snapshots = [{ prospect_id: "d1", day: "2026-11-25", level: "watch" }];
     expect(await save("2026-11-27T02:00:00Z")).toEqual({ acted: 1 });
   });
+  it("a save while the night is mid-run acts once, though the night then stores the deal as not at risk (supervisor round 77)", async () => {
+    // The night of 11-27 (New York) has read the deal as watch and is running its other agents; a save turns it at risk.
+    st.snapshots = [{ prospect_id: "d1", day: "2026-11-26", level: "watch" }];
+    expect(await save("2026-11-27T05:20:00Z")).toEqual({ acted: 1 });
+    expect(st.ran).toEqual([{ fireKey: atRiskFireKey("d1", "2026-11-26") }]);
+    // The night writes 11-27's snapshot from its earlier read: watch.
+    st.snapshots.push({ prospect_id: "d1", day: "2026-11-27", level: "watch" });
+    // A later save that day keys on 11-27 and acts on nothing; nor does the next night.
+    expect(await save("2026-11-27T15:00:00Z")).toEqual({ acted: 0 });
+    const night = atRiskFires([agent as never], [atRisk as never], "2026-11-28", new Set(st.claims), newestLevelPerDeal(st.snapshots), undefined, "America/New_York");
+    expect(night).toEqual([]);
+    expect(st.ran).toHaveLength(1);
+  });
+  it("a save on a turn already keyed on today takes no second key", async () => {
+    st.snapshots = [{ prospect_id: "d1", day: "2026-11-27", level: "watch" }];
+    expect(await save("2026-11-27T15:00:00Z")).toEqual({ acted: 1 });
+    expect([...st.claims]).toEqual([`a1|${atRiskFireKey("d1", "2026-11-27")}`]);
+  });
   it("a claim that fails for another reason acts on nothing and answers null", async () => {
     st.claimError = "XX000";
     st.snapshots = [{ prospect_id: "d1", day: "2026-11-26", level: "watch" }];

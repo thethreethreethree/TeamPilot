@@ -20,6 +20,7 @@ const NO_CUSTOMER_WORDS: Record<string, string> = {
   pitch_score_events: "blanked by rss_erase_sessions (evidence)",
   transcript_line_edits: "0311: line numbers, versions and editor only — no words",
   recording_trims: "times only",
+  erased_call_deal_facts: "0624: a fixed fact ('customer_spoke' / 'pricing') written only by the erasure itself, so a deal's warnings read the erased call as before — no customer words; kept as a non-personal fact (§3.1.1 point 3)",
   dial_step_claims: "0554: a step name ('ring'/'connect') and a time — no customer words; kept as a non-personal fact",
   call_share_links: "0399: ids, clip times, an expiry and a token hash — no words; an erased call leaves a link nothing to show",
   call_hides: "0337: which company phrase hid the call — the admin's own rule text, copied at hide time so the record says why; no transcript words are stored (the match is computed, not quoted)",

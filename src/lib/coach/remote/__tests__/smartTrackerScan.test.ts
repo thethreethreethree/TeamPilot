@@ -22,12 +22,19 @@ function fake(opts: { session?: Record<string, unknown> | null; trackers?: unkno
   const filters: Array<[string, string, unknown]> = [];
   const from = (table: string) => {
     const b: Record<string, unknown> = {};
-    for (const m of ["select", "order", "limit", "range"]) b[m] = () => b; // range: the paged transcript read (Phase 16c)
-    b.eq = (k: string, v: unknown) => (filters.push([table, k, v]), b);
-    b.or = (v: string) => (filters.push([table, "or", v]), b);
+    // The two tracker reads (cross-exam round 77): live ones, and ones switched off after a time; each honours its own filters.
+    const own: { active?: boolean; gt?: string; limit?: number } = {};
+    for (const m of ["select", "order", "range"]) b[m] = () => b; // range: the paged transcript read (Phase 16c)
+    b.limit = (n: number) => ((own.limit = n), b);
+    b.eq = (k: string, v: unknown) => (filters.push([table, k, v]), k === "active" && (own.active = v as boolean), b);
+    b.gt = (k: string, v: string) => (filters.push([table, `gt:${k}`, v]), (own.gt = v), b);
     b.maybeSingle = async () => ({ data: table === "companies" ? { timezone: opts.companyTz ?? "UTC" } : opts.session ?? null, error: null });
+    const trackersFor = () =>
+      ((opts.trackers ?? []) as Array<{ active?: boolean; deactivated_at?: string | null }>).filter((t) =>
+        own.active === false ? t.active === false && (!own.gt || String(t.deactivated_at ?? "") > own.gt) : own.active === true ? t.active !== false : true,
+      ).slice(0, own.limit ?? Infinity);
     b.then = (res: (v: unknown) => unknown) =>
-      res({ data: table === "keyword_trackers" ? opts.trackers ?? [] : table === "tracker_hits" ? opts.stored ?? [] : opts.segs ?? [], error: null });
+      res({ data: table === "keyword_trackers" ? trackersFor() : table === "tracker_hits" ? opts.stored ?? [] : opts.segs ?? [], error: null });
     b.insert = async (rows: unknown) => ((table === "smart_tracker_scans" ? scans : inserts).push(rows), { error: null });
     return b;
   };
@@ -185,9 +192,31 @@ describe("scanSmartTrackers — switched-off smart trackers (cross-exam round 76
     expect(ai.calls[0]!.userMessage).toContain("Locked in");
     expect((a.inserts[0] as Array<{ tracker_id: string }>)[0]!.tracker_id).toBe("off-after");
     expect(a.filters).toContainEqual(["keyword_trackers", "draft", false]);
-    expect(a.filters).toContainEqual(["keyword_trackers", "or", `active.eq.true,deactivated_at.gt."${S.started_at}"`]);
+    expect(a.filters).toContainEqual(["keyword_trackers", "active", false]);
+    expect(a.filters).toContainEqual(["keyword_trackers", "gt:deactivated_at", S.started_at]);
     const agents = await import("../engage/agents");
     expect(vi.mocked(agents.fireTrackerAgents).mock.calls.at(-1)![1].heard).toEqual([]);
+  });
+  it("a repaired old call with the live cap full and more than that switched off since it started is read for all of them (cross-exam round 77)", async () => {
+    ai.calls = [];
+    ai.text = '{"hits":[]}';
+    const tr = (id: string, active: boolean, off: string | null) => ({ ...T[0], id, name: `N-${id}`, active, deactivated_at: off });
+    const live = Array.from({ length: 10 }, (_, i) => tr(`live${i}`, true, null));
+    const off = Array.from({ length: 11 }, (_, i) => tr(`off${String(i).padStart(2, "0")}`, false, `2026-11-${String(16 + i)}T00:00:00.000Z`));
+    const { db } = fake({ session: S, trackers: [...live, ...off], segs: SEGS });
+    await scanSmartTrackers("s1", db);
+    expect(ai.calls).toHaveLength(1);
+    for (const t of [...live, ...off]) expect(ai.calls[0]!.userMessage).toContain(`"N-${t.id}"`);
+  });
+  it("reads at most the live cap of live trackers (an over-cap race leaves the newest out)", async () => {
+    ai.calls = [];
+    ai.text = '{"hits":[]}';
+    const live = Array.from({ length: 11 }, (_, i) => ({ ...T[0], id: `live${i}`, name: `N-live${i}`, active: true, deactivated_at: null }));
+    const { db, filters } = fake({ session: S, trackers: live, segs: SEGS });
+    await scanSmartTrackers("s1", db);
+    expect(ai.calls[0]!.userMessage).toContain('"N-live9"');
+    expect(ai.calls[0]!.userMessage).not.toContain('"N-live10"');
+    expect(filters).toContainEqual(["keyword_trackers", "active", true]);
   });
   it("one switched off before the call began: no AI call", async () => {
     ai.calls = [];

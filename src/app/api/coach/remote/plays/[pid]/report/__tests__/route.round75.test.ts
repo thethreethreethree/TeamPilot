@@ -70,17 +70,16 @@ describe("round 75: a message switched off while the play is open", () => {
 });
 
 describe("round 75: a finished play whose call is re-transcribed after a switch-off", () => {
-  it("keeps the call as run (the switched-off message was said on the version it heard)", async () => {
+  it("keeps the call as run: the switched-off message is read again on the repaired version (0621; cross-exam round 77)", async () => {
     db.tables.sales_plays = [{ ...(db.tables.sales_plays![0] as object), ends_on: "2027-01-07" }];
-    // T2 was switched off before its moment was kept (no deactivated_at): no scan reads it on a new version, so its
-    // version-1 hit stands. One with the moment kept is re-read on the new version and judged there (review round 76).
-    db.tables.keyword_trackers = [tracker(T1, "Ask for the budget"), tracker(T2, "Name the next step", false, null)];
-    // Call "a" was heard in full on version 1 during the play. In February it was repaired (version 2): live T1 was
-    // scanned again and hit; switched-off T2 was not scanned at all.
+    // T2 was switched off on 10 January, after call "a" started: both scans read it again on a repaired transcript.
+    db.tables.keyword_trackers = [tracker(T1, "Ask for the budget"), tracker(T2, "Name the next step", false, "2027-01-10T00:00:00Z")];
+    // Call "a" was heard in full on version 1 during the play. In February it was repaired (version 2): both messages
+    // were read again and both hit.
     ad.inputs = {
       sessionsInWindow: 1,
       calls: [{ sessionId: "a", repId: "rep1", startedAt: "2027-01-05T10:00:00Z", version: 2 }],
-      hitsByTracker: new Map([[T1, [{ sessionId: "a", version: 1 }, { sessionId: "a", version: 2 }]], [T2, [{ sessionId: "a", version: 1 }]]]),
+      hitsByTracker: new Map([[T1, [{ sessionId: "a", version: 1 }, { sessionId: "a", version: 2 }]], [T2, [{ sessionId: "a", version: 1 }, { sessionId: "a", version: 2 }]]]),
       smartUnread: new Set(),
     };
     const j = await (await GET(req(), P)).json();

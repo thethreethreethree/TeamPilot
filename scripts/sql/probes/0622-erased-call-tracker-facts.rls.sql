@@ -56,6 +56,11 @@ insert into probe_reads select 'met_after', cardinality(rss_stage_missing('d0000
 -- Deal 2's only call never said the budget: call 91's fact is not deal 2's.
 insert into probe_reads select 'other_deal_missing', cardinality(rss_stage_missing('d0000000-0000-0000-0000-000000000002', 'Proposal'));
 
+-- 0623 took every client privilege away (cross-exam round 77: the grant below would otherwise hide a missing revoke).
+insert into probe_reads select 'client_privs', count(*) from (values ('authenticated'), ('anon')) r(role), (values ('select'), ('insert'), ('update'), ('delete')) p(priv)
+  where has_table_privilege(r.role, 'public.erased_call_tracker_facts', p.priv);
+insert into probe_reads select 'service_writes', count(*) from (values ('insert'), ('update'), ('delete')) p(priv)
+  where has_table_privilege('service_role', 'public.erased_call_tracker_facts', p.priv);
 grant usage on schema public to authenticated;
 grant select, insert, update, delete on all tables in schema public to authenticated;
 set role authenticated;
@@ -82,6 +87,8 @@ begin
   if (got ->> 'budget_fact')::int <> 1 then raise exception 'erased_call_tracker_facts: the budget fact is missing'; end if;
   if (got ->> 'met_after')::int <> 0 then raise exception 'rss_stage_missing: erasing the call reopened the checklist'; end if;
   if (got ->> 'other_deal_missing')::int <> 1 then raise exception 'rss_stage_missing: another deal''s erased call met this deal''s checklist'; end if;
+  if (got ->> 'client_privs')::int <> 0 then raise exception 'erased_call_tracker_facts: a client role holds % privilege(s) (0623)', got ->> 'client_privs'; end if;
+  if (got ->> 'service_writes')::int <> 0 then raise exception 'erased_call_tracker_facts: the service role can write (0623)'; end if;
   if (got ->> 'own_reads')::int <> 0 then raise exception 'erased_call_tracker_facts: the company admin read %, expected none (0623)', got ->> 'own_reads'; end if;
   if (got ->> 'other_reads')::int <> 0 then raise exception 'erased_call_tracker_facts: another company read %', got ->> 'other_reads'; end if;
   if (got ->> 'after_writes')::int <> 1 then raise exception 'erased_call_tracker_facts: a client write, edit or removal took'; end if;

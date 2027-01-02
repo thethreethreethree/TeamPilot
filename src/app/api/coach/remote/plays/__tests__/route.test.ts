@@ -139,12 +139,15 @@ describe("GET /api/coach/remote/plays", () => {
   });
   it("a rep's list holds only the plays meant for them; a manager's holds every one (review round 76)", async () => {
     const row = (id: string, rep_ids: string[] | null) => ({ id, name: id, why: null, tracker_ids: [], rep_ids, starts_on: "2027-01-01", ends_on: null, created_at: "2027-01-01T00:00:00Z", created_by: "m1" });
-    h.plays = [row("mine", ["r1"]), row("everyone", null), row("theirs", ["r2"])];
+    h.plays = [row("mine", ["r1", "r2", "r3"]), row("everyone", null), row("theirs", ["r2"])];
     const rep = await (await GET(req("GET"))).json();
     expect(rep.canManage).toBe(false);
     expect(rep.plays.map((p: { id: string }) => p.id)).toEqual(["mine", "everyone"]);
+    // Never who else a play names (cross-exam round 77).
+    expect(rep.plays.map((p: { repIds: string[] | null }) => p.repIds)).toEqual([["r1"], null]);
     auth.manager = { userId: "m1", companyId: "co1" };
     const mgr = await (await GET(req("GET"))).json();
     expect(mgr.plays.map((p: { id: string }) => p.id)).toEqual(["mine", "everyone", "theirs"]);
+    expect(mgr.plays.map((p: { repIds: string[] | null }) => p.repIds)).toEqual([["r1", "r2", "r3"], null, ["r2"]]);
   });
 });

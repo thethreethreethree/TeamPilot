@@ -134,7 +134,7 @@ export function SalesPlays({ liveTrackers }: { liveTrackers: LiveTracker[] }) {
                 </span>
                 <span className="text-xs text-muted">
                   {day(p.startsOn)}
-                  {p.endsOn ? ` to ${day(p.endsOn)}` : " onwards"} · {p.repIds === null ? "Everyone" : `${p.repIds.length} ${p.repIds.length === 1 ? "rep" : "reps"}`}
+                  {p.endsOn ? ` to ${day(p.endsOn)}` : " onwards"} · {p.repIds === null ? "Everyone" : !read.canManage ? "For you" : `${p.repIds.length} ${p.repIds.length === 1 ? "rep" : "reps"}`}
                 </span>
               </div>
               {p.why && <p className="mt-1 text-xs text-secondary">{p.why}</p>}

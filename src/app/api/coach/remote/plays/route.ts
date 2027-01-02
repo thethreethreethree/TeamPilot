@@ -113,6 +113,8 @@ export async function GET(req: NextRequest) {
     maxMessages: MAX_PLAY_MESSAGES,
     plays: shown.map((p) => ({
       ...p,
+      // A rep learns only that a play is for everyone or for them, never who else it names (cross-exam round 77).
+      repIds: manager || p.repIds === null ? p.repIds : [ctx.userId],
       status: playStatus(p, today),
       messages: p.trackerIds.map((id) => {
         const t = byId.get(id);

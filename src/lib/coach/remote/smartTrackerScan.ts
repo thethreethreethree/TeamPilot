@@ -50,34 +50,36 @@ async function scanOnce(sessionId: string, client: SupabaseClient | undefined, o
     if (sessErr) throw new Error(`session read failed: ${sessErr.message}`);
     if (!s || !isRemoteContext(s.context) || !isSalesCall((s.session_kind as string | null) ?? "sales")) return 0;
     const companyId = String(s.company_id);
-    // 0352: never a draft. Live smart trackers, and (0621; cross-exam round 76, as trackerScan) one switched off after this
-    // call started: it was listening when the call happened, so the call is read for it too, or a play or the tracker's
-    // own adoption would count a miss the rep never had a chance to avoid. Filtered in the query, so old switched-off
-    // trackers never fill the read.
+    // 0352: never a draft. Live smart trackers, and (0621; cross-exam round 76, as trackerScan) every one switched off after
+    // this call started: it was listening when the call happened, so the call is read for it too, or a play or the
+    // tracker's own adoption would count a miss the rep never had a chance to avoid. Two reads (cross-exam round 77): the
+    // live cap forces switching one off to add another, so an old repaired call can have more switched off since it
+    // started than any shared limit leaves room for.
     const callStart = (s.started_at as string | null) ?? null;
-    let tq = admin
-      .from("keyword_trackers")
-      .select("id, name, phrases, side, kind, mode, within_first_seconds, within_last_seconds, window_percent, window_from, stages, starts_on, ends_on, channels, active, deactivated_at")
-      .eq("company_id", companyId)
-      .eq("kind", "smart")
-      .eq("draft", false)
-      .or(callStart ? `active.eq.true,deactivated_at.gt."${callStart}"` : "active.eq.true");
-    if (opts.onlyTrackerId) tq = tq.eq("id", opts.onlyTrackerId);
-    // The route caps active smart trackers at MAX_SMART_TRACKERS; oldest first so an over-cap race drops the newest. Live
-    // ones first, so a switched-off one never pushes a live one out; room for as many switched off beside them.
-    const { data: tr0, error: tErr } = await tq.order("active", { ascending: false }).order("created_at", { ascending: true }).limit(MAX_SMART_TRACKERS * 2);
+    const cols = "id, name, phrases, side, kind, mode, within_first_seconds, within_last_seconds, window_percent, window_from, stages, starts_on, ends_on, channels, active, deactivated_at";
+    const trackerRead = () => {
+      let q = admin.from("keyword_trackers").select(cols).eq("company_id", companyId).eq("kind", "smart").eq("draft", false);
+      if (opts.onlyTrackerId) q = q.eq("id", opts.onlyTrackerId);
+      return q;
+    };
+    // The route caps live smart trackers at MAX_SMART_TRACKERS; oldest first so an over-cap race drops the newest.
+    const [liveRead, offRead] = await Promise.all([
+      trackerRead().eq("active", true).order("created_at", { ascending: true }).limit(MAX_SMART_TRACKERS),
+      callStart
+        ? trackerRead().eq("active", false).gt("deactivated_at", callStart).order("deactivated_at", { ascending: false }).limit(SWITCHED_OFF_READ_MAX)
+        : Promise.resolve({ data: [], error: null }),
+    ]);
+    const tErr = liveRead.error ?? offRead.error;
     if (tErr) {
       console.error(`[smartTrackerScan] trackers read failed company=${companyId}: ${tErr.message}`);
       return null;
     }
-    type Listened = { active?: boolean | null; deactivated_at?: string | null };
-    const trRows = (tr0 ?? []) as Listened[];
-    const tr = [
-      ...trRows.filter((t) => t.active !== false).slice(0, MAX_SMART_TRACKERS),
-      ...trRows.filter((t) => t.active === false && listensBefore(t.deactivated_at, callStart)),
-    ];
+    const offRows = (offRead.data ?? []) as Array<{ deactivated_at?: string | null }>;
+    if (offRows.length >= SWITCHED_OFF_READ_MAX) console.error(`[smartTrackerScan] ${SWITCHED_OFF_READ_MAX}+ trackers switched off since call=${sessionId} started; the latest switched off are read`);
+    const liveRows = (liveRead.data ?? []) as Array<{ id?: unknown }>;
+    const tr = [...liveRows, ...offRows.filter((t) => listensBefore(t.deactivated_at, callStart))];
     // Agents watch live trackers only: a switched-off tracker's hit never starts one (as trackerScan).
-    const liveIds = new Set(trRows.filter((t) => t.active !== false).map((t) => String((t as { id?: unknown }).id)));
+    const liveIds = new Set(liveRows.map((t) => String(t.id)));
     // A dated tracker (0344) counts only on calls inside its dates — filtered before any AI call is made.
     type Row = TrackerWindow & { id: string; name: string; phrases: string[]; side: SmartTracker["side"]; mode?: string | null; starts_on?: string | null; ends_on?: string | null; channels?: string[] | null; stages?: string[] | null };
     // A tracker's dates are the company's calendar days (2026-12-06) — its time zone read only when a tracker is dated.
@@ -154,6 +156,9 @@ async function scanOnce(sessionId: string, client: SupabaseClient | undefined, o
     return null;
   }
 }
+
+/** How many switched-off smart trackers one call is read for: those switched off after it started, newest first. */
+const SWITCHED_OFF_READ_MAX = 200;
 
 type Hit = { trackerId: string; seq: number; atMs: number | null; speaker: string; matched: string };
 async function writeHits(admin: SupabaseClient, at: { sessionId: string; companyId: string; repId: string; version: number; liveIds?: Set<string> }, hits: Hit[]): Promise<number | null> {
