@@ -72,7 +72,9 @@ describe("round 75: a message switched off while the play is open", () => {
 describe("round 75: a finished play whose call is re-transcribed after a switch-off", () => {
   it("keeps the call as run (the switched-off message was said on the version it heard)", async () => {
     db.tables.sales_plays = [{ ...(db.tables.sales_plays![0] as object), ends_on: "2027-01-07" }];
-    db.tables.keyword_trackers = [tracker(T1, "Ask for the budget"), tracker(T2, "Name the next step", false, "2027-01-10T00:00:00Z")];
+    // T2 was switched off before its moment was kept (no deactivated_at): no scan reads it on a new version, so its
+    // version-1 hit stands. One with the moment kept is re-read on the new version and judged there (review round 76).
+    db.tables.keyword_trackers = [tracker(T1, "Ask for the budget"), tracker(T2, "Name the next step", false, null)];
     // Call "a" was heard in full on version 1 during the play. In February it was repaired (version 2): live T1 was
     // scanned again and hit; switched-off T2 was not scanned at all.
     ad.inputs = {

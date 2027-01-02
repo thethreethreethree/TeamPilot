@@ -1,6 +1,7 @@
 import { getScheduleSettings } from "@/lib/schedule/settings";
 import "server-only";
 import { fireTrackerAgents } from "./engage/agents";
+import { listensBefore } from "./adoption";
 import { trackerAppliesTo } from "@/lib/coach/remote/trackers";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { createAdminClient } from "@/lib/supabase/admin";
@@ -49,14 +50,34 @@ async function scanOnce(sessionId: string, client: SupabaseClient | undefined, o
     if (sessErr) throw new Error(`session read failed: ${sessErr.message}`);
     if (!s || !isRemoteContext(s.context) || !isSalesCall((s.session_kind as string | null) ?? "sales")) return 0;
     const companyId = String(s.company_id);
-    let tq = admin.from("keyword_trackers_live").select("id, name, phrases, side, kind, mode, within_first_seconds, within_last_seconds, window_percent, window_from, stages, starts_on, ends_on, channels").eq("company_id", companyId).eq("kind", "smart"); // 0352: live only
+    // 0352: never a draft. Live smart trackers, and (0621; cross-exam round 76, as trackerScan) one switched off after this
+    // call started: it was listening when the call happened, so the call is read for it too, or a play or the tracker's
+    // own adoption would count a miss the rep never had a chance to avoid. Filtered in the query, so old switched-off
+    // trackers never fill the read.
+    const callStart = (s.started_at as string | null) ?? null;
+    let tq = admin
+      .from("keyword_trackers")
+      .select("id, name, phrases, side, kind, mode, within_first_seconds, within_last_seconds, window_percent, window_from, stages, starts_on, ends_on, channels, active, deactivated_at")
+      .eq("company_id", companyId)
+      .eq("kind", "smart")
+      .eq("draft", false)
+      .or(callStart ? `active.eq.true,deactivated_at.gt."${callStart}"` : "active.eq.true");
     if (opts.onlyTrackerId) tq = tq.eq("id", opts.onlyTrackerId);
-    // The route caps active smart trackers at MAX_SMART_TRACKERS; oldest first so an over-cap race drops the newest.
-    const { data: tr, error: tErr } = await tq.order("created_at", { ascending: true }).limit(MAX_SMART_TRACKERS);
+    // The route caps active smart trackers at MAX_SMART_TRACKERS; oldest first so an over-cap race drops the newest. Live
+    // ones first, so a switched-off one never pushes a live one out; room for as many switched off beside them.
+    const { data: tr0, error: tErr } = await tq.order("active", { ascending: false }).order("created_at", { ascending: true }).limit(MAX_SMART_TRACKERS * 2);
     if (tErr) {
       console.error(`[smartTrackerScan] trackers read failed company=${companyId}: ${tErr.message}`);
       return null;
     }
+    type Listened = { active?: boolean | null; deactivated_at?: string | null };
+    const trRows = (tr0 ?? []) as Listened[];
+    const tr = [
+      ...trRows.filter((t) => t.active !== false).slice(0, MAX_SMART_TRACKERS),
+      ...trRows.filter((t) => t.active === false && listensBefore(t.deactivated_at, callStart)),
+    ];
+    // Agents watch live trackers only: a switched-off tracker's hit never starts one (as trackerScan).
+    const liveIds = new Set(trRows.filter((t) => t.active !== false).map((t) => String((t as { id?: unknown }).id)));
     // A dated tracker (0344) counts only on calls inside its dates — filtered before any AI call is made.
     type Row = TrackerWindow & { id: string; name: string; phrases: string[]; side: SmartTracker["side"]; mode?: string | null; starts_on?: string | null; ends_on?: string | null; channels?: string[] | null; stages?: string[] | null };
     // A tracker's dates are the company's calendar days (2026-12-06) — its time zone read only when a tracker is dated.
@@ -127,7 +148,7 @@ async function scanOnce(sessionId: string, client: SupabaseClient | undefined, o
     // call's length (an untimed line, or a call of unknown length for an end/share window, can't be placed — left out).
     const inside = hits.filter((h) => windowAllows(windowOf.get(h.trackerId) ?? {}, atMsBySeq.get(h.seq) ?? null, callMs));
     if (inside.length === 0) return 0;
-    return await writeHits(admin, { sessionId, companyId, repId: String(s.agent_id), version }, inside.map((h) => ({ trackerId: h.trackerId, seq: h.seq, atMs: atMsBySeq.get(h.seq) ?? null, speaker: h.speaker, matched: h.example })));
+    return await writeHits(admin, { sessionId, companyId, repId: String(s.agent_id), version, liveIds }, inside.map((h) => ({ trackerId: h.trackerId, seq: h.seq, atMs: atMsBySeq.get(h.seq) ?? null, speaker: h.speaker, matched: h.example })));
   } catch (err) {
     console.error(`[smartTrackerScan] failed session=${sessionId}:`, err);
     return null;
@@ -135,7 +156,7 @@ async function scanOnce(sessionId: string, client: SupabaseClient | undefined, o
 }
 
 type Hit = { trackerId: string; seq: number; atMs: number | null; speaker: string; matched: string };
-async function writeHits(admin: SupabaseClient, at: { sessionId: string; companyId: string; repId: string; version: number }, hits: Hit[]): Promise<number | null> {
+async function writeHits(admin: SupabaseClient, at: { sessionId: string; companyId: string; repId: string; version: number; liveIds?: Set<string> }, hits: Hit[]): Promise<number | null> {
   // Same as trackerScan: insert only hits not already stored (tracker_hits has an UPDATE rule, so no ON CONFLICT).
   const { data: had, error } = await admin.from("tracker_hits").select("tracker_id, seq, matched").eq("session_id", at.sessionId).eq("transcript_version", at.version);
   if (error) return null;
@@ -151,7 +172,7 @@ async function writeHits(admin: SupabaseClient, at: { sessionId: string; company
     return null;
   }
   // Engage E5 (0380): agents watching a tracker heard on this call for the first time.
-  if (!iErr) await fireTrackerAgents(admin, { companyId: at.companyId, sessionId: at.sessionId, version: at.version, heard: fresh.map((h) => h.trackerId) });
+  if (!iErr) await fireTrackerAgents(admin, { companyId: at.companyId, sessionId: at.sessionId, version: at.version, heard: fresh.map((h) => h.trackerId).filter((id) => !at.liveIds || at.liveIds.has(id)) });
   return fresh.length;
 }
 

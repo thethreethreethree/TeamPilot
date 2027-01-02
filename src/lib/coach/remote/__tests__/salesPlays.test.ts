@@ -147,11 +147,20 @@ describe("playEffectiveness", () => {
     expect(r.calls).toBe(1);
     expect(r.ran).toBe(1);
   });
-  it("a switched-off message's hit on an older version of a repaired call stands; one still on needs the current version", () => {
+  it("a message switched off after the call started is judged on the current version, smart or keyword; one switched off before its moment was kept keeps any version (review round 76)", () => {
     const repaired = call("c1", "r1", "2027-01-02T10:00:00Z", 2);
-    const off = [msg("t1"), msg("t2", { deactivated_at: "2027-01-05T00:00:00Z" })];
-    expect(playEffectiveness(p, off, [repaired], hits({ t1: [["c1", 2]], t2: [["c1", 1]] })).ran).toBe(1);
-    expect(playEffectiveness(p, off, [repaired], hits({ t1: [["c1", 1]], t2: [["c1", 1]] })).ran).toBe(0);
+    for (const kind of ["smart", "keyword"]) {
+      // Both scans re-read a repaired call with a message switched off after it started (0621).
+      const off = [msg("t1"), msg("t2", { deactivated_at: "2027-01-05T00:00:00Z", active: false, kind })];
+      expect(playEffectiveness(p, off, [repaired], hits({ t1: [["c1", 2]], t2: [["c1", 1]] })).ran).toBe(0);
+      expect(playEffectiveness(p, off, [repaired], hits({ t1: [["c1", 2]], t2: [["c1", 2]] })).ran).toBe(1);
+      // Switched off before 0621 kept the moment: no scan reads it again, so its old hit stands.
+      const legacy = [msg("t1"), msg("t2", { deactivated_at: null, active: false, kind })];
+      expect(playEffectiveness(p, legacy, [repaired], hits({ t1: [["c1", 2]], t2: [["c1", 1]] })).ran).toBe(1);
+      expect(playEffectiveness(p, legacy, [repaired], hits({ t1: [["c1", 1]], t2: [["c1", 1]] })).ran).toBe(0);
+    }
+    // Still on: the current version.
+    expect(playEffectiveness(p, [msg("t1"), msg("t2", { active: true })], [repaired], hits({ t1: [["c1", 2]], t2: [["c1", 1]] })).ran).toBe(0);
   });
   it("deal outcomes count a run only before the deal closed", () => {
     const dealOf = new Map([["c1", "d1"], ["c2", "d2"], ["c3", "d3"]]);

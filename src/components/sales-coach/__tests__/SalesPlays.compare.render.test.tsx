@@ -30,6 +30,7 @@ const row = (id: string, name: string, rate: number | null, o: ReturnType<typeof
   ran: rate === null ? 0 : Math.round(rate * 10),
   rate,
   switchedOff: 0,
+  switchedOffUntimed: 0,
   deals: o ? { deals: 12, ran: 6, outcomes: o } : null,
 });
 function stub(route: (url: string) => Response) {
@@ -74,6 +75,21 @@ describe("Compare plays", () => {
     expect(within(table).getByText("4 of 5 (80%)")).toBeTruthy();
     expect(within(table).getByText("1 of 2 (too few)")).toBeTruthy();
     expect(screen.getByText(/not proof that a play won a deal/)).toBeTruthy();
+  });
+  it("words a switched-off message by whether its time was kept (review round 76)", async () => {
+    stub((url) =>
+      url.endsWith("/compare")
+        ? json({ plays: [{ ...row("a", "Timed", 0.5, null), switchedOff: 1 }, { ...row("b", "Untimed", 0.5, null), switchedOff: 1, switchedOffUntimed: 1 }], more: false })
+        : list([play("a", "Timed", "on"), play("b", "Untimed", "on")]),
+    );
+    render(<SalesPlays liveTrackers={[]} />);
+    fireEvent.click(await screen.findByRole("button", { name: "Compare plays" }));
+    const table = await screen.findByRole("table", { name: /Each started play/ });
+    const rowOf = (name: string) => within(table).getAllByRole("row").find((r) => r.querySelector("td")?.textContent?.startsWith(name))!;
+    expect(within(rowOf("Timed")).getByText(/judged on the messages still on/)).toBeTruthy();
+    expect(within(rowOf("Timed")).queryByText(/before EloState kept the time/)).toBeNull();
+    expect(within(rowOf("Untimed")).getByText(/before EloState kept the time it happened, so calls after that count as not running the play/)).toBeTruthy();
+    expect(within(rowOf("Untimed")).queryByText(/judged on the messages still on/)).toBeNull();
   });
   it("a failed read says so with Try again and shows no rates", async () => {
     stub((url) => (url.endsWith("/compare") ? json({ error: "x" }, 500) : list([play("a", "One", "on"), play("b", "Two", "on")])));

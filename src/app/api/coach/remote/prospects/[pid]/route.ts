@@ -291,6 +291,10 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ pid
     return NextResponse.json({ error: "Couldn't save that change." }, { status: 500 });
   }
   if (!p) return NextResponse.json({ error: "Prospect not found." }, { status: 404 });
+  // Every saved change that can move a deal's warnings (a field, a call linked, a contact added or removed, a to-do)
+  // checks its at-risk agents after the reply (review round 76: only a field did, though the screen says "when the deal
+  // is edited").
+  const checkAtRisk = () => after(() => runAtRiskAgentsNow(createAdminClient(), { companyId: String(p.company_id), prospectId: pid }));
 
   if (body.action === "set") {
     const value = eventValue(body.kind, body.value);
@@ -327,7 +331,7 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ pid
     }
     // C-AI-60 (2027-01-02): a change can turn the deal at risk now; its at-risk agents are checked after the reply, the
     // night run's rule and fire key, so the two act once between them.
-    after(() => runAtRiskAgentsNow(createAdminClient(), { companyId: String(p.company_id), prospectId: pid }));
+    checkAtRisk();
     // Engage plan E5 (0379): a stage change runs the company's agents whose trigger it fires, after the reply.
     if (body.kind === "stage" && before && !before.error) {
       const v = value as { status?: string; label?: string };
@@ -363,6 +367,7 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ pid
     after(() => runAgentsForCallLinked(createAdminClient(), { companyId: String(p.company_id), prospectId: pid, sessionId: body.sessionId }));
     // C-ENG-04 (Gong builder 4): an outcome the call already has runs its outcome agents now, once per call and outcome.
     after(() => fireCallOutcomeOnLink(null, { companyId: String(p.company_id), sessionId: body.sessionId }));
+    checkAtRisk();
     return NextResponse.json({ ok: true });
   }
 
@@ -423,6 +428,7 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ pid
     }
     // 0469 (C-AI-19): agents whose trigger is "a contact joins a deal", after the reply (a removal never fires).
     if (body.role !== "removed") after(() => runAgentsForContactAdded(createAdminClient(), { companyId: String(p.company_id), prospectId: pid, contactId: body.contactId, role: body.role }));
+    checkAtRisk();
     return NextResponse.json({ ok: true });
   }
 
@@ -479,6 +485,7 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ pid
     console.error(`[prospect] to-do link failed id=${pid}: ${lErr.message}`);
     return NextResponse.json({ error: "The to-do was made but couldn't be put on this deal. It's in Tasks.", taskId: String(task.id) }, { status: 500 });
   }
+  checkAtRisk();
   return NextResponse.json({ ok: true, taskId: String(task.id) });
 }
 

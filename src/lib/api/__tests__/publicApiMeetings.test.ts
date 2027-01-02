@@ -16,6 +16,10 @@ const st = vi.hoisted(() => ({
   inserts: [] as Array<{ table: string; row: Record<string, unknown> }>,
 }));
 vi.mock("server-only", () => ({}));
+// After the reply (review round 76): a booked next call checks the deal's at-risk agents.
+const later = vi.hoisted(() => ({ jobs: [] as Array<() => unknown>, atRisk: [] as unknown[] }));
+vi.mock("next/server", async (orig) => ({ ...(await orig<object>()), after: (fn: () => unknown) => later.jobs.push(fn) }));
+vi.mock("@/lib/coach/remote/revenue/daily", () => ({ runAtRiskAgentsNow: vi.fn(async (_a: unknown, e: unknown) => (later.atRisk.push(e), { acted: 0 })) }));
 vi.mock("@/lib/api/publicApi", () => ({ authenticateApiKey: vi.fn(async (_r: unknown, scope: string) => ((st.scope = scope), st.auth)), recordApiUsage: vi.fn(async () => undefined) }));
 vi.mock("../publicApi", () => ({ authenticateApiKey: vi.fn(async (_r: unknown, scope: string) => ((st.scope = scope), st.auth)), recordApiUsage: vi.fn(async () => undefined) }));
 vi.mock("@/lib/supabase/admin", () => ({
@@ -38,6 +42,8 @@ beforeEach(() => {
   st.readFail = false;
   st.eqs = [];
   st.inserts = [];
+  later.jobs = [];
+  later.atRisk = [];
 });
 
 describe("POST /api/v1/meetings", () => {
@@ -73,5 +79,15 @@ describe("POST /api/v1/meetings", () => {
     st.readFail = true;
     expect((await book({ dealId: D, date: "2026-12-10" })).status).toBe(500);
     expect(st.inserts).toEqual([]);
+  });
+  it("a booked next call checks the deal's at-risk agents after the reply; a refused one checks nothing (review round 76)", async () => {
+    expect((await book({ dealId: D, date: "2026-12-10" })).status).toBe(200);
+    for (const j of later.jobs) await j();
+    expect(later.atRisk).toEqual([{ companyId: "co1", prospectId: D }]);
+    later.jobs = [];
+    later.atRisk = [];
+    st.deal = null;
+    expect((await book({ dealId: D, date: "2026-12-10" })).status).toBe(404);
+    expect(later.jobs).toEqual([]);
   });
 });

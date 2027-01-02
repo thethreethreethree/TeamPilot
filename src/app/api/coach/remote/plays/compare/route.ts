@@ -19,7 +19,7 @@ import { requireSalesCoachManager } from "@/lib/api/requireSalesCoachManager";
  * days, cross-exam round 75), those rows say so (`unread: true`) and the others answer. A rep is shown the plays that are
  * for them (supervisor round 75): a play for other reps has none of their calls, so its row would read as empty.
  *
- *   { plays: [{ id, name, status, stoppedAt, calls, ran, rate, switchedOff, deals: { deals, ran, outcomes } | null }
+ *   { plays: [{ id, name, status, stoppedAt, calls, ran, rate, switchedOff, switchedOffUntimed, deals: { deals, ran, outcomes } | null }
  *            | { id, name, status, stoppedAt, unread: true }], more: boolean }
  */
 export const maxDuration = 60;
@@ -76,6 +76,9 @@ export async function GET(req: NextRequest) {
         ran: x.result.ran,
         rate: x.result.rate,
         switchedOff: x.switchedOff.length,
+        // Switched off before the time was kept: calls after it still count it, so the row can't say they're judged without it
+        // (review round 76).
+        switchedOffUntimed: x.switchedOff.filter((m) => !m.at).length,
         deals: x.result.deals ? { deals: x.result.deals.deals, ran: x.result.deals.said, outcomes: x.result.deals.outcomes } : null,
       };
     }),

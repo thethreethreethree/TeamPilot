@@ -46,7 +46,10 @@ export async function scanSessionTrackers(sessionId: string, client?: SupabaseCl
       .from("keyword_trackers")
       .select("id, name, phrases, side, kind, within_first_seconds, within_last_seconds, window_percent, window_from, stages, starts_on, ends_on, channels, active, deactivated_at")
       .eq("company_id", companyId)
-      .eq("draft", false);
+      .eq("draft", false)
+      // In the query (review round 76): trackers are never deleted, so the switched-off ones only grow, and read whole they
+      // would pass the 1000-row cap and silently drop live trackers. Only the live ones and those off since this call began.
+      .or((s.started_at as string | null) ? `active.eq.true,deactivated_at.gt."${String(s.started_at)}"` : "active.eq.true");
     if (tErr) {
       console.error(`[trackerScan] trackers read failed company=${companyId}: ${tErr.message}`);
       return null;

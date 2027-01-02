@@ -103,6 +103,8 @@ export type PlayMessage = {
   kind?: string | null;
   /** 0621: when it was switched off; null while it's on (or when the moment wasn't kept). */
   deactivated_at?: string | null;
+  /** False once switched off: with no deactivated_at, it was switched off before the moment was kept. */
+  active?: boolean | null;
 };
 
 export type PlayEffectiveness = {
@@ -156,11 +158,13 @@ export function playEffectiveness(
       })
     : [];
   const heard = new Map(inPlay.map((m) => [m.id, new Set((hitsByTracker.get(m.id) ?? []).map((h) => `${h.sessionId}|${h.version}`))]));
-  // A message switched off can't hear a transcript repaired after that (a smart one is never re-read, being billed), so
-  // its hit on any version of the call stands (cross-exam round 75); a message still on is matched on the current one.
+  // Every message that listened to a call is matched on its current version: both scans re-read a repaired transcript
+  // with the messages switched off after the call started (0621; review round 76), so a repair that removed the words
+  // says "not said" here as the message's own adoption does. One switched off before its moment was kept (active false,
+  // no deactivated_at) is never read again, so its hit on any version of the call stands (cross-exam round 75).
   const heardAny = new Map(inPlay.map((m) => [m.id, new Set((hitsByTracker.get(m.id) ?? []).map((h) => h.sessionId))]));
   const saidOn = (m: PlayMessage, c: AdoptionCall) =>
-    m.deactivated_at ? heardAny.get(m.id)!.has(c.sessionId) : heard.get(m.id)!.has(`${c.sessionId}|${c.version}`);
+    m.active === false && !m.deactivated_at ? heardAny.get(m.id)!.has(c.sessionId) : heard.get(m.id)!.has(`${c.sessionId}|${c.version}`);
   const ranOn = (c: AdoptionCall) => askedOf(c).every((m) => saidOn(m, c));
 
   const byRep = new Map<string, { calls: number; ran: number }>();

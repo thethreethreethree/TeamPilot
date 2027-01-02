@@ -12,6 +12,7 @@ const st = vi.hoisted(() => ({
   eqs: [] as Array<[string, string, unknown]>,
   ins: [] as Array<[string, string, unknown]>,
   iss: [] as Array<[string, string, unknown]>,
+  ors: [] as Array<[string, string]>,
   fail: null as string | null,
   rows: {} as Record<string, unknown[]>,
 }));
@@ -23,6 +24,7 @@ vi.mock("@/lib/api/callerScopedDb", () => ({
       q.eq = (c: string, v: unknown) => (st.eqs.push([t, c, v]), q);
       q.in = (c: string, v: unknown) => (st.ins.push([t, c, v]), q);
       q.is = (c: string, v: unknown) => (st.iss.push([t, c, v]), q);
+      q.or = (f: string) => (st.ors.push([t, f]), q);
       const result = () => (st.fail === t ? { data: null, error: { message: "boom" } } : { data: st.rows[t] ?? [], error: null });
       q.range = async (from: number) => (from > 0 ? { data: [], error: null } : result());
       q.then = (res: (v: unknown) => unknown) => res(result());
@@ -38,6 +40,7 @@ beforeEach(() => {
   st.eqs = [];
   st.ins = [];
   st.iss = [];
+  st.ors = [];
   st.fail = null;
   st.rows = {
     coaching_sessions: ["c1", "c2", "c3", "c4"].map((id) => ({ id })),
@@ -54,6 +57,10 @@ describe("GET coverage (F10.11)", () => {
   it("leaves erased calls out: they keep their stats but not their tracker hits (supervisor round 74)", async () => {
     expect((await get()).status).toBe(200);
     expect(st.iss).toContainEqual(["coaching_sessions", "erased_at", null]);
+  });
+  it("reads only trackers that could have heard a call in the period (review round 76)", async () => {
+    const body = await (await get()).json();
+    expect(st.ors).toEqual([["keyword_trackers", `active.eq.true,deactivated_at.is.null,deactivated_at.gt."${body.since}"`]]);
   });
   it("a non-manager is refused", async () => {
     vi.mocked(requireSalesCoachManager).mockResolvedValueOnce(null);

@@ -24,8 +24,15 @@ vi.mock("@/lib/supabase/server", () => ({
     from: (t: string) => {
       const b: Record<string, unknown> = {};
       for (const m of ["select", "not", "eq", "in", "is", "gte", "order", "limit"]) b[m] = () => b;
+      // The calls' upper bound (review round 76: a switched-off tracker reads only the calls before it went off).
+      let before: string | null = null;
+      b.lt = (_c: string, v: string) => ((before = v), b);
       b.maybeSingle = async () => st.reads[t];
-      b.range = async (from: number) => (from === 0 ? st.reads[t] : { data: [], error: null });
+      b.range = async (from: number) => {
+        if (from !== 0) return { data: [], error: null };
+        const r = st.reads[t] as { data: Array<{ started_at?: string }> | null; error: unknown };
+        return before && Array.isArray(r?.data) ? { ...r, data: r.data.filter((x) => !x.started_at || x.started_at < before!) } : r;
+      };
       b.then = (r: (v: unknown) => unknown) => r(st.reads[t] ?? { data: [], error: null });
       return b;
     },
@@ -66,6 +73,11 @@ describe("GET tracker adoption", () => {
     st.reads.keyword_trackers = { data: { id: ID, name: "New bundle", created_at: recent(20), active: false, deactivated_at: recent(7) }, error: null };
     const j = await (await GET(req(), P)).json();
     expect(j).toMatchObject({ calls: 1, said: 1, rate: 1 }); // s2 (5 days ago) came after it went off
+  });
+  it("a switched-off tracker doesn't count a later unanalysed call as awaiting analysis (review round 76)", async () => {
+    st.reads.keyword_trackers = { data: { id: ID, name: "New bundle", created_at: recent(20), active: false, deactivated_at: recent(7) }, error: null };
+    const j = await (await GET(req(), P)).json();
+    expect(j).toMatchObject({ calls: 1, awaitingAnalysis: 0 }); // s3 (2 days ago, not analysed) came after it went off
   });
   it("a failed read is a 500, never a lower rate", async () => {
     st.reads.tracker_hits = { data: null, error: { message: "x" } };

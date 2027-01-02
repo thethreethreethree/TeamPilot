@@ -2,7 +2,7 @@ import { describe, it, expect, vi, beforeEach } from "vitest";
 
 /**
  * C-AI-60 "continuously" (2027-01-02): a deal's at-risk agents are checked when the deal is saved, not only at night.
- * Pinned: a save that turns an open deal at risk (against its newest EARLIER snapshot) runs the agent once; the same turn
+ * Pinned: a save that turns an open deal at risk (against its newest snapshot up to today, review round 76) runs the agent once; the same turn
  * seen again (another save, or the night run) claims the same fire key and acts no more; no earlier snapshot, an earlier
  * snapshot already at risk, a deal not at risk now, or no at-risk agent: nothing runs; a failed read acts on nothing.
  */
@@ -39,7 +39,7 @@ const admin = {
     const q: Record<string, unknown> = {};
     for (const m of ["select", "order", "is", "gte", "limit"]) q[m] = () => q;
     q.eq = (c: string, v: unknown) => (table === "deal_warning_snapshots" && st.snapQuery.push([c, v]), q);
-    q.lt = (c: string, v: unknown) => (table === "deal_warning_snapshots" && st.snapQuery.push([`lt:${c}`, v]), q);
+    q.lte = (c: string, v: unknown) => (table === "deal_warning_snapshots" && st.snapQuery.push([`lte:${c}`, v]), q);
     q.range = async (f: number) => (f > 0 ? { data: [], error: null } : res(table));
     q.maybeSingle = async () => ({ data: table === "companies" ? { timezone: "UTC" } : null, error: null });
     q.then = (r: (v: unknown) => unknown) => r(res(table));
@@ -72,13 +72,13 @@ describe("runAtRiskAgentsNow (C-AI-60)", () => {
   it("a save that turns the deal at risk runs its at-risk agent once, under the night run's fire key", async () => {
     expect(await run()).toEqual({ acted: 1 });
     expect(st.ran).toEqual([{ agent: "a1", pid: "d1", fireKey: atRiskFireKey("d1", "2026-11-26") }]);
-    // Only earlier days' snapshots of this deal are read.
-    expect(st.snapQuery).toEqual(expect.arrayContaining([["prospect_id", "d1"], ["company_id", "co1"], ["lt:day", "2026-11-27"]]));
+    // This deal's snapshots up to and including today are read.
+    expect(st.snapQuery).toEqual(expect.arrayContaining([["prospect_id", "d1"], ["company_id", "co1"], ["lte:day", "2026-11-27"]]));
     // Saved again, or the night run: the same key, no second action.
     expect(await run()).toEqual({ acted: 0 });
     expect(st.ran).toHaveLength(1);
   });
-  it("no earlier snapshot, or one already at risk: nothing runs", async () => {
+  it("no snapshot, or one already at risk: nothing runs", async () => {
     st.snapshots = [];
     expect(await run()).toEqual({ acted: 0 });
     st.snapshots = [{ prospect_id: "d1", day: "2026-11-26", level: "at_risk" }];

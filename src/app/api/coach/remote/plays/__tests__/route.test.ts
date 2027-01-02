@@ -137,4 +137,14 @@ describe("GET /api/coach/remote/plays", () => {
     expect(j.canManage).toBe(true);
     expect(j.plays[0]).toMatchObject({ id: "p1", status: "ended", repIds: ["r1"], messages: [{ id: "t1", name: "Bundle", live: true }] });
   });
+  it("a rep's list holds only the plays meant for them; a manager's holds every one (review round 76)", async () => {
+    const row = (id: string, rep_ids: string[] | null) => ({ id, name: id, why: null, tracker_ids: [], rep_ids, starts_on: "2027-01-01", ends_on: null, created_at: "2027-01-01T00:00:00Z", created_by: "m1" });
+    h.plays = [row("mine", ["r1"]), row("everyone", null), row("theirs", ["r2"])];
+    const rep = await (await GET(req("GET"))).json();
+    expect(rep.canManage).toBe(false);
+    expect(rep.plays.map((p: { id: string }) => p.id)).toEqual(["mine", "everyone"]);
+    auth.manager = { userId: "m1", companyId: "co1" };
+    const mgr = await (await GET(req("GET"))).json();
+    expect(mgr.plays.map((p: { id: string }) => p.id)).toEqual(["mine", "everyone", "theirs"]);
+  });
 });

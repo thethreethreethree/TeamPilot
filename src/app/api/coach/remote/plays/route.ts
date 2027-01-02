@@ -69,7 +69,14 @@ export async function GET(req: NextRequest) {
     stoppedAt: stoppedAt.get(String(r.id)) ?? null,
     createdBy: r.created_by,
   }));
-  const shown = live ? plays.filter((p) => playStatus(p, today) === "on" && playIsFor(p, ctx.userId)) : plays;
+  // The list: a manager sees every play; a rep sees the plays meant for them, not who else a play was aimed at
+  // (review round 76).
+  const manager = live ? null : await requireSalesCoachManager(req);
+  const shown = live
+    ? plays.filter((p) => playStatus(p, today) === "on" && playIsFor(p, ctx.userId))
+    : manager
+      ? plays
+      : plays.filter((p) => playIsFor(p, ctx.userId));
 
   // The messages, through the caller's client (every tracker of the company is readable to its people, 0276).
   const ids = [...new Set(shown.flatMap((p) => p.trackerIds))];
@@ -99,7 +106,6 @@ export async function GET(req: NextRequest) {
     });
   }
 
-  const manager = await requireSalesCoachManager(req);
   return NextResponse.json({
     available: true,
     today,

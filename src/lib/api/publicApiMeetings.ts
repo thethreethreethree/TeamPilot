@@ -1,9 +1,10 @@
 import "server-only";
-import { NextResponse } from "next/server";
+import { NextResponse, after } from "next/server";
 import { z } from "zod";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { eventValue } from "@/lib/coach/remote/macroMode";
 import { recordApiUsage, type ApiCaller } from "./publicApi";
+import { runAtRiskAgentsNow } from "@/lib/coach/remote/revenue/daily";
 
 /**
  * POST /api/v1/meetings (0435; Engage plan E26; Gong F31.4) — a key with the "meetings" scope books a deal's next call:
@@ -45,5 +46,8 @@ export async function bookMeeting(req: Request, caller: ApiCaller): Promise<Next
     console.error(`[api meetings] book failed company=${caller.companyId}: ${error.message}`);
     return done({ error: "Couldn't save the next call." }, 500);
   }
+  // A next call booked after the close date can turn the deal at risk: its at-risk agents are checked after the reply,
+  // as a save on the pipeline does (C-AI-60, review round 76).
+  after(() => runAtRiskAgentsNow(admin, { companyId: caller.companyId, prospectId: dealId }));
   return done({ ok: true, nextCall: value }, 200);
 }

@@ -26,6 +26,13 @@ insert into probe_reads select 'switched_stamped', count(*) from keyword_tracker
 -- A later update can't move it.
 update keyword_trackers set deactivated_at = '2000-01-01' where id = '6d000000-0000-0000-0000-000000000001';
 insert into probe_reads select 'kept', count(*) from keyword_trackers where id = '6d000000-0000-0000-0000-000000000001' and deactivated_at > now() - interval '1 hour';
+-- An update of a tracker already off keeps its old time (review round 76: a restamp on every update of an off tracker
+-- passed the checks above, which run in one transaction where now() doesn't move).
+set session_replication_role = replica;
+update keyword_trackers set deactivated_at = '2026-01-01T00:00:00Z' where id = '6d000000-0000-0000-0000-000000000002';
+set session_replication_role = origin;
+update keyword_trackers set active = false where id = '6d000000-0000-0000-0000-000000000002';
+insert into probe_reads select 'old_kept', count(*) from keyword_trackers where id = '6d000000-0000-0000-0000-000000000002' and deactivated_at = '2026-01-01T00:00:00Z';
 -- The live view carries the column.
 insert into probe_reads select 'view_has_column', count(*) from information_schema.columns where table_name = 'keyword_trackers_live' and column_name = 'deactivated_at';
 
@@ -39,6 +46,7 @@ begin
   if (got ->> 'still_unstamped')::int <> 1 then raise exception 'keyword_trackers: an update of an on tracker set a switch-off time'; end if;
   if (got ->> 'switched_stamped')::int <> 1 then raise exception 'keyword_trackers: switching off kept the writer''s time'; end if;
   if (got ->> 'kept')::int <> 1 then raise exception 'keyword_trackers: a later update moved the switch-off time'; end if;
+  if (got ->> 'old_kept')::int <> 1 then raise exception 'keyword_trackers: an update of a tracker already off moved its switch-off time'; end if;
   if (got ->> 'view_has_column')::int <> 1 then raise exception 'keyword_trackers_live: no deactivated_at'; end if;
   raise notice 'probe 0621 tracker deactivated_at: all assertions hold';
 end

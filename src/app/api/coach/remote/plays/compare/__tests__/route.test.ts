@@ -97,6 +97,14 @@ describe("compare plays", () => {
     expect(j.plays[1]).toMatchObject({ id: PID, switchedOff: 1, calls: 2, ran: 1 });
     expect(j.plays[0]).toMatchObject({ id: PID2, switchedOff: 0 });
   });
+  it("says how many were switched off before the time was kept (review round 76)", async () => {
+    const t = db.tables.keyword_trackers?.[1] as { active: boolean; deactivated_at?: string | null };
+    t.active = false;
+    t.deactivated_at = null;
+    expect((await (await GET(req())).json()).plays[1]).toMatchObject({ id: PID, switchedOff: 1, switchedOffUntimed: 1 });
+    t.deactivated_at = "2027-01-06T00:00:00Z";
+    expect((await (await GET(req())).json()).plays[1]).toMatchObject({ id: PID, switchedOff: 1, switchedOffUntimed: 0 });
+  });
   it("no started play answers an empty comparison without reading calls", async () => {
     db.tables.sales_plays = [playRow(PID3, "Later", [T1], "2099-01-01")];
     ad.inputs = null;

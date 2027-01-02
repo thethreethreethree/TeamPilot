@@ -67,6 +67,7 @@ type Read =
 
 const SIDE: Record<Tracker["side"], string> = { rep: "Rep says it", customer: "Customer says it", any: "Either side" };
 const API = "/api/coach/remote/trackers";
+const PLAYS_API = "/api/coach/remote/plays";
 
 export function KeywordTrackers() {
   const [read, setRead] = useState<Read | null>(null);
@@ -345,6 +346,54 @@ export function KeywordTrackers() {
     }
   };
 
+  // A message in a sales play that is on or starting soon (C-AI-48, 2027-01-02): switching it off stops the play asking
+  // for it on later calls, so the first press reads the plays and names them, and only "Switch off anyway" sends it.
+  // plays: null when the plays could not be read, so the screen never says "in no play" on a failed read.
+  const [offAsk, setOffAsk] = useState<{ id: string; where: "list" | "pack"; plays: string[] | null } | null>(null);
+  const pressOff = async (t: Tracker, where: "list" | "pack") => {
+    setOffAsk(null);
+    setBusy(true);
+    let names: string[] | null = null;
+    try {
+      const r = await fetch(PLAYS_API).catch(() => null);
+      const j = (r?.ok ? await r.json().catch(() => null) : null) as { available?: boolean; plays?: Array<{ name: string; status?: string; trackerIds?: string[] }> } | null;
+      if (j?.available === false) names = [];
+      else if (j && Array.isArray(j.plays))
+        names = j.plays.filter((p) => (p.status === "on" || p.status === "upcoming") && (p.trackerIds ?? []).includes(t.id)).map((p) => p.name);
+    } finally {
+      setBusy(false);
+    }
+    if (names && names.length === 0) return switchOff(t);
+    setOffAsk({ id: t.id, where, plays: names });
+  };
+  const offAskLine = (t: Tracker, where: "list" | "pack") => {
+    if (offAsk?.id !== t.id || offAsk.where !== where) return null;
+    const plays = offAsk.plays;
+    const list = plays ? plays.map((n) => `“${n}”`).join(", ") : "";
+    return (
+      <div className="basis-full rounded-lg border border-amber-500/40 bg-amber-500/5 p-2 text-xs" role="status">
+        <p className="text-amber-700 dark:text-amber-300">
+          {plays
+            ? `“${t.name}” is a message in ${plays.length === 1 ? "the sales play" : "the sales plays"} ${list}, running or starting soon. Switching it off stops ${plays.length === 1 ? "that play" : "those plays"} asking reps for it on later calls. Calls made before now still count in ${plays.length === 1 ? "its" : "their"} report.`
+            : `Couldn't check whether “${t.name}” is in a running sales play. If it is, switching it off stops that play asking reps for it on later calls. Calls made before now still count in its report.`}
+        </p>
+        <div className="mt-1.5 flex flex-wrap gap-2">
+          <button type="button" disabled={busy} onClick={() => { setOffAsk(null); void switchOff(t); }} className="rounded-lg border border-default px-2 py-0.5 text-xs text-primary disabled:opacity-50">
+            Switch off anyway
+          </button>
+          {!plays && (
+            <button type="button" disabled={busy} onClick={() => void pressOff(t, where)} className="rounded-lg border border-default px-2 py-0.5 text-xs text-secondary hover:text-primary disabled:opacity-50">
+              Check again
+            </button>
+          )}
+          <button type="button" onClick={() => setOffAsk(null)} className="rounded-lg border border-default px-2 py-0.5 text-xs text-secondary hover:text-primary">
+            Keep it on
+          </button>
+        </div>
+      </div>
+    );
+  };
+
   // 0423 (F11.7): a ready-made tracker is switched on by its key — the server takes its words from the pack.
   const packOn = async (key: string, name: string) => {
     setBusy(true);
@@ -452,12 +501,13 @@ export function KeywordTrackers() {
                     <button
                       type="button"
                       disabled={busy}
-                      onClick={() => void switchOff(t)}
+                      onClick={() => void pressOff(t, "list")}
                       className="rounded-lg border border-default px-2 py-0.5 text-xs text-muted hover:text-primary disabled:opacity-50"
                     >
                       Switch off
                     </button>
                   )}
+                  {read.canManage && t.active && offAskLine(t, "list")}
                   {adoptionFor === t.id && <TrackerAdoption trackerId={t.id} />}
                   {/* 0483 (C-CI-53): managers mark recent hits right or wrong, measuring the tracker's accuracy. */}
                   {adoptionFor === t.id && read.canManage && <TrackerReview trackerId={t.id} />}
@@ -481,7 +531,7 @@ export function KeywordTrackers() {
                         <p className="text-[11px] text-muted">{p.phrases.join(", ")}</p>
                       </div>
                       {live ? (
-                        <button type="button" disabled={busy} onClick={() => void switchOff(live)} className="rounded-lg border border-default px-2 py-0.5 text-xs text-muted hover:text-primary disabled:opacity-50">
+                        <button type="button" disabled={busy} onClick={() => void pressOff(live, "pack")} className="rounded-lg border border-default px-2 py-0.5 text-xs text-muted hover:text-primary disabled:opacity-50">
                           Switch off
                         </button>
                       ) : (
@@ -489,6 +539,7 @@ export function KeywordTrackers() {
                           Switch on
                         </button>
                       )}
+                      {live && offAskLine(live, "pack")}
                     </li>
                   );
                 })}

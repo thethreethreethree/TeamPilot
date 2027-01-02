@@ -13,7 +13,7 @@ afterEach(() => {
 });
 const json = (b: unknown, status = 200) => new Response(JSON.stringify(b), { status });
 const play = (id: string, name: string, status: string, stoppedAt: string | null = null) => ({ id, name, why: null, repIds: null, startsOn: "2027-01-01", endsOn: null, stoppedAt, status, messages: [{ id: "t1", name: "Bundle", live: true }] });
-const row = (id: string, name: string, status: string, calls: number, stoppedAt: string | null = null) => ({ id, name, status, stoppedAt, calls, ran: 0, rate: calls ? 0 : null, switchedOff: 0, deals: null });
+const row = (id: string, name: string, status: string, calls: number, stoppedAt: string | null = null) => ({ id, name, status, stoppedAt, calls, ran: 0, rate: calls ? 0 : null, switchedOff: 0, switchedOffUntimed: 0, deals: null });
 
 describe("round 75: Compare plays, an ended play with no call", () => {
   it("doesn't say 'yet' for a play that is over", async () => {

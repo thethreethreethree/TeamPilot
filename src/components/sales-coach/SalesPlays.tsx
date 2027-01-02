@@ -69,6 +69,15 @@ export function SalesPlays({ liveTrackers }: { liveTrackers: LiveTracker[] }) {
   useEffect(() => {
     void load();
   }, [load]);
+  // A tracker switched off (or put live) on the trackers list above changes which messages show as on, so the list is
+  // read again when the live trackers change; a failed read keeps it under "couldn't be read again".
+  const liveKey = liveTrackers.map((t) => t.id).sort().join(",");
+  const seenLive = useRef(liveKey);
+  useEffect(() => {
+    if (seenLive.current === liveKey) return;
+    seenLive.current = liveKey;
+    void load();
+  }, [liveKey, load]);
 
   if (!read) {
     return failed ? (
@@ -467,6 +476,8 @@ type CompareRow = {
   ran: number;
   rate: number | null;
   switchedOff: number;
+  /** Of those, switched off before EloState kept the time: calls after it still count it. */
+  switchedOffUntimed: number;
   deals: Report["deals"];
   /** This play's calls couldn't be read this time (the others could). */
   unread?: boolean;
@@ -506,7 +517,7 @@ function PlayCompare({ stamp }: { stamp: string }) {
       setBusy(r.status === 429);
       if (!r.ok) throw new Error(String(r.status));
       const got = (await r.json()) as { plays: Array<Partial<CompareRow> & Pick<CompareRow, "id" | "name" | "status" | "stoppedAt">>; more: boolean };
-      setRows({ more: got.more, plays: got.plays.map((p) => ({ calls: 0, ran: 0, rate: null, switchedOff: 0, deals: null, ...p })) });
+      setRows({ more: got.more, plays: got.plays.map((p) => ({ calls: 0, ran: 0, rate: null, switchedOff: 0, switchedOffUntimed: 0, deals: null, ...p })) });
       setFailed(false);
     } catch {
       setFailed(true);
@@ -552,7 +563,8 @@ function PlayCompare({ stamp }: { stamp: string }) {
                       <td className="text-primary">
                         {r.name}
                         {r.stoppedAt ? " (stopped)" : r.status === "ended" ? " (ended)" : ""}
-                        {r.switchedOff > 0 && <span className="block text-amber-700 dark:text-amber-300">A message was switched off: calls after that are judged on the messages still on.</span>}
+                        {r.switchedOff > r.switchedOffUntimed && <span className="block text-amber-700 dark:text-amber-300">A message was switched off: calls after that are judged on the messages still on.</span>}
+                        {r.switchedOffUntimed > 0 && <span className="block text-amber-700 dark:text-amber-300">A message was switched off before EloState kept the time it happened, so calls after that count as not running the play.</span>}
                       </td>
                       <td className="text-secondary">
                         {r.unread

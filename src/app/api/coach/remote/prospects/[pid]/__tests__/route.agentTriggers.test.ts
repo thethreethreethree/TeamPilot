@@ -135,4 +135,21 @@ describe("deal writes run agent triggers", () => {
     await runAfters();
     expect(atRiskNow).not.toHaveBeenCalled();
   });
+  it("a call linked, a contact added or removed also check the at-risk agents; a refused link doesn't (review round 76)", async () => {
+    const SID = "33333333-3333-4333-8333-333333333333";
+    expect((await post({ action: "link", sessionId: SID })).status).toBe(200);
+    await runAfters();
+    expect(atRiskNow).toHaveBeenCalledTimes(1);
+    for (const role of ["champion", "removed"]) {
+      expect((await post({ action: "contact", contactId: CID, role })).status).toBe(200);
+      await runAfters();
+    }
+    expect(atRiskNow).toHaveBeenCalledTimes(3);
+    expect(atRiskNow).toHaveBeenLastCalledWith(expect.anything(), { companyId: "co1", prospectId: PID });
+    atRiskNow.mockClear();
+    agents.linkErr = { code: "23505", message: "dup" };
+    expect((await post({ action: "link", sessionId: SID })).status).toBe(409);
+    await runAfters();
+    expect(atRiskNow).not.toHaveBeenCalled();
+  });
 });

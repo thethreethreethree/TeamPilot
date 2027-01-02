@@ -1,6 +1,7 @@
 -- 0622: erasing a call keeps the fact that a tracker fired on it, so the deal's stage checklist stays met; the words go.
--- A plain delete of hits writes no fact; a hit on an older transcript version leaves none; a person reads only their own
--- company's facts (the rep theirs); no client writes, edits or removes one.
+-- A plain delete of hits writes no fact; a hit on an older transcript version leaves none; no person reads one (0623,
+-- review round 76), even with the table granted; no client writes, edits or removes one; a fact counts only for the deal
+-- whose call it is.
 \set ON_ERROR_STOP 0
 set session_replication_role = replica;
 insert into companies(id, name) values
@@ -28,8 +29,11 @@ insert into tracker_hits(tracker_id, session_id, company_id, rep_id, seq, speake
   ('6a000000-0000-0000-0000-000000000002', '50000000-0000-0000-0000-000000000092', 'c1c1c1c1-0000-0000-0000-000000000001', '00000000-0000-0000-0000-0000000000a1', 1, 'rep', 'old', 1);
 insert into remote_prospects(id, company_id, rep_id, created_by) values
   ('d0000000-0000-0000-0000-000000000001', 'c1c1c1c1-0000-0000-0000-000000000001', '00000000-0000-0000-0000-0000000000a1', '00000000-0000-0000-0000-0000000000a1');
+insert into remote_prospects(id, company_id, rep_id, created_by) values
+  ('d0000000-0000-0000-0000-000000000002', 'c1c1c1c1-0000-0000-0000-000000000001', '00000000-0000-0000-0000-0000000000a1', '00000000-0000-0000-0000-0000000000a1');
 insert into remote_prospect_calls(prospect_id, session_id, company_id, linked_by) values
-  ('d0000000-0000-0000-0000-000000000001', '50000000-0000-0000-0000-000000000091', 'c1c1c1c1-0000-0000-0000-000000000001', '00000000-0000-0000-0000-0000000000a1');
+  ('d0000000-0000-0000-0000-000000000001', '50000000-0000-0000-0000-000000000091', 'c1c1c1c1-0000-0000-0000-000000000001', '00000000-0000-0000-0000-0000000000a1'),
+  ('d0000000-0000-0000-0000-000000000002', '50000000-0000-0000-0000-000000000092', 'c1c1c1c1-0000-0000-0000-000000000001', '00000000-0000-0000-0000-0000000000a1');
 insert into deal_stage_lists(company_id, stages, actor_id) values
   ('c1c1c1c1-0000-0000-0000-000000000001', '[{"id":"s-prop","name":"Proposal","kind":"open","requires":["6a000000-0000-0000-0000-000000000001"]}]', '00000000-0000-0000-0000-0000000000a1');
 insert into erasure_requests(id, company_id, requested_by, match_kind, match_hash, match_hint) values
@@ -49,6 +53,8 @@ insert into probe_reads select 'hits_left', count(*) from tracker_hits where ses
 insert into probe_reads select 'facts', count(*) from erased_call_tracker_facts where session_id = '50000000-0000-0000-0000-000000000091';
 insert into probe_reads select 'budget_fact', count(*) from erased_call_tracker_facts where tracker_id = '6a000000-0000-0000-0000-000000000001';
 insert into probe_reads select 'met_after', cardinality(rss_stage_missing('d0000000-0000-0000-0000-000000000001', 'Proposal'));
+-- Deal 2's only call never said the budget: call 91's fact is not deal 2's.
+insert into probe_reads select 'other_deal_missing', cardinality(rss_stage_missing('d0000000-0000-0000-0000-000000000002', 'Proposal'));
 
 grant usage on schema public to authenticated;
 grant select, insert, update, delete on all tables in schema public to authenticated;
@@ -75,7 +81,8 @@ begin
   if (got ->> 'facts')::int <> 1 then raise exception 'erased_call_tracker_facts: % facts, expected 1 (the budget, once; not the old version''s)', got ->> 'facts'; end if;
   if (got ->> 'budget_fact')::int <> 1 then raise exception 'erased_call_tracker_facts: the budget fact is missing'; end if;
   if (got ->> 'met_after')::int <> 0 then raise exception 'rss_stage_missing: erasing the call reopened the checklist'; end if;
-  if (got ->> 'own_reads')::int <> 1 then raise exception 'erased_call_tracker_facts: the company admin read %, expected 1', got ->> 'own_reads'; end if;
+  if (got ->> 'other_deal_missing')::int <> 1 then raise exception 'rss_stage_missing: another deal''s erased call met this deal''s checklist'; end if;
+  if (got ->> 'own_reads')::int <> 0 then raise exception 'erased_call_tracker_facts: the company admin read %, expected none (0623)', got ->> 'own_reads'; end if;
   if (got ->> 'other_reads')::int <> 0 then raise exception 'erased_call_tracker_facts: another company read %', got ->> 'other_reads'; end if;
   if (got ->> 'after_writes')::int <> 1 then raise exception 'erased_call_tracker_facts: a client write, edit or removal took'; end if;
   raise notice 'probe 0622 erased call tracker facts: all assertions hold';

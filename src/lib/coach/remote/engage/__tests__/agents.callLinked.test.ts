@@ -29,6 +29,15 @@ vi.mock("../../revenue/dealCalls", () => ({
     return { calls, linked: st.calls.length };
   }),
 }));
+// C-AI-60 (2027-01-02): a landed transcript also checks the deal's at-risk agents.
+const atRisk = vi.hoisted(() => ({ calls: [] as Array<{ companyId: string; prospectId: string }>, throws: false }));
+vi.mock("../../revenue/daily", () => ({
+  runAtRiskAgentsNow: vi.fn(async (_a: unknown, e: { companyId: string; prospectId: string }) => {
+    atRisk.calls.push(e);
+    if (atRisk.throws) throw new Error("boom");
+    return { acted: 0 };
+  }),
+}));
 vi.mock("../../hidePhrases", () => ({ hiddenFrom: vi.fn(async (_a: unknown, ids: string[]) => new Set(ids.filter((i) => st.hidden.has(i)))) }));
 vi.mock("../../revenue/playbookReview", () => ({ reviewPlaybook: vi.fn(async (_a: unknown, args: unknown) => (st.reviewed.push(args), st.review)) }));
 const admin = {
@@ -66,6 +75,8 @@ beforeEach(() => {
   st.reviewed = [];
   st.version = 1;
   st.link = { prospect_id: "d1" };
+  atRisk.calls = [];
+  atRisk.throws = false;
 });
 
 describe("the call-linked trigger (0392)", () => {
@@ -133,5 +144,24 @@ describe("the playbook action (0392)", () => {
     st.link = null;
     await fireCallLinkedOnTranscript(admin, { companyId: "co1", sessionId: "s1" });
     expect(st.runs).toEqual([]);
+    expect(atRisk.calls).toEqual([]);
+  });
+  it("a landed transcript on a deal checks that deal's at-risk agents, each time it lands (C-AI-60)", async () => {
+    st.agents = [agent("a1")];
+    await fireCallLinkedOnTranscript(admin, { companyId: "co1", sessionId: "s1" });
+    expect(atRisk.calls).toEqual([{ companyId: "co1", prospectId: "d1" }]);
+    // a reprocess checks again: the at-risk rule and its own claim decide whether anything acts
+    st.version = 2;
+    await fireCallLinkedOnTranscript(admin, { companyId: "co1", sessionId: "s1" });
+    expect(atRisk.calls).toHaveLength(2);
+  });
+  it("no transcript yet checks nothing, and a failing check never throws into processing", async () => {
+    st.version = 0;
+    await fireCallLinkedOnTranscript(admin, { companyId: "co1", sessionId: "s1" });
+    expect(atRisk.calls).toEqual([]);
+    st.version = 1;
+    atRisk.throws = true;
+    await expect(fireCallLinkedOnTranscript(admin, { companyId: "co1", sessionId: "s1" })).resolves.toBeUndefined();
+    expect(atRisk.calls).toHaveLength(1);
   });
 });

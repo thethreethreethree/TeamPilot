@@ -46,7 +46,9 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ id: 
   // A staged tracker (0420) counts only calls at its stages, so the calls carry their deal's stage (2026-12-08).
   // A smart tracker (0329) leaves out the calls its AI read failed on or didn't run on (0561).
   const smart = tracker.kind === "smart";
-  const inputs = await readAdoptionInputs(db, [id], since, stages && stages.length ? { companyId: ctx.companyId } : null, { smart });
+  // Calls before it was switched off only (review round 76): a later call it can never hear isn't read, so it isn't
+  // counted as awaiting analysis either.
+  const inputs = await readAdoptionInputs(db, [id], since, stages && stages.length ? { companyId: ctx.companyId } : null, { smart, until: (tracker.deactivated_at as string | null) ?? null });
   if (!inputs) return fail("reads");
   const calls = inputs.calls;
   const hits = inputs.hitsByTracker.get(id) ?? [];

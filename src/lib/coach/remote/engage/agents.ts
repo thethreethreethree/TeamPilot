@@ -387,6 +387,11 @@ export async function runAgentsForCallLinked(admin: SupabaseClient, e: { company
  * A call's transcript just landed (generateSessionArtifacts): if the call is on a deal and its call-added agents
  * haven't run for it yet (linked before the transcript existed), run them now. A reprocess of a call they already ran
  * on finds the claim taken and does nothing. Never throws: processing has already finished.
+ *
+ * Then the deal's "A deal turns at risk" agents are checked (C-AI-60, 2027-01-02): the call's analysis can change the
+ * deal's warnings (the customer cooled on it, contact dates), which the night run alone saw a day late. Same rule, limits
+ * and fire key as the night run and a deal edit (runAtRiskAgentsNow), so the three act once between them; a reprocess
+ * checks again, and a claim already taken acts on nothing.
  */
 export async function fireCallLinkedOnTranscript(client: SupabaseClient | null, e: { companyId: string; sessionId: string }): Promise<void> {
   try {
@@ -397,6 +402,9 @@ export async function fireCallLinkedOnTranscript(client: SupabaseClient | null, 
     const version = await transcriptVersion(admin, e.sessionId);
     if (version < 1) return;
     await runAgentsForCallLinked(admin, { companyId: e.companyId, prospectId: String(link.prospect_id), sessionId: e.sessionId, version });
+    // Loaded here: revenue/daily.ts imports this module, so a static import would make a cycle.
+    const { runAtRiskAgentsNow } = await import("../revenue/daily");
+    await runAtRiskAgentsNow(admin, { companyId: e.companyId, prospectId: String(link.prospect_id) });
   } catch (err) {
     console.error(`[agents] transcript call-linked trigger failed session=${e.sessionId}: ${err instanceof Error ? err.message : String(err)}`);
   }

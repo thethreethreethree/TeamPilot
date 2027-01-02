@@ -11,6 +11,7 @@ const ai = vi.hoisted(() => ({ text: "", suppressed: false, calls: [] as Array<{
 vi.mock("@/lib/claude", () => ({
   smartTrackerCoach: vi.fn(async (a: { userMessage: string }) => (ai.calls.push(a), { text: ai.text, suppressed: ai.suppressed })),
 }));
+vi.mock("../engage/agents", () => ({ fireTrackerAgents: vi.fn(async () => {}) }));
 vi.mock("@/lib/supabase/admin", () => ({ createAdminClient: () => { throw new Error("tests pass a client"); } }));
 
 import { scanSmartTrackers, carrySmartHits } from "../smartTrackerScan";
@@ -23,9 +24,10 @@ function fake(opts: { session?: Record<string, unknown> | null; trackers?: unkno
     const b: Record<string, unknown> = {};
     for (const m of ["select", "order", "limit", "range"]) b[m] = () => b; // range: the paged transcript read (Phase 16c)
     b.eq = (k: string, v: unknown) => (filters.push([table, k, v]), b);
+    b.or = (v: string) => (filters.push([table, "or", v]), b);
     b.maybeSingle = async () => ({ data: table === "companies" ? { timezone: opts.companyTz ?? "UTC" } : opts.session ?? null, error: null });
     b.then = (res: (v: unknown) => unknown) =>
-      res({ data: table === "keyword_trackers_live" ? opts.trackers ?? [] : table === "tracker_hits" ? opts.stored ?? [] : opts.segs ?? [], error: null });
+      res({ data: table === "keyword_trackers" ? opts.trackers ?? [] : table === "tracker_hits" ? opts.stored ?? [] : opts.segs ?? [], error: null });
     b.insert = async (rows: unknown) => ((table === "smart_tracker_scans" ? scans : inserts).push(rows), { error: null });
     return b;
   };
@@ -79,8 +81,8 @@ describe("scanSmartTrackers", () => {
     ai.text = '{"hits":[]}';
     const { db, filters } = fake({ session: S, trackers: [T[0]], segs: SEGS });
     expect(await scanSmartTrackers("s1", db, { onlyTrackerId: "t1" })).toBe(0);
-    expect(filters).toContainEqual(["keyword_trackers_live", "id", "t1"]);
-    expect(filters).toContainEqual(["keyword_trackers_live", "company_id", "co1"]);
+    expect(filters).toContainEqual(["keyword_trackers", "id", "t1"]);
+    expect(filters).toContainEqual(["keyword_trackers", "company_id", "co1"]);
   });
 
   it("0561: each full read records whether it worked; a backfill, a call with no tracker or no transcript records nothing", async () => {
@@ -172,3 +174,26 @@ describe("scanSmartTrackers — dates on the company's calendar (2026-12-06)", (
     expect(ai.calls).toEqual([]);
   });
 });
+
+describe("scanSmartTrackers — switched-off smart trackers (cross-exam round 76)", () => {
+  it("reads the call for one switched off after it began, not one off before; never starts its agents; bounded in the query", async () => {
+    const off = (id: string, at: string) => ({ ...T[0], id, active: false, deactivated_at: at });
+    ai.text = JSON.stringify({ hits: [{ tracker: 1, line: 3, example: 1 }] });
+    const a = fake({ session: S, trackers: [off("off-after", "2026-11-16T00:00:00.000Z"), off("off-before", "2026-11-15T09:00:00.000Z")], segs: SEGS });
+    expect(await scanSmartTrackers("s1", a.db)).toBe(1);
+    expect(ai.calls).toHaveLength(1);
+    expect(ai.calls[0]!.userMessage).toContain("Locked in");
+    expect((a.inserts[0] as Array<{ tracker_id: string }>)[0]!.tracker_id).toBe("off-after");
+    expect(a.filters).toContainEqual(["keyword_trackers", "draft", false]);
+    expect(a.filters).toContainEqual(["keyword_trackers", "or", `active.eq.true,deactivated_at.gt."${S.started_at}"`]);
+    const agents = await import("../engage/agents");
+    expect(vi.mocked(agents.fireTrackerAgents).mock.calls.at(-1)![1].heard).toEqual([]);
+  });
+  it("one switched off before the call began: no AI call", async () => {
+    ai.calls = [];
+    const { db } = fake({ session: S, trackers: [{ ...T[0], id: "off-before", active: false, deactivated_at: "2026-11-15T09:00:00.000Z" }], segs: SEGS });
+    expect(await scanSmartTrackers("s1", db)).toBe(0);
+    expect(ai.calls).toEqual([]);
+  });
+});
+

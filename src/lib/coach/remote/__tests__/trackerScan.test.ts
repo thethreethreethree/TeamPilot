@@ -9,11 +9,15 @@ import { scanSessionTrackers } from "../trackerScan";
  * transcript version; writes are idempotent by inserting only hits not already stored (never ON CONFLICT, which
  * Postgres refuses on a table with an UPDATE rule); nothing throws.
  */
+/** Filters each read asked for (review round 76: the tracker read is bounded in the query). */
+const queried: Array<[string, string, unknown]> = [];
 function fake(session: Record<string, unknown> | null, segs: Array<Record<string, unknown>>, trackers: unknown[], stored: unknown[] = [], companyTz = "UTC") {
   const inserts: Array<{ rows: unknown }> = [];
   const from = (table: string) => {
     const b: Record<string, unknown> = {};
-    for (const m of ["select", "eq", "order", "range"]) b[m] = () => b; // range: the paged transcript read (Phase 16c)
+    for (const m of ["select", "order", "range"]) b[m] = () => b; // range: the paged transcript read (Phase 16c)
+    b.eq = (k: string, v: unknown) => (queried.push([table, k, v]), b);
+    b.or = (v: string) => (queried.push([table, "or", v]), b);
     if (table === "tracker_hits") b.upsert = () => { throw new Error("ON CONFLICT is refused on a rule table"); };
     b.maybeSingle = async () => ({ data: table === "companies" ? { timezone: companyTz } : session, error: null });
     b.then = (res: (v: unknown) => unknown) =>
@@ -106,5 +110,17 @@ describe("scanSessionTrackers — switched-off trackers (0621)", () => {
     expect(await scanSessionTrackers("s1", fake(S, segs, unknown).db)).toBe(0);
     await scanSessionTrackers("s1", fake(S, segs, T).db);
     expect(fire.mock.calls.at(-1)![1].heard).toEqual(["t1"]);
+  });
+});
+
+describe("scanSessionTrackers — the tracker read is bounded in the query (review round 76)", () => {
+  it("asks for live trackers and those off since the call began, never drafts", async () => {
+    queried.length = 0;
+    await scanSessionTrackers("s1", fake(S, [], T).db);
+    expect(queried).toContainEqual(["keyword_trackers", "draft", false]);
+    expect(queried).toContainEqual(["keyword_trackers", "or", `active.eq.true,deactivated_at.gt."${S.started_at}"`]);
+    queried.length = 0;
+    await scanSessionTrackers("s1", fake({ ...S, started_at: null }, [], T).db);
+    expect(queried).toContainEqual(["keyword_trackers", "or", "active.eq.true"]);
   });
 });

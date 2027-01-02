@@ -69,7 +69,10 @@ export async function GET(req: NextRequest) {
   const callIds = inScope.map((c) => String(c.id));
   const callInfo = new Map<string, { startedAt: string | null; channel: string | null; stageAtCall?: string | null }>(inScope.map((c) => [String(c.id), { startedAt: c.started_at ?? null, channel: c.context ?? null }]));
 
-  const { data: trackers, error: tErr } = await db.from("keyword_trackers").select("id, name, active, deactivated_at, starts_on, ends_on, channels, stages").eq("company_id", mgr.companyId).eq("draft", false); // 0352: a draft never ran, so it has no coverage to show (switched-off ones keep their past hits)
+  const { data: trackers, error: tErr } = await db.from("keyword_trackers").select("id, name, active, deactivated_at, starts_on, ends_on, channels, stages").eq("company_id", mgr.companyId).eq("draft", false) // 0352: a draft never ran, so it has no coverage to show (switched-off ones keep their past hits)
+    // One switched off before the period began heard none of its calls, so it isn't read; one switched off before the
+    // switch-off time was kept (no deactivated_at) still is (review round 76).
+    .or(`active.eq.true,deactivated_at.is.null,deactivated_at.gt."${since}"`);
   if (tErr) return fail("trackers", tErr.message);
   type TrackerRow = { id: string; name: string; active: boolean; deactivated_at?: string | null; starts_on: string | null; ends_on: string | null; channels: string[] | null; stages?: string[] | null };
   const trackerRows = (trackers ?? []) as TrackerRow[];

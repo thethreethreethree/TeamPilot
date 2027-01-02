@@ -122,15 +122,20 @@ export function newestLevelPerDeal(rows: Array<{ prospect_id: string; day: strin
  * verdict the board shows and the snapshots store (CLAUDE.md §2.2), with the company's limits and timezone — whose
  * newest snapshot from an earlier day (at most BACK_LOOKBACK_DAYS back) held another level. A deal with no such
  * snapshot doesn't fire, so switching an agent on never acts on every deal already at risk. Pure.
+ *
+ * `today`: a check during the day (a save, an analyzed call) also counts TODAY's snapshot, which the night run has
+ * already written by then (review round 76): keyed on yesterday's instead, the next night, reading today's as its prior,
+ * would claim a different key and act a second time for the same turn; and a deal today's snapshot already holds as at
+ * risk would act on a save though the night never would. The night run reads before it writes, so it never sees today's.
  */
-export function atRiskFires(agents: AgentRow[], deals: ProspectRow[], day: string, fired: Set<string>, prior: Map<string, PriorLevel>, limits: RiskLimits = DEFAULT_RISK_LIMITS, tz?: string | null): Array<{ agent: AgentRow; prospectId: string; fireKey: string }> {
+export function atRiskFires(agents: AgentRow[], deals: ProspectRow[], day: string, fired: Set<string>, prior: Map<string, PriorLevel>, limits: RiskLimits = DEFAULT_RISK_LIMITS, tz?: string | null, opts: { today?: boolean } = {}): Array<{ agent: AgentRow; prospectId: string; fireKey: string }> {
   const watching = agents.filter((a) => a.trigger.kind === "deal_at_risk");
   if (!watching.length) return [];
   const turned: Array<{ id: string; priorDay: string }> = [];
   for (const d of deals) {
     if (d.status !== "open") continue;
     const snap = prior.get(String(d.id));
-    if (!snap || snap.day >= day || snap.level === "at_risk") continue;
+    if (!snap || snap.day > day || (snap.day === day && !opts.today) || snap.level === "at_risk") continue;
     if (dealRisk(d, day, limits, tz).level !== "at_risk") continue;
     turned.push({ id: d.id, priorDay: snap.day });
   }
@@ -154,11 +159,12 @@ async function claimFire(admin: SupabaseClient, agentId: string, fireKey: string
 
 /**
  * The at-risk agents, checked the moment a deal changes (C-AI-60 "continuously", 2027-01-02), not only at night: a person
- * saving a deal's stage, next call, close date or another field can turn it at risk there and then. The same rule as the
- * night (atRiskFires: dealRisk's level against the newest snapshot from an EARLIER day, CLAUDE.md §2.2) and the same fire
- * key, so the night run and this check claim one fire between them (agent_fires, 0383) and a deal turning at risk acts
- * once. A deal with no earlier snapshot never fires, as at night. Never throws: the change is already saved, and the
- * night run still checks every deal.
+ * saving a deal, or a call on it being analyzed, can turn it at risk there and then. The same rule as the night
+ * (atRiskFires: dealRisk's level against the newest snapshot, CLAUDE.md §2.2), reading today's snapshot too when the night
+ * has already written it (review round 76), so this check and the next night derive the same fire key and claim one fire
+ * between them (agent_fires, 0383): a deal turning at risk acts once. A deal with no snapshot never fires, as at night.
+ * A failed read (agents, time zone, deal, limits, snapshot, claim) acts on nothing and answers null. Never throws: the
+ * change is already saved, and the night run still checks every deal.
  */
 export async function runAtRiskAgentsNow(admin: SupabaseClient, e: { companyId: string; prospectId: string }, now: Date = new Date()): Promise<{ acted: number } | null> {
   try {
@@ -169,7 +175,11 @@ export async function runAtRiskAgentsNow(admin: SupabaseClient, e: { companyId: 
     if (error) throw new Error(`agents read failed: ${error.message}`);
     const watching = (agents ?? []).filter((a) => a.trigger.kind === "deal_at_risk");
     if (!watching.length) return { acted: 0 };
-    const tz = await companyTimeZone(admin, e.companyId);
+    // The company's day decides which snapshot counts and the fire key: a failed read stops here rather than check the
+    // UTC day, which is not the night run's (review round 76).
+    const tzRead = await companyTimeZoneRead(admin, e.companyId);
+    if (!tzRead) throw new Error("timezone read failed");
+    const tz = tzRead.timezone;
     const day = dayIn(tz, now);
     const { limits } = await readRiskLimits(admin, e.companyId);
     const deals = await listProspects(admin, undefined, { companyId: e.companyId, ids: [e.prospectId], sentiment: true });
@@ -181,11 +191,11 @@ export async function runAtRiskAgentsNow(admin: SupabaseClient, e: { companyId: 
       .eq("company_id", e.companyId)
       .eq("prospect_id", e.prospectId)
       .gte("day", addDays(day, -BACK_LOOKBACK_DAYS))
-      .lt("day", day)
+      .lte("day", day)
       .order("day", { ascending: false })
       .limit(1);
-    if (sErr) throw new Error(`earlier snapshot read failed: ${sErr.message}`);
-    const fires = atRiskFires(watching, deals, day, new Set(), newestLevelPerDeal((rows ?? []) as Array<{ prospect_id: string; day: string; level: string | null }>), limits, tz);
+    if (sErr) throw new Error(`snapshot read failed: ${sErr.message}`);
+    const fires = atRiskFires(watching, deals, day, new Set(), newestLevelPerDeal((rows ?? []) as Array<{ prospect_id: string; day: string; level: string | null }>), limits, tz, { today: true });
     let acted = 0;
     for (const f of fires) {
       const claim = () => claimFire(admin, f.agent.id, f.fireKey, e.companyId); // the night run, or another save, may have it
@@ -244,6 +254,23 @@ export async function companyTimeZone(db: SupabaseClient, companyId: string): Pr
     return typeof tz === "string" && tz ? tz : null;
   } catch (e) {
     // A day boundary is never worth failing the request over: UTC, as for an unset timezone, and the cause is logged.
+    console.error(`[companyToday] timezone read threw company=${companyId}: ${e instanceof Error ? e.message : String(e)}`);
+    return null;
+  }
+}
+
+/** The company's timezone (null when unset), or null for the whole answer when the read failed: for a caller whose
+ *  result depends on the company's day and must not guess it (review round 76). */
+export async function companyTimeZoneRead(db: SupabaseClient, companyId: string): Promise<{ timezone: string | null } | null> {
+  try {
+    const { data, error } = await db.from("companies").select("timezone").eq("id", companyId).maybeSingle();
+    if (error) {
+      console.error(`[companyToday] timezone read failed company=${companyId}: ${error.message}`);
+      return null;
+    }
+    const tz = (data as { timezone?: unknown } | null)?.timezone;
+    return { timezone: typeof tz === "string" && tz ? tz : null };
+  } catch (e) {
     console.error(`[companyToday] timezone read threw company=${companyId}: ${e instanceof Error ? e.message : String(e)}`);
     return null;
   }
