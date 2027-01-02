@@ -31,7 +31,7 @@ trigger — exactly one of:
   {"kind": "call_linked"}
   {"kind": "deal_created"}  a new deal is added
   {"kind": "collateral_opened"}  the buyer opens collateral (a deck, a case study) the rep sent from the deal
-  {"kind": "deal_at_risk"}  an open deal turns at risk (two or more of its warnings, not counting a missing amount or to-do; checked each night)
+  {"kind": "deal_at_risk"}  an open deal turns at risk (two or more of its warnings, not counting a missing amount or to-do; checked when the deal is edited and each night)
   {"kind": "comment_tagged", "tag": "<1-40 of a-z, 0-9, _ or -, no #>"}  a manager's comment on a deal's call uses #tag
   {"kind": "contact_added", "role": "decision_maker"|"champion"|"user" (optional)}
   {"kind": "field_changed", "field": "amount"|"close_date"}

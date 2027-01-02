@@ -144,6 +144,61 @@ export function atRiskFires(agents: AgentRow[], deals: ProspectRow[], day: strin
   return out;
 }
 
+/** The once-only claim on a fire (0383): true when this caller has it, false when another run already does. */
+async function claimFire(admin: SupabaseClient, agentId: string, fireKey: string, companyId: string): Promise<boolean> {
+  const { error } = await admin.from("agent_fires").insert({ agent_id: agentId, fire_key: fireKey, company_id: companyId });
+  if (!error) return true;
+  if (error.code !== "23505") throw new Error(`claim failed: ${error.message}`);
+  return false;
+}
+
+/**
+ * The at-risk agents, checked the moment a deal changes (C-AI-60 "continuously", 2027-01-02), not only at night: a person
+ * saving a deal's stage, next call, close date or another field can turn it at risk there and then. The same rule as the
+ * night (atRiskFires: dealRisk's level against the newest snapshot from an EARLIER day, CLAUDE.md §2.2) and the same fire
+ * key, so the night run and this check claim one fire between them (agent_fires, 0383) and a deal turning at risk acts
+ * once. A deal with no earlier snapshot never fires, as at night. Never throws: the change is already saved, and the
+ * night run still checks every deal.
+ */
+export async function runAtRiskAgentsNow(admin: SupabaseClient, e: { companyId: string; prospectId: string }, now: Date = new Date()): Promise<{ acted: number } | null> {
+  try {
+    const { data: agents, error } = await fetchAllPagedResult<AgentRow>(
+      (f, t) => admin.from("agents").select("id, company_id, owner_id, name, trigger, actions, needs_approval").eq("company_id", e.companyId).eq("enabled", true).is("retired_at", null).order("created_at").order("id").range(f, t),
+      { label: "agents" },
+    );
+    if (error) throw new Error(`agents read failed: ${error.message}`);
+    const watching = (agents ?? []).filter((a) => a.trigger.kind === "deal_at_risk");
+    if (!watching.length) return { acted: 0 };
+    const tz = await companyTimeZone(admin, e.companyId);
+    const day = dayIn(tz, now);
+    const { limits } = await readRiskLimits(admin, e.companyId);
+    const deals = await listProspects(admin, undefined, { companyId: e.companyId, ids: [e.prospectId], sentiment: true });
+    if (deals === null) throw new Error("deal read failed");
+    if (!deals.length) return { acted: 0 };
+    const { data: rows, error: sErr } = await admin
+      .from("deal_warning_snapshots")
+      .select("prospect_id, day, level")
+      .eq("company_id", e.companyId)
+      .eq("prospect_id", e.prospectId)
+      .gte("day", addDays(day, -BACK_LOOKBACK_DAYS))
+      .lt("day", day)
+      .order("day", { ascending: false })
+      .limit(1);
+    if (sErr) throw new Error(`earlier snapshot read failed: ${sErr.message}`);
+    const fires = atRiskFires(watching, deals, day, new Set(), newestLevelPerDeal((rows ?? []) as Array<{ prospect_id: string; day: string; level: string | null }>), limits, tz);
+    let acted = 0;
+    for (const f of fires) {
+      const claim = () => claimFire(admin, f.agent.id, f.fireKey, e.companyId); // the night run, or another save, may have it
+      const r = await runAgent(admin, f.agent, f.prospectId, false, { fireKey: f.fireKey, claim });
+      if (r.acted) acted += 1;
+    }
+    return { acted };
+  } catch (err) {
+    console.error(`[at-risk-now] company=${e.companyId} deal=${e.prospectId} failed: ${err instanceof Error ? err.message : String(err)}`);
+    return null;
+  }
+}
+
 /** The fire key of a meeting-prep run: the deal and the booked date, so a call moved to another day fires again. */
 export const nextCallFireKey = (prospectId: string, date: string) => `nextcall:${prospectId}:${date}`;
 
@@ -393,12 +448,7 @@ async function fireCloseDateAgents(admin: SupabaseClient, companyId: string, dea
   const worker = async () => {
     for (let g = groups[next++]; g; g = groups[next++]) {
       for (const f of g) {
-        const claim = async () => {
-          const { error: clErr } = await admin.from("agent_fires").insert({ agent_id: f.agent.id, fire_key: f.fireKey, company_id: companyId });
-          if (!clErr) return true;
-          if (clErr.code !== "23505") throw new Error(`claim failed: ${clErr.message}`);
-          return false; // another run has it
-        };
+        const claim = () => claimFire(admin, f.agent.id, f.fireKey, companyId); // another run may have it
         try {
           const r = await runAgent(admin, f.agent, f.prospectId, false, { fireKey: f.fireKey, claim });
           if (r.acted) n += 1;

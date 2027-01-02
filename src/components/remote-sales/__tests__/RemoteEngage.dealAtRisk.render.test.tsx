@@ -53,7 +53,7 @@ describe("Engage → Agents, a deal turns at risk", () => {
     stub({ agents: [{ ...AGENT, needs_approval: false, trigger: { kind: "deal_at_risk" } }], runs: [], decisions: [], viewerId: "me" }, []);
     render(<RemoteEngage />);
     fireEvent.click(await screen.findByRole("tab", { name: "Agents" }));
-    expect(await screen.findByText(/When an open deal turns at risk on the board — two or more of its warnings, not counting a missing amount or to-do \(checked each night, once each time it turns\)/)).toBeTruthy();
+    expect(await screen.findByText(/When an open deal turns at risk on the board — two or more of its warnings, not counting a missing amount or to-do \(checked when the deal is edited and each night, once each time it turns\)/)).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Deal turned at risk" }));
     await waitFor(() => expect(screen.getByRole("button", { name: "A deal turns at risk" }).getAttribute("aria-pressed")).toBe("true"));
   });

@@ -21,6 +21,7 @@ import { hiddenFrom } from "@/lib/coach/remote/hidePhrases";
 import { runAgentsForStage, runAgentsForCallLinked, fireCallOutcomeOnLink, runAgentsForContactAdded, runAgentsForFieldChanged, fieldChanged, stageChanged, changeFireKey } from "@/lib/coach/remote/engage/agents";
 import { CATEGORY_REASONS, DEAL_CATEGORIES, LABEL_ID, categoryValue, parseCategoryList } from "@/lib/coach/remote/revenue/dealCategory";
 import { IsoDaySchema } from "@/lib/datetime/isoDay";
+import { runAtRiskAgentsNow } from "@/lib/coach/remote/revenue/daily";
 
 
 // Linking a call runs call-added agents after the reply, which may read the playbook (an AI call): the playbook
@@ -324,6 +325,9 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ pid
       console.error(`[prospect] event failed id=${pid}: ${error.message}`);
       return NextResponse.json({ error: "Couldn't save that change." }, { status: 500 });
     }
+    // C-AI-60 (2027-01-02): a change can turn the deal at risk now; its at-risk agents are checked after the reply, the
+    // night run's rule and fire key, so the two act once between them.
+    after(() => runAtRiskAgentsNow(createAdminClient(), { companyId: String(p.company_id), prospectId: pid }));
     // Engage plan E5 (0379): a stage change runs the company's agents whose trigger it fires, after the reply.
     if (body.kind === "stage" && before && !before.error) {
       const v = value as { status?: string; label?: string };

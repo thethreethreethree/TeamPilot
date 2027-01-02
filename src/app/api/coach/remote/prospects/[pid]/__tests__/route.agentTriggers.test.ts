@@ -18,6 +18,8 @@ vi.mock("@/lib/api/rateLimit", () => ({ rateLimit: () => null }));
 vi.mock("@/lib/api/resolveApiAuth", () => ({ resolveApiAuth: vi.fn(async () => ({ userId: "rep-1", companyId: "co1" })) }));
 vi.mock("@/lib/supabase/server", () => ({ createClient: vi.fn() }));
 vi.mock("@/lib/supabase/admin", () => ({ createAdminClient: vi.fn(() => ({})) }));
+const atRiskNow = vi.hoisted(() => vi.fn(async () => ({ acted: 0 })));
+vi.mock("@/lib/coach/remote/revenue/daily", () => ({ runAtRiskAgentsNow: atRiskNow }));
 vi.mock("@/lib/coach/remote/engage/agents", async (orig) => ({ ...(await orig<typeof import("@/lib/coach/remote/engage/agents")>()), runAgentsForContactAdded: agents.contact, runAgentsForFieldChanged: agents.field, runAgentsForCallLinked: agents.linked, fireCallOutcomeOnLink: agents.outcome }));
 vi.mock("@/lib/api/callerScopedDb", () => ({
   callerScopedDb: () => ({
@@ -55,6 +57,7 @@ beforeEach(() => {
   agents.linked.mockClear();
   agents.outcome.mockClear();
   agents.linkErr = null;
+  atRiskNow.mockClear();
 });
 
 describe("deal writes run agent triggers", () => {
@@ -120,5 +123,16 @@ describe("deal writes run agent triggers", () => {
     await runAfters();
     expect(agents.outcome).not.toHaveBeenCalled();
     expect(agents.linked).not.toHaveBeenCalled();
+  });
+  // C-AI-60 (2027-01-02): a saved change checks the deal's at-risk agents after the reply; a refused change checks nothing.
+  it("a saved change checks the deal's at-risk agents after the reply; a refused one doesn't", async () => {
+    expect((await post({ action: "set", kind: "close_date", value: "2026-11-01" })).status).toBe(200);
+    expect(atRiskNow).not.toHaveBeenCalled();
+    await runAfters();
+    expect(atRiskNow).toHaveBeenCalledWith(expect.anything(), { companyId: "co1", prospectId: PID });
+    atRiskNow.mockClear();
+    expect((await post({ action: "set", kind: "nope", value: 1 })).status).toBe(400);
+    await runAfters();
+    expect(atRiskNow).not.toHaveBeenCalled();
   });
 });
