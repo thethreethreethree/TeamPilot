@@ -53,11 +53,12 @@ const admin = {
     q.maybeSingle = async () =>
       table === "companies" && st.tzFail ? { data: null, error: { message: "companies down" } } : { data: table === "companies" ? { timezone: st.tz } : null, error: null };
     q.then = (r: (v: unknown) => unknown) => r(res(table));
-    q.insert = async (row: { agent_id: string; fire_key: string }) => {
+    q.insert = async (rows: { agent_id: string; fire_key: string } | Array<{ agent_id: string; fire_key: string }>) => {
       if (st.claimError) return { error: { code: st.claimError, message: "claim down" } };
-      const k = `${row.agent_id}|${row.fire_key}`;
-      if (st.claims.has(k)) return { error: { code: "23505", message: "dup" } };
-      st.claims.add(k);
+      // One insert of several rows is all or nothing, as Postgres does it (cross-exam round 79).
+      const ks = (Array.isArray(rows) ? rows : [rows]).map((row) => `${row.agent_id}|${row.fire_key}`);
+      if (ks.some((k) => st.claims.has(k))) return { error: { code: "23505", message: "dup" } };
+      for (const k of ks) st.claims.add(k);
       return { error: null };
     };
     return q;

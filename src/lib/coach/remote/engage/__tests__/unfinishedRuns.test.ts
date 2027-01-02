@@ -29,7 +29,7 @@ vi.mock("../../hidePhrases", () => ({ hiddenFrom: vi.fn(async () => new Set()) }
 vi.mock("../../askCoach", () => ({ askCoach: vi.fn() }));
 vi.mock("@/lib/supabase/admin", () => ({ createAdminClient: vi.fn() }));
 import { approveRun, callLinkedFireKey, changeFireKey, collateralOpenFireKey, commentTagFireKey, contactAddedFireKey, dealCreatedFireKey, outcomeDayKey, outcomeFireKey, runAgentsForCallOutcome } from "../agents";
-import { closeFireKey, nextCallFireKey, quietFireKey } from "../../revenue/daily";
+import { atRiskFireKey, closeFireKey, nextCallFireKey, quietFireKey } from "../../revenue/daily";
 import { CLAIMS_WINDOW, CUT_OFF_AFTER_MS, OUTCOME_PAIR_MS, readUnfinishedRuns, unfinishedRuns, type Claim, type Unfinished } from "../unfinishedRuns";
 
 const T0 = Date.parse("2026-12-20T10:00:00.000Z");
@@ -304,7 +304,18 @@ describe("drift guards", () => {
   it("every claim site is one this file accounts for (a new one needs its key shape checked here)", () => {
     const count = (f: string) => (readFileSync(path.join(root, f), "utf8").match(/from\("agent_fires"\)\.insert/g) ?? []).length;
     expect(count("src/lib/coach/remote/engage/agents.ts")).toBe(8);
-    expect(count("src/lib/coach/remote/revenue/daily.ts")).toBe(1);
+    expect(count("src/lib/coach/remote/revenue/daily.ts")).toBe(2);
+  });
+  it("an at-risk run's day key is never listed as a run that saved nothing (supervisor round 79)", () => {
+    const D = "11111111-1111-4111-8111-111111111111";
+    const turn = atRiskFireKey(D, "2027-01-01");
+    const today = atRiskFireKey(D, "2027-01-02");
+    // One insert: the same instant. The run is saved under the turn's key.
+    expect(unfinishedRuns([c(today), c(turn)], new Set([`a1|${turn}`]), NOW)).toEqual([]);
+    // Cut off before its run was saved: listed once, not twice.
+    expect(unfinishedRuns([c(today), c(turn)], none, NOW)).toEqual([{ agent_id: "a1", created_at: iso(T0), deal_id: D }]);
+    // Two separate turns (different instants, another agent) each stand on their own.
+    expect(unfinishedRuns([c(today, T0 + 1000), c(turn, T0), c(turn, T0, "a2")], none, NOW)).toHaveLength(3);
   });
   it("usage counts and the measure route read runs only, never claims", () => {
     for (const f of ["src/lib/coach/remote/engage/agentUsageRead.ts", "src/app/api/coach/remote/agents/[id]/measure/route.ts", "src/lib/coach/remote/engage/agentMeasure.ts"]) {

@@ -158,15 +158,21 @@ async function claimFire(admin: SupabaseClient, agentId: string, fireKey: string
 }
 
 /**
- * The claim on one at-risk turn (cross-exam round 78): today's key for the agent and deal first, then the turn's own key
- * (the earlier snapshot day), acting only when both are won. Every check (the night, a save, an analyzed call, a retry)
- * takes today's key the same way, so two checks racing over one turn, or a night retry that stored a new snapshot after
- * acting, meet on the same key and one acts: a deal's at-risk agent acts at most once per company day. Won today's and
- * lost the turn's means another check already acted on that turn; nothing acts. A failed claim throws (runAgent records it).
+ * The claim on one at-risk turn: today's key (atRiskFireKey on the company day the check runs) and the turn's own key (the
+ * earlier snapshot day) in ONE insert, so both are taken or neither is (cross-exam round 79). Every check (the night, a
+ * save, an analyzed call, a retry) takes today's key, so two checks racing over one turn, or a night retry that stored a
+ * new snapshot after acting, meet on the same key and one acts: a deal's at-risk agent acts at most once per company day.
+ * Today's key keeps the turns' shape on purpose: it is the key the next night derives when today's snapshot holds the
+ * deal as not at risk, so that night finds the turn taken. A check that loses either key stores nothing, so it never
+ * blocks a later turn that day; a failed insert stores nothing and throws (runAgent records it), so a retry can act. The
+ * run is saved under the turn's key; unfinishedRuns.ts knows today's key from its identical claim time.
  */
 export async function claimAtRiskTurn(admin: SupabaseClient, agentId: string, fireKey: string, todayKey: string, companyId: string): Promise<boolean> {
-  if (fireKey !== todayKey && !(await claimFire(admin, agentId, todayKey, companyId))) return false;
-  return claimFire(admin, agentId, fireKey, companyId);
+  const row = (fire_key: string) => ({ agent_id: agentId, fire_key, company_id: companyId });
+  const { error } = await admin.from("agent_fires").insert(fireKey === todayKey ? [row(fireKey)] : [row(todayKey), row(fireKey)]);
+  if (!error) return true;
+  if (error.code !== "23505") throw new Error(`claim failed: ${error.message}`);
+  return false;
 }
 
 /**
@@ -209,9 +215,9 @@ export async function runAtRiskAgentsNow(admin: SupabaseClient, e: { companyId: 
     if (sErr) throw new Error(`snapshot read failed: ${sErr.message}`);
     const fires = atRiskFires(watching, deals, day, new Set(), newestLevelPerDeal((rows ?? []) as Array<{ prospect_id: string; day: string; level: string | null }>), limits, tz, { today: true });
     let acted = 0;
-    // Today's key as well as the turn's (supervisor round 77, cross-exam round 78): the night may be mid-run, writing
-    // today's snapshot from a read made before this save ("not at risk"), and every later check would then key the same
-    // turn on today. claimAtRiskTurn takes today's first, so those checks and this one meet on one key.
+    // Today's key as well as the turn's (supervisor round 77, cross-exam rounds 78 and 79): the night may be mid-run,
+    // writing today's snapshot from a read made before this save ("not at risk"), and every later check would then key the
+    // same turn on today. claimAtRiskTurn takes both at once, so those checks and this one meet on one key.
     const todayKey = atRiskFireKey(e.prospectId, day);
     for (const f of fires) {
       const claim = () => claimAtRiskTurn(admin, f.agent.id, f.fireKey, todayKey, e.companyId); // the night, or another save, may have it
@@ -491,8 +497,8 @@ async function fireCloseDateAgents(admin: SupabaseClient, companyId: string, dea
   const worker = async () => {
     for (let g = groups[next++]; g; g = groups[next++]) {
       for (const f of g) {
-        // An at-risk turn also takes today's key (cross-exam round 78): a retry slot that stores today's snapshot after this
-        // run acted, with the deal recovered, would otherwise let a save later today key the same turn on today.
+        // An at-risk turn also takes today's key (cross-exam rounds 78 and 79): a retry slot that stores today's snapshot
+        // after this run acted, with the deal recovered, would otherwise let a save later today key the same turn on today.
         const claim = () =>
           f.agent.trigger.kind === "deal_at_risk"
             ? claimAtRiskTurn(admin, f.agent.id, f.fireKey, atRiskFireKey(f.prospectId, day), companyId)

@@ -33,9 +33,10 @@ const admin = {
     q.then = (r: (v: unknown) => unknown) => r({ data: table === "profiles" ? st.people : null, count: table === "deal_warning_snapshots" ? st.doneCount : 0, error: null });
     q.insert = async (rows: unknown) => {
       if (table === "agent_fires") {
-        const k = `${(rows as { agent_id: string }).agent_id}|${(rows as { fire_key: string }).fire_key}`;
-        if (st.claimSet.has(k)) return { error: { code: "23505", message: "dup" } };
-        st.claimSet.add(k);
+        // One insert of several rows is all or nothing, as Postgres does it (cross-exam round 79).
+        const ks = (Array.isArray(rows) ? rows : [rows]).map((r: { agent_id: string; fire_key: string }) => `${r.agent_id}|${r.fire_key}`);
+        if (ks.some((k) => st.claimSet.has(k))) return { error: { code: "23505", message: "dup" } };
+        for (const k of ks) st.claimSet.add(k);
         return { error: null };
       }
       if (st.dupOnce && Array.isArray(rows)) {
@@ -122,7 +123,7 @@ describe("runRevenueDaily with an at-risk agent", () => {
     expect(st.ran).toHaveLength(1);
     expect(again.fired).toBe(0);
   });
-  it("also takes today's key for the turn it acts on, so a save later the same day can't act on it again (cross-exam round 78)", async () => {
+  it("also takes today's key for the turn it acts on, so a save later the same day can't act on it again (cross-exam rounds 78 and 79)", async () => {
     st.companies = [{ id: "co1", timezone: "UTC" }];
     st.agents = [agent];
     st.deals = { co1: [risky("turned")] };

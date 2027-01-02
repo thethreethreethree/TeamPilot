@@ -3,7 +3,7 @@ import { describe, it, expect, vi, beforeEach } from "vitest";
 /**
  * Cross-exam round 78: a deal's at-risk agent acts at most once per company day. Two saves racing over one turn while the
  * night writes today's snapshot, and a night retry that stores today's snapshot after the night acted, both meet on
- * today's key (claimAtRiskTurn), so one acts.
+ * today's key (claimAtRiskTurn, one insert with the turn's key; cross-exam round 79), so one acts.
  */
 const st = vi.hoisted(() => ({
   agents: [] as unknown[],
@@ -15,6 +15,7 @@ const st = vi.hoisted(() => ({
   tzFail: false,
   tz: "America/New_York",
   claimError: null as string | null,
+  failKey: null as string | null, // an insert holding this key fails (as a timeout would), storing none of its rows
   hook: null as null | (() => Promise<void>),
 }));
 vi.mock("server-only", () => ({}));
@@ -54,11 +55,13 @@ const admin = {
     q.maybeSingle = async () =>
       table === "companies" && st.tzFail ? { data: null, error: { message: "companies down" } } : { data: table === "companies" ? { timezone: st.tz } : null, error: null };
     q.then = (r: (v: unknown) => unknown) => r(res(table));
-    q.insert = async (row: { agent_id: string; fire_key: string }) => {
+    q.insert = async (rows: { agent_id: string; fire_key: string } | Array<{ agent_id: string; fire_key: string }>) => {
       if (st.claimError) return { error: { code: st.claimError, message: "claim down" } };
-      const k = `${row.agent_id}|${row.fire_key}`;
-      if (st.claims.has(k)) return { error: { code: "23505", message: "dup" } };
-      st.claims.add(k);
+      // One insert of several rows is all or nothing, as Postgres does it (cross-exam round 79).
+      const ks = (Array.isArray(rows) ? rows : [rows]).map((row) => `${row.agent_id}|${row.fire_key}`);
+      if (st.failKey && ks.includes(st.failKey)) return { error: { code: "57014", message: "statement timeout" } };
+      if (ks.some((k) => st.claims.has(k))) return { error: { code: "23505", message: "dup" } };
+      for (const k of ks) st.claims.add(k);
       return { error: null };
     };
     return q;
@@ -79,6 +82,7 @@ beforeEach(() => {
   st.tzFail = false;
   st.tz = "America/New_York";
   st.claimError = null;
+  st.failKey = null;
   st.hook = null;
 });
 
@@ -106,11 +110,23 @@ describe("a deal's at-risk agent acts at most once per company day", () => {
     expect(await save("2026-11-27T18:00:00Z")).toEqual({ acted: 0 });
     expect(st.ran).toHaveLength(1);
   });
-  it("won today's key but lost the turn's: nothing acts, and the turn's key is not taken twice", async () => {
+  it("a check that loses the turn's key takes no key for today either, so a later turn that day can still act (cross-exam round 79)", async () => {
     st.snapshots = [{ prospect_id: "d1", day: "2026-11-26", level: "watch" }];
     st.claims.add(`a1|${atRiskFireKey("d1", "2026-11-26")}`); // another check already acted on this turn
-    expect(await save("2026-11-27T15:00:00Z")).toEqual({ acted: 0 });
-    expect(st.ran).toHaveLength(0);
-    expect(st.claims.has(`a1|${atRiskFireKey("d1", "2026-11-27")}`)).toBe(true);
+    expect(await save("2026-11-27T09:00:00Z")).toEqual({ acted: 0 });
+    expect(st.claims.has(`a1|${atRiskFireKey("d1", "2026-11-27")}`)).toBe(false);
+    // The deal recovers, the night stores 11-27 as watch, and it turns at risk again: that turn acts.
+    st.snapshots.push({ prospect_id: "d1", day: "2026-11-27", level: "watch" });
+    expect(await save("2026-11-27T15:00:00Z")).toEqual({ acted: 1 });
+    expect(st.ran.map((r) => r.fireKey)).toEqual([atRiskFireKey("d1", "2026-11-27")]);
+  });
+  it("a claim that fails after nothing was stored leaves the turn to a retry (cross-exam round 79)", async () => {
+    st.snapshots = [{ prospect_id: "d1", day: "2026-11-26", level: "watch" }];
+    // The turn's key fails to insert: nothing at all is stored, today's key included.
+    st.failKey = `a1|${atRiskFireKey("d1", "2026-11-26")}`;
+    expect(await save("2026-11-27T15:00:00Z")).toBeNull();
+    expect(st.claims.size).toBe(0);
+    st.failKey = null;
+    expect(await save("2026-11-27T15:05:00Z")).toEqual({ acted: 1 });
   });
 });

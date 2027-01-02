@@ -20,6 +20,9 @@ import { fetchAllPagedIn } from "@/lib/supabase/paginate";
  *   - approve:<runId> (approveRun): the run that carries out an approval is saved under approves_run, not a fire key;
  *   - outcome:d:<deal>:<outcome>:<day> (runAgentsForCallOutcome): the second claim a call-outcome run takes; its run is
  *     saved under the first key (outcome:s:… or outcome:a:…);
+ *   - atrisk:<deal>:<today> taken by claimAtRiskTurn in one insert with the turn's own atrisk: key, under which the run
+ *     is saved (supervisor round 79): one insert gives both claims the same created_at, so of two atrisk: claims of one
+ *     agent and deal at the same instant, one saved means the other is its day key; neither saved lists one, not two;
  *   - outcome:s:… / outcome:a:… whose run lost the day claim to another run of the same call: it stops without a run.
  *     Such a key is listed only when it is the partner of a day claim of the same agent: each day claim, oldest first,
  *     takes one first key not already taken, of the same agent, at most OUTCOME_PAIR_MS before it and with the same
@@ -86,8 +89,25 @@ export function unfinishedRuns(claims: Claim[], finished: ReadonlySet<string>, n
     taken.add(partner);
     if (!done(partner)) paired.add(partner);
   }
+  // An at-risk run's two claims, from one insert (claimAtRiskTurn): same agent, same deal, same created_at. The one with
+  // a run is the turn; the other is its day key. With neither saved, the newer day (today's key) is left out, so a cut-off
+  // run is listed once.
+  const atRiskGroups = new Map<string, Claim[]>();
+  for (const c of claims) {
+    if (!c.fire_key.startsWith("atrisk:")) continue;
+    const k = `${c.agent_id}|${dealOfKey(c.fire_key) ?? ""}|${c.created_at}`;
+    const g = atRiskGroups.get(k);
+    if (g) g.push(c);
+    else atRiskGroups.set(k, [c]);
+  }
+  const dayKeys = new Set<Claim>();
+  for (const g of atRiskGroups.values()) {
+    if (g.length < 2) continue;
+    const keep = g.find(done) ?? g.reduce((a, b) => (b.fire_key < a.fire_key ? b : a));
+    for (const c of g) if (c !== keep) dayKeys.add(c);
+  }
   return claims
-    .filter((c) => !noRunByDesign(c.fire_key) && !done(c) && at(c) < now - CUT_OFF_AFTER_MS && at(c) > edge && (!isOutcomeSource(c.fire_key) || paired.has(c)))
+    .filter((c) => !noRunByDesign(c.fire_key) && !dayKeys.has(c) && !done(c) && at(c) < now - CUT_OFF_AFTER_MS && at(c) > edge && (!isOutcomeSource(c.fire_key) || paired.has(c)))
     .sort((a, b) => at(b) - at(a))
     .map((c) => {
       const deal = dealOfKey(c.fire_key);

@@ -189,6 +189,7 @@ describe("scanSmartTrackers — switched-off smart trackers (cross-exam round 76
     const off = (id: string, at: string) => ({ ...T[0], id, active: false, deactivated_at: at });
     ai.text = JSON.stringify({ hits: [{ tracker: 1, line: 3, example: 1 }] });
     const a = fake({ session: S, trackers: [off("off-after", "2026-11-16T00:00:00.000Z"), off("off-before", "2026-11-15T09:00:00.000Z")], segs: SEGS });
+    const firedBefore = vi.mocked((await import("../engage/agents")).fireTrackerAgents).mock.calls.length;
     expect(await scanSmartTrackers("s1", a.db)).toBe(1);
     expect(ai.calls).toHaveLength(1);
     expect(ai.calls[0]!.userMessage).toContain("Locked in");
@@ -197,7 +198,8 @@ describe("scanSmartTrackers — switched-off smart trackers (cross-exam round 76
     expect(a.filters).toContainEqual(["keyword_trackers", "active", false]);
     expect(a.filters).toContainEqual(["keyword_trackers", "gt:deactivated_at", S.started_at]);
     const agents = await import("../engage/agents");
-    expect(vi.mocked(agents.fireTrackerAgents).mock.calls.at(-1)![1].heard).toEqual([]);
+    // A switched-off tracker's hit starts no agent: nothing live was heard, so no agent check runs (cross-exam round 79).
+    expect(vi.mocked(agents.fireTrackerAgents).mock.calls.length).toBe(firedBefore);
   });
   it("a repaired old call with the live cap full and more than that switched off since it started is read for all of them (cross-exam round 77)", async () => {
     ai.calls = [];

@@ -141,12 +141,19 @@ async function scanOnce(sessionId: string, client: SupabaseClient | undefined, o
     if (placeable.length === 0) return 0;
     // One AI read covers up to MAX_SMART_TRACKERS, the size the prompt and its answer limit are made for (cross-exam round
     // 78). A call has more only when it is read again after trackers were switched off since it happened; those are read
-    // in further groups. Live trackers come first, so the first group holds every live one: it failing is the call's
-    // read failing, as before. A later group failing keeps the hits already read (live trackers' agents still start) and
-    // marks the call unread (track.partial), so no smart tracker counts it as a miss.
-    const hits: SmartHit[] = [];
-    for (let i = 0; i < placeable.length; i += MAX_SMART_TRACKERS) {
-      const group = placeable.slice(i, i + MAX_SMART_TRACKERS);
+    // in further groups, at most MAX_SMART_READS reads in all (cross-exam round 79: each read carries the whole
+    // transcript and is paid for). Live trackers come first, so the first group holds every live one: it failing is the
+    // call's read failing, as before. Each group's hits are written as it lands, so a later group failing, or the route
+    // running out of time, keeps what was read (live trackers' agents still start). A group that fails, or trackers past
+    // the cap, mark the call unread (track.partial), so no smart tracker counts it as a miss.
+    const readable = placeable.slice(0, MAX_SMART_READS * MAX_SMART_TRACKERS);
+    if (readable.length < placeable.length) {
+      console.error(`[smartTrackerScan] ${placeable.length} trackers listened to call=${sessionId}; the first ${readable.length} are read and the call is left unread`);
+      track.partial = true;
+    }
+    let written = 0;
+    for (let i = 0; i < readable.length; i += MAX_SMART_TRACKERS) {
+      const group = readable.slice(i, i + MAX_SMART_TRACKERS);
       const first = i === 0;
       let got: SmartHit[] | null = null;
       let suppressed = false;
@@ -172,13 +179,19 @@ async function scanOnce(sessionId: string, client: SupabaseClient | undefined, o
         track.partial = true;
         continue;
       }
-      hits.push(...got);
+      // 0335/0420: a windowed tracker keeps only hits inside its window — the one rule (windowAllows), measured on the
+      // call's length (an untimed line, or a call of unknown length for an end/share window, can't be placed — left out).
+      const inside = got.filter((h) => windowAllows(windowOf.get(h.trackerId) ?? {}, atMsBySeq.get(h.seq) ?? null, callMs));
+      if (inside.length === 0) continue;
+      const n = await writeHits(admin, { sessionId, companyId, repId: String(s.agent_id), version, liveIds }, inside.map((h) => ({ trackerId: h.trackerId, seq: h.seq, atMs: atMsBySeq.get(h.seq) ?? null, speaker: h.speaker, matched: h.example })));
+      if (n === null) {
+        if (first) return null;
+        track.partial = true;
+        continue;
+      }
+      written += n;
     }
-    // 0335/0420: a windowed tracker keeps only hits inside its window — the one rule (windowAllows), measured on the
-    // call's length (an untimed line, or a call of unknown length for an end/share window, can't be placed — left out).
-    const inside = hits.filter((h) => windowAllows(windowOf.get(h.trackerId) ?? {}, atMsBySeq.get(h.seq) ?? null, callMs));
-    if (inside.length === 0) return 0;
-    return await writeHits(admin, { sessionId, companyId, repId: String(s.agent_id), version, liveIds }, inside.map((h) => ({ trackerId: h.trackerId, seq: h.seq, atMs: atMsBySeq.get(h.seq) ?? null, speaker: h.speaker, matched: h.example })));
+    return written;
   } catch (err) {
     console.error(`[smartTrackerScan] failed session=${sessionId}:`, err);
     return null;
@@ -187,6 +200,8 @@ async function scanOnce(sessionId: string, client: SupabaseClient | undefined, o
 
 /** How many switched-off smart trackers one call is read for: those switched off after it started, newest first. */
 const SWITCHED_OFF_READ_MAX = 200;
+/** The most AI reads one scan makes (cross-exam round 79): the live group and two of switched-off trackers. */
+const MAX_SMART_READS = 3;
 
 type Hit = { trackerId: string; seq: number; atMs: number | null; speaker: string; matched: string };
 async function writeHits(admin: SupabaseClient, at: { sessionId: string; companyId: string; repId: string; version: number; liveIds?: Set<string> }, hits: Hit[]): Promise<number | null> {
@@ -205,7 +220,8 @@ async function writeHits(admin: SupabaseClient, at: { sessionId: string; company
     return null;
   }
   // Engage E5 (0380): agents watching a tracker heard on this call for the first time.
-  if (!iErr) await fireTrackerAgents(admin, { companyId: at.companyId, sessionId: at.sessionId, version: at.version, heard: fresh.map((h) => h.trackerId).filter((id) => !at.liveIds || at.liveIds.has(id)) });
+  const heard = fresh.map((h) => h.trackerId).filter((id) => !at.liveIds || at.liveIds.has(id));
+  if (!iErr && heard.length) await fireTrackerAgents(admin, { companyId: at.companyId, sessionId: at.sessionId, version: at.version, heard });
   return fresh.length;
 }
 
