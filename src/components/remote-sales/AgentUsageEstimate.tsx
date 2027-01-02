@@ -14,6 +14,23 @@ import { ACTION_WORD, ENGINE_WORD, isAiAction, type UsageEstimate } from "@/lib/
  */
 type Resp = { estimate: UsageEstimate; sameTriggerAgents: number; capped: boolean; rules: { days: number; minEngineCalls: number; matchCap: number } };
 const num = (x: number) => x.toLocaleString();
+/**
+ * The whole shape the box reads (cross-exam round 81): a 200 from a proxy page or an older server missing any field is a
+ * failed read with Try again, never a crash of the agent editor around it. Pure.
+ */
+export function isUsageResp(b: unknown): b is Resp {
+  const n = (x: unknown) => typeof x === "number" && Number.isFinite(x);
+  const nOrNull = (x: unknown) => x === null || n(x);
+  const o = (x: unknown): x is Record<string, unknown> => !!x && typeof x === "object";
+  if (!o(b) || !o(b.estimate) || !o(b.rules)) return false;
+  const e = b.estimate;
+  const r = b.rules;
+  if (!n(r.days) || !n(r.minEngineCalls)) return false;
+  if (!Array.isArray(e.steps) || !e.steps.every((s) => o(s) && typeof s.kind === "string" && s.kind in ACTION_WORD && n(s.samples) && nOrNull(s.inputPerCall) && nOrNull(s.outputPerCall))) return false;
+  if (!o(e.perRun) || !n(e.perRun.calls) || !nOrNull(e.perRun.tokens)) return false;
+  if (!nOrNull(e.runs) || !nOrNull(e.runsPerMonth)) return false;
+  return e.perMonth === null || (o(e.perMonth) && n(e.perMonth.calls) && nOrNull(e.perMonth.tokens));
+}
 const many = (x: number, one: string, more = `${one}s`) => `${num(x)} ${x === 1 ? one : more}`;
 
 export function AgentUsageEstimate({ trigger, actions }: { trigger: Record<string, unknown>; actions: string[] }) {
@@ -27,10 +44,9 @@ export function AgentUsageEstimate({ trigger, actions }: { trigger: Record<strin
     try {
       const r = await fetch(`/api/coach/remote/agents/usage-estimate?${query}`, { cache: "no-store" });
       if (!r.ok) throw new Error(String(r.status));
-      const body = (await r.json()) as Resp;
-      // A 200 without the estimate (a proxy page, an older server) is a failed read, never a crash of the editor
-      // around it (review round 81).
-      if (!Array.isArray(body?.estimate?.steps) || !body.estimate.perRun || !body.rules) throw new Error("bad estimate");
+      const body: unknown = await r.json();
+      // A 200 without the whole estimate (a proxy page, an older server) is a failed read (review round 81).
+      if (!isUsageResp(body)) throw new Error("bad estimate");
       if (mine !== seq.current) return SUPERSEDED;
       setData({ q: query, r: body });
       setFailed(false);

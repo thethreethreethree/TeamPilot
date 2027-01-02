@@ -114,7 +114,8 @@ describe("scanSmartTrackers", () => {
     ai.text = "not json";
     f = fake({ session: S, trackers: T, segs: SEGS });
     await scanSmartTrackers("s1", f.db, { onlyTrackerId: "t1" });
-    expect(f.scans).toEqual([]);
+    // A failed backfill leaves the call unread for its tracker alone (cross-exam round 81), never for the others.
+    expect(f.scans).toEqual([{ company_id: "co1", session_id: "s1", rep_id: "rep1", ok: false, unread_tracker_ids: ["t1"] }]);
     f = fake({ session: S, trackers: [], segs: SEGS });
     await scanSmartTrackers("s1", f.db);
     expect(f.scans).toEqual([]);

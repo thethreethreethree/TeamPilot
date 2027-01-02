@@ -12,7 +12,7 @@ const st = vi.hoisted(() => ({
   // Each claim's database time (cross-exam round 80).
   claims: new Map<string, string>(),
   now: "",
-  fireKey: null as string | null,
+  fireKey: null as string[] | null,
   ran: [] as Array<{ fireKey: string }>,
   q: { lte: null as string | null, gte: null as string | null, asc: false },
   tzFail: false,
@@ -42,14 +42,16 @@ const snapRows = () =>
 const res = (table: string) => {
   if (table === "agents") return { data: st.agents, error: null };
   if (table === "deal_warning_snapshots") return { data: snapRows(), error: null };
-  if (table === "agent_fires") return { data: [...st.claims].filter(([k]) => k.endsWith(`|${st.fireKey}`)).map(([k, at]) => ({ agent_id: k.split("|")[0], fire_key: k.slice(k.indexOf("|") + 1), created_at: at })), error: null };
+  if (table === "agent_fires") return { data: [...st.claims].filter(([k]) => (st.fireKey ?? []).some((f) => k.endsWith(`|${f}`))).map(([k, at]) => ({ agent_id: k.split("|")[0], fire_key: k.slice(k.indexOf("|") + 1), created_at: at })), error: null };
   return { data: [], error: null };
 };
 const admin = {
   from: (table: string) => {
     const q: Record<string, unknown> = {};
     for (const m of ["select", "is", "limit", "lt", "in"]) q[m] = () => q;
-    q.eq = (c: string, v: string) => (table === "agent_fires" && c === "fire_key" && (st.fireKey = v), q);
+    q.eq = (c: string, v: string) => (table === "agent_fires" && c === "fire_key" && (st.fireKey = [v]), q);
+    // The save reads the day keys of the snapshot's day and the next (cross-exam round 81).
+    q.in = (c: string, v: string[]) => (table === "agent_fires" && c === "fire_key" && (st.fireKey = v), q);
     q.order = (c: string, o?: { ascending?: boolean }) => {
       if (table === "deal_warning_snapshots" && c === "day") st.q.asc = o?.ascending !== false;
       return q;

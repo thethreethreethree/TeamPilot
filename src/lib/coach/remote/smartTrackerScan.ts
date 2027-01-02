@@ -31,13 +31,56 @@ export async function scanSmartTrackers(sessionId: string, client?: SupabaseClie
   // Trackers a group couldn't read, or past the reads one scan makes (cross-exam round 78, supervisor round 80), are named
   // on the row (0627): those trackers leave the call out, and the ones that were read keep it.
   if (!opts.onlyTrackerId && t.heard && t.at) {
-    const whole = n === null || !!t.suppressed;
+    const whole = n === null || !!t.suppressed || !!t.unknownUnread;
     await recordScan(t.at, !whole && !t.unread?.size, whole ? null : t.unread);
   }
+  // A backfill's read that worked puts the call's row back as it was (cross-exam round 81); one that failed keeps the
+  // call unread for the new tracker.
+  if (opts.onlyTrackerId && t.restore && n !== null && !t.suppressed) await t.restore();
   return n;
 }
 
-type ScanTrack = { at?: { admin: SupabaseClient; companyId: string; sessionId: string; repId: string }; heard?: boolean; suppressed?: boolean; unread?: Set<string> };
+/** `unknownUnread` (supervisor round 81): some trackers that listened can't be named (past the switched-off read), so the
+ * call is recorded not read for every smart tracker rather than read for ones never asked about it. */
+type ScanTrack = { at?: { admin: SupabaseClient; companyId: string; sessionId: string; repId: string }; heard?: boolean; suppressed?: boolean; unread?: Set<string>; unknownUnread?: boolean; restore?: () => Promise<void> };
+
+/**
+ * A new smart tracker's backfill (cross-exam round 81): it writes no outcome of its own, so a read of it that failed left
+ * the call's older "read" row standing and the call counted as read, and silent, for a tracker never asked about it.
+ * Before the read, the call is marked unread for this tracker too (merged into its newest row; a row already unread for
+ * every tracker is left alone). The returned restore, run when the read worked, puts the row back as it was, unless a
+ * newer row landed meanwhile. A failed read of the newest row marks the call unread for every tracker and reads nothing.
+ */
+async function backfillPending(at: NonNullable<ScanTrack["at"]>, trackerId: string): Promise<{ read: boolean; restore: (() => Promise<void>) | null }> {
+  type Row = { id: number; ok: boolean; unread_tracker_ids?: string[] | null };
+  const newest = async (): Promise<Row | null | undefined> => {
+    const { data, error } = await at.admin.from("smart_tracker_scans").select("id, ok, unread_tracker_ids").eq("session_id", at.sessionId).order("id", { ascending: false }).limit(1);
+    if (error) {
+      console.error(`[smartTrackerScan] scan row read failed session=${at.sessionId}: ${error.message}`);
+      return undefined;
+    }
+    // Newest by id whatever order came back.
+    return ((data ?? []) as Row[]).reduce<Row | null>((a, r) => (!a || Number(r.id) > Number(a.id) ? r : a), null);
+  };
+  const prev = await newest();
+  if (prev === undefined) {
+    await recordScan(at, false);
+    return { read: false, restore: null };
+  }
+  const had = prev && prev.ok === false ? (Array.isArray(prev.unread_tracker_ids) ? prev.unread_tracker_ids.map(String) : []) : null;
+  if (had && had.length === 0) return { read: true, restore: null }; // already unread for every tracker
+  const pending = new Set([...(had ?? []), trackerId]);
+  await recordScan(at, false, pending);
+  const same = (r: Row | null | undefined) => !!r && r.ok === false && Array.isArray(r.unread_tracker_ids) && r.unread_tracker_ids.length === pending.size && r.unread_tracker_ids.every((x) => pending.has(String(x)));
+  return {
+    read: true,
+    restore: async () => {
+      if (!same(await newest())) return; // a newer scan's row stands
+      const left = new Set((had ?? []).filter((x) => x !== trackerId));
+      await recordScan(at, left.size === 0, left);
+    },
+  };
+}
 
 async function recordScan(at: NonNullable<ScanTrack["at"]>, ok: boolean, unread: ReadonlySet<string> | null = null): Promise<void> {
   try {
@@ -70,9 +113,10 @@ async function scanOnce(sessionId: string, client: SupabaseClient | undefined, o
     };
     // The route caps live smart trackers at MAX_SMART_TRACKERS; oldest first so an over-cap race drops the newest.
     const [liveRead, offRead] = await Promise.all([
-      trackerRead().eq("active", true).order("created_at", { ascending: true }).limit(MAX_SMART_TRACKERS),
+      // One past each limit (supervisor round 81), so a tracker the limit leaves out is known to exist.
+      trackerRead().eq("active", true).order("created_at", { ascending: true }).limit(MAX_SMART_TRACKERS + 1),
       callStart
-        ? trackerRead().eq("active", false).gt("deactivated_at", callStart).order("deactivated_at", { ascending: false }).limit(SWITCHED_OFF_READ_MAX)
+        ? trackerRead().eq("active", false).gt("deactivated_at", callStart).order("deactivated_at", { ascending: false }).limit(SWITCHED_OFF_READ_MAX + 1)
         : Promise.resolve({ data: [], error: null }),
     ]);
     const tErr = liveRead.error ?? offRead.error;
@@ -80,22 +124,43 @@ async function scanOnce(sessionId: string, client: SupabaseClient | undefined, o
       console.error(`[smartTrackerScan] trackers read failed company=${companyId}: ${tErr.message}`);
       return null;
     }
-    const offRows = (offRead.data ?? []) as Array<{ deactivated_at?: string | null }>;
-    if (offRows.length >= SWITCHED_OFF_READ_MAX) console.error(`[smartTrackerScan] ${SWITCHED_OFF_READ_MAX}+ trackers switched off since call=${sessionId} started; the latest switched off are read`);
-    const liveRows = (liveRead.data ?? []) as Array<{ id?: unknown }>;
+    const unread = (ids: Array<{ id: unknown }>) => {
+      track.unread ??= new Set();
+      for (const x of ids) track.unread.add(String(x.id));
+    };
+    const offAll = (offRead.data ?? []) as Array<{ id?: unknown; deactivated_at?: string | null }>;
+    const offRows = offAll.slice(0, SWITCHED_OFF_READ_MAX);
+    if (offAll.length > SWITCHED_OFF_READ_MAX) {
+      console.error(`[smartTrackerScan] over ${SWITCHED_OFF_READ_MAX} trackers switched off since call=${sessionId} started; the latest are read and the call is recorded not read`);
+      if (!opts.onlyTrackerId) track.unknownUnread = true;
+    }
+    const liveAll = (liveRead.data ?? []) as Array<{ id?: unknown }>;
+    const liveRows = liveAll.slice(0, MAX_SMART_TRACKERS);
+    // Past the live cap only through a race with the route's cap (the newest are left out): named, so only they lose it.
+    const overCap = liveAll.slice(MAX_SMART_TRACKERS);
     const tr = [...liveRows, ...offRows.filter((t) => listensBefore(t.deactivated_at, callStart))];
     // Agents watch live trackers only: a switched-off tracker's hit never starts one (as trackerScan).
     const liveIds = new Set(liveRows.map((t) => String(t.id)));
     // A dated tracker (0344) counts only on calls inside its dates — filtered before any AI call is made.
     type Row = TrackerWindow & { id: string; name: string; phrases: string[]; side: SmartTracker["side"]; mode?: string | null; starts_on?: string | null; ends_on?: string | null; channels?: string[] | null; stages?: string[] | null };
     // A tracker's dates are the company's calendar days (2026-12-06) — its time zone read only when a tracker is dated.
-    const timeZone = ((tr ?? []) as Row[]).some((t) => t.starts_on || t.ends_on) ? (await getScheduleSettings(admin, companyId)).timezone : "UTC";
+    const timeZone = ([...tr, ...overCap] as Row[]).some((t) => t.starts_on || t.ends_on) ? (await getScheduleSettings(admin, companyId)).timezone : "UTC";
     const dated = ((tr ?? []) as Row[]).filter((t) => trackerAppliesTo({ ...t, timeZone }, (s.started_at as string | null) ?? null, (s.context as string | null) ?? null));
     // 0420 (Phase 16c): a staged tracker counts only when the call's deal was at one of its stages — decided before any
-    // AI call is made; a failed read skips those trackers (never "any stage").
+    // AI call is made; a failed read leaves those trackers out (never "any stage") and names them not read (supervisor
+    // round 81: dropped silently, the call read as read for them, so a later good read counted a miss).
     let stage: string | null | "failed" = null;
     if (dated.some((t) => t.stages && t.stages.length)) stage = await stageAtCall(admin, companyId, sessionId, (s.started_at as string | null) ?? null);
     const scoped = dated.filter((t) => !(t.stages && t.stages.length) || (stage !== "failed" && stageAllows(t, stage)));
+    const stageUnread = stage === "failed" ? dated.filter((t) => t.stages && t.stages.length) : [];
+    const overCapListening = ((overCap ?? []) as Row[]).filter((t) => trackerAppliesTo({ ...t, timeZone }, (s.started_at as string | null) ?? null, (s.context as string | null) ?? null));
+    if (!opts.onlyTrackerId && (stageUnread.length || overCapListening.length || track.unknownUnread)) {
+      track.at = { admin, companyId, sessionId, repId: String(s.agent_id) };
+      track.heard = true;
+      unread([...stageUnread, ...overCapListening]);
+    }
+    // A backfill whose tracker's stage couldn't be read: never asked about this call, so the call is unread for it.
+    if (opts.onlyTrackerId && stageUnread.length) await backfillPending({ admin, companyId, sessionId, repId: String(s.agent_id) }, opts.onlyTrackerId);
     const windowOf = new Map<string, TrackerWindow>(scoped.map((t) => [String(t.id), { within_first_seconds: t.within_first_seconds ?? null, within_last_seconds: t.within_last_seconds ?? null, window_percent: t.window_percent ?? null, window_from: t.window_from ?? null }]));
     const trackers: SmartTracker[] = scoped
       .map((t) => ({
@@ -150,10 +215,6 @@ async function scanOnce(sessionId: string, client: SupabaseClient | undefined, o
     // running out of time, keeps what was read (live trackers' agents still start). The trackers of a group that fails,
     // and those past the cap, are the call's unread ones (track.unread, 0627): only they leave it out (supervisor round 80).
     const readable = placeable.slice(0, MAX_SMART_READS * MAX_SMART_TRACKERS);
-    const unread = (ids: SmartTracker[]) => {
-      track.unread ??= new Set();
-      for (const x of ids) track.unread.add(x.id);
-    };
     if (readable.length < placeable.length) {
       console.error(`[smartTrackerScan] ${placeable.length} trackers listened to call=${sessionId}; the first ${readable.length} are read, the rest left unread`);
       unread(placeable.slice(readable.length));
@@ -162,6 +223,11 @@ async function scanOnce(sessionId: string, client: SupabaseClient | undefined, o
     // "read" row (or none) would count the call as read for trackers never asked about it. The outcome row, written when
     // the scan ends, supersedes this one. A backfill records nothing, so writes none.
     if (!opts.onlyTrackerId) await recordScan(track.at, false);
+    else {
+      const b = await backfillPending(track.at, opts.onlyTrackerId);
+      if (!b.read) return null;
+      track.restore = b.restore ?? undefined;
+    }
     let written = 0;
     for (let i = 0; i < readable.length; i += MAX_SMART_TRACKERS) {
       const group = readable.slice(i, i + MAX_SMART_TRACKERS);

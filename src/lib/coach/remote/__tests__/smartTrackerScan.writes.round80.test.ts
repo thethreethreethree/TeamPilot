@@ -116,9 +116,24 @@ describe("a scan cut off mid-read (the route runs out of time)", () => {
     expect(f.scans.map((s) => s.ok)).toEqual([false, true]);
     expect(unreadFor(await unreadSmartCalls(f.db, ["s1"]), "live0")?.has("s1")).toBe(false);
   });
-  it("a backfill of one tracker writes no row at all", async () => {
+  it("a backfill of one tracker marks the call unread for that tracker alone while it reads, then puts the row back (cross-exam round 81)", async () => {
     const f = fake({ trackers: live });
     await scanSmartTrackers("s1", f.db, { onlyTrackerId: "live0" });
-    expect(f.scans).toEqual([]);
+    expect(f.scans.map((s) => [s.ok, s.unread_tracker_ids ?? null])).toEqual([[false, ["live0"]], [true, null]]);
+  });
+  it("a backfill over a row already unread for some trackers keeps them unread after it works", async () => {
+    const f = fake({ trackers: live });
+    f.scans.push({ id: 1, session_id: "s1", ok: false, unread_tracker_ids: ["live5"] });
+    await scanSmartTrackers("s1", f.db, { onlyTrackerId: "live0" });
+    const u = await unreadSmartCalls(f.db, ["s1"]);
+    expect(unreadFor(u, "live0")?.has("s1")).toBe(false);
+    expect(unreadFor(u, "live5")?.has("s1")).toBe(true);
+    expect(unreadFor(u, "live1")?.has("s1")).toBe(false);
+  });
+  it("a backfill over a row unread for every tracker writes nothing and leaves it so", async () => {
+    const f = fake({ trackers: live });
+    f.scans.push({ id: 1, session_id: "s1", ok: false });
+    await scanSmartTrackers("s1", f.db, { onlyTrackerId: "live0" });
+    expect(f.scans).toHaveLength(1);
   });
 });

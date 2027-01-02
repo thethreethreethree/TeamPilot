@@ -2,6 +2,7 @@ import "server-only";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { fetchAllPagedIn, fetchAllPagedResult } from "@/lib/supabase/paginate";
 import { dealRisk, DEFAULT_RISK_LIMITS, lastContactAt, type RiskLimits } from "../dealRisk";
+import { accountQuietFires, quietAccounts, readAccountCalls } from "./accountQuiet";
 import { listProspects, type ProspectRow } from "../prospects";
 import { runAgent, type AgentRow } from "../engage/agents";
 import { sendRenewalAlerts } from "./renewals";
@@ -150,8 +151,11 @@ export function actedBeforeSnapshot(dayClaimAt: string | undefined, snap: PriorL
  * would claim a different key and act a second time for the same turn; and a deal today's snapshot already holds as at
  * risk would act on a save though the night never would. The night run reads before it writes, so it never sees today's.
  *
- * `dayClaims` (cross-exam round 80): "agent|atRiskDayKey" → when it was taken. A turn whose snapshot day has a day key
- * taken after that snapshot's read already acted (actedBeforeSnapshot) and is left out.
+ * `dayClaims` (cross-exam round 80): "agent|atRiskDayKey" → when it was taken. A turn whose snapshot day, or the day
+ * after it, has a day key taken after that snapshot's read already acted (actedBeforeSnapshot) and is left out. The day
+ * after (cross-exam round 81): a night that writes its snapshot past the company's midnight lets a save on the next day
+ * act before it, under that next day's key; if that next night is then missed, the key of the snapshot's own day alone
+ * would miss it, and a later check would act twice.
  */
 export function atRiskFires(agents: AgentRow[], deals: ProspectRow[], day: string, fired: Set<string>, prior: Map<string, PriorLevel>, limits: RiskLimits = DEFAULT_RISK_LIMITS, tz?: string | null, opts: { today?: boolean; dayClaims?: ReadonlyMap<string, string> } = {}): Array<{ agent: AgentRow; prospectId: string; fireKey: string }> {
   const watching = agents.filter((a) => a.trigger.kind === "deal_at_risk");
@@ -169,7 +173,8 @@ export function atRiskFires(agents: AgentRow[], deals: ProspectRow[], day: strin
     for (const t of turned) {
       const fireKey = atRiskFireKey(t.id, t.priorDay);
       if (fired.has(`${a.id}|${fireKey}`)) continue;
-      if (actedBeforeSnapshot(opts.dayClaims?.get(`${a.id}|${atRiskDayKey(t.id, t.priorDay)}`), t.snap)) continue;
+      const claimOn = (d: string) => opts.dayClaims?.get(`${a.id}|${atRiskDayKey(t.id, d)}`);
+      if (actedBeforeSnapshot(claimOn(t.priorDay), t.snap) || actedBeforeSnapshot(claimOn(addDays(t.priorDay, 1)), t.snap)) continue;
       out.push({ agent: a, prospectId: t.id, fireKey });
     }
   }
@@ -245,15 +250,15 @@ export async function runAtRiskAgentsNow(admin: SupabaseClient, e: { companyId: 
     if (sErr && isMissingColumnError(sErr, "read_at")) ({ data: rows, error: sErr } = await snapRead("prospect_id, day, level")); // 0627 not applied
     if (sErr) throw new Error(`snapshot read failed: ${sErr.message}`);
     const prior = newestLevelPerDeal((rows ?? []) as unknown as Array<{ prospect_id: string; day: string; level: string | null; read_at?: string | null }>);
-    // The day key of the snapshot's day, per agent (cross-exam round 80): taken after that snapshot's read, the turn it
-    // missed already acted.
+    // The day keys of the snapshot's day and the day after, per agent (cross-exam rounds 80 and 81): taken after that
+    // snapshot's read, the turn it missed already acted.
     const dayClaims = new Map<string, string>();
     const snapDay = prior.get(String(e.prospectId))?.day;
     if (snapDay) {
-      const dk = atRiskDayKey(e.prospectId, snapDay);
+      const k = [atRiskDayKey(e.prospectId, snapDay), atRiskDayKey(e.prospectId, addDays(snapDay, 1))];
       for (let i = 0; i < watching.length; i += 50) {
         const chunk = watching.slice(i, i + 50).map((a) => a.id);
-        const { data: got, error: dErr } = await admin.from("agent_fires").select("agent_id, fire_key, created_at").eq("company_id", e.companyId).eq("fire_key", dk).in("agent_id", chunk);
+        const { data: got, error: dErr } = await admin.from("agent_fires").select("agent_id, fire_key, created_at").eq("company_id", e.companyId).in("fire_key", k).in("agent_id", chunk);
         if (dErr) throw new Error(`day claims read failed: ${dErr.message}`);
         for (const c of (got ?? []) as Array<{ agent_id: string; fire_key: string; created_at: string }>) dayClaims.set(`${c.agent_id}|${c.fire_key}`, String(c.created_at));
       }
@@ -412,7 +417,7 @@ export async function runRevenueDaily(admin: SupabaseClient, now: Date, budgetMs
       // "done today" mark, so writing them first meant a run that failed or was cut off in the agents was never retried
       // by the later slots. Now snapshots exist only after the agents finished; a retry re-runs them and the claims
       // (0383) keep any agent from acting twice. The agents don't read today's snapshots.
-      const fired = await fireCloseDateAgents(admin, co.id, deals, day, limits, co.timezone);
+      const fired = await fireCloseDateAgents(admin, co.id, deals, day, limits, co.timezone, now);
       if (fired === null) throw new Error("date agents failed");
       res.fired += fired.acted;
       if (fired.failed) throw new Error("date agents failed");
@@ -492,7 +497,7 @@ export const DEALS_AT_ONCE = 5;
  * claims couldn't be read. The agents that did act are counted either way, since their claims keep a retry from running
  * or counting them again (cross-exam round 57).
  */
-async function fireCloseDateAgents(admin: SupabaseClient, companyId: string, deals: ProspectRow[], day: string, limits: RiskLimits | null, tz?: string | null): Promise<{ acted: number; failed: boolean } | null> {
+async function fireCloseDateAgents(admin: SupabaseClient, companyId: string, deals: ProspectRow[], day: string, limits: RiskLimits | null, tz?: string | null, now: Date = new Date()): Promise<{ acted: number; failed: boolean } | null> {
   const { data: agents, error } = await fetchAllPagedResult<AgentRow & { created_at: string }>(
     (f, t) => admin.from("agents").select("id, company_id, owner_id, name, trigger, actions, needs_approval, created_at").eq("company_id", companyId).eq("enabled", true).is("retired_at", null).order("created_at").order("id").range(f, t),
     { label: "agents" },
@@ -501,7 +506,7 @@ async function fireCloseDateAgents(admin: SupabaseClient, companyId: string, dea
     console.error(`[revenue-daily] agents read failed company=${companyId}: ${error.message}`);
     return null;
   }
-  const dateAgents = (agents ?? []).filter((a) => a.trigger.kind === "close_date_near" || a.trigger.kind === "deal_gone_quiet" || a.trigger.kind === "next_call_tomorrow" || a.trigger.kind === "deal_at_risk");
+  const dateAgents = (agents ?? []).filter((a) => a.trigger.kind === "close_date_near" || a.trigger.kind === "deal_gone_quiet" || a.trigger.kind === "next_call_tomorrow" || a.trigger.kind === "deal_at_risk" || a.trigger.kind === "account_disengaging");
   if (!dateAgents.length) return { acted: 0, failed: false };
   // Fires already claimed (0383). The claim itself is the guard; this read only saves needless work. Review 2026-12-14:
   // it read EVERY claim the company ever made, of every agent kind — a table that only grows, past the paging backstop
@@ -535,7 +540,17 @@ async function fireCloseDateAgents(admin: SupabaseClient, companyId: string, dea
       priorFailed = true;
     } else prior = newestLevelPerDeal(rows ?? []);
   }
-  const fires = [...closeDateFires(dateAgents, deals, day, fired), ...(limits ? quietFires(dateAgents, deals, day, fired, limits) : []), ...nextCallFires(dateAgents, deals, day, fired), ...(limits && prior ? atRiskFires(dateAgents, deals, day, fired, prior, limits, tz, { dayClaims }) : [])];
+  // C-AI-60 accounts (2027-01-02): an account turning Disengaging, judged by the accounts list's own rule (accountQuiet.ts)
+  // on the same two-way calls. A failed read skips only these agents; the company is then retried by a later slot.
+  let acctFires: ReturnType<typeof accountQuietFires> = [];
+  let acctFailed = false;
+  if (dateAgents.some((a) => a.trigger.kind === "account_disengaging")) {
+    const accountIds = [...new Set(deals.map((d) => d.accountId).filter((x): x is string => !!x))];
+    const callsOf = accountIds.length ? await readAccountCalls(admin, accountIds) : new Map<string, string[]>();
+    if (callsOf) acctFires = accountQuietFires(dateAgents, quietAccounts(deals, callsOf, now.toISOString()), fired);
+    else acctFailed = true;
+  }
+  const fires = [...closeDateFires(dateAgents, deals, day, fired), ...(limits ? quietFires(dateAgents, deals, day, fired, limits) : []), ...nextCallFires(dateAgents, deals, day, fired), ...(limits && prior ? atRiskFires(dateAgents, deals, day, fired, prior, limits, tz, { dayClaims }) : []), ...acctFires];
   // Deals run side by side, at most DEALS_AT_ONCE, so one slow agent (a deal brief) no longer holds up every deal after it
   // until the run's time is gone (review round 55, the same defect the event triggers had). One deal's fires keep their
   // order: the last category agent still wins, and a later brief agent still finds the first one's brief. A run whose
@@ -550,7 +565,7 @@ async function fireCloseDateAgents(admin: SupabaseClient, companyId: string, dea
   }
   const groups = [...byDeal.values()];
   let n = 0;
-  let failed = priorFailed;
+  let failed = priorFailed || acctFailed;
   let next = 0;
   const worker = async () => {
     for (let g = groups[next++]; g; g = groups[next++]) {

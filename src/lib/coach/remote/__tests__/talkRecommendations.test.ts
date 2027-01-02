@@ -31,4 +31,14 @@ describe("talkRecommendations (C-CI-75)", () => {
     // Only the video half counts: neither side reaches five calls with a hit at those numbers, or the counts shrink.
     for (const x of r) expect(x.withCalls + x.withoutCalls).toBeLessThanOrEqual(10);
   });
+  // Supervisor round 81: a call the smart tracker never read is in neither group, so it can't make a "talk more" tip alone.
+  it("leaves out calls a smart tracker never read, from both groups", () => {
+    // Without the fix the 8 unread lost calls count "without it" and the tip reads 80% vs 20%; read-only, 2 lost remain.
+    const unread = new Set(lost.slice(2));
+    const r = talkRecommendations({ trackers: [tracker("t1", "Pricing", { unread })], hits }, sold, lost);
+    expect(r).toEqual([]);
+    const all = talkRecommendations({ trackers: [tracker("t1", "Pricing", { unread: new Set<string>() })], hits }, sold, lost);
+    expect(all[0]).toMatchObject({ withoutCalls: 10 });
+  });
 });
+

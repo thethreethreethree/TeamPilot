@@ -8,10 +8,10 @@ import { resolveApiAuth } from "@/lib/api/resolveApiAuth";
 import { getSession } from "@/lib/data/salesCoach";
 import { isRemoteContext } from "@/lib/coach/sessionContext";
 import { isSalesCall } from "@/lib/coach/v5/salesOnly";
-import { runBriefTemplate } from "@/lib/coach/remote/briefTemplatesRun";
+import { loadTrackerHits, runBriefTemplate, withTrackerAnswers } from "@/lib/coach/remote/briefTemplatesRun";
 import { loadLines } from "@/lib/coach/remote/followThrough";
 import { audioBaseIso } from "@/lib/coach/v5/segmentTiming";
-import type { Answer, Section } from "@/lib/coach/remote/briefTemplates";
+import { sectionTrackers, type Answer, type Section } from "@/lib/coach/remote/briefTemplates";
 import { readJsonObject } from "@/lib/api/readJsonObject";
 import { withAiRunClaim } from "@/lib/api/aiRunClaim";
 import { customBriefRunKey } from "@/lib/coach/remote/macroRunKeys";
@@ -58,9 +58,25 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ id: 
     console.error(`[custom-brief] read failed session=${id}: ${error.message}`);
     return NextResponse.json({ error: "Couldn't read that brief." }, { status: 500 });
   }
+  if (!data) return NextResponse.json({ available: true, brief: null });
+  // Tracker sections are read fresh here too (cross-exam round 81), as a run answers them (C-AI-03): a stored "wasn't
+  // heard" from before a tracker read the call, or before unread calls were told apart, is never shown as it was stored.
+  // The template's questions by the caller's company; its trackers' hits and reads through the caller's own client.
+  let answers = data.answers as Answer[];
+  const { data: t, error: tErr } = await createAdminClient().from("brief_templates").select("sections").eq("company_id", ctx.companyId).eq("id", templateId).maybeSingle();
+  if (tErr) {
+    console.error(`[custom-brief] template read failed session=${id}: ${tErr.message}`);
+    return NextResponse.json({ error: "Couldn't read that brief." }, { status: 500 });
+  }
+  const sections = (t?.sections ?? null) as Section[] | null;
+  if (sections && sectionTrackers(sections).length) {
+    const hits = await loadTrackerHits(db, id, loaded.version, sectionTrackers(sections));
+    if (!hits) return NextResponse.json({ error: "Couldn't read that brief." }, { status: 500 });
+    answers = withTrackerAnswers(answers, sections, hits, loaded.lines);
+  }
   return NextResponse.json({
     available: true,
-    brief: data ? { answers: data.answers as Answer[], transcriptVersion: Number(data.transcript_version), createdAt: String(data.created_at) } : null,
+    brief: { answers, transcriptVersion: Number(data.transcript_version), createdAt: String(data.created_at) },
   });
 }
 

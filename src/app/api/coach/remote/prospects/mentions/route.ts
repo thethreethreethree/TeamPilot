@@ -18,9 +18,11 @@ import { unreadFor, unreadSmartCalls } from "@/lib/coach/remote/smartScans";
  * 0339 hidden calls), so a deal's mentions are only what this person may hear. Read on demand by the Sources view, not
  * on every pipeline load. Ids go in chunks of 150; a failed read is a 500, never "nothing was mentioned".
  *
- * `unread` (supervisor round 80): tracker name → the compared deals a SMART tracker never heard — every readable call of
- * the deal was left unread for it (0561, 0627: its AI read failed or didn't run) and it wasn't heard — so Win/Loss leaves
- * them out of that tracker's "not mentioned" instead of counting a deal nobody read.
+ * `unread` (supervisor round 80): tracker name → the compared deals a SMART tracker never fully heard — a readable call of
+ * the deal was left unread for it (0561, 0627: its AI read failed or didn't run; cross-exam round 81: any call, not only
+ * all of them) and no tracker of that name was heard — so Win/Loss leaves them out of that name's "not mentioned" instead
+ * of resting it on a call nobody read. Win/Loss groups by name, so a name some keyword tracker also carries is judged by
+ * that tracker, which read every call (cross-exam round 81: a smart tracker's unread deals no longer drop out of it).
  */
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const CHUNK = 150;
@@ -113,6 +115,9 @@ export async function GET(req: NextRequest) {
   const smartUnread = smartIds.length ? await unreadSmartCalls(db, readable) : new Set<string>();
   if (!smartUnread) return fail("smart reads", "unreadSmartCalls");
   const unreadOf = new Map(smartIds.map((t) => [t, unreadFor(smartUnread, t) ?? new Set<string>()]));
+  // Names every one of whose trackers is smart: only those can be "not read yet" for a deal.
+  const smartSet = new Set(smartIds);
+  const smartOnlyNames = new Set([...nameOf].filter(([, n]) => [...nameOf].every(([id, m]) => m !== n || smartSet.has(id))).map(([, n]) => n));
 
   const mentions: Record<string, string[]> = {};
   const heard: Record<string, string[]> = {};
@@ -133,11 +138,13 @@ export async function GET(req: NextRequest) {
       }
     }
     if (names.size) mentions[pid] = [...names].sort();
+    const unreadNames = new Set<string>();
     for (const [t, skip] of unreadOf) {
-      if (!calls.length || ids.has(t) || !calls.every((s) => skip.has(s))) continue;
       const name = nameOf.get(t)!;
-      (unread[name] ??= []).push(pid);
+      if (!calls.length || names.has(name) || !smartOnlyNames.has(name) || !calls.some((s) => skip.has(s))) continue;
+      unreadNames.add(name);
     }
+    for (const name of unreadNames) (unread[name] ??= []).push(pid);
     if (ids.size) heard[pid] = [...ids].sort((a, b) => nameOf.get(a)!.localeCompare(nameOf.get(b)!));
   }
   return NextResponse.json(all ? { mentions, withCalls, heard, names: Object.fromEntries(nameOf), unread } : { mentions, withCalls, unread });

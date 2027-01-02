@@ -13,6 +13,8 @@ import { talkRecommendations } from "@/lib/coach/remote/talkRecommendations";
 import { coverageShare } from "@/lib/coach/remote/coverageShare";
 import { topPerformerIds } from "@/lib/coach/remote/teamNorms";
 import { stagesAtCalls } from "@/lib/coach/remote/trackerContext";
+import { unreadSmartCalls } from "@/lib/coach/remote/smartScans";
+import { unreadFor, type SmartUnread } from "@/lib/coach/remote/smartUnread";
 
 /**
  * GET /api/coach/remote/coverage?days=7|30|90 — what the team's phone/video calls cover: the share of calls each
@@ -69,12 +71,12 @@ export async function GET(req: NextRequest) {
   const callIds = inScope.map((c) => String(c.id));
   const callInfo = new Map<string, { startedAt: string | null; channel: string | null; stageAtCall?: string | null }>(inScope.map((c) => [String(c.id), { startedAt: c.started_at ?? null, channel: c.context ?? null }]));
 
-  const { data: trackers, error: tErr } = await db.from("keyword_trackers").select("id, name, active, deactivated_at, starts_on, ends_on, channels, stages").eq("company_id", mgr.companyId).eq("draft", false) // 0352: a draft never ran, so it has no coverage to show (switched-off ones keep their past hits)
+  const { data: trackers, error: tErr } = await db.from("keyword_trackers").select("id, name, kind, active, deactivated_at, starts_on, ends_on, channels, stages").eq("company_id", mgr.companyId).eq("draft", false) // 0352: a draft never ran, so it has no coverage to show (switched-off ones keep their past hits)
     // One switched off before the period began heard none of its calls, so it isn't read; one switched off before the
     // switch-off time was kept (no deactivated_at) still is (review round 76).
     .or(`active.eq.true,deactivated_at.is.null,deactivated_at.gt."${since}"`);
   if (tErr) return fail("trackers", tErr.message);
-  type TrackerRow = { id: string; name: string; active: boolean; deactivated_at?: string | null; starts_on: string | null; ends_on: string | null; channels: string[] | null; stages?: string[] | null };
+  type TrackerRow = { id: string; name: string; kind?: string | null; active: boolean; deactivated_at?: string | null; starts_on: string | null; ends_on: string | null; channels: string[] | null; stages?: string[] | null };
   const trackerRows = (trackers ?? []) as TrackerRow[];
   // A staged tracker (0420) listens only to calls whose deal was at its stages, so its share is over those (2026-12-08):
   // each call's stage is read the way the scan reads it (stagesAtCalls), only when some tracker has stages.
@@ -82,6 +84,14 @@ export async function GET(req: NextRequest) {
     const stages = await stagesAtCalls(db, mgr.companyId, inScope.map((c) => ({ id: String(c.id), startedAt: c.started_at ?? null })));
     if (stages === "failed") return fail("deal stages", "stagesAtCalls");
     for (const [id, info] of callInfo) info.stageAtCall = stages.get(id) ?? null;
+  }
+
+  // A smart tracker's calls it never read (0561, 0627; supervisor round 81), read through the same client: a failed read
+  // is a failed page, never a call counted "without it".
+  let smartUnread: SmartUnread | null = null;
+  if (trackerRows.some((t) => t.kind === "smart") && callIds.length) {
+    smartUnread = await unreadSmartCalls(db, callIds);
+    if (!smartUnread) return fail("smart reads", "unreadSmartCalls");
   }
 
   const hits: Array<{ trackerId: string; sessionId: string }> = [];
@@ -129,7 +139,7 @@ export async function GET(req: NextRequest) {
 
   // A tracker's dates are the company's calendar days (2026-12-06).
   const timeZone = (await getScheduleSettings(createAdminClient(), mgr.companyId)).timezone;
-  const trackerInput = trackerRows.map((t) => ({ id: String(t.id), name: t.name, active: t.active !== false, starts_on: t.starts_on, ends_on: t.ends_on, channels: t.channels, stages: t.stages ?? null, timeZone, deactivated_at: t.deactivated_at ?? null }));
+  const trackerInput = trackerRows.map((t) => ({ id: String(t.id), name: t.name, active: t.active !== false, starts_on: t.starts_on, ends_on: t.ends_on, channels: t.channels, stages: t.stages ?? null, timeZone, deactivated_at: t.deactivated_at ?? null, unread: t.kind === "smart" ? unreadFor(smartUnread, String(t.id)) : null }));
   const callsOf = (people: ReadonlySet<string>) => inScope.filter((c) => people.has(String(c.agent_id))).map((c) => String(c.id));
   const out = coverageShare({ callIds: rep ? callsOf(new Set([rep])) : callIds, callInfo, trackers: trackerInput, hits, intel });
 

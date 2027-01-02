@@ -134,8 +134,9 @@ describe("the runner", () => {
     const e = { companyId: "co1", prospectId: "d1", outcome: "meeting_booked", fireKey: "outcome:a:1" };
     await runAgentsForCallOutcome(admin, e);
     await runAgentsForCallOutcome(admin, e);
-    // Both keys in one insert each time (supervisor round 80); the second insert is refused whole.
-    expect(fires().map((f) => [f.row.agent_id, String(f.row.fire_key).replace(/\d{4}-\d{2}-\d{2}$/, "DAY")])).toEqual([["a1", "outcome:a:1"], ["a1", "outcome:d:d1:meeting_booked:DAY"], ["a1", "outcome:a:1"], ["a1", "outcome:d:d1:meeting_booked:DAY"]]);
+    // Both keys in one insert each time (supervisor round 80); the second insert is refused whole, and then this
+    // source's own key is offered alone (round 81), already taken here.
+    expect(fires().map((f) => [f.row.agent_id, String(f.row.fire_key).replace(/\d{4}-\d{2}-\d{2}$/, "DAY")])).toEqual([["a1", "outcome:a:1"], ["a1", "outcome:d:d1:meeting_booked:DAY"], ["a1", "outcome:a:1"], ["a1", "outcome:d:d1:meeting_booked:DAY"], ["a1", "outcome:a:1"]]);
     expect(st.claimed.size).toBe(2);
     const runs = st.inserts.filter((i) => i.table === "agent_runs");
     expect(runs).toHaveLength(1);

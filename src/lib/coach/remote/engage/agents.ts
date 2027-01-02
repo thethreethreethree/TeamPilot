@@ -42,6 +42,8 @@ export type Trigger =
   | { kind: "collateral_opened" }
   // C-AI-60 (2027-01-02): an open deal turns at risk — dealRisk's level, the board's verdict (nightly, once per spell).
   | { kind: "deal_at_risk" }
+  // C-AI-60 accounts (0628): an account turns Disengaging (activity.ts, nightly, once per quiet spell), on one deal of it.
+  | { kind: "account_disengaging" }
   // 0505 (C-CI-85): a manager's comment on one of the deal's calls carries this #tag (no "#", lower case).
   | { kind: "comment_tagged"; tag: string }
   // 0469 (C-AI-19): a contact joins a deal, optionally only with one role (once per agent, deal and contact).
@@ -678,11 +680,16 @@ export async function runAgentsForCallOutcome(admin: SupabaseClient, e: { compan
       // This source's own key (a re-save never fires twice) and the deal-outcome-day key (the same call logged in two
       // places fires once), in ONE insert (supervisor round 80): both are taken or neither is. Two inserts left this
       // source's key taken when the second failed for a moment, and the retry found it taken, so the action was lost.
+      // Lost to a key already taken (round 81, supervisor and cross-exam): this source's own key is then kept by itself,
+      // as before the single insert, so the call moved to another deal still never fires a second time (agent_fires has
+      // rules, so no ON CONFLICT). Either key taken already means another run acted; this one doesn't.
       const claim = async () => {
         const row = (fire_key: string) => ({ agent_id: a.id, fire_key, company_id: e.companyId });
         const { error: cErr } = await admin.from("agent_fires").insert([row(e.fireKey), row(await theDayKey())]);
         if (!cErr) return true;
         if (cErr.code !== "23505") throw new Error(`claim failed: ${cErr.message}`);
+        const { error: oErr } = await admin.from("agent_fires").insert(row(e.fireKey));
+        if (oErr && oErr.code !== "23505") console.error(`[agents] source key not kept agent=${a.id} key=${e.fireKey}: ${oErr.message}`);
         return false;
       };
       await runAgent(admin, a, e.prospectId, false, { ...(e.sessionId ? { sessionId: e.sessionId } : {}), fireKey: e.fireKey, claim, shared });

@@ -176,3 +176,27 @@ describe("GET coverage — what goes with a sale", () => {
     expect((await (await get()).json()).recommendations).toEqual([]);
   });
 });
+
+describe("GET coverage: calls a smart tracker never read (supervisor round 81)", () => {
+  beforeEach(() => {
+    st.rows.keyword_trackers = [{ id: "t1", name: "Pricing", active: true }, { id: "s1", name: "Budget talk", kind: "smart", active: true }];
+    st.rows.tracker_hits = [{ tracker_id: "t1", session_id: "c1" }, { tracker_id: "s1", session_id: "c1" }];
+  });
+  it("leaves a call out of a smart tracker's share when its read failed, for that tracker only", async () => {
+    // c2: the whole read failed; c3: read, but not for s1 (a later group); keyword tracker t1 keeps every call.
+    st.rows.smart_tracker_scans = [{ id: 1, session_id: "c2", ok: false, unread_tracker_ids: null }, { id: 2, session_id: "c3", ok: false, unread_tracker_ids: ["s1"] }];
+    const body = await (await get()).json();
+    expect(body.trackers.find((x: { id: string }) => x.id === "s1")).toMatchObject({ calls: 1, of: 2, share: 0.5 });
+    expect(body.trackers.find((x: { id: string }) => x.id === "t1")).toMatchObject({ calls: 1, of: 4 });
+    expect(st.ins).toContainEqual(["smart_tracker_scans", "session_id", ["c1", "c2", "c3", "c4"]]);
+  });
+  it("a failed read of the smart scans is a 500, never calls counted without it", async () => {
+    st.fail = "smart_tracker_scans";
+    expect((await get()).status).toBe(500);
+  });
+  it("with no smart tracker, the scans are not read", async () => {
+    st.rows.keyword_trackers = [{ id: "t1", name: "Pricing", active: true }];
+    expect((await get()).status).toBe(200);
+    expect(st.ins.some(([t]) => t === "smart_tracker_scans")).toBe(false);
+  });
+});

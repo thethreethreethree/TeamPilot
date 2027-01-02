@@ -106,6 +106,14 @@ export const AGENT_TEMPLATES: AgentTemplate[] = [
     trigger: { kind: "deal_at_risk" },
     actions: [{ kind: "brief" }, { kind: "notify", to: "rep" }, { kind: "todo", title: "Work on what put this deal at risk (its warnings are on the deal)", due_days: 1 }],
   },
+  // C-AI-60 accounts (2027-01-02, Gong's always-on account agents): act when an engaged account goes quiet.
+  {
+    key: "account_disengaging",
+    name: "Account going quiet",
+    why: "When an account that was talking with you goes quiet (Disengaging on the accounts list: no call or reply for 30 days), the brief of its main deal is written fresh and the rep is told, with a to-do to reach out this week.",
+    trigger: { kind: "account_disengaging" },
+    actions: [{ kind: "brief" }, { kind: "notify", to: "rep" }, { kind: "todo", title: "Reach out to this account: it has gone quiet (Disengaging on the accounts list)", due_days: 3 }],
+  },
   {
     key: "meeting_booked",
     name: "Meeting booked",

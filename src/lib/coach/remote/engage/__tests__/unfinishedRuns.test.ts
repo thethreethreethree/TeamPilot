@@ -170,7 +170,9 @@ describe("the real paths, finished as designed, leave nothing listed", () => {
     st.agents = [agent];
     await runAgentsForCallOutcome(admin, { companyId: "co1", prospectId: "d1", outcome: "sold", fireKey: outcomeFireKey({ activityId: "77" }), at: T0 });
     await runAgentsForCallOutcome(admin, { companyId: "co1", prospectId: "d1", outcome: "sold", sessionId: "s1", fireKey: outcomeFireKey({ sessionId: "s1", outcome: "sold" }), at: T0 });
-    expect(claimsWritten().map((x) => x.fire_key.split(":").slice(0, 2).join(":"))).toEqual(["outcome:a", "outcome:d"]); // the second insert is refused whole (supervisor round 80)
+    // The second insert is refused whole (supervisor round 80); its own key is then kept alone (round 81), after the day
+    // claim it lost to, so it is paired with nothing and never listed.
+    expect(claimsWritten().map((x) => x.fire_key.split(":").slice(0, 2).join(":"))).toEqual(["outcome:a", "outcome:d", "outcome:s"]);
     expect(st.runs).toHaveLength(1);
     expect(unfinishedRuns(claimsWritten(), runKeys(), NOW)).toEqual([]);
   });
@@ -308,7 +310,7 @@ describe("drift guards", () => {
   });
   it("every claim site is one this file accounts for (a new one needs its key shape checked here)", () => {
     const count = (f: string) => (readFileSync(path.join(root, f), "utf8").match(/from\("agent_fires"\)\.insert/g) ?? []).length;
-    expect(count("src/lib/coach/remote/engage/agents.ts")).toBe(8);
+    expect(count("src/lib/coach/remote/engage/agents.ts")).toBe(9); // round 81: a call-outcome source key kept alone
     expect(count("src/lib/coach/remote/revenue/daily.ts")).toBe(2);
   });
   it("an at-risk run's day key is never listed as a run that saved nothing (supervisor round 79, cross-exam round 80)", () => {

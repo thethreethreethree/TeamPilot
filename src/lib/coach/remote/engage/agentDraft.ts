@@ -32,6 +32,7 @@ trigger — exactly one of:
   {"kind": "deal_created"}  a new deal is added
   {"kind": "collateral_opened"}  the buyer opens collateral (a deck, a case study) the rep sent from the deal
   {"kind": "deal_at_risk"}  an open deal turns at risk (two or more of its warnings, not counting a missing amount or to-do; checked when the deal is edited, when a call on it is analyzed, and each night)
+  {"kind": "account_disengaging"}  an account turns Disengaging (engaged before, then no call or reply for 30 days; checked each night); it runs on the account's open deal with the most at stake, or its latest won deal
   {"kind": "comment_tagged", "tag": "<1-40 of a-z, 0-9, _ or -, no #>"}  a manager's comment on a deal's call uses #tag
   {"kind": "contact_added", "role": "decision_maker"|"champion"|"user" (optional)}
   {"kind": "field_changed", "field": "amount"|"close_date"}
