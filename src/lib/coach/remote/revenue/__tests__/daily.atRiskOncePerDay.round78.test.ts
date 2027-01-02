@@ -1,0 +1,116 @@
+import { describe, it, expect, vi, beforeEach } from "vitest";
+
+/**
+ * Cross-exam round 78: a deal's at-risk agent acts at most once per company day. Two saves racing over one turn while the
+ * night writes today's snapshot, and a night retry that stores today's snapshot after the night acted, both meet on
+ * today's key (claimAtRiskTurn), so one acts.
+ */
+const st = vi.hoisted(() => ({
+  agents: [] as unknown[],
+  deal: null as unknown,
+  snapshots: [] as Array<{ prospect_id: string; day: string; level: string }>,
+  claims: new Set<string>(),
+  ran: [] as Array<{ fireKey: string }>,
+  q: { lte: null as string | null, gte: null as string | null, asc: false },
+  tzFail: false,
+  tz: "America/New_York",
+  claimError: null as string | null,
+  hook: null as null | (() => Promise<void>),
+}));
+vi.mock("server-only", () => ({}));
+vi.mock("../../prospects", () => ({ listProspects: vi.fn(async () => [st.deal]) }));
+vi.mock("../../engage/agents", () => ({
+  runAgent: vi.fn(async (_a: unknown, _agent: unknown, _pid: string, _t: boolean, on: { fireKey: string; claim: () => Promise<boolean> }) => {
+    if (st.hook) { const h = st.hook; st.hook = null; await h(); }
+    if (!(await on.claim())) return { acted: false };
+    st.ran.push({ fireKey: on.fireKey });
+    return { acted: true };
+  }),
+}));
+import { atRiskFireKey, atRiskFires, claimAtRiskTurn, newestLevelPerDeal, runAtRiskAgentsNow } from "../daily";
+
+// The snapshot query honours its bounds and its order, so a read that drops one picks a different row.
+const snapRows = () =>
+  st.snapshots
+    .filter((r) => (st.q.lte ? r.day <= st.q.lte : true) && (st.q.gte ? r.day >= st.q.gte : true))
+    .sort((a, b) => (st.q.asc ? a.day.localeCompare(b.day) : b.day.localeCompare(a.day)))
+    .slice(0, 1);
+const res = (table: string) => {
+  if (table === "agents") return { data: st.agents, error: null };
+  if (table === "deal_warning_snapshots") return { data: snapRows(), error: null };
+  return { data: [], error: null };
+};
+const admin = {
+  from: (table: string) => {
+    const q: Record<string, unknown> = {};
+    for (const m of ["select", "is", "limit", "eq", "lt"]) q[m] = () => q;
+    q.order = (c: string, o?: { ascending?: boolean }) => {
+      if (table === "deal_warning_snapshots" && c === "day") st.q.asc = o?.ascending !== false;
+      return q;
+    };
+    q.lte = (_c: string, v: string) => (table === "deal_warning_snapshots" && (st.q.lte = v), q);
+    q.gte = (_c: string, v: string) => (table === "deal_warning_snapshots" && (st.q.gte = v), q);
+    q.range = async (f: number) => (f > 0 ? { data: [], error: null } : res(table));
+    q.maybeSingle = async () =>
+      table === "companies" && st.tzFail ? { data: null, error: { message: "companies down" } } : { data: table === "companies" ? { timezone: st.tz } : null, error: null };
+    q.then = (r: (v: unknown) => unknown) => r(res(table));
+    q.insert = async (row: { agent_id: string; fire_key: string }) => {
+      if (st.claimError) return { error: { code: st.claimError, message: "claim down" } };
+      const k = `${row.agent_id}|${row.fire_key}`;
+      if (st.claims.has(k)) return { error: { code: "23505", message: "dup" } };
+      st.claims.add(k);
+      return { error: null };
+    };
+    return q;
+  },
+} as never;
+const agent = { id: "a1", company_id: "co1", owner_id: "m1", name: "a1", trigger: { kind: "deal_at_risk" }, actions: [{ kind: "notify", to: "rep" }], needs_approval: false };
+// At risk: no next call and a close date already passed.
+const atRisk = { id: "d1", repId: "r1", name: "d1", status: "open", amount: 100, nextCallDate: null, closeDate: "2026-11-20", lastCallAt: "2026-11-26T00:00:00Z", createdAt: "2026-11-25T00:00:00Z", nextTodo: null };
+const save = (at: string) => runAtRiskAgentsNow(admin, { companyId: "co1", prospectId: "d1" }, new Date(at));
+
+beforeEach(() => {
+  st.agents = [agent];
+  st.deal = atRisk;
+  st.snapshots = [];
+  st.claims = new Set();
+  st.ran = [];
+  st.q = { lte: null, gte: null, asc: false };
+  st.tzFail = false;
+  st.tz = "America/New_York";
+  st.claimError = null;
+  st.hook = null;
+});
+
+describe("a deal's at-risk agent acts at most once per company day", () => {
+  it("a save keyed on yesterday and a save keyed on today, interleaved with the night's snapshot write: one acts", async () => {
+    st.snapshots = [{ prospect_id: "d1", day: "2026-11-26", level: "watch" }];
+    // Save A has read the snapshots (no 11-27 yet) and is about to claim; meanwhile the night writes 11-27 as watch
+    // (from its earlier read) and save C runs to completion, keyed on 11-27.
+    st.hook = async () => {
+      st.snapshots.push({ prospect_id: "d1", day: "2026-11-27", level: "watch" });
+      expect(await save("2026-11-27T05:21:00Z")).toEqual({ acted: 1 });
+    };
+    expect(await save("2026-11-27T05:20:00Z")).toEqual({ acted: 0 });
+    expect(st.ran.map((r) => r.fireKey)).toEqual([atRiskFireKey("d1", "2026-11-27")]);
+  });
+  it("the night acts on yesterday's key and fails before its snapshots; the retry stores watch; a later save the same day acts on nothing", async () => {
+    st.snapshots = [{ prospect_id: "d1", day: "2026-11-26", level: "watch" }];
+    const night = atRiskFires([agent as never], [atRisk as never], "2026-11-27", new Set(st.claims), newestLevelPerDeal(st.snapshots), undefined, "America/New_York");
+    expect(night).toHaveLength(1);
+    // The night claims as runRevenueDaily does (its day is the company's 11-27) and acts; then fails, no snapshots.
+    expect(await claimAtRiskTurn(admin, "a1", night[0]!.fireKey, atRiskFireKey("d1", "2026-11-27"), "co1")).toBe(true);
+    st.ran.push({ fireKey: night[0]!.fireKey });
+    // A later slot retries after the deal recovered: it stores 11-27 as watch.
+    st.snapshots.push({ prospect_id: "d1", day: "2026-11-27", level: "watch" });
+    expect(await save("2026-11-27T18:00:00Z")).toEqual({ acted: 0 });
+    expect(st.ran).toHaveLength(1);
+  });
+  it("won today's key but lost the turn's: nothing acts, and the turn's key is not taken twice", async () => {
+    st.snapshots = [{ prospect_id: "d1", day: "2026-11-26", level: "watch" }];
+    st.claims.add(`a1|${atRiskFireKey("d1", "2026-11-26")}`); // another check already acted on this turn
+    expect(await save("2026-11-27T15:00:00Z")).toEqual({ acted: 0 });
+    expect(st.ran).toHaveLength(0);
+    expect(st.claims.has(`a1|${atRiskFireKey("d1", "2026-11-27")}`)).toBe(true);
+  });
+});

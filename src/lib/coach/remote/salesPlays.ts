@@ -158,7 +158,8 @@ export function playEffectiveness(
   const heard = new Map(inPlay.map((m) => [m.id, new Set((hitsByTracker.get(m.id) ?? []).map((h) => `${h.sessionId}|${h.version}`))]));
   // Every message is matched on the call's current transcript version, as the message's own adoption and the coverage
   // share match it (CLAUDE.md §2.2; cross-exam round 77): both scans re-read a repaired transcript with the messages
-  // switched off after the call started (0621), so a repair that removed the words says "not said" in all three.
+  // switched off after the call started (0621), so a repair that removed the words says "not said" in all three. One
+  // switched off before 0621 kept the time isn't read again (cross-exam round 78), so it too reads "not said" in all three.
   const saidOn = (m: PlayMessage, c: AdoptionCall) => heard.get(m.id)!.has(`${c.sessionId}|${c.version}`);
   const ranOn = (c: AdoptionCall) => askedOf(c).every((m) => saidOn(m, c));
 

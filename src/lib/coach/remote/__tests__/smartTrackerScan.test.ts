@@ -7,9 +7,10 @@ import { describe, it, expect, vi, beforeEach } from "vitest";
  * an unreadable answer writes nothing and says so (null); a correction carries the untouched lines' hits forward
  * with no AI call.
  */
-const ai = vi.hoisted(() => ({ text: "", suppressed: false, calls: [] as Array<{ userMessage: string }> }));
+const ai = vi.hoisted(() => ({ text: "", suppressed: false, calls: [] as Array<{ userMessage: string }>, texts: [] as string[] }));
 vi.mock("@/lib/claude", () => ({
-  smartTrackerCoach: vi.fn(async (a: { userMessage: string }) => (ai.calls.push(a), { text: ai.text, suppressed: ai.suppressed })),
+  // `texts`: one answer per AI read, in order (cross-exam round 78's groups); otherwise `text` for every read.
+  smartTrackerCoach: vi.fn(async (a: { userMessage: string }) => (ai.calls.push(a), { text: ai.texts.length ? ai.texts.shift()! : ai.text, suppressed: ai.suppressed })),
 }));
 vi.mock("../engage/agents", () => ({ fireTrackerAgents: vi.fn(async () => {}) }));
 vi.mock("@/lib/supabase/admin", () => ({ createAdminClient: () => { throw new Error("tests pass a client"); } }));
@@ -54,6 +55,7 @@ beforeEach(() => {
   ai.text = "";
   ai.suppressed = false;
   ai.calls = [];
+  ai.texts = [];
 });
 
 describe("scanSmartTrackers", () => {
@@ -205,8 +207,42 @@ describe("scanSmartTrackers — switched-off smart trackers (cross-exam round 76
     const off = Array.from({ length: 11 }, (_, i) => tr(`off${String(i).padStart(2, "0")}`, false, `2026-11-${String(16 + i)}T00:00:00.000Z`));
     const { db } = fake({ session: S, trackers: [...live, ...off], segs: SEGS });
     await scanSmartTrackers("s1", db);
+    // In groups of ten (cross-exam round 78): every live tracker in the first read, every one read exactly once.
+    expect(ai.calls).toHaveLength(3);
+    for (const t of live) expect(ai.calls[0]!.userMessage).toContain(`"N-${t.id}"`);
+    for (const t of [...live, ...off]) expect(ai.calls.filter((c) => c.userMessage.includes(`"N-${t.id}"`))).toHaveLength(1);
+  });
+  it("a group of switched-off trackers that can't be read keeps the live hits and marks the call unread (cross-exam round 78)", async () => {
+    const tr = (id: string, active: boolean, off: string | null) => ({ ...T[0], id, name: `N-${id}`, active, deactivated_at: off });
+    const live = Array.from({ length: 10 }, (_, i) => tr(`live${i}`, true, null));
+    const off = Array.from({ length: 3 }, (_, i) => tr(`off${i}`, false, `2026-11-${String(16 + i)}T00:00:00.000Z`));
+    ai.texts = [JSON.stringify({ hits: [{ tracker: 1, line: 3, example: 1 }] }), "not json"];
+    const { db, inserts, scans } = fake({ session: S, trackers: [...live, ...off], segs: SEGS });
+    expect(await scanSmartTrackers("s1", db)).toBe(1);
+    expect(ai.calls).toHaveLength(2);
+    expect(JSON.stringify(inserts)).toContain('"tracker_id":"live0"');
+    expect(scans).toEqual([expect.objectContaining({ session_id: "s1", ok: false })]);
+  });
+  it("the first group unreadable fails the scan, reads no further group and writes nothing (cross-exam round 78)", async () => {
+    const tr = (id: string, active: boolean, off: string | null) => ({ ...T[0], id, name: `N-${id}`, active, deactivated_at: off });
+    const live = Array.from({ length: 10 }, (_, i) => tr(`live${i}`, true, null));
+    const off = Array.from({ length: 3 }, (_, i) => tr(`off${i}`, false, `2026-11-${String(16 + i)}T00:00:00.000Z`));
+    ai.texts = ["not json", '{"hits":[]}'];
+    const { db, inserts, scans } = fake({ session: S, trackers: [...live, ...off], segs: SEGS });
+    expect(await scanSmartTrackers("s1", db)).toBeNull();
     expect(ai.calls).toHaveLength(1);
-    for (const t of [...live, ...off]) expect(ai.calls[0]!.userMessage).toContain(`"N-${t.id}"`);
+    expect(inserts).toEqual([]);
+    expect(scans).toEqual([expect.objectContaining({ ok: false })]);
+  });
+  it("every group read: the call is recorded read (cross-exam round 78)", async () => {
+    const tr = (id: string, active: boolean, off: string | null) => ({ ...T[0], id, name: `N-${id}`, active, deactivated_at: off });
+    const live = Array.from({ length: 10 }, (_, i) => tr(`live${i}`, true, null));
+    const off = Array.from({ length: 3 }, (_, i) => tr(`off${i}`, false, `2026-11-${String(16 + i)}T00:00:00.000Z`));
+    ai.text = '{"hits":[]}';
+    const { db, scans } = fake({ session: S, trackers: [...live, ...off], segs: SEGS });
+    await scanSmartTrackers("s1", db);
+    expect(ai.calls).toHaveLength(2);
+    expect(scans).toEqual([expect.objectContaining({ ok: true })]);
   });
   it("reads at most the live cap of live trackers (an over-cap race leaves the newest out)", async () => {
     ai.calls = [];

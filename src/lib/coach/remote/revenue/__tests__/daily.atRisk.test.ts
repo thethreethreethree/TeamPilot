@@ -122,6 +122,15 @@ describe("runRevenueDaily with an at-risk agent", () => {
     expect(st.ran).toHaveLength(1);
     expect(again.fired).toBe(0);
   });
+  it("also takes today's key for the turn it acts on, so a save later the same day can't act on it again (cross-exam round 78)", async () => {
+    st.companies = [{ id: "co1", timezone: "UTC" }];
+    st.agents = [agent];
+    st.deals = { co1: [risky("turned")] };
+    st.stored = [{ prospect_id: "turned", day: YDAY, level: "watch", reasons: [] }];
+    await runRevenueDaily(admin, NOW);
+    expect(st.claimSet.has(`ag|${atRiskFireKey("turned", DAY)}`)).toBe(true);
+    expect(st.claimSet.has(`ag|${atRiskFireKey("turned", YDAY)}`)).toBe(true);
+  });
   it("a failed read of the earlier snapshots runs the other date agents, writes no snapshots, and leaves the company to a later slot", async () => {
     st.companies = [{ id: "co1", timezone: "UTC" }];
     const close = { ...agent, id: "cl", trigger: { kind: "close_date_near" as const, days: 7 } };

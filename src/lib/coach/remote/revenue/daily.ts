@@ -158,6 +158,18 @@ async function claimFire(admin: SupabaseClient, agentId: string, fireKey: string
 }
 
 /**
+ * The claim on one at-risk turn (cross-exam round 78): today's key for the agent and deal first, then the turn's own key
+ * (the earlier snapshot day), acting only when both are won. Every check (the night, a save, an analyzed call, a retry)
+ * takes today's key the same way, so two checks racing over one turn, or a night retry that stored a new snapshot after
+ * acting, meet on the same key and one acts: a deal's at-risk agent acts at most once per company day. Won today's and
+ * lost the turn's means another check already acted on that turn; nothing acts. A failed claim throws (runAgent records it).
+ */
+export async function claimAtRiskTurn(admin: SupabaseClient, agentId: string, fireKey: string, todayKey: string, companyId: string): Promise<boolean> {
+  if (fireKey !== todayKey && !(await claimFire(admin, agentId, todayKey, companyId))) return false;
+  return claimFire(admin, agentId, fireKey, companyId);
+}
+
+/**
  * The at-risk agents, checked the moment a deal changes (C-AI-60 "continuously", 2027-01-02), not only at night: a person
  * saving a deal, or a call on it being analyzed, can turn it at risk there and then. The same rule as the night
  * (atRiskFires: dealRisk's level against the newest snapshot, CLAUDE.md §2.2), reading today's snapshot too when the night
@@ -197,20 +209,12 @@ export async function runAtRiskAgentsNow(admin: SupabaseClient, e: { companyId: 
     if (sErr) throw new Error(`snapshot read failed: ${sErr.message}`);
     const fires = atRiskFires(watching, deals, day, new Set(), newestLevelPerDeal((rows ?? []) as Array<{ prospect_id: string; day: string; level: string | null }>), limits, tz, { today: true });
     let acted = 0;
-    // Acting on a turn before tonight's snapshot exists also takes today's key for that agent (supervisor round 77): the
-    // night may be mid-run, writing today's snapshot from a read made before this save ("not at risk"), and every later
-    // check would then key the same turn on today and act again. So a deal acts at most once per company day.
+    // Today's key as well as the turn's (supervisor round 77, cross-exam round 78): the night may be mid-run, writing
+    // today's snapshot from a read made before this save ("not at risk"), and every later check would then key the same
+    // turn on today. claimAtRiskTurn takes today's first, so those checks and this one meet on one key.
     const todayKey = atRiskFireKey(e.prospectId, day);
     for (const f of fires) {
-      const claim = async () => {
-        const got = await claimFire(admin, f.agent.id, f.fireKey, e.companyId); // the night run, or another save, may have it
-        if (got && f.fireKey !== todayKey) {
-          await claimFire(admin, f.agent.id, todayKey, e.companyId).catch((err) =>
-            console.error(`[at-risk-now] today's key not taken agent=${f.agent.id} deal=${e.prospectId}: ${err instanceof Error ? err.message : String(err)}`),
-          );
-        }
-        return got;
-      };
+      const claim = () => claimAtRiskTurn(admin, f.agent.id, f.fireKey, todayKey, e.companyId); // the night, or another save, may have it
       const r = await runAgent(admin, f.agent, f.prospectId, false, { fireKey: f.fireKey, claim });
       if (r.acted) acted += 1;
     }
@@ -487,7 +491,12 @@ async function fireCloseDateAgents(admin: SupabaseClient, companyId: string, dea
   const worker = async () => {
     for (let g = groups[next++]; g; g = groups[next++]) {
       for (const f of g) {
-        const claim = () => claimFire(admin, f.agent.id, f.fireKey, companyId); // another run may have it
+        // An at-risk turn also takes today's key (cross-exam round 78): a retry slot that stores today's snapshot after this
+        // run acted, with the deal recovered, would otherwise let a save later today key the same turn on today.
+        const claim = () =>
+          f.agent.trigger.kind === "deal_at_risk"
+            ? claimAtRiskTurn(admin, f.agent.id, f.fireKey, atRiskFireKey(f.prospectId, day), companyId)
+            : claimFire(admin, f.agent.id, f.fireKey, companyId); // another run may have it
         try {
           const r = await runAgent(admin, f.agent, f.prospectId, false, { fireKey: f.fireKey, claim });
           if (r.acted) n += 1;

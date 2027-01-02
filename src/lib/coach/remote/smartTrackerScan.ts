@@ -13,13 +13,14 @@ import { audioBaseIso } from "@/lib/coach/v5/segmentTiming";
 import { stageAllows, windowAllows, type TrackerWindow } from "./trackers";
 import { callLengthMs, stageAtCall } from "./trackerContext";
 import { fetchAllPagedResult } from "@/lib/supabase/paginate";
-import { MAX_SMART_TRACKERS, parseSmartHits, smartPrompt, SMART_SYSTEM, type Line, type SmartTracker } from "./smartTrackers";
+import { MAX_SMART_TRACKERS, parseSmartHits, smartPrompt, SMART_SYSTEM, type Line, type SmartHit, type SmartTracker } from "./smartTrackers";
 
 /**
  * The writer of SMART tracker hits (0329; founder picker "One AI read per call"). Called where keyword trackers are
  * (generateSessionArtifacts — a transcript landing, a relabel, a trim, a notes refresh) and by a new smart tracker's
  * backfill (`onlyTrackerId`: that tracker alone, so a backfill never re-reads — or re-bills — the others). Remote sales calls only, like keyword trackers. With no active smart tracker it makes no AI call. One AI
- * read per call covers every smart tracker. Hits go into tracker_hits at the transcript's current version with
+ * read per call covers every live smart tracker (up to MAX_SMART_TRACKERS); a call read again for trackers switched off
+ * since it happened can need more, in groups of that size (cross-exam round 78). Hits go into tracker_hits at the transcript's current version with
  * `matched` = the example (never the customer's words). Never throws; returns hits written, or null when it couldn't run.
  */
 export async function scanSmartTrackers(sessionId: string, client?: SupabaseClient, opts: { onlyTrackerId?: string } = {}): Promise<number | null> {
@@ -27,11 +28,13 @@ export async function scanSmartTrackers(sessionId: string, client?: SupabaseClie
   const n = await scanOnce(sessionId, client, opts, t);
   // 0561: a full read's outcome, so a call whose read failed or didn't run (§3.4 control) isn't counted as "didn't say
   // it". A backfill (one tracker) records nothing: it says nothing about the others.
-  if (!opts.onlyTrackerId && t.heard && t.at) await recordScan(t.at, n !== null && !t.suppressed);
+  // A group of switched-off trackers that couldn't be read (cross-exam round 78) leaves the call unread too: the hits that
+  // were read are kept, but no smart tracker counts it as "didn't say it".
+  if (!opts.onlyTrackerId && t.heard && t.at) await recordScan(t.at, n !== null && !t.suppressed && !t.partial);
   return n;
 }
 
-type ScanTrack = { at?: { admin: SupabaseClient; companyId: string; sessionId: string; repId: string }; heard?: boolean; suppressed?: boolean };
+type ScanTrack = { at?: { admin: SupabaseClient; companyId: string; sessionId: string; repId: string }; heard?: boolean; suppressed?: boolean; partial?: boolean };
 
 async function recordScan(at: NonNullable<ScanTrack["at"]>, ok: boolean): Promise<void> {
   try {
@@ -136,15 +139,40 @@ async function scanOnce(sessionId: string, client: SupabaseClient | undefined, o
       return callMs != null || (w.within_last_seconds == null && w.window_percent == null);
     });
     if (placeable.length === 0) return 0;
-    const r = await smartTrackerCoach({ companyId, systemPrompt: SMART_SYSTEM + CONVERSATION_IS_DATA, userMessage: smartPrompt(placeable, lines), sessionId });
-    if (r.suppressed) {
-      track.suppressed = true; // §3.4 control: not read, so not "didn't say it"
-      return 0;
-    }
-    const hits = parseSmartHits(r.text, placeable, lines);
-    if (!hits) {
-      console.error(`[smartTrackerScan] unreadable answer session=${sessionId}`);
-      return null;
+    // One AI read covers up to MAX_SMART_TRACKERS, the size the prompt and its answer limit are made for (cross-exam round
+    // 78). A call has more only when it is read again after trackers were switched off since it happened; those are read
+    // in further groups. Live trackers come first, so the first group holds every live one: it failing is the call's
+    // read failing, as before. A later group failing keeps the hits already read (live trackers' agents still start) and
+    // marks the call unread (track.partial), so no smart tracker counts it as a miss.
+    const hits: SmartHit[] = [];
+    for (let i = 0; i < placeable.length; i += MAX_SMART_TRACKERS) {
+      const group = placeable.slice(i, i + MAX_SMART_TRACKERS);
+      const first = i === 0;
+      let got: SmartHit[] | null = null;
+      let suppressed = false;
+      try {
+        const r = await smartTrackerCoach({ companyId, systemPrompt: SMART_SYSTEM + CONVERSATION_IS_DATA, userMessage: smartPrompt(group, lines), sessionId });
+        suppressed = !!r.suppressed;
+        if (!suppressed) got = parseSmartHits(r.text, group, lines);
+      } catch (err) {
+        if (first) throw err;
+        console.error(`[smartTrackerScan] switched-off group failed session=${sessionId}:`, err);
+      }
+      if (suppressed) {
+        if (first) {
+          track.suppressed = true; // §3.4 control: not read, so not "didn't say it"
+          return 0;
+        }
+        track.partial = true;
+        break;
+      }
+      if (!got) {
+        console.error(`[smartTrackerScan] unreadable answer session=${sessionId}${first ? "" : ` (switched-off group ${i / MAX_SMART_TRACKERS + 1})`}`);
+        if (first) return null;
+        track.partial = true;
+        continue;
+      }
+      hits.push(...got);
     }
     // 0335/0420: a windowed tracker keeps only hits inside its window — the one rule (windowAllows), measured on the
     // call's length (an untimed line, or a call of unknown length for an end/share window, can't be placed — left out).

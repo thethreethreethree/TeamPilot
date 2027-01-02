@@ -139,6 +139,8 @@ function TeamInner() {
   useEffect(() => {
     if (supabaseEnabled) refresh();
     else setLoading(false);
+    // Once, on mount: refresh is rebuilt every render, and listing it would read the team again after every render.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   const searchParams = useSearchParams();
