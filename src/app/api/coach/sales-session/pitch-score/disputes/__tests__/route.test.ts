@@ -290,6 +290,15 @@ describe("F15.21 — the rep hears the answer", () => {
     expect(res.status).toBe(500);
     expect(notifyDisputeAnswered).not.toHaveBeenCalled();
   });
+
+  it("a reply on an erased call is a 410 with the plain sentence, not 'try again', and notifies nobody (supervisor round 73)", async () => {
+    const { notifyDisputeAnswered } = await import("@/lib/coach/gamification/notify");
+    insertError = { message: "RSS: call erased — this call's words were erased on request" };
+    const res = await POST(postReq(GOOD));
+    expect(res.status).toBe(410);
+    expect(await res.json()).toEqual({ error: "This call was erased at a customer's request, so nothing can be added to it.", erased: true });
+    expect(notifyDisputeAnswered).not.toHaveBeenCalled();
+  });
 });
 
 describe("GET — one manager's team (?team=, 2026-12-06)", () => {

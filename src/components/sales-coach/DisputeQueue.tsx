@@ -135,6 +135,9 @@ function mmss(totalSeconds: number): string {
 export function DisputeQueue({ repName, module = "sales_coach" }: { repName?: (repId: string) => string; module?: "sales_coach" | "remote_sales" }) {
   const [state, setState] = useState<State>({ kind: "loading" });
   const [showAnswered, setShowAnswered] = useState(false);
+  // A reply or correction refused because the call was erased: the queue is read again, which leaves that dispute out,
+  // and this line says why the card went (supervisor round 73).
+  const [erasedGone, setErasedGone] = useState(false);
 
   // The answered toggle stays clickable while a read is in flight; only the newest read may land.
   const loadSeq = useRef(0);
@@ -236,6 +239,12 @@ export function DisputeQueue({ repName, module = "sales_coach" }: { repName?: (r
         </div>
       )}
 
+      {erasedGone && (
+        <p role="status" className="mb-3 text-xs text-muted">
+          A dispute&apos;s call was erased at a customer&apos;s request, so it can&apos;t be answered and has left the queue.
+        </p>
+      )}
+
       {state.kind === "ready" && state.disputes.length === 0 && (
         <p className="text-xs text-muted">
           {showAnswered ? "No disputes have been filed." : "No open disputes."}
@@ -245,7 +254,17 @@ export function DisputeQueue({ repName, module = "sales_coach" }: { repName?: (r
       {state.kind === "ready" && state.disputes.length > 0 && (
         <ul className="space-y-3">
           {state.disputes.map((d) => (
-            <DisputeCard key={d.id} dispute={d} repName={repName} onAnswered={() => void load()} onCheck={() => load(true)} />
+            <DisputeCard
+              key={d.id}
+              dispute={d}
+              repName={repName}
+              onAnswered={() => void load()}
+              onCheck={() => load(true)}
+              onErased={() => {
+                setErasedGone(true);
+                void load(true);
+              }}
+            />
           ))}
         </ul>
       )}
@@ -258,12 +277,15 @@ function DisputeCard({
   repName,
   onAnswered,
   onCheck,
+  onErased,
 }: {
   dispute: DisputeRow;
   repName?: (repId: string) => string;
   onAnswered: () => void;
   /** Read the queue again without clearing it, after an answer that never arrived. Resolves to whether it was read. */
   onCheck: () => Promise<boolean | typeof SUPERSEDED>;
+  /** The call was erased (a 410): nothing can be stored on it, so the queue reads again and leaves it out. */
+  onErased: () => void;
 }) {
   const [note, setNote] = useState("");
   const [sending, setSending] = useState(false);
@@ -324,6 +346,7 @@ function DisputeCard({
       const why = await refusal(res);
       if (why === null) throw new Error("no answer");
       setFailed(why);
+      if (res.status === 410) onErased();
     } catch {
       // The reply may have been saved: replying again would put a second reply on record (2026-12-24). A read that shows
       // it answered settles the card on its own; otherwise Reply says what the read showed.
@@ -384,6 +407,7 @@ function DisputeCard({
         const why = await refusal(res);
         if (why === null) await lostCorrection();
         else setFailed(why);
+        if (why !== null && res.status === 410) onErased();
         return;
       }
       // The score moved: Correct and reply stays off for these words, so it is never corrected twice.

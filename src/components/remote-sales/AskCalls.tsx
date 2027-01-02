@@ -330,7 +330,7 @@ export function AskCalls({ title, calls, starters = [], onDemand = false, dealId
         return;
       }
       let res: Response | null = null;
-      type AskAnswer = { answer?: string | null; citations?: Citation[]; error?: string; skipped?: number; recordIncluded?: boolean; building?: boolean; saved?: boolean; chatId?: string | null; sessionIds?: unknown };
+      type AskAnswer = { answer?: string | null; citations?: Citation[]; error?: string; skipped?: number; recordIncluded?: boolean; building?: boolean; saved?: boolean; chatId?: string | null; sessionIds?: unknown; recordOnly?: boolean };
       let j: AskAnswer | null = null;
       try {
         res = await fetch("/api/coach/remote/ask", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ question, sessionIds: askedIds, ...(deepAsk ? { deep: true } : {}), ...(dealId ? { prospectId: dealId } : accountId ? { accountId } : contactId ? { contactId } : {}), ...(notesSent ? { notes: notesSent } : {}) }) });
@@ -350,13 +350,18 @@ export function AskCalls({ title, calls, starters = [], onDemand = false, dealId
       // A switched-off reply is not a paid answer, so it is not marked (supervisor round 62).
       // saved: true (the canned no-transcript line, no AI run) is never marked; a server without the flag marks a
       // missing chat (cross-exam round 62).
-      setAnswerUnsaved(!!j.answer && (deepAsk || j.saved === false || (j.saved !== true && !j.chatId)));
+      // A deep Ask the server answered as a regular one (erased calls left 10 or fewer) comes back saved, with a chat.
+      setAnswerUnsaved(!!j.answer && ((deepAsk && !j.chatId) || j.saved === false || (j.saved !== true && !j.chatId)));
       // The calls the coach read: an erased call is left out (review round 72), so saving the answer lists only those.
-      const readIds = Array.isArray(j.sessionIds) && j.sessionIds.length > 0 && j.sessionIds.every((x): x is string => typeof x === "string") ? j.sessionIds : askedIds;
+      // Every call erased, answered from the deal's, account's or contact's record alone (cross-exam round 73): no call
+      // was read, and an answer with no calls can't be kept as a document.
+      const fromRecord = j.recordOnly === true;
+      const readIds = fromRecord ? [] : Array.isArray(j.sessionIds) && j.sessionIds.length > 0 && j.sessionIds.every((x): x is string => typeof x === "string") ? j.sessionIds : askedIds;
       const erasedOut = askedIds.length - readIds.length;
-      setAnswer({ text: (j.answer ?? "The coach isn't answering on this account right now.") + (j.skipped ? `\n\n(${j.skipped} of the calls couldn't be opened and were left out.)` : "") + (j.answer && erasedOut > 0 ? `\n\n(${erasedOut} of the calls ${erasedOut === 1 ? "was" : "were"} erased at a customer's request and left out.)` : ""), citations: j.citations ?? [], recordLeftOut: !!recordWord && j.recordIncluded === false });
+      setAnswer({ text: (j.answer ?? "The coach isn't answering on this account right now.") + (j.skipped ? `\n\n(${j.skipped} of the calls couldn't be opened and were left out.)` : "") + (j.answer && fromRecord ? `\n\n(${askedIds.length === 1 ? "The call was" : `All ${askedIds.length} calls were`} erased at a customer's request, so this answer is from the ${recordWord ? `${recordWord}'s ` : ""}record alone.)` : j.answer && erasedOut > 0 ? `\n\n(${erasedOut} of the calls ${erasedOut === 1 ? "was" : "were"} erased at a customer's request and left out.)` : ""), citations: j.citations ?? [], recordLeftOut: !!recordWord && j.recordIncluded === false });
       // Only a real coach answer to a question can be kept (not an agent run, not "isn't answering").
-      if (j.answer) setLastAsk({ question, sessionIds: readIds, text: j.answer, citations: j.citations ?? [] });
+      if (j.answer && !fromRecord) setLastAsk({ question, sessionIds: readIds, text: j.answer, citations: j.citations ?? [] });
+      else if (fromRecord) setLastAsk(null);
     } finally {
       setBusy(false);
     }

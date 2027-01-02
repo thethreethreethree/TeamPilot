@@ -11,6 +11,8 @@ import { REVIEW_CALLS, REVIEW_LINES } from "../revenue/playbook";
 import { basisKey } from "../revenue/dealBrief";
 import { hiddenFrom } from "../hidePhrases";
 import { askCoach } from "../askCoach";
+import { dealCallJustErased } from "../revenue/dealEraseWait";
+import { isCallErasedRefusal } from "@/lib/coach/erasedRefusal";
 import { webhooksConfigured } from "../webhooks";
 import { optedOutContacts } from "./optOut";
 import { CATEGORY_WORD, REASON_WORD, categoryValue, type CategoryReason, type DealCategory } from "../revenue/dealCategory";
@@ -175,6 +177,7 @@ export function onDemandNote(name: string, answer: string): string {
   const text = `${name}: ${answer.replace(/\s*\[\d+(?:\s*,\s*\d+)*\]/g, "").trim()}`;
   return text.length > 2000 ? `${text.slice(0, 1999)}…` : text;
 }
+const ON_DEMAND_JUST_ERASED = "A call of this deal was erased in the last 15 minutes; no note was kept.";
 const UNCHANGED = "Nothing new on the deal's calls since this agent last read them; the AI wasn't asked again.";
 
 /**
@@ -949,6 +952,12 @@ async function doAction(admin: SupabaseClient, a: AgentRow, deal: { id: string; 
     if (!dc.calls.length) return { kind: "on_demand", ok: true, detail: "No call transcripts yet; nothing to ask." };
     const basis = `${od.id}|${basisKey(dc.calls)}`;
     if (await readBefore(admin, a, deal.id, "on_demand", basis)) return { kind: "on_demand", ok: true, detail: UNCHANGED, basis };
+    // Its answer is a note on the deal, written from the calls' words: checked against a recent erasure before the AI is
+    // paid for, as the brief, fields and reviewer are, and refused by the database (0620) if one lands meanwhile
+    // (cross-exam round 73).
+    const justErased = await dealCallJustErased(admin, deal.id);
+    if (justErased === null) return { kind: "on_demand", ok: false, detail: "Couldn't check the deal's calls; nothing was asked." };
+    if (justErased) return { kind: "on_demand", ok: false, detail: ON_DEMAND_JUST_ERASED };
     const r = await askCoach({
       db: admin, companyId: a.company_id, userId: a.owner_id, sessionIds: dc.calls.map((c) => c.sessionId), question: String(od.instruction), chatId: null, save: false,
       ...(od.reference_name && od.reference_text ? { reference: { name: String(od.reference_name), text: String(od.reference_text) } } : {}),
@@ -956,6 +965,7 @@ async function doAction(admin: SupabaseClient, a: AgentRow, deal: { id: string; 
     if (!r.ok) return { kind: "on_demand", ok: false, detail: `“${od.name}” couldn't answer.` };
     if (r.suppressed || !r.answer) return { kind: "on_demand", ok: true, detail: "The AI is off for this company; nothing was asked." };
     const { error: nErr } = await admin.from("subject_notes").insert({ company_id: a.company_id, subject: "deal", subject_id: deal.id, action: "write", body: onDemandNote(String(od.name), r.answer), actor_id: a.owner_id });
+    if (nErr && isCallErasedRefusal(nErr)) return { kind: "on_demand", ok: false, detail: ON_DEMAND_JUST_ERASED };
     if (nErr) return { kind: "on_demand", ok: false, detail: `“${od.name}” answered, but the note couldn't be saved.` };
     return { kind: "on_demand", ok: true, detail: `Ran “${od.name}” and kept its answer as a note on the deal.`, basis };
   }

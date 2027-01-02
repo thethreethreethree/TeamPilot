@@ -9,6 +9,7 @@ import { askCoach } from "@/lib/coach/remote/askCoach";
 import { agentRunKey } from "@/lib/coach/remote/askRunKey";
 import { withAiRunClaim } from "@/lib/api/aiRunClaim";
 import { fetchAllPagedResult } from "@/lib/supabase/paginate";
+import { erasedAmong } from "@/lib/coach/erasedRefusal";
 
 /**
  * /api/coach/remote/on-demand-agents — on-demand agents (Engage plan E9, 0389; Gong F27.2). Through the caller's own
@@ -81,9 +82,14 @@ export async function POST(req: NextRequest) {
     if (!a) return NextResponse.json({ error: "That agent isn't available (it may have been retired)." }, { status: 404 });
     // One paid run at a time per asker, agent and calls (sweep 2026-12-25): the answer is never saved, so a second press
     // while the first is still running found nothing and paid again. It now gets the 409 busy answer and pays nothing.
-    const key = agentRunKey(ctx.userId, body.run, body.sessionIds);
+    // An erased call has no words left (§3.1.1): left out, as the Ask box leaves it out (cross-exam round 73), so every
+    // call erased says so instead of "no transcript yet, upload the recording". A failed check asks as before.
+    const erased = await erasedAmong(db, body.sessionIds);
+    const runIds = erased ? body.sessionIds.filter((id) => !erased.has(id)) : body.sessionIds;
+    if (runIds.length === 0) return NextResponse.json({ error: body.sessionIds.length === 1 ? "This call was erased at a customer's request, so there's nothing left in it to ask about." : "These calls were erased at a customer's request, so there's nothing left in them to ask about.", erased: true }, { status: 410 });
+    const key = agentRunKey(ctx.userId, body.run, runIds);
     return withAiRunClaim({ key, companyId: ctx.companyId, maxDurationSeconds: maxDuration, label: "on-demand-agents" }, async () => {
-      const r = await askCoach({ db, companyId: ctx.companyId, userId: ctx.userId, sessionIds: body.sessionIds, question: String(a.instruction), chatId: null, save: false,
+      const r = await askCoach({ db, companyId: ctx.companyId, userId: ctx.userId, sessionIds: runIds, question: String(a.instruction), chatId: null, save: false,
         ...(a.reference_name && a.reference_text ? { reference: { name: String(a.reference_name), text: String(a.reference_text) } } : {}) });
       if (!r.ok) return NextResponse.json({ error: r.error }, { status: r.status });
       if (r.suppressed) return NextResponse.json({ answer: null, suppressed: true });

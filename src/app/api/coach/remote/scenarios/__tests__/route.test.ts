@@ -9,6 +9,7 @@ const st = vi.hoisted(() => ({
   session: { id: "s1", agentId: "rep-1" } as null | { id: string; agentId: string },
   treeAllows: true,
   inserts: [] as unknown[],
+  insertErr: null as null | { message: string },
 }));
 
 vi.mock("@/lib/api/rateLimit", () => ({ rateLimit: () => null }));
@@ -22,7 +23,7 @@ vi.mock("@/lib/supabase/admin", () => ({
     from: () => ({
       insert: (row: unknown) => {
         st.inserts.push(row);
-        return { select: () => ({ maybeSingle: async () => ({ data: { id: "sc-1" }, error: null }) }) };
+        return { select: () => ({ maybeSingle: async () => (st.insertErr ? { data: null, error: st.insertErr } : { data: { id: "sc-1" }, error: null }) }) };
       },
     }),
   }),
@@ -38,6 +39,7 @@ beforeEach(() => {
   st.session = { id: "s1", agentId: "rep-1" };
   st.treeAllows = true;
   st.inserts = [];
+  st.insertErr = null;
 });
 
 describe("practice scenarios", () => {
@@ -75,5 +77,18 @@ describe("practice scenarios", () => {
   it("refuses a missing field, an unknown channel and an out-of-range length", async () => {
     for (const body of [{ ...SCN, focus: "" }, { ...SCN, channel: "fax" }, { ...SCN, lengthMin: 45 }]) expect((await post(body)).status).toBe(400);
     expect(st.inserts).toEqual([]);
+  });
+});
+
+describe("cross-exam round 73: a scenario from a call erased meanwhile", () => {
+  it("the database refuses it (0620) and the route says so with a 410", async () => {
+    st.insertErr = { message: "RSS: call erased — this call's words were erased on request, so a scenario can't be built from it" };
+    const res = await post({ ...SCN, sourceSessionId: "s1" });
+    expect(res.status).toBe(410);
+    expect(await res.json()).toEqual({ error: "This call was erased at a customer's request, so a scenario can't be built from it.", erased: true });
+  });
+  it("any other failed save is still a 500", async () => {
+    st.insertErr = { message: "boom" };
+    expect((await post(SCN)).status).toBe(500);
   });
 });

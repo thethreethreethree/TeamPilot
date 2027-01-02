@@ -11,6 +11,7 @@ import { readDisputes } from "@/lib/coach/pitchScore/readDisputes";
 import { treeAllowsRepChecked, treeFilterRepsChecked } from "@/lib/api/treeAccess";
 import { teamFromRequest } from "@/lib/coach/remote/teamScope";
 import { visiblePitchIds } from "@/lib/coach/pitchScore/scoreVisibility";
+import { callErasedResponse, isCallErasedRefusal } from "@/lib/coach/erasedRefusal";
 
 /**
  * GET  /api/coach/sales-session/pitch-score/disputes   → the manager's queue
@@ -171,6 +172,9 @@ export async function POST(req: NextRequest) {
   });
 
   if (error) {
+    // The call was erased (0618 refuses a note on an erased call's pitch): a retry can never work, so it is a 410 with
+    // the plain sentence, not "try again" (supervisor round 73).
+    if (isCallErasedRefusal(error)) return callErasedResponse();
     // eslint-disable-next-line no-console
     console.error(`[pitch-disputes] answer insert failed pitch=${body.pitchId}: ${error.message}`);
     // Never reported as sent. A manager who believes they answered stops thinking about it, and

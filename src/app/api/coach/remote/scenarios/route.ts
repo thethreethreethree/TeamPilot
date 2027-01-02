@@ -9,6 +9,7 @@ import { getSession } from "@/lib/data/salesCoach";
 import { DIFFICULTIES, SCENARIO_CHANNELS } from "@/lib/coach/remote/training";
 import { readJsonObject } from "@/lib/api/readJsonObject";
 import { fetchAllPagedResult } from "@/lib/supabase/paginate";
+import { isCallErasedRefusal } from "@/lib/coach/erasedRefusal";
 
 /**
  * /api/coach/remote/scenarios — stored practice scenarios (RSS Phase 7, Gong F17.3; migration 0282). Managers only.
@@ -90,6 +91,8 @@ export async function POST(req: NextRequest) {
     .maybeSingle();
   if (error || !data) {
     if (error && MISSING.has(String(error.code))) return NextResponse.json({ error: NOT_READY }, { status: 503 });
+    // The source call was erased (0620), for example while the drafted form was open: nothing to retry (cross-exam round 73).
+    if (isCallErasedRefusal(error)) return NextResponse.json({ error: "This call was erased at a customer's request, so a scenario can't be built from it.", erased: true }, { status: 410 });
     console.error(`[scenarios] insert failed: ${error?.message ?? "no row"}`);
     return NextResponse.json({ error: "Couldn't save the scenario." }, { status: 500 });
   }

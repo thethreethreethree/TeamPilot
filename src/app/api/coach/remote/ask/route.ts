@@ -9,7 +9,9 @@ import { askRunKey } from "@/lib/coach/remote/askRunKey";
 import { withAiRunClaim } from "@/lib/api/aiRunClaim";
 import type { RecordLabel } from "@/lib/coach/remote/askCoach";
 import { readJsonObject } from "@/lib/api/readJsonObject";
-import { CALL_ERASED_LINE, erasedAmong } from "@/lib/coach/erasedRefusal";
+import { erasedAmong } from "@/lib/coach/erasedRefusal";
+
+const ASK_ERASED_ONE = "This call was erased at a customer's request, so there's nothing left in it to ask about.";
 
 /**
  * /api/coach/remote/ask — Ask Coach across calls, and your saved chats (RSS Phase 6, Gong F13.8, F13.13; 0281).
@@ -75,7 +77,7 @@ export async function POST(req: NextRequest) {
   const scopes = ([["deal", body.prospectId], ["account", body.accountId], ["contact", body.contactId]] as const).filter(([, v]) => v !== undefined);
   if (scopes.length > 1) return NextResponse.json({ error: "Ask about one deal, account or contact at a time." }, { status: 400 });
   // C-AI-36 (2026-12-26): no calls named, with a record, asks about the record alone.
-  const recordOnly = body.deep !== true && !chatId && sessionIds.length === 0 && scopes.length === 1;
+  let recordOnly = body.deep !== true && !chatId && sessionIds.length === 0 && scopes.length === 1;
   // Validate the call count (and spend the deep limit) before reading any record (review fix): a refused request costs
   // no record reads.
   if (body.deep === true) {
@@ -88,6 +90,7 @@ export async function POST(req: NextRequest) {
   let record: string | undefined;
   let recordIncluded: boolean | undefined;
   let recordLabel: RecordLabel | undefined;
+  let recordEmpty = false;
   const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
   let scope: { kind: "deal" | "account" | "contact"; id: string } | undefined;
   if (scopes.length === 1) {
@@ -98,6 +101,7 @@ export async function POST(req: NextRequest) {
     if (rec === "failed") return NextResponse.json({ error: `Couldn't read this ${word}'s record — try again.` }, { status: 500 });
     recordLabel = kind === "deal" ? "DEAL RECORD" : kind === "account" ? "ACCOUNT RECORD" : "CONTACT RECORD";
     record = rec === "hidden" ? undefined : rec.text;
+    recordEmpty = rec !== "hidden" && "empty" in rec && rec.empty === true;
     recordIncluded = rec !== "hidden";
     scope = { kind, id };
     // With no calls the record is all there is: one the asker can't open, or a person with nothing on it, runs no AI.
@@ -114,13 +118,17 @@ export async function POST(req: NextRequest) {
     const erased = await erasedAmong(db, sessionIds);
     if (erased && erased.size > 0) {
       askedIds = sessionIds.filter((id) => !erased.has(id));
-      if (askedIds.length === 0) return NextResponse.json({ error: sessionIds.length === 1 ? CALL_ERASED_LINE : "These calls were erased at a customer's request, so there's nothing left in them to ask about.", erased: true }, { status: 410 });
-      if (body.deep === true && askedIds.length <= DEEP_BATCH) {
-        return NextResponse.json({ error: `${erased.size} of these calls ${erased.size === 1 ? "was" : "were"} erased at a customer's request, leaving ${askedIds.length}. Ask about those as a regular question.` }, { status: 409 });
+      if (askedIds.length === 0) {
+        // A deal, account or contact whose named calls were all erased still has its record: asked about that alone, as
+        // one with no calls is (cross-exam round 73). Without a record to read, it says so in a sentence about asking.
+        if (record !== undefined && recordLabel && !recordEmpty && !chatId) recordOnly = true;
+        else return NextResponse.json({ error: sessionIds.length === 1 ? ASK_ERASED_ONE : "These calls were erased at a customer's request, so there's nothing left in them to ask about.", erased: true }, { status: 410 });
       }
     }
   }
-  const deep = body.deep === true;
+  // A deep Ask that erased calls bring down to 10 or fewer is answered as a regular one, over the calls left, rather than
+  // refused after its deep limit was spent (supervisor round 73). Its answer is saved like any regular one.
+  const deep = body.deep === true && askedIds.length > DEEP_BATCH;
   const key = askRunKey(ctx.userId, { question, sessionIds: askedIds, chatId, deep, notes, scope });
   return withAiRunClaim({ key, companyId: ctx.companyId, maxDurationSeconds: maxDuration, label: "remote-ask" }, async () => {
     if (recordOnly && record !== undefined && recordLabel) {

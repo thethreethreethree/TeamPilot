@@ -14,6 +14,8 @@ const st = vi.hoisted(() => ({
   ask: vi.fn(),
   answer: { ok: true, answer: "Budget is tight [1]. Timing too [2, 3].", citations: [], suppressed: false, chatId: null } as Record<string, unknown>,
   inserts: [] as Array<{ table: string; row: Record<string, unknown> }>,
+  justErased: false as boolean | null,
+  noteErased: false,
 }));
 vi.mock("server-only", () => ({}));
 vi.mock("../../webhooks", () => ({ webhooksConfigured: () => true }));
@@ -21,6 +23,7 @@ vi.mock("../../revenue/dealCalls", () => ({ loadDealCalls: vi.fn(async (_db: unk
 vi.mock("../../revenue/dealBriefRun", () => ({ writeDealBrief: vi.fn() }));
 vi.mock("../../hidePhrases", () => ({ hiddenFrom: vi.fn(async () => new Set()) }));
 vi.mock("../../askCoach", () => ({ askCoach: (a: unknown) => (st.ask(a), Promise.resolve(st.answer)) }));
+vi.mock("../../revenue/dealEraseWait", () => ({ dealCallJustErased: vi.fn(async () => st.justErased) }));
 import { onDemandNote, runAgent } from "../agents";
 
 const admin = {
@@ -31,7 +34,7 @@ const admin = {
     q.then = (r: (v: unknown) => unknown) => r({ data: table === "agent_runs" ? st.prior : [], error: null });
     q.insert = (row: Record<string, unknown>) => {
       st.inserts.push({ table, row });
-      return Object.assign(Promise.resolve({ error: table === "subject_notes" && st.noteFails ? { message: "boom" } : null }), { select: () => ({ single: async () => ({ data: { id: "x" }, error: null }) }) });
+      return Object.assign(Promise.resolve({ error: table === "subject_notes" && st.noteErased ? { message: "RSS: call erased — one of this deal's calls was just erased on request; write it again in a few minutes" } : table === "subject_notes" && st.noteFails ? { message: "boom" } : null }), { select: () => ({ single: async () => ({ data: { id: "x" }, error: null }) }) });
     };
     return q;
   },
@@ -43,6 +46,8 @@ beforeEach(() => {
   st.od = { id: "od1", name: "Risks raised", instruction: "List every risk the customer raised.", reference_name: null, reference_text: null };
   st.prior = [];
   st.noteFails = false;
+  st.justErased = false;
+  st.noteErased = false;
   st.answer = { ok: true, answer: "Budget is tight [1]. Timing too [2, 3].", citations: [], suppressed: false, chatId: null };
   st.ask.mockClear();
   st.inserts = [];
@@ -89,5 +94,27 @@ describe("on_demand action (0507)", () => {
   it("onDemandNote drops line numbers and keeps a note within 2000 characters", () => {
     expect(onDemandNote("A", "One [1], two [2,3] and [12].")).toBe("A: One, two and.");
     expect(onDemandNote("A", "y".repeat(3000))).toHaveLength(2000);
+  });
+});
+
+describe("cross-exam round 73: a deal call erased in the last 15 minutes", () => {
+  it("is checked before the AI is asked: nothing asked, no note, and it says when", async () => {
+    st.justErased = true;
+    const r = await runAgent(admin, agent, "d1", false);
+    expect(st.ask).not.toHaveBeenCalled();
+    expect(notes()).toEqual([]);
+    expect(r.results[0]).toMatchObject({ kind: "on_demand", ok: false, detail: "A call of this deal was erased in the last 15 minutes; no note was kept." });
+  });
+  it("a failed check asks nothing", async () => {
+    st.justErased = null;
+    const r = await runAgent(admin, agent, "d1", false);
+    expect(st.ask).not.toHaveBeenCalled();
+    expect(r.results[0]).toMatchObject({ ok: false, detail: "Couldn't check the deal's calls; nothing was asked." });
+  });
+  it("an erasure that lands while the AI answers: the database refuses the note and it says so", async () => {
+    st.noteErased = true;
+    const r = await runAgent(admin, agent, "d1", false);
+    expect(st.ask).toHaveBeenCalledTimes(1);
+    expect(r.results[0]).toMatchObject({ ok: false, detail: "A call of this deal was erased in the last 15 minutes; no note was kept." });
   });
 });

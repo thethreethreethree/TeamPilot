@@ -1,4 +1,5 @@
 import { createAdminClient } from "@/lib/supabase/admin";
+import { erasedAmong } from "@/lib/coach/erasedRefusal";
 import { BONUSES_BY_ID, ELEMENTS_BY_ID, VIOLATIONS_BY_ID } from "./rubric";
 
 /**
@@ -220,10 +221,11 @@ export async function readDisputes(args: {
   // The rep of each pitch, from the score itself (see replayDisputes).
   const pitchIds = [...new Set(disputes.map((r) => String(r.subject ?? "")).filter((x) => x.startsWith("pitch:")).map((x) => x.slice(6)))];
   const repOfPitch = new Map<string, string>();
+  const sessionOfPitch = new Map<string, string>();
   for (let i = 0; i < pitchIds.length; i += 200) {
     const { data: ps, error: psError } = await admin
       .from("pitch_scores")
-      .select("id, rep_id")
+      .select("id, rep_id, session_id")
       .eq("company_id", args.companyId)
       .in("id", pitchIds.slice(i, i + 200));
     if (psError) {
@@ -231,8 +233,22 @@ export async function readDisputes(args: {
       console.error(`[readDisputes] pitch read failed company=${args.companyId}: ${psError.message}`);
       return null;
     }
-    for (const r of ps ?? []) repOfPitch.set(String(r.id), String(r.rep_id));
+    for (const r of ps ?? []) {
+      repOfPitch.set(String(r.id), String(r.rep_id));
+      if (r.session_id) sessionOfPitch.set(String(r.id), String(r.session_id));
+    }
   }
+
+  // A dispute on an erased call is left out (supervisor round 73). Its words are gone, and no reply can be stored on it
+  // (0618 refuses a note on an erased call's pitch), so it would sit open in the queue and the week's count for good.
+  // A failed check fails the read: a queue that might hold unanswerable cards is not shown as the queue.
+  const erased = await erasedAmong(admin, [...new Set(sessionOfPitch.values())]);
+  if (erased === null) {
+    // eslint-disable-next-line no-console
+    console.error(`[readDisputes] erased check failed company=${args.companyId}`);
+    return null;
+  }
+  for (const [pitchId, sessionId] of sessionOfPitch) if (erased.has(sessionId)) repOfPitch.delete(pitchId);
 
   const out = replayDisputes(rows, { ...args, repOfPitch });
 

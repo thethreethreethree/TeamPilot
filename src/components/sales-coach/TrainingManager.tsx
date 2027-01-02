@@ -228,7 +228,7 @@ export function TrainingManager() {
 
   // `how`: what shows a write with no answer landed, read from training read again (`landed`), or Save scenario's own
   // reading (`settle`). Either runs before busy clears, so the buttons stay off while that read is out.
-  const send = async (url: string, method: string, body: unknown, ok: string, how: { landed: (r: Read) => boolean } | { settle: () => Promise<boolean> }) => {
+  const send = async (url: string, method: string, body: unknown, ok: string, how: { landed: (r: Read) => boolean } | { settle: () => Promise<boolean> }, refused?: (status: number, line: string) => void) => {
     const key = writeKey(url, method, body);
     // A write whose read failed waits for a read; one a read did not show is pressed again anyway, so its hold goes.
     if (sendingRef.current || holdsRef.current.some((h) => h.key === key && h.read === "failed")) return false;
@@ -242,8 +242,10 @@ export function TrainingManager() {
       const r = await fetch(url, { method, headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
       const j = namingSignedOut(r.status, await r.json().catch(() => ({}))) as { error?: unknown };
       if (!r.ok) {
-        if (typeof j.error === "string") setMsg(j.error);
-        else await settle();
+        if (typeof j.error === "string") {
+          setMsg(j.error);
+          refused?.(r.status, j.error);
+        } else await settle();
         return false;
       }
       say(ok);
@@ -353,7 +355,13 @@ export function TrainingManager() {
         lengthMin: Number(sent.lengthMin),
         passScore: sent.passScore === "" ? null : Number(sent.passScore),
         sourceSessionId: sent.sourceSessionId || undefined,
-      }, "Scenario saved. Assign it below.", { settle });
+      }, "Scenario saved. Assign it below.", { settle }, (status, line) => {
+        // The source call was erased (cross-exam round 73): the scenario can't stay linked to it. The typed words stay;
+        // the link goes, so the next save is not refused again.
+        if (status !== 410) return;
+        setForm((f) => ({ ...f, sourceSessionId: "" }));
+        setMsg(`${line} It is no longer linked to the call: check its words describe no real customer, then save it again.`);
+      });
       if (ok) clearSent();
     } finally {
       savingRef.current = false;
