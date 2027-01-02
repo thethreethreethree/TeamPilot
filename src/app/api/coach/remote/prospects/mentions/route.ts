@@ -65,6 +65,16 @@ export async function GET(req: NextRequest) {
     for (const s of data ?? []) versionOf.set(String(s.session_id), Math.max(versionOf.get(String(s.session_id)) ?? 0, Number(s.transcript_version)));
   }
 
+  // An erased call (0615) keeps its stats and deal link but its tracker hits are deleted, so it would read as a call
+  // where nothing was said and put its deal among "not mentioned" (cross-exam round 75). It neither mentions nor counts.
+  const analyzed = [...versionOf.keys()];
+  for (let i = 0; i < analyzed.length; i += CHUNK) {
+    const chunk = analyzed.slice(i, i + CHUNK);
+    const { data, error } = await db.from("coaching_sessions").select("id").in("id", chunk).not("erased_at", "is", null);
+    if (error) return fail("erased calls", error.message);
+    for (const e of (data ?? []) as Array<{ id: string }>) versionOf.delete(String(e.id));
+  }
+
   // Call → trackers heard on its current transcript.
   const trackersOn = new Map<string, Set<string>>();
   const trackerIds = new Set<string>();

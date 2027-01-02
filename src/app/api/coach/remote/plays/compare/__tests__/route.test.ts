@@ -8,6 +8,8 @@ vi.mock("@/lib/api/rateLimit", () => ({ rateLimit: () => null }));
 const auth = vi.hoisted(() => ({ ctx: { userId: "mgr1", companyId: "co1" } as { userId: string; companyId: string } | null }));
 vi.mock("@/lib/api/resolveApiAuth", () => ({ resolveApiAuth: vi.fn(async () => auth.ctx) }));
 vi.mock("@/lib/supabase/admin", () => ({ createAdminClient: () => ({}) }));
+const mgr = vi.hoisted(() => ({ is: true }));
+vi.mock("@/lib/api/requireSalesCoachManager", () => ({ requireSalesCoachManager: vi.fn(async () => (mgr.is ? { userId: "mgr1", companyId: "co1" } : null)) }));
 vi.mock("@/lib/schedule/settings", () => ({ getScheduleSettings: vi.fn(async () => ({ timezone: "UTC", workweekStart: 1 })), todayInTz: () => "2027-01-10" }));
 const ad = vi.hoisted(() => ({ inputs: null as unknown }));
 vi.mock("@/lib/coach/remote/adoptionRead", () => ({ readAdoptionInputs: vi.fn(async () => ad.inputs) }));
@@ -37,6 +39,7 @@ vi.mock("@/lib/supabase/server", () => ({
 }));
 
 import { GET } from "../route";
+import { readAdoptionInputs } from "@/lib/coach/remote/adoptionRead";
 import { GET as REPORT } from "../../[pid]/report/route";
 
 const PID2 = "6b000000-0000-4000-8000-000000000002";
@@ -47,6 +50,7 @@ const playRow = (id: string, name: string, trackerIds: string[], startsOn = "202
 
 beforeEach(() => {
   auth.ctx = { userId: "mgr1", companyId: "co1" };
+  mgr.is = true;
   db.errors = {};
   db.rpc = [];
   db.tables = {
@@ -115,5 +119,49 @@ describe("compare plays", () => {
   it("the calls read failing is a 500", async () => {
     ad.inputs = null;
     expect((await GET(req())).status).toBe(500);
+  });
+});
+
+// Review round 75.
+describe("compare plays, round 75", () => {
+  const OLD = "6b000000-0000-4000-8000-000000000009";
+  const oldRow = { ...playRow(OLD, "Last year", [T1], "2026-01-05"), ends_on: "2026-01-09", created_at: "2026-01-01T00:00:00Z" };
+  it("an old play that ended is read over its own days, not from its start to now; each read ends where its plays end", async () => {
+    db.tables.sales_plays = [playRow(PID, "Budget first", [T1, T2]), oldRow];
+    db.tables.keyword_trackers = (db.tables.keyword_trackers as Array<Record<string, unknown>>).map((t) => ({ ...t, created_at: "2025-12-01T00:00:00Z" }));
+    vi.mocked(readAdoptionInputs).mockClear();
+    const res = await GET(req());
+    expect(res.status).toBe(200);
+    const calls = vi.mocked(readAdoptionInputs).mock.calls;
+    expect(calls).toHaveLength(2);
+    const spans = calls.map((c) => [c[2], (c[4] as { until?: string }).until]).sort();
+    expect(spans[0]).toEqual(["2026-01-01T00:00:00.000Z", "2026-01-11T00:00:00.000Z"]);
+    expect(spans[1]![0]).toBe("2027-01-01T00:00:00.000Z");
+  });
+  it("when one play's calls can't be read, its row says so and the others still answer", async () => {
+    db.tables.sales_plays = [playRow(PID, "Budget first", [T1, T2]), oldRow];
+    db.tables.keyword_trackers = (db.tables.keyword_trackers as Array<Record<string, unknown>>).map((t) => ({ ...t, created_at: "2025-12-01T00:00:00Z" }));
+    vi.mocked(readAdoptionInputs).mockImplementation(async (_db, _ids, since) => (String(since).startsWith("2026-01") ? null : (ad.inputs as never)));
+    const body = (await (await GET(req())).json()) as { plays: Array<{ id: string; unread?: boolean; calls?: number }> };
+    vi.mocked(readAdoptionInputs).mockImplementation(async () => ad.inputs as never);
+    expect(body.plays.find((p) => p.id === OLD)).toMatchObject({ unread: true });
+    expect(body.plays.find((p) => p.id === PID)).toMatchObject({ calls: 2 });
+  });
+  it("every play's calls failing is a 500", async () => {
+    vi.mocked(readAdoptionInputs).mockImplementation(async () => null);
+    const res = await GET(req());
+    vi.mocked(readAdoptionInputs).mockImplementation(async () => ad.inputs as never);
+    expect(res.status).toBe(500);
+  });
+  it("a rep is shown the plays for them, not one aimed at other reps; a manager sees every play", async () => {
+    db.tables.sales_plays = [{ ...playRow(PID2, "For Ben", [T1]), rep_ids: ["rep2"] }, playRow(PID, "Budget first", [T1, T2])];
+    db.tables.sales_play_stops = [];
+    mgr.is = false;
+    auth.ctx = { userId: "rep1", companyId: "co1" };
+    const mine = (await (await GET(req())).json()) as { plays: Array<{ id: string }> };
+    expect(mine.plays.map((p) => p.id)).toEqual([PID]);
+    mgr.is = true;
+    const all = (await (await GET(req())).json()) as { plays: Array<{ id: string }> };
+    expect(all.plays.map((p) => p.id).sort()).toEqual([PID, PID2].sort());
   });
 });

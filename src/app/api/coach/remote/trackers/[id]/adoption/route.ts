@@ -34,7 +34,7 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ id: 
     return NextResponse.json({ error: "Couldn't work out adoption for this tracker." }, { status: 500 });
   };
 
-  const { data: tracker, error: tErr } = await db.from("keyword_trackers").select("id, name, created_at, live_at, starts_on, ends_on, channels, stages, kind").eq("id", id).maybeSingle();
+  const { data: tracker, error: tErr } = await db.from("keyword_trackers").select("id, name, created_at, live_at, deactivated_at, starts_on, ends_on, channels, stages, kind").eq("id", id).maybeSingle();
   if (tErr) return fail("tracker", tErr.message);
   if (!tracker) return NextResponse.json({ error: "Tracker not found." }, { status: 404 });
   // From when it went live (0562): a draft's days were never listened to.
@@ -54,7 +54,7 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ id: 
   // A tracker's dates are the company's calendar days (2026-12-06).
   // Always the company zone: the adoption weeks are its calendar weeks too, not only a dated tracker (2026-12-13).
   const { timezone: timeZone, workweekStart: weekStart } = await getScheduleSettings(createAdminClient(), ctx.companyId);
-  const scope = { starts_on: (tracker.starts_on as string | null) ?? null, ends_on: (tracker.ends_on as string | null) ?? null, channels: (tracker.channels as string[] | null) ?? null, stages, timeZone, weekStart, unread: smart ? inputs.smartUnread : null };
+  const scope = { starts_on: (tracker.starts_on as string | null) ?? null, ends_on: (tracker.ends_on as string | null) ?? null, channels: (tracker.channels as string[] | null) ?? null, stages, timeZone, weekStart, unread: smart ? inputs.smartUnread : null , until: (tracker.deactivated_at as string | null) ?? null /* 0621: calls after it was switched off aren't counted */ };
   const result = computeAdoption(listensSince, calls, hits, scope);
 
   // The goal (0318), if a manager set one. A missing table (0318 not applied) is no goal; any other failure is a 500.

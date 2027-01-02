@@ -72,7 +72,7 @@ describe("Compare plays", () => {
     const names = within(table).getAllByRole("row").slice(1).map((r) => r.querySelector("td")!.textContent);
     expect(names).toEqual(["Big gap", "Small gap", "Few deals"]);
     expect(within(table).getByText("4 of 5 (80%)")).toBeTruthy();
-    expect(within(table).getByText("1 of 2 (—)")).toBeTruthy();
+    expect(within(table).getByText("1 of 2 (too few)")).toBeTruthy();
     expect(screen.getByText(/not proof that a play won a deal/)).toBeTruthy();
   });
   it("a failed read says so with Try again and shows no rates", async () => {

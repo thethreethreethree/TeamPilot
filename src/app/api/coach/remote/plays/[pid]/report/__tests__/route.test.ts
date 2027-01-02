@@ -88,8 +88,17 @@ describe("play report", () => {
   it("a message switched off since the launch is named, and the calls made while it listened still count (supervisor round 74)", async () => {
     (db.tables.keyword_trackers?.[1] as { active: boolean }).active = false;
     const j = await (await GET(req(), P())).json();
-    expect(j.switchedOff).toEqual([{ trackerId: T2, name: "Name the next step" }]);
+    expect(j.switchedOff).toEqual([{ trackerId: T2, name: "Name the next step", at: null }]);
     expect(j).toMatchObject({ calls: 2, ran: 1 });
+  });
+  // Review round 75: switched off before these calls (0621 deactivated_at), the message isn't asked of them; they're
+  // judged on the message still on, as the rep's live guide showed them, and the report names when it went off.
+  it("calls after a message was switched off are judged on the messages still on, and the report says when", async () => {
+    Object.assign(db.tables.keyword_trackers![1] as object, { active: false, deactivated_at: "2027-01-05T09:00:00Z" });
+    const j = await (await GET(req(), P())).json();
+    expect(j.switchedOff).toEqual([{ trackerId: T2, name: "Name the next step", at: "2027-01-05T09:00:00Z" }]);
+    expect(j).toMatchObject({ calls: 2, ran: 2, rate: 1 });
+    expect(j.messages.find((m: { trackerId: string }) => m.trackerId === T2)).toMatchObject({ calls: 0, said: 0, rate: null });
   });
   it.each(["sales_plays", "keyword_trackers", "remote_prospect_calls", "profiles"])("a failed read of %s is a 500, never a lower rate", async (t) => {
     db.errors[t] = { message: "boom" };

@@ -69,9 +69,9 @@ export async function GET(req: NextRequest) {
   const callIds = inScope.map((c) => String(c.id));
   const callInfo = new Map<string, { startedAt: string | null; channel: string | null; stageAtCall?: string | null }>(inScope.map((c) => [String(c.id), { startedAt: c.started_at ?? null, channel: c.context ?? null }]));
 
-  const { data: trackers, error: tErr } = await db.from("keyword_trackers").select("id, name, active, starts_on, ends_on, channels, stages").eq("company_id", mgr.companyId).eq("draft", false); // 0352: a draft never ran, so it has no coverage to show (switched-off ones keep their past hits)
+  const { data: trackers, error: tErr } = await db.from("keyword_trackers").select("id, name, active, deactivated_at, starts_on, ends_on, channels, stages").eq("company_id", mgr.companyId).eq("draft", false); // 0352: a draft never ran, so it has no coverage to show (switched-off ones keep their past hits)
   if (tErr) return fail("trackers", tErr.message);
-  type TrackerRow = { id: string; name: string; active: boolean; starts_on: string | null; ends_on: string | null; channels: string[] | null; stages?: string[] | null };
+  type TrackerRow = { id: string; name: string; active: boolean; deactivated_at?: string | null; starts_on: string | null; ends_on: string | null; channels: string[] | null; stages?: string[] | null };
   const trackerRows = (trackers ?? []) as TrackerRow[];
   // A staged tracker (0420) listens only to calls whose deal was at its stages, so its share is over those (2026-12-08):
   // each call's stage is read the way the scan reads it (stagesAtCalls), only when some tracker has stages.
@@ -126,7 +126,7 @@ export async function GET(req: NextRequest) {
 
   // A tracker's dates are the company's calendar days (2026-12-06).
   const timeZone = (await getScheduleSettings(createAdminClient(), mgr.companyId)).timezone;
-  const trackerInput = trackerRows.map((t) => ({ id: String(t.id), name: t.name, active: t.active !== false, starts_on: t.starts_on, ends_on: t.ends_on, channels: t.channels, stages: t.stages ?? null, timeZone }));
+  const trackerInput = trackerRows.map((t) => ({ id: String(t.id), name: t.name, active: t.active !== false, starts_on: t.starts_on, ends_on: t.ends_on, channels: t.channels, stages: t.stages ?? null, timeZone, deactivated_at: t.deactivated_at ?? null }));
   const callsOf = (people: ReadonlySet<string>) => inScope.filter((c) => people.has(String(c.agent_id))).map((c) => String(c.id));
   const out = coverageShare({ callIds: rep ? callsOf(new Set([rep])) : callIds, callInfo, trackers: trackerInput, hits, intel });
 

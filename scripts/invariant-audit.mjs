@@ -2888,6 +2888,8 @@ const MANAGER_CHECK_RE = /requireSalesCoachManager\(|salesCoachManagerOrRefusal\
 const TREE_ROUTE_ALLOWLIST = new Map([
   ["src/app/api/coach/remote/plays/route.ts",
     "0619: a sales play is COMPANY content (a name, a why, up to six of the company's trackers, who it is for and its days), read by every person of the company through their own client. The service role reads only the company's schedule time zone (getScheduleSettings) to say which plays are on today; no rep's data is read or written with it, and a launch goes through the manager's own client under 0618's insert policy."],
+  ["src/app/api/coach/remote/plays/compare/route.ts",
+    "Supervisor round 75: requireSalesCoachManager is read only as a verdict on what to list (a manager sees every started play, a rep the plays meant for them), never to act on a rep. Every play, call, hit and deal is read through the CALLER's own client (playReports.ts), so the reporting-tree RLS decides whose calls count. The service role reads only the company's schedule time zone (getScheduleSettings)."],
   ["src/app/api/coach/remote/competitions/route.ts",
     "0498: a competition is COMPANY content. Its results are the same per-rep totals every Online Sales rep already sees on the company-wide team board (founder ruling 2026-12-13), read from pitch_scores pinned to the company and limited to the company's phone and video scorecard visibility. Sides may span managers (team vs team), so the tree does not bound them; POST checks every rep is in the manager's company."],
   ["src/app/api/coach/remote/competitions/[id]/cancel/route.ts",
@@ -3021,6 +3023,8 @@ for (const f of FILES) {
 // append-only rules yield to it — are not a second door: the function stays single and only the erasure route calls it
 // (checked above). Each is named here WITH what it adds, so a new mention of the flag still fails until reviewed.
 const ERASURE_EXTENSIONS = new Map([
+  ["0622_erased_call_tracker_facts.sql",
+    "Keeps a non-personal fact through erasure (§3.1.1 point 3; cross-exam round 75): a row trigger on the tracker_hits delete that rss_erase_sessions already runs, acting only while rss.erasure is on (inside that function), writes which tracker fired on the erased call (call, tracker, company, rep; no words, no time) so the deal's stage checklist stays met. It never sets the flag, deletes nothing and opens no path. Same function, same single caller. Proven by scripts/sql/probes/0622-erased-call-tracker-facts.rls.sql."],
   ["0600_personal_deal_fields.sql",
     "A person's own deal fields (C-DEAL-63) are free text only their owner reads, which can name the customer: personal_deal_field_values' append-only rules yield to erasure with 0285's exact pattern. No new door: a row trigger on the '(erased on request)' rename every erase path already writes to remote_prospect_events (0470's pattern), acting only while rss.erasure is on, blanks that deal's text values to '[erased]'; rss_erasure_brief_matches and rss_erase_brief_mentions are 0598's bodies plus one personal_field branch each. The trigger never sets the flag. Same functions, same single caller, same request checks; yes/no, number and date values stay (the legal-erasure rule, point 3). Proven by scripts/sql/probes/0600-personal-deal-fields.rls.sql."],
   ["0598_research_reports.sql",

@@ -120,3 +120,18 @@ describe("computeAdoption: a smart tracker's unread calls (0561)", () => {
     expect([r.calls, r.said, r.rate]).toEqual([1, 1, 1]);
   });
 });
+
+// Review round 75 (0621): a switched-off tracker listens to no call that started after it went off, so those calls
+// aren't "didn't say it"; one whose moment wasn't kept listens on, as before.
+describe("computeAdoption: a switched-off tracker (0621 until)", () => {
+  const c = (id: string, at: string) => ({ sessionId: id, repId: "r1", startedAt: at, version: 1 });
+  const calls = [c("a", "2027-01-05T10:00:00Z"), c("b", "2027-01-07T10:00:00Z"), c("d", "2027-01-08T10:00:00Z")];
+  it("counts only the calls before it went off", () => {
+    const r = computeAdoption("2027-01-01T00:00:00Z", calls, [{ sessionId: "a", version: 1 }], { until: "2027-01-06T00:00:00Z" });
+    expect(r.calls).toBe(1);
+    expect(r.said).toBe(1);
+  });
+  it("with no moment, every call still counts", () => {
+    expect(computeAdoption("2027-01-01T00:00:00Z", calls, [{ sessionId: "a", version: 1 }], { until: null }).calls).toBe(3);
+  });
+});

@@ -18,11 +18,18 @@ export type AdoptionCall = { sessionId: string; repId: string; startedAt: string
 /** `stages` (0420): a staged tracker hears only calls whose deal was at one of them, so only those calls are its denominator. */
 /** `weekStart`: the company's first day of the week for the weekly series (companies.workweek_start; Monday when unset). */
 /** `unread` (0561): for a smart tracker, the calls whose AI read failed or didn't run (unreadSmartCalls) — never heard. */
-export type TrackerScope = { starts_on?: string | null; ends_on?: string | null; channels?: string[] | null; timeZone?: string | null; stages?: string[] | null; weekStart?: number | null; unread?: ReadonlySet<string> | null };
+/** `until` (0621, review round 75): when the tracker was switched off. It listens to no call that started later. */
+export type TrackerScope = { starts_on?: string | null; ends_on?: string | null; channels?: string[] | null; timeZone?: string | null; stages?: string[] | null; weekStart?: number | null; unread?: ReadonlySet<string> | null; until?: string | null };
 
 /** Whether the tracker listens to this call at all: after it started, inside its dates, call types and deal stages. */
 export function listensTo(since: number, scope: TrackerScope, c: AdoptionCall): boolean {
-  return Date.parse(c.startedAt) >= since && trackerAppliesTo(scope, c.startedAt, c.channel ?? null) && stageAllows(scope, c.stageAtCall) && !scope.unread?.has(c.sessionId);
+  return Date.parse(c.startedAt) >= since && listensBefore(scope.until, c.startedAt) && trackerAppliesTo(scope, c.startedAt, c.channel ?? null) && stageAllows(scope, c.stageAtCall) && !scope.unread?.has(c.sessionId);
+}
+/** Whether a call started before the tracker was switched off (0621); a tracker still on, or one whose moment wasn't kept, listens on. */
+export function listensBefore(until: string | null | undefined, startedAt: string | null | undefined): boolean {
+  if (!until) return true;
+  const at = startedAt ? Date.parse(startedAt) : NaN;
+  return Number.isFinite(at) && at < Date.parse(until);
 }
 export type AdoptionHit = { sessionId: string; version: number };
 export type RepAdoption = { repId: string; calls: number; said: number; rate: number | null };

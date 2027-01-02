@@ -19,6 +19,8 @@ import { unreadSmartCalls } from "./smartScans";
  * An erased call (0615 erased_at) is left out (supervisor round 74): erasure keeps its stats but deletes its tracker
  * hits, so counting it would say its rep said none of the messages. Scores keep it; adoption can't.
  *
+ * `until` (cross-exam round 75): calls that started before it only, so a play that ended is read to its end, not to now.
+ *
  * `smart` (0561): when a smart tracker is counted, also the calls whose smart read failed or didn't run (`smartUnread`),
  * which a smart tracker's scope leaves out. A failed read of that is a failed read.
  */
@@ -26,10 +28,12 @@ const CHUNK = 100;
 
 export type AdoptionInputs = { sessionsInWindow: number; calls: AdoptionCall[]; hitsByTracker: Map<string, AdoptionHit[]>; smartUnread: Set<string> };
 
-export async function readAdoptionInputs(db: SupabaseClient, trackerIds: string[], since: string, stagesFor?: { companyId: string } | null, opts: { smart?: boolean } = {}): Promise<AdoptionInputs | null> {
+export async function readAdoptionInputs(db: SupabaseClient, trackerIds: string[], since: string, stagesFor?: { companyId: string } | null, opts: { smart?: boolean; until?: string | null } = {}): Promise<AdoptionInputs | null> {
   const sessions = await fetchAllPagedResult<{ id: string; agent_id: string; started_at: string; context: string | null }>(
-    (from, to) =>
-      db.from("coaching_sessions").select("id, agent_id, started_at, context").in("context", [...REMOTE_CONTEXTS]).not("session_kind", "in", NON_SALES_IN).is("erased_at", null).gte("started_at", since).order("started_at", { ascending: true }).order("id", { ascending: true }).range(from, to),
+    (from, to) => {
+      const q = db.from("coaching_sessions").select("id, agent_id, started_at, context").in("context", [...REMOTE_CONTEXTS]).not("session_kind", "in", NON_SALES_IN).is("erased_at", null).gte("started_at", since);
+      return (opts.until ? q.lt("started_at", opts.until) : q).order("started_at", { ascending: true }).order("id", { ascending: true }).range(from, to);
+    },
     { label: "adoption sessions" },
   );
   if (sessions.error) return null;

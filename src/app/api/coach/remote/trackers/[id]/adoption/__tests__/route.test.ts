@@ -61,6 +61,12 @@ describe("GET tracker adoption", () => {
     const j = await (await GET(req(), P)).json();
     expect(j).toMatchObject({ calls: 1, said: 0 }); // s1 (10 days ago) was before it went live
   });
+  // Review round 75 (0621): a tracker switched off 7 days ago heard none of the calls after, so they aren't "didn't say it".
+  it("a switched-off tracker counts only the calls before it went off", async () => {
+    st.reads.keyword_trackers = { data: { id: ID, name: "New bundle", created_at: recent(20), active: false, deactivated_at: recent(7) }, error: null };
+    const j = await (await GET(req(), P)).json();
+    expect(j).toMatchObject({ calls: 1, said: 1, rate: 1 }); // s2 (5 days ago) came after it went off
+  });
   it("a failed read is a 500, never a lower rate", async () => {
     st.reads.tracker_hits = { data: null, error: { message: "x" } };
     expect((await GET(req(), P)).status).toBe(500);

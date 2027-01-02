@@ -12,7 +12,7 @@ vi.mock("@/lib/api/callerScopedDb", () => ({
   callerScopedDb: () => ({
     from: (t: string) => {
       const q: Record<string, unknown> = {};
-      for (const m of ["select", "in", "order", "eq"]) q[m] = () => q;
+      for (const m of ["select", "in", "order", "eq", "not"]) q[m] = () => q;
       const res = () => (st.fail === t ? { data: null, error: { message: "boom" } } : { data: st.tables[t] ?? [], error: null });
       q.range = async (from: number) => (from > 0 ? { data: [], error: null } : res());
       q.then = (r: (v: unknown) => unknown) => r(res());
@@ -83,5 +83,10 @@ describe("GET /prospects/mentions", () => {
   });
   it("an unknown rep id is a 400", async () => {
     expect((await get("?repId=nope")).status).toBe(400);
+  });
+  // Cross-exam round 75: the read of which calls were erased failing is a 500, never a deal read as "not mentioned".
+  it("a failed read of the erased calls is a 500", async () => {
+    st.fail = "coaching_sessions";
+    expect((await get()).status).toBe(500);
   });
 });

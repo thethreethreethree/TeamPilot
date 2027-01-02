@@ -1,4 +1,6 @@
 import { describe, it, expect, vi } from "vitest";
+const fire = vi.hoisted(() => vi.fn(async (_db: unknown, _e: { heard: string[] }) => {}));
+vi.mock("../engage/agents", () => ({ fireTrackerAgents: fire }));
 import { scanSessionTrackers } from "../trackerScan";
 
 /**
@@ -15,7 +17,7 @@ function fake(session: Record<string, unknown> | null, segs: Array<Record<string
     if (table === "tracker_hits") b.upsert = () => { throw new Error("ON CONFLICT is refused on a rule table"); };
     b.maybeSingle = async () => ({ data: table === "companies" ? { timezone: companyTz } : session, error: null });
     b.then = (res: (v: unknown) => unknown) =>
-      res({ data: table === "keyword_trackers_live" ? trackers : table === "tracker_hits" ? stored : segs, error: null });
+      res({ data: table === "keyword_trackers" ? trackers : table === "tracker_hits" ? stored : segs, error: null });
     b.insert = async (rows: unknown) => (inserts.push({ rows }), { error: null });
     return b;
   };
@@ -84,5 +86,25 @@ describe("scanSessionTrackers — dates on the company's calendar (2026-12-06)",
     const dated = [{ ...T[0], starts_on: "2026-11-01", ends_on: "2026-11-15" }];
     expect(await scanSessionTrackers("s1", fake(late, segs, dated, [], "America/New_York").db)).toBe(1);
     expect(await scanSessionTrackers("s1", fake(late, segs, dated, [], "UTC").db)).toBe(0);
+  });
+});
+
+// Cross-exam round 75: a tracker switched off after the call started was listening when it happened, so a repaired
+// transcript is matched by it too; one switched off before the call never heard it. A switched-off one starts no agent.
+describe("scanSessionTrackers — switched-off trackers (0621)", () => {
+  const segs = [{ speaker: "customer", text: "We have Spectrum", seq: 3, spoken_at: null, version: 2 }];
+  it("matches one switched off after the call started, not one switched off before; agents only for the ones on", async () => {
+    fire.mockClear();
+    const after = [{ ...T[0], id: "off-after", active: false, deactivated_at: "2026-11-16T00:00:00.000Z" }];
+    const before = [{ ...T[0], id: "off-before", active: false, deactivated_at: "2026-11-15T09:00:00.000Z" }];
+    const unknown = [{ ...T[0], id: "off-unknown", active: false, deactivated_at: null }];
+    const a = fake(S, segs, after);
+    expect(await scanSessionTrackers("s1", a.db)).toBe(1);
+    expect((a.inserts[0]!.rows as Array<{ tracker_id: string }>)[0]!.tracker_id).toBe("off-after");
+    expect(fire.mock.calls.at(-1)![1].heard).toEqual([]);
+    expect(await scanSessionTrackers("s1", fake(S, segs, before).db)).toBe(0);
+    expect(await scanSessionTrackers("s1", fake(S, segs, unknown).db)).toBe(0);
+    await scanSessionTrackers("s1", fake(S, segs, T).db);
+    expect(fire.mock.calls.at(-1)![1].heard).toEqual(["t1"]);
   });
 });

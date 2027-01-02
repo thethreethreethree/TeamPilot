@@ -30,13 +30,16 @@ type Report = {
   calls: number;
   ran: number;
   rate: number | null;
-  switchedOff: Array<{ trackerId: string; name: string }>;
-  messages: Array<{ trackerId: string; name: string; said: number; rate: number | null }>;
+  switchedOff: Array<{ trackerId: string; name: string; at: string | null }>;
+  messages: Array<{ trackerId: string; name: string; calls: number; said: number; rate: number | null }>;
   reps: Array<{ repId: string; name: string; calls: number; ran: number; rate: number | null }>;
   deals: { deals: number; ran: number; outcomes: { saidClosed: number; saidWon: number; notClosed: number; notWon: number; saidWinRate: number | null; notWinRate: number | null } } | null;
 };
 
 const pct = (r: number | null) => (r === null ? "—" : `${Math.round(r * 100)}%`);
+/** A win-rate cell: the rate, or "too few" when it has closed deals but under the minimum (supervisor round 75). */
+const winCell = (won: number, closed: number, rate: number | null) => `${won} of ${closed} (${rate === null && closed > 0 ? "too few" : pct(rate)})`;
+const when = (iso: string) => new Date(iso).toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" });
 const day = (d: string) => new Date(`${d}T12:00:00Z`).toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric", timeZone: "UTC" });
 const UNSURE = "Couldn't tell whether the play was launched. Your choices are kept: pressing Launch again won't make a second play.";
 
@@ -108,7 +111,7 @@ export function SalesPlays({ liveTrackers }: { liveTrackers: LiveTracker[] }) {
           }}
         />
       )}
-      {read.plays.filter((p) => p.status !== "upcoming").length >= 2 && <PlayCompare />}
+      {read.plays.filter((p) => p.status !== "upcoming").length >= 2 && <PlayCompare stamp={read.plays.map((p) => `${p.id}:${p.status}:${p.stoppedAt ?? ""}`).join("|")} />}
       {read.plays.length === 0 ? (
         <p className="text-sm text-muted">{read.canManage ? "No plays yet. Launch one from the messages below." : "No plays yet."}</p>
       ) : (
@@ -375,9 +378,14 @@ function PlayReport({ playId, ended }: { playId: string; ended: boolean }) {
   const o = rep.deals?.outcomes;
   return (
     <div className="mt-2 space-y-2 border-t border-default pt-2 text-xs">
-      {rep.switchedOff.length > 0 && (
+      {rep.switchedOff.filter((m) => m.at).map((m) => (
+        <p key={m.trackerId} className="text-amber-700 dark:text-amber-300">
+          {m.name} was switched off on {when(m.at!)}. Calls after that are judged on the messages still on, as the live call screen asks for them.
+        </p>
+      ))}
+      {rep.switchedOff.some((m) => !m.at) && (
         <p className="text-amber-700 dark:text-amber-300">
-          {rep.switchedOff.map((m) => m.name).join(", ")} {rep.switchedOff.length === 1 ? "was" : "were"} switched off since the play was launched, so calls after that count as not running the play.
+          {rep.switchedOff.filter((m) => !m.at).map((m) => m.name).join(", ")} {rep.switchedOff.filter((m) => !m.at).length === 1 ? "was" : "were"} switched off before EloState kept the time it happened, so calls after that count as not running the play.
         </p>
       )}
       <p className="text-secondary">
@@ -406,7 +414,7 @@ function PlayReport({ playId, ended }: { playId: string; ended: boolean }) {
                 <tr key={m.trackerId}>
                   <td className="text-primary">{m.name}</td>
                   <td className="text-secondary">
-                    {pct(m.rate)} ({m.said})
+                    {pct(m.rate)} ({m.said} of {m.calls})
                   </td>
                 </tr>
               ))}
@@ -460,6 +468,8 @@ type CompareRow = {
   rate: number | null;
   switchedOff: number;
   deals: Report["deals"];
+  /** This play's calls couldn't be read this time (the others could). */
+  unread?: boolean;
 };
 
 /** The gap between the two win rates, where both show; null otherwise. */
@@ -471,6 +481,7 @@ const gapOf = (r: CompareRow) => {
 /** Order: plays with both win rates by their gap (largest first), then the rest by how often they were run. */
 export function compareOrder(rows: CompareRow[]): CompareRow[] {
   return [...rows].sort((a, b) => {
+    if (!!a.unread !== !!b.unread) return a.unread ? 1 : -1;
     const ga = gapOf(a);
     const gb = gapOf(b);
     if (ga !== null && gb !== null) return gb - ga || a.name.localeCompare(b.name);
@@ -484,7 +495,7 @@ export function compareOrder(rows: CompareRow[]): CompareRow[] {
  * Compare plays (gap C-DASH-23, 2027-01-02): every started play in one table, counted as its own report counts it
  * (/plays/compare reads through playReports.ts). Shown when asked, since it reads every play's calls.
  */
-function PlayCompare() {
+function PlayCompare({ stamp }: { stamp: string }) {
   const [shown, setShown] = useState(false);
   const [rows, setRows] = useState<{ plays: CompareRow[]; more: boolean } | null>(null);
   const [failed, setFailed] = useState(false);
@@ -494,15 +505,18 @@ function PlayCompare() {
       const r = await fetch("/api/coach/remote/plays/compare");
       setBusy(r.status === 429);
       if (!r.ok) throw new Error(String(r.status));
-      setRows((await r.json()) as { plays: CompareRow[]; more: boolean });
+      const got = (await r.json()) as { plays: Array<Partial<CompareRow> & Pick<CompareRow, "id" | "name" | "status" | "stoppedAt">>; more: boolean };
+      setRows({ more: got.more, plays: got.plays.map((p) => ({ calls: 0, ran: 0, rate: null, switchedOff: 0, deals: null, ...p })) });
       setFailed(false);
     } catch {
       setFailed(true);
     }
   }, []);
+  // Read when shown, and again when the list changes (a play launched or stopped) or the table is shown again
+  // (supervisor round 75: it kept the first numbers until the page was reloaded).
   useEffect(() => {
-    if (shown && !rows) void load();
-  }, [shown, rows, load]);
+    if (shown) void load();
+  }, [shown, stamp, load]);
 
   return (
     <div className="mb-3">
@@ -538,11 +552,19 @@ function PlayCompare() {
                       <td className="text-primary">
                         {r.name}
                         {r.stoppedAt ? " (stopped)" : r.status === "ended" ? " (ended)" : ""}
-                        {r.switchedOff > 0 && <span className="block text-amber-700 dark:text-amber-300">A message was switched off: calls after that count as not running it.</span>}
+                        {r.switchedOff > 0 && <span className="block text-amber-700 dark:text-amber-300">A message was switched off: calls after that are judged on the messages still on.</span>}
                       </td>
-                      <td className="text-secondary">{r.calls === 0 ? "No analyzed calls yet" : `${r.ran} of ${r.calls} (${pct(r.rate)})`}</td>
-                      <td className="text-secondary">{o ? `${o.saidWon} of ${o.saidClosed} (${pct(o.saidWinRate)})` : "—"}</td>
-                      <td className="text-secondary">{o ? `${o.notWon} of ${o.notClosed} (${pct(o.notWinRate)})` : "—"}</td>
+                      <td className="text-secondary">
+                        {r.unread
+                          ? "Its calls couldn’t be read this time. Open its report, or compare again."
+                          : r.calls === 0
+                            ? r.status === "ended"
+                              ? "No analyzed call fell inside it"
+                              : "No analyzed calls yet"
+                            : `${r.ran} of ${r.calls} (${pct(r.rate)})`}
+                      </td>
+                      <td className="text-secondary">{o ? winCell(o.saidWon, o.saidClosed, o.saidWinRate) : "—"}</td>
+                      <td className="text-secondary">{o ? winCell(o.notWon, o.notClosed, o.notWinRate) : "—"}</td>
                     </tr>
                   );
                 })}

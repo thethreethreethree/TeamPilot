@@ -7,6 +7,7 @@ import { isRemoteContext } from "@/lib/coach/sessionContext";
 import { isSalesCall } from "@/lib/coach/v5/salesOnly";
 import { matchTracker, stageAllows, trackerAppliesTo, type KeywordTracker, type Segment } from "./trackers";
 import { callLengthMs, stageAtCall } from "./trackerContext";
+import { listensBefore } from "./adoption";
 import { fetchAllPagedResult } from "@/lib/supabase/paginate";
 import { audioBaseIso } from "@/lib/coach/v5/segmentTiming";
 
@@ -39,10 +40,13 @@ export async function scanSessionTrackers(sessionId: string, client?: SupabaseCl
     const companyId = String(s.company_id);
 
     const { data: trackerRows, error: tErr } = await admin
-      // 0352: live trackers only — on, and not a draft (the view is the one definition of "live").
-      .from("keyword_trackers_live")
-      .select("id, name, phrases, side, kind, within_first_seconds, within_last_seconds, window_percent, window_from, stages, starts_on, ends_on, channels")
-      .eq("company_id", companyId);
+      // 0352: never a draft. Live trackers, and (0621; cross-exam round 75) one switched off after this call started: it
+      // was listening when the call happened, so a repaired transcript (a new version) is matched by it too, or a call
+      // that said it would lose the hit and a finished play's result with it.
+      .from("keyword_trackers")
+      .select("id, name, phrases, side, kind, within_first_seconds, within_last_seconds, window_percent, window_from, stages, starts_on, ends_on, channels, active, deactivated_at")
+      .eq("company_id", companyId)
+      .eq("draft", false);
     if (tErr) {
       console.error(`[trackerScan] trackers read failed company=${companyId}: ${tErr.message}`);
       return null;
@@ -50,7 +54,9 @@ export async function scanSessionTrackers(sessionId: string, client?: SupabaseCl
     // Smart trackers (0329) are matched by meaning in smartTrackerScan.ts, never as phrases here.
     // Smart trackers are matched elsewhere; a dated tracker (0344) counts only on calls inside its dates.
     // A tracker's dates are the company's calendar days (2026-12-06) — its time zone read only when a tracker is dated.
-    const rowsT = (trackerRows ?? []) as Array<KeywordTracker & { kind?: string; starts_on?: string | null; ends_on?: string | null }>;
+    const callStart = (s.started_at as string | null) ?? null;
+    const rowsT = ((trackerRows ?? []) as Array<KeywordTracker & { kind?: string; starts_on?: string | null; ends_on?: string | null; active?: boolean; deactivated_at?: string | null }>)
+      .filter((t) => t.active !== false || (!!t.deactivated_at && listensBefore(t.deactivated_at, callStart)));
     const timeZone = rowsT.some((t) => t.starts_on || t.ends_on) ? (await getScheduleSettings(admin, companyId)).timezone : "UTC";
     const dated = rowsT.filter(
       (t) => (t.kind ?? "keyword") !== "smart" && trackerAppliesTo({ ...t, timeZone }, (s.started_at as string | null) ?? null, (s.context as string | null) ?? null),
@@ -137,7 +143,9 @@ export async function scanSessionTrackers(sessionId: string, client?: SupabaseCl
       return null;
     }
     // Engage E5 (0380): agents watching a tracker heard on this call for the first time.
-    await fireTrackerAgents(admin, { companyId, sessionId, version, heard: fresh.map((h) => h.trackerId) });
+    // A switched-off tracker starts no agent (its hits only keep the record).
+    const on = new Set(trackers.filter((t) => (t as { active?: boolean }).active !== false).map((t) => t.id));
+    await fireTrackerAgents(admin, { companyId, sessionId, version, heard: fresh.map((h) => h.trackerId).filter((id) => on.has(id)) });
     return fresh.length;
   } catch (err) {
     console.error(`[trackerScan] threw session=${sessionId}:`, err);

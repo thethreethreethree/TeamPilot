@@ -31,10 +31,12 @@ const NOT_APPLIED = "Sales plays aren't switched on for this company yet.";
 type PlayRow = { id: string; name: string; why: string | null; tracker_ids: string[]; rep_ids: string[] | null; starts_on: string; ends_on: string | null; created_at: string; created_by: string | null };
 
 export async function GET(req: NextRequest) {
-  const limited = rateLimit(req, { id: "remote-plays-read", windowMs: 60_000, max: 120 });
-  if (limited) return limited;
   const ctx = await resolveApiAuth(req);
   if (!ctx) return NextResponse.json({ error: "Not authenticated." }, { status: 401 });
+  // Signed in first, then limited per person (cross-exam round 75): a bucket by address is one bucket for an office, and
+  // signed-out requests could spend it.
+  const limited = rateLimit(req, { id: `remote-plays-read:${ctx.userId}`, windowMs: 60_000, max: 120, perCaller: true });
+  if (limited) return limited;
   const db = callerScopedDb(req) ?? (await createClient());
   const fail = (what: string, msg?: string) => {
     console.error(`[plays] ${what} failed company=${ctx.companyId}: ${msg ?? ""}`);

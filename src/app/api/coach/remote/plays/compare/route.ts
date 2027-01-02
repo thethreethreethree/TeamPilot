@@ -7,18 +7,22 @@ import { rateLimit } from "@/lib/api/rateLimit";
 import { resolveApiAuth } from "@/lib/api/resolveApiAuth";
 import { readPlayReports } from "@/lib/coach/remote/playReports";
 import { readIn } from "@/lib/supabase/paginate";
-import { playStatus, type SalesPlay } from "@/lib/coach/remote/salesPlays";
+import { playIsFor, playStatus, type SalesPlay } from "@/lib/coach/remote/salesPlays";
+import { requireSalesCoachManager } from "@/lib/api/requireSalesCoachManager";
 
 /**
  * GET /api/coach/remote/plays/compare — the plays side by side: which ones reps run, and what happened to the deals
  * where they did against where they didn't (gap C-DASH-23 "which tactics convert better", 2027-01-02). The latest
  * COMPARE_MAX plays that have started, each counted by the same reads and rule as its own report (playReports.ts,
  * CLAUDE.md §2.2). Through the CALLER's client: a manager sees the reps in their tree, a rep their own calls.
- * A failed read is a 500, never a lower rate.
+ * A failed read is a 500, never a lower rate; when only some plays' calls couldn't be read (each play is read over its own
+ * days, cross-exam round 75), those rows say so (`unread: true`) and the others answer. A rep is shown the plays that are
+ * for them (supervisor round 75): a play for other reps has none of their calls, so its row would read as empty.
  *
- *   { plays: [{ id, name, status, stoppedAt, calls, ran, rate, switchedOff, deals: { deals, ran, outcomes } | null }],
- *     more: boolean }
+ *   { plays: [{ id, name, status, stoppedAt, calls, ran, rate, switchedOff, deals: { deals, ran, outcomes } | null }
+ *            | { id, name, status, stoppedAt, unread: true }], more: boolean }
  */
+export const maxDuration = 60;
 const COMPARE_MAX = 20;
 const MISSING = new Set(["PGRST205", "42P01"]);
 
@@ -53,22 +57,28 @@ export async function GET(req: NextRequest) {
     .map((r) => ({ id: r.id, name: r.name, why: r.why, trackerIds: r.tracker_ids ?? [], repIds: r.rep_ids, startsOn: r.starts_on, endsOn: r.ends_on, createdAt: r.created_at, stoppedAt: stoppedAt.get(String(r.id)) ?? null }))
     // A play that hasn't started has no calls: it isn't compared, nor counted against the limit.
     .filter((p) => playStatus(p, today) !== "upcoming");
-  const shown = started.slice(0, COMPARE_MAX);
+  const manager = await requireSalesCoachManager(req);
+  const mine = manager ? started : started.filter((p) => playIsFor(p, ctx.userId));
+  const shown = mine.slice(0, COMPARE_MAX);
 
   const read = await readPlayReports(db, ctx.companyId, shown, { timeZone, weekStart });
   if ("failed" in read) return fail(read.failed, read.message);
+  if (read.unread.length) console.error(`[plays/compare] calls unread for ${read.unread.length} play(s) company=${ctx.companyId}`);
+  const byPlay = new Map(read.reports.map((x) => [x.play.id, x]));
   return NextResponse.json({
-    plays: read.reports.map(({ play, result, switchedOff }) => ({
-      id: play.id,
-      name: play.name,
-      status: playStatus(play, today),
-      stoppedAt: play.stoppedAt,
-      calls: result.calls,
-      ran: result.ran,
-      rate: result.rate,
-      switchedOff: switchedOff.length,
-      deals: result.deals ? { deals: result.deals.deals, ran: result.deals.said, outcomes: result.deals.outcomes } : null,
-    })),
-    more: started.length > shown.length,
+    plays: shown.map((play) => {
+      const head = { id: play.id, name: play.name, status: playStatus(play, today), stoppedAt: play.stoppedAt };
+      const x = byPlay.get(play.id);
+      if (!x) return { ...head, unread: true as const };
+      return {
+        ...head,
+        calls: x.result.calls,
+        ran: x.result.ran,
+        rate: x.result.rate,
+        switchedOff: x.switchedOff.length,
+        deals: x.result.deals ? { deals: x.result.deals.deals, ran: x.result.deals.said, outcomes: x.result.deals.outcomes } : null,
+      };
+    }),
+    more: mine.length > shown.length,
   });
 }

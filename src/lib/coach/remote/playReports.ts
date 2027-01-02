@@ -1,6 +1,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { fetchAllPagedInResult, readIn } from "@/lib/supabase/paginate";
 import { readAdoptionInputs } from "./adoptionRead";
+import type { AdoptionCall, AdoptionHit } from "./adoption";
 import { trackerListensSince } from "./trackers";
 import { playEffectiveness, type PlayEffectiveness, type PlayMessage, type SalesPlay } from "./salesPlays";
 
@@ -10,12 +11,20 @@ import { playEffectiveness, type PlayEffectiveness, type PlayMessage, type Sales
  * (salesPlays.ts playEffectiveness) per play, so a play's row in the comparison and its own report always agree
  * (CLAUDE.md §2.2). Through the CALLER's client: a manager sees the reps in their tree, a rep their own calls.
  * Any failed read answers `{ failed }`, never a lower rate.
+ *
+ * Each play's calls are read from its start to its end (cross-exam round 75): the later of its launch and its first
+ * message going live, to the earliest of its stop, the day after its end day, and now. Overlapping plays share one read;
+ * an old play that ended long ago is its own small read, not a reason to read every call since it began. When one such
+ * read fails, its plays are named in `unread` and the others still answer.
  */
 export type PlayReport = {
   play: SalesPlay;
   result: PlayEffectiveness;
-  /** Messages switched off (or unreadable) since the launch: a call after the switch-off can't run the whole play. */
-  switchedOff: Array<{ trackerId: string; name: string }>;
+  /**
+   * Messages switched off (or unreadable) since the launch. `at`: when it went off (0621); calls after that are judged
+   * on the messages still on. null when the moment wasn't kept (switched off before 0621) or the message can't be read.
+   */
+  switchedOff: Array<{ trackerId: string; name: string; at: string | null }>;
   nameOf: Map<string, string>;
 };
 
@@ -26,13 +35,14 @@ export async function readPlayReports(
   companyId: string,
   plays: SalesPlay[],
   opts: { timeZone: string; weekStart: number | null },
-): Promise<{ reports: PlayReport[] } | { failed: string; message?: string }> {
-  if (!plays.length) return { reports: [] };
+  now: number = Date.now(),
+): Promise<{ reports: PlayReport[]; unread: string[] } | { failed: string; message?: string }> {
+  if (!plays.length) return { reports: [], unread: [] };
   const ids = [...new Set(plays.flatMap((p) => p.trackerIds))];
   // The messages as they listen now, live or not (a switched-off message still has its hits until it was switched off).
   const { data: trackers, error: tErr } = await readIn(
     ids,
-    (chunk) => db.from("keyword_trackers").select("id, name, created_at, live_at, starts_on, ends_on, channels, stages, kind, active, draft").in("id", chunk),
+    (chunk) => db.from("keyword_trackers").select("id, name, created_at, live_at, deactivated_at, starts_on, ends_on, channels, stages, kind, active, draft").in("id", chunk),
     { cap: ids.length },
   );
   if (tErr) return { failed: "messages", message: tErr.message };
@@ -40,14 +50,34 @@ export async function readPlayReports(
   const byId = new Map(messages.map((m) => [String(m.id), m]));
   const nameOf = new Map(messages.map((m) => [String(m.id), m.name]));
 
-  // Each play counts calls from the later of its launch and its first message going live; the read starts at the
-  // earliest of those, and playEffectiveness keeps each play to its own days.
+  // Each play counts calls from the later of its launch and its first message going live, to its end; playEffectiveness
+  // keeps each play to its own days, so a window only has to contain them (the day after the end day + one more covers
+  // every time zone).
   const sinceOf = (p: SalesPlay) =>
     Math.max(Date.parse(p.createdAt), ...p.trackerIds.map((id) => byId.get(id)).filter((m): m is TrackerRow => !!m).map((m) => Date.parse(trackerListensSince(m))));
-  const since = new Date(Math.min(...plays.map(sinceOf))).toISOString();
-  const staged = messages.some((m) => m.stages && m.stages.length);
-  const inputs = await readAdoptionInputs(db, ids, since, staged ? { companyId } : null, { smart: messages.some((m) => m.kind === "smart") });
-  if (!inputs) return { failed: "calls" };
+  const endOf = (p: SalesPlay) =>
+    Math.min(now, p.stoppedAt ? Date.parse(p.stoppedAt) : Infinity, p.endsOn ? Date.parse(`${p.endsOn}T00:00:00Z`) + 2 * DAY_MS : Infinity);
+  const windows = playWindows(plays.map((p) => ({ id: p.id, from: sinceOf(p), to: endOf(p) })));
+  const calls: PlayCalls["calls"] = [];
+  const hitsByTracker: PlayCalls["hitsByTracker"] = new Map(ids.map((id) => [id, []]));
+  const smartUnread = new Set<string>();
+  const unread = new Set<string>();
+  for (const w of windows) {
+    const inW = plays.filter((p) => w.ids.includes(p.id));
+    const wIds = [...new Set(inW.flatMap((p) => p.trackerIds))];
+    const wMsgs = wIds.map((id) => byId.get(id)).filter((m): m is TrackerRow => !!m);
+    const staged = wMsgs.some((m) => m.stages && m.stages.length);
+    const got = await readAdoptionInputs(db, wIds, new Date(w.from).toISOString(), staged ? { companyId } : null, { smart: wMsgs.some((m) => m.kind === "smart"), until: new Date(w.to).toISOString() });
+    if (!got) {
+      for (const id of w.ids) unread.add(id);
+      continue;
+    }
+    calls.push(...got.calls);
+    for (const [t, hs] of got.hitsByTracker) hitsByTracker.get(t)?.push(...hs);
+    for (const sid of got.smartUnread) smartUnread.add(sid);
+  }
+  if (unread.size === plays.length) return { failed: "calls" };
+  const inputs = { calls, hitsByTracker, smartUnread };
 
   // Which deal each call is on, its status and when it closed — the caller's access, as the adoption board's deal view.
   const dealOf = new Map<string, string>();
@@ -78,15 +108,34 @@ export async function readPlayReports(
   }
 
   // Every message the play was launched with counts, switched off or not (supervisor round 74): switching a tracker
-  // off keeps its hits, so a finished play's results stand. A switched-off message listens to no later call, so calls
-  // after it was switched off count as not running the play, and the report says so.
+  // off keeps its hits, so a finished play's results stand. A switched-off message is asked of the calls before it went
+  // off (0621; review round 75), the way the rep's live guide stops showing it then.
   const liveIds = new Set(messages.filter((m) => m.active && !m.draft).map((m) => String(m.id)));
-  const reports = plays.map((play) => ({
+  const reports = plays.filter((play) => !unread.has(play.id)).map((play) => ({
     play,
     result: playEffectiveness(play, messages, inputs.calls, inputs.hitsByTracker, { timeZone: opts.timeZone, weekStart: opts.weekStart, smartUnread: inputs.smartUnread }, { dealOf, statusOf, closedAtOf }),
     // A message switched off since the launch isn't heard on later calls: said, not hidden.
-    switchedOff: play.trackerIds.filter((id) => !liveIds.has(id)).map((id) => ({ trackerId: id, name: nameOf.get(id) ?? "A message you can't see" })),
+    switchedOff: play.trackerIds.filter((id) => !liveIds.has(id)).map((id) => ({ trackerId: id, name: nameOf.get(id) ?? "A message you can't see", at: byId.get(id)?.deactivated_at ?? null })),
     nameOf,
   }));
-  return { reports };
+  return { reports, unread: plays.filter((p) => unread.has(p.id)).map((p) => p.id) };
+}
+
+const DAY_MS = 86_400_000;
+type PlayCalls = { calls: AdoptionCall[]; hitsByTracker: Map<string, AdoptionHit[]> };
+
+/**
+ * The reads a set of plays needs: each play's [from, to) window, overlapping ones merged, in time order. A play whose
+ * window is empty (it ended before it could start counting) needs no read. Exported for its tests.
+ */
+export function playWindows(spans: Array<{ id: string; from: number; to: number }>): Array<{ from: number; to: number; ids: string[] }> {
+  const out: Array<{ from: number; to: number; ids: string[] }> = [];
+  for (const s of spans.filter((x) => Number.isFinite(x.from) && x.to > x.from).sort((a, b) => a.from - b.from)) {
+    const last = out[out.length - 1];
+    if (last && s.from <= last.to) {
+      last.to = Math.max(last.to, s.to);
+      last.ids.push(s.id);
+    } else out.push({ from: s.from, to: s.to, ids: [s.id] });
+  }
+  return out;
 }

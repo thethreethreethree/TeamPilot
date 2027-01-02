@@ -98,8 +98,8 @@ describe("playEffectiveness", () => {
     expect(r.ran).toBe(1);
     expect(r.rate).toBeCloseTo(1 / 3);
     expect(r.messages).toEqual([
-      { trackerId: "t1", said: 2, rate: 2 / 3 },
-      { trackerId: "t2", said: 2, rate: 2 / 3 },
+      { trackerId: "t1", calls: 3, said: 2, rate: 2 / 3 },
+      { trackerId: "t2", calls: 3, said: 2, rate: 2 / 3 },
     ]);
     expect(r.reps).toEqual([
       { repId: "r1", calls: 2, ran: 1, rate: 0.5 },
@@ -121,6 +121,37 @@ describe("playEffectiveness", () => {
     const r = playEffectiveness(p, [msg("t1")], calls, hits({ t1: [["c1", 1]] }));
     expect(r.calls).toBe(0);
     expect(r.rate).toBeNull();
+  });
+  // Review round 75: a message switched off mid-play (0621 deactivated_at) is asked of the calls before that moment only,
+  // as the rep's live guide stops showing it then; later calls are judged on the messages still on.
+  it("a message switched off mid-play is asked only of the calls before it went off", () => {
+    const off = [msg("t1"), msg("t2", { deactivated_at: "2027-01-02T12:00:00Z" })];
+    const before = call("c1", "r1", "2027-01-02T10:00:00Z");
+    const after1 = call("c2", "r1", "2027-01-02T13:00:00Z");
+    const after2 = call("c3", "r2", "2027-01-02T14:00:00Z");
+    const r = playEffectiveness(p, off, [before, after1, after2], hits({ t1: [["c1", 1], ["c2", 1], ["c3", 1]], t2: [["c1", 1]] }));
+    expect(r.calls).toBe(3);
+    expect(r.ran).toBe(3);
+    expect(r.messages).toEqual([
+      { trackerId: "t1", calls: 3, said: 3, rate: 1 },
+      { trackerId: "t2", calls: 1, said: 1, rate: 1 },
+    ]);
+    // Before it went off it was still asked: a call then without it didn't run the play.
+    const miss = playEffectiveness(p, off, [before], hits({ t1: [["c1", 1]] }));
+    expect(miss.ran).toBe(0);
+    expect(miss.calls).toBe(1);
+  });
+  it("a call after every message was switched off isn't counted", () => {
+    const off = [msg("t1", { deactivated_at: "2027-01-02T12:00:00Z" }), msg("t2", { deactivated_at: "2027-01-02T11:00:00Z" })];
+    const r = playEffectiveness(p, off, [call("c1", "r1", "2027-01-02T10:00:00Z"), call("c2", "r1", "2027-01-02T13:00:00Z")], hits({ t1: [["c1", 1]], t2: [["c1", 1]] }));
+    expect(r.calls).toBe(1);
+    expect(r.ran).toBe(1);
+  });
+  it("a switched-off message's hit on an older version of a repaired call stands; one still on needs the current version", () => {
+    const repaired = call("c1", "r1", "2027-01-02T10:00:00Z", 2);
+    const off = [msg("t1"), msg("t2", { deactivated_at: "2027-01-05T00:00:00Z" })];
+    expect(playEffectiveness(p, off, [repaired], hits({ t1: [["c1", 2]], t2: [["c1", 1]] })).ran).toBe(1);
+    expect(playEffectiveness(p, off, [repaired], hits({ t1: [["c1", 1]], t2: [["c1", 1]] })).ran).toBe(0);
   });
   it("deal outcomes count a run only before the deal closed", () => {
     const dealOf = new Map([["c1", "d1"], ["c2", "d2"], ["c3", "d3"]]);

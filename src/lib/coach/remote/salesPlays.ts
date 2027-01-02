@@ -1,4 +1,4 @@
-import { dealAdoption, listensTo, type AdoptionCall, type AdoptionHit, type TrackerScope } from "./adoption";
+import { dealAdoption, listensBefore, listensTo, type AdoptionCall, type AdoptionHit, type TrackerScope } from "./adoption";
 import { dayInZone, matchTracker, trackerListensSince, type KeywordTracker, type Segment } from "./trackers";
 
 /**
@@ -11,6 +11,10 @@ import { dayInZone, matchTracker, trackerListensSince, type KeywordTracker, type
  * by the same rule message adoption uses (adoption.ts listensTo: after the message went live, inside its dates, call
  * types and deal stages, and read when it's a smart message). A call one message can't hear could never "run the play",
  * so counting it as a miss would sink the rate for a reason no rep controls.
+ *
+ * A message switched off while the play runs (0621 deactivated_at; review round 75) is asked of the calls before that
+ * moment only: the rep's live guide stops showing it then, so a later call is judged on the messages still on, which is
+ * what the rep was asked to say. A call with none of the play's messages still on isn't counted.
  */
 export const MAX_PLAY_MESSAGES = 6;
 
@@ -97,15 +101,18 @@ export type PlayMessage = {
   channels?: string[] | null;
   stages?: string[] | null;
   kind?: string | null;
+  /** 0621: when it was switched off; null while it's on (or when the moment wasn't kept). */
+  deactivated_at?: string | null;
 };
 
 export type PlayEffectiveness = {
-  /** Calls inside the play that every message listens to. */
+  /** Calls inside the play that every message still on when the call started listens to. */
   calls: number;
-  /** Of those, calls where every message was said (on the call's current transcript version). */
+  /** Of those, calls where every message still on was said (on the call's current transcript version). */
   ran: number;
   rate: number | null;
-  messages: Array<{ trackerId: string; said: number; rate: number | null }>;
+  /** `calls`: the counted calls this message was asked of (all of them, unless it was switched off during the play). */
+  messages: Array<{ trackerId: string; calls: number; said: number; rate: number | null }>;
   reps: Array<{ repId: string; calls: number; ran: number; rate: number | null }>;
   /** Deals with a counted call: how many had the play run on at least one, and the win rate of closed deals either way. */
   deals: ReturnType<typeof dealAdoption> | null;
@@ -139,12 +146,22 @@ export function playEffectiveness(
     timeZone,
     unread: m.kind === "smart" ? opts.smartUnread ?? null : null,
   });
+  // The messages still on when the call started: the ones the rep was asked to say on it.
+  const askedOf = (c: AdoptionCall) => inPlay.filter((m) => listensBefore(m.deactivated_at, c.startedAt));
   const counted = allPresent
-    ? calls.filter((c) => playCoversCall(play, c, timeZone) && inPlay.every((m) => listensTo(Date.parse(trackerListensSince(m)), scopeOf(m), c)))
+    ? calls.filter((c) => {
+        if (!playCoversCall(play, c, timeZone)) return false;
+        const asked = askedOf(c);
+        return asked.length > 0 && asked.every((m) => listensTo(Date.parse(trackerListensSince(m)), scopeOf(m), c));
+      })
     : [];
   const heard = new Map(inPlay.map((m) => [m.id, new Set((hitsByTracker.get(m.id) ?? []).map((h) => `${h.sessionId}|${h.version}`))]));
-  const saidOn = (m: PlayMessage, c: AdoptionCall) => heard.get(m.id)!.has(`${c.sessionId}|${c.version}`);
-  const ranOn = (c: AdoptionCall) => inPlay.every((m) => saidOn(m, c));
+  // A message switched off can't hear a transcript repaired after that (a smart one is never re-read, being billed), so
+  // its hit on any version of the call stands (cross-exam round 75); a message still on is matched on the current one.
+  const heardAny = new Map(inPlay.map((m) => [m.id, new Set((hitsByTracker.get(m.id) ?? []).map((h) => h.sessionId))]));
+  const saidOn = (m: PlayMessage, c: AdoptionCall) =>
+    m.deactivated_at ? heardAny.get(m.id)!.has(c.sessionId) : heard.get(m.id)!.has(`${c.sessionId}|${c.version}`);
+  const ranOn = (c: AdoptionCall) => askedOf(c).every((m) => saidOn(m, c));
 
   const byRep = new Map<string, { calls: number; ran: number }>();
   let ran = 0;
@@ -164,8 +181,9 @@ export function playEffectiveness(
     rate: share(ran, counted.length),
     messages: play.trackerIds.map((id) => {
       const m = byId.get(id);
-      const said = m ? counted.filter((c) => saidOn(m, c)).length : 0;
-      return { trackerId: id, said, rate: share(said, counted.length) };
+      const of = m ? counted.filter((c) => listensBefore(m.deactivated_at, c.startedAt)) : [];
+      const said = m ? of.filter((c) => saidOn(m, c)).length : 0;
+      return { trackerId: id, calls: of.length, said, rate: share(said, of.length) };
     }),
     reps: [...byRep.entries()].map(([repId, v]) => ({ repId, ...v, rate: share(v.ran, v.calls) })).sort((a, b) => b.calls - a.calls || a.repId.localeCompare(b.repId)),
     // The counted calls already carry every rule, so the deal count takes them as they are (no second scope).

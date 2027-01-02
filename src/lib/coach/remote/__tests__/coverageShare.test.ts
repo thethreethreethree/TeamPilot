@@ -110,3 +110,19 @@ describe("coverage of a staged tracker", () => {
     expect(by.u).toMatchObject({ calls: 1, of: 6, enough: true });
   });
 });
+
+// Review round 75 (0621): a switched-off tracker's share is over the calls before it went off.
+describe("coverageShare: a switched-off tracker", () => {
+  it("is measured over the calls before it went off, not every call of the period", () => {
+    const ids = ["a", "b", "c", "d", "e", "f"];
+    const callInfo = new Map(ids.map((id, i) => [id, { startedAt: `2027-01-0${i + 1}T10:00:00Z`, channel: "phone" }]));
+    const out = coverageShare({
+      callIds: ids,
+      callInfo,
+      trackers: [{ id: "t", name: "Off", active: false, deactivated_at: "2027-01-05T00:00:00Z" }],
+      hits: [{ trackerId: "t", sessionId: "a" }, { trackerId: "t", sessionId: "b" }],
+      intel: [],
+    });
+    expect(out.trackers[0]).toMatchObject({ id: "t", of: 4, calls: 2, share: 0.5, enough: true });
+  });
+});
