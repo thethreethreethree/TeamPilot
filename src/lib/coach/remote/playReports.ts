@@ -3,6 +3,7 @@ import { fetchAllPagedInResult, readIn } from "@/lib/supabase/paginate";
 import { readAdoptionInputs } from "./adoptionRead";
 import type { AdoptionCall, AdoptionHit } from "./adoption";
 import { trackerListensSince } from "./trackers";
+import { addUnread } from "./smartScans";
 import { playEffectiveness, type PlayEffectiveness, type PlayMessage, type SalesPlay } from "./salesPlays";
 
 /**
@@ -60,7 +61,7 @@ export async function readPlayReports(
   const windows = playWindows(plays.map((p) => ({ id: p.id, from: sinceOf(p), to: endOf(p) })));
   const calls: PlayCalls["calls"] = [];
   const hitsByTracker: PlayCalls["hitsByTracker"] = new Map(ids.map((id) => [id, []]));
-  const smartUnread = new Set<string>();
+  const smartUnread: Set<string> & { only?: Map<string, Set<string>> } = new Set();
   const unread = new Set<string>();
   for (const w of windows) {
     const inW = plays.filter((p) => w.ids.includes(p.id));
@@ -74,7 +75,7 @@ export async function readPlayReports(
     }
     calls.push(...got.calls);
     for (const [t, hs] of got.hitsByTracker) hitsByTracker.get(t)?.push(...hs);
-    for (const sid of got.smartUnread) smartUnread.add(sid);
+    addUnread(smartUnread, got.smartUnread);
   }
   if (unread.size === plays.length) return { failed: "calls" };
   const inputs = { calls, hitsByTracker, smartUnread };

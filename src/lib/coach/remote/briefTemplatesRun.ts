@@ -5,6 +5,7 @@ import { customBriefCoach } from "@/lib/claude";
 import { CONVERSATION_IS_DATA } from "@/lib/care/toolPrompts";
 import { audioBaseIso } from "@/lib/coach/v5/segmentTiming";
 import { loadLines, numberedTranscript } from "./followThrough";
+import { unreadFor, unreadSmartCalls } from "./smartScans";
 import { CUSTOM_BRIEF_SYSTEM, parseAnswers, questionsBlock, sectionTrackers, trackerAnswer, type Answer, type Section } from "./briefTemplates";
 
 /**
@@ -63,7 +64,9 @@ export async function runBriefTemplate(
   return back ? fresh(back) : null;
 }
 
-export type TrackerHits = Map<string, Array<{ seq: number; matched: string }>>;
+/** `unread` (supervisor round 80): the smart trackers this call was never read for (unreadSmartCalls), so no line means
+ * "not read yet", not "wasn't heard". */
+export type TrackerHits = Map<string, Array<{ seq: number; matched: string }>> & { unread?: ReadonlySet<string> };
 
 /**
  * Where these trackers were heard on this transcript version (C-AI-03). Read with the client the caller passes — the
@@ -73,7 +76,7 @@ export async function loadTrackerHits(db: SupabaseClient, sessionId: string, ver
   const out: TrackerHits = new Map();
   if (!trackerIds.length) return out;
   // Every hit, paged (review 2026-12-20): one call capped at 1,000 let a tracker on a common phrase fill the read, and a
-  // second tracker heard later in the call read as never heard. Bounded: a template holds a handful of trackers.
+  // second tracker heard later in the call read as never heard. Bounded: a template holds a handful of trackers (MAX_SECTIONS = 8), which also bounds the kinds read below.
   const { data, error } = await fetchAllPagedResult<{ tracker_id: string; seq: number; matched: string }>(
     (from, to) =>
       db
@@ -95,6 +98,19 @@ export async function loadTrackerHits(db: SupabaseClient, sessionId: string, ver
     const k = String(h.tracker_id);
     out.set(k, [...(out.get(k) ?? []), { seq: Number(h.seq), matched: String(h.matched ?? "") }]);
   }
+  // A smart tracker whose read of this call failed or didn't run (0561, 0627) never heard it: which of these are smart,
+  // then whether the call is unread for each. A failed read is a failed read, never "wasn't heard".
+  const { data: kinds, error: kErr } = await db.from("keyword_trackers").select("id, kind").in("id", trackerIds);
+  if (kErr) {
+    console.error(`[custom-brief] tracker kinds read failed session=${sessionId}: ${kErr.message}`);
+    return null;
+  }
+  const smart = ((kinds ?? []) as Array<{ id: string; kind: string | null }>).filter((t) => t.kind === "smart").map((t) => String(t.id));
+  if (smart.length) {
+    const u = await unreadSmartCalls(db, [sessionId]);
+    if (!u) return null;
+    out.unread = new Set(smart.filter((t) => unreadFor(u, t)?.has(sessionId)));
+  }
   return out;
 }
 
@@ -102,7 +118,7 @@ export async function loadTrackerHits(db: SupabaseClient, sessionId: string, ver
 export function withTrackerAnswers(answers: Answer[], sections: Section[], hits: TrackerHits, lines: Lines): Answer[] {
   return answers.map((a, i) => {
     const t = sections[i]?.trackerId;
-    return t ? trackerAnswer(sections[i]!, hits.get(t) ?? [], lines) : a;
+    return t ? trackerAnswer(sections[i]!, hits.get(t) ?? [], lines, !!hits.unread?.has(t)) : a;
   });
 }
 
@@ -131,5 +147,5 @@ export async function answerSections(companyId: string, sessionId: string, secti
     ai = parsed.map((a) => ({ ...a, atMs: a.seqs.map((q) => atOf.get(q) ?? null) }));
   }
   let k = 0;
-  return sections.map((s) => (s.trackerId ? trackerAnswer(s, hits.get(s.trackerId) ?? [], lines) : ai[k++]!));
+  return sections.map((s) => (s.trackerId ? trackerAnswer(s, hits.get(s.trackerId) ?? [], lines, !!hits.unread?.has(s.trackerId)) : ai[k++]!));
 }

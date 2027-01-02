@@ -53,6 +53,13 @@ const tr = (id: string, active: boolean, off: string | null) => ({ ...T[0], id, 
 const live = Array.from({ length: 10 }, (_, i) => tr(`live${i}`, true, null));
 const off = Array.from({ length: 15 }, (_, i) => tr(`off${String(i).padStart(2, "0")}`, false, `2026-11-${String(16 + (i % 10))}T00:00:00.000Z`));
 const hit = '{"hits":[{"tracker":1,"line":3,"example":1}]}';
+// A "not read yet" row first (supervisor round 80), then the outcome: the trackers left unread named (0627).
+const outcome = (scans: unknown[]) => {
+  expect(scans).toHaveLength(2);
+  expect(scans[0]).toEqual(expect.objectContaining({ ok: false }));
+  expect(scans[0]).not.toHaveProperty("unread_tracker_ids");
+  return scans[1] as { ok: boolean; unread_tracker_ids?: string[] };
+};
 
 beforeEach(() => {
   ai.calls = [];
@@ -67,14 +74,19 @@ describe("grouped smart read: later groups", () => {
     expect(await scanSmartTrackers("s1", db)).toBe(2);
     expect(ai.calls).toHaveLength(3);
     expect(JSON.stringify(inserts)).toContain('"tracker_id":"live0"');
-    expect(scans).toEqual([expect.objectContaining({ ok: false })]);
+    const o = outcome(scans);
+    expect(o.ok).toBe(false);
+    // The group that threw: ten switched-off trackers, no live one.
+    expect(o.unread_tracker_ids).toHaveLength(10);
+    expect(o.unread_tracker_ids!.every((id) => id.startsWith("off"))).toBe(true);
   });
   it("a later group suppressed (the §3.4 control switches on mid-scan) marks the call unread and reads no further group", async () => {
     ai.answers = [{ text: hit }, { suppressed: true }, { text: hit }];
     const { db, scans } = fake({ session: S, trackers: [...live, ...off], segs: SEGS });
     expect(await scanSmartTrackers("s1", db)).toBe(1);
     expect(ai.calls).toHaveLength(2);
-    expect(scans).toEqual([expect.objectContaining({ ok: false })]);
+    // That group and every one after it: all fifteen switched-off trackers.
+    expect(outcome(scans).unread_tracker_ids?.slice().sort()).toEqual(off.map((t) => t.id).sort());
   });
   it("group 2 unreadable, group 3 read: group 3's hits are still written; only live hits start agents", async () => {
     ai.answers = [{ text: hit }, { text: "not json" }, { text: hit }];
@@ -84,7 +96,9 @@ describe("grouped smart read: later groups", () => {
     expect(rows).toContain('"tracker_id":"live0"');
     expect(rows).toMatch(/"tracker_id":"off\d\d"/);
     expect(fired.heard).toEqual([["live0"]]);
-    expect(scans).toEqual([expect.objectContaining({ ok: false })]);
+    const o = outcome(scans);
+    expect(o.unread_tracker_ids).toHaveLength(10);
+    expect(o.unread_tracker_ids!.some((id) => id.startsWith("live"))).toBe(false);
   });
   it("at most three AI reads: past 30 trackers the rest aren't read and the call is left unread", async () => {
     const more = Array.from({ length: 25 }, (_, i) => tr(`more${String(i).padStart(2, "0")}`, false, `2026-11-${String(16 + (i % 10))}T00:00:00.000Z`));
@@ -92,7 +106,11 @@ describe("grouped smart read: later groups", () => {
     await scanSmartTrackers("s1", db);
     expect(ai.calls).toHaveLength(3);
     for (const c of ai.calls) expect(c.userMessage).toContain("Comcast");
-    expect(scans).toEqual([expect.objectContaining({ ok: false })]);
+    // Only the five past the cap are unread; the live ten and the twenty read keep the call.
+    const o = outcome(scans);
+    expect(o.ok).toBe(false);
+    expect(o.unread_tracker_ids).toHaveLength(5);
+    expect(o.unread_tracker_ids!.every((id) => id.startsWith("more"))).toBe(true);
   });
   it("the live group's hits are written before a later group is read", async () => {
     let writtenBeforeSecond = false;

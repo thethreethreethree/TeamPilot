@@ -37,16 +37,16 @@ const res = (table: string) => {
 const admin = {
   from: (table: string) => {
     const q: Record<string, unknown> = {};
-    for (const m of ["select", "order", "is", "gte", "limit"]) q[m] = () => q;
+    for (const m of ["select", "order", "is", "gte", "limit", "in"]) q[m] = () => q;
     q.eq = (c: string, v: unknown) => (table === "deal_warning_snapshots" && st.snapQuery.push([c, v]), q);
     q.lte = (c: string, v: unknown) => (table === "deal_warning_snapshots" && st.snapQuery.push([`lte:${c}`, v]), q);
     q.range = async (f: number) => (f > 0 ? { data: [], error: null } : res(table));
     q.maybeSingle = async () => ({ data: table === "companies" ? { timezone: "UTC" } : null, error: null });
     q.then = (r: (v: unknown) => unknown) => r(res(table));
-    q.insert = async (row: { agent_id: string; fire_key: string }) => {
-      const k = `${row.agent_id}|${row.fire_key}`;
-      if (st.claims.has(k)) return { error: { code: "23505", message: "dup" } };
-      st.claims.add(k);
+    q.insert = async (arg: { agent_id: string; fire_key: string } | Array<{ agent_id: string; fire_key: string }>) => {
+      const ks = (Array.isArray(arg) ? arg : [arg]).map((row) => `${row.agent_id}|${row.fire_key}`);
+      if (ks.some((k) => st.claims.has(k))) return { error: { code: "23505", message: "dup" } };
+      for (const k of ks) st.claims.add(k);
       return { error: null };
     };
     return q;

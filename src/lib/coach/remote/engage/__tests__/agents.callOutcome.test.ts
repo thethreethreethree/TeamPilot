@@ -18,6 +18,7 @@ const st = vi.hoisted(() => ({
   hidden: new Set<string>(),
   claimed: new Set<string>(),
   inserts: [] as Array<{ table: string; row: Record<string, unknown> }>,
+  failClaimOnce: false, // the next claim insert fails as a timeout would, storing none of its rows
 }));
 vi.mock("server-only", () => ({}));
 vi.mock("../../webhooks", () => ({ webhooksConfigured: () => true }));
@@ -36,13 +37,19 @@ const admin = {
     for (const m of ["select", "eq", "neq", "in", "is", "limit", "contains", "order", "range"]) q[m] = () => q;
     q.maybeSingle = async () => ({ data: table === "remote_prospects_current" ? { id: "d1", name: "Acme", rep_id: "rep-1", status: "open", stage_label: null, amount: 10 } : table === "remote_prospect_calls" ? st.link : table === "coaching_sessions" ? st.call : null, error: null });
     q.then = (r: (v: unknown) => unknown) => r({ data: table === "agents" ? st.agents : [], error: null });
-    q.insert = (row: Record<string, unknown>) => {
-      st.inserts.push({ table, row });
+    q.insert = (arg: Record<string, unknown> | Array<Record<string, unknown>>) => {
+      const rows = Array.isArray(arg) ? arg : [arg];
+      for (const x of rows) st.inserts.push({ table, row: x });
       let e: { code?: string; message: string } | null = null;
+      if (table === "agent_fires" && st.failClaimOnce) {
+        st.failClaimOnce = false;
+        return Object.assign(Promise.resolve({ error: { code: "57014", message: "statement timeout" } }), { select: () => ({ single: async () => ({ data: null, error: null }) }) });
+      }
       if (table === "agent_fires") {
-        const k = `${row.agent_id}|${row.fire_key}`;
-        if (st.claimed.has(k)) e = { code: "23505", message: "dupe" };
-        st.claimed.add(k);
+        // One insert is all or nothing, as Postgres (supervisor round 80): any key taken stores none of them.
+        const ks = rows.map((x) => `${x.agent_id}|${x.fire_key}`);
+        if (ks.some((k) => st.claimed.has(k)) || new Set(ks).size < ks.length) e = { code: "23505", message: "dupe" };
+        else for (const k of ks) st.claimed.add(k);
       }
       return Object.assign(Promise.resolve({ error: e }), { select: () => ({ single: async () => ({ data: { id: "x" }, error: null }) }) });
     };
@@ -60,6 +67,7 @@ beforeEach(() => {
   st.hidden = new Set();
   st.claimed = new Set();
   st.inserts = [];
+  st.failClaimOnce = false;
 });
 
 describe("the outcome list", () => {
@@ -107,13 +115,28 @@ describe("the runner", () => {
     expect(outcomeFireKey({ activityId: "77" })).toBe("outcome:a:77");
     expect(outcomeFireKey({ sessionId: "s1", outcome: "sold" })).toBe("outcome:s:s1:sold");
   });
+  it("a claim that fails for a moment stores neither key, so the retry acts (supervisor round 80)", async () => {
+    st.agents = [agent("a1", ["meeting_booked"])];
+    const e = { companyId: "co1", prospectId: "d1", outcome: "meeting_booked", fireKey: "outcome:a:1" };
+    st.failClaimOnce = true;
+    await runAgentsForCallOutcome(admin, e);
+    expect(st.claimed.size).toBe(0);
+    expect(st.inserts.filter((i) => i.table === "agent_runs" && (i.row as { skipped?: string | null }).skipped == null)).toEqual([]);
+    await runAgentsForCallOutcome(admin, e);
+    expect(st.claimed.size).toBe(2);
+    const runs = st.inserts.filter((i) => i.table === "agent_runs").map((i) => i.row as { fire_key?: string; skipped?: string | null });
+    expect(runs.at(-1)).toMatchObject({ fire_key: "outcome:a:1", skipped: null });
+    // Both keys, one insert: stored together.
+    expect([...st.claimed].map((k) => k.split("|")[1]!.split(":").slice(0, 2).join(":")).sort()).toEqual(["outcome:a", "outcome:d"]);
+  });
   it("runs only the agents naming the outcome, once per fire key", async () => {
     st.agents = [agent("a1", ["meeting_booked"]), agent("a2", ["busy"]), { ...agent("a3", []), trigger: { kind: "call_linked" } }];
     const e = { companyId: "co1", prospectId: "d1", outcome: "meeting_booked", fireKey: "outcome:a:1" };
     await runAgentsForCallOutcome(admin, e);
     await runAgentsForCallOutcome(admin, e);
-    // The dial's own key twice (the second is refused), and the deal-outcome-day key once, only after the first.
-    expect(fires().map((f) => [f.row.agent_id, String(f.row.fire_key).replace(/\d{4}-\d{2}-\d{2}$/, "DAY")])).toEqual([["a1", "outcome:a:1"], ["a1", "outcome:d:d1:meeting_booked:DAY"], ["a1", "outcome:a:1"]]);
+    // Both keys in one insert each time (supervisor round 80); the second insert is refused whole.
+    expect(fires().map((f) => [f.row.agent_id, String(f.row.fire_key).replace(/\d{4}-\d{2}-\d{2}$/, "DAY")])).toEqual([["a1", "outcome:a:1"], ["a1", "outcome:d:d1:meeting_booked:DAY"], ["a1", "outcome:a:1"], ["a1", "outcome:d:d1:meeting_booked:DAY"]]);
+    expect(st.claimed.size).toBe(2);
     const runs = st.inserts.filter((i) => i.table === "agent_runs");
     expect(runs).toHaveLength(1);
     expect(runs[0]?.row).toMatchObject({ agent_id: "a1", fire_key: "outcome:a:1", session_id: null });

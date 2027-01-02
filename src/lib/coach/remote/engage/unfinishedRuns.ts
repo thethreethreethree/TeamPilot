@@ -20,15 +20,15 @@ import { fetchAllPagedIn } from "@/lib/supabase/paginate";
  *   - approve:<runId> (approveRun): the run that carries out an approval is saved under approves_run, not a fire key;
  *   - outcome:d:<deal>:<outcome>:<day> (runAgentsForCallOutcome): the second claim a call-outcome run takes; its run is
  *     saved under the first key (outcome:s:… or outcome:a:…);
- *   - atrisk:<deal>:<today> taken by claimAtRiskTurn in one insert with the turn's own atrisk: key, under which the run
- *     is saved (supervisor round 79): one insert gives both claims the same created_at, so of two atrisk: claims of one
- *     agent and deal at the same instant, one saved means the other is its day key; neither saved lists one, not two;
+ *   - atriskday:<deal>:<day> (claimAtRiskTurn): the deal's at-risk day key, taken in one insert with the turn's own
+ *     atrisk: key, under which the run is saved (cross-exam round 80: its own shape, so a cut-off run lists once);
  *   - outcome:s:… / outcome:a:… whose run lost the day claim to another run of the same call: it stops without a run.
  *     Such a key is listed only when it is the partner of a day claim of the same agent: each day claim, oldest first,
  *     takes one first key not already taken, of the same agent, at most OUTCOME_PAIR_MS before it and with the same
  *     outcome (an outcome:a: key names no outcome, so it fits any); a saved one is taken first, else the newest. So a run
- *     saved on one deal no longer hides a run on another deal cut off seconds later (cross-exam round 57). A run cut off
- *     between its two claims looks the same as one that lost the second, so it isn't listed.
+ *     saved on one deal no longer hides a run on another deal cut off seconds later (cross-exam round 57). Since
+ *     supervisor round 80 both keys are taken in one insert, so a first key alone (no day claim) is a claim made before
+ *     that, whose run may have lost the second claim: it isn't listed.
  * Every other key (change:, call:, created:, open:, tag:, contact:, close:, quiet:, nextcall:) is saved on its run.
  */
 export const CUT_OFF_AFTER_MS = 2 * 300_000;
@@ -53,7 +53,7 @@ export function dealOfKey(key: string): string | null {
 }
 
 /** A claim whose run is never saved under its own key (see above). Pure. */
-export const noRunByDesign = (key: string) => key.startsWith("approve:") || key.startsWith("outcome:d:");
+export const noRunByDesign = (key: string) => key.startsWith("approve:") || key.startsWith("outcome:d:") || key.startsWith("atriskday:");
 /** The first key a call-outcome run claims, the one its run is saved under. Pure. */
 export const isOutcomeSource = (key: string) => key.startsWith("outcome:s:") || key.startsWith("outcome:a:");
 /** The outcome a key names: outcome:s:<call>:<outcome> and outcome:d:<deal>:<outcome>:<day>; outcome:a: names none. Pure. */
@@ -89,25 +89,8 @@ export function unfinishedRuns(claims: Claim[], finished: ReadonlySet<string>, n
     taken.add(partner);
     if (!done(partner)) paired.add(partner);
   }
-  // An at-risk run's two claims, from one insert (claimAtRiskTurn): same agent, same deal, same created_at. The one with
-  // a run is the turn; the other is its day key. With neither saved, the newer day (today's key) is left out, so a cut-off
-  // run is listed once.
-  const atRiskGroups = new Map<string, Claim[]>();
-  for (const c of claims) {
-    if (!c.fire_key.startsWith("atrisk:")) continue;
-    const k = `${c.agent_id}|${dealOfKey(c.fire_key) ?? ""}|${c.created_at}`;
-    const g = atRiskGroups.get(k);
-    if (g) g.push(c);
-    else atRiskGroups.set(k, [c]);
-  }
-  const dayKeys = new Set<Claim>();
-  for (const g of atRiskGroups.values()) {
-    if (g.length < 2) continue;
-    const keep = g.find(done) ?? g.reduce((a, b) => (b.fire_key < a.fire_key ? b : a));
-    for (const c of g) if (c !== keep) dayKeys.add(c);
-  }
   return claims
-    .filter((c) => !noRunByDesign(c.fire_key) && !dayKeys.has(c) && !done(c) && at(c) < now - CUT_OFF_AFTER_MS && at(c) > edge && (!isOutcomeSource(c.fire_key) || paired.has(c)))
+    .filter((c) => !noRunByDesign(c.fire_key) && !done(c) && at(c) < now - CUT_OFF_AFTER_MS && at(c) > edge && (!isOutcomeSource(c.fire_key) || paired.has(c)))
     .sort((a, b) => at(b) - at(a))
     .map((c) => {
       const deal = dealOfKey(c.fire_key);

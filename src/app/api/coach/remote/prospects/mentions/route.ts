@@ -5,6 +5,7 @@ import { rateLimit } from "@/lib/api/rateLimit";
 import { resolveApiAuth } from "@/lib/api/resolveApiAuth";
 import { listProspects } from "@/lib/coach/remote/prospects";
 import { fetchAllPagedResult } from "@/lib/supabase/paginate";
+import { unreadFor, unreadSmartCalls } from "@/lib/coach/remote/smartScans";
 
 /**
  * GET /api/coach/remote/prospects/mentions?repId=&status= — for the CLOSED deals in a pipeline, which trackers were heard
@@ -16,6 +17,10 @@ import { fetchAllPagedResult } from "@/lib/supabase/paginate";
  * Every read goes through the CALLER's client: tracker hits follow the call's access (0276 rep or tree-allowed manager,
  * 0339 hidden calls), so a deal's mentions are only what this person may hear. Read on demand by the Sources view, not
  * on every pipeline load. Ids go in chunks of 150; a failed read is a 500, never "nothing was mentioned".
+ *
+ * `unread` (supervisor round 80): tracker name → the compared deals a SMART tracker never heard — every readable call of
+ * the deal was left unread for it (0561, 0627: its AI read failed or didn't run) and it wasn't heard — so Win/Loss leaves
+ * them out of that tracker's "not mentioned" instead of counting a deal nobody read.
  */
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const CHUNK = 150;
@@ -94,18 +99,27 @@ export async function GET(req: NextRequest) {
     }
   }
   const nameOf = new Map<string, string>();
+  const smartIds: string[] = [];
   const tids = [...trackerIds];
   for (let i = 0; i < tids.length; i += CHUNK) {
-    const { data, error } = await db.from("keyword_trackers").select("id, name").in("id", tids.slice(i, i + CHUNK));
+    const { data, error } = await db.from("keyword_trackers").select("id, name, kind").in("id", tids.slice(i, i + CHUNK));
     if (error) return fail("tracker names", error.message);
-    for (const t of (data ?? []) as Array<{ id: string; name: string }>) nameOf.set(String(t.id), t.name);
+    for (const t of (data ?? []) as Array<{ id: string; name: string; kind?: string | null }>) {
+      nameOf.set(String(t.id), t.name);
+      if (t.kind === "smart") smartIds.push(String(t.id));
+    }
   }
+  // Which readable calls each smart tracker never heard (0561, 0627). Read only when a smart tracker was heard somewhere.
+  const smartUnread = smartIds.length ? await unreadSmartCalls(db, readable) : new Set<string>();
+  if (!smartUnread) return fail("smart reads", "unreadSmartCalls");
+  const unreadOf = new Map(smartIds.map((t) => [t, unreadFor(smartUnread, t) ?? new Set<string>()]));
 
   const mentions: Record<string, string[]> = {};
   const heard: Record<string, string[]> = {};
   // Deals with at least one analyzed call this person may read — the only deals that COULD have a mention, so the
   // only ones compared (review 2026-11-26: a deal with no readable call is not "not mentioned").
   const withCalls: string[] = [];
+  const unread: Record<string, string[]> = {};
   for (const pid of closedIds) {
     const calls = (sessionsOf.get(pid) ?? []).filter((s) => versionOf.has(s));
     if (calls.length) withCalls.push(pid);
@@ -119,7 +133,12 @@ export async function GET(req: NextRequest) {
       }
     }
     if (names.size) mentions[pid] = [...names].sort();
+    for (const [t, skip] of unreadOf) {
+      if (!calls.length || ids.has(t) || !calls.every((s) => skip.has(s))) continue;
+      const name = nameOf.get(t)!;
+      (unread[name] ??= []).push(pid);
+    }
     if (ids.size) heard[pid] = [...ids].sort((a, b) => nameOf.get(a)!.localeCompare(nameOf.get(b)!));
   }
-  return NextResponse.json(all ? { mentions, withCalls, heard, names: Object.fromEntries(nameOf) } : { mentions, withCalls });
+  return NextResponse.json(all ? { mentions, withCalls, heard, names: Object.fromEntries(nameOf), unread } : { mentions, withCalls, unread });
 }

@@ -78,6 +78,18 @@ describe("AgentUsageEstimate", () => {
     expect(urls).toHaveLength(3);
   });
 
+  it("a 200 without the estimate is a failed read, not a crash of the editor (review round 81)", async () => {
+    vi.useFakeTimers();
+    stub([{ body: { agents: [] } }, { body: resp() }]);
+    render(<AgentUsageEstimate trigger={{ kind: "deal_created" }} actions={["brief"]} />);
+    await settle();
+    expect(screen.getByRole("alert").textContent).toMatch(/Couldn't estimate what this agent would use\./);
+    await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Try again" })); });
+    await act(async () => {});
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(screen.getByText(/Each run: at most 1 AI call/)).toBeTruthy();
+  });
+
   it("changing the picks hides the older numbers until the new ones land", async () => {
     vi.useFakeTimers();
     stub([{ body: resp() }, { body: resp({ runs: 9, runsPerMonth: 3, perMonth: { calls: 3, tokens: 10800 } }) }]);

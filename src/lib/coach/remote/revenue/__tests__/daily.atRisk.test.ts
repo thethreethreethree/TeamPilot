@@ -15,7 +15,7 @@ vi.mock("../../engage/agents", () => ({
     return { ok: true, skipped: null, results: [], acted: true };
   }),
 }));
-import { atRiskFireKey, atRiskFires, newestLevelPerDeal, runRevenueDaily } from "../daily";
+import { actedBeforeSnapshot, atRiskDayKey, atRiskFireKey, atRiskFires, newestLevelPerDeal, runRevenueDaily } from "../daily";
 
 const DAY = "2026-11-27";
 const FAIL = { agents: false, prior: false };
@@ -78,8 +78,26 @@ const prior = (rows: Array<[string, string, string | null]>) => newestLevelPerDe
 describe("newestLevelPerDeal", () => {
   it("keeps each deal's newest day, whatever the order", () => {
     const m = prior([["a", "2026-11-24", "at_risk"], ["a", "2026-11-26", "ok"], ["a", "2026-11-25", "watch"], ["b", "2026-11-25", null]]);
-    expect(m.get("a")).toEqual({ day: "2026-11-26", level: "ok" });
-    expect(m.get("b")).toEqual({ day: "2026-11-25", level: null });
+    expect(m.get("a")).toEqual({ day: "2026-11-26", level: "ok", readAt: null });
+    expect(m.get("b")).toEqual({ day: "2026-11-25", level: null, readAt: null });
+    expect(newestLevelPerDeal([{ prospect_id: "c", day: YDAY, level: "ok", read_at: "2026-11-26T00:05:00Z" }]).get("c")?.readAt).toBe("2026-11-26T00:05:00Z");
+  });
+});
+
+describe("actedBeforeSnapshot (cross-exam round 80)", () => {
+  it("a day key after the snapshot's read: the turn acted; before it: a new turn; no read time: acted (the old behaviour)", () => {
+    const snap = { day: YDAY, level: "watch", readAt: "2026-11-26T05:00:00Z" };
+    expect(actedBeforeSnapshot(undefined, snap)).toBe(false);
+    expect(actedBeforeSnapshot("2026-11-26T05:00:01Z", snap)).toBe(true);
+    expect(actedBeforeSnapshot("2026-11-26T04:59:59Z", snap)).toBe(false);
+    expect(actedBeforeSnapshot("2026-11-26T05:00:00Z", snap)).toBe(false);
+    expect(actedBeforeSnapshot("2026-11-26T04:00:00Z", { day: YDAY, level: "watch", readAt: null })).toBe(true);
+  });
+  it("atRiskFires leaves a turn only for the agent whose day key it is", () => {
+    const p = newestLevelPerDeal([{ prospect_id: "w", day: YDAY, level: "watch", read_at: "2026-11-26T05:00:00Z" }]);
+    const other = { ...agent, id: "ag2" };
+    const dayClaims = new Map([[`ag|${atRiskDayKey("w", YDAY)}`, "2026-11-26T09:00:00Z"]]);
+    expect(atRiskFires([agent, other], [risky("w")] as never, DAY, new Set(), p, undefined, "UTC", { dayClaims }).map((f) => f.agent.id)).toEqual(["ag2"]);
   });
 });
 
@@ -123,14 +141,39 @@ describe("runRevenueDaily with an at-risk agent", () => {
     expect(st.ran).toHaveLength(1);
     expect(again.fired).toBe(0);
   });
-  it("also takes today's key for the turn it acts on, so a save later the same day can't act on it again (cross-exam rounds 78 and 79)", async () => {
+  it("also takes the deal's day key for the turn it acts on, so a save later the same day can't act on it again (cross-exam rounds 78 to 80)", async () => {
     st.companies = [{ id: "co1", timezone: "UTC" }];
     st.agents = [agent];
     st.deals = { co1: [risky("turned")] };
     st.stored = [{ prospect_id: "turned", day: YDAY, level: "watch", reasons: [] }];
     await runRevenueDaily(admin, NOW);
-    expect(st.claimSet.has(`ag|${atRiskFireKey("turned", DAY)}`)).toBe(true);
-    expect(st.claimSet.has(`ag|${atRiskFireKey("turned", YDAY)}`)).toBe(true);
+    expect([...st.claimSet]).toEqual([`ag|${atRiskDayKey("turned", DAY)}`, `ag|${atRiskFireKey("turned", YDAY)}`]);
+    expect(atRiskDayKey("turned", DAY)).toBe(`atriskday:turned:${DAY}`);
+  });
+  it("today's snapshots carry when the night read the deals (0627), taken before the read", async () => {
+    st.companies = [{ id: "co1", timezone: "UTC" }];
+    st.deals = { co1: [risky("turned")] };
+    const before = Date.now();
+    await runRevenueDaily(admin, NOW);
+    const rows = st.upserts.flat() as Array<{ read_at?: string }>;
+    expect(rows).toHaveLength(1);
+    expect(Date.parse(rows[0]!.read_at!)).toBeGreaterThanOrEqual(before);
+    expect(Date.parse(rows[0]!.read_at!)).toBeLessThanOrEqual(Date.now());
+  });
+  it("a turn whose snapshot was read before a check acted on that day is left; read after it, the deal recovered and a new turn acts (cross-exam round 80)", async () => {
+    st.companies = [{ id: "co1", timezone: "UTC" }];
+    st.agents = [agent];
+    st.deals = { co1: [risky("turned")] };
+    // A save on 11-26 took 11-26's day key at 12:00. The night of 11-26 read the deal at 05:00: it missed that turn.
+    st.claims = [{ agent_id: "ag", fire_key: atRiskDayKey("turned", YDAY), created_at: "2026-11-26T12:00:00Z" }];
+    st.stored = [{ prospect_id: "turned", day: YDAY, level: "watch", reasons: [], read_at: "2026-11-26T05:00:00Z" }];
+    await runRevenueDaily(admin, NOW);
+    expect(st.ran).toEqual([]);
+    // The same save, but the night read the deal at 20:00, after it recovered: 11-27's turn is new and acts.
+    st.stored = [{ prospect_id: "turned", day: YDAY, level: "watch", reasons: [], read_at: "2026-11-26T20:00:00Z" }];
+    st.upserts = [];
+    await runRevenueDaily(admin, NOW);
+    expect(st.ran).toEqual([{ agent: "ag", pid: "turned", test: false, fireKey: atRiskFireKey("turned", YDAY) }]);
   });
   it("a failed read of the earlier snapshots runs the other date agents, writes no snapshots, and leaves the company to a later slot", async () => {
     st.companies = [{ id: "co1", timezone: "UTC" }];

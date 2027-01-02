@@ -84,7 +84,7 @@
   "src/lib/coach/recordings/readRecordings.ts": 1,
   "src/lib/coach/remote/adoptionRead.ts": 1,
   "src/lib/coach/remote/askCoach.ts": 2,
-  "src/lib/coach/remote/briefTemplatesRun.ts": 1,
+  "src/lib/coach/remote/briefTemplatesRun.ts": 2,
   "src/lib/coach/remote/callCategoriesRead.ts": 1,
   "src/lib/coach/remote/coachDocuments.ts": 1,
   "src/lib/coach/remote/coursePractice.ts": 8,

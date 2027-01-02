@@ -58,7 +58,8 @@ export function byCallCount(ps: P[]): Band[] {
  * TOP trackers by closed deals mentioned are shown (most first); each side gets a rate only from MIN_CLOSED deals.
  */
 export type MentionRow = { tracker: string; mentioned: Band; notMentioned: Band };
-export function byMention(ps: Array<P & { id: string }>, mentions: Record<string, string[]>, top = 5, comparable?: Set<string>): MentionRow[] {
+/** `unread` (supervisor round 80): tracker name → deals a smart tracker never heard (no call of the deal was read for it), left out of its "not mentioned". */
+export function byMention(ps: Array<P & { id: string }>, mentions: Record<string, string[]>, top = 5, comparable?: Set<string>, unread: Record<string, string[]> = {}): MentionRow[] {
   // Only deals that had a call this person can read are compared (review 2026-11-26): a deal with no such call could
   // never have a mention, so counting it as "not mentioned" would measure "had calls", not "this was said".
   const c = (closedDeals(ps) as Array<P & { id: string }>).filter((p) => !comparable || comparable.has(p.id));
@@ -69,7 +70,8 @@ export function byMention(ps: Array<P & { id: string }>, mentions: Record<string
     .slice(0, top)
     .map(([tracker]) => {
       const heard = c.filter((p) => (mentions[p.id] ?? []).includes(tracker));
-      const not = c.filter((p) => !(mentions[p.id] ?? []).includes(tracker));
+      const skip = new Set(unread[tracker] ?? []);
+      const not = c.filter((p) => !(mentions[p.id] ?? []).includes(tracker) && !skip.has(p.id));
       return { tracker, mentioned: band("Mentioned", heard), notMentioned: band("Not mentioned", not) };
     });
 }

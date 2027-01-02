@@ -29,7 +29,7 @@ vi.mock("../../hidePhrases", () => ({ hiddenFrom: vi.fn(async () => new Set()) }
 vi.mock("../../askCoach", () => ({ askCoach: vi.fn() }));
 vi.mock("@/lib/supabase/admin", () => ({ createAdminClient: vi.fn() }));
 import { approveRun, callLinkedFireKey, changeFireKey, collateralOpenFireKey, commentTagFireKey, contactAddedFireKey, dealCreatedFireKey, outcomeDayKey, outcomeFireKey, runAgentsForCallOutcome } from "../agents";
-import { atRiskFireKey, closeFireKey, nextCallFireKey, quietFireKey } from "../../revenue/daily";
+import { atRiskDayKey, atRiskFireKey, closeFireKey, nextCallFireKey, quietFireKey } from "../../revenue/daily";
 import { CLAIMS_WINDOW, CUT_OFF_AFTER_MS, OUTCOME_PAIR_MS, readUnfinishedRuns, unfinishedRuns, type Claim, type Unfinished } from "../unfinishedRuns";
 
 const T0 = Date.parse("2026-12-20T10:00:00.000Z");
@@ -134,12 +134,17 @@ const admin = {
     for (const m of ["select", "eq", "neq", "in", "is", "limit", "contains", "order", "range"]) q[m] = () => q;
     q.maybeSingle = async () => ({ data: table === "remote_prospects_current" ? { id: "d1", name: "Acme", rep_id: "rep-1", status: "open", stage_label: null, amount: 10 } : table === "agent_runs" ? st.run : table === "agents" ? st.agentRow : table === "profiles" ? { full_name: "Dana Rep", status: "active" } : null, error: null });
     q.then = (r: (v: unknown) => unknown) => r({ data: table === "agents" ? st.agents : [], error: null });
-    q.insert = (row: Record<string, unknown>) => {
+    q.insert = (arg: Record<string, unknown> | Array<Record<string, unknown>>) => {
+      const row = Array.isArray(arg) ? arg[0]! : arg;
       let e: { code?: string; message: string } | null = null;
       if (table === "agent_fires") {
-        const k = `${row.agent_id}|${row.fire_key}`;
-        if (st.claimed.has(k)) e = { code: "23505", message: "dupe" };
-        else st.claimed.set(k, iso(T0 + (st.clock += 7)));
+        // One insert is all or nothing and stamps every row with one database time, as Postgres (supervisor round 80).
+        const ks = (Array.isArray(arg) ? arg : [arg]).map((x) => `${x.agent_id}|${x.fire_key}`);
+        if (ks.some((k) => st.claimed.has(k))) e = { code: "23505", message: "dupe" };
+        else {
+          const at = iso(T0 + (st.clock += 7));
+          for (const k of ks) st.claimed.set(k, at);
+        }
       }
       if (table === "agent_runs") st.runs.push(row);
       return Object.assign(Promise.resolve({ error: e }), { select: () => ({ single: async () => ({ data: { id: "x" }, error: null }) }) });
@@ -161,11 +166,11 @@ beforeEach(() => {
 
 describe("the real paths, finished as designed, leave nothing listed", () => {
   const agent = { id: "a1", company_id: "co1", owner_id: "mgr", name: "a1", trigger: { kind: "call_outcome", outcomes: ["sold"] }, actions: [{ kind: "webhook" }] };
-  it("one call logged twice (a dial, then its recording): the second run lost the day key and saved nothing", async () => {
+  it("one call logged twice (a dial, then its recording): the second run lost the day key and stored nothing", async () => {
     st.agents = [agent];
     await runAgentsForCallOutcome(admin, { companyId: "co1", prospectId: "d1", outcome: "sold", fireKey: outcomeFireKey({ activityId: "77" }), at: T0 });
     await runAgentsForCallOutcome(admin, { companyId: "co1", prospectId: "d1", outcome: "sold", sessionId: "s1", fireKey: outcomeFireKey({ sessionId: "s1", outcome: "sold" }), at: T0 });
-    expect(claimsWritten().map((x) => x.fire_key.split(":").slice(0, 2).join(":"))).toEqual(["outcome:a", "outcome:d", "outcome:s"]);
+    expect(claimsWritten().map((x) => x.fire_key.split(":").slice(0, 2).join(":"))).toEqual(["outcome:a", "outcome:d"]); // the second insert is refused whole (supervisor round 80)
     expect(st.runs).toHaveLength(1);
     expect(unfinishedRuns(claimsWritten(), runKeys(), NOW)).toEqual([]);
   });
@@ -306,16 +311,17 @@ describe("drift guards", () => {
     expect(count("src/lib/coach/remote/engage/agents.ts")).toBe(8);
     expect(count("src/lib/coach/remote/revenue/daily.ts")).toBe(2);
   });
-  it("an at-risk run's day key is never listed as a run that saved nothing (supervisor round 79)", () => {
+  it("an at-risk run's day key is never listed as a run that saved nothing (supervisor round 79, cross-exam round 80)", () => {
     const D = "11111111-1111-4111-8111-111111111111";
     const turn = atRiskFireKey(D, "2027-01-01");
-    const today = atRiskFireKey(D, "2027-01-02");
+    const today = atRiskDayKey(D, "2027-01-02");
     // One insert: the same instant. The run is saved under the turn's key.
     expect(unfinishedRuns([c(today), c(turn)], new Set([`a1|${turn}`]), NOW)).toEqual([]);
     // Cut off before its run was saved: listed once, not twice.
     expect(unfinishedRuns([c(today), c(turn)], none, NOW)).toEqual([{ agent_id: "a1", created_at: iso(T0), deal_id: D }]);
-    // Two separate turns (different instants, another agent) each stand on their own.
-    expect(unfinishedRuns([c(today, T0 + 1000), c(turn, T0), c(turn, T0, "a2")], none, NOW)).toHaveLength(3);
+    // A day key alone is never listed; each agent's cut-off turn stands on its own.
+    expect(unfinishedRuns([c(today, T0 + 1000), c(turn, T0), c(turn, T0, "a2")], none, NOW)).toHaveLength(2);
+    expect(unfinishedRuns([c(today, T0 + 1000)], none, NOW)).toEqual([]);
   });
   it("usage counts and the measure route read runs only, never claims", () => {
     for (const f of ["src/lib/coach/remote/engage/agentUsageRead.ts", "src/app/api/coach/remote/agents/[id]/measure/route.ts", "src/lib/coach/remote/engage/agentMeasure.ts"]) {

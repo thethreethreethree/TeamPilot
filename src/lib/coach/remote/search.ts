@@ -1,6 +1,6 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { categoriesOf } from "./callCategoriesRead";
-import { unreadSmartCalls } from "@/lib/coach/remote/smartScans";
+import { unreadFor, unreadSmartCalls } from "@/lib/coach/remote/smartScans";
 import { currentTranscriptVersions } from "./currentBriefs";
 import { NON_SALES_KINDS } from "@/lib/coach/v5/nonSalesSubjects";
 import { toCsv } from "@/lib/export/toCsv";
@@ -738,13 +738,13 @@ export async function runCallSearch(db: SupabaseClient, f: CallSearchFilters): P
       let current: Map<string, number> | null = new Map();
       let hits: H[] = [];
       // A smart tracker (0561): a call its AI read failed on or didn't run on was never heard, so it isn't listed.
-      let unread: Set<string> | null = new Set();
+      let unread: ReadonlySet<string> | null = new Set();
       try {
         if (ids.length)
           [current, hits, unread] = await Promise.all([
             currentTranscriptVersions(db, ids),
             fetchAllPagedIn<H>(ids, (chunk, from, to) => db.from("tracker_hits").select("session_id, transcript_version").eq("tracker_id", tid).in("session_id", chunk).order("id").range(from, to), { label: "search absent tracker" }),
-            absent.smart ? unreadSmartCalls(db, ids) : Promise.resolve(new Set<string>()),
+            absent.smart ? unreadSmartCalls(db, ids).then((u) => unreadFor(u, tid)) : Promise.resolve(new Set<string>()),
           ]);
       } catch (e) {
         current = null;

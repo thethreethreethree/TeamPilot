@@ -675,15 +675,16 @@ export async function runAgentsForCallOutcome(admin: SupabaseClient, e: { compan
         }
         if (hidden.has(e.sessionId)) return;
       }
-      const take = async (key: string) => {
-        const { error: cErr } = await admin.from("agent_fires").insert({ agent_id: a.id, fire_key: key, company_id: e.companyId });
+      // This source's own key (a re-save never fires twice) and the deal-outcome-day key (the same call logged in two
+      // places fires once), in ONE insert (supervisor round 80): both are taken or neither is. Two inserts left this
+      // source's key taken when the second failed for a moment, and the retry found it taken, so the action was lost.
+      const claim = async () => {
+        const row = (fire_key: string) => ({ agent_id: a.id, fire_key, company_id: e.companyId });
+        const { error: cErr } = await admin.from("agent_fires").insert([row(e.fireKey), row(await theDayKey())]);
         if (!cErr) return true;
         if (cErr.code !== "23505") throw new Error(`claim failed: ${cErr.message}`);
         return false;
       };
-      // This source's own key first (a re-save never fires twice), then the deal-outcome-day key (the same call logged
-      // in two places fires once).
-      const claim = async () => (await take(e.fireKey)) && (await take(await theDayKey()));
       await runAgent(admin, a, e.prospectId, false, { ...(e.sessionId ? { sessionId: e.sessionId } : {}), fireKey: e.fireKey, claim, shared });
     });
   } catch (err) {

@@ -4,7 +4,7 @@ import { fetchAllPagedResult } from "@/lib/supabase/paginate";
 import { REMOTE_CONTEXTS } from "@/lib/coach/sessionContext";
 import type { AdoptionCall, AdoptionHit } from "./adoption";
 import { stagesAtCalls } from "./trackerContext";
-import { unreadSmartCalls } from "./smartScans";
+import { unreadSmartCalls, type SmartUnread } from "./smartScans";
 
 /**
  * The reads behind message adoption (adoption.ts), shared by one tracker's Adoption view and the board of all trackers
@@ -22,11 +22,12 @@ import { unreadSmartCalls } from "./smartScans";
  * `until` (cross-exam round 75): calls that started before it only, so a play that ended is read to its end, not to now.
  *
  * `smart` (0561): when a smart tracker is counted, also the calls whose smart read failed or didn't run (`smartUnread`),
- * which a smart tracker's scope leaves out. A failed read of that is a failed read.
+ * which a smart tracker's scope leaves out — each tracker its own (unreadFor, supervisor round 80). A failed read of that is
+ * a failed read.
  */
 const CHUNK = 100;
 
-export type AdoptionInputs = { sessionsInWindow: number; calls: AdoptionCall[]; hitsByTracker: Map<string, AdoptionHit[]>; smartUnread: Set<string> };
+export type AdoptionInputs = { sessionsInWindow: number; calls: AdoptionCall[]; hitsByTracker: Map<string, AdoptionHit[]>; smartUnread: SmartUnread };
 
 export async function readAdoptionInputs(db: SupabaseClient, trackerIds: string[], since: string, stagesFor?: { companyId: string } | null, opts: { smart?: boolean; until?: string | null } = {}): Promise<AdoptionInputs | null> {
   const sessions = await fetchAllPagedResult<{ id: string; agent_id: string; started_at: string; context: string | null }>(
@@ -69,7 +70,7 @@ export async function readAdoptionInputs(db: SupabaseClient, trackerIds: string[
     if (stages === "failed") return null;
     for (const c of calls) c.stageAtCall = stages.get(c.sessionId) ?? null;
   }
-  const smartUnread = opts.smart ? await unreadSmartCalls(db, calls.map((c) => c.sessionId)) : new Set<string>();
+  const smartUnread: SmartUnread | null = opts.smart ? await unreadSmartCalls(db, calls.map((c) => c.sessionId)) : new Set<string>();
   if (!smartUnread) return null;
   return { sessionsInWindow: rows.length, calls, hitsByTracker, smartUnread };
 }

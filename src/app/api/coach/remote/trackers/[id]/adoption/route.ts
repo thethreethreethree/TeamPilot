@@ -11,6 +11,7 @@ import { requireSalesCoachManager, salesCoachManagerOrRefusal } from "@/lib/api/
 import { createAdminClient } from "@/lib/supabase/admin";
 import { readJsonObject } from "@/lib/api/readJsonObject";
 import { fetchAllPagedInResult } from "@/lib/supabase/paginate";
+import { unreadFor } from "@/lib/coach/remote/smartScans";
 
 /**
  * GET /api/coach/remote/trackers/:id/adoption?days=30|90 — how often the team says a tracked message (2026-11-23,
@@ -56,7 +57,7 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ id: 
   // A tracker's dates are the company's calendar days (2026-12-06).
   // Always the company zone: the adoption weeks are its calendar weeks too, not only a dated tracker (2026-12-13).
   const { timezone: timeZone, workweekStart: weekStart } = await getScheduleSettings(createAdminClient(), ctx.companyId);
-  const scope = { starts_on: (tracker.starts_on as string | null) ?? null, ends_on: (tracker.ends_on as string | null) ?? null, channels: (tracker.channels as string[] | null) ?? null, stages, timeZone, weekStart, unread: smart ? inputs.smartUnread : null , until: (tracker.deactivated_at as string | null) ?? null /* 0621: calls after it was switched off aren't counted */ };
+  const scope = { starts_on: (tracker.starts_on as string | null) ?? null, ends_on: (tracker.ends_on as string | null) ?? null, channels: (tracker.channels as string[] | null) ?? null, stages, timeZone, weekStart, unread: smart ? unreadFor(inputs.smartUnread, id) : null, until: (tracker.deactivated_at as string | null) ?? null /* 0621: calls after it was switched off aren't counted */ };
   const result = computeAdoption(listensSince, calls, hits, scope);
 
   // The goal (0318), if a manager set one. A missing table (0318 not applied) is no goal; any other failure is a 500.

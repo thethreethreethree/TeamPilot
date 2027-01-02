@@ -9,8 +9,11 @@ import { describe, it, expect, vi, beforeEach } from "vitest";
 const st = vi.hoisted(() => ({
   agents: [] as unknown[],
   deal: null as unknown,
-  snapshots: [] as Array<{ prospect_id: string; day: string; level: string }>,
-  claims: new Set<string>(),
+  snapshots: [] as Array<{ prospect_id: string; day: string; level: string; read_at?: string }>,
+  // Each claim's database time (cross-exam round 80: a day key's time is read against the snapshot's read time).
+  claims: new Map<string, string>(),
+  now: "",
+  fireKey: null as string | null,
   ran: [] as Array<{ fireKey: string }>,
   q: { lte: null as string | null, gte: null as string | null, asc: false },
   tzFail: false,
@@ -26,7 +29,7 @@ vi.mock("../../engage/agents", () => ({
     return { acted: true };
   }),
 }));
-import { atRiskFireKey, atRiskFires, newestLevelPerDeal, runAtRiskAgentsNow } from "../daily";
+import { atRiskDayKey, atRiskFireKey, atRiskFires, newestLevelPerDeal, runAtRiskAgentsNow } from "../daily";
 
 // The snapshot query honours its bounds and its order, so a read that drops one picks a different row.
 const snapRows = () =>
@@ -37,12 +40,17 @@ const snapRows = () =>
 const res = (table: string) => {
   if (table === "agents") return { data: st.agents, error: null };
   if (table === "deal_warning_snapshots") return { data: snapRows(), error: null };
+  if (table === "agent_fires") return { data: [...st.claims].filter(([k]) => k.endsWith(`|${st.fireKey}`)).map(([k, at]) => ({ agent_id: k.split("|")[0], fire_key: k.slice(k.indexOf("|") + 1), created_at: at })), error: null };
   return { data: [], error: null };
 };
+// What the next night reads: every claim's key, and when each day key was taken.
+const fired = () => new Set(st.claims.keys());
+const dayClaims = () => new Map([...st.claims].filter(([k]) => k.includes("|atriskday:")));
 const admin = {
   from: (table: string) => {
     const q: Record<string, unknown> = {};
-    for (const m of ["select", "is", "limit", "eq", "lt"]) q[m] = () => q;
+    for (const m of ["select", "is", "limit", "lt", "in"]) q[m] = () => q;
+    q.eq = (c: string, v: string) => (table === "agent_fires" && c === "fire_key" && (st.fireKey = v), q);
     q.order = (c: string, o?: { ascending?: boolean }) => {
       if (table === "deal_warning_snapshots" && c === "day") st.q.asc = o?.ascending !== false;
       return q;
@@ -58,7 +66,7 @@ const admin = {
       // One insert of several rows is all or nothing, as Postgres does it (cross-exam round 79).
       const ks = (Array.isArray(rows) ? rows : [rows]).map((row) => `${row.agent_id}|${row.fire_key}`);
       if (ks.some((k) => st.claims.has(k))) return { error: { code: "23505", message: "dup" } };
-      for (const k of ks) st.claims.add(k);
+      for (const k of ks) st.claims.set(k, st.now);
       return { error: null };
     };
     return q;
@@ -67,13 +75,18 @@ const admin = {
 const agent = { id: "a1", company_id: "co1", owner_id: "m1", name: "a1", trigger: { kind: "deal_at_risk" }, actions: [{ kind: "notify", to: "rep" }], needs_approval: false };
 // At risk: no next call and a close date already passed.
 const atRisk = { id: "d1", repId: "r1", name: "d1", status: "open", amount: 100, nextCallDate: null, closeDate: "2026-11-20", lastCallAt: "2026-11-26T00:00:00Z", createdAt: "2026-11-25T00:00:00Z", nextTodo: null };
-const save = (at: string) => runAtRiskAgentsNow(admin, { companyId: "co1", prospectId: "d1" }, new Date(at));
+const save = (at: string) => {
+  st.now = at;
+  return runAtRiskAgentsNow(admin, { companyId: "co1", prospectId: "d1" }, new Date(at));
+};
 
 beforeEach(() => {
   st.agents = [agent];
   st.deal = atRisk;
   st.snapshots = [];
-  st.claims = new Set();
+  st.claims = new Map();
+  st.now = "";
+  st.fireKey = null;
   st.ran = [];
   st.q = { lte: null, gte: null, asc: false };
   st.tzFail = false;
@@ -89,7 +102,7 @@ describe("runAtRiskAgentsNow and the night run (review round 76)", () => {
     expect(st.ran).toEqual([{ fireKey: atRiskFireKey("d1", "2026-11-27") }]);
     // The next night reads the snapshots before its own day and what has been claimed.
     const prior = newestLevelPerDeal(st.snapshots.filter((r) => r.day < "2026-11-28"));
-    const night = atRiskFires([agent as never], [atRisk as never], "2026-11-28", new Set(st.claims), prior, undefined, "America/New_York");
+    const night = atRiskFires([agent as never], [atRisk as never], "2026-11-28", fired(), prior, undefined, "America/New_York", { dayClaims: dayClaims() });
     expect(night).toEqual([]);
   });
   it("a save before that day's snapshot keys on yesterday's, as that night will", async () => {
@@ -98,7 +111,7 @@ describe("runAtRiskAgentsNow and the night run (review round 76)", () => {
     expect(st.ran).toHaveLength(1);
     const key = st.ran[0]!.fireKey;
     // The night of 11-27 reads 11-26's snapshot as its prior: the same key, refused.
-    const night = atRiskFires([agent as never], [atRisk as never], "2026-11-27", new Set(st.claims), newestLevelPerDeal(st.snapshots), undefined, "America/New_York");
+    const night = atRiskFires([agent as never], [atRisk as never], "2026-11-27", fired(), newestLevelPerDeal(st.snapshots), undefined, "America/New_York");
     expect(night).toEqual([]);
     expect(key).toBe(atRiskFireKey("d1", "2026-11-26"));
   });
@@ -138,18 +151,18 @@ describe("runAtRiskAgentsNow and the night run (review round 76)", () => {
     st.snapshots = [{ prospect_id: "d1", day: "2026-11-26", level: "watch" }];
     expect(await save("2026-11-27T05:20:00Z")).toEqual({ acted: 1 });
     expect(st.ran).toEqual([{ fireKey: atRiskFireKey("d1", "2026-11-26") }]);
-    // The night writes 11-27's snapshot from its earlier read: watch.
-    st.snapshots.push({ prospect_id: "d1", day: "2026-11-27", level: "watch" });
+    // The night writes 11-27's snapshot from its earlier read (05:15, before the save's day key): watch.
+    st.snapshots.push({ prospect_id: "d1", day: "2026-11-27", level: "watch", read_at: "2026-11-27T05:15:00Z" });
     // A later save that day keys on 11-27 and acts on nothing; nor does the next night.
     expect(await save("2026-11-27T15:00:00Z")).toEqual({ acted: 0 });
-    const night = atRiskFires([agent as never], [atRisk as never], "2026-11-28", new Set(st.claims), newestLevelPerDeal(st.snapshots), undefined, "America/New_York");
+    const night = atRiskFires([agent as never], [atRisk as never], "2026-11-28", fired(), newestLevelPerDeal(st.snapshots), undefined, "America/New_York", { dayClaims: dayClaims() });
     expect(night).toEqual([]);
     expect(st.ran).toHaveLength(1);
   });
-  it("a save on a turn already keyed on today takes no second key", async () => {
+  it("a save on a turn keyed on today takes the day key beside it, in one insert (cross-exam round 80)", async () => {
     st.snapshots = [{ prospect_id: "d1", day: "2026-11-27", level: "watch" }];
     expect(await save("2026-11-27T15:00:00Z")).toEqual({ acted: 1 });
-    expect([...st.claims]).toEqual([`a1|${atRiskFireKey("d1", "2026-11-27")}`]);
+    expect([...st.claims.keys()]).toEqual([`a1|${atRiskDayKey("d1", "2026-11-27")}`, `a1|${atRiskFireKey("d1", "2026-11-27")}`]);
   });
   it("a claim that fails for another reason acts on nothing and answers null", async () => {
     st.claimError = "XX000";

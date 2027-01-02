@@ -37,7 +37,7 @@ export function WinLossBreakdown({ whose, prospects, onOpen, nameOf }: { whose: 
   }));
   const all = overallWinRate(ps);
   // What was said on each closed deal's calls — read on demand, through the person's own access (mentions route).
-  const [mentions, setMentions] = useState<{ mentions: Record<string, string[]>; withCalls: Set<string> | null } | null | "failed">(null);
+  const [mentions, setMentions] = useState<{ mentions: Record<string, string[]>; withCalls: Set<string> | null; unread: Record<string, string[]> } | null | "failed">(null);
   // Try again shows Loading and reads once more (2026-12-24 sweep: the line had nothing to press).
   const [attempt, setAttempt] = useState(0);
   const hasClosed = all.won + all.lost > 0;
@@ -49,8 +49,8 @@ export function WinLossBreakdown({ whose, prospects, onOpen, nameOf }: { whose: 
     fetch(`/api/coach/remote/prospects/mentions${whose === "mine" ? "" : `?repId=${encodeURIComponent(whose)}`}`)
       .then(async (r) => {
         if (!r.ok) throw new Error(String(r.status));
-        const j = (await r.json()) as { mentions?: Record<string, string[]>; withCalls?: string[] };
-        return { mentions: j.mentions ?? {}, withCalls: Array.isArray(j.withCalls) ? new Set(j.withCalls) : null };
+        const j = (await r.json()) as { mentions?: Record<string, string[]>; withCalls?: string[]; unread?: Record<string, string[]> };
+        return { mentions: j.mentions ?? {}, withCalls: Array.isArray(j.withCalls) ? new Set(j.withCalls) : null, unread: j.unread && typeof j.unread === "object" ? j.unread : {} };
       })
       .then((m) => live && setMentions(m))
       .catch(() => live && setMentions("failed"));
@@ -155,7 +155,7 @@ export function WinLossBreakdown({ whose, prospects, onOpen, nameOf }: { whose: 
         <p className="text-[11px] text-muted">Loading what was said on these deals…</p>
       ) : (
         (() => {
-          const rows = byMention(ps, mentions.mentions, 5, mentions.withCalls ?? undefined);
+          const rows = byMention(ps, mentions.mentions, 5, mentions.withCalls ?? undefined, mentions.unread);
           if (rows.length === 0) return <p className="text-[11px] text-muted">No tracker was heard on these deals&apos; calls yet.</p>;
           const rate = (b: Band) => (b.winRate === null ? "too few to read" : `${Math.round(b.winRate * 100)}%`);
           return (

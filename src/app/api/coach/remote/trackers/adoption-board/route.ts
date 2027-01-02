@@ -12,6 +12,7 @@ import { salesCoachManagerOrRefusal } from "@/lib/api/requireSalesCoachManager";
 import { treeFilterRepsChecked } from "@/lib/api/treeAccess";
 import { companyPeople, teamMembers, teamsIn } from "@/lib/coach/remote/teamScope";
 import { createAdminClient } from "@/lib/supabase/admin";
+import { unreadFor } from "@/lib/coach/remote/smartScans";
 
 /**
  * GET /api/coach/remote/trackers/adoption-board?days=30|90 — every active tracked message on one board: its share of
@@ -152,7 +153,7 @@ export async function GET(req: NextRequest) {
   const rows = list.map((t) => {
     const hits = inputs.hitsByTracker.get(t.id) ?? [];
     // Only the calls each tracker listens to (its dates and call types, 2026-11-26; its deal stages, 2026-12-08).
-    const scope = { starts_on: t.starts_on ?? null, ends_on: t.ends_on ?? null, channels: t.channels ?? null, stages: t.stages ?? null, timeZone, weekStart, unread: t.kind === "smart" ? inputs.smartUnread : null };
+    const scope = { starts_on: t.starts_on ?? null, ends_on: t.ends_on ?? null, channels: t.channels ?? null, stages: t.stages ?? null, timeZone, weekStart, unread: t.kind === "smart" ? unreadFor(inputs.smartUnread, t.id) : null };
     const r = computeAdoption(startOf(t), inputs.calls, hits, scope);
     const goal = currentGoal(goalsBy.get(t.id) ?? []);
     // By team: the same rule over each team's calls only (calls this caller may see).

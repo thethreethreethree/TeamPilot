@@ -56,13 +56,15 @@ const admin = {
       return { data: null, error: null };
     };
     q.then = (r: (v: unknown) => unknown) => r({ data: table === "agents" ? st.agents : [], error: null });
-    q.insert = (row: Record<string, unknown>) => {
+    q.insert = (arg: Record<string, unknown> | Array<Record<string, unknown>>) => {
+      const row = Array.isArray(arg) ? arg[0]! : arg;
       const res = (async () => {
         if (table === "agent_fires") {
-          st.keys.push(`${row.agent_id}|${row.fire_key}`);
-          const k = `${row.agent_id}|${row.fire_key}`;
-          if (st.claims.has(k)) return { error: { code: "23505", message: "dup" } };
-          st.claims.add(k);
+          // One insert is all or nothing, as Postgres (supervisor round 80).
+          const ks = (Array.isArray(arg) ? arg : [arg]).map((x) => `${x.agent_id}|${x.fire_key}`);
+          st.keys.push(...ks);
+          if (ks.some((k) => st.claims.has(k))) return { error: { code: "23505", message: "dup" } };
+          for (const k of ks) st.claims.add(k);
           return { error: null };
         }
         if (table === "manager_notifications") {

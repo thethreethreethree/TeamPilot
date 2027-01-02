@@ -27,6 +27,8 @@ export const NOT_DISCUSSED = "Not discussed on this call.";
  */
 export type Section = { question: string; instructions: string; trackerId?: string };
 export const NOT_HEARD = "The tracker wasn't heard on this call.";
+/** A smart tracker whose AI read of this call failed or didn't run (0561, 0627): nothing is known, so not "wasn't heard". */
+export const NOT_READ = "This call hasn't been read for this tracker yet.";
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 /** atMs: each cited line's time in the call (null when the line has none), so a citation can play from there. */
 export type Answer = { question: string; answer: string; seqs: number[]; atMs?: Array<number | null> };
@@ -98,11 +100,11 @@ export const sectionTrackers = (sections: Section[]): string[] => [...new Set(se
  * A tracker section's answer (C-AI-03): where the tracker was heard on this transcript, newest first in the call order,
  * with the phrases that matched. Pure. Lines the transcript no longer has are dropped, so a citation always opens.
  */
-export function trackerAnswer(section: Section, hits: Array<{ seq: number; matched: string }>, lines: Line[]): Answer {
+export function trackerAnswer(section: Section, hits: Array<{ seq: number; matched: string }>, lines: Line[], unread = false): Answer {
   const at = new Map(lines.map((l) => [l.seq, l.atMs ?? null]));
   const kept = hits.filter((h) => at.has(h.seq));
   const seqs = [...new Set(kept.map((h) => h.seq))].sort((a, b) => a - b);
-  if (!seqs.length) return { question: section.question, answer: NOT_HEARD, seqs: [] };
+  if (!seqs.length) return { question: section.question, answer: unread ? NOT_READ : NOT_HEARD, seqs: [] };
   const phrases = [...new Set(kept.map((h) => h.matched.trim()).filter(Boolean))].slice(0, 3);
   const shown = seqs.slice(0, 8);
   return {

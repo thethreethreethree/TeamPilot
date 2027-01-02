@@ -1,5 +1,6 @@
 import { dealAdoption, listensBefore, listensTo, type AdoptionCall, type AdoptionHit, type TrackerScope } from "./adoption";
 import { dayInZone, matchTracker, trackerListensSince, type KeywordTracker, type Segment } from "./trackers";
+import { unreadFor, type SmartUnread } from "./smartUnread";
 
 /**
  * Sales plays (gap C-AI-48, Gong Orchestrate "define, create, and launch consistent sales plays", 2027-01-02; 0619).
@@ -130,7 +131,7 @@ export function playEffectiveness(
   messages: PlayMessage[],
   calls: AdoptionCall[],
   hitsByTracker: Map<string, AdoptionHit[]>,
-  opts: { timeZone?: string | null; weekStart?: number | null; smartUnread?: ReadonlySet<string> | null } = {},
+  opts: { timeZone?: string | null; weekStart?: number | null; smartUnread?: SmartUnread | null } = {},
   deals?: { dealOf: Map<string, string>; statusOf: Map<string, string>; closedAtOf: Map<string, string> } | null,
 ): PlayEffectiveness {
   const timeZone = opts.timeZone ?? "UTC";
@@ -144,7 +145,7 @@ export function playEffectiveness(
     channels: m.channels ?? null,
     stages: m.stages ?? null,
     timeZone,
-    unread: m.kind === "smart" ? opts.smartUnread ?? null : null,
+    unread: m.kind === "smart" ? unreadFor(opts.smartUnread, m.id) : null,
   });
   // The messages still on when the call started: the ones the rep was asked to say on it.
   const askedOf = (c: AdoptionCall) => inPlay.filter((m) => listensBefore(m.deactivated_at, c.startedAt));

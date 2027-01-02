@@ -8,6 +8,7 @@ import { trackerListensSince } from "./trackers";
 import { BASE_DAYS, topPerformerBehaviors, trackerTrends, unusualCalls, type InsightTracker } from "./dailyInsights";
 import { NORM_DAYS } from "./teamNorms";
 import type { StatRow } from "./teamStats";
+import { unreadFor } from "./smartScans";
 
 /**
  * The reads behind the managers' daily insights (C-CI-91; dailyInsights.ts counts). Computed on read, no cron and no
@@ -66,7 +67,7 @@ export async function readDailyInsights(db: SupabaseClient, companyId: string, r
 
   const trackers: InsightTracker[] = list.map((t) => ({
     id: t.id, name: t.name, listensSince: trackerListensSince(t),
-    scope: { starts_on: t.starts_on ?? null, ends_on: t.ends_on ?? null, channels: t.channels ?? null, stages: t.stages ?? null, timeZone, weekStart, unread: t.kind === "smart" ? inputs.smartUnread : null },
+    scope: { starts_on: t.starts_on ?? null, ends_on: t.ends_on ?? null, channels: t.channels ?? null, stages: t.stages ?? null, timeZone, weekStart, unread: t.kind === "smart" ? unreadFor(inputs.smartUnread, t.id) : null },
   }));
   return {
     ok: true as const,

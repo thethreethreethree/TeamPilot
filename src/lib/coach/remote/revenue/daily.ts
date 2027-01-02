@@ -9,6 +9,7 @@ import { BACK_LOOKBACK_DAYS, sendBackAlerts } from "./dealBack";
 import { sendContractAlerts } from "./contractAlerts";
 import { sendForecastReminders } from "./forecastReminders";
 import { readRiskLimits } from "./riskLimits";
+import { isMissingColumnError } from "@/lib/coach/v5/migrationGuard";
 
 /**
  * The nightly revenue job (0382; revenue plan Phase 3a "nightly" warnings and Phase 4 drivers over 30 / 90 days; Engage
@@ -41,14 +42,15 @@ export function snapDate(v: unknown): string | null {
   return !Number.isNaN(d.getTime()) && d.toISOString().slice(0, 10) === v ? v : null;
 }
 
-export function snapshotRows(companyId: string, day: string, deals: ProspectRow[], limits: RiskLimits = DEFAULT_RISK_LIMITS, tz?: string | null) {
+/** `readAt` (0627): when the deals were read, stored on each row so a later at-risk check can tell a missed turn from a recovery. */
+export function snapshotRows(companyId: string, day: string, deals: ProspectRow[], limits: RiskLimits = DEFAULT_RISK_LIMITS, tz?: string | null, readAt?: string) {
   return deals
     .filter((d) => d.status === "open")
     .map((d) => {
       const r = dealRisk(d, day, limits, tz);
       // 0413 (F22.5): the deal as it stood that day — amount, stage, expected close — beside its warnings.
       // Each fact is checked against 0413's limits here, so one odd value can't fail the night's whole batch.
-      return { company_id: companyId, day, prospect_id: d.id, rep_id: d.repId, level: r.level, reasons: r.reasons, amount: snapAmount(d.amount), stage_label: snapStage(d.stageLabel), close_date: snapDate(d.closeDate) };
+      return { company_id: companyId, day, prospect_id: d.id, rep_id: d.repId, level: r.level, reasons: r.reasons, amount: snapAmount(d.amount), stage_label: snapStage(d.stageLabel), close_date: snapDate(d.closeDate), ...(readAt ? { read_at: readAt } : {}) };
     });
 }
 
@@ -103,18 +105,38 @@ export function quietFires(agents: AgentRow[], deals: ProspectRow[], day: string
  * same snapshot (today's are written after the agents) and reuses the key, so the claim keeps it from acting twice.
  */
 export const atRiskFireKey = (prospectId: string, priorDay: string) => `atrisk:${prospectId}:${priorDay}`;
+/**
+ * The key of a deal's at-risk day (cross-exam round 80): taken with every at-risk turn, on the company day the check ran,
+ * so a deal's at-risk agent acts at most once per company day. Its own shape, never a turn's: a turn key ending in that
+ * day is a later turn, which still acts (atRiskFires' `dayClaims`). No run is saved under it (unfinishedRuns.ts).
+ */
+export const atRiskDayKey = (prospectId: string, day: string) => `atriskday:${prospectId}:${day}`;
 
-export type PriorLevel = { day: string; level: string | null };
+/** `readAt` (0627): when the nightly run read the deals this snapshot was judged from; null before 0627. */
+export type PriorLevel = { day: string; level: string | null; readAt?: string | null };
 
 /** The newest stored level per deal from snapshot rows of any order. Pure. */
-export function newestLevelPerDeal(rows: Array<{ prospect_id: string; day: string; level: string | null }>): Map<string, PriorLevel> {
+export function newestLevelPerDeal(rows: Array<{ prospect_id: string; day: string; level: string | null; read_at?: string | null }>): Map<string, PriorLevel> {
   const out = new Map<string, PriorLevel>();
   for (const r of rows) {
     const id = String(r.prospect_id);
     const have = out.get(id);
-    if (!have || r.day > have.day) out.set(id, { day: r.day, level: r.level ?? null });
+    if (!have || r.day > have.day) out.set(id, { day: r.day, level: r.level ?? null, readAt: r.read_at ?? null });
   }
   return out;
+}
+
+/**
+ * Whether a turn keyed on `priorDay` already acted (cross-exam round 80): a check took that day's at-risk day key AFTER
+ * the night read the deals that snapshot was judged from, so the snapshot's "not at risk" missed a turn that had already
+ * acted. A day key taken BEFORE the read means the snapshot saw the deal recover, and this is a new turn. A snapshot with
+ * no read time (before 0627) counts as read before the key, the old behaviour. The key's time is the database's and the
+ * read's the server's; they agree to well under a second. Pure.
+ */
+export function actedBeforeSnapshot(dayClaimAt: string | undefined, snap: PriorLevel): boolean {
+  if (!dayClaimAt) return false;
+  if (!snap.readAt) return true;
+  return Date.parse(dayClaimAt) > Date.parse(snap.readAt);
 }
 
 /**
@@ -127,23 +149,28 @@ export function newestLevelPerDeal(rows: Array<{ prospect_id: string; day: strin
  * already written by then (review round 76): keyed on yesterday's instead, the next night, reading today's as its prior,
  * would claim a different key and act a second time for the same turn; and a deal today's snapshot already holds as at
  * risk would act on a save though the night never would. The night run reads before it writes, so it never sees today's.
+ *
+ * `dayClaims` (cross-exam round 80): "agent|atRiskDayKey" → when it was taken. A turn whose snapshot day has a day key
+ * taken after that snapshot's read already acted (actedBeforeSnapshot) and is left out.
  */
-export function atRiskFires(agents: AgentRow[], deals: ProspectRow[], day: string, fired: Set<string>, prior: Map<string, PriorLevel>, limits: RiskLimits = DEFAULT_RISK_LIMITS, tz?: string | null, opts: { today?: boolean } = {}): Array<{ agent: AgentRow; prospectId: string; fireKey: string }> {
+export function atRiskFires(agents: AgentRow[], deals: ProspectRow[], day: string, fired: Set<string>, prior: Map<string, PriorLevel>, limits: RiskLimits = DEFAULT_RISK_LIMITS, tz?: string | null, opts: { today?: boolean; dayClaims?: ReadonlyMap<string, string> } = {}): Array<{ agent: AgentRow; prospectId: string; fireKey: string }> {
   const watching = agents.filter((a) => a.trigger.kind === "deal_at_risk");
   if (!watching.length) return [];
-  const turned: Array<{ id: string; priorDay: string }> = [];
+  const turned: Array<{ id: string; priorDay: string; snap: PriorLevel }> = [];
   for (const d of deals) {
     if (d.status !== "open") continue;
     const snap = prior.get(String(d.id));
     if (!snap || snap.day > day || (snap.day === day && !opts.today) || snap.level === "at_risk") continue;
     if (dealRisk(d, day, limits, tz).level !== "at_risk") continue;
-    turned.push({ id: d.id, priorDay: snap.day });
+    turned.push({ id: d.id, priorDay: snap.day, snap });
   }
   const out: Array<{ agent: AgentRow; prospectId: string; fireKey: string }> = [];
   for (const a of watching) {
     for (const t of turned) {
       const fireKey = atRiskFireKey(t.id, t.priorDay);
-      if (!fired.has(`${a.id}|${fireKey}`)) out.push({ agent: a, prospectId: t.id, fireKey });
+      if (fired.has(`${a.id}|${fireKey}`)) continue;
+      if (actedBeforeSnapshot(opts.dayClaims?.get(`${a.id}|${atRiskDayKey(t.id, t.priorDay)}`), t.snap)) continue;
+      out.push({ agent: a, prospectId: t.id, fireKey });
     }
   }
   return out;
@@ -158,18 +185,19 @@ async function claimFire(admin: SupabaseClient, agentId: string, fireKey: string
 }
 
 /**
- * The claim on one at-risk turn: today's key (atRiskFireKey on the company day the check runs) and the turn's own key (the
- * earlier snapshot day) in ONE insert, so both are taken or neither is (cross-exam round 79). Every check (the night, a
- * save, an analyzed call, a retry) takes today's key, so two checks racing over one turn, or a night retry that stored a
- * new snapshot after acting, meet on the same key and one acts: a deal's at-risk agent acts at most once per company day.
- * Today's key keeps the turns' shape on purpose: it is the key the next night derives when today's snapshot holds the
- * deal as not at risk, so that night finds the turn taken. A check that loses either key stores nothing, so it never
- * blocks a later turn that day; a failed insert stores nothing and throws (runAgent records it), so a retry can act. The
- * run is saved under the turn's key; unfinishedRuns.ts knows today's key from its identical claim time.
+ * The claim on one at-risk turn: the deal's day key (atRiskDayKey on the company day the check runs) and the turn's own
+ * key (the earlier snapshot day) in ONE insert, so both are taken or neither is (cross-exam round 79). Every check (the
+ * night, a save, an analyzed call, a retry) takes the day key, so two checks racing over one turn, or a night retry that
+ * stored a new snapshot after acting, meet on the same key and one acts: a deal's at-risk agent acts at most once per
+ * company day. When the night read the deal before a save's turn acted and stored it as not at risk, the next check
+ * finds that day key taken after the snapshot's read and leaves the turn (actedBeforeSnapshot); a deal that really
+ * recovered after acting turns at risk again and acts (cross-exam round 80). A check that loses either key stores nothing,
+ * so it never blocks a later turn that day; a failed insert stores nothing and throws (runAgent records it), so a retry
+ * can act. The run is saved under the turn's key.
  */
-export async function claimAtRiskTurn(admin: SupabaseClient, agentId: string, fireKey: string, todayKey: string, companyId: string): Promise<boolean> {
+export async function claimAtRiskTurn(admin: SupabaseClient, agentId: string, fireKey: string, dayKey: string, companyId: string): Promise<boolean> {
   const row = (fire_key: string) => ({ agent_id: agentId, fire_key, company_id: companyId });
-  const { error } = await admin.from("agent_fires").insert(fireKey === todayKey ? [row(fireKey)] : [row(todayKey), row(fireKey)]);
+  const { error } = await admin.from("agent_fires").insert([row(dayKey), row(fireKey)]);
   if (!error) return true;
   if (error.code !== "23505") throw new Error(`claim failed: ${error.message}`);
   return false;
@@ -203,22 +231,39 @@ export async function runAtRiskAgentsNow(admin: SupabaseClient, e: { companyId: 
     const deals = await listProspects(admin, undefined, { companyId: e.companyId, ids: [e.prospectId], sentiment: true });
     if (deals === null) throw new Error("deal read failed");
     if (!deals.length) return { acted: 0 };
-    const { data: rows, error: sErr } = await admin
-      .from("deal_warning_snapshots")
-      .select("prospect_id, day, level")
-      .eq("company_id", e.companyId)
-      .eq("prospect_id", e.prospectId)
-      .gte("day", addDays(day, -BACK_LOOKBACK_DAYS))
-      .lte("day", day)
-      .order("day", { ascending: false })
-      .limit(1);
+    const snapRead = (cols: string) =>
+      admin
+        .from("deal_warning_snapshots")
+        .select(cols)
+        .eq("company_id", e.companyId)
+        .eq("prospect_id", e.prospectId)
+        .gte("day", addDays(day, -BACK_LOOKBACK_DAYS))
+        .lte("day", day)
+        .order("day", { ascending: false })
+        .limit(1);
+    let { data: rows, error: sErr } = await snapRead("prospect_id, day, level, read_at");
+    if (sErr && isMissingColumnError(sErr, "read_at")) ({ data: rows, error: sErr } = await snapRead("prospect_id, day, level")); // 0627 not applied
     if (sErr) throw new Error(`snapshot read failed: ${sErr.message}`);
-    const fires = atRiskFires(watching, deals, day, new Set(), newestLevelPerDeal((rows ?? []) as Array<{ prospect_id: string; day: string; level: string | null }>), limits, tz, { today: true });
+    const prior = newestLevelPerDeal((rows ?? []) as unknown as Array<{ prospect_id: string; day: string; level: string | null; read_at?: string | null }>);
+    // The day key of the snapshot's day, per agent (cross-exam round 80): taken after that snapshot's read, the turn it
+    // missed already acted.
+    const dayClaims = new Map<string, string>();
+    const snapDay = prior.get(String(e.prospectId))?.day;
+    if (snapDay) {
+      const dk = atRiskDayKey(e.prospectId, snapDay);
+      for (let i = 0; i < watching.length; i += 50) {
+        const chunk = watching.slice(i, i + 50).map((a) => a.id);
+        const { data: got, error: dErr } = await admin.from("agent_fires").select("agent_id, fire_key, created_at").eq("company_id", e.companyId).eq("fire_key", dk).in("agent_id", chunk);
+        if (dErr) throw new Error(`day claims read failed: ${dErr.message}`);
+        for (const c of (got ?? []) as Array<{ agent_id: string; fire_key: string; created_at: string }>) dayClaims.set(`${c.agent_id}|${c.fire_key}`, String(c.created_at));
+      }
+    }
+    const fires = atRiskFires(watching, deals, day, new Set(), prior, limits, tz, { today: true, dayClaims });
     let acted = 0;
-    // Today's key as well as the turn's (supervisor round 77, cross-exam rounds 78 and 79): the night may be mid-run,
-    // writing today's snapshot from a read made before this save ("not at risk"), and every later check would then key the
-    // same turn on today. claimAtRiskTurn takes both at once, so those checks and this one meet on one key.
-    const todayKey = atRiskFireKey(e.prospectId, day);
+    // The day key as well as the turn's (supervisor round 77, cross-exam rounds 78 to 80): the night may be mid-run,
+    // writing today's snapshot from a read made before this save ("not at risk"); the next check finds this day key taken
+    // after that read and leaves the turn. claimAtRiskTurn takes both at once.
+    const todayKey = atRiskDayKey(e.prospectId, day);
     for (const f of fires) {
       const claim = () => claimAtRiskTurn(admin, f.agent.id, f.fireKey, todayKey, e.companyId); // the night, or another save, may have it
       const r = await runAgent(admin, f.agent, f.prospectId, false, { fireKey: f.fireKey, claim });
@@ -331,6 +376,9 @@ export async function runRevenueDaily(admin: SupabaseClient, now: Date, budgetMs
       const reminded = await sendForecastReminders(admin, co.id, day, co.forecast_due_weekday ?? 1, co.timezone);
       if (reminded === null) res.remindersFailed = (res.remindersFailed ?? 0) + 1;
       else res.reminded! += reminded;
+      // The moment the deals are read (0627), kept on today's snapshots: they are written after the agents, so their
+      // created_at is later than what they judged (cross-exam round 80).
+      const readAt = new Date().toISOString();
       const deals = await listProspects(admin, undefined, { companyId: co.id, sentiment: true });
       if (deals === null) throw new Error("deals read failed");
       if (!deals.length) continue;
@@ -369,7 +417,7 @@ export async function runRevenueDaily(admin: SupabaseClient, now: Date, budgetMs
       res.fired += fired.acted;
       if (fired.failed) throw new Error("date agents failed");
       if (limits) {
-        const written = await writeSnapshots(admin, co.id, day, snapshotRows(co.id, day, deals, limits, co.timezone));
+        const written = await writeSnapshots(admin, co.id, day, snapshotRows(co.id, day, deals, limits, co.timezone, readAt));
         if (written === null) throw new Error("snapshots write failed");
         res.snapshots += written;
       }
@@ -400,11 +448,18 @@ async function writeSnapshots(admin: SupabaseClient, companyId: string, day: str
     return null;
   }
   const stored = new Set((have ?? []).map((r) => String(r.prospect_id)));
-  const todo = rows.filter((r) => !stored.has(r.prospect_id));
+  let todo: Array<Record<string, unknown> & { prospect_id: string }> = rows.filter((r) => !stored.has(r.prospect_id));
+  // 0627 not applied: the rows go without their read time rather than not at all.
+  const dropReadAt = () => (todo = todo.map(({ read_at: _r, ...rest }) => rest as typeof todo[number]));
   let n = 0;
   for (let i = 0; i < todo.length; i += 500) {
-    const chunk = todo.slice(i, i + 500);
-    const { error: iErr } = await admin.from("deal_warning_snapshots").insert(chunk);
+    let chunk = todo.slice(i, i + 500);
+    let { error: iErr } = await admin.from("deal_warning_snapshots").insert(chunk);
+    if (iErr && isMissingColumnError(iErr, "read_at")) {
+      dropReadAt();
+      chunk = todo.slice(i, i + 500);
+      ({ error: iErr } = await admin.from("deal_warning_snapshots").insert(chunk));
+    }
     if (!iErr) {
       n += chunk.length;
       continue;
@@ -452,9 +507,9 @@ async function fireCloseDateAgents(admin: SupabaseClient, companyId: string, dea
   // it read EVERY claim the company ever made, of every agent kind — a table that only grows, past the paging backstop
   // within months — so the date agents would stop for good. Only the date agents' own claims are read now, by agent id
   // (agent_fires' primary key leads with agent_id).
-  const { data: claims, error: rErr } = await fetchAllPagedIn<{ agent_id: string; fire_key: string }>(
+  const { data: claims, error: rErr } = await fetchAllPagedIn<{ agent_id: string; fire_key: string; created_at: string }>(
     dateAgents.map((a) => a.id),
-    (chunk, f, t) => admin.from("agent_fires").select("agent_id, fire_key").eq("company_id", companyId).in("agent_id", chunk).order("agent_id").order("fire_key").range(f, t),
+    (chunk, f, t) => admin.from("agent_fires").select("agent_id, fire_key, created_at").eq("company_id", companyId).in("agent_id", chunk).order("agent_id").order("fire_key").range(f, t),
     { label: "agent fires", chunkSize: 20 },
   ).then((data) => ({ data, error: null as Error | null }), (e: unknown) => ({ data: null, error: e instanceof Error ? e : new Error(String(e)) }));
   if (rErr) {
@@ -462,22 +517,25 @@ async function fireCloseDateAgents(admin: SupabaseClient, companyId: string, dea
     return null;
   }
   const fired = new Set((claims ?? []).map((r) => `${r.agent_id}|${r.fire_key}`));
+  // When each at-risk day key was taken (cross-exam round 80), so a turn an earlier snapshot missed isn't acted on twice.
+  const dayClaims = new Map((claims ?? []).filter((r) => r.fire_key.startsWith("atriskday:")).map((r) => [`${r.agent_id}|${r.fire_key}`, String(r.created_at)] as const));
   // C-AI-60 (2027-01-02): the at-risk agents need the level each deal was stored at before today — read here, before
   // today's snapshots are written. A failed read skips only them; the company is then retried by a later slot.
   let prior: Map<string, PriorLevel> | null = new Map();
   let priorFailed = false;
   if (limits && dateAgents.some((a) => a.trigger.kind === "deal_at_risk")) {
-    const { data: rows, error: sErr } = await fetchAllPagedResult<{ prospect_id: string; day: string; level: string | null }>(
-      (f, t) => admin.from("deal_warning_snapshots").select("prospect_id, day, level").eq("company_id", companyId).gte("day", addDays(day, -BACK_LOOKBACK_DAYS)).lt("day", day).order("id").range(f, t),
-      { label: "earlier snapshots" },
-    );
+    type SnapRow = { prospect_id: string; day: string; level: string | null; read_at?: string | null };
+    const earlier = (cols: "prospect_id, day, level, read_at" | "prospect_id, day, level") =>
+      fetchAllPagedResult<SnapRow>((f, t) => admin.from("deal_warning_snapshots").select(cols as "prospect_id, day, level, read_at").eq("company_id", companyId).gte("day", addDays(day, -BACK_LOOKBACK_DAYS)).lt("day", day).order("id").range(f, t), { label: "earlier snapshots" });
+    let { data: rows, error: sErr } = await earlier("prospect_id, day, level, read_at");
+    if (sErr && isMissingColumnError(sErr, "read_at")) ({ data: rows, error: sErr } = await earlier("prospect_id, day, level")); // 0627 not applied
     if (sErr) {
       console.error(`[revenue-daily] earlier snapshots read failed company=${companyId}: ${sErr.message}`);
       prior = null;
       priorFailed = true;
     } else prior = newestLevelPerDeal(rows ?? []);
   }
-  const fires = [...closeDateFires(dateAgents, deals, day, fired), ...(limits ? quietFires(dateAgents, deals, day, fired, limits) : []), ...nextCallFires(dateAgents, deals, day, fired), ...(limits && prior ? atRiskFires(dateAgents, deals, day, fired, prior, limits, tz) : [])];
+  const fires = [...closeDateFires(dateAgents, deals, day, fired), ...(limits ? quietFires(dateAgents, deals, day, fired, limits) : []), ...nextCallFires(dateAgents, deals, day, fired), ...(limits && prior ? atRiskFires(dateAgents, deals, day, fired, prior, limits, tz, { dayClaims }) : [])];
   // Deals run side by side, at most DEALS_AT_ONCE, so one slow agent (a deal brief) no longer holds up every deal after it
   // until the run's time is gone (review round 55, the same defect the event triggers had). One deal's fires keep their
   // order: the last category agent still wins, and a later brief agent still finds the first one's brief. A run whose
@@ -497,11 +555,11 @@ async function fireCloseDateAgents(admin: SupabaseClient, companyId: string, dea
   const worker = async () => {
     for (let g = groups[next++]; g; g = groups[next++]) {
       for (const f of g) {
-        // An at-risk turn also takes today's key (cross-exam rounds 78 and 79): a retry slot that stores today's snapshot
-        // after this run acted, with the deal recovered, would otherwise let a save later today key the same turn on today.
+        // An at-risk turn also takes the deal's day key (cross-exam rounds 78 to 80): at most once per company day, and
+        // a later check can tell whether a snapshot missed this turn.
         const claim = () =>
           f.agent.trigger.kind === "deal_at_risk"
-            ? claimAtRiskTurn(admin, f.agent.id, f.fireKey, atRiskFireKey(f.prospectId, day), companyId)
+            ? claimAtRiskTurn(admin, f.agent.id, f.fireKey, atRiskDayKey(f.prospectId, day), companyId)
             : claimFire(admin, f.agent.id, f.fireKey, companyId); // another run may have it
         try {
           const r = await runAgent(admin, f.agent, f.prospectId, false, { fireKey: f.fireKey, claim });

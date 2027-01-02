@@ -28,6 +28,9 @@ export function AgentUsageEstimate({ trigger, actions }: { trigger: Record<strin
       const r = await fetch(`/api/coach/remote/agents/usage-estimate?${query}`, { cache: "no-store" });
       if (!r.ok) throw new Error(String(r.status));
       const body = (await r.json()) as Resp;
+      // A 200 without the estimate (a proxy page, an older server) is a failed read, never a crash of the editor
+      // around it (review round 81).
+      if (!Array.isArray(body?.estimate?.steps) || !body.estimate.perRun || !body.rules) throw new Error("bad estimate");
       if (mine !== seq.current) return SUPERSEDED;
       setData({ q: query, r: body });
       setFailed(false);

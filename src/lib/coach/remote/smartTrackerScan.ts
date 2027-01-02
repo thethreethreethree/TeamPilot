@@ -28,17 +28,20 @@ export async function scanSmartTrackers(sessionId: string, client?: SupabaseClie
   const n = await scanOnce(sessionId, client, opts, t);
   // 0561: a full read's outcome, so a call whose read failed or didn't run (§3.4 control) isn't counted as "didn't say
   // it". A backfill (one tracker) records nothing: it says nothing about the others.
-  // A group of switched-off trackers that couldn't be read (cross-exam round 78) leaves the call unread too: the hits that
-  // were read are kept, but no smart tracker counts it as "didn't say it".
-  if (!opts.onlyTrackerId && t.heard && t.at) await recordScan(t.at, n !== null && !t.suppressed && !t.partial);
+  // Trackers a group couldn't read, or past the reads one scan makes (cross-exam round 78, supervisor round 80), are named
+  // on the row (0627): those trackers leave the call out, and the ones that were read keep it.
+  if (!opts.onlyTrackerId && t.heard && t.at) {
+    const whole = n === null || !!t.suppressed;
+    await recordScan(t.at, !whole && !t.unread?.size, whole ? null : t.unread);
+  }
   return n;
 }
 
-type ScanTrack = { at?: { admin: SupabaseClient; companyId: string; sessionId: string; repId: string }; heard?: boolean; suppressed?: boolean; partial?: boolean };
+type ScanTrack = { at?: { admin: SupabaseClient; companyId: string; sessionId: string; repId: string }; heard?: boolean; suppressed?: boolean; unread?: Set<string> };
 
-async function recordScan(at: NonNullable<ScanTrack["at"]>, ok: boolean): Promise<void> {
+async function recordScan(at: NonNullable<ScanTrack["at"]>, ok: boolean, unread: ReadonlySet<string> | null = null): Promise<void> {
   try {
-    const { error } = await at.admin.from("smart_tracker_scans").insert({ company_id: at.companyId, session_id: at.sessionId, rep_id: at.repId, ok });
+    const { error } = await at.admin.from("smart_tracker_scans").insert({ company_id: at.companyId, session_id: at.sessionId, rep_id: at.repId, ok, ...(!ok && unread?.size ? { unread_tracker_ids: [...unread] } : {}) });
     if (error) console.error(`[smartTrackerScan] scan record failed session=${at.sessionId}: ${error.message}`);
   } catch (err) {
     console.error(`[smartTrackerScan] scan record failed session=${at.sessionId}:`, err);
@@ -144,13 +147,21 @@ async function scanOnce(sessionId: string, client: SupabaseClient | undefined, o
     // in further groups, at most MAX_SMART_READS reads in all (cross-exam round 79: each read carries the whole
     // transcript and is paid for). Live trackers come first, so the first group holds every live one: it failing is the
     // call's read failing, as before. Each group's hits are written as it lands, so a later group failing, or the route
-    // running out of time, keeps what was read (live trackers' agents still start). A group that fails, or trackers past
-    // the cap, mark the call unread (track.partial), so no smart tracker counts it as a miss.
+    // running out of time, keeps what was read (live trackers' agents still start). The trackers of a group that fails,
+    // and those past the cap, are the call's unread ones (track.unread, 0627): only they leave it out (supervisor round 80).
     const readable = placeable.slice(0, MAX_SMART_READS * MAX_SMART_TRACKERS);
+    const unread = (ids: SmartTracker[]) => {
+      track.unread ??= new Set();
+      for (const x of ids) track.unread.add(x.id);
+    };
     if (readable.length < placeable.length) {
-      console.error(`[smartTrackerScan] ${placeable.length} trackers listened to call=${sessionId}; the first ${readable.length} are read and the call is left unread`);
-      track.partial = true;
+      console.error(`[smartTrackerScan] ${placeable.length} trackers listened to call=${sessionId}; the first ${readable.length} are read, the rest left unread`);
+      unread(placeable.slice(readable.length));
     }
+    // Written before the first read (supervisor round 80): a scan the route cuts off writes no outcome, and an earlier
+    // "read" row (or none) would count the call as read for trackers never asked about it. The outcome row, written when
+    // the scan ends, supersedes this one. A backfill records nothing, so writes none.
+    if (!opts.onlyTrackerId) await recordScan(track.at, false);
     let written = 0;
     for (let i = 0; i < readable.length; i += MAX_SMART_TRACKERS) {
       const group = readable.slice(i, i + MAX_SMART_TRACKERS);
@@ -164,19 +175,21 @@ async function scanOnce(sessionId: string, client: SupabaseClient | undefined, o
       } catch (err) {
         if (first) throw err;
         console.error(`[smartTrackerScan] switched-off group failed session=${sessionId}:`, err);
+        unread(group);
+        continue;
       }
       if (suppressed) {
         if (first) {
           track.suppressed = true; // §3.4 control: not read, so not "didn't say it"
           return 0;
         }
-        track.partial = true;
+        unread(readable.slice(i));
         break;
       }
       if (!got) {
         console.error(`[smartTrackerScan] unreadable answer session=${sessionId}${first ? "" : ` (switched-off group ${i / MAX_SMART_TRACKERS + 1})`}`);
         if (first) return null;
-        track.partial = true;
+        unread(group);
         continue;
       }
       // 0335/0420: a windowed tracker keeps only hits inside its window — the one rule (windowAllows), measured on the
@@ -186,7 +199,7 @@ async function scanOnce(sessionId: string, client: SupabaseClient | undefined, o
       const n = await writeHits(admin, { sessionId, companyId, repId: String(s.agent_id), version, liveIds }, inside.map((h) => ({ trackerId: h.trackerId, seq: h.seq, atMs: atMsBySeq.get(h.seq) ?? null, speaker: h.speaker, matched: h.example })));
       if (n === null) {
         if (first) return null;
-        track.partial = true;
+        unread(group);
         continue;
       }
       written += n;

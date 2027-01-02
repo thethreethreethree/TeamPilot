@@ -95,19 +95,21 @@ describe("scanSmartTrackers", () => {
   });
 
   it("0561: each full read records whether it worked; a backfill, a call with no tracker or no transcript records nothing", async () => {
+    const PENDING = { company_id: "co1", session_id: "s1", rep_id: "rep1", ok: false };
     ai.text = '{"hits":[]}';
     let f = fake({ session: S, trackers: T, segs: SEGS });
     expect(await scanSmartTrackers("s1", f.db)).toBe(0);
-    expect(f.scans).toEqual([{ company_id: "co1", session_id: "s1", rep_id: "rep1", ok: true }]);
+    // A "not read yet" row before the first read (supervisor round 80), then the outcome.
+    expect(f.scans).toEqual([PENDING, { company_id: "co1", session_id: "s1", rep_id: "rep1", ok: true }]);
     ai.text = "not json";
     f = fake({ session: S, trackers: T, segs: SEGS });
     expect(await scanSmartTrackers("s1", f.db)).toBeNull();
-    expect(f.scans).toEqual([{ company_id: "co1", session_id: "s1", rep_id: "rep1", ok: false }]);
+    expect(f.scans).toEqual([PENDING, { company_id: "co1", session_id: "s1", rep_id: "rep1", ok: false }]);
     ai.text = "";
     ai.suppressed = true; // §3.4 control: not read
     f = fake({ session: S, trackers: T, segs: SEGS });
     expect(await scanSmartTrackers("s1", f.db)).toBe(0);
-    expect(f.scans).toEqual([{ company_id: "co1", session_id: "s1", rep_id: "rep1", ok: false }]);
+    expect(f.scans).toEqual([PENDING, { company_id: "co1", session_id: "s1", rep_id: "rep1", ok: false }]);
     ai.suppressed = false;
     ai.text = "not json";
     f = fake({ session: S, trackers: T, segs: SEGS });
@@ -223,7 +225,8 @@ describe("scanSmartTrackers — switched-off smart trackers (cross-exam round 76
     expect(await scanSmartTrackers("s1", db)).toBe(1);
     expect(ai.calls).toHaveLength(2);
     expect(JSON.stringify(inserts)).toContain('"tracker_id":"live0"');
-    expect(scans).toEqual([expect.objectContaining({ session_id: "s1", ok: false })]);
+    // Only the unread group's trackers are named (0627): the live ones keep the call (supervisor round 80).
+    expect(scans).toEqual([expect.objectContaining({ session_id: "s1", ok: false }), expect.objectContaining({ session_id: "s1", ok: false, unread_tracker_ids: ["off0", "off1", "off2"] })]);
   });
   it("the first group unreadable fails the scan, reads no further group and writes nothing (cross-exam round 78)", async () => {
     const tr = (id: string, active: boolean, off: string | null) => ({ ...T[0], id, name: `N-${id}`, active, deactivated_at: off });
@@ -234,7 +237,8 @@ describe("scanSmartTrackers — switched-off smart trackers (cross-exam round 76
     expect(await scanSmartTrackers("s1", db)).toBeNull();
     expect(ai.calls).toHaveLength(1);
     expect(inserts).toEqual([]);
-    expect(scans).toEqual([expect.objectContaining({ ok: false })]);
+    expect(scans).toEqual([expect.objectContaining({ ok: false }), expect.objectContaining({ ok: false })]);
+    expect(scans[1]).not.toHaveProperty("unread_tracker_ids");
   });
   it("every group read: the call is recorded read (cross-exam round 78)", async () => {
     const tr = (id: string, active: boolean, off: string | null) => ({ ...T[0], id, name: `N-${id}`, active, deactivated_at: off });
@@ -244,7 +248,7 @@ describe("scanSmartTrackers — switched-off smart trackers (cross-exam round 76
     const { db, scans } = fake({ session: S, trackers: [...live, ...off], segs: SEGS });
     await scanSmartTrackers("s1", db);
     expect(ai.calls).toHaveLength(2);
-    expect(scans).toEqual([expect.objectContaining({ ok: true })]);
+    expect(scans).toEqual([expect.objectContaining({ ok: false }), expect.objectContaining({ ok: true })]);
   });
   it("reads at most the live cap of live trackers (an over-cap race leaves the newest out)", async () => {
     ai.calls = [];
