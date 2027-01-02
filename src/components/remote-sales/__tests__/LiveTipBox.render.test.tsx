@@ -34,7 +34,7 @@ describe("the live tip box", () => {
     render(<LiveTipBox sessionId="s1" />);
     type("  Ask about their timeline ");
     send();
-    await waitFor(() => expect(screen.getByRole("status").textContent).toMatch(/^Sent to the rep\. It shows on their call screen, or on the call.s page if their screen is from before an update\.$/));
+    await waitFor(() => expect(screen.getByRole("status").textContent).toMatch(/^Sent\. If the rep.s screen hasn.t updated yet, they.ll see it on the call.s page\.$/));
     window.removeEventListener(LIVE_TIP_SENT, heard);
     expect(sent).toHaveLength(1);
     expect(sent[0]!.text).toBe("Ask about their timeline");
@@ -51,7 +51,7 @@ describe("the live tip box", () => {
     send();
     type("Slow down and ask about budget");
     release();
-    await waitFor(() => expect(screen.getByRole("status").textContent).toMatch(/^Sent to the rep\. It shows on their call screen, or on the call.s page if their screen is from before an update\.$/));
+    await waitFor(() => expect(screen.getByRole("status").textContent).toMatch(/^Sent\. If the rep.s screen hasn.t updated yet, they.ll see it on the call.s page\.$/));
     expect(box().value).toBe("Slow down and ask about budget");
   });
   it("an unclear answer keeps the words and says a resend won't double; the resend carries the same key", async () => {
@@ -62,7 +62,7 @@ describe("the live tip box", () => {
     await waitFor(() => expect(screen.getByRole("alert").textContent).toMatch(/won't send it twice/));
     expect(box().value).toBe("Name the next step");
     send();
-    await waitFor(() => expect(screen.getByRole("status").textContent).toMatch(/^Sent to the rep\. It shows on their call screen, or on the call.s page if their screen is from before an update\.$/));
+    await waitFor(() => expect(screen.getByRole("status").textContent).toMatch(/^Sent\. If the rep.s screen hasn.t updated yet, they.ll see it on the call.s page\.$/));
     expect(sent.map((s) => s.key)).toEqual([sent[0]!.key, sent[0]!.key]);
   });
   it("a network failure is unclear too; words changed afterwards are a new press with a new key", async () => {
@@ -80,7 +80,7 @@ describe("the live tip box", () => {
     await waitFor(() => expect(screen.getByRole("alert").textContent).toMatch(/Couldn't tell/));
     type("Pause here");
     send();
-    await waitFor(() => expect(screen.getByRole("status").textContent).toMatch(/^Sent to the rep\. It shows on their call screen, or on the call.s page if their screen is from before an update\.$/));
+    await waitFor(() => expect(screen.getByRole("status").textContent).toMatch(/^Sent\. If the rep.s screen hasn.t updated yet, they.ll see it on the call.s page\.$/));
     expect(sent[1]!.key).not.toBe(sent[0]!.key);
   });
   it("a refusal says why and keeps the words; a busy server says nothing was sent", async () => {
@@ -115,7 +115,7 @@ describe("cross-exam round 69: a busy answer keeps the press's key", () => {
     send();
     await waitFor(() => expect(screen.getByRole("alert").textContent).toMatch(/busy right now/));
     send();
-    await waitFor(() => expect(screen.getByRole("status").textContent).toMatch(/^Sent to the rep\. It shows on their call screen, or on the call.s page if their screen is from before an update\.$/));
+    await waitFor(() => expect(screen.getByRole("status").textContent).toMatch(/^Sent\. If the rep.s screen hasn.t updated yet, they.ll see it on the call.s page\.$/));
     expect(sent).toHaveLength(2);
     expect(sent[1]!.key).toBe(sent[0]!.key);
   });
@@ -136,7 +136,7 @@ describe("cross-exam round 70: a network failure keeps the press's key", () => {
     send();
     await waitFor(() => expect(screen.getByRole("alert").textContent).toMatch(/Couldn't tell/));
     send();
-    await waitFor(() => expect(screen.getByRole("status").textContent).toMatch(/^Sent to the rep\./));
+    await waitFor(() => expect(screen.getByRole("status").textContent).toMatch(/^Sent\. /));
     expect(sent).toHaveLength(2);
     expect(sent[1]!.key).toBe(sent[0]!.key);
   });

@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { callErasedResponse, isCallErasedRefusal } from "@/lib/coach/erasedRefusal";
 import { z } from "zod";
 import { callerScopedDb } from "@/lib/api/callerScopedDb";
 import { createClient } from "@/lib/supabase/server";
@@ -68,6 +69,7 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
     .from("call_speaker_names")
     .insert({ company_id: ctx.companyId, session_id: id, speaker: body.speaker, name, set_by: ctx.userId });
   if (error) {
+    if (isCallErasedRefusal(error)) return callErasedResponse();
     console.error(`[speaker-names] insert failed session=${id}: ${error.message}`);
     return NextResponse.json({ error: "Couldn't save the name." }, { status: 500 });
   }

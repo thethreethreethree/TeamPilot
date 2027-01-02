@@ -6,7 +6,7 @@ import { describe, it, expect, vi, beforeEach } from "vitest";
  * other than the rep who is on the call's listen record while it is live; the same press sent again returns the tip
  * already written, even after the call ends.
  */
-vi.mock("@/lib/api/rateLimit", () => ({ rateLimit: () => null }));
+vi.mock("@/lib/api/rateLimit", () => ({ rateLimit: () => null, noteRateLimitHit: () => {} }));
 const auth = vi.hoisted(() => ({ ctx: { userId: "mgr1", companyId: "co1" } as { userId: string; companyId: string } | null }));
 vi.mock("@/lib/api/resolveApiAuth", () => ({ resolveApiAuth: vi.fn(async () => auth.ctx) }));
 vi.mock("@/lib/api/callerScopedDb", () => ({ callerScopedDb: () => null }));

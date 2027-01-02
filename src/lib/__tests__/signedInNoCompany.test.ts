@@ -27,7 +27,7 @@ const client = () => ({
 vi.mock("@/lib/supabase/server", () => ({ createClient: vi.fn(async () => client()) }));
 vi.mock("@/lib/supabase/admin", () => ({ createAdminClient: vi.fn(() => client()) }));
 vi.mock("@/lib/supabase/auth-helpers", async (orig) => ({ ...((await orig()) as Record<string, unknown>), getCurrentCompanyId: vi.fn(async () => null) }));
-vi.mock("@/lib/api/rateLimit", () => ({ rateLimit: () => null }));
+vi.mock("@/lib/api/rateLimit", () => ({ rateLimit: () => null, noteRateLimitHit: () => {} }));
 
 // Handlers that may answer otherwise, each with its reason. A stale entry fails the last test.
 const EXPECTED: Record<string, string> = {

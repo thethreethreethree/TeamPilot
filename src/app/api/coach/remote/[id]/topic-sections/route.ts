@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { callErasedResponse, isCallErasedRefusal } from "@/lib/coach/erasedRefusal";
 import { callerScopedDb } from "@/lib/api/callerScopedDb";
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
@@ -135,6 +136,7 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
       payload,
     });
     if (error) {
+      if (isCallErasedRefusal(error)) return callErasedResponse();
       console.error(`[topic-sections] store failed session=${id}: ${error.message}`);
       return NextResponse.json({ error: "The topic split couldn't be saved — try again." }, { status: 500 });
     }

@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { callErasedResponse, callIsErased } from "@/lib/coach/erasedRefusal";
 import { callerScopedDb } from "@/lib/api/callerScopedDb";
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
@@ -99,6 +100,7 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
       session: { id: session.id, companyId: session.companyId, agentId: session.agentId, startedAt: session.startedAt, audioStartedAt: session.audioStartedAt },
       template: { id: String(t.id), sections: t.sections as Section[] },
     });
+    if ((r === "empty" || !r) && (await callIsErased(admin, id))) return callErasedResponse();
     if (r === "empty") return NextResponse.json({ error: "This call has no transcript to brief yet." }, { status: 409 });
     if (r === "suppressed") return NextResponse.json({ error: "The coach isn't answering on this account right now." }, { status: 409 });
     if (!r) return NextResponse.json({ error: "Couldn't run that brief — try again." }, { status: 502 });

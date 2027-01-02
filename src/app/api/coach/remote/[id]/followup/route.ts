@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { callErasedResponse, isCallErasedRefusal } from "@/lib/coach/erasedRefusal";
 import { z } from "zod";
 import { callerScopedDb } from "@/lib/api/callerScopedDb";
 import { createClient } from "@/lib/supabase/server";
@@ -129,6 +130,8 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
       .select("id, created_at")
       .maybeSingle();
     if (error || !row) {
+      // Erased meanwhile (supervisor round 71): a draft written from the erased words is not shown, kept or not.
+      if (isCallErasedRefusal(error)) return callErasedResponse();
       console.error(`[followup] store failed session=${id}: ${error?.message ?? "no row"}`);
       // The draft is still useful to the rep even if it couldn't be kept.
       return NextResponse.json({ draft: { id: null, channel: body.channel, ...draft, createdAt: new Date().toISOString() }, stored: false });

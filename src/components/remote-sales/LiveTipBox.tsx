@@ -38,7 +38,7 @@ export function LiveTipBox({ sessionId }: { sessionId: string }) {
         pending.current = null;
         if (box.current.trim() === words) setText("");
         // A rep whose call page opened before EloState's latest update sees it on the call's page afterwards (supervisor round 70).
-        setSaid({ line: "Sent to the rep. It shows on their call screen, or on the call's page if their screen is from before an update.", alert: false });
+        setSaid({ line: "Sent. If the rep's screen hasn't updated yet, they'll see it on the call's page.", alert: false });
         window.dispatchEvent(new Event(LIVE_TIP_SENT));
       } else if (r.status === 409 && j.ended) {
         setEnded(true);

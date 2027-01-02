@@ -1,8 +1,10 @@
+import { createHash } from "node:crypto";
 import { NextRequest, NextResponse } from "next/server";
 import { buildCrmCall, CrmReadError } from "@/lib/coach/remote/crmExport";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { constantTimeEqual } from "@/lib/api/constantTime";
 import { OUTSIDE_READER } from "@/lib/api/publicApi";
+import { isMissingColumnError } from "@/lib/coach/v5/migrationGuard";
 import { CALL_CONTENT_EVENTS, endpointSecret, sendSigned, webhookBody, webhooksConfigured } from "@/lib/coach/remote/webhooks";
 
 /**
@@ -20,6 +22,9 @@ export const maxDuration = 300;
 const BATCH = 50;
 // Recorded as the attempt of a call.brief_ready that a newer brief replaced (cross-exam round 68); shown in settings.
 const SUPERSEDED = "Not sent, because a newer summary of this call goes in its own delivery";
+// Recorded when a retry's content differs from what the try before it sent (cross-exam round 71): a CRM de-duplicates
+// on the delivery id, so the changed call goes out under a new one.
+const CHANGED = "Not sent, because the call changed after the earlier try; the update goes in its own delivery";
 
 export async function GET(req: NextRequest) {
   const cronSecret = process.env.CRON_SECRET;
@@ -87,25 +92,26 @@ export async function GET(req: NextRequest) {
     // transcript version, so one delivery id never goes out with two different contents (a CRM de-duplicates on the id;
     // cross-exam round 70). An older version is not sent once a newer brief exists: a later delivery for this endpoint
     // carries it, queued here when the brief's own trigger queued none for it (the endpoint was paused then; round 69).
+    const closeSuperseded = async (why: string = SUPERSEDED) => {
+      const { error: sErr } = await admin.from("webhook_attempts").insert({
+        company_id: d.company_id, delivery_id: d.delivery_id, attempt_no: d.attempts + 1, ok: true, status: null,
+        error: why,
+      });
+      if (sErr && sErr.code !== "23505") {
+        recordErrors += 1;
+        console.error(`[webhooks/send-cron] superseded attempt not recorded delivery=${d.delivery_id}: ${sErr.message}`);
+      }
+      superseded += 1;
+    };
     let payload = d.payload;
     let readFailed: string | null = null;
+    let contentSha: string | null = null;
     let briefVersion: number | null = null;
     if (d.event === "call.brief_ready") {
       const v = (d.payload as { transcriptVersion?: unknown } | null)?.transcriptVersion;
       const s = (d.payload as { sessionId?: unknown } | null)?.sessionId;
       if (typeof v === "number" && typeof s === "string") {
         briefVersion = v;
-        const closeSuperseded = async () => {
-          const { error: sErr } = await admin.from("webhook_attempts").insert({
-            company_id: d.company_id, delivery_id: d.delivery_id, attempt_no: d.attempts + 1, ok: true, status: null,
-            error: SUPERSEDED,
-          });
-          if (sErr && sErr.code !== "23505") {
-            recordErrors += 1;
-            console.error(`[webhooks/send-cron] superseded attempt not recorded delivery=${d.delivery_id}: ${sErr.message}`);
-          }
-          superseded += 1;
-        };
         const [{ data: later, error: lErr }, { data: newest, error: nErr }] = await Promise.all([
           admin
             .from("webhook_deliveries")
@@ -157,6 +163,7 @@ export async function GET(req: NextRequest) {
             ? await buildCrmCall(admin, d.company_id, sid, origin, d.event === "call.brief_ready" && briefVersion !== null ? { version: briefVersion } : undefined)
             : null;
         payload = built ? { ...built, ...extra } : { call: { id: sid ?? null }, missing: true, ...extra };
+        contentSha = createHash("sha256").update(JSON.stringify(payload)).digest("hex");
       } catch (e) {
         // A read failed: sending now would deliver a call with its summary or follow-up silently empty, and a CRM that
         // accepts it would close the delivery for good. Record a failed attempt without sending, so it retries.
@@ -165,17 +172,44 @@ export async function GET(req: NextRequest) {
         readFailed = "Couldn't assemble the call; will retry.";
       }
     }
+    // One delivery id, one content (cross-exam round 71): the call is assembled at send time, so a retry can differ from
+    // what the try before it sent (a follow-up written, the summary rewritten). A CRM that stored the first try and
+    // de-duplicates on the id would drop the second, so a changed retry is queued as a new delivery instead.
+    if (!readFailed && contentSha && d.attempts > 0) {
+      const { data: prior, error: pErr } = await admin
+        .from("webhook_attempts")
+        .select("attempt_no, content_sha")
+        .eq("company_id", d.company_id)
+        .eq("delivery_id", d.delivery_id)
+        .order("attempt_no", { ascending: false })
+        .limit(10);
+      if (pErr && !isMissingColumnError(pErr, "content_sha")) {
+        console.error(`[webhooks/send-cron] earlier try unreadable delivery=${d.delivery_id}: ${pErr.message}`);
+        readFailed = "Couldn't check what the earlier try sent; will retry.";
+      } else {
+        const sentBefore = ((prior ?? []) as Array<{ content_sha?: unknown }>).find((x) => typeof x.content_sha === "string")?.content_sha;
+        if (typeof sentBefore === "string" && sentBefore !== contentSha) {
+          const { error: qErr } = await admin.from("webhook_deliveries").insert({
+            company_id: d.company_id, endpoint_id: d.endpoint_id, event: d.event, payload: d.payload,
+          });
+          if (qErr) {
+            console.error(`[webhooks/send-cron] changed call not queued delivery=${d.delivery_id}: ${qErr.message}`);
+            readFailed = "Couldn't queue the changed call; will retry.";
+          } else {
+            await closeSuperseded(CHANGED);
+            continue;
+          }
+        }
+      }
+    }
     const r = readFailed
       ? { ok: false, status: null, error: readFailed }
       : await sendSigned(d.url, endpointSecret(d.endpoint_id), webhookBody({ deliveryId: d.delivery_id, event: d.event, createdAt: d.created_at, payload }));
-    const { error: aErr } = await admin.from("webhook_attempts").insert({
-      company_id: d.company_id,
-      delivery_id: d.delivery_id,
-      attempt_no: d.attempts + 1,
-      ok: r.ok,
-      status: r.status,
-      error: r.error,
-    });
+    const attempt = { company_id: d.company_id, delivery_id: d.delivery_id, attempt_no: d.attempts + 1, ok: r.ok, status: r.status, error: r.error };
+    const sha = readFailed || !contentSha ? {} : { content_sha: contentSha };
+    let { error: aErr } = await admin.from("webhook_attempts").insert({ ...attempt, company_id: d.company_id, ...sha });
+    // Before 0617 is applied the fingerprint column is absent: record the attempt without it (never lose the attempt).
+    if (aErr && isMissingColumnError(aErr, "content_sha")) ({ error: aErr } = await admin.from("webhook_attempts").insert({ ...attempt, company_id: d.company_id }));
     // 23505: an overlapping run already recorded this attempt number; its result stands.
     if (aErr && aErr.code !== "23505") {
       // Sent but not recorded: the claim goes stale and the delivery is tried again, so a received webhook can arrive

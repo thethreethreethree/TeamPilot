@@ -93,6 +93,7 @@ export function SessionRecordingUpload({
   const [segments, setSegments] = useState<DiarizedSegment[]>([]);
   const [speakers, setSpeakers] = useState<SpeakerSample[]>([]);
   const [error, setError] = useState<string | null>(null);
+  const [erasedNow, setErasedNow] = useState(false);
   const [consentOk, setConsentOk] = useState(false);
 
   // Shared response handling for both transcription entry points (fresh upload
@@ -341,6 +342,15 @@ export function SessionRecordingUpload({
       );
       if (!res.ok) {
         const d = await res.json().catch(() => null);
+        // Erased at a customer's request while the picker was open (supervisor round 71): the recording is gone and the
+        // transcript can never be saved, so the picker closes with the reason instead of offering a retry.
+        if (res.status === 410 && d?.erased) {
+          setSegments([]);
+          setSpeakers([]);
+          setErasedNow(true);
+          setPhase("idle");
+          return;
+        }
         throw new Error(d?.error ?? `HTTP ${res.status}`);
       }
       setPhase("done");
@@ -354,6 +364,14 @@ export function SessionRecordingUpload({
       setPhase("idle");
     }
   };
+
+  if (erasedNow) {
+    return (
+      <p role="status" className="rounded-xl border border-default bg-surface p-3 text-xs text-secondary">
+        This call was erased at a customer&apos;s request, so its recording and transcript can&apos;t be saved.
+      </p>
+    );
+  }
 
   // Speaker-selection step (after a successful upload).
   if (recordingRemoved) {

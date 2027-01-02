@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { callerScopedDb } from "@/lib/api/callerScopedDb";
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
-import { rateLimit } from "@/lib/api/rateLimit";
+import { noteRateLimitHit, rateLimit } from "@/lib/api/rateLimit";
 import { resolveApiAuth } from "@/lib/api/resolveApiAuth";
 import { getSession } from "@/lib/data/salesCoach";
 import { isRemoteContext } from "@/lib/coach/sessionContext";
@@ -17,11 +17,16 @@ import { readIn } from "@/lib/supabase/paginate";
  */
 export async function GET(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   // A coarse limit by address first, so a signed-out flood doesn't reach the sign-in check unbounded (cross-exam
-  // round 70); high enough for an office of reps on one address. The per-person limit follows the sign-in.
-  const flood = rateLimit(req, { id: "remote-live-listens-addr", windowMs: 60_000, max: 240 });
+  // round 70). Only refused sign-ins count toward it (cross-exam round 71): counting signed-in polls too put an office
+  // of 21 people on one address over it. The per-person limit follows the sign-in.
+  const addr = { id: "remote-live-listens-addr", windowMs: 60_000, max: 240 };
+  const flood = rateLimit(req, { ...addr, peek: true });
   if (flood) return flood;
   const ctx = await resolveApiAuth(req);
-  if (!ctx) return NextResponse.json({ error: "Your sign-in has ended. Sign in again." }, { status: 401 });
+  if (!ctx) {
+    noteRateLimitHit(req, addr);
+    return NextResponse.json({ error: "Your sign-in has ended. Sign in again." }, { status: 401 });
+  }
   // Per person, not per address (supervisor round 69): an office of reps on one address polling their own live calls
   // shared one bucket and were told their checks failed.
   const limited = rateLimit(req, { id: `remote-live-listens:${ctx.userId}`, windowMs: 60_000, max: 20, perCaller: true });

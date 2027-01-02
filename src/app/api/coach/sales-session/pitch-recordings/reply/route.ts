@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { callErasedResponse, isCallErasedRefusal } from "@/lib/coach/erasedRefusal";
 import { callerScopedDb } from "@/lib/api/callerScopedDb";
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
@@ -95,6 +96,7 @@ export async function POST(req: NextRequest) {
   }
   const ins = await admin.rpc("rss_insert_reply", { p_parent: root.id, p_author: ctx.userId, p_body: text, p_mentions: mentions });
   if (ins.error || !ins.data) {
+    if (isCallErasedRefusal(ins.error)) return callErasedResponse();
     console.error(`[comment-reply] insert failed comment=${root.id} user=${ctx.userId}: ${ins.error?.message ?? "no row"}`);
     return NextResponse.json({ error: "Could not save the reply." }, { status: 500 });
   }

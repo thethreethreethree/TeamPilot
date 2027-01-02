@@ -24,14 +24,17 @@ const when = (iso: string) => {
 export function CallLiveTips({ sessionId, live, isRep }: { sessionId: string; live: boolean; isRep: boolean }) {
   const [tips, setTips] = useState<LiveTip[] | null>(null);
   const [failed, setFailed] = useState(false);
-  // The newest tip the rep has dismissed (by id), kept for this tab so a reload mid-call doesn't show it again; a newer
-  // tip shows.
-  const seenKey = `elostate:live-tip-seen:${sessionId}`;
-  const [seenId, setSeenIdState] = useState(0);
-  const setSeenId = (n: number) => {
-    setSeenIdState(n);
+  // The tips the rep has dismissed (by id), kept for this tab so a reload mid-call doesn't show them again. A set, not
+  // the highest id dismissed: two tips sent in the same moment can arrive out of id order, and a lower id that arrives
+  // after a higher one was dismissed must still show (cross-exam round 71).
+  const seenKey = `elostate:live-tip-dismissed:${sessionId}`;
+  const [dismissed, setDismissedState] = useState<ReadonlySet<number>>(() => new Set());
+  const dismiss = (id: number) => {
+    const next = new Set(dismissed).add(id);
+    setDismissedState(next);
     try {
-      sessionStorage.setItem(seenKey, String(n));
+      // The newest 200 are all a call shows, so the list stays that short.
+      sessionStorage.setItem(seenKey, JSON.stringify([...next].slice(-200)));
     } catch {
       // Storage refused (private mode): dismissed for this page only.
     }
@@ -54,13 +57,14 @@ export function CallLiveTips({ sessionId, live, isRep }: { sessionId: string; li
   useEffect(() => {
     setTips(null);
     setFailed(false);
-    let seen = 0;
+    let kept: number[] = [];
     try {
-      seen = Number(sessionStorage.getItem(`elostate:live-tip-seen:${sessionId}`)) || 0;
+      const raw: unknown = JSON.parse(sessionStorage.getItem(`elostate:live-tip-dismissed:${sessionId}`) ?? "[]");
+      if (Array.isArray(raw)) kept = raw.filter((n): n is number => typeof n === "number");
     } catch {
-      seen = 0;
+      kept = [];
     }
-    setSeenIdState(seen);
+    setDismissedState(new Set(kept));
   }, [sessionId]);
 
   useEffect(() => {
@@ -76,7 +80,7 @@ export function CallLiveTips({ sessionId, live, isRep }: { sessionId: string; li
   }, [load, live]);
 
   // The oldest tip not yet seen, one at a time, so two tips inside one check are both shown (supervisor round 70).
-  const unseen = (tips ?? []).filter((t) => t.id > seenId && !t.you);
+  const unseen = (tips ?? []).filter((t) => !dismissed.has(t.id) && !t.you);
   const newest = unseen[0];
   const showCard = isRep && live && !!newest;
 
@@ -118,7 +122,7 @@ export function CallLiveTips({ sessionId, live, isRep }: { sessionId: string; li
             {unseen.length > 1 ? ` · ${unseen.length - 1} more after this` : ""}
           </p>
           <p className="mt-1 text-sm text-primary whitespace-pre-wrap break-words">{newest.text}</p>
-          <button type="button" onClick={() => setSeenId(newest.id)} className="mt-2 rounded-lg border border-default px-2.5 py-1 text-xs text-primary">
+          <button type="button" onClick={() => dismiss(newest.id)} className="mt-2 rounded-lg border border-default px-2.5 py-1 text-xs text-primary">
             Got it
           </button>
         </div>

@@ -56,9 +56,9 @@ begin
   end;
   if not refused then raise exception 'write after erasure: a summary event was stored for an erased call'; end if;
 
-  -- Not written from the call's words: still stored.
+  -- Not written from the call's words (a kind 0616 allows): still stored.
   insert into events(company_id, kind, subject, payload) values
-    ('c1c1c1c1-0000-0000-0000-000000000001', 'coach.session_closed', 'sales_session:50000000-0000-0000-0000-000000000091', '{}');
+    ('c1c1c1c1-0000-0000-0000-000000000001', 'coach.session_status_changed', 'sales_session:50000000-0000-0000-0000-000000000091', '{"status":"ended"}');
   -- A call not erased takes its lines and its summary as before.
   insert into coaching_transcript_segments(session_id, speaker, text, seq, version) values
     ('50000000-0000-0000-0000-000000000092', 'customer', 'Not erased.', 1, 1);

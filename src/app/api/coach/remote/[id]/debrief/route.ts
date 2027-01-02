@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { callErasedResponse, isCallErasedRefusal } from "@/lib/coach/erasedRefusal";
 import { z } from "zod";
 import { callerScopedDb } from "@/lib/api/callerScopedDb";
 import { createClient } from "@/lib/supabase/server";
@@ -150,6 +151,7 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
         .select("id")
         .single();
       if (wErr || !ev) {
+        if (isCallErasedRefusal(wErr)) return callErasedResponse();
         console.error(`[debrief POST] debrief insert failed session=${id}: ${wErr?.message ?? "no row"}`);
         return NextResponse.json({ error: "Couldn't save your debrief. Try again." }, { status: 500 });
       }
@@ -175,6 +177,7 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
       .from("events")
       .insert({ company_id: session.companyId, actor: ctx.userId, kind: DEBRIEF_FEEDBACK, subject: `sales_session:${id}`, payload: { debrief_event_id: writtenId, feedback } });
     if (fErr) {
+      if (isCallErasedRefusal(fErr)) return callErasedResponse();
       console.error(`[debrief POST] feedback insert failed session=${id}: ${fErr.message}`);
       return NextResponse.json({ ...saved, feedback: null, error: "Your debrief is saved, but the feedback couldn't be stored. Try again." }, { status: 500 });
     }

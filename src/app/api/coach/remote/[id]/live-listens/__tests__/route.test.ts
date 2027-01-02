@@ -5,7 +5,7 @@ import { describe, it, expect, vi, beforeEach } from "vitest";
  * whose listening they see), pinned to the call's company and id; names only for those rows, in that company; a failed
  * read is a 503, never an empty list.
  */
-vi.mock("@/lib/api/rateLimit", () => ({ rateLimit: () => null }));
+vi.mock("@/lib/api/rateLimit", () => ({ rateLimit: () => null, noteRateLimitHit: () => {} }));
 const auth = vi.hoisted(() => ({ ctx: { userId: "rep1", companyId: "co1" } as { userId: string; companyId: string } | null }));
 vi.mock("@/lib/api/resolveApiAuth", () => ({ resolveApiAuth: vi.fn(async () => auth.ctx) }));
 vi.mock("@/lib/api/callerScopedDb", () => ({ callerScopedDb: () => null }));

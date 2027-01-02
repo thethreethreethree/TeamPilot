@@ -25,6 +25,7 @@ export function CallNotes({ sessionId, onSeek }: { sessionId: string; onSeek?: (
   const [draft, setDraft] = useState("");
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
+  const [erasedLine, setErasedLine] = useState<string | null>(null);
 
   const load = useCallback(async (): Promise<Note[] | null> => {
     setFailed(false);
@@ -104,6 +105,13 @@ export function CallNotes({ sessionId, onSeek }: { sessionId: string; onSeek?: (
         if (!read) return setUnsure({ body, before, read: "failed", still: false });
         return settle({ body, before }, read);
       }
+      // Erased at a customer's request meanwhile: the note can never be saved, so Add note goes and the words stay on
+      // screen with the reason (supervisor round 71).
+      if (r.status === 410 && (r.j as { erased?: boolean } | null)?.erased) {
+        setCanWrite(false);
+        setErasedLine(j.error ?? "This call was erased at a customer's request, so nothing can be added to it.");
+        return;
+      }
       if (!r.ok) throw new Error(j.error ?? "Couldn't save the note.");
       clearSent(body);
       await load();
@@ -133,7 +141,7 @@ export function CallNotes({ sessionId, onSeek }: { sessionId: string; onSeek?: (
       </LoadFailedLine>
     );
   if (!notes) return null;
-  if (!canWrite && notes.length === 0) return null;
+  if (!canWrite && notes.length === 0 && !erasedLine) return null;
   return (
     <section aria-label="Call notes" className="rounded-xl border border-default bg-surface p-3">
       <h3 className="flex items-center gap-1.5 text-sm font-semibold text-primary">
@@ -162,6 +170,17 @@ export function CallNotes({ sessionId, onSeek }: { sessionId: string; onSeek?: (
             </li>
           ))}
         </ul>
+      )}
+      {erasedLine && (
+        <p role="status" className="mt-2 text-xs text-secondary">
+          {erasedLine}
+        </p>
+      )}
+      {erasedLine && draft.trim() && (
+        <p aria-label="Note not saved" className="mt-1 whitespace-pre-wrap rounded-lg border border-default bg-base px-2 py-1.5 text-sm text-muted">
+          <span className="font-semibold">Not saved: </span>
+          {draft}
+        </p>
       )}
       {canWrite && (
         <div className="mt-2 space-y-1">

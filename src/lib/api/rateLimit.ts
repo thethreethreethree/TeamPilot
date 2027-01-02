@@ -54,7 +54,9 @@ export function rateLimit(
   req: NextRequest,
   // perCaller: the id already names an authenticated caller (a user id), so the bucket is that caller's alone and
   // does not reset when their IP changes (review 2026-12-14: the per-user extension limit was user + IP).
-  args: { id: string; windowMs: number; max: number; perCaller?: boolean }
+  // peek: check the bucket without counting this request; a caller that counts only some outcomes (a refused sign-in)
+  // then calls noteRateLimitHit for those (cross-exam round 71).
+  args: { id: string; windowMs: number; max: number; perCaller?: boolean; peek?: boolean }
 ): NextResponse | null {
   const now = Date.now();
   maybeGc(now);
@@ -80,7 +82,16 @@ export function rateLimit(
       }
     );
   }
-  inWindow.push(now);
+  if (!args.peek) inWindow.push(now);
   buckets.set(key, inWindow);
   return null;
+}
+
+/** Counts one request in a bucket checked with `peek` (cross-exam round 71). */
+export function noteRateLimitHit(req: NextRequest, args: { id: string; windowMs: number; perCaller?: boolean }): void {
+  const now = Date.now();
+  const key = args.perCaller ? `${args.id}:caller` : `${args.id}:${clientKey(req)}`;
+  const inWindow = (buckets.get(key) ?? []).filter((t) => t > now - args.windowMs);
+  inWindow.push(now);
+  buckets.set(key, inWindow);
 }

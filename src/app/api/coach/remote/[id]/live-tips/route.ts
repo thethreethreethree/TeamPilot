@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { callerScopedDb } from "@/lib/api/callerScopedDb";
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
-import { rateLimit } from "@/lib/api/rateLimit";
+import { noteRateLimitHit, rateLimit } from "@/lib/api/rateLimit";
 import { resolveApiAuth } from "@/lib/api/resolveApiAuth";
 import { readJsonObject } from "@/lib/api/readJsonObject";
 import { getSession } from "@/lib/data/salesCoach";
@@ -14,6 +14,15 @@ const TIP_MAX = 280;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const NOT_LISTENING = "Tips go to the rep from someone listening to the call. Press Listen first.";
 const ENDED = "The call has ended, so the tip wasn't sent.";
+
+// eslint-disable-next-line no-control-regex
+const CONTROL = /[\u0000-\u0008\u000b-\u001f\u007f]/;
+const LONE_SURROGATE = /[\ud800-\udbff](?![\udc00-\udfff])|(?<![\ud800-\udbff])[\udc00-\udfff]/;
+// Characters that draw nothing: spaces, format characters (soft hyphen, direction marks, bidi controls, zero-width),
+// combining marks on their own, and the letters and symbols that are blank by design (Hangul fillers, Braille blank).
+const BLANK = /[\s\p{Cf}\p{M}\u115f\u1160\u3164\uffa0\u2800]/gu;
+const unstorable = (t: string) => CONTROL.test(t) || LONE_SURROGATE.test(t);
+const visible = (t: string) => /[\p{L}\p{N}\p{P}\p{S}]/u.test(t.replace(BLANK, ""));
 
 type TipRow = { id: number; sender_id: string | null; body: string; created_at: string; client_key: string };
 
@@ -30,11 +39,16 @@ type TipRow = { id: number; sender_id: string | null; body: string; created_at: 
  */
 export async function GET(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   // A coarse limit by address first, so a signed-out flood doesn't reach the sign-in check unbounded (cross-exam
-  // round 70); high enough for an office of reps on one address. The per-person limit follows the sign-in.
-  const flood = rateLimit(req, { id: "remote-live-tips-read-addr", windowMs: 60_000, max: 240 });
+  // round 70). Only refused sign-ins count toward it (cross-exam round 71): counting signed-in polls too put an office
+  // of 21 people on one address over it. The per-person limit follows the sign-in.
+  const addr = { id: "remote-live-tips-read-addr", windowMs: 60_000, max: 240 };
+  const flood = rateLimit(req, { ...addr, peek: true });
   if (flood) return flood;
   const ctx = await resolveApiAuth(req);
-  if (!ctx) return NextResponse.json({ error: "Your sign-in has ended. Sign in again." }, { status: 401 });
+  if (!ctx) {
+    noteRateLimitHit(req, addr);
+    return NextResponse.json({ error: "Your sign-in has ended. Sign in again." }, { status: 401 });
+  }
   // Per person, not per address (supervisor round 69): an office of reps on one address polling their own live calls
   // shared one bucket and were told their checks failed.
   const limited = rateLimit(req, { id: `remote-live-tips-read:${ctx.userId}`, windowMs: 60_000, max: 30, perCaller: true });
@@ -65,11 +79,16 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ id: 
 
 export async function POST(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   // A coarse limit by address first, so a signed-out flood doesn't reach the sign-in check unbounded (cross-exam
-  // round 70); high enough for an office of reps on one address. The per-person limit follows the sign-in.
-  const flood = rateLimit(req, { id: "remote-live-tips-send-addr", windowMs: 60_000, max: 240 });
+  // round 70). Only refused sign-ins count toward it (cross-exam round 71): counting signed-in polls too put an office
+  // of 21 people on one address over it. The per-person limit follows the sign-in.
+  const addr = { id: "remote-live-tips-send-addr", windowMs: 60_000, max: 240 };
+  const flood = rateLimit(req, { ...addr, peek: true });
   if (flood) return flood;
   const ctx = await resolveApiAuth(req);
-  if (!ctx) return NextResponse.json({ error: "Your sign-in has ended. Sign in again." }, { status: 401 });
+  if (!ctx) {
+    noteRateLimitHit(req, addr);
+    return NextResponse.json({ error: "Your sign-in has ended. Sign in again." }, { status: 401 });
+  }
   // Per person, not per address (supervisor round 69): an office of reps on one address polling their own live calls
   // shared one bucket and were told their checks failed.
   const limited = rateLimit(req, { id: `remote-live-tips-send:${ctx.userId}`, windowMs: 60_000, max: 20, perCaller: true });
@@ -84,11 +103,10 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
   const text = typeof body.text === "string" ? body.text.trim() : "";
   const key = typeof body.key === "string" ? body.key : "";
   if (!text) return NextResponse.json({ error: "Write the tip first." }, { status: 400 });
-  // A control character can't be stored (a NUL fails every write) and a tip of only invisible characters shows blank
-  // (cross-exam round 70).
-  // eslint-disable-next-line no-control-regex
-  if (/[\u0000-\u0008\u000b-\u001f\u007f]/.test(text)) return NextResponse.json({ error: "The tip has a character that can't be sent. Retype it." }, { status: 400 });
-  if (!text.replace(/[\s\u200b-\u200d\u2060\ufeff]/g, "")) return NextResponse.json({ error: "Write the tip first." }, { status: 400 });
+  // A control character or a lone half of a surrogate pair can't be stored (a NUL or "\ud800" fails every write), and a
+  // tip of only invisible characters shows blank on the rep's card (cross-exam rounds 70 and 71).
+  if (unstorable(text)) return NextResponse.json({ error: "The tip has a character that can't be sent. Retype it." }, { status: 400 });
+  if (!visible(text)) return NextResponse.json({ error: "Write the tip first." }, { status: 400 });
   if (text.length > TIP_MAX) return NextResponse.json({ error: `A tip is up to ${TIP_MAX} characters.` }, { status: 400 });
   if (!UUID.test(key)) return NextResponse.json({ error: "Couldn't read the tip." }, { status: 400 });
 

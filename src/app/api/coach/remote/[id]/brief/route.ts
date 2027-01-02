@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { callErasedResponse, callIsErased } from "@/lib/coach/erasedRefusal";
 import { currentTranscriptVersions } from "@/lib/coach/remote/currentBriefs";
 import { callerScopedDb } from "@/lib/api/callerScopedDb";
 import { createClient } from "@/lib/supabase/server";
@@ -129,6 +130,8 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
     async () => {
       const briefId = await runCallBrief(id);
       if (!briefId) {
+        // An erased call has no transcript and never will: said, not "yet" (supervisor round 71).
+        if (await callIsErased(db, id)) return callErasedResponse();
         return NextResponse.json({ error: "Couldn't brief this call — it may have too little transcript yet." }, { status: 422 });
       }
       const r = await read(req, id, ctx.userId);

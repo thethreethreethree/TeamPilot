@@ -12,6 +12,7 @@ vi.mock("@/lib/api/rateLimit", () => ({
     lim.calls.push(a);
     return a.perCaller ? NextResponse.json({ error: "busy" }, { status: 429 }) : null;
   },
+  noteRateLimitHit: () => {},
 }));
 const auth = vi.hoisted(() => ({ ctx: { userId: "mgr1", companyId: "co1" } as { userId: string; companyId: string } | null }));
 vi.mock("@/lib/api/resolveApiAuth", () => ({ resolveApiAuth: vi.fn(async () => auth.ctx) }));

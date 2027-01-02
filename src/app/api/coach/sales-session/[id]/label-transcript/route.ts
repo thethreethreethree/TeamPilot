@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse, after } from "next/server";
+import { callErasedResponse } from "@/lib/coach/erasedRefusal";
 import { z } from "zod";
 import { createClient } from "@/lib/supabase/server";
 import { callerCompanyId } from "@/lib/api/callerCompanyId";
@@ -174,6 +175,8 @@ export async function POST(
   // in one transaction or none, under a per-session lock, as a new version (the first one when there were none).
   const replaced = await replaceSessionTranscript(id, labeled);
   if (!replaced.ok) {
+    // Erased meanwhile (supervisor round 71): the recording is gone and a retry can never work, so neither is said.
+    if (replaced.erased) return callErasedResponse();
     return NextResponse.json(
       { error: "Couldn't save this call's transcript. Your recording is safe — please try again." },
       { status: 500 }

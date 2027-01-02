@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse, after } from "next/server";
+import { callErasedResponse, isCallErasedRefusal } from "@/lib/coach/erasedRefusal";
 import { callerScopedDb } from "@/lib/api/callerScopedDb";
 import { scanCallForHidePhrases } from "@/lib/coach/remote/hidePhrases";
 import { createClient } from "@/lib/supabase/server";
@@ -175,6 +176,7 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
   const { data: version, error } = await admin.rpc("edit_transcript_line", { p_session_id: id, p_seq: seq, p_text: text, p_editor: a.ctx.userId });
   if (error) {
     if (MISSING.has(String(error.code))) return NextResponse.json({ error: NOT_READY }, { status: 503 });
+    if (isCallErasedRefusal(error)) return callErasedResponse();
     console.error(`[transcript-edit] edit failed session=${id}: ${error.message}`);
     return NextResponse.json({ error: "Couldn't save the correction. Try again." }, { status: 500 });
   }

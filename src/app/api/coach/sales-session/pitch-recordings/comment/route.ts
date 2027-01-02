@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse, after } from "next/server";
+import { callErasedResponse, isCallErasedRefusal } from "@/lib/coach/erasedRefusal";
 import { tagsIn } from "@/lib/coach/remote/commentTags";
 import { runAgentsForCommentTagged } from "@/lib/coach/remote/engage/agents";
 import { hiddenFrom } from "@/lib/coach/remote/hidePhrases";
@@ -253,6 +254,8 @@ export async function POST(req: NextRequest) {
   }
 
   if (error || !inserted) {
+    // A call erased at a customer's request takes no more comments: the one true sentence (supervisor round 71).
+    if (isCallErasedRefusal(error)) return callErasedResponse();
     // Never the database's words. The message can carry a column name, a constraint name or a row
     // fragment, and this response goes to a browser (CWE-209).
     console.error(

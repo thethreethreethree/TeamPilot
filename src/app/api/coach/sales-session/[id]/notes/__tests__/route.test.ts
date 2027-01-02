@@ -2,7 +2,13 @@ import { describe, it, expect, vi, beforeEach } from "vitest";
 
 // Health-detail redaction (0404): the company's setting, off here (its rules are pinned in redactHealth.test).
 vi.mock("@/lib/coach/remote/redactionSettings", () => ({ redactionForStorage: vi.fn(async () => ({ health: false, terms: [] })) }));
-vi.mock("@/lib/supabase/admin", () => ({ createAdminClient: () => ({}) }));
+const adm = vi.hoisted(() => ({ erasedAt: undefined as string | null | undefined }));
+// The call's erased mark (0615), read by GET to stop offering Add note; undefined = the read fails.
+vi.mock("@/lib/supabase/admin", () => ({
+  createAdminClient: () => ({
+    from: () => ({ select: () => ({ eq: () => ({ maybeSingle: async () => (adm.erasedAt === undefined ? { data: null, error: { message: "x" } } : { data: { erased_at: adm.erasedAt }, error: null }) }) }) }),
+  }),
+}));
 vi.mock("@/lib/api/rateLimit", () => ({ rateLimit: () => null }));
 vi.mock("@/lib/api/resolveApiAuth", () => ({ resolveApiAuth: vi.fn() }));
 vi.mock("@/lib/api/callerScopedDb", () => ({ callerScopedDb: () => null }));
@@ -35,6 +41,7 @@ beforeEach(() => {
   st.inserted = [];
   st.insertRes = { data: { id: 7 }, error: null };
   st.notes = { data: [], error: null };
+  adm.erasedAt = undefined;
 });
 
 describe("call notes", () => {
@@ -62,5 +69,21 @@ describe("call notes", () => {
     st.notes = { data: null, error: { code: "XX000", message: "x" } } as never;
     expect((await GET(new Request("http://x") as never, P)).status).toBe(500);
     expect((await POST(post({ body: "   " }), P)).status).toBe(400);
+  });
+  // Supervisor round 71: a note on a call erased meanwhile is refused by the database; the route says so (410), never
+  // "Couldn't save", and GET stops offering Add note on an erased call.
+  it("a note refused because the call was erased is a 410 with the sentence and erased: true", async () => {
+    st.insertRes = { data: null, error: { code: "P0001", message: "RSS: call erased (coaching_sessions.erased_at); nothing more is stored for it" } };
+    const r = await POST(post({ body: "follow up" }), P);
+    expect(r.status).toBe(410);
+    expect(await r.json()).toEqual({ error: "This call was erased at a customer's request, so nothing can be added to it.", erased: true });
+  });
+  it("GET on an erased call: the rep can't write, and it says erased", async () => {
+    adm.erasedAt = "2027-01-02T10:00:00Z";
+    expect(await (await GET(new Request("http://x") as never, P)).json()).toMatchObject({ canWrite: false, erased: true });
+    adm.erasedAt = null;
+    const j = await (await GET(new Request("http://x") as never, P)).json();
+    expect(j.canWrite).toBe(true);
+    expect(j.erased).toBeUndefined();
   });
 });

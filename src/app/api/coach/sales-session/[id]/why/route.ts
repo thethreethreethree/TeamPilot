@@ -1,4 +1,5 @@
 import { isSalesCall, NOT_A_SALES_CALL } from "@/lib/coach/v5/salesOnly";
+import { callErasedResponse, isCallErasedRefusal } from "@/lib/coach/erasedRefusal";
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { createClient } from "@/lib/supabase/server";
@@ -222,6 +223,7 @@ export async function POST(
           payload: { hypothesis: body.hypothesis, outcome },
         });
     if (repErr) {
+      if (isCallErasedRefusal(repErr)) return callErasedResponse();
       console.error("[why POST] hypothesis insert failed:", repErr.message);
       return NextResponse.json({ error: "Couldn't save your answer. Try again." }, { status: 500 });
     }
@@ -252,6 +254,7 @@ export async function POST(
       });
       // Your answer is saved; only the System's read was not. Say so, rather than show a read that vanishes on reload.
       if (sysErr) {
+        if (isCallErasedRefusal(sysErr)) return callErasedResponse();
         console.error("[why POST] system why insert failed:", sysErr.message);
         return NextResponse.json(
           { error: "Your answer is saved, but the System's read couldn't be stored. Try again.", repHypothesis: body.hypothesis },

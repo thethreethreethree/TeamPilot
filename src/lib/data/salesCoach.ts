@@ -1,4 +1,5 @@
 import { fetchAllPagedIn, fetchAllPagedResult } from "@/lib/supabase/paginate";
+import { isCallErasedRefusal } from "@/lib/coach/erasedRefusal";
 import { isUuid } from "@/lib/api/isUuid";
 import type { SalesContext } from "@/lib/coach/sessionContext";
 import "server-only";
@@ -509,7 +510,7 @@ export async function replaceSessionTranscript(
     /** When the line ended (0277). Ignored by a pre-0277 function, like spokenAt was pre-0249. */
     endedAt?: string | null;
   }[]
-): Promise<{ ok: boolean; count: number }> {
+): Promise<{ ok: boolean; count: number; erased?: true }> {
   const sb = createServiceRoleClient();
   const [corrections, policy] = await Promise.all([correctionsForSession(sb, sessionId), policyForSession(sb, sessionId)]);
   const { data, error } = await sb.rpc("replace_session_transcript", {
@@ -534,7 +535,8 @@ export async function replaceSessionTranscript(
     console.error(
       `[salesCoach.replaceSessionTranscript] failed session=${sessionId}: ${error.message}`
     );
-    return { ok: false, count: 0 };
+    // The call was erased at a customer's request (0615): nothing can be stored for it, so the caller says so (supervisor round 71).
+    return isCallErasedRefusal(error) ? { ok: false, count: 0, erased: true } : { ok: false, count: 0 };
   }
   return { ok: true, count: typeof data === "number" ? data : segments.length };
 }

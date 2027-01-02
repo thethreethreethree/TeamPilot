@@ -43,12 +43,12 @@ describe("tips on the call's page", () => {
     await waitFor(() => expect(screen.getByRole("status", { name: "New tip" }).textContent).toMatch(/Tip 1/));
     fireEvent.click(screen.getByRole("button", { name: "Got it" }));
     expect(screen.queryByRole("status", { name: "New tip" })).toBeNull();
-    expect(sessionStorage.getItem("elostate:live-tip-seen:s1")).toBe("1");
+    expect(sessionStorage.getItem("elostate:live-tip-dismissed:s1")).toBe("[1]");
     await act(async () => { await vi.advanceTimersByTimeAsync(11_000); });
     await waitFor(() => expect(screen.getByRole("status", { name: "New tip" }).textContent).toMatch(/Tip 2/));
   });
   it("a tip dismissed before a reload doesn't come back as new", async () => {
-    sessionStorage.setItem("elostate:live-tip-seen:s1", "1");
+    sessionStorage.setItem("elostate:live-tip-dismissed:s1", "[1]");
     stub([[tip(1)]]);
     render(<CallLiveTips sessionId="s1" live isRep />);
     await waitFor(() => expect(screen.getByText("Tip 1")).toBeTruthy());
@@ -89,6 +89,6 @@ describe("supervisor round 70: two tips inside one check", () => {
     expect(screen.getByRole("status", { name: "New tip" }).textContent).not.toMatch(/more after this/);
     fireEvent.click(screen.getByRole("button", { name: "Got it" }));
     expect(screen.queryByRole("status", { name: "New tip" })).toBeNull();
-    expect(sessionStorage.getItem("elostate:live-tip-seen:s1")).toBe("2");
+    expect(sessionStorage.getItem("elostate:live-tip-dismissed:s1")).toBe("[1,2]");
   });
 });

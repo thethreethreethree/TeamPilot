@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { callErasedResponse, callIsErased, isCallErasedRefusal } from "@/lib/coach/erasedRefusal";
 import { callerScopedDb } from "@/lib/api/callerScopedDb";
 import { createClient } from "@/lib/supabase/server";
 import { rateLimit } from "@/lib/api/rateLimit";
@@ -42,8 +43,11 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ id: 
   const authors = [...new Set(rows.map((r) => r.author_id))];
   const { data: people } = authors.length ? await db.from("profiles").select("id, full_name").in("id", authors) : { data: [] };
   const nameOf = new Map(((people ?? []) as Array<{ id: string; full_name: string | null }>).map((p) => [p.id, p.full_name]));
+  // An erased call takes no more notes (0615): Add note isn't offered, rather than failing on every press (supervisor round 71).
+  const erased = session.agentId === ctx.userId ? await callIsErased(createAdminClient(), id) : false;
   return NextResponse.json({
-    canWrite: session.agentId === ctx.userId,
+    canWrite: session.agentId === ctx.userId && !erased,
+    ...(erased ? { erased: true } : {}),
     notes: rows.map((r) => ({ id: r.id, atMs: r.at_ms, body: r.body, authorName: nameOf.get(r.author_id) ?? null, createdAt: r.created_at })),
   });
 }
@@ -80,6 +84,7 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
     .maybeSingle();
   if (error || !data) {
     if (error && MISSING.has(String(error.code))) return NextResponse.json({ error: NOT_READY }, { status: 503 });
+    if (isCallErasedRefusal(error)) return callErasedResponse();
     console.error(`[call-notes] write failed session=${id}: ${error?.message ?? "no row"}`);
     return NextResponse.json({ error: "Couldn't save the note." }, { status: 500 });
   }

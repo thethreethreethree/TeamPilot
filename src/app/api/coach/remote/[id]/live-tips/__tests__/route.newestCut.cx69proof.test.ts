@@ -7,7 +7,7 @@ import { describe, it, expect, vi } from "vitest";
  * returned: the rep's card stops changing and the list ends at the 200th, with nothing saying so.
  * Proof: a faithful fake that honours order + limit over 250 stored tips; the newest (id 250) must be in the answer.
  */
-vi.mock("@/lib/api/rateLimit", () => ({ rateLimit: () => null }));
+vi.mock("@/lib/api/rateLimit", () => ({ rateLimit: () => null, noteRateLimitHit: () => {} }));
 vi.mock("@/lib/api/resolveApiAuth", () => ({ resolveApiAuth: vi.fn(async () => ({ userId: "rep1", companyId: "co1" })) }));
 vi.mock("@/lib/api/callerScopedDb", () => ({ callerScopedDb: () => null }));
 const stored = Array.from({ length: 250 }, (_, i) => ({ id: i + 1, sender_id: "mgr1", body: `tip ${i + 1}`, created_at: "2027-01-02T10:00:00Z", client_key: "k" }));
