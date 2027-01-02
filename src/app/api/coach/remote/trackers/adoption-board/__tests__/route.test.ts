@@ -4,7 +4,7 @@ vi.mock("@/lib/api/rateLimit", () => ({ rateLimit: () => null }));
 vi.mock("@/lib/api/resolveApiAuth", () => ({ resolveApiAuth: vi.fn(async () => ({ userId: "m", companyId: "co1" })) }));
 vi.mock("@/lib/api/callerScopedDb", () => ({ callerScopedDb: () => null }));
 type Res = { data: unknown; error: unknown };
-const st = vi.hoisted(() => ({ reads: {} as Record<string, Res> }));
+const st = vi.hoisted(() => ({ reads: {} as Record<string, Res>, iss: [] as Array<[string, string, unknown]> }));
 vi.mock("@/lib/supabase/server", () => ({
   createClient: async () => ({
     // rss_deal_signals (0375): when each closed deal closed (Phase 17 review).
@@ -12,6 +12,7 @@ vi.mock("@/lib/supabase/server", () => ({
     from: (t: string) => {
       const b: Record<string, unknown> = {};
       for (const m of ["select", "not", "eq", "in", "gte", "order", "limit"]) b[m] = () => b;
+      b.is = (c: string, v: unknown) => (st.iss.push([t, c, v]), b);
       b.range = async (from: number) => (from === 0 ? st.reads[t] : { data: [], error: null });
       b.then = (r: (v: unknown) => unknown) => r(st.reads[t] ?? { data: [], error: null });
       return b;
@@ -34,6 +35,7 @@ const req = (q = "") => ({ nextUrl: new URL(`http://x/api${q}`) }) as never;
 const ago = (d: number) => new Date(Date.now() - d * 86_400_000).toISOString();
 
 beforeEach(() => {
+  st.iss = [];
   st.reads = {
     keyword_trackers_live: { data: [{ id: "t-old", name: "Bundle", created_at: ago(60) }, { id: "t-new", name: "Decision date", created_at: ago(3) }], error: null },
     coaching_sessions: { data: [{ id: "s1", agent_id: "r", started_at: ago(10) }, { id: "s2", agent_id: "r", started_at: ago(1) }], error: null },
@@ -44,6 +46,10 @@ beforeEach(() => {
 });
 
 describe("GET adoption board", () => {
+  it("leaves erased calls out: they keep their stats but not their tracker hits (supervisor round 74)", async () => {
+    await GET(req());
+    expect(st.iss).toContainEqual(["coaching_sessions", "erased_at", null]);
+  });
   it("each message counts calls since IT started listening, with its own goal", async () => {
     const j = await (await GET(req())).json();
     const by = Object.fromEntries(j.rows.map((r: { id: string }) => [r.id, r]));

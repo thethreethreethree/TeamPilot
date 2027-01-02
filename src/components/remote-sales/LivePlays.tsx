@@ -47,13 +47,17 @@ export function LivePlays({ turns }: { turns: LiveTurn[] }) {
   return (
     <section className="mt-3 rounded-lg border border-default bg-surface-raised p-2.5" aria-label="Sales plays for this call">
       {plays.map((p) => {
-        const done = p.messages.filter((m) => said.has(m.id)).length;
+        // Only a keyword message can tick live, so the count is of those (supervisor round 74): a smart message would
+        // keep "2 of 3" on screen for a rep who said everything that can be heard.
+        const tickable = p.messages.filter((m) => m.kind !== "smart");
+        const done = tickable.filter((m) => said.has(m.id)).length;
         return (
           <div key={p.id} className="mb-2 last:mb-0">
             <p className="text-xs font-semibold text-primary">
               Play: {p.name}{" "}
               <span className="font-normal text-muted">
-                · {done} of {p.messages.length} said
+                {tickable.length > 0 && `· ${done} of ${tickable.length} said`}
+                {tickable.length < p.messages.length && ` · ${p.messages.length - tickable.length} counted after the call`}
               </span>
             </p>
             {p.why && <p className="text-[11px] text-secondary">{p.why}</p>}

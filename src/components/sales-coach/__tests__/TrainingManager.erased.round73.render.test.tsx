@@ -14,6 +14,9 @@ beforeEach(() => {
   posts.length = 0;
   window.history.replaceState(null, "", "/dashboard/remote-sales/training?fromSession=call-1");
   vi.stubGlobal("fetch", vi.fn((url: string, init?: { method?: string; body?: string }) => {
+    if (url === "/api/coach/remote/scenarios/draft") {
+      return json({ draft: { title: "The price-shopper", persona: "Retired widow, 70s, on a fixed income", situation: "Wants the lowest price.", focus: "Price objection" } });
+    }
     if (url === "/api/coach/remote/scenarios" && init?.method === "POST") {
       const b = JSON.parse(init.body!) as Record<string, unknown>;
       posts.push(b);
@@ -46,5 +49,17 @@ describe("TrainingManager: a scenario from a call erased meanwhile (cross-exam r
     fireEvent.click(screen.getByRole("button", { name: /Save scenario/ }));
     await vi.waitFor(() => expect(posts).toHaveLength(2));
     expect(posts[1]!.sourceSessionId).toBeUndefined();
+  });
+  it("what the AI drafted from the erased call is cleared with the link, so no copy outlives the erasure (cross-exam round 74)", async () => {
+    render(<TrainingManager />);
+    fireEvent.click(await screen.findByRole("button", { name: "Draft it from the call" }));
+    await screen.findByDisplayValue("Retired widow, 70s, on a fixed income");
+    // Edited, it still came from the call.
+    fireEvent.change(screen.getByDisplayValue("The price-shopper"), { target: { value: "The price-shopper, edited" } });
+    fireEvent.click(screen.getByRole("button", { name: /Save scenario/ }));
+    expect(await screen.findByText(/What was drafted from it was cleared and the scenario is no longer linked to it/)).toBeTruthy();
+    expect(screen.queryByDisplayValue("Retired widow, 70s, on a fixed income")).toBeNull();
+    expect(screen.queryByDisplayValue("The price-shopper, edited")).toBeNull();
+    expect(posts).toHaveLength(1);
   });
 });

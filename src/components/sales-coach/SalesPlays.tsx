@@ -101,12 +101,14 @@ export function SalesPlays({ liveTrackers }: { liveTrackers: LiveTracker[] }) {
           liveTrackers={liveTrackers}
           today={read.today}
           onCancel={() => setLaunching(false)}
+          onReload={load}
           onLaunched={async () => {
             setLaunching(false);
             await load();
           }}
         />
       )}
+      {read.plays.filter((p) => p.status !== "upcoming").length >= 2 && <PlayCompare />}
       {read.plays.length === 0 ? (
         <p className="text-sm text-muted">{read.canManage ? "No plays yet. Launch one from the messages below." : "No plays yet."}</p>
       ) : (
@@ -140,7 +142,7 @@ export function SalesPlays({ liveTrackers }: { liveTrackers: LiveTracker[] }) {
                 </button>
                 {read.canManage && p.status !== "ended" && !p.stoppedAt && <StopButton play={p} onStopped={load} />}
               </div>
-              {open === p.id && <PlayReport playId={p.id} />}
+              {open === p.id && <PlayReport playId={p.id} ended={p.status === "ended" || !!p.stoppedAt} />}
             </li>
           ))}
         </ul>
@@ -184,7 +186,7 @@ function StopButton({ play, onStopped }: { play: Play; onStopped: () => Promise<
   );
 }
 
-function LaunchForm({ liveTrackers, today, onCancel, onLaunched }: { liveTrackers: LiveTracker[]; today: string; onCancel: () => void; onLaunched: () => Promise<void> }) {
+function LaunchForm({ liveTrackers, today, onCancel, onLaunched, onReload }: { liveTrackers: LiveTracker[]; today: string; onCancel: () => void; onLaunched: () => Promise<void>; onReload: () => Promise<void> }) {
   const [name, setName] = useState("");
   const [why, setWhy] = useState("");
   const [picked, setPicked] = useState<string[]>([]);
@@ -233,6 +235,8 @@ function LaunchForm({ liveTrackers, today, onCancel, onLaunched }: { liveTracker
         await onLaunched();
       } else if (r.status >= 500 || r.status === 409) {
         setLine(j.error && r.status === 409 ? j.error : UNSURE);
+        // A 409 says to look at the list: read it again so the play shows if it landed (supervisor round 74).
+        if (r.status === 409) void onReload();
       } else if (r.status === 429) {
         setLine("EloState is busy right now, so the play wasn't launched. Your choices are kept; try again in a moment.");
       } else {
@@ -339,12 +343,15 @@ function LaunchForm({ liveTrackers, today, onCancel, onLaunched }: { liveTracker
   );
 }
 
-function PlayReport({ playId }: { playId: string }) {
+function PlayReport({ playId, ended }: { playId: string; ended: boolean }) {
   const [rep, setRep] = useState<Report | null>(null);
   const [failed, setFailed] = useState(false);
+  const [busy, setBusy] = useState(false);
   const load = useCallback(async () => {
     try {
       const r = await fetch(`/api/coach/remote/plays/${encodeURIComponent(playId)}/report`);
+      // Too many reads in a minute is EloState being busy, not a failed report (supervisor round 74).
+      setBusy(r.status === 429);
       if (!r.ok) throw new Error(String(r.status));
       setRep((await r.json()) as Report);
       setFailed(false);
@@ -359,7 +366,7 @@ function PlayReport({ playId }: { playId: string }) {
   if (!rep)
     return failed ? (
       <LoadFailedLine onRetry={load} className="mt-2 text-xs text-amber-700 dark:text-amber-300">
-        This play&apos;s report couldn&apos;t be built.
+        {busy ? "Too many reports were opened in the last minute. Try again in a minute." : "This play\u2019s report couldn\u2019t be built."}
       </LoadFailedLine>
     ) : (
       <p className="mt-2 text-xs text-muted">Building the report…</p>
@@ -370,12 +377,14 @@ function PlayReport({ playId }: { playId: string }) {
     <div className="mt-2 space-y-2 border-t border-default pt-2 text-xs">
       {rep.switchedOff.length > 0 && (
         <p className="text-amber-700 dark:text-amber-300">
-          {rep.switchedOff.map((m) => m.name).join(", ")} {rep.switchedOff.length === 1 ? "was" : "were"} switched off since the play was launched, so no call can count as running the whole play.
+          {rep.switchedOff.map((m) => m.name).join(", ")} {rep.switchedOff.length === 1 ? "was" : "were"} switched off since the play was launched, so calls after that count as not running the play.
         </p>
       )}
       <p className="text-secondary">
         {rep.calls === 0 ? (
-          "No analyzed calls inside this play yet. A call counts once it's analyzed, when every message listens to it."
+          ended
+            ? "No analyzed call fell inside this play. A call counted once it was analyzed, when every message listened to it."
+            : "No analyzed calls inside this play yet. A call counts once it's analyzed, when every message listens to it."
         ) : (
           <>
             <b className="text-primary">{pct(rep.rate)}</b> of {rep.calls} {rep.calls === 1 ? "call" : "calls"} ran the play (every message said): {rep.ran}.
@@ -437,6 +446,115 @@ function PlayReport({ playId }: { playId: string }) {
           </p>
         </div>
       )}
+    </div>
+  );
+}
+
+type CompareRow = {
+  id: string;
+  name: string;
+  status: Status;
+  stoppedAt: string | null;
+  calls: number;
+  ran: number;
+  rate: number | null;
+  switchedOff: number;
+  deals: Report["deals"];
+};
+
+/** The gap between the two win rates, where both show; null otherwise. */
+const gapOf = (r: CompareRow) => {
+  const o = r.deals?.outcomes;
+  return o && o.saidWinRate !== null && o.notWinRate !== null ? o.saidWinRate - o.notWinRate : null;
+};
+
+/** Order: plays with both win rates by their gap (largest first), then the rest by how often they were run. */
+export function compareOrder(rows: CompareRow[]): CompareRow[] {
+  return [...rows].sort((a, b) => {
+    const ga = gapOf(a);
+    const gb = gapOf(b);
+    if (ga !== null && gb !== null) return gb - ga || a.name.localeCompare(b.name);
+    if (ga !== null) return -1;
+    if (gb !== null) return 1;
+    return (b.rate ?? -1) - (a.rate ?? -1) || b.calls - a.calls || a.name.localeCompare(b.name);
+  });
+}
+
+/**
+ * Compare plays (gap C-DASH-23, 2027-01-02): every started play in one table, counted as its own report counts it
+ * (/plays/compare reads through playReports.ts). Shown when asked, since it reads every play's calls.
+ */
+function PlayCompare() {
+  const [shown, setShown] = useState(false);
+  const [rows, setRows] = useState<{ plays: CompareRow[]; more: boolean } | null>(null);
+  const [failed, setFailed] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const load = useCallback(async () => {
+    try {
+      const r = await fetch("/api/coach/remote/plays/compare");
+      setBusy(r.status === 429);
+      if (!r.ok) throw new Error(String(r.status));
+      setRows((await r.json()) as { plays: CompareRow[]; more: boolean });
+      setFailed(false);
+    } catch {
+      setFailed(true);
+    }
+  }, []);
+  useEffect(() => {
+    if (shown && !rows) void load();
+  }, [shown, rows, load]);
+
+  return (
+    <div className="mb-3">
+      <button type="button" aria-expanded={shown} onClick={() => setShown(!shown)} className="text-xs font-medium text-primary underline">
+        {shown ? "Hide the comparison" : "Compare plays"}
+      </button>
+      {shown &&
+        (!rows ? (
+          failed ? (
+            <LoadFailedLine onRetry={load} className="mt-2 text-xs text-amber-700 dark:text-amber-300">
+              {busy ? "The plays were compared too often in the last minute. Try again in a minute." : "The plays couldn\u2019t be compared."}
+            </LoadFailedLine>
+          ) : (
+            <p className="mt-2 text-xs text-muted">Comparing the plays…</p>
+          )
+        ) : (
+          <div className="mt-2 overflow-x-auto text-xs">
+            <table className="w-full text-left">
+              <caption className="sr-only">Each started play: how often it was run and the win rate of closed deals where it was run and where it wasn&apos;t</caption>
+              <thead>
+                <tr className="text-muted">
+                  <th className="font-medium">Play</th>
+                  <th className="font-medium">Ran it</th>
+                  <th className="font-medium">Won where run</th>
+                  <th className="font-medium">Won where not</th>
+                </tr>
+              </thead>
+              <tbody>
+                {compareOrder(rows.plays).map((r) => {
+                  const o = r.deals?.outcomes;
+                  return (
+                    <tr key={r.id} className="align-top">
+                      <td className="text-primary">
+                        {r.name}
+                        {r.stoppedAt ? " (stopped)" : r.status === "ended" ? " (ended)" : ""}
+                        {r.switchedOff > 0 && <span className="block text-amber-700 dark:text-amber-300">A message was switched off: calls after that count as not running it.</span>}
+                      </td>
+                      <td className="text-secondary">{r.calls === 0 ? "No analyzed calls yet" : `${r.ran} of ${r.calls} (${pct(r.rate)})`}</td>
+                      <td className="text-secondary">{o ? `${o.saidWon} of ${o.saidClosed} (${pct(o.saidWinRate)})` : "—"}</td>
+                      <td className="text-secondary">{o ? `${o.notWon} of ${o.notClosed} (${pct(o.notWinRate)})` : "—"}</td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+            <p className="mt-1 text-muted">
+              Plays with both win rates come first, by the gap between them; a win rate shows from {MIN_CLOSED_FOR_RATE} closed deals on a side. This is what
+              happened alongside each play, not proof that a play won a deal.
+              {rows.more && " Only the 20 latest started plays are compared."}
+            </p>
+          </div>
+        ))}
     </div>
   );
 }

@@ -56,6 +56,9 @@ export async function GET(req: NextRequest) {
         .in("context", ["phone", "video"])
         .not("session_kind", "in", NON_SALES_IN) // a meeting is no call a tracker listens to (2026-12-15)
         .neq("status", "active")
+        // An erased call keeps its stats but not its tracker hits: counted, it would read as covering nothing
+        // (supervisor round 74).
+        .is("erased_at", null)
         .gte("started_at", since)
         .order("id", { ascending: true })
         .range(from, to),

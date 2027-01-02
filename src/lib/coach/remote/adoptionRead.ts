@@ -16,6 +16,9 @@ import { unreadSmartCalls } from "./smartScans";
  * deal was at when it started — the same read the scan and the preview use (stagesAtCalls) — so adoption's denominator
  * is the calls the tracker actually listened to. Read only when asked; a failed stage read is a failed read.
  *
+ * An erased call (0615 erased_at) is left out (supervisor round 74): erasure keeps its stats but deletes its tracker
+ * hits, so counting it would say its rep said none of the messages. Scores keep it; adoption can't.
+ *
  * `smart` (0561): when a smart tracker is counted, also the calls whose smart read failed or didn't run (`smartUnread`),
  * which a smart tracker's scope leaves out. A failed read of that is a failed read.
  */
@@ -26,7 +29,7 @@ export type AdoptionInputs = { sessionsInWindow: number; calls: AdoptionCall[]; 
 export async function readAdoptionInputs(db: SupabaseClient, trackerIds: string[], since: string, stagesFor?: { companyId: string } | null, opts: { smart?: boolean } = {}): Promise<AdoptionInputs | null> {
   const sessions = await fetchAllPagedResult<{ id: string; agent_id: string; started_at: string; context: string | null }>(
     (from, to) =>
-      db.from("coaching_sessions").select("id, agent_id, started_at, context").in("context", [...REMOTE_CONTEXTS]).not("session_kind", "in", NON_SALES_IN).gte("started_at", since).order("started_at", { ascending: true }).order("id", { ascending: true }).range(from, to),
+      db.from("coaching_sessions").select("id, agent_id, started_at, context").in("context", [...REMOTE_CONTEXTS]).not("session_kind", "in", NON_SALES_IN).is("erased_at", null).gte("started_at", since).order("started_at", { ascending: true }).order("id", { ascending: true }).range(from, to),
     { label: "adoption sessions" },
   );
   if (sessions.error) return null;

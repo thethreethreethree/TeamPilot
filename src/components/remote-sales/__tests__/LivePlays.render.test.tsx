@@ -29,10 +29,11 @@ describe("LivePlays", () => {
     answer(plays);
     const { rerender } = render(<LivePlays turns={[]} />);
     await screen.findByText(/Play: Spring bundle/);
-    expect(screen.getByText(/0 of 2 said/)).toBeTruthy();
+    // Only the keyword message can tick live (supervisor round 74): the smart one is counted after the call.
+    expect(screen.getByText(/0 of 1 said · 1 counted after the call/)).toBeTruthy();
     expect(screen.getByText("New pricing this month")).toBeTruthy();
     rerender(<LivePlays turns={[{ speaker: "agent", text: "Let me tell you about the Spring Bundle." }]} />);
-    expect(screen.getByText(/1 of 2 said/)).toBeTruthy();
+    expect(screen.getByText(/1 of 1 said/)).toBeTruthy();
     expect(screen.getAllByText("said").length).toBe(1);
   });
   it("says a smart message is counted after the call", async () => {

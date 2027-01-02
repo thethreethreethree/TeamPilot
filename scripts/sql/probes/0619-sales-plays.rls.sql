@@ -63,6 +63,10 @@ set request.jwt.claim.sub = '00000000-0000-0000-0000-0000000000b1';
 insert into probe_reads select 'other_reads', count(*) from sales_plays;
 insert into sales_play_stops(company_id, play_id) values ('c2c2c2c2-0000-0000-0000-000000000002', '6b000000-0000-0000-0000-000000000001');
 insert into sales_play_stops(company_id, play_id) values ('c1c1c1c1-0000-0000-0000-000000000001', '6b000000-0000-0000-0000-000000000001');
+-- Nor launch a play into this company with its tracker (cross-exam round 74: the insert policy's company check is the
+-- only thing refusing it, since the tracker check runs with the definer's rights).
+insert into sales_plays(company_id, name, tracker_ids, starts_on, client_key) values
+  ('c1c1c1c1-0000-0000-0000-000000000001', 'x', array['6a000000-0000-0000-0000-000000000001']::uuid[], current_date, gen_random_uuid());
 
 -- The manager stops the first play, with an old time; a second stop is refused; nothing is edited or removed.
 set request.jwt.claim.sub = '00000000-0000-0000-0000-0000000000a2';

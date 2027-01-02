@@ -85,11 +85,11 @@ describe("play report", () => {
       expect.objectContaining({ repId: "rep2", name: "Ben Rep", calls: 1, ran: 0 }),
     ]));
   });
-  it("a message switched off since the launch is named, and then no call runs the whole play", async () => {
+  it("a message switched off since the launch is named, and the calls made while it listened still count (supervisor round 74)", async () => {
     (db.tables.keyword_trackers?.[1] as { active: boolean }).active = false;
     const j = await (await GET(req(), P())).json();
     expect(j.switchedOff).toEqual([{ trackerId: T2, name: "Name the next step" }]);
-    expect(j.ran).toBe(0);
+    expect(j).toMatchObject({ calls: 2, ran: 1 });
   });
   it.each(["sales_plays", "keyword_trackers", "remote_prospect_calls", "profiles"])("a failed read of %s is a 500, never a lower rate", async (t) => {
     db.errors[t] = { message: "boom" };

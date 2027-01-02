@@ -12,10 +12,11 @@ import { salesCoachManagerOrRefusal } from "@/lib/api/requireSalesCoachManager";
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 export async function POST(req: NextRequest, { params }: { params: Promise<{ pid: string }> }) {
-  const limited = rateLimit(req, { id: "remote-plays-stop", windowMs: 60_000, max: 30, perCaller: true });
-  if (limited) return limited;
   const manager = await salesCoachManagerOrRefusal(req, "Only a manager can stop a play.");
   if (manager instanceof NextResponse) return manager;
+  // Per manager, after sign-in: a per-caller bucket named without the user is one bucket for everyone (supervisor round 74).
+  const limited = rateLimit(req, { id: `remote-plays-stop:${manager.userId}`, windowMs: 60_000, max: 30, perCaller: true });
+  if (limited) return limited;
   const { pid } = await params;
   if (!UUID.test(pid)) return NextResponse.json({ error: "That play doesn't exist." }, { status: 404 });
   const db = callerScopedDb(req) ?? (await createClient());

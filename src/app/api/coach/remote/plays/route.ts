@@ -42,15 +42,16 @@ export async function GET(req: NextRequest) {
   };
   const live = req.nextUrl.searchParams.get("live") === "1";
 
-  const [{ data: rows, error }, { data: stops, error: sErr }] = await Promise.all([
-    db.from("sales_plays").select("id, name, why, tracker_ids, rep_ids, starts_on, ends_on, created_at, created_by").order("created_at", { ascending: false }).limit(200),
-    db.from("sales_play_stops").select("play_id, stopped_at").limit(1000),
-  ]);
-  if (error || sErr) {
-    const e = error ?? sErr!;
-    if (MISSING.has(String(e.code))) return NextResponse.json({ available: false, reason: NOT_APPLIED, plays: [], canManage: false });
-    return fail("plays", e.message);
+  const { data: rows, error } = await db.from("sales_plays").select("id, name, why, tracker_ids, rep_ids, starts_on, ends_on, created_at, created_by").order("created_at", { ascending: false }).limit(200);
+  if (error) {
+    if (MISSING.has(String(error.code))) return NextResponse.json({ available: false, reason: NOT_APPLIED, plays: [], canManage: false });
+    return fail("plays", error.message);
   }
+  // The stops of these plays, by id (cross-exam round 74): a capped read of every stop in the company misses today's
+  // once there are more, and a stopped play would stay on, live guide included.
+  const playIds = ((rows ?? []) as PlayRow[]).map((r) => String(r.id));
+  const { data: stops, error: sErr } = await readIn(playIds, (chunk) => db.from("sales_play_stops").select("play_id, stopped_at").in("play_id", chunk), { cap: playIds.length });
+  if (sErr) return fail("stops", sErr.message);
   const stoppedAt = new Map(((stops ?? []) as Array<{ play_id: string; stopped_at: string }>).map((s) => [String(s.play_id), s.stopped_at]));
   const { timezone } = await getScheduleSettings(createAdminClient(), ctx.companyId);
   const today = todayInTz(timezone);
@@ -125,10 +126,11 @@ const Body = z.object({
 });
 
 export async function POST(req: NextRequest) {
-  const limited = rateLimit(req, { id: "remote-plays-write", windowMs: 60_000, max: 20, perCaller: true });
-  if (limited) return limited;
   const manager = await salesCoachManagerOrRefusal(req, "Only a manager can launch a play.");
   if (manager instanceof NextResponse) return manager;
+  // Per manager, after sign-in: a per-caller bucket named without the user is one bucket for everyone (supervisor round 74).
+  const limited = rateLimit(req, { id: `remote-plays-write:${manager.userId}`, windowMs: 60_000, max: 20, perCaller: true });
+  if (limited) return limited;
   const body = await readBody(req, Body);
   if (body instanceof NextResponse) return body;
   const why = body.why?.trim() ? body.why.trim() : null;

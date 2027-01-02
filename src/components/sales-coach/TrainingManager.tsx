@@ -356,11 +356,18 @@ export function TrainingManager() {
         passScore: sent.passScore === "" ? null : Number(sent.passScore),
         sourceSessionId: sent.sourceSessionId || undefined,
       }, "Scenario saved. Assign it below.", { settle }, (status, line) => {
-        // The source call was erased (cross-exam round 73): the scenario can't stay linked to it. The typed words stay;
-        // the link goes, so the next save is not refused again.
+        // The source call was erased (cross-exam round 73): the scenario can't stay linked to it, so the link goes and the
+        // next save is not refused again. What the AI drafted from that call goes too, edited or not (cross-exam round
+        // 74): kept without its link, no erasure could ever retire it. Words the manager wrote themselves stay.
         if (status !== 410) return;
-        setForm((f) => ({ ...f, sourceSessionId: "" }));
-        setMsg(`${line} It is no longer linked to the call: check its words describe no real customer, then save it again.`);
+        const fromCall = drafted ? (["title", "persona", "situation", "focus"] as const).filter((k) => drafted[k].trim() !== "") : [];
+        setForm((f) => ({ ...f, sourceSessionId: "", ...Object.fromEntries(fromCall.map((k) => [k, ""])) }));
+        setDrafted(null);
+        setMsg(
+          fromCall.length
+            ? `${line} What was drafted from it was cleared and the scenario is no longer linked to it: write those parts again, then save.`
+            : `${line} It is no longer linked to the call: check its words describe no real customer, then save it again.`,
+        );
       });
       if (ok) clearSent();
     } finally {
