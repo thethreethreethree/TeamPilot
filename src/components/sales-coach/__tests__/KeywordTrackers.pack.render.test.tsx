@@ -5,6 +5,7 @@ import { render, screen, cleanup, fireEvent, waitFor, within } from "@testing-li
 /** Ready-made trackers (0423, F11.7): a manager switches one on by its key; one already on offers Switch off. */
 vi.mock("../TrackerAdoption", () => ({ TrackerAdoption: () => null }));
 vi.mock("../AdoptionBoard", () => ({ AdoptionBoard: () => null }));
+vi.mock("../SalesPlays", () => ({ SalesPlays: () => null }));
 import { KeywordTrackers } from "../KeywordTrackers";
 
 const json = (body: unknown, status = 200) => Promise.resolve({ ok: status < 400, status, json: () => Promise.resolve(body), text: () => Promise.resolve(JSON.stringify(body)) });

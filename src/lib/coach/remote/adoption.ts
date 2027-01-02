@@ -21,7 +21,7 @@ export type AdoptionCall = { sessionId: string; repId: string; startedAt: string
 export type TrackerScope = { starts_on?: string | null; ends_on?: string | null; channels?: string[] | null; timeZone?: string | null; stages?: string[] | null; weekStart?: number | null; unread?: ReadonlySet<string> | null };
 
 /** Whether the tracker listens to this call at all: after it started, inside its dates, call types and deal stages. */
-function listensTo(since: number, scope: TrackerScope, c: AdoptionCall): boolean {
+export function listensTo(since: number, scope: TrackerScope, c: AdoptionCall): boolean {
   return Date.parse(c.startedAt) >= since && trackerAppliesTo(scope, c.startedAt, c.channel ?? null) && stageAllows(scope, c.stageAtCall) && !scope.unread?.has(c.sessionId);
 }
 export type AdoptionHit = { sessionId: string; version: number };

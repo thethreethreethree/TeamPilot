@@ -5,6 +5,7 @@ import { render, screen, cleanup, fireEvent, waitFor } from "@testing-library/re
 /** Question trackers (0426, Gong F11.2): write a question, see a warning when a live tracker looks the same, still save. */
 vi.mock("../TrackerAdoption", () => ({ TrackerAdoption: () => null }));
 vi.mock("../AdoptionBoard", () => ({ AdoptionBoard: () => null }));
+vi.mock("../SalesPlays", () => ({ SalesPlays: () => null }));
 import { KeywordTrackers } from "../KeywordTrackers";
 
 const json = (body: unknown, status = 200) => Promise.resolve({ ok: status < 400, status, json: () => Promise.resolve(body), text: () => Promise.resolve(JSON.stringify(body)) });

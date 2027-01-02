@@ -5,6 +5,7 @@ import { render, screen, cleanup, fireEvent, waitFor } from "@testing-library/re
 /** Call types on a tracker (0361, F11.3): the form sends the chosen type; the list says "video calls only". */
 vi.mock("../TrackerAdoption", () => ({ TrackerAdoption: () => null }));
 vi.mock("../AdoptionBoard", () => ({ AdoptionBoard: () => null }));
+vi.mock("../SalesPlays", () => ({ SalesPlays: () => null }));
 import { KeywordTrackers } from "../KeywordTrackers";
 
 const json = (body: unknown, status = 200) => Promise.resolve({ ok: status < 400, status, json: () => Promise.resolve(body), text: () => Promise.resolve(JSON.stringify(body)) });

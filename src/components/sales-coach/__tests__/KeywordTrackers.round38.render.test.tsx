@@ -9,6 +9,7 @@ import { render, screen, cleanup, fireEvent, act, waitFor } from "@testing-libra
  */
 vi.mock("../TrackerAdoption", () => ({ TrackerAdoption: () => null }));
 vi.mock("../AdoptionBoard", () => ({ AdoptionBoard: () => null }));
+vi.mock("../SalesPlays", () => ({ SalesPlays: () => null }));
 import { KeywordTrackers } from "../KeywordTrackers";
 
 const DRAFT = { id: "d1", name: "Disclosure", phrases: ["this call is recorded"], side: "rep", active: true, draft: true, kind: "keyword", within_first_seconds: 120 };

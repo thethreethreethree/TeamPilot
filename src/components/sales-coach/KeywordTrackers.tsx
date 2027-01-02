@@ -5,6 +5,7 @@ import LoadFailedLine from "@/components/ui/LoadFailedLine";
 import { TrackerAdoption } from "./TrackerAdoption";
 import { TrackerReview } from "./TrackerReview";
 import { AdoptionBoard } from "./AdoptionBoard";
+import { SalesPlays } from "./SalesPlays";
 import { similarTrackers } from "@/lib/coach/remote/trackerSimilarity";
 import { errorText } from "@/lib/http/errorText";
 import { countOf } from "@/lib/format/countOf";
@@ -390,6 +391,8 @@ export function KeywordTrackers() {
             <>
             {/* All messages at a glance (F18.1); choosing one opens its Adoption view in the list. */}
             <AdoptionBoard onOpen={(id) => setAdoptionFor(id)} canManage={read.canManage} />
+            {/* C-AI-48: messages launched together as a play, with how often reps ran it. */}
+            <SalesPlays liveTrackers={read.trackers.filter((t) => t.active && !t.draft).map((t) => ({ id: t.id, name: t.name }))} />
             <ul className="mb-3 space-y-1.5">
               {read.trackers.map((t) => (
                 <li key={t.id} className="flex flex-wrap items-center gap-2 text-sm">

@@ -16,6 +16,7 @@ import { micHearsRepOnly } from "@/lib/coach/sessionContext";
 import { canStartLive, ConsentCheck, confirmRecordingConsent } from "@/components/remote-sales/RecordingConsent";
 import { errorText } from "@/lib/http/errorText";
 import { holdForRecording } from "@/lib/recordingHold";
+import { LivePlays } from "@/components/remote-sales/LivePlays";
 
 /**
  * LiveCoachingPanel — Live Sales Coach S1b surface.
@@ -823,6 +824,9 @@ export function LiveCoachingPanel({
           {cueSummary}
         </p>
       )}
+
+      {/* C-AI-48: the plays on today for this rep on a phone/video call, ticked as they say each message. */}
+      {remoteCall && active && <LivePlays turns={turns} />}
 
       {/* Rolling transcript — each turn tagged with who we think is
           speaking. Increment 1 attribution is naive alternation; the labels

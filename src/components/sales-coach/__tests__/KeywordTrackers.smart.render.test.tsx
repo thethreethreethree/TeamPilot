@@ -5,6 +5,7 @@ import { render, screen, cleanup, fireEvent, waitFor } from "@testing-library/re
 /** Smart trackers on the Trackers screen (0329): pick "Same idea, any words", write examples, save → the last calls are read. */
 vi.mock("../TrackerAdoption", () => ({ TrackerAdoption: () => null }));
 vi.mock("../AdoptionBoard", () => ({ AdoptionBoard: () => null }));
+vi.mock("../SalesPlays", () => ({ SalesPlays: () => null }));
 import { KeywordTrackers } from "../KeywordTrackers";
 
 const json = (body: unknown, status = 200) => Promise.resolve({ ok: status < 400, status, json: () => Promise.resolve(body), text: () => Promise.resolve(JSON.stringify(body)) });

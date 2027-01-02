@@ -2886,6 +2886,8 @@ for (const f of FILES) {
 // moved to it stays checked.
 const MANAGER_CHECK_RE = /requireSalesCoachManager\(|salesCoachManagerOrRefusal\(|isSalesCoachManager\(|canManagerViewRepSkills\(/;
 const TREE_ROUTE_ALLOWLIST = new Map([
+  ["src/app/api/coach/remote/plays/route.ts",
+    "0619: a sales play is COMPANY content (a name, a why, up to six of the company's trackers, who it is for and its days), read by every person of the company through their own client. The service role reads only the company's schedule time zone (getScheduleSettings) to say which plays are on today; no rep's data is read or written with it, and a launch goes through the manager's own client under 0618's insert policy."],
   ["src/app/api/coach/remote/competitions/route.ts",
     "0498: a competition is COMPANY content. Its results are the same per-rep totals every Online Sales rep already sees on the company-wide team board (founder ruling 2026-12-13), read from pitch_scores pinned to the company and limited to the company's phone and video scorecard visibility. Sides may span managers (team vs team), so the tree does not bound them; POST checks every rep is in the manager's company."],
   ["src/app/api/coach/remote/competitions/[id]/cancel/route.ts",
@@ -3299,6 +3301,7 @@ const RAW_STORAGE_WRITERS = new Map([
 // is "id", or the read is listed here with the key that is unique for it.
 const PAGING_UNIQUE_ALLOWLIST = new Map([
   ["src/lib/coach/remote/revenue/dealEraseWait.ts::remote_prospect_calls::session_id", "a call links to one deal (0303 remote_prospect_calls_once, unique (session_id)): session_id is unique (deal erase window, review round 72)."],
+  ["src/app/api/coach/remote/plays/[pid]/report/route.ts::remote_prospect_calls::session_id", "a call is linked to at most one deal (0303 remote_prospect_calls_once unique (session_id)): session_id is unique (sales play report, C-AI-48 2027-01-02)."],
   ["src/app/api/finance/ar/dunning/route.ts::fin_dunning_worklist::days_overdue,invoice_id", "the view is one row per outstanding invoice (0159, o.id as invoice_id; the customer join is by id): invoice_id is unique (dunning worklist paged, review 2026-12-21)."],
   ["src/app/api/finance/budgets/[id]/route.ts::fin_budget_variance::code,period_index,budget_line_id", "the view is one row per budget line (0571, from fin_budget_lines bl, bl.id as budget_line_id): budget_line_id is unique (budget lines paged, review 2026-12-21)."],
   ["src/app/api/finance/segments/route.ts::fin_net_profit_by_customer::revenue,customer_id", "the view groups by customer_id (0177): one row per customer (segments customers paged, review 2026-12-21)."],
