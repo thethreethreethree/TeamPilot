@@ -6,6 +6,8 @@ import { describe, it, expect, vi, beforeEach } from "vitest";
  */
 const st = vi.hoisted(() => ({ notes: [] as unknown[], inserts: [] as unknown[], aiCalls: 0, reply: { text: "", suppressed: false } }));
 vi.mock("server-only", () => ({}));
+// No call of the deal was erased in the last 15 minutes (review round 72 checks it before the AI runs).
+vi.mock("@/lib/coach/remote/revenue/dealEraseWait", async (o) => ({ ...(await o<typeof import("@/lib/coach/remote/revenue/dealEraseWait")>()), dealCallJustErased: async () => false }));
 vi.mock("@/lib/claude", () => ({ dealReviewCoach: vi.fn(async () => (st.aiCalls++, st.reply)) }));
 import { reviewPlaybook } from "../playbookReview";
 

@@ -6,6 +6,8 @@ import { errorText } from "@/lib/http/errorText";
 import LoadFailedLine from "@/components/ui/LoadFailedLine";
 import { sendJson } from "@/lib/http/fetchJson";
 
+const ERASED_LINE = "This call was erased at a customer's request, so nothing can be added to it.";
+
 /**
  * The rep's notes on a call (2026-11-23; 0316; Gong F9.20). The call's rep writes during or after the call; a note
  * taken live is stamped with the moment in the call and plays from there. The box says who can read notes before
@@ -32,10 +34,13 @@ export function CallNotes({ sessionId, onSeek }: { sessionId: string; onSeek?: (
     try {
       const r = await fetch(`/api/coach/sales-session/${sessionId}/notes`, { cache: "no-store" });
       if (!r.ok) throw new Error(String(r.status));
-      const j = (await r.json()) as { canWrite: boolean; notes: Note[]; notReady?: string };
+      const j = (await r.json()) as { canWrite: boolean; notes: Note[]; notReady?: string; erased?: boolean };
       setNotes(j.notes);
       setCanWrite(j.canWrite);
       setNotReady(j.notReady ?? null);
+      // Erased at a customer's request (perhaps while a save got no answer): the reason is shown and a typed note stays
+      // on screen (cross-exam round 72).
+      if (j.erased) setErasedLine(ERASED_LINE);
       return j.notes;
     } catch {
       setFailed(true);
@@ -109,7 +114,9 @@ export function CallNotes({ sessionId, onSeek }: { sessionId: string; onSeek?: (
       // screen with the reason (supervisor round 71).
       if (r.status === 410 && (r.j as { erased?: boolean } | null)?.erased) {
         setCanWrite(false);
-        setErasedLine(j.error ?? "This call was erased at a customer's request, so nothing can be added to it.");
+        setErasedLine(j.error ?? ERASED_LINE);
+        // The erasure also deleted the notes already on it: they are read again (supervisor round 72).
+        await load();
         return;
       }
       if (!r.ok) throw new Error(j.error ?? "Couldn't save the note.");
@@ -182,7 +189,7 @@ export function CallNotes({ sessionId, onSeek }: { sessionId: string; onSeek?: (
           {draft}
         </p>
       )}
-      {canWrite && (
+      {canWrite && !erasedLine && (
         <div className="mt-2 space-y-1">
           <textarea
             value={draft}

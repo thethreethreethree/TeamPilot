@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { DEAL_JUST_ERASED_LINE } from "@/lib/coach/remote/revenue/dealEraseWait";
 import { readStepDecisions } from "@/lib/coach/remote/revenue/dealSteps";
 import { callerScopedDb } from "@/lib/api/callerScopedDb";
 import { createClient } from "@/lib/supabase/server";
@@ -85,6 +86,7 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ pid
     const r = await writeDealBrief(createAdminClient(), { companyId: deal.company_id, prospectId: pid, actorId: ctx.userId, aiCompanyId: ctx.companyId, calls });
     if (r === "suppressed") return NextResponse.json({ error: "The coach isn't answering on this account right now." }, { status: 409 });
     if (r === "unusable") return NextResponse.json({ error: "The brief didn't come back usable — try again." }, { status: 502 });
+    if (r === "just_erased") return NextResponse.json({ error: DEAL_JUST_ERASED_LINE }, { status: 409 });
     if (r === "failed") return NextResponse.json({ error: "The brief couldn't be saved — try again." }, { status: 500 });
     // Always read: a stored brief (same calls) keeps its decisions, and one another request saved a moment earlier may
     // already have some; a brand-new brief reads as none.

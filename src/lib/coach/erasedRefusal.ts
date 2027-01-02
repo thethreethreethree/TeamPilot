@@ -34,3 +34,31 @@ export async function callIsErased(db: { from: (t: string) => unknown }, session
     return null;
   }
 }
+
+/**
+ * Which of these calls are erased, read in chunks: an Ask leaves them out (they have no words left), and an answer
+ * written before the erasure, still listing one, is not saved (review round 72). null when the read failed or the
+ * column isn't there yet.
+ */
+export async function erasedAmong(db: { from: (t: string) => unknown }, sessionIds: string[]): Promise<Set<string> | null> {
+  const erased = new Set<string>();
+  try {
+    for (let i = 0; i < sessionIds.length; i += 100) {
+      const chunk = sessionIds.slice(i, i + 100);
+      const q = db.from("coaching_sessions") as { select: (c: string) => { in: (k: string, v: string[]) => PromiseLike<{ data: Array<{ id: string; erased_at?: string | null }> | null; error: unknown }> } };
+      const { data, error } = await q.select("id, erased_at").in("id", chunk);
+      if (error || !data) return null;
+      for (const r of data) if (r.erased_at) erased.add(String(r.id));
+    }
+  } catch {
+    return null;
+  }
+  return erased;
+}
+
+/** A write about several calls refused because one was erased in the last few minutes (0618): a retry later can work. */
+export function isJustErasedRefusal(error: unknown): boolean {
+  if (!isCallErasedRefusal(error)) return false;
+  const message = typeof error === "object" && error !== null && "message" in error ? String((error as { message?: unknown }).message ?? "") : String(error);
+  return message.includes("just erased");
+}

@@ -12,6 +12,7 @@ import { rubricByVersion } from "@/lib/coach/pitchScore/rubricRegistry";
 import { treeAllowsRepChecked } from "@/lib/api/treeAccess";
 import { recordAudit } from "@/lib/audit/recordAudit";
 import { visiblePitchIds } from "@/lib/coach/pitchScore/scoreVisibility";
+import { CALL_ERASED_LINE } from "@/lib/coach/erasedRefusal";
 
 /**
  * POST /api/coach/sales-session/pitch-score/override
@@ -50,6 +51,7 @@ const FAILURE_STATUS: Record<string, number> = {
   unknown_item: 422,
   invalid_value: 422,
   section_all_na: 422,
+  call_erased: 410,
   write_failed: 500,
 };
 
@@ -58,6 +60,7 @@ const FAILURE_MESSAGE: Record<string, string> = {
   unknown_item: "That item is not in the current rubric.",
   invalid_value: "That value is not valid for this kind of item.",
   section_all_na: "That would leave nothing in this section that applies. Grade at least one of its items instead.",
+  call_erased: CALL_ERASED_LINE,
   write_failed: "The correction could not be saved.",
 };
 

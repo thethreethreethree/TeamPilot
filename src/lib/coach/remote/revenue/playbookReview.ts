@@ -4,6 +4,8 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { fetchAllPagedResult } from "@/lib/supabase/paginate";
 import { dealReviewCoach } from "@/lib/claude";
 import { CONVERSATION_IS_DATA } from "@/lib/care/toolPrompts";
+import { dealCallJustErased } from "./dealEraseWait";
+import { isCallErasedRefusal } from "@/lib/coach/erasedRefusal";
 import { numberedTranscript } from "@/lib/coach/remote/followThrough";
 import { allowed, DEAL_REVIEW_SYSTEM, parseReview, replayNotes, reviewPrompt, type AiRead, type CallLines, type Element, type NoteEvent } from "./playbook";
 
@@ -23,7 +25,7 @@ export function sameRead(a: AiRead | null, b: AiRead): boolean {
     && a.cites.every((c, i) => c.sessionId === b.cites[i]!.sessionId && c.seq === b.cites[i]!.seq && (c.atMs ?? null) === (b.cites[i]!.atMs ?? null));
 }
 
-export type ReviewResult = { found: number; of: number; calls: number; playbookId: string } | "no_playbook" | "unchanged" | "suppressed" | "unusable" | "failed";
+export type ReviewResult = { found: number; of: number; calls: number; playbookId: string } | "no_playbook" | "unchanged" | "suppressed" | "unusable" | "just_erased" | "failed";
 
 /** `unchanged`: as fillAiFields' (C-AI-27) — an agent skips the AI when these calls were already read against this playbook. */
 export async function reviewPlaybook(admin: SupabaseClient, args: { companyId: string; prospectId: string; actorId: string; calls: CallLines[]; unchanged?: (playbookId: string) => Promise<boolean> }): Promise<ReviewResult> {
@@ -48,6 +50,10 @@ export async function reviewPlaybook(admin: SupabaseClient, args: { companyId: s
     element: e.element, action: e.action, note: e.note, ai: e.ai, actorId: e.actor_id, at: e.created_at,
   }));
   const views = replayNotes(events, elements.length);
+  // Inside 15 minutes of an erasure the review can't be stored (0618): asked before the AI is paid for.
+  const justErased = await dealCallJustErased(admin, prospectId);
+  if (justErased === null) return "failed";
+  if (justErased) return "just_erased";
   const ai = await dealReviewCoach({
     companyId,
     systemPrompt: DEAL_REVIEW_SYSTEM + CONVERSATION_IS_DATA,
@@ -64,6 +70,7 @@ export async function reviewPlaybook(admin: SupabaseClient, args: { companyId: s
     .map(({ read, element }) => ({ company_id: companyId, prospect_id: prospectId, playbook_id: pb.id, element, action: "ai_suggest", ai: read, actor_id: actorId }));
   if (rows.length) {
     const { error } = await admin.from("deal_element_notes").insert(rows);
+    if (isCallErasedRefusal(error)) return "just_erased";
     if (error) {
       console.error(`[deal-playbook] review store failed deal=${prospectId}: ${error.message}`);
       return "failed";

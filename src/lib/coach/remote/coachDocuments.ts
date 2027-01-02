@@ -4,6 +4,7 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { getSession } from "@/lib/data/salesCoach";
 import { isSalesCall } from "@/lib/coach/v5/salesOnly";
 import { hiddenFrom } from "@/lib/coach/remote/hidePhrases";
+import { erasedAmong, isCallErasedRefusal } from "@/lib/coach/erasedRefusal";
 import { askCoach, askCoachDeep, DEEP_BATCH, DEEP_MAX, type Citation } from "./askCoach";
 
 /**
@@ -17,7 +18,7 @@ export const MAX_CONTENT = 12000;
 
 export type DocVersion = { version: number; content: string; citations: Citation[]; instruction: string | null; createdAt: string };
 export type CoachDocument = { id: string; title: string; sessionIds: string[]; createdAt: string; versions: DocVersion[] };
-type Fail = { ok: false; status: 400 | 403 | 404 | 409 | 500 | 502; error: string };
+type Fail = { ok: false; status: 400 | 403 | 404 | 409 | 410 | 500 | 502; error: string };
 
 const mmss = (ms: number) => `${Math.floor(ms / 60000)}:${String(Math.floor((ms % 60000) / 1000)).padStart(2, "0")}`;
 
@@ -77,6 +78,9 @@ async function openAll(db: SupabaseClient, sessionIds: string[]): Promise<{ ok: 
   return { ok: true, labels };
 }
 
+/** Said when an Ask answer lists a call erased since it was written (review round 72). */
+export const ANSWER_ERASED_LINE = "One of these calls was erased at a customer's request after this answer was written, so it can't be saved. Ask again for an answer without that call.";
+
 /** Save an Ask answer as a new document (version 1). */
 export async function saveDocument(args: { db: SupabaseClient; companyId: string; userId: string; title: string; sessionIds: string[]; content: string; citations: unknown }): Promise<{ ok: true; id: string } | Fail> {
   const sessionIds = [...new Set(args.sessionIds)];
@@ -96,11 +100,17 @@ export async function saveDocument(args: { db: SupabaseClient; companyId: string
     return { ok: false, status: 500, error: "Couldn't check these calls — try again." };
   }
   if (sessionIds.some((id) => hidden.has(id))) return { ok: false, status: 404, error: "One of these calls isn't available to you." };
+  // An Ask leaves erased calls out, so an answer still listing one was written before the erasure and may quote the
+  // customer: it is never saved (review round 72). Asking again gives an answer without that call.
+  const erased = await erasedAmong(admin, sessionIds);
+  if (erased === null) return { ok: false, status: 500, error: "Couldn't check these calls — try again." };
+  if (erased.size > 0) return { ok: false, status: 410, error: ANSWER_ERASED_LINE };
   const { data: doc, error } = await admin
     .from("coach_documents")
     .insert({ company_id: args.companyId, owner_id: args.userId, title, session_ids: sessionIds })
     .select("id")
     .maybeSingle();
+  if (isCallErasedRefusal(error)) return { ok: false, status: 410, error: ANSWER_ERASED_LINE };
   if (error || !doc) return { ok: false, status: 500, error: "Couldn't save the document — try again." };
   const { error: vErr } = await admin.from("coach_document_versions").insert({
     document_id: doc.id,
@@ -112,6 +122,7 @@ export async function saveDocument(args: { db: SupabaseClient; companyId: string
     created_by: args.userId,
   });
   // A document row with no version is never listed (listDocuments skips it), so a failed second write shows nothing.
+  if (isCallErasedRefusal(vErr)) return { ok: false, status: 410, error: ANSWER_ERASED_LINE };
   if (vErr) return { ok: false, status: 500, error: "Couldn't save the document — try again." };
   return { ok: true, id: String(doc.id) };
 }
@@ -210,6 +221,8 @@ export async function reviseDocument(args: { db: SupabaseClient; companyId: stri
     .select("version, created_at")
     .maybeSingle();
   if (iErr?.code === "23505") return { ok: false, status: 409, error: "This document was revised at the same time — reload it." };
+  // The erasure deletes a document drawn from an erased call; one being revised at that moment is refused (0618).
+  if (isCallErasedRefusal(iErr)) return { ok: false, status: 410, error: "One of this document's calls was erased at a customer's request, so the document is gone." };
   if (iErr || !row) return { ok: false, status: 500, error: "Couldn't save the revision — try again." };
   return { ok: true, suppressed: false, version: { version: Number(row.version), content, citations, instruction, createdAt: String(row.created_at) } };
 }

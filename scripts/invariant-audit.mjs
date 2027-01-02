@@ -3298,6 +3298,7 @@ const RAW_STORAGE_WRITERS = new Map([
 // Fixed in two commits (0349ef69 and this one). The rule: the LAST .order() of a statement that calls .range(from, to)
 // is "id", or the read is listed here with the key that is unique for it.
 const PAGING_UNIQUE_ALLOWLIST = new Map([
+  ["src/lib/coach/remote/revenue/dealEraseWait.ts::remote_prospect_calls::session_id", "a call links to one deal (0303 remote_prospect_calls_once, unique (session_id)): session_id is unique (deal erase window, review round 72)."],
   ["src/app/api/finance/ar/dunning/route.ts::fin_dunning_worklist::days_overdue,invoice_id", "the view is one row per outstanding invoice (0159, o.id as invoice_id; the customer join is by id): invoice_id is unique (dunning worklist paged, review 2026-12-21)."],
   ["src/app/api/finance/budgets/[id]/route.ts::fin_budget_variance::code,period_index,budget_line_id", "the view is one row per budget line (0571, from fin_budget_lines bl, bl.id as budget_line_id): budget_line_id is unique (budget lines paged, review 2026-12-21)."],
   ["src/app/api/finance/segments/route.ts::fin_net_profit_by_customer::revenue,customer_id", "the view groups by customer_id (0177): one row per customer (segments customers paged, review 2026-12-21)."],

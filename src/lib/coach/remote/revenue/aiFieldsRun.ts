@@ -3,6 +3,8 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { fetchAllPagedResult } from "@/lib/supabase/paginate";
 import { aiFieldsCoach } from "@/lib/claude";
 import { CONVERSATION_IS_DATA } from "@/lib/care/toolPrompts";
+import { dealCallJustErased } from "./dealEraseWait";
+import { isCallErasedRefusal } from "@/lib/coach/erasedRefusal";
 import { numberedTranscript } from "@/lib/coach/remote/followThrough";
 import { nextState, type CallLines } from "./playbook";
 import { AI_FIELDS_SYSTEM, fieldsPrompt, parseFields, replayFields, sameValue, type AiField, type FieldEvent } from "./aiFields";
@@ -13,7 +15,7 @@ import { AI_FIELDS_SYSTEM, fieldsPrompt, parseFields, replayFields, sameValue, t
  * the field's state allows one (a person's value is never overwritten) and it differs from the answer already there.
  * Every read and write is pinned to the company: the write uses the service role.
  */
-export type FillResult = { found: number; of: number; calls: number; setId: string } | "no_fields" | "unchanged" | "suppressed" | "unusable" | "failed";
+export type FillResult = { found: number; of: number; calls: number; setId: string } | "no_fields" | "unchanged" | "suppressed" | "unusable" | "just_erased" | "failed";
 
 type Row = { field_id: string; field_type: FieldEvent["fieldType"]; action: FieldEvent["action"]; value: FieldEvent["value"]; cites: FieldEvent["cites"]; actor_id: string; created_at: string };
 export const VALUE_COLS = "field_id, field_type, action, value, cites, actor_id, created_at";
@@ -43,6 +45,10 @@ export async function fillAiFields(admin: SupabaseClient, args: { companyId: str
   const events = await readFieldEvents(admin, companyId, prospectId);
   if (!events) return "failed";
   const views = replayFields(events, fields);
+  // Inside 15 minutes of an erasure the AI's answers can't be stored (0618): asked before the AI is paid for.
+  const justErased = await dealCallJustErased(admin, prospectId);
+  if (justErased === null) return "failed";
+  if (justErased) return "just_erased";
   const ai = await aiFieldsCoach({ companyId, systemPrompt: AI_FIELDS_SYSTEM + CONVERSATION_IS_DATA, userMessage: fieldsPrompt(fields, calls, numberedTranscript), sessionId: calls[0]!.sessionId });
   if (ai.suppressed) return "suppressed";
   const answers = ai.text.trim() ? parseFields(ai.text, fields, calls) : null;
@@ -57,6 +63,7 @@ export async function fillAiFields(admin: SupabaseClient, args: { companyId: str
   });
   if (rows.length) {
     const { error } = await admin.from("deal_ai_field_values").insert(rows);
+    if (isCallErasedRefusal(error)) return "just_erased";
     if (error) {
       console.error(`[deal-ai-fields] store failed deal=${prospectId}: ${error.message}`);
       return "failed";

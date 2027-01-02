@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { DEAL_JUST_ERASED_LINE } from "@/lib/coach/remote/revenue/dealEraseWait";
 import { z } from "zod";
 import { callerScopedDb } from "@/lib/api/callerScopedDb";
 import { createClient } from "@/lib/supabase/server";
@@ -159,6 +160,7 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ pid
     const rr = await reviewPlaybook(createAdminClient(), { companyId, prospectId: pid, actorId: ctx.userId, calls });
     if (rr === "suppressed") return NextResponse.json({ error: "The coach isn't answering on this account right now." }, { status: 409 });
     if (rr === "unusable") return NextResponse.json({ error: "The review didn't come back usable — try again." }, { status: 502 });
+    if (rr === "just_erased") return NextResponse.json({ error: DEAL_JUST_ERASED_LINE }, { status: 409 });
     if (rr === "no_playbook") return NextResponse.json({ error: "Your company hasn't chosen a playbook yet." }, { status: 409 });
     if (rr === "failed" || rr === "unchanged") return NextResponse.json({ error: "The review ran but couldn't be saved — try again." }, { status: 500 });
     return NextResponse.json({ ok: true, found: rr.found, of: rr.of, calls: rr.calls });

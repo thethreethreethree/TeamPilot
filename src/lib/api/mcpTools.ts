@@ -5,6 +5,7 @@ import { hiddenInCompanyFrom } from "@/lib/coach/remote/hidePhrases";
 import { DEAL_CALLS, DEAL_LINES, loadCallsByIds } from "@/lib/coach/remote/revenue/dealCalls";
 import { isSalesCall } from "@/lib/coach/v5/salesOnly";
 import { writeDealBrief } from "@/lib/coach/remote/revenue/dealBriefRun";
+import { DEAL_JUST_ERASED_LINE } from "@/lib/coach/remote/revenue/dealEraseWait";
 import { basisSessions } from "@/lib/coach/remote/revenue/dealBrief";
 import { callsBlock, type CallLines } from "@/lib/coach/remote/revenue/playbook";
 import { numberedTranscript } from "@/lib/coach/remote/followThrough";
@@ -210,6 +211,7 @@ export async function runTool(admin: SupabaseClient, companyId: string, name: st
     const r = await writeDealBrief(admin, { companyId, prospectId: String(deal.id), actorId, aiCompanyId: companyId, calls });
     if (r === "suppressed") throw new ToolError("EloState's AI isn't answering for this company right now.");
     if (r === "unusable") throw new ToolError("The brief didn't come back usable. Try again.");
+    if (r === "just_erased") throw new ToolError(DEAL_JUST_ERASED_LINE);
     if (r === "failed") throw new Error("brief not saved");
     return JSON.stringify({ brief: r.brief, writtenAt: r.createdAt, alreadyExisted: r.stored });
   }

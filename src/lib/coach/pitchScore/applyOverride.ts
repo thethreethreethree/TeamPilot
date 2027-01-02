@@ -4,6 +4,7 @@ import { scorePitch, type GradedElement, type DetectedBonus, type DetectedViolat
 import { GRADE_CREDIT, type ElementGrade, type Grade } from "./rubric";
 import { rubricByVersion, type Rubric } from "./rubricRegistry";
 import type { StoredPitch } from "./readPitchScore";
+import { isCallErasedRefusal } from "@/lib/coach/erasedRefusal";
 
 /**
  * Apply a manager's correction to one item and recompute the score.
@@ -39,7 +40,7 @@ export type OverrideRequest = {
 
 export type OverrideResult =
   | { ok: true; overrideId: string; base: number; total: number; qualifying: boolean }
-  | { ok: false; reason: "not_found" | "unknown_item" | "invalid_value" | "section_all_na" | "write_failed" };
+  | { ok: false; reason: "not_found" | "unknown_item" | "invalid_value" | "section_all_na" | "call_erased" | "write_failed" };
 
 /** What the corrected pitch would score. Pure, so the recompute can be tested without a database. */
 export function recomputeWithOverride(
@@ -170,6 +171,8 @@ export async function applyOverride(
     p_band: BAND_LABEL[gamificationBandFor(score.total)],
   });
 
+  // A reason about an erased call's score is never stored (0618): said as that, not as a failure to retry.
+  if (isCallErasedRefusal(error)) return { ok: false, reason: "call_erased" };
   if (error || typeof data !== "string") {
     // Logged with the detail, returned as a reason code: the database's message can name columns
     // and constraints (CWE-209), and the caller only needs to know it did not happen.

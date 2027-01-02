@@ -29,6 +29,9 @@ export function CallLiveTips({ sessionId, live, isRep }: { sessionId: string; li
   // after a higher one was dismissed must still show (cross-exam round 71).
   const seenKey = `elostate:live-tip-dismissed:${sessionId}`;
   const [dismissed, setDismissedState] = useState<ReadonlySet<number>>(() => new Set());
+  // The highest id dismissed, as the page kept it before the set (the tab was open across the update): those stay
+  // dismissed (supervisor round 72).
+  const [olderSeen, setOlderSeen] = useState(0);
   const dismiss = (id: number) => {
     const next = new Set(dismissed).add(id);
     setDismissedState(next);
@@ -65,6 +68,13 @@ export function CallLiveTips({ sessionId, live, isRep }: { sessionId: string; li
       kept = [];
     }
     setDismissedState(new Set(kept));
+    let older = 0;
+    try {
+      older = Number(sessionStorage.getItem(`elostate:live-tip-seen:${sessionId}`)) || 0;
+    } catch {
+      older = 0;
+    }
+    setOlderSeen(older);
   }, [sessionId]);
 
   useEffect(() => {
@@ -80,7 +90,7 @@ export function CallLiveTips({ sessionId, live, isRep }: { sessionId: string; li
   }, [load, live]);
 
   // The oldest tip not yet seen, one at a time, so two tips inside one check are both shown (supervisor round 70).
-  const unseen = (tips ?? []).filter((t) => !dismissed.has(t.id) && !t.you);
+  const unseen = (tips ?? []).filter((t) => t.id > olderSeen && !dismissed.has(t.id) && !t.you);
   const newest = unseen[0];
   const showCard = isRep && live && !!newest;
 

@@ -3,6 +3,7 @@ import { telnyxApi, telnyxConfig } from "@/lib/telephony/telnyx";
 import { z } from "zod";
 import { createClient } from "@/lib/supabase/server";
 import { callerScopedDb } from "@/lib/api/callerScopedDb";
+import { callErasedResponse, callIsErased } from "@/lib/coach/erasedRefusal";
 import { readBody } from "@/lib/api/validate";
 import {
   getSession,
@@ -140,6 +141,8 @@ export async function PATCH(
     }
     const renamed = await renameSession(id, body.clientLabel);
     if (!renamed) {
+      // An erased call's name is never stored again (0618); renameSession keeps the reason to itself, so it is asked.
+      if (await callIsErased(supabase, id)) return callErasedResponse();
       return NextResponse.json({ error: "Couldn't rename the session." }, { status: 500 });
     }
     updated = renamed;

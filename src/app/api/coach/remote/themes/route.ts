@@ -13,6 +13,7 @@ import { NON_SALES_KINDS } from "@/lib/coach/v5/nonSalesSubjects";
 import { themeSpotterCoach } from "@/lib/claude";
 import { CONVERSATION_IS_DATA } from "@/lib/care/toolPrompts";
 import { MAX_CALLS, MAX_LINES_PER_CALL, THEME_SYSTEM, parseThemes, themePrompt, type CallLines, type Theme } from "@/lib/coach/remote/themeSpotter";
+import { isCallErasedRefusal } from "@/lib/coach/erasedRefusal";
 
 export const maxDuration = 300;
 
@@ -271,7 +272,11 @@ export async function POST(req: NextRequest) {
       console.error(`[themes] read failed analysis=${analysisId}:`, e);
     }
     const { error } = await admin.from("theme_analysis_results").insert({ analysis_id: analysisId, company_id: mgr.companyId, status, themes });
-    if (error && error.code !== "23505") console.error(`[themes] result write failed analysis=${analysisId}: ${error.message}`);
+    if (isCallErasedRefusal(error)) {
+      // A call was erased while this read ran (0618): its themes are not stored; the read ends as failed, with no words.
+      const { error: fErr } = await admin.from("theme_analysis_results").insert({ analysis_id: analysisId, company_id: mgr.companyId, status: "failed", themes: [] });
+      if (fErr && fErr.code !== "23505") console.error(`[themes] failed-result write failed analysis=${analysisId}: ${fErr.message}`);
+    } else if (error && error.code !== "23505") console.error(`[themes] result write failed analysis=${analysisId}: ${error.message}`);
   });
   return NextResponse.json({ id: analysisId, calls: callIds.length }, { status: 202 });
 }

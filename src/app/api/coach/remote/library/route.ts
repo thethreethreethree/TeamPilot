@@ -19,6 +19,7 @@ import { archivedFolderIds, canPlay, folderPathParts, FolderPathError, folderPat
 import { conversationDurationSeconds } from "@/lib/coach/conversationDuration";
 import { ASSETS_BUCKET, assetUrlToStoragePath, getAssetObjectInfo, signAssetUrls } from "@/lib/storage/assets";
 import { readJsonObject } from "@/lib/api/readJsonObject";
+import { callErasedResponse, isCallErasedRefusal } from "@/lib/coach/erasedRefusal";
 
 /** Missing silenced copies of trimmed calls are made after the answer (ffmpeg, traced in next.config.ts). */
 export const maxDuration = 300;
@@ -657,6 +658,7 @@ export async function POST(req: NextRequest) {
       })
       .select("id")
       .maybeSingle();
+    if (isCallErasedRefusal(error)) return callErasedResponse();
     if (error || !snip) {
       console.error(`[library] snippet insert failed: ${error?.message ?? "no row"}`);
       return NextResponse.json({ error: "Couldn't save the clip." }, { status: 500 });
@@ -671,6 +673,7 @@ export async function POST(req: NextRequest) {
         .insert({ company_id: ctx.companyId, folder_id: folderId, session_id: sessionId, snippet_id: snippetId, rep_id: session.agentId, note, added_by: ctx.userId })
         .select("id")
         .maybeSingle();
+  if (isCallErasedRefusal(itemErr)) return callErasedResponse();
   if (itemErr || !item) {
     console.error(`[library] item insert failed: ${itemErr?.message ?? "no row"}`);
     return NextResponse.json({ error: "Couldn't add it." }, { status: 500 });

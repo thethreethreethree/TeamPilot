@@ -180,6 +180,14 @@ describe("a dispute that was not recorded is never reported as sent", () => {
     expect(body.error).toMatch(/not sent/i);
   });
 
+  it("a note on an erased call's score says the call was erased (410), not 'try again' (review round 72)", async () => {
+    setup();
+    insertError = { message: "RSS: call erased — this call's words were erased on request, so nothing written from them is stored again" };
+    const res = await POST(req(GOOD));
+    expect(res.status).toBe(410);
+    expect(await res.json()).toEqual({ error: "This call was erased at a customer's request, so nothing can be added to it.", erased: true });
+  });
+
   it("does not leak the database's message to the rep", async () => {
     setup();
     insertError = { message: "new row violates row-level security policy for table events" };

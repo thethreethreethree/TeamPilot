@@ -7,6 +7,7 @@ import { callerScopedDb } from "@/lib/api/callerScopedDb";
 import { callerCompanyId } from "@/lib/api/callerCompanyId";
 import { readBody } from "@/lib/api/validate";
 import { rateLimit } from "@/lib/api/rateLimit";
+import { callErasedResponse, isCallErasedRefusal } from "@/lib/coach/erasedRefusal";
 
 /**
  * POST /api/coach/sales-session/pitch-score/dispute
@@ -115,6 +116,8 @@ export async function POST(req: NextRequest) {
     },
   });
 
+  // A note about an erased call's score is never stored (0618); the screen is told why.
+  if (isCallErasedRefusal(error)) return callErasedResponse();
   if (error) {
     // eslint-disable-next-line no-console
     console.error(`[pitch-dispute] event insert failed pitch=${body.pitchId}: ${error.message}`);

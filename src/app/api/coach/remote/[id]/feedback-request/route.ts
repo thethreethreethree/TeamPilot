@@ -9,6 +9,7 @@ import { isRemoteContext } from "@/lib/coach/sessionContext";
 import { isRequestOpen, loadCoachingEvents } from "@/lib/coach/remote/feedback";
 import { notifyFeedbackRequested } from "@/lib/coach/gamification/notify";
 import { readJsonObject } from "@/lib/api/readJsonObject";
+import { callErasedResponse, isCallErasedRefusal } from "@/lib/coach/erasedRefusal";
 
 /**
  * /api/coach/remote/:id/feedback-request — a rep asks for feedback on their own phone/video call (RSS Phase 4,
@@ -205,6 +206,8 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
     .insert({ company_id: session.companyId, session_id: id, requester_id: ctx.userId, recipient_id: recipientId, message })
     .select("id, created_at")
     .maybeSingle();
+  // A message about an erased call is never stored (0618).
+  if (isCallErasedRefusal(error)) return callErasedResponse();
   if (error || !inserted) {
     if (error && MISSING.has(String(error.code))) {
       return NextResponse.json({ error: "Feedback requests are not available on this account yet." }, { status: 503 });

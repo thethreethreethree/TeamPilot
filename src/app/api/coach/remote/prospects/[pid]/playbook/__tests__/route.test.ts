@@ -34,6 +34,8 @@ const st = vi.hoisted(() => ({
   ai: { text: "", suppressed: false } as { text: string; suppressed?: boolean },
 }));
 vi.mock("server-only", () => ({}));
+// No call of the deal was erased in the last 15 minutes (review round 72 checks it before the AI runs).
+vi.mock("@/lib/coach/remote/revenue/dealEraseWait", async (o) => ({ ...(await o<typeof import("@/lib/coach/remote/revenue/dealEraseWait")>()), dealCallJustErased: async () => false }));
 vi.mock("@/lib/api/rateLimit", () => ({ rateLimit: () => null }));
 vi.mock("@/lib/api/resolveApiAuth", () => ({ resolveApiAuth: vi.fn(async () => ({ userId: "rep-1", companyId: "co1", isAdmin: false })) }));
 vi.mock("@/lib/supabase/server", () => ({ createClient: vi.fn() }));

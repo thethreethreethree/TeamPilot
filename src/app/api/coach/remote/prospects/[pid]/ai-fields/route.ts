@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse, after } from "next/server";
+import { DEAL_JUST_ERASED_LINE } from "@/lib/coach/remote/revenue/dealEraseWait";
 import { z } from "zod";
 import { callerScopedDb } from "@/lib/api/callerScopedDb";
 import { createClient } from "@/lib/supabase/server";
@@ -140,6 +141,7 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ pid
     const fr = await fillAiFields(createAdminClient(), { companyId, prospectId: pid, actorId: ctx.userId, calls });
     if (fr === "suppressed") return NextResponse.json({ error: "The coach isn't answering on this account right now." }, { status: 409 });
     if (fr === "unusable") return NextResponse.json({ error: "The AI's answer didn't come back usable — try again." }, { status: 502 });
+    if (fr === "just_erased") return NextResponse.json({ error: DEAL_JUST_ERASED_LINE }, { status: 409 });
     if (fr === "no_fields") return NextResponse.json({ error: "Your company hasn't set up AI fields yet." }, { status: 409 });
     if (fr === "failed" || fr === "unchanged") return NextResponse.json({ error: "The fields were read but couldn't be saved — try again." }, { status: 500 });
     return NextResponse.json({ ok: true, found: fr.found, of: fr.of, calls: fr.calls });

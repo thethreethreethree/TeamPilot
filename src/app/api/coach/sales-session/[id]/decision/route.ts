@@ -5,6 +5,7 @@ import { getCurrentCompanyId } from "@/lib/supabase/auth-helpers";
 import { rateLimit } from "@/lib/api/rateLimit";
 import { readBody, SystemResponseSchema } from "@/lib/api/validate";
 import { getSession } from "@/lib/data/salesCoach";
+import { callErasedResponse, isCallErasedRefusal } from "@/lib/coach/erasedRefusal";
 
 /**
  * POST /api/coach/sales-session/[id]/decision (audit F1, 2026-06-27)
@@ -73,6 +74,7 @@ export async function POST(
       system_response: body.systemResponse ?? null,
     },
   });
+  if (isCallErasedRefusal(error)) return callErasedResponse();
   if (error) {
     console.error("[decision POST] insert failed:", error.message);
     return NextResponse.json({ ok: false, error: "Couldn't save your decision. Try again." }, { status: 500 });

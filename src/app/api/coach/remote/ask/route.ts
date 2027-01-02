@@ -9,6 +9,7 @@ import { askRunKey } from "@/lib/coach/remote/askRunKey";
 import { withAiRunClaim } from "@/lib/api/aiRunClaim";
 import type { RecordLabel } from "@/lib/coach/remote/askCoach";
 import { readJsonObject } from "@/lib/api/readJsonObject";
+import { CALL_ERASED_LINE, erasedAmong } from "@/lib/coach/erasedRefusal";
 
 /**
  * /api/coach/remote/ask — Ask Coach across calls, and your saved chats (RSS Phase 6, Gong F13.8, F13.13; 0281).
@@ -105,8 +106,22 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: kind === "account" ? "Nothing is on record for this account yet: no deal you can see and nothing logged. Add a deal to it or log a call first." : "Nothing is on record for this person yet: no deal you can see, no change and nothing logged. Add them to a deal or log a call first." }, { status: 409 });
     }
   }
+  // An erased call has no words left (§3.1.1): the Ask leaves it out and says which calls it read, so its answer can be
+  // saved as a document (review round 72). A failed check asks as before; the database still refuses the write for a
+  // few minutes after an erasure.
+  let askedIds = sessionIds;
+  if (sessionIds.length > 0) {
+    const erased = await erasedAmong(db, sessionIds);
+    if (erased && erased.size > 0) {
+      askedIds = sessionIds.filter((id) => !erased.has(id));
+      if (askedIds.length === 0) return NextResponse.json({ error: sessionIds.length === 1 ? CALL_ERASED_LINE : "These calls were erased at a customer's request, so there's nothing left in them to ask about.", erased: true }, { status: 410 });
+      if (body.deep === true && askedIds.length <= DEEP_BATCH) {
+        return NextResponse.json({ error: `${erased.size} of these calls ${erased.size === 1 ? "was" : "were"} erased at a customer's request, leaving ${askedIds.length}. Ask about those as a regular question.` }, { status: 409 });
+      }
+    }
+  }
   const deep = body.deep === true;
-  const key = askRunKey(ctx.userId, { question, sessionIds, chatId, deep, notes, scope });
+  const key = askRunKey(ctx.userId, { question, sessionIds: askedIds, chatId, deep, notes, scope });
   return withAiRunClaim({ key, companyId: ctx.companyId, maxDurationSeconds: maxDuration, label: "remote-ask" }, async () => {
     if (recordOnly && record !== undefined && recordLabel) {
       const r = await askRecordOnly({ companyId: ctx.companyId, question, record, recordLabel, notes });
@@ -116,14 +131,14 @@ export async function POST(req: NextRequest) {
     }
     // Engage plan E18 (Gong F13.12): deep — 11 to 50 calls, 10 at a time, combined; not saved.
     if (deep) {
-      const r = await askCoachDeep({ db, companyId: ctx.companyId, userId: ctx.userId, sessionIds, question, record, recordLabel, notes });
+      const r = await askCoachDeep({ db, companyId: ctx.companyId, userId: ctx.userId, sessionIds: askedIds, question, record, recordLabel, notes });
       if (!r.ok) return NextResponse.json({ error: r.error }, { status: r.status });
       if (r.suppressed) return NextResponse.json({ answer: null, suppressed: true });
-      return NextResponse.json({ answer: r.answer, citations: r.citations, batches: r.batches, skipped: r.skipped ?? 0, recordIncluded });
+      return NextResponse.json({ answer: r.answer, citations: r.citations, batches: r.batches, skipped: r.skipped ?? 0, recordIncluded, sessionIds: askedIds });
     }
-    const r = await askCoach({ db, companyId: ctx.companyId, userId: ctx.userId, sessionIds, question, chatId, record, recordLabel, notes });
+    const r = await askCoach({ db, companyId: ctx.companyId, userId: ctx.userId, sessionIds: askedIds, question, chatId, record, recordLabel, notes });
     if (!r.ok) return NextResponse.json({ error: r.error }, { status: r.status });
     if (r.suppressed) return NextResponse.json({ answer: null, suppressed: true });
-    return NextResponse.json({ answer: r.answer, chatId: r.chatId, citations: r.citations, recordIncluded, saved: r.saved !== false });
+    return NextResponse.json({ answer: r.answer, chatId: r.chatId, citations: r.citations, recordIncluded, saved: r.saved !== false, sessionIds: askedIds });
   });
 }

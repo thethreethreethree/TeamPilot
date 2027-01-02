@@ -330,7 +330,7 @@ export function AskCalls({ title, calls, starters = [], onDemand = false, dealId
         return;
       }
       let res: Response | null = null;
-      type AskAnswer = { answer?: string | null; citations?: Citation[]; error?: string; skipped?: number; recordIncluded?: boolean; building?: boolean; saved?: boolean; chatId?: string | null };
+      type AskAnswer = { answer?: string | null; citations?: Citation[]; error?: string; skipped?: number; recordIncluded?: boolean; building?: boolean; saved?: boolean; chatId?: string | null; sessionIds?: unknown };
       let j: AskAnswer | null = null;
       try {
         res = await fetch("/api/coach/remote/ask", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ question, sessionIds: askedIds, ...(deepAsk ? { deep: true } : {}), ...(dealId ? { prospectId: dealId } : accountId ? { accountId } : contactId ? { contactId } : {}), ...(notesSent ? { notes: notesSent } : {}) }) });
@@ -351,9 +351,12 @@ export function AskCalls({ title, calls, starters = [], onDemand = false, dealId
       // saved: true (the canned no-transcript line, no AI run) is never marked; a server without the flag marks a
       // missing chat (cross-exam round 62).
       setAnswerUnsaved(!!j.answer && (deepAsk || j.saved === false || (j.saved !== true && !j.chatId)));
-      setAnswer({ text: (j.answer ?? "The coach isn't answering on this account right now.") + (j.skipped ? `\n\n(${j.skipped} of the calls couldn't be opened and were left out.)` : ""), citations: j.citations ?? [], recordLeftOut: !!recordWord && j.recordIncluded === false });
+      // The calls the coach read: an erased call is left out (review round 72), so saving the answer lists only those.
+      const readIds = Array.isArray(j.sessionIds) && j.sessionIds.length > 0 && j.sessionIds.every((x): x is string => typeof x === "string") ? j.sessionIds : askedIds;
+      const erasedOut = askedIds.length - readIds.length;
+      setAnswer({ text: (j.answer ?? "The coach isn't answering on this account right now.") + (j.skipped ? `\n\n(${j.skipped} of the calls couldn't be opened and were left out.)` : "") + (j.answer && erasedOut > 0 ? `\n\n(${erasedOut} of the calls ${erasedOut === 1 ? "was" : "were"} erased at a customer's request and left out.)` : ""), citations: j.citations ?? [], recordLeftOut: !!recordWord && j.recordIncluded === false });
       // Only a real coach answer to a question can be kept (not an agent run, not "isn't answering").
-      if (j.answer) setLastAsk({ question, sessionIds: askedIds, text: j.answer, citations: j.citations ?? [] });
+      if (j.answer) setLastAsk({ question, sessionIds: readIds, text: j.answer, citations: j.citations ?? [] });
     } finally {
       setBusy(false);
     }

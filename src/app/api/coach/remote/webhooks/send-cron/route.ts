@@ -72,8 +72,37 @@ export async function GET(req: NextRequest) {
         continue;
       }
     }
+    // The content is assembled before the claim, and its fingerprint is kept on the claim (cross-exam round 72): a try
+    // sent but never recorded (the run stopped) still leaves what it sent on record, so the next try can't send changed
+    // content under the same id. Reads only; a run that loses the claim sends nothing.
+    let payload = d.payload;
+    let readFailed: string | null = null;
+    let contentSha: string | null = null;
+    const pinned = d.event === "call.brief_ready" ? (d.payload as { transcriptVersion?: unknown } | null)?.transcriptVersion : undefined;
+    const briefVersion: number | null = typeof pinned === "number" && typeof (d.payload as { sessionId?: unknown } | null)?.sessionId === "string" ? pinned : null;
+    if (CALL_CONTENT_EVENTS.includes(d.event)) {
+      const sid = (d.payload as { sessionId?: unknown } | null)?.sessionId;
+      const extra = d.event === "call.brief_ready" ? { transcriptVersion: briefVersion } : {};
+      try {
+        const built =
+          typeof sid === "string"
+            ? await buildCrmCall(admin, d.company_id, sid, origin, d.event === "call.brief_ready" && briefVersion !== null ? { version: briefVersion } : undefined)
+            : null;
+        payload = built ? { ...built, ...extra } : { call: { id: sid ?? null }, missing: true, ...extra };
+        contentSha = createHash("sha256").update(JSON.stringify(payload)).digest("hex");
+      } catch (e) {
+        // A read failed: sending now would deliver a call with its summary or follow-up silently empty, and a CRM that
+        // accepts it would close the delivery for good. Record a failed attempt without sending, so it retries.
+        if (!(e instanceof CrmReadError)) throw e;
+        console.error(`[webhooks/send-cron] payload not assembled delivery=${d.delivery_id}: ${e.message}`);
+        readFailed = "Couldn't assemble the call; will retry.";
+      }
+    }
     // Claim this attempt before sending (0384): two overlapping runs both see it due, and only the claim's winner sends.
-    const { error: cErr } = await admin.from("webhook_send_claims").insert({ delivery_id: d.delivery_id, attempt_no: d.attempts + 1, company_id: d.company_id });
+    const claim = { delivery_id: d.delivery_id, attempt_no: d.attempts + 1 };
+    let { error: cErr } = await admin.from("webhook_send_claims").insert({ ...claim, company_id: d.company_id, ...(contentSha && !readFailed ? { content_sha: contentSha } : {}) });
+    // Before 0618 is applied the claim has no fingerprint column: claimed without it (the attempt row still keeps one).
+    if (cErr && isMissingColumnError(cErr, "content_sha")) ({ error: cErr } = await admin.from("webhook_send_claims").insert({ ...claim, company_id: d.company_id }));
     if (cErr) {
       if (cErr.code !== "23505") {
         // Not "another run has it": the claim itself can't be written, so nothing can be sent safely. Loud (§1.5.3).
@@ -103,15 +132,10 @@ export async function GET(req: NextRequest) {
       }
       superseded += 1;
     };
-    let payload = d.payload;
-    let readFailed: string | null = null;
-    let contentSha: string | null = null;
-    let briefVersion: number | null = null;
     if (d.event === "call.brief_ready") {
-      const v = (d.payload as { transcriptVersion?: unknown } | null)?.transcriptVersion;
+      const v = briefVersion;
       const s = (d.payload as { sessionId?: unknown } | null)?.sessionId;
       if (typeof v === "number" && typeof s === "string") {
-        briefVersion = v;
         const [{ data: later, error: lErr }, { data: newest, error: nErr }] = await Promise.all([
           admin
             .from("webhook_deliveries")
@@ -154,40 +178,23 @@ export async function GET(req: NextRequest) {
         }
       }
     }
-    if (!readFailed && CALL_CONTENT_EVENTS.includes(d.event)) {
-      const sid = (d.payload as { sessionId?: unknown } | null)?.sessionId;
-      const extra = d.event === "call.brief_ready" ? { transcriptVersion: briefVersion } : {};
-      try {
-        const built =
-          typeof sid === "string"
-            ? await buildCrmCall(admin, d.company_id, sid, origin, d.event === "call.brief_ready" && briefVersion !== null ? { version: briefVersion } : undefined)
-            : null;
-        payload = built ? { ...built, ...extra } : { call: { id: sid ?? null }, missing: true, ...extra };
-        contentSha = createHash("sha256").update(JSON.stringify(payload)).digest("hex");
-      } catch (e) {
-        // A read failed: sending now would deliver a call with its summary or follow-up silently empty, and a CRM that
-        // accepts it would close the delivery for good. Record a failed attempt without sending, so it retries.
-        if (!(e instanceof CrmReadError)) throw e;
-        console.error(`[webhooks/send-cron] payload not assembled delivery=${d.delivery_id}: ${e.message}`);
-        readFailed = "Couldn't assemble the call; will retry.";
-      }
-    }
     // One delivery id, one content (cross-exam round 71): the call is assembled at send time, so a retry can differ from
     // what the try before it sent (a follow-up written, the summary rewritten). A CRM that stored the first try and
     // de-duplicates on the id would drop the second, so a changed retry is queued as a new delivery instead.
+    // The earlier tries' fingerprints are on their claims (taken before sending) and their attempt rows (after).
     if (!readFailed && contentSha && d.attempts > 0) {
-      const { data: prior, error: pErr } = await admin
-        .from("webhook_attempts")
-        .select("attempt_no, content_sha")
-        .eq("company_id", d.company_id)
-        .eq("delivery_id", d.delivery_id)
-        .order("attempt_no", { ascending: false })
-        .limit(10);
-      if (pErr && !isMissingColumnError(pErr, "content_sha")) {
-        console.error(`[webhooks/send-cron] earlier try unreadable delivery=${d.delivery_id}: ${pErr.message}`);
+      const earlier = (t: "webhook_attempts" | "webhook_send_claims") =>
+        admin.from(t).select("attempt_no, content_sha").eq("company_id", d.company_id).eq("delivery_id", d.delivery_id).order("attempt_no", { ascending: false }).limit(12);
+      const [{ data: prior, error: pErr }, { data: claimed, error: clErr }] = await Promise.all([earlier("webhook_attempts"), earlier("webhook_send_claims")]);
+      const rErr = [pErr, clErr].find((e) => e && !isMissingColumnError(e, "content_sha"));
+      if (rErr) {
+        console.error(`[webhooks/send-cron] earlier try unreadable delivery=${d.delivery_id}: ${rErr.message}`);
         readFailed = "Couldn't check what the earlier try sent; will retry.";
       } else {
-        const sentBefore = ((prior ?? []) as Array<{ content_sha?: unknown }>).find((x) => typeof x.content_sha === "string")?.content_sha;
+        const tries = ([...(prior ?? []), ...(claimed ?? [])] as Array<{ attempt_no?: unknown; content_sha?: unknown }>)
+          .filter((x) => typeof x.content_sha === "string" && Number(x.attempt_no) < d.attempts + 1)
+          .sort((a, b) => Number(b.attempt_no) - Number(a.attempt_no));
+        const sentBefore = tries[0]?.content_sha;
         if (typeof sentBefore === "string" && sentBefore !== contentSha) {
           const { error: qErr } = await admin.from("webhook_deliveries").insert({
             company_id: d.company_id, endpoint_id: d.endpoint_id, event: d.event, payload: d.payload,

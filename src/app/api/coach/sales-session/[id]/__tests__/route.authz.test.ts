@@ -63,6 +63,29 @@ describe("rename is owner-only", () => {
   });
 });
 
+describe("renaming an erased call (cross-exam round 72)", () => {
+  const withErased = (erasedAt: string | null) =>
+    vi.mocked(createClient).mockResolvedValue({
+      auth: { getUser: async () => ({ data: { user: { id: "owner" } } }) },
+      from: () => ({ select: () => ({ eq: () => ({ maybeSingle: async () => ({ data: { erased_at: erasedAt }, error: null }) }) }) }),
+    } as never);
+  it("says the call was erased (410) when the name is refused", async () => {
+    withErased("2027-01-02T10:00:00Z");
+    vi.mocked(getSession).mockResolvedValue({ id: "s1", agentId: "owner" } as never);
+    vi.mocked(renameSession).mockResolvedValue(null as never);
+    const res = await PATCH(req({ clientLabel: "Jane Doe" }), ctx("s1"));
+    expect(res.status).toBe(410);
+    expect((await res.json()).erased).toBe(true);
+  });
+  it("a rename that failed on a call not erased stays a 500", async () => {
+    withErased(null);
+    vi.mocked(getSession).mockResolvedValue({ id: "s1", agentId: "owner" } as never);
+    vi.mocked(renameSession).mockResolvedValue(null as never);
+    const res = await PATCH(req({ clientLabel: "Jane Doe" }), ctx("s1"));
+    expect(res.status).toBe(500);
+  });
+});
+
 describe("status transition stays company-scoped (intentional manager workflow)", () => {
   it("lets a non-owner (manager) end a rep's session", async () => {
     mockAuth("manager");

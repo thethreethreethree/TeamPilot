@@ -905,6 +905,7 @@ async function doAction(admin: SupabaseClient, a: AgentRow, deal: { id: string; 
     if (!pending) shared?.briefs.set(key, write);
     const r = await write;
     if (r === "suppressed") return { kind: "brief", ok: true, detail: "The AI is off for this company; no brief written." };
+    if (r === "just_erased") return { kind: "brief", ok: false, detail: "A call of this deal was erased in the last 15 minutes; no brief written." };
     if (typeof r === "string") return { kind: "brief", ok: false, detail: "The brief couldn't be written." };
     return { kind: "brief", ok: true, detail: r.stored || pending ? "The brief for these calls already existed." : "Wrote the deal brief.", ref: String(r.id) };
   }
@@ -918,6 +919,7 @@ async function doAction(admin: SupabaseClient, a: AgentRow, deal: { id: string; 
     if (r === "unchanged") return { kind: "fields", ok: true, detail: UNCHANGED, basis };
     if (r === "no_fields") return { kind: "fields", ok: true, detail: "The company has no AI fields yet; nothing to fill." };
     if (r === "suppressed") return { kind: "fields", ok: true, detail: "The AI is off for this company; the fields weren't filled." };
+    if (r === "just_erased") return { kind: "fields", ok: false, detail: "A call of this deal was erased in the last 15 minutes; the fields weren't filled." };
     if (typeof r === "string") return { kind: "fields", ok: false, detail: "The AI fields couldn't be filled." };
     return { kind: "fields", ok: true, detail: `Filled the AI fields: answers for ${r.found} of ${r.of} field${r.of === 1 ? "" : "s"}.`, ...(basis ? { basis } : {}) };
   }
@@ -931,6 +933,7 @@ async function doAction(admin: SupabaseClient, a: AgentRow, deal: { id: string; 
     if (r === "unchanged") return { kind: "playbook", ok: true, detail: UNCHANGED, basis };
     if (r === "no_playbook") return { kind: "playbook", ok: true, detail: "The company has no playbook yet; nothing to read." };
     if (r === "suppressed") return { kind: "playbook", ok: true, detail: "The AI is off for this company; the playbook wasn't read." };
+    if (r === "just_erased") return { kind: "playbook", ok: false, detail: "A call of this deal was erased in the last 15 minutes; the playbook wasn't read." };
     if (typeof r === "string") return { kind: "playbook", ok: false, detail: "The playbook couldn't be read." };
     return { kind: "playbook", ok: true, detail: `Read the playbook: evidence for ${r.found} of ${r.of} element${r.of === 1 ? "" : "s"}.`, ...(basis ? { basis } : {}) };
   }
